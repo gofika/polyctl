@@ -64,8 +64,8 @@ On a terminal:
 
 In scripts:
   - Pass <domain> or --all; --prune-expired needs --yes.
-  - The first certificate of a domain needs --email and --agree-tos,
-    or cert.email and cert.agree_tos in config.yaml.
+  - The first certificate registers an account at the CA: it needs
+    --email and --agree-tos, or cert.email and cert.agree_tos in config.yaml.
 
 Details: docs/commands.md#deploying-certificates`,
 		Example: `  # put the current certificate of example.com on every target without it

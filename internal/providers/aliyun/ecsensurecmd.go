@@ -46,18 +46,18 @@ again at any time.`,
 			`What it creates, when the instance is missing:
   - the key pair, unless a key pair already holds your public key
   - the VPC of the region and its vSwitches in zones b and c
-  - the security group (--security-group, default sg-common), with
-    the --rule rules; rules are added, never removed
+  - the security group --security-group (default sg-common) with the
+    --rule rules (default: ecs_security_group_rules of defaults.aliyun
+    in config.yaml, else ICMP, 80 and 443); rules are only added
   - the instance in zone b, and its EIP: an idle one, else a new one
   Nothing is rolled back when a step fails: run ensure again.`,
 			`An instance that exists is used as it is: a --type or --disk that
 differs is reported skipped (use "instance resize"), and so is a
 stopped instance (start it).`,
 			`What it needs:
-  A key pair for a Linux instance, given as in "instance create":
-  --key-pair, --ssh-key-file or both. Type, image, disk and Windows
-  work as there too; without --type or its default in config.yaml,
-  the instance is an `+defaultInstanceType+`.`,
+  A key pair for a Linux instance. It, the type, the image, the disk
+  and Windows work as in "instance create"; without --type or its
+  default in config.yaml, the instance is an `+defaultInstanceType+`.`,
 			`On a terminal:
   A missing name or key pair is asked for.`,
 			`In scripts:
@@ -176,7 +176,7 @@ stopped instance (start it).`,
 		},
 	}
 	f.add(cmd, true, true, instanceTypeFlag, "security group, name or id (default: naming.aliyun_ecs_security_group, sg-common)")
-	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule the group must have (repeatable; default: ICMP, 80 and 443 from anywhere)")
+	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule the group must have, repeatable (default: see above)")
 	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	return cmd
 }
