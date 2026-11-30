@@ -91,7 +91,7 @@ terminal, leave it out to choose the zone from a list.`
 
 // readLiveHelp is the sentence of a command that reads what it shows from
 // AWS every time, and from the local inventory only with --offline.
-const readLiveHelp = `It is read from AWS every time; --offline shows what the local inventory
+const readLiveHelp = `This is read from AWS every time; --offline shows what the local inventory
 holds instead.`
 
 // setIdentifierHelp is the paragraph of the record commands about the
