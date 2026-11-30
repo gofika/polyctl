@@ -57,30 +57,10 @@ var helpLongAllowed = map[string]string{
 // POLYCTL_HELP_LINT=todo.
 var helpStyleTodo = map[string]bool{
 	// aliyun
-	"polyctl aliyun alb":                         true,
-	"polyctl aliyun alb acl create":              true,
-	"polyctl aliyun alb acl delete":              true,
-	"polyctl aliyun alb acl entry add":           true,
-	"polyctl aliyun alb acl get":                 true,
-	"polyctl aliyun alb listener cert set":       true,
-	"polyctl aliyun alb listener create":         true,
-	"polyctl aliyun alb listener delete":         true,
-	"polyctl aliyun alb listener update":         true,
-	"polyctl aliyun alb load-balancer create":    true,
-	"polyctl aliyun alb load-balancer delete":    true,
-	"polyctl aliyun alb load-balancer ensure":    true,
-	"polyctl aliyun alb load-balancer get":       true,
-	"polyctl aliyun alb load-balancer list":      true,
-	"polyctl aliyun alb load-balancer update":    true,
-	"polyctl aliyun alb server-group create":     true,
-	"polyctl aliyun alb server-group delete":     true,
-	"polyctl aliyun alb server-group get":        true,
-	"polyctl aliyun alb server-group server add": true,
-	"polyctl aliyun alb server-group update":     true,
-	"polyctl aliyun cas":                         true,
-	"polyctl aliyun cas certificate delete":      true,
-	"polyctl aliyun cas certificate list":        true,
-	"polyctl aliyun cas certificate upload":      true,
+	"polyctl aliyun cas":                    true,
+	"polyctl aliyun cas certificate delete": true,
+	"polyctl aliyun cas certificate list":   true,
+	"polyctl aliyun cas certificate upload": true,
 }
 
 // helpCommandLine is a line that shows a command to type: those belong in

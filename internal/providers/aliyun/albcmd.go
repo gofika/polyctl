@@ -35,28 +35,64 @@ const (
 func newALBCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "alb",
-		Short: "Application Load Balancer: load balancers, listeners, server groups, ACLs",
-		Long: `Application Load Balancer (ALB). Load balancers, listeners, server groups and
-access control lists (ACLs) belong to one region (--region, the profile's
-region by default). Alibaba Cloud keeps none of their names unique: a name
-held by several is a pick on a terminal and ambiguous (exit code 5) in the
-non-interactive flow; pass the id. On a terminal, a load balancer,
-listener, server group, ACL, certificate, instance, port or ACL entry a
-command needs and was not given is offered from the region's resources (or
-asked, checked as it is typed) instead of failing.`,
+		Short: "Manage Application Load Balancers, listeners and server groups",
+		Long: help(docALB,
+			`Manage Application Load Balancers (ALB): load balancers, their
+listeners, the server groups they forward to, and access control lists.`,
+			`Start here:
+  polyctl aliyun alb load-balancer list             list the load balancers
+  polyctl aliyun alb load-balancer get <name|id>    show one of them
+  polyctl aliyun alb load-balancer ensure <domain>  create one for a domain`,
+			`Listeners, server groups and ACLs belong to one region: the region of
+your login, or --region.`,
+			sameNameHelp("of them", "the id"),
+			`On a terminal, what a command needs and was not given is chosen from a
+list or asked for.`),
 	}
-	lb := &cobra.Command{Use: "load-balancer", Short: "ALB load balancers"}
+	lb := &cobra.Command{Use: "load-balancer", Short: "Create, inspect, update and delete ALB load balancers",
+		Long: help(docALB,
+			`Manage ALB load balancers. polyctl creates Internet-facing IPv4 load
+balancers of the Standard edition, pay as you go, in two zones.`,
+			`Create:
+  - ensure creates a load balancer with all it needs for a domain:
+    EIPs, vSwitches, server groups and listeners.
+  - create uses vSwitches and EIPs that exist.`,
+			lbArgHelp)}
 	lb.AddCommand(albLBListCmd(rt), albLBGetCmd(rt), albLBCreateCmd(rt), albLBUpdateCmd(rt), albLBDeleteCmd(rt), albLBEnsureCmd(rt))
-	lsn := &cobra.Command{Use: "listener", Short: "Listeners of a load balancer"}
-	cert := &cobra.Command{Use: "cert", Short: "The certificate of an HTTPS listener"}
+	lsn := &cobra.Command{Use: "listener", Short: "Manage the listeners of a load balancer",
+		Long: help(docALB,
+			`Manage the listeners of a load balancer: the ports it accepts
+connections on, and the server group each forwards to.`,
+			listenerArgHelp,
+			`An HTTPS listener uses a certificate uploaded to CAS, named by its id:
+"aliyun cas certificate list" shows the ids.`)}
+	cert := &cobra.Command{Use: "cert", Short: "Set the certificate of an HTTPS listener",
+		Long: help(docALB,
+			`Set the default certificate of an HTTPS listener.`)}
 	cert.AddCommand(albListenerCertSetCmd(rt))
 	lsn.AddCommand(albListenerListCmd(rt), albListenerGetCmd(rt), albListenerCreateCmd(rt), albListenerUpdateCmd(rt), albListenerDeleteCmd(rt), cert)
-	sg := &cobra.Command{Use: "server-group", Short: "Server groups (backend pools of ECS instances)"}
-	srv := &cobra.Command{Use: "server", Short: "Servers of a server group"}
+	sg := &cobra.Command{Use: "server-group", Short: "Manage server groups: the instances a listener forwards to",
+		Long: help(docALB,
+			`Manage server groups: the ECS instances a listener forwards to, each
+with its port.`,
+			`A server group belongs to one VPC, and is named by its id (sgp-...) or
+its name. On a terminal, leave it out to choose the group from a list.`)}
+	srv := &cobra.Command{Use: "server", Short: "Add servers to a server group",
+		Long: help(docALB,
+			`Add ECS instances to a server group.`)}
 	srv.AddCommand(albServerAddCmd(rt))
 	sg.AddCommand(albSGListCmd(rt), albSGGetCmd(rt), albSGCreateCmd(rt), albSGUpdateCmd(rt), albSGDeleteCmd(rt), srv)
-	acl := &cobra.Command{Use: "acl", Short: "Access control lists (IPv4 allow / deny lists)"}
-	entry := &cobra.Command{Use: "entry", Short: "Entries of an ACL"}
+	acl := &cobra.Command{Use: "acl", Short: "Manage access control lists (ACLs) of IPv4 addresses",
+		Long: help(docALB,
+			`Manage access control lists (ACLs): lists of IPv4 addresses and CIDR
+blocks for a listener to allow or deny.`,
+			`An ACL takes effect once it is bound to a listener, which polyctl does
+not do.`,
+			`An ACL is named by its id (acl-...) or its name. On a terminal, leave
+it out to choose the ACL from a list.`)}
+	entry := &cobra.Command{Use: "entry", Short: "Add and remove the entries of an ACL",
+		Long: help(docALB,
+			`Add and remove the entries of an ACL: IPv4 addresses and CIDR blocks.`)}
 	entry.AddCommand(albACLEntryAddCmd(rt), albACLEntryRemoveCmd(rt))
 	acl.AddCommand(albACLListCmd(rt), albACLGetCmd(rt), albACLCreateCmd(rt), albACLDeleteCmd(rt), entry)
 	cmd.AddCommand(lb, lsn, sg, acl)
@@ -497,13 +533,18 @@ func albLBListCmd(rt *app.Runtime) *cobra.Command {
 	var region, name string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the ALB load balancers of the account (cached locally)",
-		Long: `List the ALB load balancers of the profile, in every region of the account, or in
---region only; --name keeps those whose name contains the text. The list is
-the local inventory (load_balancer), refreshed when it has expired or with
---refresh; --offline shows it as it is.`,
-		Example: "  polyctl aliyun alb load-balancer list --region cn-hongkong -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the ALB load balancers of the account",
+		Long: help(docALB,
+			`List the ALB load balancers of the account, in every region, with
+their status, VPC and DNS name.`,
+			inventoryHelp("load balancers"),
+			`--region keeps those of one region, --name those whose name contains
+the text.`),
+		Example: `  polyctl aliyun alb load-balancer list
+
+  # those of one region, as JSON
+  polyctl aliyun alb load-balancer list --region cn-hongkong -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			prof, err := rt.ProfileFor(platform.Aliyun)
@@ -573,13 +614,15 @@ func albLBGetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
 		Short: "Show a load balancer, its addresses and listeners",
-		Long: `Show a load balancer (name or alb- id): its status, VPC, DNS name, the EIP of
-each zone and its listeners with the certificate of the HTTPS ones. Without
---region it is found through the inventory of every selected account (synced
-once when it does not know the name); several of the name are a pick on a
-terminal, exit code 5 otherwise.`,
-		Example: "  polyctl aliyun alb load-balancer get lb-example-com -o json",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docALB,
+			`Show a load balancer: its status, VPC and DNS name, the EIP of each
+zone, and its listeners with the certificate of the HTTPS ones.`,
+			lbArgHelp),
+		Example: `  polyctl aliyun alb load-balancer get lb-example-com
+
+  # everything, as JSON
+  polyctl aliyun alb load-balancer get lb-example-com -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := lbArg(ctx, rt, args, region)
@@ -632,7 +675,7 @@ terminal, exit code 5 otherwise.`,
 			})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id: ask this region of the selected profile instead of the inventory")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	return cmd
 }
 
@@ -697,21 +740,28 @@ func albLBCreateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create an ALB load balancer on existing vSwitches and EIPs",
-		Long: `Create the Internet-facing IPv4 load balancer <name> (Standard edition, pay as
-you go) in --vpc (an id; required) with one --zone-mapping per zone, exactly
-two: <zone-id>:<vswitch-id>:<eip-allocation-id>. Nothing it depends on is
-created (use ensure for that). The EIPs have to share one ISP. A load
-balancer of the name in the region is exit code 1. On a terminal a missing
-<name> is asked for (checked as typed against the load balancers of the
-region), a missing --vpc is picked from the Available VPCs, and each
-missing --zone-mapping is picked: an Available vSwitch of the VPC in a zone
-offering ALB (another zone than the first mapping's), then an idle EIP
-(of the first EIP's ISP for the second). Nothing to pick from is exit code
-2, naming the flag: ensure creates what is missing. --resource-group (a name
-or rg- id; default defaults.aliyun.resource_group, else "default"). --wait
-waits until it is Active (about 45 seconds), bounded by --timeout.`,
-		Example: "  polyctl aliyun alb load-balancer create lb-web --vpc vpc-aaa --zone-mapping cn-hongkong-b:vsw-b:eip-1 --zone-mapping cn-hongkong-c:vsw-c:eip-2 --wait",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docALB,
+			`Create the Internet-facing load balancer <name> in two zones, on
+vSwitches and EIPs that exist. "load-balancer ensure" creates those
+too, with the listeners.`,
+			`What it needs:
+  --vpc           the id of the VPC
+  --zone-mapping  twice, once per zone:
+                  <zone-id>:<vswitch-id>:<eip-allocation-id>
+The two EIPs must be of the same line type (ISP).`,
+			`On a terminal:
+  A missing name is asked for, a missing --vpc is chosen from the
+  VPCs, and each missing --zone-mapping from the vSwitches and the
+  idle EIPs.`,
+			`In scripts:
+  A missing one is a usage error (exit code 2); nothing is created.`,
+			`A name that a load balancer of the region already has is refused.
+--wait waits until the load balancer is active, about 45 seconds.`),
+		Example: `  # two zones, each with its vSwitch and its EIP; wait until it is active
+  polyctl aliyun alb load-balancer create lb-web --vpc vpc-0abc \
+    --zone-mapping cn-hongkong-b:vsw-0b:eip-01 \
+    --zone-mapping cn-hongkong-c:vsw-0c:eip-02 --wait`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -787,10 +837,10 @@ waits until it is Active (about 45 seconds), bounded by --timeout.`,
 			return rt.Ensure(ctx, "aliyun.alb.load_balancer.create", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcID, "vpc", "", "VPC id of the load balancer (required)")
-	cmd.Flags().StringArrayVar(&mappings, "zone-mapping", nil, "<zone-id>:<vswitch-id>:<eip-allocation-id>, once per zone (exactly 2)")
-	cmd.Flags().StringVar(&group, "resource-group", "", "resource group, a name or an rg- id (default defaults.aliyun.resource_group, else \"default\")")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&vpcID, "vpc", "", "id of the VPC of the load balancer")
+	cmd.Flags().StringArrayVar(&mappings, "zone-mapping", nil, "<zone-id>:<vswitch-id>:<eip-allocation-id> of one zone (pass it twice)")
+	cmd.Flags().StringVar(&group, "resource-group", "", resourceGroupFlag)
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	app.AddWaitFlags(cmd, &w, false, app.DefaultWaitTimeout)
 	return cmd
 }
@@ -802,14 +852,23 @@ func albLBUpdateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update <name|id>",
 		Short: "Rename a load balancer or switch its deletion protection",
-		Long: `Change what the flags name, each only when it differs (otherwise it is
-reported unchanged): --name renames the load balancer (a name another load
-balancer of the region holds is exit code 1), --deletion-protection[=false]
-switches its deletion protection. The load balancer is found like get.
-After a rename the command waits until the load balancer is Active again,
-bounded by --timeout; --no-wait returns at once.`,
-		Example: "  polyctl aliyun alb load-balancer update lb-web --deletion-protection\n  polyctl aliyun alb load-balancer update alb-0123456789 --name lb-web-2 --deletion-protection=false",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docALB,
+			`Rename a load balancer, or switch its deletion protection on or off.
+A value the load balancer already has is reported unchanged.`,
+			`What you can change:
+  --name <new-name>              the name
+  --deletion-protection[=false]  the protection: on, or off with =false`,
+			lbArgHelp,
+			changeFlagHelp,
+			`After a rename the command waits until the load balancer is active
+again; --no-wait returns at once.`),
+		Example: `  # protect the load balancer against deletion
+  polyctl aliyun alb load-balancer update lb-web --deletion-protection
+
+  # rename it, and switch the protection off
+  polyctl aliyun alb load-balancer update lb-web --name lb-web-2 \
+    --deletion-protection=false`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			fl := cmd.Flags()
@@ -908,8 +967,8 @@ bounded by --timeout; --no-wait returns at once.`,
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "new name of the load balancer")
-	cmd.Flags().BoolVar(&deletionProtection, "deletion-protection", false, "turn deletion protection on (--deletion-protection=false turns it off)")
-	cmd.Flags().StringVar(&region, "region", "", "region id: ask this region of the selected profile instead of the inventory")
+	cmd.Flags().BoolVar(&deletionProtection, "deletion-protection", false, "switch deletion protection on; --deletion-protection=false switches it off")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	app.AddWaitFlags(cmd, &w, true, app.DefaultWaitTimeout)
 	return cmd
 }
@@ -920,17 +979,22 @@ func albLBDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var w app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "delete <name|id>",
-		Short: "Delete a load balancer (asks first)",
-		Long: `Delete a load balancer (name or alb- id; found like get). It is shown first, then
-a confirmation is asked (default no; --yes skips it, the non-interactive flow
-needs --yes, exit code 2). ALB deletes the listeners with the load balancer,
-so a load balancer that still has listeners needs --force (exit code 2
-without it). Deletion protection is exit code 1: switch it off first with
-update --deletion-protection=false (delete never does). Server groups are kept, and the EIPs are
-unbound but not released (they stay billed; a note names them). --wait
-waits until the load balancer is gone, bounded by --timeout.`,
-		Example: "  polyctl aliyun alb load-balancer delete lb-example-com --force --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete a load balancer",
+		Long: help(docALB,
+			`Delete a load balancer. One that still has listeners needs --force:
+they are deleted with it. Its server groups stay.`,
+			`What stays, and costs money until you release it:
+  - the EIPs of the load balancer: they are unbound, not released`,
+			lbArgHelp,
+			confirmHelp("  The load balancer is shown, and you confirm the deletion."),
+			`A load balancer with deletion protection is not deleted: switch it off
+with "load-balancer update --deletion-protection=false" first. --wait
+waits until the load balancer is gone.`),
+		Example: `  polyctl aliyun alb load-balancer delete lb-example-com
+
+  # in a script: with its listeners, without the question
+  polyctl aliyun alb load-balancer delete lb-example-com --force --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := w.Resolve(cmd)
@@ -1009,8 +1073,8 @@ waits until the load balancer is gone, bounded by --timeout.`,
 			return rt.RenderReport(platform.Report{Target: sc.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "delete a load balancer that still has listeners (they are deleted with it)")
-	cmd.Flags().StringVar(&region, "region", "", "region id: ask this region of the selected profile instead of the inventory")
+	cmd.Flags().BoolVar(&force, "force", false, "delete a load balancer that still has listeners, with them")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	app.AddWaitFlags(cmd, &w, false, app.DefaultWaitTimeout)
 	return cmd
 }
@@ -1042,10 +1106,18 @@ func albListenerGrid(ls []albListener) output.Grid {
 func albListenerListCmd(rt *app.Runtime) *cobra.Command {
 	var region, lbRef, protocol string
 	cmd := &cobra.Command{
-		Use:     "list",
-		Short:   "List the listeners of a load balancer",
-		Example: "  polyctl aliyun alb listener list --lb lb-example-com --protocol HTTPS",
-		Args:    cobra.NoArgs,
+		Use:   "list",
+		Short: "List the listeners of a load balancer",
+		Long: help(docALB,
+			`List the listeners of a load balancer, with their protocol, port,
+status and server groups.`,
+			`--lb is the name or the id of the load balancer. On a terminal, leave
+it out to choose the load balancer from a list.`),
+		Example: `  polyctl aliyun alb listener list --lb lb-example-com
+
+  # only the HTTPS listeners
+  polyctl aliyun alb listener list --lb lb-example-com --protocol HTTPS`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if lbRef == "" && !rt.Interactive() {
@@ -1081,9 +1153,9 @@ func albListenerListCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(ls, func() output.Grid { return albListenerGrid(ls) })
 		},
 	}
-	cmd.Flags().StringVar(&lbRef, "lb", "", "load balancer, name or id (required)")
+	cmd.Flags().StringVar(&lbRef, "lb", "", "load balancer, name or id")
 	cmd.Flags().StringVar(&protocol, "protocol", "", "only the listeners of this protocol: HTTP, HTTPS or QUIC")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1105,10 +1177,17 @@ func getListenerOrNotFound(ctx context.Context, sc *albScope, id string) (*albLi
 func albListenerGetCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
-		Use:     "get <listener-id>",
-		Short:   "Show a listener: status, certificates, server groups",
-		Example: "  polyctl aliyun alb listener get lsn-0123456789 --region cn-hongkong",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Use:   "get <listener-id>",
+		Short: "Show a listener with its certificates and server groups",
+		Long: help(docALB,
+			`Show a listener: its status, its certificates and the server groups it
+forwards to.`,
+			listenerArgHelp),
+		Example: `  polyctl aliyun alb listener get lsn-0123456789
+
+  # in another region, as JSON
+  polyctl aliyun alb listener get lsn-0123456789 --region cn-hongkong -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if len(args) > 0 && !strings.HasPrefix(args[0], "lsn-") {
@@ -1135,7 +1214,7 @@ func albListenerGetCmd(rt *app.Runtime) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1143,15 +1222,25 @@ func albListenerCreateCmd(rt *app.Runtime) *cobra.Command {
 	var region, lbRef, spec, groupRef, cert string
 	cmd := &cobra.Command{
 		Use:   "create",
-		Short: "Create a listener forwarding to a server group",
-		Long: `Create a listener on --lb (name or id) for --listener <protocol>:<port>
-(http or https) that forwards to --server-group (name or id). An HTTPS
-listener needs --cert, a CAS certificate id (written <id>-<cas region> for
-the listener where the region's certificates live in another CAS store, as
-in cn-hongkong); an HTTP one takes none. The command waits up to a minute
-for the listener to be Running.`,
-		Example: "  polyctl aliyun alb listener create --lb lb-example-com --listener https:443 --server-group site-a-http --cert 1234567",
-		Args:    cobra.NoArgs,
+		Short: "Create a listener that forwards to a server group",
+		Long: help(docALB,
+			`Create a listener on a load balancer, and wait until it runs.`,
+			`What it needs:
+  --lb            the load balancer, name or id
+  --listener      <protocol>:<port>, such as http:80 or https:443
+  --server-group  the server group to forward to, name or id
+  --cert          for HTTPS: the id of a certificate uploaded to CAS`,
+			`On a terminal:
+  A missing one is chosen from a list, or asked for.`,
+			`In scripts:
+  A missing one is a usage error (exit code 2).`),
+		Example: `  polyctl aliyun alb listener create --lb lb-example-com \
+    --listener http:80 --server-group site-a-http
+
+  # HTTPS, with a certificate uploaded to CAS
+  polyctl aliyun alb listener create --lb lb-example-com \
+    --listener https:443 --server-group site-a-http --cert 1234567`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if (lbRef == "" || spec == "" || groupRef == "") && !rt.Interactive() {
@@ -1238,11 +1327,11 @@ for the listener to be Running.`,
 			return rt.Ensure(ctx, "aliyun.alb.listener.create", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&lbRef, "lb", "", "load balancer, name or id (required)")
-	cmd.Flags().StringVar(&spec, "listener", "", "<protocol>:<port>, protocol http or https (required)")
-	cmd.Flags().StringVar(&groupRef, "server-group", "", "server group to forward to, name or id (required)")
-	cmd.Flags().StringVar(&cert, "cert", "", "CAS certificate id (HTTPS only)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&lbRef, "lb", "", "load balancer, name or id")
+	cmd.Flags().StringVar(&spec, "listener", "", "<protocol>:<port> with protocol http|https, such as https:443")
+	cmd.Flags().StringVar(&groupRef, "server-group", "", "server group to forward to, name or id")
+	cmd.Flags().StringVar(&cert, "cert", "", "id of a certificate uploaded to CAS, for an HTTPS listener")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1267,13 +1356,22 @@ func albListenerUpdateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update <listener-id>",
 		Short: "Change the server group or the certificate of a listener",
-		Long: `Change what a listener forwards to (--server-group, name or id) and/or the
-default certificate of an HTTPS listener (--cert, a CAS certificate id).
-Nothing else is changed. Values the listener holds already are unchanged;
-after a change the command waits up to a minute for the listener to be
-Running again.`,
-		Example: "  polyctl aliyun alb listener update lsn-0123456789 --server-group site-a-https",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docALB,
+			`Change what a listener forwards to, the default certificate of an
+HTTPS listener, or both. Nothing else is changed, and a value the
+listener already has is reported unchanged.`,
+			`What you can change:
+  --server-group <name|id>  the server group to forward to
+  --cert <id>               the certificate, uploaded to CAS`,
+			listenerArgHelp,
+			changeFlagHelp),
+		Example: `  # forward to another server group
+  polyctl aliyun alb listener update lsn-0123456789 \
+    --server-group site-a-https
+
+  # another certificate; show the plan, change nothing
+  polyctl aliyun alb listener update lsn-0123456789 --cert 1234567 --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if groupRef == "" && cert == "" && !rt.Interactive() {
@@ -1368,8 +1466,8 @@ Running again.`,
 		},
 	}
 	cmd.Flags().StringVar(&groupRef, "server-group", "", "server group to forward to, name or id")
-	cmd.Flags().StringVar(&cert, "cert", "", "CAS certificate id (HTTPS listeners)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&cert, "cert", "", "id of a certificate uploaded to CAS, for an HTTPS listener")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1384,15 +1482,23 @@ func albListenerCertSetCmd(rt *app.Runtime) *cobra.Command {
 	var region, cert string
 	cmd := &cobra.Command{
 		Use:   "set <listener-id>",
-		Short: "Make a CAS certificate the default certificate of an HTTPS listener",
-		Long: `Make --cert (a CAS certificate id) the default certificate of the HTTPS listener,
-then wait up to a minute for the listener to be Running again (a listener
-that is still Configuring refuses the next write). The certificate is
-written for the listener as the region needs it: <id>-ap-southeast-1 in
-cn-hongkong (its certificates live in the Singapore CAS store), the bare id
-elsewhere. A listener holding it already is unchanged.`,
-		Example: "  polyctl aliyun alb listener cert set lsn-0123456789 --cert 1234567 --region cn-hongkong",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Set the default certificate of an HTTPS listener",
+		Long: help(docALB,
+			`Make a certificate uploaded to CAS the default certificate of an HTTPS
+listener, and wait until the listener runs again. A listener that has
+the certificate already is reported unchanged.`,
+			certIDHelp,
+			listenerArgHelp,
+			`On a terminal:
+  A missing --cert is chosen from the uploaded certificates.`,
+			`In scripts:
+  --cert is required (exit code 2 without it).`),
+		Example: `  polyctl aliyun alb listener cert set lsn-0123456789 --cert 1234567
+
+  # a listener of another region
+  polyctl aliyun alb listener cert set lsn-0123456789 --cert 1234567 \
+    --region cn-hongkong`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if cert == "" && !rt.Interactive() {
@@ -1434,8 +1540,8 @@ elsewhere. A listener holding it already is unchanged.`,
 			return rt.Ensure(ctx, "aliyun.alb.listener.cert.set", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&cert, "cert", "", "CAS certificate id (required)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&cert, "cert", "", "id of a certificate uploaded to CAS")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1458,11 +1564,17 @@ func listenerCertStep(sc *albScope, res string, l *albListener, want string) pla
 func albListenerDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
-		Use:     "delete <listener-id>",
-		Short:   "Delete a listener (asks first)",
-		Long:    `Delete a listener. It is shown first, then a confirmation is asked (default no; --yes skips it, the non-interactive flow needs --yes, exit code 2).`,
-		Example: "  polyctl aliyun alb listener delete lsn-0123456789 --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Use:   "delete <listener-id>",
+		Short: "Delete a listener",
+		Long: help(docALB,
+			`Delete a listener of a load balancer.`,
+			listenerArgHelp,
+			confirmHelp("  The listener is shown, and you confirm the deletion.")),
+		Example: `  polyctl aliyun alb listener delete lsn-0123456789
+
+  # in a script: without the question
+  polyctl aliyun alb listener delete lsn-0123456789 --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if len(args) > 0 && !strings.HasPrefix(args[0], "lsn-") {
@@ -1503,7 +1615,7 @@ func albListenerDeleteCmd(rt *app.Runtime) *cobra.Command {
 			return rt.RenderReport(platform.Report{Target: sc.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1520,10 +1632,17 @@ func albSGGrid(gs []albServerGroup) output.Grid {
 func albSGListCmd(rt *app.Runtime) *cobra.Command {
 	var region, name string
 	cmd := &cobra.Command{
-		Use:     "list",
-		Short:   "List the server groups of a region",
-		Example: "  polyctl aliyun alb server-group list --name site-a-http",
-		Args:    cobra.NoArgs,
+		Use:   "list",
+		Short: "List the server groups of a region",
+		Long: help(docALB,
+			`List the server groups of the region of your login, or of --region,
+with their protocol, VPC, status and number of servers.`,
+			`--name keeps the groups of exactly that name.`),
+		Example: `  polyctl aliyun alb server-group list
+
+  # the groups of one name
+  polyctl aliyun alb server-group list --name site-a-http`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			sc, err := openALBScope(ctx, rt, region)
@@ -1550,7 +1669,7 @@ func albSGListCmd(rt *app.Runtime) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "only the server groups of this exact name")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1565,7 +1684,14 @@ func albSGGetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
 		Short: "Show a server group and its servers",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docALB,
+			`Show a server group and its servers.`,
+			serverGroupArgHelp("<name|id>")),
+		Example: `  polyctl aliyun alb server-group get site-a-http
+
+  # by id, as JSON
+  polyctl aliyun alb server-group get sgp-0123456789 -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			sc, err := openALBScope(ctx, rt, region)
@@ -1602,7 +1728,7 @@ func albSGGetCmd(rt *app.Runtime) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1637,12 +1763,21 @@ func albSGCreateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create a server group of ECS instances",
-		Long: `Create the server group <name> (type Instance) in --vpc (id or name; required)
-for --protocol HTTP or HTTPS (required), with the health check and session
-persistence off. Alibaba Cloud allows several server groups of one name;
-polyctl refuses to create a second one in the same VPC (exit code 1).`,
-		Example: "  polyctl aliyun alb server-group create site-a-http --vpc cn-hongkong-vpc --protocol HTTP",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docALB,
+			`Create the server group <name> for ECS instances, with the health check
+and session persistence off: "server-group update" switches them on.`,
+			`What it needs:
+  --vpc       the VPC of the group, id or name
+  --protocol  HTTP or HTTPS: how the load balancer talks to the servers`,
+			`On a terminal:
+  A missing --vpc and --protocol are chosen from lists, and a missing
+  name is asked for.`,
+			`In scripts:
+  A missing one is a usage error (exit code 2); nothing is created.`,
+			`A name that a server group of the VPC already has is refused.`),
+		Example: `  polyctl aliyun alb server-group create site-a-http \
+    --vpc cn-hongkong-vpc --protocol HTTP`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -1726,10 +1861,10 @@ polyctl refuses to create a second one in the same VPC (exit code 1).`,
 			return rt.Ensure(ctx, "aliyun.alb.server_group.create", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of the server group, id or name (required)")
-	cmd.Flags().StringVar(&protocol, "protocol", "", "backend protocol: HTTP or HTTPS (required)")
-	cmd.Flags().StringVar(&group, "resource-group", "", "resource group, a name or an rg- id (default defaults.aliyun.resource_group, else \"default\")")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of the server group, id or name")
+	cmd.Flags().StringVar(&protocol, "protocol", "", "protocol the servers are reached with: HTTP|HTTPS")
+	cmd.Flags().StringVar(&group, "resource-group", "", resourceGroupFlag)
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1761,22 +1896,27 @@ func albSGUpdateCmd(rt *app.Runtime) *cobra.Command {
 	var healthCheck, sticky bool
 	cmd := &cobra.Command{
 		Use:   "update <name|id>",
-		Short: "Rename a server group or change its scheduler, health check or session persistence",
-		Long: `Change what the flags name, each only when it differs (otherwise the group is
-reported unchanged): --name renames the group (a name another group of its
-VPC holds is exit code 1), --scheduler sets the balancing algorithm (Wrr,
-Wlc or Sch), --health-check[=false] switches the health check on or off,
---health-check-path sets its path (the health check has to be on, or
-switched on by --health-check; an HTTP or HTTPS check), and
---sticky-session[=false] switches session persistence on (the load balancer
-inserts the cookie) or off. Nothing else is changed. After a change the
-command waits up to a minute for the group to be Available again. On a
-terminal a missing <name|id> is picked from the server groups of the
-region, and without any of these flags what to change is asked (the
-name, the scheduler, the health check with its path, or session
-persistence, each with its current value).`,
-		Example: "  polyctl aliyun alb server-group update site-a-http --health-check --health-check-path /healthz\n  polyctl aliyun alb server-group update sgp-0123456789 --scheduler Wlc --sticky-session=false",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Change the name, scheduler or health check of a server group",
+		Long: help(docALB,
+			`Change settings of a server group. Nothing else is changed, and a value
+the group already has is reported unchanged.`,
+			`What you can change:
+  --name <new-name>           the name
+  --scheduler Wrr|Wlc|Sch     the balancing algorithm
+  --health-check[=false]      the health check: on, or off with =false
+  --health-check-path <path>  the path it requests, such as /healthz
+  --sticky-session[=false]    session persistence, with a cookie the
+                              load balancer inserts`,
+			serverGroupArgHelp("<name|id>"),
+			changeFlagHelp),
+		Example: `  # switch the health check on, with its path
+  polyctl aliyun alb server-group update site-a-http --health-check \
+    --health-check-path /healthz
+
+  # another algorithm, and no session persistence
+  polyctl aliyun alb server-group update sgp-0123456789 --scheduler Wlc \
+    --sticky-session=false`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			fl := cmd.Flags()
@@ -1891,11 +2031,11 @@ persistence, each with its current value).`,
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "new name of the server group")
-	cmd.Flags().StringVar(&scheduler, "scheduler", "", "balancing algorithm: Wrr, Wlc or Sch")
-	cmd.Flags().BoolVar(&healthCheck, "health-check", false, "turn the health check on (--health-check=false turns it off)")
-	cmd.Flags().StringVar(&path, "health-check-path", "", "path of the HTTP / HTTPS health check, e.g. /healthz (the health check has to be on)")
-	cmd.Flags().BoolVar(&sticky, "sticky-session", false, "turn session persistence on, with a cookie the load balancer inserts (--sticky-session=false turns it off)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&scheduler, "scheduler", "", "balancing algorithm: Wrr|Wlc|Sch")
+	cmd.Flags().BoolVar(&healthCheck, "health-check", false, "switch the health check on; --health-check=false switches it off")
+	cmd.Flags().StringVar(&path, "health-check-path", "", "path the health check requests, such as /healthz; the health check must be on")
+	cmd.Flags().BoolVar(&sticky, "sticky-session", false, "switch session persistence on; --sticky-session=false switches it off")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -1990,12 +2130,17 @@ func albSGDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "delete <name|id>",
-		Short: "Delete a server group (asks first)",
-		Long: `Delete a server group. It is shown first, then a confirmation is asked (default
-no; --yes skips it, the non-interactive flow needs --yes, exit code 2). A
-group a listener still forwards to is refused by Alibaba Cloud (exit code 1).`,
-		Example: "  polyctl aliyun alb server-group delete site-a-http --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete a server group",
+		Long: help(docALB,
+			`Delete a server group. A group that a listener still forwards to is
+not deleted: point the listener to another group, or delete it, first.`,
+			serverGroupArgHelp("<name|id>"),
+			confirmHelp("  The server group is shown, and you confirm the deletion.")),
+		Example: `  polyctl aliyun alb server-group delete site-a-http
+
+  # in a script: without the question
+  polyctl aliyun alb server-group delete site-a-http --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if err := albCanConfirm(rt, "delete server group "+app.Arg(args, 0)); err != nil {
@@ -2033,7 +2178,7 @@ group a listener still forwards to is refused by Alibaba Cloud (exit code 1).`,
 			return rt.RenderReport(platform.Report{Target: sc.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -2055,12 +2200,20 @@ func albServerAddCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add <server-group>",
 		Short: "Add an ECS instance to a server group",
-		Long: `Add the ECS instance --instance (name or id, in the account and region of the
-group; required) on --port (required) to the server group (name or id). An
-instance already in the group on that port is unchanged. The instance has to
-be in the group's VPC (exit code 1 otherwise).`,
-		Example: "  polyctl aliyun alb server-group server add site-a-http --instance site-a --port 80",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docALB,
+			`Add an ECS instance to a server group, on the port the group forwards
+to. An instance that is in the group on that port is unchanged.`,
+			`--instance is the name or the id of an instance in the VPC of the
+group.`,
+			serverGroupArgHelp("<server-group>"),
+			`On a terminal:
+  A missing --instance is chosen from a list, and a missing --port is
+  asked for.`,
+			`In scripts:
+  --instance and --port are required (exit code 2 without them).`),
+		Example: `  polyctl aliyun alb server-group server add site-a-http \
+    --instance site-a --port 80`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if instance == "" && !rt.Interactive() {
@@ -2131,9 +2284,9 @@ be in the group's VPC (exit code 1 otherwise).`,
 			return rt.Ensure(ctx, "aliyun.alb.server_group.server.add", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&instance, "instance", "", "ECS instance, name or id (required)")
-	cmd.Flags().IntVar(&port, "port", 0, "backend port of the instance (required)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&instance, "instance", "", "ECS instance to add, name or id")
+	cmd.Flags().IntVar(&port, "port", 0, "port of the instance the group forwards to")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -2150,10 +2303,17 @@ func albACLGrid(list []albACL) output.Grid {
 func albACLListCmd(rt *app.Runtime) *cobra.Command {
 	var region, name string
 	cmd := &cobra.Command{
-		Use:     "list",
-		Short:   "List the ACLs of a region",
-		Example: "  polyctl aliyun alb acl list --name office-allow",
-		Args:    cobra.NoArgs,
+		Use:   "list",
+		Short: "List the ACLs of a region",
+		Long: help(docALB,
+			`List the ACLs of the region of your login, or of --region, with their
+status and resource group.`,
+			`--name keeps the ACLs of exactly that name.`),
+		Example: `  polyctl aliyun alb acl list
+
+  # the ACLs of one name
+  polyctl aliyun alb acl list --name office-allow`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			sc, err := openALBScope(ctx, rt, region)
@@ -2180,7 +2340,7 @@ func albACLListCmd(rt *app.Runtime) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "only the ACLs of this exact name")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -2196,7 +2356,14 @@ func albACLGetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
 		Short: "Show an ACL and its entries",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docALB,
+			`Show an ACL and its entries.`,
+			aclArgHelp("<name|id>")),
+		Example: `  polyctl aliyun alb acl get office-allow
+
+  # by id, as JSON
+  polyctl aliyun alb acl get acl-0123456789 -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			sc, err := openALBScope(ctx, rt, region)
@@ -2227,7 +2394,7 @@ func albACLGetCmd(rt *app.Runtime) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -2236,11 +2403,11 @@ func albACLCreateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create an ACL",
-		Long: `Create the ACL <name> in --resource-group (a name or rg- id; default
-defaults.aliyun.resource_group, else "default"). Alibaba Cloud allows several
-ACLs of one name; polyctl refuses to create a second one (exit code 1). An
-ACL takes effect once it is bound to a listener, which polyctl does not do.`,
-		Example: "  polyctl aliyun alb acl create office-allow",
+		Long: help(docALB,
+			`Create the ACL <name>, without entries: "acl entry add" adds them.`,
+			`A name that an ACL of the region already has is refused. On a
+terminal, a missing name is asked for.`),
+		Example: `  polyctl aliyun alb acl create office-allow`,
 		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -2306,19 +2473,26 @@ ACL takes effect once it is bound to a listener, which polyctl does not do.`,
 			return rt.Ensure(ctx, "aliyun.alb.acl.create", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&group, "resource-group", "", "resource group, a name or an rg- id (default defaults.aliyun.resource_group, else \"default\")")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&group, "resource-group", "", resourceGroupFlag)
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
 func albACLDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
-		Use:     "delete <name|id>",
-		Short:   "Delete an ACL and its entries (asks first)",
-		Long:    `Delete an ACL with its entries. It is shown first, then a confirmation is asked (default no; --yes skips it, the non-interactive flow needs --yes, exit code 2).`,
-		Example: "  polyctl aliyun alb acl delete office-allow --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Use:   "delete <name|id>",
+		Short: "Delete an ACL and its entries",
+		Long: help(docALB,
+			`Delete an ACL with its entries.`,
+			aclArgHelp("<name|id>"),
+			confirmHelp(`  The ACL is shown with the number of its entries, and you confirm
+  the deletion.`)),
+		Example: `  polyctl aliyun alb acl delete office-allow
+
+  # in a script: without the question
+  polyctl aliyun alb acl delete office-allow --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if err := albCanConfirm(rt, "delete ACL "+app.Arg(args, 0)); err != nil {
@@ -2360,7 +2534,7 @@ func albACLDeleteCmd(rt *app.Runtime) *cobra.Command {
 			return rt.RenderReport(platform.Report{Target: sc.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -2418,16 +2592,22 @@ func albACLEntryAddCmd(rt *app.Runtime) *cobra.Command {
 	var region, desc string
 	cmd := &cobra.Command{
 		Use:   "add <acl> <cidr>...",
-		Short: "Add IPv4 entries to an ACL (present ones are unchanged)",
-		Long: `Add entries (IPv4 addresses or CIDR blocks) to the ACL (name or id). A bare
-address is written as /32; a block with host bits set and IPv6 are exit
-code 2. Entries the ACL holds already are unchanged (ALB refuses a whole
-batch that repeats one). The others are added 20 per call, waiting for the
-ACL to be Available after each. A full ACL refuses the batch as a whole;
-the message quotes the account's limit (500 entries by default).
---description is set on every entry added.`,
-		Example: "  polyctl aliyun alb acl entry add office-allow 203.0.113.0/24 198.51.100.7 --description office",
-		Args:    app.MinArgsOrInteractive(rt, 2),
+		Short: "Add IPv4 addresses or CIDR blocks to an ACL",
+		Long: help(docALB,
+			`Add entries to an ACL. An entry the ACL already has is unchanged.`,
+			aclEntryArgsHelp,
+			`--description is set on every entry added.`,
+			`On a terminal:
+  Leave <acl> out to choose the ACL from a list, and the entries to
+  type them, one per line.`,
+			`An ACL that would get too many entries takes none of them: an account
+has 500 entries per ACL unless you had the limit raised.`),
+		Example: `  polyctl aliyun alb acl entry add office-allow 203.0.113.0/24
+
+  # a block and a single address, with a description
+  polyctl aliyun alb acl entry add office-allow 203.0.113.0/24 \
+    198.51.100.7 --description office`,
+		Args: app.MinArgsOrInteractive(rt, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			sc, err := openALBScope(ctx, rt, region)
@@ -2501,7 +2681,7 @@ the message quotes the account's limit (500 entries by default).
 		},
 	}
 	cmd.Flags().StringVar(&desc, "description", "", "description of the entries added")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -2509,12 +2689,15 @@ func albACLEntryRemoveCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "remove <acl> <cidr>...",
-		Short: "Remove entries from an ACL (missing ones are unchanged)",
-		Long: `Remove entries (IPv4 addresses or CIDR blocks, normalized like entry add: a bare
-address is its /32) from the ACL (name or id). Entries the ACL does not hold
-are unchanged. The others are removed 20 per call, waiting for the ACL to
-be Available after each.`,
-		Example: "  polyctl aliyun alb acl entry remove office-allow 198.51.100.7",
+		Short: "Remove entries from an ACL",
+		Long: help(docALB,
+			`Remove entries from an ACL. An entry the ACL does not have is
+unchanged.`,
+			aclEntryArgsHelp,
+			`On a terminal:
+  Leave <acl> out to choose the ACL from a list, and the entries to
+  tick them in a list.`),
+		Example: `  polyctl aliyun alb acl entry remove office-allow 198.51.100.7`,
 		Args:    app.MinArgsOrInteractive(rt, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -2589,6 +2772,6 @@ be Available after each.`,
 			return rt.Ensure(ctx, "aliyun.alb.acl.entry.remove", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }

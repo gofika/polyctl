@@ -283,17 +283,17 @@ Always read live, except `load-balancer list` (inventory, every region). A liste
 
 - `list` shows `ID`, `NAME`, `STATUS`, `VPC`, `REGION`, `DNS_NAME`; `--name` matches a substring.
 - `get` finds the load balancer through the inventory (or `--region` directly). JSON: `{"id", "name", "status", "region", "vpc_id", "dns_name", "address_type", "edition", "resource_group_id", "deletion_protection", "addresses": [{"zone", "vswitch_id", "allocation_id", "ip"}], "profile", "listeners": [{"id", "protocol", "port", "status", "certificate_id"}]}`.
-- `create <name>` creates an Internet-facing IPv4 Standard load balancer in `--vpc` with exactly two `--zone-mapping <zone-id>:<vswitch-id>:<eip-allocation-id>`. It creates nothing else (use `ensure`). The EIPs must share one ISP.
-- `update` renames (`--name`) or toggles `--deletion-protection`. It asks nothing.
-- `delete` asks first. One with listeners needs `--force`. Deletion protection is exit code 1 (turn it off with `update --deletion-protection=false`). Server groups are kept; EIPs are unbound but stay billed.
+- `create <name>` creates an Internet-facing IPv4 Standard load balancer in `--vpc` with exactly two `--zone-mapping <zone-id>:<vswitch-id>:<eip-allocation-id>`. It creates nothing else (use `ensure`). The EIPs must share one ISP. A load balancer of the name in the region is exit code 1. `--wait` waits until it is `Active` (about 45 seconds). On a terminal a missing name is asked for, a missing `--vpc` is chosen from the `Available` VPCs, and each missing `--zone-mapping` is chosen: an `Available` vSwitch of the VPC in a zone that offers ALB (another zone than the first mapping's), then an idle EIP (of the first EIP's ISP for the second). Nothing to choose from is exit code 2, naming the flag.
+- `update` renames (`--name`; a name another load balancer of the region holds is exit code 1) or toggles `--deletion-protection`. It asks for no confirmation; on a terminal, without either flag, it asks what to change. After a rename it waits until the load balancer is `Active` again (not with `--no-wait`).
+- `delete` asks first. One with listeners needs `--force` (exit code 2 without it); ALB deletes the listeners with the load balancer. Deletion protection is exit code 1 (turn it off with `update --deletion-protection=false`). Server groups are kept; EIPs are unbound but stay billed.
 
 **`load-balancer ensure <domain> --service <ecs>`** makes sure a dual-zone load balancer with HTTP and HTTPS listeners serves the instance.
 
 - The instance and (for HTTPS) the certificate are checked first; a missing one is exit code 4 and nothing is created.
-- Name: `naming.aliyun_alb_load_balancer` (`lb-{name}`, dots of the domain become hyphens; a wildcard domain is exit code 2). An existing one is used as it is.
-- A new one goes into the instance's VPC, in two zones (`--zones`, else the first two offering ALB; fewer than two is exit code 7), each with a `naming.aliyun_vswitch` vSwitch (created if missing) and an EIP (an idle unnamed EIP of `defaults.aliyun.eip.isp` is reused, else one is allocated). `--eips` only accepts 2.
-- Server group `naming.aliyun_alb_server_group` (`{service}-http`, or `--server-group`) gets the instance on port 80 if it has no servers. With `--https-backend` the HTTPS listener forwards to its own HTTPS group on port 443 (`{service}-https`).
-- Listeners: `--listener <protocol>:<port>` (default `http:80` and `https:443`). An existing HTTPS listener's default certificate is replaced if it differs.
+- Name: `naming.aliyun_alb_load_balancer` (`lb-{name}`, dots of the domain become hyphens; a wildcard domain is exit code 2). An existing one is used as it is (its VPC, zones and EIPs are not touched); one that is not `Active` yet is waited for, an `Inactive` one is exit code 1.
+- A new one goes into the instance's VPC (`--vpc` has to be that VPC), in two zones (`--zones`, else the first two offering ALB; fewer than two is exit code 7), each with a `naming.aliyun_vswitch` vSwitch (created if missing) and an EIP (an idle unnamed EIP of `defaults.aliyun.eip.isp` is reused, else one is allocated). `--eips` only accepts 2. A new EIP is `BGP_PRO`, 200 Mbps, pay by traffic unless `defaults.aliyun.eip` says otherwise. The load balancer is waited for until it is `Active` (polled every 5 seconds, bounded by `--timeout`); `--no-wait` skips the wait and every later step. Nothing created is rolled back when a later step fails: run `ensure` again. EIPs allocated for a load balancer whose creation failed are named on stderr; they stay idle and billed until the next run reuses them.
+- Server group `naming.aliyun_alb_server_group` (`{service}-http`, or `--server-group`) is created when missing (health check and session persistence off) and gets the instance on port 80 if it has no servers; a group that has servers is left as it is. With `--https-backend` the HTTPS listener forwards to its own HTTPS group on port 443 (`{service}-https`: the name of the HTTP group without a trailing `-http`, plus `-https`).
+- Listeners: `--listener <protocol>:<port>` (default `http:80` and `https:443`). A missing listener is created and waited for until it is `Running`. A listener matches by protocol and port; `http:80` and `https:443` otherwise take an existing listener of their protocol whatever its port. Of an existing listener only the default certificate of an HTTPS one is compared, and replaced if it differs.
 - Certificate: `--cert`, else the latest valid certificate uploaded for the domain's root (named `upload_<root>_<date>`, or whose common name matches). `ensure` never issues one: run `polyctl cert ensure` and `aliyun cas certificate upload` first.
 - DNS is not written: the last row `dns/addresses  skipped` names the addresses to point the domain to (use `polyctl dns ensure`).
 - JSON adds `"load_balancer": {"id", "name", "dns_name"}` and `"addresses"`.
@@ -302,18 +302,18 @@ Always read live, except `load-balancer list` (inventory, every region). A liste
 
 - Certificate ids: in `cn-hongkong` listeners need `<id>-ap-southeast-1`; elsewhere polyctl uses the bare id. `--cert` takes either form. `defaults.aliyun.cas_region` overrides the store. Only the `cn-hongkong` rule is verified: in another region outside the Chinese mainland (such as `ap-southeast-1` or `us-east-1`), if a listener reports the certificate not found or refuses it, set `defaults.aliyun.cas_region` to `ap-southeast-1`.
 - `list --lb` (required) shows `ID`, `PROTOCOL`, `PORT`, `STATUS`, `SERVER_GROUPS`; `get` adds certificates.
-- `create` needs `--lb`, `--listener` and `--server-group`; HTTPS needs `--cert`. A port already in use is exit code 1.
-- `update` changes `--server-group` and/or `--cert`. `cert set` sets the default certificate of an HTTPS listener. `delete` asks first.
+- `create` needs `--lb`, `--listener` and `--server-group`; HTTPS needs `--cert`, HTTP takes none. A port already in use is exit code 1. `create`, `update` and `cert set` wait up to a minute for the listener to be `Running` (a listener that is still `Configuring` refuses the next write). On a terminal what is missing is chosen from the load balancers, the `Available` server groups of the load balancer's VPC and the uploaded certificates.
+- `update` changes `--server-group` and/or `--cert`. `cert set` sets the default certificate of an HTTPS listener; a value the listener holds already is `unchanged`. `delete` asks first.
 
 **Server groups**
 
-- `create <name> --vpc --protocol HTTP|HTTPS` (health check and session persistence off). `delete` asks first; a group a listener uses is exit code 1.
-- `server add <group> --instance <ecs> --port <n>`: the instance must be in the group's VPC.
-- `update` changes `--name`, `--scheduler` (`Wrr`, `Wlc`, `Sch`), `--health-check[=false]`, `--health-check-path` (starts with `/`; needs the health check on) and `--sticky-session[=false]`. Other settings are left to the console.
+- `create <name> --vpc --protocol HTTP|HTTPS` creates a group of type `Instance` (health check and session persistence off). A second group of one name in the same VPC is exit code 1. `delete` asks first; a group a listener uses is exit code 1.
+- `server add <group> --instance <ecs> --port <n>`: the instance must be in the group's VPC (exit code 1 otherwise); one already in the group on that port is `unchanged`.
+- `update` changes `--name`, `--scheduler` (`Wrr`, `Wlc`, `Sch`), `--health-check[=false]`, `--health-check-path` (starts with `/`; needs the health check on) and `--sticky-session[=false]`. A name another group of the VPC holds is exit code 1. After a change the command waits up to a minute for the group to be `Available` again. On a terminal, without any of these flags, it asks what to change, with the current value of each. Other settings are left to the console.
 
 **ACLs**
 
-- `create`, `delete` (asks first), `entry add <acl> <cidr>...`, `entry remove <acl> <cidr>...`. Entries are IPv4 addresses or CIDR blocks (a bare address becomes `/32`; IPv6 or host bits set is exit code 2).
+- `create`, `delete` (asks first), `entry add <acl> <cidr>...`, `entry remove <acl> <cidr>...`. Entries are IPv4 addresses or CIDR blocks (a bare address becomes `/32`; IPv6 or host bits set is exit code 2). Entries the ACL holds already are `unchanged` (ALB refuses a whole batch that repeats one); the others are added or removed 20 per call, waiting for the ACL to be `Available` after each. A full ACL refuses the batch as a whole; the message quotes the account's limit (500 entries by default). `create` refuses a second ACL of one name (exit code 1).
 - polyctl does not bind an ACL to a listener; it takes effect only once bound.
 
 ## Certificates (CAS)
