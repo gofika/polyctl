@@ -19,16 +19,30 @@ import (
 func Command(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "aliyun",
-		Short: "Alibaba Cloud native commands",
-		Long: `Alibaba Cloud native commands: the identity check, Alibaba Cloud DNS (alidns)
-domains and records, the domain registrar, ECS instances, security groups and
-key pairs, VPCs, vSwitches, elastic IP addresses, Application Load Balancers
-(ALB) and the certificates uploaded to Certificate Management Service (CAS). The profile is chosen with --profile (or the current/only aliyun
-profile); listing commands read the local inventory unless --refresh is given
-or the data has expired.`,
+		Short: "Manage Alibaba Cloud: DNS, domains, ECS, VPCs, EIPs, ALB and CAS",
+		Long: help("",
+			`Manage what Alibaba Cloud has of its own: Alibaba Cloud DNS domains and
+records, registered domains, ECS instances with their security groups
+and key pairs, VPCs and vSwitches, elastic IP addresses, Application
+Load Balancers and the certificates uploaded to CAS.`,
+			`Start here:
+  polyctl aliyun whoami             check the login and show the account
+  polyctl aliyun ecs instance list  list the instances of your region
+  polyctl aliyun dns domain list    list the DNS domains`,
+			app.PlatformAccountHelp("Alibaba Cloud account"),
+			`Region:
+  Regional commands work in the region of your login; --region names
+  another one. A command that takes the name or id of an instance or
+  of a load balancer finds its account and region itself.`,
+			`Names:
+  Alibaba Cloud does not keep names unique. A name that several
+  resources have is asked about on a terminal. In scripts it is exit
+  code 5: pass the id.`,
+			`Most lists come from the local inventory while it is fresh; --refresh
+reads them from Alibaba Cloud again.`),
 	}
 	cmd.AddCommand(
-		app.WhoamiCommand(rt, platform.Aliyun, "On Alibaba Cloud this calls sts GetCallerIdentity and reports the account,\nthe ARN and the identity type."),
+		app.WhoamiCommand(rt, platform.Aliyun, "On Alibaba Cloud it shows the account id, the ARN and the identity type of\nthe login."),
 		newDNSCmd(rt), newDomainCmd(rt), newECSCmd(rt), newVPCCmd(rt), newEIPCmd(rt), newALBCmd(rt), newCASCmd(rt))
 	return cmd
 }
@@ -89,10 +103,25 @@ type recordList struct {
 }
 
 func newDNSCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "dns", Short: "Alibaba Cloud DNS (alidns) domains and records"}
-	domain := &cobra.Command{Use: "domain", Short: "DNS domains hosted on alidns"}
+	cmd := &cobra.Command{Use: "dns", Short: "Manage Alibaba Cloud DNS domains and their records",
+		Long: help(docDNS,
+			`Manage the domains hosted on Alibaba Cloud DNS (Alidns) and their
+records.`,
+			`Start here:
+  polyctl aliyun dns domain list             list the DNS domains
+  polyctl aliyun dns record list <domain>    list the records of one
+  polyctl aliyun dns record create <domain>  add a record to it`)}
+	domain := &cobra.Command{Use: "domain", Short: "List the domains hosted on Alibaba Cloud DNS",
+		Long: help(docDNS,
+			`List the domains hosted on Alibaba Cloud DNS. A DNS domain is what
+other platforms call a zone.`)}
 	domain.AddCommand(newDNSDomainListCmd(rt))
-	record := &cobra.Command{Use: "record", Short: "Records of an alidns domain"}
+	record := &cobra.Command{Use: "record", Short: "List, create, update and delete the records of a DNS domain",
+		Long: help(docDNS,
+			`List, create, update and delete the records of a domain hosted on
+Alibaba Cloud DNS.`,
+			`A record can exist once per resolution line (default, telecom, unicom,
+mobile, oversea, ...): the line says which visitors get the record.`)}
 	record.AddCommand(newDNSRecordListCmd(rt), newDNSRecordCreateCmd(rt), newDNSRecordUpdateCmd(rt), newDNSRecordDeleteCmd(rt))
 	cmd.AddCommand(domain, record)
 	return cmd
@@ -101,8 +130,16 @@ func newDNSCmd(rt *app.Runtime) *cobra.Command {
 func newDNSDomainListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List DNS domains (zones) hosted on alidns",
-		Args:  cobra.NoArgs,
+		Short: "List the DNS domains of the account",
+		Long: help(docDNS,
+			`List the domains hosted on Alibaba Cloud DNS, with their edition,
+record count and nameservers.`,
+			inventoryHelp("domains")),
+		Example: `  polyctl aliyun dns domain list
+
+  # read from Alibaba Cloud again, as JSON
+  polyctl aliyun dns domain list --refresh -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := rt.ProfileFor(platform.Aliyun)
 			if err != nil {
@@ -159,8 +196,21 @@ func newDNSRecordListCmd(rt *app.Runtime) *cobra.Command {
 	var typ, name string
 	cmd := &cobra.Command{
 		Use:   "list <domain>",
-		Short: "List the records of an alidns domain",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "List the records of a DNS domain",
+		Long: help(docDNS,
+			`List the records of a DNS domain, with the value, TTL, resolution line,
+status and id of each.`,
+			inventoryHelp("records"),
+			`--name and --type keep the records of one name, of one type, or of both.`,
+			app.DomainArgHelp),
+		Example: `  polyctl aliyun dns record list example.com
+
+  # only the A records of www
+  polyctl aliyun dns record list example.com --name www --type A
+
+  # read from Alibaba Cloud again, as JSON
+  polyctl aliyun dns record list example.com --refresh -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.Aliyun, platform.ResZone, nil)
 			if err != nil {
@@ -217,8 +267,8 @@ func newDNSRecordListCmd(rt *app.Runtime) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "filter by record type")
-	cmd.Flags().StringVar(&name, "name", "", "filter by record name (relative, @ or FQDN)")
+	cmd.Flags().StringVar(&typ, "type", "", "only the records of this type")
+	cmd.Flags().StringVar(&name, "name", "", "only the records of this name: relative (www), @ or a full name")
 	return cmd
 }
 
@@ -238,17 +288,21 @@ func newDNSRecordCreateCmd(rt *app.Runtime) *cobra.Command {
 	var ttl, priority int
 	cmd := &cobra.Command{
 		Use:   "create <domain> <name> <type> <value>",
-		Short: "Create a record in an alidns domain",
-		Long: `Create one record in <domain>.
-
-` + app.RecordArgsHelp("domain") + `
-
-` + app.PlatformRecordTypesHelp(platform.Aliyun) + `
-
-` + app.RecordAskHelp("domain"),
+		Short: "Create a record in a DNS domain",
+		Long: help(docDNS,
+			`Create one record in <domain>.`,
+			app.RecordArgsHelp("domain"),
+			app.PlatformRecordTypesHelp(platform.Aliyun),
+			app.RecordAskHelp("domain")),
 		Example: `  polyctl aliyun dns record create example.com www A 203.0.113.10
-  polyctl aliyun dns record create example.com @ MX mail.example.com --priority 10
-  polyctl aliyun dns record create example.com www CNAME target.example.net --line telecom`,
+
+  # an MX record at the apex, with its priority
+  polyctl aliyun dns record create example.com @ MX mail.example.com \
+    --priority 10
+
+  # a record that only visitors on one resolution line get
+  polyctl aliyun dns record create example.com www CNAME cdn.example.net \
+    --line telecom`,
 		Args:              app.RecordArgsOrInteractive(rt, 1, 1),
 		ValidArgsFunction: app.CompleteRecordArgs(app.CompleteDomainArg(rt, platform.Aliyun), platform.Aliyun),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -298,9 +352,9 @@ func newDNSRecordCreateCmd(rt *app.Runtime) *cobra.Command {
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds (0 = alidns default, 600)")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority for MX records (1-50)")
-	cmd.Flags().StringVar(&line, "line", "", "resolution line (default, telecom, unicom, mobile, oversea, ...)")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds; 0 takes the default of Alibaba Cloud DNS, 600")
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, 1-50")
+	cmd.Flags().StringVar(&line, "line", "", "resolution line: default, telecom, unicom, mobile, oversea, ...")
 	return cmd
 }
 
@@ -341,21 +395,27 @@ func newDNSRecordUpdateCmd(rt *app.Runtime) *cobra.Command {
 	changeFlags := []string{"value", "ttl", "priority", "line", "name", "type"}
 	cmd := &cobra.Command{
 		Use:   "update <domain> [<name> [<type> [<value>]]]",
-		Short: "Update one record (fields that are not given keep their value)",
-		Long: `Update one record of <domain>: the record of <name>, or the one with --id.
-Only the fields given with flags are changed; the positional <type> and
-<value> say which record is meant, --type and --value what it becomes.
+		Short: "Update one record of a DNS domain",
+		Long: help(docDNS,
+			`Update one record of <domain>: the record of <name>, or the one with --id.
+Flags say what changes; <type> and <value> only say which record is meant.`,
+			recordTargetHelp,
+			`A record can exist once per resolution line. --current-line says which
+line the record is on, when records of the name differ in nothing else;
+--line moves the record to another line.`,
+			app.RecordUpdateHelp("domain")),
+		Example: `  # the only record of www gets a new value
+  polyctl aliyun dns record update example.com www --value 203.0.113.20
 
-` + recordTargetHelp + `
+  # one of several A records of www, named by its value
+  polyctl aliyun dns record update example.com www A 203.0.113.10 \
+    --value 203.0.113.20
 
-A record can exist once per resolution line. --current-line says which line
-the record meant is on, and is needed only when records of the name differ in
-nothing else; --line is the line the record is moved to.
+  # the record on one resolution line gets a new TTL
+  polyctl aliyun dns record update example.com www A \
+    --current-line telecom --ttl 900
 
-` + app.RecordUpdateHelp("domain"),
-		Example: `  polyctl aliyun dns record update example.com www --value 203.0.113.20
-  polyctl aliyun dns record update example.com www A 203.0.113.10 --value 203.0.113.20
-  polyctl aliyun dns record update example.com www A --current-line telecom --ttl 900
+  # by id, as "dns record list" shows it: move it to another line
   polyctl aliyun dns record update example.com --id 9001 --line unicom`,
 		Args:              recordTargetForm.ArgsOrInteractive(rt),
 		ValidArgsFunction: recordTargetForm.Complete(rt, app.CompleteDomainArg(rt, platform.Aliyun), platform.Aliyun),
@@ -443,12 +503,12 @@ nothing else; --line is the line the record is moved to.
 		},
 	}
 	cmd.Flags().StringVar(&id, "id", "", "update the record with this id")
-	cmd.Flags().StringVar(&currentLine, "current-line", "", "the resolution line the record is on, to tell records apart")
+	cmd.Flags().StringVar(&currentLine, "current-line", "", "resolution line the record is on, to tell records apart")
 	cmd.Flags().StringVar(&typ, "type", "", "new record type")
-	cmd.Flags().StringVar(&name, "name", "", "new record name relative to the domain (www, @)")
+	cmd.Flags().StringVar(&name, "name", "", "new record name, relative to the domain (www, @)")
 	cmd.Flags().StringVar(&value, "value", "", "new record value")
 	cmd.Flags().IntVar(&ttl, "ttl", 0, "new TTL in seconds")
-	cmd.Flags().IntVar(&priority, "priority", 0, "new priority for MX records")
+	cmd.Flags().IntVar(&priority, "priority", 0, "new priority of an MX record, 1-50")
 	cmd.Flags().StringVar(&line, "line", "", "new resolution line")
 	return cmd
 }
@@ -467,22 +527,24 @@ func newDNSRecordDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var id, line string
 	cmd := &cobra.Command{
 		Use:   "delete <domain> [<name> [<type> [<value>]]]",
-		Short: "Delete the records of a name (optionally of one type, value and line), or one record by --id",
-		Long: `Delete the records of <name> in <domain>, or the one record with --id.
+		Short: "Delete records of a DNS domain by name, or one record by id",
+		Long: help(docDNS,
+			`Delete the records of <name> in <domain>, or the one record with --id.`,
+			recordTargetHelp,
+			`A record can exist once per resolution line. --line deletes the records
+on that line only, when records of the name differ in nothing else.`,
+			app.RecordDeleteHelp("domain")),
+		Example: `  # every record of www, when they are of one type
+  polyctl aliyun dns record delete example.com www
 
-` + recordTargetHelp + `
-
-A record can exist once per resolution line. --line deletes the records on
-that line only, and is needed only when records of the name differ in nothing
-else.
-
-` + app.RecordDeleteHelp("domain") + `
-
---dry-run reports what would be deleted and asks nothing.`,
-		Example: `  polyctl aliyun dns record delete example.com www
+  # the A records of www, or one of them by its value
   polyctl aliyun dns record delete example.com www A
   polyctl aliyun dns record delete example.com www A 203.0.113.10
+
+  # only the record on one resolution line
   polyctl aliyun dns record delete example.com www A --line telecom
+
+  # by id, as "dns record list" shows it
   polyctl aliyun dns record delete example.com --id 9001`,
 		Args:              recordTargetForm.ArgsOrInteractive(rt),
 		ValidArgsFunction: recordTargetForm.Complete(rt, app.CompleteDomainArg(rt, platform.Aliyun), platform.Aliyun),
@@ -541,8 +603,18 @@ type domainList struct {
 }
 
 func newDomainCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "domain", Short: "Registered domains (Alibaba Cloud domain registrar)"}
-	ns := &cobra.Command{Use: "ns", Short: "Nameservers of a registered domain"}
+	cmd := &cobra.Command{Use: "domain", Short: "Inspect registered domains and set their nameservers",
+		Long: help(docDNS,
+			`Inspect the domains registered with Alibaba Cloud, and set their
+nameservers.`,
+			`Start here:
+  polyctl aliyun domain list             list the registered domains
+  polyctl aliyun domain get <domain>     show one domain
+  polyctl aliyun domain ns get <domain>  show its nameservers`)}
+	ns := &cobra.Command{Use: "ns", Short: "Show and replace the nameservers of a registered domain",
+		Long: help(docDNS,
+			`Show the nameservers a registered domain has at the registrar, or
+replace them.`)}
 	ns.AddCommand(newDomainNSGetCmd(rt), newDomainNSSetCmd(rt))
 	cmd.AddCommand(newDomainListCmd(rt), newDomainGetCmd(rt), ns)
 	return cmd
@@ -559,8 +631,13 @@ type nameserversResult struct {
 func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <domain>",
-		Short: "Show the nameservers of a registered domain (local inventory when fresh or --offline)",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show the nameservers of a registered domain",
+		Long: help(docDNS,
+			`Show the nameservers a registered domain has at the registrar.`,
+			inventoryHelp("nameservers"),
+			app.DomainArgHelp),
+		Example: `  polyctl aliyun domain ns get example.com`,
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.Aliyun, platform.ResDomain, nil)
 			if err != nil {
@@ -590,8 +667,16 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 func newDomainListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List domains registered with Alibaba Cloud",
-		Args:  cobra.NoArgs,
+		Short: "List the domains registered in the account",
+		Long: help(docDNS,
+			`List the domains registered with Alibaba Cloud in the account, with
+their status, expiry date and nameservers.`,
+			inventoryHelp("domains")),
+		Example: `  polyctl aliyun domain list
+
+  # read from Alibaba Cloud again, as JSON
+  polyctl aliyun domain list --refresh -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prof, err := rt.ProfileFor(platform.Aliyun)
 			if err != nil {
@@ -704,8 +789,17 @@ func upsertDomain(rt *app.Runtime, ctx context.Context, prof string, d *platform
 func newDomainGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <domain>",
-		Short: "Show a registered domain (QueryDomainByDomainName, or the local inventory when fresh)",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show the details of a registered domain",
+		Long: help(docDNS,
+			`Show a registered domain: its status, expiry date, nameservers,
+transfer lock and WHOIS privacy.`,
+			inventoryHelp("details"),
+			app.DomainArgHelp),
+		Example: `  polyctl aliyun domain get example.com
+
+  # as JSON
+  polyctl aliyun domain get example.com -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.Aliyun, platform.ResDomain, nil)
 			if err != nil {
@@ -727,11 +821,17 @@ func newDomainGetCmd(rt *app.Runtime) *cobra.Command {
 
 func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "set <domain> <nameserver>...",
-		Short:   "Replace the nameservers of a registered domain",
-		Long:    "Replace the nameservers of <domain> with the ones given.\n" + app.NameserverHelp,
-		Example: "  polyctl aliyun domain ns set example.com ns1.example.net ns2.example.net",
-		Args:    app.NameserverArgsOrInteractive(rt),
+		Use:   "set <domain> <nameserver>...",
+		Short: "Replace the nameservers of a registered domain",
+		Long: help(docDNS,
+			"Replace the nameservers of <domain> at the registrar with the ones given.\n"+app.NameserverHelp,
+			app.NameserverSetHelp),
+		Example: `  polyctl aliyun domain ns set example.com ns1.example.net ns2.example.net
+
+  # show the change and make none
+  polyctl aliyun domain ns set example.com ns1.example.net,ns2.example.net \
+    --dry-run`,
+		Args: app.NameserverArgsOrInteractive(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.Aliyun, platform.ResDomain, nil)
 			if err != nil {
@@ -793,8 +893,29 @@ func instanceGrid(list []Instance) output.Grid {
 }
 
 func newECSCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "ecs", Short: "Elastic Compute Service: instances, security groups, key pairs and images"}
-	instance := &cobra.Command{Use: "instance", Short: "ECS instances"}
+	cmd := &cobra.Command{Use: "ecs", Short: "Manage ECS instances, security groups, key pairs and images",
+		Long: help(docInstances,
+			`Manage Elastic Compute Service (ECS): instances, the security groups
+and key pairs they use, and the public images they are created from.`,
+			`Start here:
+  polyctl aliyun ecs instance list           list the instances
+  polyctl aliyun ecs instance ensure <name>  create one with all it needs
+  polyctl aliyun ecs instance get <name|id>  show one instance`)}
+	instance := &cobra.Command{Use: "instance", Short: "Create, inspect, resize, start, stop and delete ECS instances",
+		Long: help(docInstances,
+			`Manage ECS instances: create, inspect, start, stop, resize and delete
+them, and manage how you log in to them.`,
+			`An instance is named by its name or its id (i-...). polyctl finds its
+account and region itself, in the Alibaba Cloud accounts of all your
+profiles. --profile limits the search to one account.`,
+			sameNameHelp("instances", "the id"),
+			`Create:
+  - ensure creates the instance with all it needs: key pair, VPC,
+    vSwitches, security group and EIP.
+  - create uses a vSwitch and a security group that exist.`,
+			`Log in:
+  - ssh-key lists, adds and removes the SSH keys of a Linux instance.
+  - password shows the login of a Windows instance polyctl created.`)}
 	instance.AddCommand(newECSListCmd(rt), ecsGetCmd(rt), ecsCreateCmd(rt), ecsDeleteCmd(rt), ecsRebootCmd(rt), ecsResizeCmd(rt),
 		newECSStartCmd(rt), newECSStopCmd(rt), ecsEnsureCmd(rt), ecsPasswordCmd(rt), ecsSSHKeyCmd(rt))
 	cmd.AddCommand(instance, newSecurityGroupCmd(rt), newKeyPairCmd(rt), newImageCmd(rt))
@@ -805,8 +926,16 @@ func newECSListCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List ECS instances in the profile region (or --region)",
-		Args:  cobra.NoArgs,
+		Short: "List the ECS instances of a region",
+		Long: help(docInstances,
+			`List the ECS instances of the region of your login, or of --region, in
+every state.`,
+			inventoryHelp("instances")),
+		Example: `  polyctl aliyun ecs instance list
+
+  # another region, as JSON
+  polyctl aliyun ecs instance list --region cn-hongkong -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prof, err := rt.ProfileFor(platform.Aliyun)
 			if err != nil {
@@ -844,7 +973,7 @@ func newECSListCmd(rt *app.Runtime) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -891,25 +1020,32 @@ func newECSPowerCmd(rt *app.Runtime, verb string) *cobra.Command {
 	if verb == "stop" {
 		want = instStopped
 	}
-	title := strings.ToUpper(verb[:1]) + verb[1:]
-	long := title + ` an ECS instance, found like get finds it. An instance that is ` + want + `
-already is unchanged (exit code 0). --wait waits until it is ` + want + ` (polled
-every 2 seconds, bounded by --timeout).`
-	if verb == "stop" {
-		long += `
+	short, long, example := "Start a stopped ECS instance", help(docInstances,
+		`Start a stopped ECS instance. An instance that runs already is reported
+unchanged.`,
+		instanceArgHelp,
+		`--wait waits until the instance runs.`), `  polyctl aliyun ecs instance start site-a
 
-In the interactive flow the stop is confirmed first (default no); --yes
-skips the question. In the non-interactive flow (no terminal,
---non-interactive or POLYCTL_NON_INTERACTIVE=1) nothing is asked: --yes is
-required, and without it the command is a usage error (exit code 2) raised
-before the account is opened. A declined confirmation is exit code 0.
---force stops the instance hard (ForceStop: like pulling the power).`
+  # wait until it runs
+  polyctl aliyun ecs instance start site-a --wait`
+	if verb == "stop" {
+		short, long, example = "Stop a running ECS instance", help(docInstances,
+			`Stop a running ECS instance. It is unavailable until you start it again;
+an instance that is stopped already is reported unchanged.`,
+			instanceArgHelp,
+			confirmHelp("  You confirm the stop."),
+			`--force cuts the power instead of shutting the system down.
+--wait waits until the instance is stopped.`), `  polyctl aliyun ecs instance stop site-a
+
+  # in a script: no question, and wait until it is stopped
+  polyctl aliyun ecs instance stop site-a --yes --wait`
 	}
 	cmd := &cobra.Command{
-		Use:   verb + " <name|id>",
-		Short: title + " an ECS instance",
-		Long:  long,
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Use:     verb + " <name|id>",
+		Short:   short,
+		Long:    long,
+		Example: example,
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := w.Resolve(cmd)
@@ -985,9 +1121,9 @@ before the account is opened. A declined confirmation is exit code 0.
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	if verb == "stop" {
-		cmd.Flags().BoolVar(&force, "force", false, "force stop (like pulling the power)")
+		cmd.Flags().BoolVar(&force, "force", false, "cut the power instead of shutting the system down")
 	}
 	app.AddWaitFlags(cmd, &w, false, defaultInstanceTimeout)
 	return cmd

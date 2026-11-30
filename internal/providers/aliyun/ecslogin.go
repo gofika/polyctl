@@ -143,13 +143,9 @@ func ecsPasswordCmd(rt *app.Runtime) *cobra.Command {
 		Platform:     platform.Aliyun,
 		Tree:         ecsInstanceTree,
 		LocationFlag: "region",
-		Detail: `Alibaba Cloud ECS: create and ensure of a Windows instance (--os windows,
-or an --image whose OSType is windows) generate the password of
-Administrator (20 characters from crypto/rand) and set it in RunInstances,
-so the instance is ready to log in to (RDP) once it is Running. Alibaba
-Cloud never shows an instance password: for an instance polyctl did not
-create, or whose stored credentials are gone, reset the password in the
-ECS console. Deleting the instance with polyctl removes its stored
-credentials.`,
+		Detail: `On Alibaba Cloud, "instance create" and "instance ensure" set the
+password of Administrator when they create a Windows instance. Alibaba
+Cloud never shows a password: for an instance polyctl did not create,
+reset the password in the ECS console.`,
 	})
 }

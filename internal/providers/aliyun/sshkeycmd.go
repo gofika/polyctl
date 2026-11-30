@@ -54,19 +54,12 @@ func ecsSSHKeyCmd(rt *app.Runtime) *cobra.Command {
 	return app.SSHKeyCommands(rt, app.SSHKeyCommand{
 		Platform: platform.Aliyun,
 		Tree:     ecsInstanceTree,
-		Detail: `Alibaba Cloud ECS: the login user is the one the instance was created
-with (DescribeInstances ImageOptions.LoginAsNonRoot): ecs-user for an
-instance created to log in as ecs-user, which cannot log in as root;
-otherwise root, then ecs-user. Pass --login-user for a user added by hand.
-The key pair is the one bound to the instance (ecs:DescribeKeyPairs,
-matched by public key); it stays as it is: these commands only edit
-authorized_keys, which needs no restart. Without a local private key of
-it, no other local key is tried; the keys are reached through Cloud
-Assistant (ecs:RunCommand of a shell script, run as root, the key script
-as the target user; ecs:DescribeInvocationResults) when the instance's
-agent is online (ecs:DescribeCloudAssistantStatus).`,
+		Detail: `On Alibaba Cloud polyctl logs in as the user the instance was created
+for, root or ecs-user; --login-user names a user you added. Without the
+private key of the key pair, polyctl reaches the keys through Cloud
+Assistant, when its agent runs on the instance.`,
 		Flags: func(cmd *cobra.Command) {
-			cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+			cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 		},
 		Resolve: func(ctx context.Context, arg string) (*app.SSHKeyInstance, error) {
 			if arg == "" {

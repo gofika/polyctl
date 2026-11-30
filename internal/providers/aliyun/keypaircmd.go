@@ -25,12 +25,15 @@ const (
 func newKeyPairCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "key-pair",
-		Short: "ECS SSH key pairs (regional)",
-		Long: `ECS SSH key pairs. A key pair belongs to one region: --region picks it (the
-profile's region by default); a key used in several regions is imported in
-each. ECS imports RSA, ECDSA and ED25519 public keys and never returns them:
-key pairs are compared by fingerprint (the MD5 of the key). A key pair is
-never replaced or deleted by polyctl.`,
+		Short: "List and import the SSH key pairs of ECS",
+		Long: help(docKeyPairs,
+			`Manage the SSH key pairs of ECS: the public keys that new Linux
+instances are created with.`,
+			`Start here:
+  polyctl aliyun ecs key-pair list           list the key pairs
+  polyctl aliyun ecs key-pair ensure <name>  use or import your key`,
+			`A key pair belongs to one region: import a key in every region you
+use it in. polyctl never replaces or deletes a key pair.`),
 	}
 	cmd.AddCommand(keyPairListCmd(rt), keyPairImportCmd(rt), keyPairEnsureCmd(rt))
 	return cmd
@@ -86,10 +89,15 @@ func keyPairListCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the key pairs of a region (cached locally)",
-		Long: `List the key pairs of the profile's region, or of --region, with their
-fingerprint (MD5 of the key, lower-case hexadecimal) and creation time. The
-list is cached in the local inventory per region.`,
+		Short: "List the key pairs of a region",
+		Long: help(docKeyPairs,
+			`List the key pairs of the region of your login, or of --region, with
+their fingerprint and creation time.`,
+			inventoryHelp("key pairs")),
+		Example: `  polyctl aliyun ecs key-pair list
+
+  # another region, as JSON
+  polyctl aliyun ecs key-pair list --region cn-hongkong -o json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prof, err := rt.ProfileFor(platform.Aliyun)
@@ -127,7 +135,7 @@ list is cached in the local inventory per region.`,
 			return rt.Render(kps, func() output.Grid { return keyPairGrid(kps) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -137,21 +145,24 @@ func keyPairImportCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import <name>",
 		Short: "Import an SSH public key as a new key pair",
-		Long: `Import the public key of --ssh-key (the key itself) or --ssh-key-file (a .pub
-file) as the key pair <name>. The key is checked locally (Alibaba Cloud
-accepts almost any text): a malformed key or a private key is a usage error
-(exit code 2). A name that is taken is a usage error too (exit code 2, as on
-AWS), whatever key it holds: the existing key pair is never replaced;
-key-pair ensure reuses the key pair that already holds the key. On a
-terminal a missing key is picked from ~/.ssh/*.pub (type, fingerprint and
-comment shown, keys already registered marked), given as a path, or typed
-in itself ("Enter a public key...", one line, for a machine created for
-someone else). A key that a key pair already holds is pointed out: using
-that key pair imports nothing (unchanged, exit code 0), or the key is
-imported again when asked to. A missing <name> is asked, checked as it is
-typed (no default).`,
-		Example: "  polyctl aliyun ecs key-pair import ops --ssh-key-file ~/.ssh/id_ed25519.pub",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docKeyPairs,
+			`Import an SSH public key as the key pair <name>. The key is
+--ssh-key-file <path>, or --ssh-key with the key itself.`,
+			`A name that is taken is refused, whatever key it holds: a key pair is
+never replaced. "key-pair ensure" uses the key pair that already holds
+the key instead of importing it twice.`,
+			`On a terminal:
+  A missing key is chosen from ~/.ssh/*.pub, named as a file or typed
+  in, and a missing name is asked for. A key that a key pair already
+  holds is pointed out: you use that key pair or import the key again.`,
+			`In scripts:
+  <name> and a key flag are required (exit code 2 without them).`),
+		Example: `  polyctl aliyun ecs key-pair import ops --ssh-key-file ~/.ssh/id_ed25519.pub
+
+  # the key itself, in another region
+  polyctl aliyun ecs key-pair import alice --region cn-hongkong \
+    --ssh-key "ssh-ed25519 AAAA... alice@laptop"`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -216,7 +227,7 @@ typed (no default).`,
 		},
 	}
 	app.AddPublicKeyFlags(cmd, &keys)
-	cmd.Flags().StringVar(&region, "region", "", "region of the key pair (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -225,23 +236,31 @@ func keyPairEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "ensure [<name>]",
-		Short: "Make sure a key pair holding the public key exists (existing first)",
-		Long: `Make sure a key pair exists, reusing an existing one first:
+		Short: "Make sure a key pair holds your SSH public key",
+		Long: help(docKeyPairs,
+			`Make sure a key pair holds your SSH public key, without importing the
+key twice. Running the command again changes nothing.`,
+			`With a key (--ssh-key-file <path>, or --ssh-key with the key itself):
+  - A key pair that already holds the key is used, under its own name.
+  - Otherwise the key is imported as the key pair <name>.`,
+			`With <name> alone, the key pair of that name is used if it exists.`,
+			`On a terminal:
+  You are asked for a missing name, for a missing key, and which key
+  pair to use when several hold the key.`,
+			`In scripts:
+  - A key that no key pair holds needs <name>, and a key pair <name>
+    that does not exist needs a key (exit code 2 without it).
+  - A key that several key pairs hold needs <name> to choose one of
+    them (exit code 5 without it).`,
+			`A key pair <name> that holds another key is never replaced: the command
+fails (exit code 2).`),
+		Example: `  # use the key pair that holds this key, or import the key as ops
+  polyctl aliyun ecs key-pair ensure ops \
+    --ssh-key-file ~/.ssh/id_ed25519.pub
 
-- With a public key (--ssh-key or --ssh-key-file): the key pairs of the
-  region are compared with it by fingerprint (MD5 of the key). A key pair
-  that holds it is used as it is (unchanged, "matched by fingerprint"),
-  under its own name. When several do, <name> picks one of them; otherwise
-  a terminal asks, and the non-interactive flow is ambiguous (exit code 5).
-  When none does, the key is imported as <name>; without <name> a terminal
-  asks for the name and the non-interactive flow is a usage error (exit
-  code 2): no name is ever chosen for you.
-- With <name> only: an existing key pair is used; a missing one needs a
-  public key (asked for on a terminal, a usage error otherwise).
-
-A key pair <name> that holds another key is never replaced: exit code 2.`,
-		Example: `  polyctl aliyun ecs key-pair ensure ops --ssh-key-file ~/.ssh/id_ed25519.pub
-  polyctl aliyun ecs key-pair ensure --ssh-key-file ~/.ssh/id_ed25519.pub --dry-run`,
+  # show what would happen, and import nothing
+  polyctl aliyun ecs key-pair ensure ops \
+    --ssh-key-file ~/.ssh/id_ed25519.pub --dry-run`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -275,7 +294,7 @@ A key pair <name> that holds another key is never replaced: exit code 2.`,
 		},
 	}
 	app.AddPublicKeyFlags(cmd, &keys)
-	cmd.Flags().StringVar(&region, "region", "", "region of the key pair (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
