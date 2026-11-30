@@ -23,23 +23,51 @@ import (
 func elbv2Cmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "elbv2",
-		Short: "Elastic Load Balancing v2: load balancers, target groups and listeners",
-		Long: `Elastic Load Balancing v2 (Network and Application Load Balancers): load
-balancers, their target groups and listeners, and load-balancer ensure, which
-puts a Network Load Balancer in front of an EC2 instance in one command.
-
-A load balancer is named by its name, its ARN or its DNS name. Names are
-unique within an account and region only: without --region the inventory
-tells which account (and region) holds it, synced once when it does not
-know; several matches are ambiguous (exit code 5). Target groups and
-listeners are looked up in the profile's region (--region, or the region of
-an ARN).`,
+		Short: "Manage load balancers, their target groups and listeners",
+		Long: help(docELB,
+			`Manage Network and Application Load Balancers, the target groups they
+forward to and their listeners.`,
+			`Start here:
+  polyctl aws elbv2 load-balancer list           list the load balancers
+  polyctl aws elbv2 load-balancer get <name>     show one, with its targets
+  polyctl aws elbv2 load-balancer ensure <name>  put one before an instance`,
+			lbRefHelp+` A name that several load
+balancers have is asked about on a terminal. In scripts it is exit
+code 5: pass the ARN, --profile or --region.`,
+			`A target group is looked for in your default region, or in --region.
+A listener is named by its ARN, or by its load balancer and port.`),
 	}
-	lb := &cobra.Command{Use: "load-balancer", Short: "Load balancers (Network and Application)"}
+	lb := &cobra.Command{
+		Use:   "load-balancer",
+		Short: "Create, inspect, change and delete load balancers",
+		Long: help(docLoadBalancers,
+			`Create, inspect, change and delete Network and Application Load
+Balancers.`,
+			`"ensure" puts a Network Load Balancer in front of an EC2 instance in one
+command: it creates the target groups, the load balancer and the
+listeners that are missing.`,
+			lbRefHelp),
+	}
 	lb.AddCommand(lbListCmd(rt), lbGetCmd(rt), lbCreateCmd(rt), lbUpdateCmd(rt), lbDeleteCmd(rt), lbEnsureCmd(rt))
-	tg := &cobra.Command{Use: "target-group", Short: "Target groups and their targets"}
+	tg := &cobra.Command{
+		Use:   "target-group",
+		Short: "Manage target groups and the targets registered in them",
+		Long: help(docTargetGroups,
+			`Create, inspect and delete target groups, register and deregister
+their targets, and change their health check.`,
+			`A target group is named by its name or its ARN. A name is looked for
+in your default region, or in --region.`),
+	}
 	tg.AddCommand(tgListCmd(rt), tgGetCmd(rt), tgCreateCmd(rt), tgUpdateCmd(rt), tgDeleteCmd(rt))
-	ls := &cobra.Command{Use: "listener", Short: "Listeners of a load balancer"}
+	ls := &cobra.Command{
+		Use:   "listener",
+		Short: "Manage the listeners of a load balancer",
+		Long: help(docTargetGroups,
+			`List, create, change and delete the listeners of a load balancer. A
+listener forwards the traffic of one port to a target group.`,
+			`A listener is named by its ARN, or by its load balancer and port, such
+as site-lb:443.`),
+	}
 	ls.AddCommand(listenerListCmd(rt), listenerGetCmd(rt), listenerCreateCmd(rt), listenerUpdateCmd(rt), listenerDeleteCmd(rt))
 	cmd.AddCommand(lb, tg, ls)
 	return cmd
@@ -440,13 +468,21 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 	var typ, name, region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List load balancers (the inventory caches every region)",
-		Long: `List the load balancers of the profile's region. The local inventory holds those
-of every enabled region; --region asks AWS about another region directly.
---type keeps network or application load balancers, --name the names that
-match a pattern (* and ? are wildcards; without them, the exact name).`,
-		Example: "  polyctl aws elbv2 load-balancer list --type network\n  polyctl aws elbv2 load-balancer list --name 'site-*' --region ap-east-1 -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the load balancers of a region",
+		Long: help(docLoadBalancers,
+			`List the Network and Application Load Balancers of your default region.`,
+			regionListHelp("load balancers", "--region always asks"),
+			`Filters:
+  --type  network or application
+  --name  an exact name, or a pattern with * and ?`),
+		Example: `  polyctl aws elbv2 load-balancer list
+
+  # the Network Load Balancers whose name starts with site-, as JSON
+  polyctl aws elbv2 load-balancer list --type network --name 'site-*' -o json
+
+  # another region
+  polyctl aws elbv2 load-balancer list --region ap-east-1`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if typ != "" {
@@ -538,9 +574,9 @@ match a pattern (* and ? are wildcards; without them, the exact name).`,
 			return rt.Render(rows, func() output.Grid { return lbListGrid(rows) })
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "only load balancers of this type (network or application)")
-	cmd.Flags().StringVar(&name, "name", "", "only load balancers whose name matches (* and ? are wildcards)")
-	cmd.Flags().StringVar(&region, "region", "", "list another region (asks AWS, bypassing the local inventory)")
+	cmd.Flags().StringVar(&typ, "type", "", "only load balancers of this type: network|application")
+	cmd.Flags().StringVar(&name, "name", "", "only load balancers of this name; * and ? make it a pattern")
+	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
 	return cmd
 }
 
@@ -665,13 +701,17 @@ func lbGetCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "get <name|arn|dns-name>",
-		Short: "Show a load balancer, its listeners, target groups and target health",
-		Long: `Show a load balancer with its attributes, its listeners and the target groups
-attached to it, with the health of every target (healthy, unhealthy,
-initial, draining, unused, unavailable). The load balancer is named by its
-name, ARN or DNS name.`,
-		Example: "  polyctl aws elbv2 load-balancer get site-xz7-lb -o json\n  polyctl aws elbv2 load-balancer get site-xz7-lb-0123456789abcdef.elb.ap-east-1.amazonaws.com",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show a load balancer with its listeners and targets",
+		Long: help(docLoadBalancers,
+			`Show a load balancer: its zones, security groups and attributes, its
+listeners, and its target groups with the health of every target.`,
+			lbArgHelp),
+		Example: `  polyctl aws elbv2 load-balancer get site-xz7-lb
+
+  # by DNS name, as JSON
+  polyctl aws elbv2 load-balancer get \
+    site-xz7-lb-0123456789abcdef.elb.ap-east-1.amazonaws.com -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := lbArg(ctx, rt, args, "<name|arn|dns-name>", region, "AWS load balancer", false, nil)
@@ -702,7 +742,7 @@ name, ARN or DNS name.`,
 			return rt.Render(d, func() output.Grid { return lbDetailGrid(d) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer (asks the profile's account there directly)")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	return cmd
 }
 
@@ -714,17 +754,33 @@ func lbCreateCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a load balancer",
-		Long: `Create the load balancer <name> of --type network or application in the
---subnet subnets (one per availability zone; required). --scheme is
-internet-facing (default) or internal, --ip-address-type ipv4 (default) or
-dualstack. --sg attaches security groups; without any the request carries
-none, and a Network Load Balancer created without security groups can never
-get any. A load balancer of that name in the region is an error (exit code
-1): use ensure. The load balancer is tagged polyctl:managed=true and with the
-tags of defaults.aws.tags. --wait waits until it is active.`,
-		Example: "  polyctl aws elbv2 load-balancer create site-lb --type network --subnet subnet-0abc --sg sg-0123456789abcdef0 --wait",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Create a Network or Application Load Balancer",
+		Long: help(docLoadBalancers,
+			`Create the load balancer <name>. It is internet-facing, unless you pass
+--scheme internal.`,
+			`What it needs:
+  --type    network or application
+  --subnet  one subnet per availability zone (repeat the flag)
+  --sg      security groups (optional; repeat the flag)`,
+			`A Network Load Balancer created without security groups can never get
+any. A name that a load balancer of the region already has is refused.`,
+			`On a terminal:
+  A missing name, type and subnets are asked for, and with the subnets
+  the security groups.
+
+In scripts:
+  <name>, --type and --subnet are required (exit code 2 without them).`,
+			`--wait waits until the load balancer is active, which takes a few
+minutes. To put a Network Load Balancer in front of one instance, with
+its target groups and listeners, use "load-balancer ensure".`),
+		Example: `  # a Network Load Balancer in two zones; wait until it is active
+  polyctl aws elbv2 load-balancer create site-lb --type network \
+    --subnet subnet-0abc --subnet subnet-0def --sg sg-0123456789abcdef0 --wait
+
+  # an internal Application Load Balancer; show the plan, create nothing
+  polyctl aws elbv2 load-balancer create app-lb --type application \
+    --scheme internal --subnet subnet-0abc --subnet subnet-0def --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -803,12 +859,12 @@ tags of defaults.aws.tags. --wait waits until it is active.`,
 			return rt.Ensure(ctx, "aws.elbv2.load-balancer.create", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "network or application (required)")
-	cmd.Flags().StringVar(&scheme, "scheme", "internet-facing", "internet-facing or internal")
-	cmd.Flags().StringArrayVar(&subnets, "subnet", nil, "subnet id, one per availability zone (repeatable, required)")
+	cmd.Flags().StringVar(&typ, "type", "", "type of the load balancer: network|application")
+	cmd.Flags().StringVar(&scheme, "scheme", "internet-facing", "who reaches the load balancer: internet-facing|internal")
+	cmd.Flags().StringArrayVar(&subnets, "subnet", nil, "subnet id, one per availability zone (repeatable)")
 	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group id (repeatable)")
-	cmd.Flags().StringVar(&ipType, "ip-address-type", "ipv4", "ipv4 or dualstack")
-	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer (default: the profile's region)")
+	cmd.Flags().StringVar(&ipType, "ip-address-type", "ipv4", "addresses of the load balancer: ipv4|dualstack")
+	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer, instead of your default region")
 	app.AddWaitFlags(cmd, &wf, false, app.DefaultWaitTimeout)
 	return cmd
 }
@@ -821,15 +877,29 @@ func lbUpdateCmd(rt *app.Runtime) *cobra.Command {
 	var deletionProtection, crossZone bool
 	cmd := &cobra.Command{
 		Use:   "update <name|arn>",
-		Short: "Change the security groups, subnets, IP address type or attributes of a load balancer",
-		Long: `Change what the flags name, each only when it differs (otherwise it is
-reported unchanged): --sg replaces the security groups (a Network Load
-Balancer created without security groups can never get any: exit code 1;
-the list cannot be emptied), --subnet replaces the subnets, --ip-address-type
-sets ipv4 or dualstack (dualstack needs subnets with an IPv6 block),
---deletion-protection[=false] and --cross-zone[=false] set the attributes.`,
-		Example: "  polyctl aws elbv2 load-balancer update site-xz7-lb --deletion-protection\n  polyctl aws elbv2 load-balancer update site-xz7-lb --cross-zone=false --sg sg-0123456789abcdef0",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Change the security groups, subnets or attributes of a load balancer",
+		Long: help(docLoadBalancers,
+			`Change a load balancer. Only what you pass changes, and a value that is
+set already is reported unchanged.`,
+			`What it changes:
+  --sg                   replaces the security groups
+  --subnet               replaces the subnets
+  --ip-address-type      ipv4 or dualstack
+  --deletion-protection  on, or off with --deletion-protection=false
+  --cross-zone           on, or off with --cross-zone=false`,
+			changeFlagHelp(`  Without one of these flags you choose what to change, then its new
+  value.`),
+			`A Network Load Balancer created without security groups can never get
+any, and --sg cannot remove every group. dualstack needs subnets with
+an IPv6 block.`,
+			lbArgHelp),
+		Example: `  # switch deletion protection on
+  polyctl aws elbv2 load-balancer update site-xz7-lb --deletion-protection
+
+  # cross-zone load balancing off, and another security group
+  polyctl aws elbv2 load-balancer update site-xz7-lb --cross-zone=false \
+    --sg sg-0123456789abcdef0`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			fl := cmd.Flags()
@@ -945,12 +1015,12 @@ sets ipv4 or dualstack (dualstack needs subnets with an IPv6 block),
 			return err
 		},
 	}
-	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group id; the list replaces the current one (repeatable)")
-	cmd.Flags().StringArrayVar(&subnets, "subnet", nil, "subnet id; the list replaces the current one (repeatable)")
-	cmd.Flags().StringVar(&ipType, "ip-address-type", "", "ipv4 or dualstack")
-	cmd.Flags().BoolVar(&deletionProtection, "deletion-protection", false, "turn deletion protection on (--deletion-protection=false turns it off)")
-	cmd.Flags().BoolVar(&crossZone, "cross-zone", false, "turn cross-zone load balancing on (--cross-zone=false turns it off)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer (asks the profile's account there directly)")
+	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group id (repeatable); the list replaces the current one")
+	cmd.Flags().StringArrayVar(&subnets, "subnet", nil, "subnet id (repeatable); the list replaces the current one")
+	cmd.Flags().StringVar(&ipType, "ip-address-type", "", "addresses of the load balancer: ipv4|dualstack")
+	cmd.Flags().BoolVar(&deletionProtection, "deletion-protection", false, "switch deletion protection on; --deletion-protection=false switches it off")
+	cmd.Flags().BoolVar(&crossZone, "cross-zone", false, "switch cross-zone load balancing on; --cross-zone=false switches it off")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	return cmd
 }
 
@@ -962,19 +1032,26 @@ func lbDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "delete <name|arn>",
-		Short: "Delete a load balancer (asks first); --cascade also deletes its target groups",
-		Long: `Delete a load balancer. Its name, type, listeners and target groups are shown
-first, then a confirmation is asked (default no; --yes skips it, and the
-non-interactive flow needs --yes). The listeners go with the load balancer;
-the target groups stay unless --cascade, which deletes them afterwards
-(retrying for up to a minute while AWS still reports them in use; one that
-another load balancer still uses is skipped with a warning, at once when
-AWS lists that load balancer on the group). Deletion
-protection is exit code 1: turn it off first with
-update --deletion-protection=false (polyctl never does it for you). --wait
-waits until the load balancer is no longer listed.`,
-		Example: "  polyctl aws elbv2 load-balancer delete site-xz7-lb --cascade --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete a load balancer and its listeners",
+		Long: help(docLoadBalancers,
+			`Delete a load balancer. Its listeners are deleted with it; its target
+groups stay, unless you pass --cascade.`,
+			`--cascade deletes the target groups after the load balancer. A group
+that another load balancer still uses is kept, with a warning.`,
+			lbArgHelp,
+			confirmHelp(`  The load balancer is shown with its listeners and target groups,
+  and you confirm the deletion.`),
+			`A load balancer with deletion protection is not deleted: switch the
+protection off first, with "update --deletion-protection=false".
+--wait waits until the load balancer is gone.`),
+		Example: `  polyctl aws elbv2 load-balancer delete site-xz7-lb
+
+  # in a script: no question, and the target groups too
+  polyctl aws elbv2 load-balancer delete site-xz7-lb --cascade --yes
+
+  # show what would be deleted, and delete nothing
+  polyctl aws elbv2 load-balancer delete site-xz7-lb --cascade --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)
@@ -1078,7 +1155,7 @@ waits until the load balancer is no longer listed.`,
 		},
 	}
 	cmd.Flags().BoolVar(&cascade, "cascade", false, "also delete the target groups of the load balancer")
-	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer (asks the profile's account there directly)")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	app.AddWaitFlags(cmd, &wf, false, app.DefaultWaitTimeout)
 	return cmd
 }

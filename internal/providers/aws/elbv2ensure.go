@@ -87,58 +87,41 @@ func lbEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "ensure <name>",
-		Short: "Put a Network Load Balancer in front of an EC2 instance (TCP 80 and 443)",
-		Long: `Make sure a Network Load Balancer forwards TCP traffic to an instance: one
-target group per listener port with the instance registered, the load
-balancer, and one TCP listener per port. What already matches is reported
-unchanged and nothing is written for it; running it again changes nothing.
-At the end the DNS name of the load balancer and the addresses it resolves
-to are printed.
+		Short: "Put a Network Load Balancer in front of an EC2 instance",
+		Long: help(docELB,
+			`Make sure a Network Load Balancer forwards TCP ports to an EC2 instance.
+What is there already is left alone: you can run it again at any time.`,
+			`What it creates, when it is missing:
+  - a target group per port, <name>-<port>-target, with the instance in it
+  - the load balancer <name>-lb, internet-facing, in the instance's subnet
+  - a TCP listener per port: 80 and 443, or the ports of --listener
+  <name> has at most 21 characters, so that these names fit AWS's 32.`,
+			`--instance is the Name tag or the id of a running instance. TLS is not
+ended at the load balancer: port 443 reaches the instance as it is.`,
+			`On a terminal:
+  A missing --instance is chosen from the running instances. A missing
+  <name> is asked for, and the name of the instance is proposed.
 
-- <name> is the main name: the load balancer is naming.aws_elbv2_load_balancer
-  ({name}-lb by default) and the target group of a port
-  naming.aws_elbv2_target_group ({name}-{port}-target). Names are the key:
-  changing a template makes ensure build a new set instead of finding the
-  old one. Every name is checked before anything is written: at most 32
-  letters, digits and hyphens (exit code 2), so with the default templates
-  <name> has at most 21 characters.
-- --instance (Name tag or id, found in every selected account like instance
-  get) must be running (exit code 1 otherwise). The target groups are
-  created in its VPC, the load balancer in its subnet unless --subnet, which
-  must include a subnet of the instance's availability zone (AWS would
-  accept the target and never route to it).
-- --listener tcp:<port> (repeatable; default tcp:80 and tcp:443; --skip-https
-  is tcp:80 alone). Only TCP listeners are supported (other protocols are
-  exit code 7): TLS passes through to the instance. --type application is
-  not supported either (exit code 7).
-- A target group is TCP on the listener port with a TCP health check on the
-  traffic port and the AWS default interval. One that exists with another
-  protocol, port, VPC or target type is exit code 1 before anything is
-  written: those cannot be changed. --target-type ip registers the
-  instance's private address instead of its id.
-- The load balancer is internet-facing, ipv4, with the --sg security groups
-  (default defaults.aws.elb_security_group_ids). Without any it is created
-  without security groups, and AWS never lets a Network Load Balancer
-  created so have any: an existing one is then reported skipped when
-  security groups are asked for. An existing load balancer of the name must
-  be a network one in the instance's VPC and availability zone; its scheme
-  and subnets are left as they are.
-- A listener on the port that forwards elsewhere, or with another protocol,
-  is modified in place (no downtime), never deleted and created again.
-- The new load balancer is waited for until active (15 second polls,
-  --timeout 10m; --no-wait returns at once), then its DNS name is resolved
-  (retried for a minute). --wait-healthy also waits until the instance is
-  healthy in every target group.
-- The instance's security groups must let the clients in (for instance
-  tcp:80:0.0.0.0/0 and tcp:443:0.0.0.0/0, see aws ec2 security-group
-  ensure): the client address is preserved, so allowing the load balancer
-  alone is not enough.
-- -o json adds "load_balancer": {"name", "arn", "type", "scheme", "state",
-  "vpc_id", "dns_name", "ips", "listeners": [{"port", "protocol",
-  "target_group"}]}.`,
-		Example: `  polyctl aws elbv2 load-balancer ensure site-xz7 --instance site-xz7 --dry-run
-  polyctl aws elbv2 load-balancer ensure site-xz7 --instance site-xz7 --listener tcp:80 --listener tcp:443
-  polyctl aws elbv2 load-balancer ensure site-xz7 --instance site-xz7 --skip-https`,
+In scripts:
+  <name> and --instance are required (exit code 2 without them).`,
+			`The command waits until the load balancer is active, then prints its
+DNS name and addresses. --wait-healthy also waits until the instance is
+healthy in every target group.`,
+			`Before you run it:
+  - Open the ports to the clients in the instance's security groups:
+    it sees their addresses, not the load balancer's.
+  - Pass --sg if the load balancer needs security groups: one created
+    without any can never get one.`),
+		Example: `  # show the plan, change nothing
+  polyctl aws elbv2 load-balancer ensure site-xz7 --instance site-xz7 --dry-run
+
+  # ports 80 and 443, and wait until the instance is healthy
+  polyctl aws elbv2 load-balancer ensure site-xz7 --instance site-xz7 \
+    --wait-healthy
+
+  # other ports
+  polyctl aws elbv2 load-balancer ensure db-1 --instance db-1 \
+    --listener tcp:3306 --listener tcp:33060`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -206,15 +189,15 @@ to are printed.
 			return e.run(ctx, waitHealthy)
 		},
 	}
-	cmd.Flags().StringVar(&instance, "instance", "", "the instance to forward to (Name tag or id; required)")
-	cmd.Flags().StringVar(&typ, "type", "network", "load balancer type; only network is supported")
-	cmd.Flags().StringArrayVar(&listenerSpecs, "listener", nil, "listener tcp:<port>, one target group each (repeatable; default tcp:80 and tcp:443)")
-	cmd.Flags().BoolVar(&skipHTTPS, "skip-https", false, "only the tcp:80 listener (same as --listener tcp:80)")
-	cmd.Flags().StringVar(&targetType, "target-type", "instance", "instance (register the instance id) or ip (register its private address)")
-	cmd.Flags().StringArrayVar(&subnets, "subnet", nil, "subnet of a new load balancer, one per availability zone (repeatable; default: the instance's subnet)")
-	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group of a new load balancer (repeatable; default: defaults.aws.elb_security_group_ids)")
+	cmd.Flags().StringVar(&instance, "instance", "", "instance to forward to, <name|id>")
+	cmd.Flags().StringVar(&typ, "type", "network", "type of the load balancer; only network is supported")
+	cmd.Flags().StringArrayVar(&listenerSpecs, "listener", nil, "port to forward, tcp:<port> (repeatable; default: tcp:80 and tcp:443)")
+	cmd.Flags().BoolVar(&skipHTTPS, "skip-https", false, "forward port 80 only (same as --listener tcp:80)")
+	cmd.Flags().StringVar(&targetType, "target-type", "instance", "what to register: instance (its id) or ip (its private address)")
+	cmd.Flags().StringArrayVar(&subnets, "subnet", nil, "subnet of a new load balancer, one per zone (repeatable; default: the instance's subnet)")
+	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group of a new load balancer (repeatable; default: elb_security_group_ids)")
 	cmd.Flags().BoolVar(&waitHealthy, "wait-healthy", false, "also wait until the instance is healthy in every target group")
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: found through the inventory)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
 }

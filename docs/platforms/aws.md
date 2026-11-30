@@ -219,6 +219,8 @@ Errors: AWS parameter errors are exit code 2; `VolumeLimitExceeded`, `InvalidVol
 
 Covers Network and Application Load Balancers, target groups and listeners. A load balancer is named by name, ARN or DNS name and found across accounts and regions; a listener is its ARN or `<lb>:<port>`.
 
+Names are unique within an account and region only. Without `--region` the inventory tells which account and region hold a load balancer (the load balancers are synced once when it does not know the name), and every hit is checked with AWS; when nothing is found that way, every selected account is asked in its default region, or in the region of a DNS name. Several matches are asked about on a terminal and exit code 5 otherwise (pass the ARN, `--profile` or `--region`). With `--region`, or for an ARN, the account of the profile is asked directly. Target groups are looked up in the profile's region, in `--region`, or in the region of an ARN; another `--region` than the one of an ARN is exit code 2.
+
 ### Put a Network Load Balancer in front of an instance
 
 ```sh
@@ -228,31 +230,33 @@ polyctl aws elbv2 load-balancer ensure site-xz7 --instance site-xz7 --listener t
 
 `load-balancer ensure <name> --instance <name|id>` makes sure that for every `--listener tcp:<port>` (default `tcp:80` and `tcp:443`; `--skip-https` means `tcp:80` only) a TCP target group holds the instance and a Network Load Balancer forwards that port to it. A second run changes nothing.
 
-- Names come from `naming.aws_elbv2_load_balancer` (`{name}-lb`) and `naming.aws_elbv2_target_group` (`{name}-{port}-target`). Names are at most 32 letters, digits and hyphens, so with the defaults `<name>` can have at most 21 characters. Changing a template makes `ensure` build a new set.
-- The instance must be running. Target groups are created in its VPC; `--target-type ip` registers its private address instead of its id. An existing target group with another protocol, port, VPC or target type is exit code 1.
-- A new load balancer is internet-facing, in the instance's subnet or `--subnet` (which must include the instance's zone), with `--sg` or `defaults.aws.elb_security_group_ids`. **A Network Load Balancer created without security groups can never get any.** An existing one must be a network load balancer in the instance's VPC and zone.
+- Names come from `naming.aws_elbv2_load_balancer` (`{name}-lb`) and `naming.aws_elbv2_target_group` (`{name}-{port}-target`). Names are at most 32 letters, digits and hyphens, so with the defaults `<name>` can have at most 21 characters; every name is checked before anything is written (exit code 2). Changing a template makes `ensure` build a new set.
+- On a terminal a missing `--instance` is chosen from the running instances, and a missing `<name>` is asked for with the instance's name proposed.
+- The instance must be running. Target groups are created in its VPC: TCP on the listener port, with a TCP health check on the traffic port at the AWS default interval. `--target-type ip` registers its private address instead of its id. An existing target group with another protocol, port, VPC or target type is exit code 1 before anything is written.
+- A new load balancer is internet-facing, in the instance's subnet or `--subnet` (which must include the instance's zone), with `--sg` or `defaults.aws.elb_security_group_ids`. **A Network Load Balancer created without security groups can never get any.** An existing one must be a network load balancer in the instance's VPC and zone; its scheme and subnets are left as they are, and when it has no security groups and some are asked for, that is reported `skipped`.
 - Listeners pointing elsewhere are modified in place, never deleted.
 - Nothing is rolled back on failure; run `ensure` again to continue.
-- Prints the DNS name and its addresses (`# load balancer` block). `--wait-healthy` also waits until the instance is healthy.
+- A new load balancer is waited for until it is active (15 second polls, `--timeout 10m`; `--no-wait` returns at once), then its DNS name is resolved (retried for a minute). Prints the DNS name and its addresses (`# load balancer` block). `--wait-healthy` also waits until the instance is healthy in every target group; it cannot be combined with `--no-wait`.
+- `-o json` adds `"load_balancer": {"name", "arn", "type", "scheme", "state", "vpc_id", "dns_name", "ips", "listeners": [{"port", "protocol", "target_group"}]}` to the report.
 - Client addresses reach the instance unchanged: open the listener ports in the instance's security group (`aws ec2 security-group ensure ... --rule tcp:80:0.0.0.0/0`). TLS on 443 passes through to the instance.
 - `--type application` and protocols other than `tcp` are exit code 7; build Application Load Balancers with `create`, `target-group` and `listener`.
 
 ### Load balancers
 
 - `list` reads the inventory (`--region` asks AWS); `--type`, `--name` (`*` / `?`) filter.
-- `get` shows zones, security groups, attributes, listeners, target groups and target health.
-- `create <name> --type network|application --subnet <id>...` — `--scheme` (default `internet-facing`), `--ip-address-type` (default `ipv4`), `--sg`. An existing name is exit code 1. New resources are tagged `polyctl:managed=true`. `--wait` waits until active (about 2-3 minutes).
-- `update` changes only what its flags name: `--sg` and `--subnet` replace the lists, `--ip-address-type`, `--deletion-protection[=false]`, `--cross-zone[=false]`. No flag is exit code 2.
-- `delete` asks for confirmation. Listeners go with it; target groups stay unless `--cascade` (groups still used by another load balancer are skipped). Deletion protection is exit code 1; polyctl never switches it off.
+- `get` shows zones, security groups, attributes, listeners, target groups and the health of every target (`healthy`, `unhealthy`, `initial`, `draining`, `unused`, `unavailable`).
+- `create <name> --type network|application --subnet <id>...` — `--scheme` (default `internet-facing`), `--ip-address-type` (default `ipv4`), `--sg`. An existing name is exit code 1. New resources are tagged `polyctl:managed=true`. `--wait` waits until active (about 2-3 minutes). On a terminal a missing name, type and subnets are asked for (the VPC is `defaults.aws.vpc_id`, or chosen; one subnet per availability zone), and with the subnets the security groups of that VPC.
+- `update` changes only what its flags name: `--sg` and `--subnet` replace the lists, `--ip-address-type`, `--deletion-protection[=false]`, `--cross-zone[=false]`. No flag is exit code 2; on a terminal you then choose what to change and its new value. A Network Load Balancer created without security groups can never get any (exit code 1), the security groups cannot all be removed, and `dualstack` needs subnets with an IPv6 block.
+- `delete` asks for confirmation. Listeners go with it; target groups stay unless `--cascade`, which deletes them after the load balancer, retrying for up to a minute while AWS still reports them in use (groups still used by another load balancer are skipped with a warning). Deletion protection is exit code 1; polyctl never switches it off (`update --deletion-protection=false` does). `--wait` waits until the load balancer is no longer listed.
 
 ### Target groups and listeners
 
 - `target-group list [--lb] [--vpc]`, `target-group get`.
-- `target-group create <name> --protocol <p> --port <n>` — VPC from `--vpc` or `defaults.aws.vpc_id`; `--target-type instance|ip`; health check via `--health-check-protocol`, `--health-check-port`, `--health-check-interval` (5-300 s); `--target <id>[:<port>]` registers targets (`[2001:db8::1]:80` for IPv6).
-- `target-group update` — `--add-target`, `--remove-target`, or `--set-target` (exactly these targets on the ports named; not combinable with the other two); health check protocol and interval. Protocol, port, VPC and target type cannot change. Deregistered targets drain first (300 s by default).
+- `target-group create <name> --protocol <p> --port <n>` — VPC from `--vpc` or `defaults.aws.vpc_id`; `--target-type instance|ip`; health check via `--health-check-protocol`, `--health-check-port`, `--health-check-interval` (5-300 s); `--target <id>[:<port>]` registers targets (`[2001:db8::1]:80` for IPv6). An existing name is exit code 1. On a terminal a missing name, protocol, port and VPC are asked for.
+- `target-group update` — `--add-target`, `--remove-target`, or `--set-target` (exactly these targets on the ports named; not combinable with the other two); health check protocol and interval. Protocol, port, VPC and target type cannot change. Deregistered targets drain first (300 s by default) and show as `draining` until then. Without a flag, a terminal asks whether to register targets (the running instances of the group's VPC that are not registered yet) or to deregister some.
 - `target-group delete` asks; a group still in use is exit code 1.
-- `listener create <lb> --protocol <p> --port <n> --target-group <name|arn>` — `TLS` / `HTTPS` need `--cert <acm-arn>`; a terminal offers the issued, unexpired ACM certificates of the region of every key type. An existing port is exit code 1 (use `update`).
-- `listener update` changes target group and protocol in place; `listener delete` asks (the target group stays).
+- `listener create <lb> --protocol <p> --port <n> --target-group <name|arn>` — `TLS` / `HTTPS` need `--cert <acm-arn>`; a terminal offers the issued, unexpired ACM certificates of the region of every key type. An existing port is exit code 1 (use `update`). A terminal asks for what is missing: the load balancer (the active ones), the protocol, the port, the target group (those that fit the load balancer, or a new one, which is created first with instance targets and the AWS health check) and the certificate.
+- `listener update` changes target group and protocol in place, and reports what is set already as `unchanged`; without a flag, a terminal offers the other target groups that fit. A listener without a certificate cannot become `TLS` or `HTTPS`: delete it and create it again with `--cert`. `listener delete` asks (the target group stays).
 
 Errors: AWS `ValidationError` is exit code 2 (exit code 1 for target registration and IP address type); resources in use, deletion protection, `InvalidConfigurationRequest` and quotas (`TooManyLoadBalancers`, `TooManyTargets`, ...) are exit code 1.
 

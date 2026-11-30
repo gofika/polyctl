@@ -120,11 +120,17 @@ func listenerDetailGrid(l lbListenerView) output.Grid {
 func listenerListCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
-		Use:     "list <lb>",
-		Short:   "List the listeners of a load balancer",
-		Long:    "List the listeners of a load balancer (name, ARN or DNS name), by port, with the target groups they forward to.",
-		Example: "  polyctl aws elbv2 listener list site-xz7-lb",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Use:   "list <lb>",
+		Short: "List the listeners of a load balancer",
+		Long: help(docTargetGroups,
+			`List the listeners of a load balancer by port, with their protocol and
+the target groups they forward to.`,
+			lbArgHelp),
+		Example: `  polyctl aws elbv2 listener list site-xz7-lb
+
+  # as JSON
+  polyctl aws elbv2 listener list site-xz7-lb -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := lbArg(ctx, rt, args, "<lb>", region, "AWS load balancer", false, nil)
@@ -149,17 +155,24 @@ func listenerListCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(views, func() output.Grid { return listenerListGrid(views) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer (asks the profile's account there directly)")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	return cmd
 }
 
 func listenerGetCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
-		Use:     "get <listener-arn|lb:port>",
-		Short:   "Show a listener",
-		Example: "  polyctl aws elbv2 listener get site-xz7-lb:443 -o json",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Use:   "get <listener-arn|lb:port>",
+		Short: "Show one listener",
+		Long: help(docTargetGroups,
+			`Show a listener: its port, protocol and certificates, and what it
+forwards to.`,
+			listenerArgHelp),
+		Example: `  polyctl aws elbv2 listener get site-xz7-lb:443
+
+  # as JSON
+  polyctl aws elbv2 listener get site-xz7-lb:443 -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := listenerArg(cmd.Context(), rt, args, region, nil)
 			if err != nil {
@@ -173,7 +186,7 @@ func listenerGetCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(v, func() output.Grid { return listenerDetailGrid(v) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer (default: found through the inventory, or the ARN's)")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	return cmd
 }
 
@@ -183,19 +196,32 @@ func listenerCreateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <lb>",
 		Short: "Create a listener that forwards to a target group",
-		Long: `Create a listener on --port of a load balancer for --protocol (TCP, TLS, UDP,
-TCP_UDP, HTTP, HTTPS) that forwards to --target-group (name or ARN, in the
-load balancer's region). TLS and HTTPS need --cert (the ARN of an ACM
-certificate, see aws acm); the other protocols take none. A listener on the
-port already is an error (exit code 1): use listener update.
+		Long: help(docTargetGroups,
+			`Create a listener on a port of a load balancer. It forwards the traffic
+of that port to one target group.`,
+			`What it needs:
+  --protocol      `+elbProtocolsHelp+`
+  --port          the port the load balancer listens on
+  --target-group  the name or the ARN of the target group to forward to
+  --cert          the ARN of an ACM certificate, for TLS and HTTPS only`,
+			`On a terminal:
+  What is missing is asked for: the load balancer, the protocol, the
+  port, the target group and the certificate. Instead of a target
+  group of the list, you can have a new one created.
 
-A terminal asks for what is missing: the load balancer (the active ones),
-the protocol, the port, the target group (those that fit the load
-balancer, or a new one: its name, protocol and port are asked and it is
-created first, with instance targets and the AWS health check) and, for
-TLS and HTTPS, the certificate (the issued ACM certificates).`,
-		Example: "  polyctl aws elbv2 listener create site-xz7-lb --protocol TCP --port 30001 --target-group db-30001-target",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+In scripts:
+  <lb>, --protocol, --port and --target-group are required, and --cert
+  for TLS and HTTPS (exit code 2 without them).`,
+			lbRefHelp+`
+A port that has a listener already is refused: use "listener update".`),
+		Example: `  # forward TCP port 30001 to a target group
+  polyctl aws elbv2 listener create site-xz7-lb --protocol TCP --port 30001 \
+    --target-group db-30001-target
+
+  # an HTTPS listener with its certificate
+  polyctl aws elbv2 listener create app-lb --protocol HTTPS --port 443 \
+    --target-group app-80-target --cert "$CERT_ARN"`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			interactive := rt.Interactive()
@@ -342,11 +368,11 @@ TLS and HTTPS, the certificate (the issued ACM certificates).`,
 			return rt.Ensure(ctx, "aws.elbv2.listener.create", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&protocol, "protocol", "", "TCP, TLS, UDP, TCP_UDP, HTTP or HTTPS (required)")
-	cmd.Flags().IntVar(&port, "port", 0, "port the load balancer listens on (required)")
-	cmd.Flags().StringVar(&tgRef, "target-group", "", "target group to forward to, name or ARN (required)")
-	cmd.Flags().StringVar(&cert, "cert", "", "ACM certificate ARN (TLS and HTTPS listeners)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer (asks the profile's account there directly)")
+	cmd.Flags().StringVar(&protocol, "protocol", "", "protocol of the listener: "+elbProtocolValues)
+	cmd.Flags().IntVar(&port, "port", 0, "port the load balancer listens on")
+	cmd.Flags().StringVar(&tgRef, "target-group", "", "target group to forward to, <name|arn>")
+	cmd.Flags().StringVar(&cert, "cert", "", "ARN of the ACM certificate of a TLS or HTTPS listener")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	return cmd
 }
 
@@ -354,14 +380,25 @@ func listenerUpdateCmd(rt *app.Runtime) *cobra.Command {
 	var protocol, tgRef, region string
 	cmd := &cobra.Command{
 		Use:   "update <listener-arn|lb:port>",
-		Short: "Change the target group or protocol of a listener (in place)",
-		Long: `Change what a listener forwards to (--target-group, name or ARN) and its
-protocol (--protocol), in place: the listener is never deleted and created
-again. Values that are already set are reported unchanged. Switching to TLS
-or HTTPS needs a certificate the listener does not have: delete it and
-create it again with --cert.`,
-		Example: "  polyctl aws elbv2 listener update site-xz7-lb:80 --target-group site-xz7-80-target",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Change the target group or the protocol of a listener",
+		Long: help(docTargetGroups,
+			`Change what a listener forwards to, or its protocol. The listener is
+changed in place: it is never deleted and created again.`,
+			`What it changes:
+  --target-group  the target group to forward to, by name or ARN
+  --protocol      `+elbProtocolsHelp,
+			changeFlagHelp(`  Without one of these flags you choose the target group to forward
+  to.`),
+			`A listener without a certificate cannot become TLS or HTTPS: delete it
+and create it again with --cert.`,
+			listenerArgHelp),
+		Example: `  # forward port 80 to another target group
+  polyctl aws elbv2 listener update site-xz7-lb:80 \
+    --target-group site-xz7-80-target
+
+  # show the change and make none
+  polyctl aws elbv2 listener update site-xz7-lb:80 --protocol TCP_UDP --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if protocol == "" && tgRef == "" && !rt.Interactive() {
@@ -433,9 +470,9 @@ create it again with --cert.`,
 			return rt.Ensure(ctx, "aws.elbv2.listener.update", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&tgRef, "target-group", "", "target group to forward to, name or ARN")
-	cmd.Flags().StringVar(&protocol, "protocol", "", "TCP, TLS, UDP, TCP_UDP, HTTP or HTTPS")
-	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer (default: found through the inventory, or the ARN's)")
+	cmd.Flags().StringVar(&tgRef, "target-group", "", "target group to forward to, <name|arn>")
+	cmd.Flags().StringVar(&protocol, "protocol", "", "new protocol of the listener: "+elbProtocolValues)
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	return cmd
 }
 
@@ -443,12 +480,17 @@ func listenerDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "delete <listener-arn|lb:port>",
-		Short: "Delete a listener (asks first)",
-		Long: `Delete a listener. It is shown first, then a confirmation is asked (default
-no; --yes skips it, and the non-interactive flow needs --yes). The target
-group it forwards to stays.`,
-		Example: "  polyctl aws elbv2 listener delete site-xz7-lb:443 --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete a listener",
+		Long: help(docTargetGroups,
+			`Delete a listener of a load balancer. The target group it forwards to
+stays.`,
+			listenerArgHelp,
+			confirmHelp(`  The listener is shown, and you confirm the deletion.`)),
+		Example: `  polyctl aws elbv2 listener delete site-xz7-lb:443
+
+  # in a script: no question
+  polyctl aws elbv2 listener delete site-xz7-lb:443 --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := listenerArg(ctx, rt, args, region, nil)
@@ -480,6 +522,6 @@ group it forwards to stays.`,
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer (default: found through the inventory, or the ARN's)")
+	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	return cmd
 }

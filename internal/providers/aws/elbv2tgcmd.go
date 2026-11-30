@@ -109,12 +109,23 @@ func tgListCmd(rt *app.Runtime) *cobra.Command {
 	var lbRef, vpc, region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List target groups",
-		Long: `List the target groups of the profile's region (--region for another one), or
-with --lb those of one load balancer (found like load-balancer get). --vpc
-keeps the groups of one VPC. The list is read from AWS every time.`,
-		Example: "  polyctl aws elbv2 target-group list --lb site-xz7-lb\n  polyctl aws elbv2 target-group list --vpc vpc-0abc -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the target groups of a region or of a load balancer",
+		Long: help(docTargetGroups,
+			`List the target groups of your default region, with their protocol,
+port, target type, VPC and load balancers. The list is read from AWS
+every time.`,
+			`Filters:
+  --lb   the groups of one load balancer, named by its name, its ARN
+         or its DNS name
+  --vpc  the groups of one VPC`),
+		Example: `  polyctl aws elbv2 target-group list
+
+  # the target groups of one load balancer
+  polyctl aws elbv2 target-group list --lb site-xz7-lb
+
+  # those of one VPC in another region, as JSON
+  polyctl aws elbv2 target-group list --vpc vpc-0abc --region ap-east-1 -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			var s *lbScope
@@ -149,9 +160,9 @@ keeps the groups of one VPC. The list is read from AWS every time.`,
 			return rt.Render(kept, func() output.Grid { return tgListGrid(kept) })
 		},
 	}
-	cmd.Flags().StringVar(&lbRef, "lb", "", "only the target groups of this load balancer (name, ARN or DNS name)")
+	cmd.Flags().StringVar(&lbRef, "lb", "", "only the target groups of this load balancer, <name|arn|dns-name>")
 	cmd.Flags().StringVar(&vpc, "vpc", "", "only the target groups of this VPC")
-	cmd.Flags().StringVar(&region, "region", "", "region to list (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
 	return cmd
 }
 
@@ -160,10 +171,17 @@ keeps the groups of one VPC. The list is read from AWS every time.`,
 func tgGetCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
-		Use:     "get <name|arn>",
-		Short:   "Show a target group, its health check and its targets with their health",
-		Example: "  polyctl aws elbv2 target-group get site-xz7-80-target -o json",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Use:   "get <name|arn>",
+		Short: "Show a target group with its targets and their health",
+		Long: help(docTargetGroups,
+			`Show a target group: its protocol, port and VPC, its health check, and
+its targets with the health of each.`,
+			tgArgHelp),
+		Example: `  polyctl aws elbv2 target-group get site-xz7-80-target
+
+  # as JSON
+  polyctl aws elbv2 target-group get site-xz7-80-target -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := tgArg(ctx, rt, args, region)
@@ -182,7 +200,7 @@ func tgGetCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(d, func() output.Grid { return tgDetailGrid(d) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the target group (default: the profile's region, or the ARN's)")
+	cmd.Flags().StringVar(&region, "region", "", tgRegionFlag)
 	return cmd
 }
 
@@ -222,19 +240,36 @@ func tgCreateCmd(rt *app.Runtime) *cobra.Command {
 	var targetSpecs []string
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a target group and register targets",
-		Long: `Create the target group <name> for --protocol (TCP, TLS, UDP, TCP_UDP, HTTP,
-HTTPS) on --port in --vpc (default defaults.aws.vpc_id; one of the two is
-required). --target-type is instance (default; targets are instance ids) or
-ip (targets are IP addresses). The health check keeps the AWS defaults
-unless --health-check-protocol (TCP, HTTP, HTTPS), --health-check-port
-(traffic-port or a port) or --health-check-interval (seconds) are given.
---target <id>[:<port>] (repeatable) registers targets; a missing port is
-the group's port. A group of that name is an error (exit code 1). Protocol,
-port, VPC and target type cannot be changed later. The group is tagged
-polyctl:managed=true and with the tags of defaults.aws.tags.`,
-		Example: `  polyctl aws elbv2 target-group create db-30001-target --protocol TCP --port 3306 --target-type ip \
-    --health-check-interval 300 --target 10.0.1.25 --vpc vpc-0abc`,
+		Short: "Create a target group and register targets in it",
+		Long: help(docTargetGroups,
+			`Create the target group <name>, and register the targets of --target
+in it.`,
+			`What it needs:
+  --protocol  `+elbProtocolsHelp+`
+  --port      the port the targets receive traffic on
+  --vpc       the VPC of the group (default: defaults.aws.vpc_id)`,
+			`Targets:
+  --target-type  instance: targets are instance ids (the default)
+                 ip: targets are IP addresses
+  --target       <id>[:<port>], repeatable; without a port, the port
+                 of the group`,
+			`The protocol, port, VPC and target type cannot be changed later. The
+health check is the one AWS sets, unless you pass a --health-check flag.
+A name that a target group of the region already has is refused.`,
+			`On a terminal:
+  A missing name, protocol, port and VPC are asked for.
+
+In scripts:
+  <name>, --protocol, --port and a VPC are required (exit code 2
+  without them).`),
+		Example: `  # a TCP group with two instances
+  polyctl aws elbv2 target-group create web-80-target --protocol TCP \
+    --port 80 --target i-0123456789abcdef0 --target i-0fedcba9876543210
+
+  # IP targets and a slower health check
+  polyctl aws elbv2 target-group create db-30001-target --protocol TCP \
+    --port 3306 --target-type ip --target 10.0.1.25 \
+    --health-check-interval 300 --vpc vpc-0abc`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -336,15 +371,15 @@ polyctl:managed=true and with the tags of defaults.aws.tags.`,
 			return rt.Ensure(ctx, "aws.elbv2.target-group.create", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&protocol, "protocol", "", "TCP, TLS, UDP, TCP_UDP, HTTP or HTTPS (required)")
-	cmd.Flags().IntVar(&port, "port", 0, "port the targets receive traffic on (required)")
+	cmd.Flags().StringVar(&protocol, "protocol", "", "protocol of the group: "+elbProtocolValues)
+	cmd.Flags().IntVar(&port, "port", 0, "port the targets receive traffic on")
 	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC of the group (default: defaults.aws.vpc_id)")
-	cmd.Flags().StringVar(&targetType, "target-type", "instance", "instance or ip")
-	cmd.Flags().StringVar(&hf.protocol, "health-check-protocol", "", "TCP, HTTP or HTTPS (default: the AWS default)")
-	cmd.Flags().StringVar(&hf.port, "health-check-port", "", "traffic-port or a port (default: traffic-port)")
-	cmd.Flags().IntVar(&hf.interval, "health-check-interval", 0, "seconds between health checks, 5 to 300 (default: the AWS default, 30)")
-	cmd.Flags().StringArrayVar(&targetSpecs, "target", nil, "target <id>[:<port>] to register (repeatable)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the group (default: the profile's region)")
+	cmd.Flags().StringVar(&targetType, "target-type", "instance", "kind of target: instance|ip")
+	cmd.Flags().StringVar(&hf.protocol, "health-check-protocol", "", healthProtocolFlag)
+	cmd.Flags().StringVar(&hf.port, "health-check-port", "", "port of the health check: traffic-port or <port> (default: traffic-port)")
+	cmd.Flags().IntVar(&hf.interval, "health-check-interval", 0, healthIntervalFlag+" (default: 30)")
+	cmd.Flags().StringArrayVar(&targetSpecs, "target", nil, "target to register, <id>[:<port>] (repeatable)")
+	cmd.Flags().StringVar(&region, "region", "", tgRegionFlag)
 	return cmd
 }
 
@@ -373,24 +408,34 @@ func tgUpdateCmd(rt *app.Runtime) *cobra.Command {
 	var hf tgHealthFlags
 	cmd := &cobra.Command{
 		Use:   "update <name|arn>",
-		Short: "Register or deregister targets, or change the health check of a target group",
-		Long: `Change the targets or the health check of a target group. Targets are
-<id>[:<port>] (an instance id, or an IP address for ip groups; a missing port
-is the group's port).
+		Short: "Change the targets or the health check of a target group",
+		Long: help(docTargetGroups,
+			`Register or deregister the targets of a target group, or change its
+health check. What is as asked already is reported unchanged.`,
+			`What it changes:
+  --add-target             registers targets
+  --remove-target          deregisters targets; they drain first
+  --set-target             makes the targets of a port exactly the ones
+                           given: the others on it are deregistered
+  --health-check-protocol  changes the protocol of the health check
+  --health-check-interval  changes the seconds between two checks`,
+			`A target is <id>[:<port>]: an instance id, or an IP address in an ip
+group. Without a port it is the port of the group. --set-target cannot
+be combined with --add-target or --remove-target.`,
+			changeFlagHelp(`  Without one of these flags you choose to register or to deregister
+  targets, then tick them in a list.`),
+			tgArgHelp),
+		Example: `  # add an instance
+  polyctl aws elbv2 target-group update site-xz7-80-target \
+    --add-target i-0123456789abcdef0
 
-- --add-target registers targets; registered ones are unchanged.
-- --remove-target deregisters targets; ones that are not registered are
-  unchanged. A deregistered target drains first (deregistration delay, 300
-  seconds by default) and shows as draining until then.
-- --set-target makes the targets of each port it names exactly the given
-  ones: the others on those ports are deregistered, the missing ones
-  registered; targets on other ports are left alone. It cannot be combined
-  with --add-target or --remove-target.
-- --health-check-protocol and --health-check-interval change the health
-  check (when they differ). Protocol, port, VPC and target type cannot be
-  changed.`,
-		Example: "  polyctl aws elbv2 target-group update site-xz7-80-target --set-target i-0123456789abcdef0\n  polyctl aws elbv2 target-group update db-target --health-check-interval 300",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # make this instance the only target of the group's port
+  polyctl aws elbv2 target-group update site-xz7-80-target \
+    --set-target i-0123456789abcdef0
+
+  # a slower health check
+  polyctl aws elbv2 target-group update db-target --health-check-interval 300`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			fl := cmd.Flags()
@@ -501,12 +546,12 @@ is the group's port).
 			return rt.Ensure(ctx, "aws.elbv2.target-group.update", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringArrayVar(&add, "add-target", nil, "register target <id>[:<port>] (repeatable)")
-	cmd.Flags().StringArrayVar(&remove, "remove-target", nil, "deregister target <id>[:<port>] (repeatable)")
-	cmd.Flags().StringArrayVar(&set, "set-target", nil, "the targets of the ports named, exactly: <id>[:<port>] (repeatable)")
-	cmd.Flags().StringVar(&hf.protocol, "health-check-protocol", "", "TCP, HTTP or HTTPS")
-	cmd.Flags().IntVar(&hf.interval, "health-check-interval", 0, "seconds between health checks, 5 to 300")
-	cmd.Flags().StringVar(&region, "region", "", "region of the target group (default: the profile's region, or the ARN's)")
+	cmd.Flags().StringArrayVar(&add, "add-target", nil, "target to register, <id>[:<port>] (repeatable)")
+	cmd.Flags().StringArrayVar(&remove, "remove-target", nil, "target to deregister, <id>[:<port>] (repeatable)")
+	cmd.Flags().StringArrayVar(&set, "set-target", nil, "target to keep on its port, <id>[:<port>] (repeatable); the others are deregistered")
+	cmd.Flags().StringVar(&hf.protocol, "health-check-protocol", "", healthProtocolFlag)
+	cmd.Flags().IntVar(&hf.interval, "health-check-interval", 0, healthIntervalFlag)
+	cmd.Flags().StringVar(&region, "region", "", tgRegionFlag)
 	return cmd
 }
 
@@ -516,14 +561,21 @@ func tgDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "delete <name|arn>",
-		Short: "Delete a target group (asks first)",
-		Long: `Delete a target group. Its protocol, port, load balancers and targets are
-shown first, then a confirmation is asked (default no; --yes skips it, and
-the non-interactive flow needs --yes). A group a listener or rule still
-forwards to is exit code 1 (ResourceInUse): change or delete the listener
-first.`,
-		Example: "  polyctl aws elbv2 target-group delete site-xz7-443-target --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete a target group",
+		Long: help(docTargetGroups,
+			`Delete a target group. A group that a listener still forwards to is not
+deleted: change or delete the listener first.`,
+			tgArgHelp,
+			confirmHelp(`  The group is shown with its load balancers and targets, and you
+  confirm the deletion.`)),
+		Example: `  polyctl aws elbv2 target-group delete site-xz7-443-target
+
+  # in a script: no question
+  polyctl aws elbv2 target-group delete site-xz7-443-target --yes
+
+  # show what would be deleted, and delete nothing
+  polyctl aws elbv2 target-group delete site-xz7-443-target --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := tgArg(ctx, rt, args, region)
@@ -572,6 +624,6 @@ first.`,
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the target group (default: the profile's region, or the ARN's)")
+	cmd.Flags().StringVar(&region, "region", "", tgRegionFlag)
 	return cmd
 }
