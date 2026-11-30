@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -30,12 +31,17 @@ type Whoami struct {
 func WhoamiCommand(rt *Runtime, id platform.ID, detail string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "whoami",
-		Short: "Verify the account's credentials and show the identity behind them",
-		Long: "Verify the credentials of the selected profile's account against the\n" +
-			"platform and show the identity behind them.\n\n" + detail + "\n\n" +
-			"The output has the same shape on every platform: profile, platform, account\n" +
-			"and user, followed by what else the platform reports. It needs the network,\n" +
-			"so it fails with --offline; credentials that no longer work exit with code 3.",
+		Short: "Verify the credentials and show who they belong to",
+		Long: HelpText("docs/commands.md#platform-specific-commands",
+			`Verify the stored credentials of the profile's account with the
+platform, and show who they belong to.`,
+			detail,
+			`The command needs the network. Credentials that do not work are exit
+code 3.`),
+		Example: fmt.Sprintf(`  polyctl %[1]s whoami
+
+  # the account of the profile acme, as JSON
+  polyctl %[1]s whoami --profile acme -o json`, id),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if rt.Flags.Offline {
@@ -106,6 +112,83 @@ func Nameservers(args []string) ([]string, error) {
 // NameserverHelp is the sentence every `ns set` command shows about its
 // nameserver arguments.
 const NameserverHelp = "Pass one nameserver per argument, or several separated by commas."
+
+// NameserverSetHelp is the paragraphs every `ns set` command shows about
+// what it changes and what a terminal offers.
+const NameserverSetHelp = `The change is made at once, without a question: --dry-run shows it
+first.
+
+On a terminal:
+  Leave out the nameservers to choose those of a DNS zone of the domain
+  in your accounts, or to type them.`
+
+// DomainArgHelp is the line the registrar commands of a platform show
+// about a <domain> that is left out.
+const DomainArgHelp = "On a terminal, leave <domain> out to choose it from a list."
+
+// DomainAutorenewHelp is the help of the autorenew command of a registrar.
+const DomainAutorenewHelp = `Switch the automatic renewal of <domain> on or off. While it is on, the
+registrar renews the domain before it expires and charges your account.
+
+On a terminal, leave out on|off to choose it, and <domain> to choose the
+domain from a list.`
+
+// DomainLockHelp is the help of the lock (or unlock) command of a
+// registrar.
+func DomainLockHelp(lock bool) string {
+	if lock {
+		return `Switch the transfer lock of <domain> on: the domain cannot be moved to
+another registrar until you unlock it.
+
+On a terminal, leave <domain> out to choose it from the unlocked domains.`
+	}
+	return `Switch the transfer lock of <domain> off, so that the domain can be
+moved to another registrar.
+
+On a terminal, leave <domain> out to choose it from the locked domains.`
+}
+
+// HelpText joins the paragraphs of the help of a command and ends it with
+// the line that says where the details are: a page of docs/ and, most
+// often, a section of it ("docs/platforms/namecom.md#commands").
+func HelpText(details string, paragraphs ...string) string {
+	return strings.Join(paragraphs, "\n\n") + "\n\nDetails: " + details
+}
+
+// HelpFill wraps the words of a paragraph of help at 72 columns, the width
+// the paragraphs written by hand have.
+func HelpFill(text string) string {
+	var b strings.Builder
+	col := 0
+	for i, w := range strings.Fields(text) {
+		switch {
+		case i == 0:
+		case col+1+len(w) > 72:
+			b.WriteString("\n")
+			col = 0
+		default:
+			b.WriteString(" ")
+			col++
+		}
+		b.WriteString(w)
+		col += len(w)
+	}
+	return b.String()
+}
+
+// InventoryHelp is the paragraph of a command that shows what the local
+// inventory holds, until that is stale: what are the things it shows
+// ("zones", "details"), from the platform as the help names it.
+func InventoryHelp(what, from string) string {
+	return HelpFill("The " + what + " come from the local inventory while it is fresh; --refresh reads them from " + from + " again.")
+}
+
+// PlatformAccountHelp is the paragraph of the command group of a platform
+// about the account its commands work with. account is what the help calls
+// it ("name.com account", "Cloudflare login").
+func PlatformAccountHelp(account string) string {
+	return HelpFill("The commands use the " + account + " of --profile, of the current profile, or of the only profile that has one.")
+}
 
 // ProxiedArgs wraps the argument validator of a command with a boolean
 // --proxied flag. `--proxied true` (the spelling of polyctl 0.1.x, where
