@@ -81,6 +81,7 @@ const (
 	docELB           = "elastic-load-balancing-v2"
 	docLoadBalancers = "load-balancers"
 	docTargetGroups  = "target-groups-and-listeners"
+	docACM           = "certificate-manager-acm"
 )
 
 // zoneArgHelp says what the <zone> of a Route 53 command takes.
@@ -139,3 +140,13 @@ const (
 
 // elbProtocolsHelp lists the protocols of a listener or target group.
 const elbProtocolsHelp = "TCP, TLS, UDP, TCP_UDP, HTTP or HTTPS"
+
+// certRegionHelp says where a command that makes a certificate puts it.
+const certRegionHelp = `The certificate goes to your default region, or to --region. CloudFront
+needs a certificate of us-east-1, a load balancer one of its own region.`
+
+// The descriptions of the flags the certificate commands share.
+const (
+	certRegionFlag  = "region of the certificate, instead of your default region"
+	certKeyTypeHint = "comma-separated (default: EC_prime256v1,RSA_2048)"
+)

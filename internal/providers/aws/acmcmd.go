@@ -22,17 +22,26 @@ import (
 func acmCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "acm",
-		Short: "AWS Certificate Manager: public certificates",
-		Long: `AWS Certificate Manager (ACM) certificates: list them, show one by domain or
-ARN, request a public certificate validated through DNS (and print the
-validation records to write with ` + "`polyctl dns ensure`" + `), and import a
-certificate of the local store.
-
-ACM is a regional service: a certificate belongs to one region of one account.
-Certificates used by CloudFront must be in us-east-1; those of a load balancer
-in the load balancer's region.`,
+		Short: "Manage ACM certificates: list, show, request and import",
+		Long: help(docACM,
+			`Manage the certificates of AWS Certificate Manager (ACM): list and show
+them, request a public certificate, or import one you already have.`,
+			`Start here:
+  polyctl aws acm certificate list              list the certificates
+  polyctl aws acm certificate request <domain>  request a certificate
+  polyctl aws acm certificate import <domain>   import one you have`,
+			`A certificate belongs to one region of one account. CloudFront uses
+the certificates of us-east-1, a load balancer those of its own region.`),
 	}
-	c := &cobra.Command{Use: "certificate", Short: "ACM certificates"}
+	c := &cobra.Command{
+		Use:   "certificate",
+		Short: "List, show, request and import ACM certificates",
+		Long: help(docACM,
+			`List and show the certificates of ACM, request a public certificate
+validated through DNS, or import a certificate you already have.`,
+			`A certificate belongs to one region: the commands work in your default
+region, or in --region.`),
+	}
 	c.AddCommand(acmListCmd(rt), acmGetCmd(rt), acmRequestCmd(rt), acmImportCmd(rt))
 	cmd.AddCommand(c)
 	return cmd
@@ -576,21 +585,27 @@ func acmListCmd(rt *app.Runtime) *cobra.Command {
 	var domain, region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List ACM certificates (the inventory caches every region)",
-		Long: `List the ACM certificates of the profile's region. The local inventory holds
-those of every enabled region and of every key type; --region asks AWS about
-another region directly, and --region all lists every region of the
-inventory.
+		Short: "List the ACM certificates of a region",
+		Long: help(docACM,
+			`List the ACM certificates of your default region, with their domain,
+state, type, key algorithm and expiry date.`,
+			app.HelpFill(regionListHelp("certificates", "--region <region> asks")+" --region all lists every region the inventory holds."),
+			`Filters:
+  --key-type  key algorithms, such as RSA_4096 (default: EC_prime256v1
+              and RSA_2048)
+  --status    states, such as ISSUED or PENDING_VALIDATION
+  --domain    certificates whose main name is the domain or its
+              wildcard
 
---key-type keeps certificates of these key algorithms (default
-EC_prime256v1 and RSA_2048, or defaults.aws.acm.default_key_types): ACM itself
-lists only RSA certificates unless the key types are named, so an ECDSA
-certificate never "disappears". --status keeps these states (ISSUED,
-PENDING_VALIDATION, EXPIRED, ...) and --domain the certificates whose primary
-name is the domain or its wildcard. Several certificates of one domain are all
-listed.`,
-		Example: "  polyctl aws acm certificate list\n  polyctl aws acm certificate list --key-type EC_prime256v1 --key-type RSA_2048 --status ISSUED -o json",
-		Args:    cobra.NoArgs,
+Give several key algorithms or states separated by commas.`),
+		Example: `  polyctl aws acm certificate list
+
+  # the issued certificates of us-east-1, as JSON
+  polyctl aws acm certificate list --region us-east-1 --status ISSUED -o json
+
+  # the certificates of one domain, in every region
+  polyctl aws acm certificate list --domain example.com --region all`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			profile, err := rt.ProfileFor(platform.AWS)
@@ -715,10 +730,10 @@ listed.`,
 			return rt.Render(rows, func() output.Grid { return acmListGrid(rows) })
 		},
 	}
-	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "only certificates of these key algorithms (repeatable or comma-separated; default EC_prime256v1,RSA_2048)")
-	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only certificates in these states (repeatable or comma-separated: "+strings.Join(acmStatuses, ", ")+")")
-	cmd.Flags().StringVar(&domain, "domain", "", "only certificates whose primary name is this domain or its wildcard")
-	cmd.Flags().StringVar(&region, "region", "", "list another region (asks AWS), or all for every region of the inventory")
+	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "only these key algorithms, "+certKeyTypeHint)
+	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only certificates in these states, comma-separated, such as ISSUED,EXPIRED")
+	cmd.Flags().StringVar(&domain, "domain", "", "only certificates whose main name is this domain or its wildcard")
+	cmd.Flags().StringVar(&region, "region", "", "region to list instead of your default region, or all for every region")
 	return cmd
 }
 
@@ -730,27 +745,31 @@ func acmGetCmd(rt *app.Runtime) *cobra.Command {
 	var withRecords bool
 	cmd := &cobra.Command{
 		Use:   "get <domain|arn>",
-		Short: "Show an ACM certificate by domain or ARN, with its DNS validation records",
-		Long: `Show one ACM certificate: names, state, key algorithm, validity, renewal
-eligibility, the resources that use it and, with --validation-records or while
-it is PENDING_VALIDATION, the DNS records that validate it.
+		Short: "Show an ACM certificate, by domain or ARN",
+		Long: help(docACM,
+			`Show one ACM certificate: its names, state, key algorithm, validity and
+the resources that use it. While it waits for validation, the DNS
+records that validate it are shown too.`,
+			`Which certificate:
+  <arn>     that certificate, in its own account and region
+  <domain>  the certificate whose main name is the domain or its
+            wildcard; polyctl finds its account and region itself`,
+			`Of several certificates of a domain the best one is shown: an issued
+one first, then the one that expires last. "list --domain" shows all.`,
+			`On a terminal:
+  Leave the argument out to choose the certificate from a list. You
+  also choose when a domain has certificates in several accounts or
+  regions.
 
-An argument starting with arn: is a certificate ARN, read in its own region
-(another --region is exit code 2) in the account it names. Anything else is a
-domain: the inventory (every region of every selected account, synced once
-when it does not know the domain) gives the certificates whose primary name is
-the domain or its wildcard; they must all be in one account and region
-(otherwise exit code 5: pass --profile and/or --region), and of several the
-best is shown: ISSUED before PENDING_VALIDATION, then the later expiry, then
-the newer one, with expired, failed and revoked ones last. Other names of a
-certificate are not matched; ` + "`list --domain`" + ` shows them all. --region asks
-that region of the profile's account directly.
+In scripts:
+  Such a domain is exit code 5: pass --profile, --region or the ARN.`,
+			`Write the validation records with "polyctl dns ensure" within 72 hours
+of the request, and keep them: ACM renews the certificate through them.`),
+		Example: `  polyctl aws acm certificate get example.com
 
-A PENDING_VALIDATION certificate becomes VALIDATION_TIMED_OUT when it is not
-validated within 72 hours; write its records with ` + "`polyctl dns ensure`" + ` and keep
-them while the certificate is in use (ACM renews it through them).`,
-		Example: "  polyctl aws acm certificate get example.com\n  polyctl aws acm certificate get arn:aws:acm:<region>:<account-id>:certificate/<uuid> --validation-records -o json",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # by ARN, with its validation records, as JSON
+  polyctl aws acm certificate get "$CERT_ARN" --validation-records -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if len(args) == 0 {
@@ -948,9 +967,9 @@ them while the certificate is in use (ACM renews it through them).`,
 			return nil
 		},
 	}
-	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "look up a domain among certificates of these key algorithms (default EC_prime256v1,RSA_2048)")
-	cmd.Flags().StringVar(&region, "region", "", "look the domain up in this region of the profile's account (asks AWS)")
-	cmd.Flags().BoolVar(&withRecords, "validation-records", false, "also show the DNS validation records (always shown while PENDING_VALIDATION)")
+	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "key algorithms to look a domain up in, "+certKeyTypeHint)
+	cmd.Flags().StringVar(&region, "region", "", "look the domain up in this region only, in the account of the profile")
+	cmd.Flags().BoolVar(&withRecords, "validation-records", false, "show the DNS validation records, also of a certificate that is issued")
 	return cmd
 }
 

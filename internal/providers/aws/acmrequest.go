@@ -29,39 +29,33 @@ func acmRequestCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "request <domain>",
-		Short: "Request a public ACM certificate validated through DNS, and print its validation records",
-		Long: `Request a public certificate of <domain> validated through DNS, wait until ACM
-publishes the DNS validation records, and print them; write them with
-` + "`polyctl dns ensure`" + ` (in whatever account hosts the zone). The certificate is
-issued once ACM sees the records, which this command does not wait for: watch
-it with ` + "`get`" + `.
+		Short: "Request a public ACM certificate validated through DNS",
+		Long: help(docACM,
+			`Request a public certificate for <domain> from ACM, validated through
+DNS. It covers *.<domain> and <domain>, unless you say otherwise.`,
+			`The command waits until ACM has published the validation records, then
+prints them with the "polyctl dns ensure" command that writes them. It
+writes no DNS itself, and it does not wait until the certificate is
+issued: watch that with "certificate get".`,
+			`Names:
+  --wildcard=false  request <domain> alone
+  --san <name>      add another name (repeatable)`,
+			`A certificate with the same names and key algorithm that is pending or
+issued is reused: nothing is requested, and its records are shown again.`,
+			certRegionHelp,
+			`On a terminal, leave <domain> out to choose it from your domains.`,
+			`Keep the validation records while the certificate is in use: ACM renews
+it through them. On Cloudflare they must not be proxied.`),
+		Example: `  # *.example.com and example.com, for CloudFront
+  polyctl aws acm certificate request example.com --region us-east-1
 
-By default (--wildcard, or defaults.aws.acm.wildcard) the certificate is
-*.<domain> with <domain> as a second name: one certificate for the whole site.
---wildcard=false requests <domain> alone. --san adds names (an account may have
-at most 10 names per certificate unless its quota was raised). The key
-algorithm is --key-algorithm (default EC_prime256v1, or
-defaults.aws.acm.default_key_algorithm; it is always sent, since ACM would
-pick RSA_2048 otherwise).
+  # show what would be requested, and request nothing
+  polyctl aws acm certificate request example.com --dry-run
 
-A certificate of the same primary name, names and key algorithm that is
-PENDING_VALIDATION or ISSUED is reused: it is reported unchanged with its
-records, and nothing is requested. A certificate of the domain with other names
-does not count (a note names it). Each run sends a fresh idempotency token:
-a retry inside the run returns the same certificate, and a run after a
-certificate failed or was deleted requests a new one.
-
-The account is --profile (or the current profile) and the region --region (or
-the profile's). --wait (default) waits for the records (2 second polls, at most
---timeout); --no-wait reads the certificate once. A certificate that fails
-(ACM refuses some names, such as those of example.com) ends the wait at once
-(exit code 1). The certificate is kept when the wait fails: read the records
-later with ` + "`get <arn> --validation-records`" + `.
-
-Keep the validation records in DNS while the certificate is in use: ACM renews
-it through them. On Cloudflare they must not be proxied.`,
-		Example: "  polyctl aws acm certificate request example.com --dry-run\n  polyctl aws acm certificate request example.com --region us-east-1 -o json \\\n    | jq -r '.validation_records[] | \"\\(.name):CNAME:\\(.value):300\"'",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # one name, and another name beside it
+  polyctl aws acm certificate request www.example.com --wildcard=false \
+    --san api.example.com`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)
@@ -259,11 +253,11 @@ it through them. On Cloudflare they must not be proxied.`,
 			return finish(nil)
 		},
 	}
-	cmd.Flags().BoolVar(&wildcard, "wildcard", true, "request *.<domain> with <domain> as a second name (--wildcard=false: <domain> alone)")
-	cmd.Flags().StringArrayVar(&sans, "san", nil, "an additional name of the certificate (repeatable)")
-	cmd.Flags().StringVar(&keyAlgorithm, "key-algorithm", acmDefaultKeyAlgorithm, "key algorithm ("+strings.Join(acmKeyAlgorithms, ", ")+")")
-	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "tag key=value of the certificate (repeatable; added to defaults.aws.tags)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the certificate (default: the profile's region; CloudFront needs us-east-1)")
+	cmd.Flags().BoolVar(&wildcard, "wildcard", true, "request *.<domain> and <domain>; --wildcard=false requests <domain> alone")
+	cmd.Flags().StringArrayVar(&sans, "san", nil, "additional name of the certificate (repeatable)")
+	cmd.Flags().StringVar(&keyAlgorithm, "key-algorithm", acmDefaultKeyAlgorithm, "key algorithm, such as EC_prime256v1, EC_secp384r1 or RSA_2048")
+	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "tag of the certificate, key=value (repeatable)")
+	cmd.Flags().StringVar(&region, "region", "", certRegionFlag)
 	app.AddWaitFlags(cmd, &wf, true, acmValidationTimeout)
 	return cmd
 }
