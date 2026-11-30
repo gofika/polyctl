@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -204,5 +206,28 @@ func TestLoginEnvTokenNonInteractive(t *testing.T) {
 func TestLoginHelpOffersEnvToken(t *testing.T) {
 	if h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " "); !strings.Contains(h, "a token in "+tokenEnv+" is offered in a list, never used without asking") {
 		t.Errorf("help: %s", h)
+	}
+}
+
+// A token that is not active fails the non-interactive login with exit
+// code 3 and the message it always had, without the "verify token: " of a
+// failed verification request.
+func TestLoginTokenNotActive(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/user/tokens/verify" {
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"success":true,"errors":[],"result":{"id":"tok1","status":"disabled"}}`))
+	}))
+	defer srv.Close()
+	t.Setenv(tokenEnv, "")
+	var stderr bytes.Buffer
+	in := platform.LoginInput{ProfileName: "cf", Options: map[string]string{"token": "disabled-token"}, Stdin: refusingReader{t}, Stdout: io.Discard, Stderr: &stderr}
+	_, err := (&provider{baseURL: srv.URL}).Login(context.Background(), in)
+	if !errors.Is(err, platform.ErrUnauthorized) || err.Error() != `unauthorized: token status is "disabled"` {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr.String(), "disabled-token") {
+		t.Errorf("the token is shown: %s", stderr.String())
 	}
 }
