@@ -193,7 +193,7 @@ is refused.
 
 ` + recordTypesPointer + `
 
-` + app.RecordAskHelp("zone") + `
+` + app.RecordAskHelp("domain") + `
 
 Details: docs/commands.md#dns-add`,
 		Example: `  # one more A record for www
@@ -310,7 +310,8 @@ Details: docs/commands.md#dns-add`,
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in <seconds>; without it, or with 0, the platform default applies")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL of the record; without it, or with 0, the platform default applies")
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
 	cmd.Flags().BoolVar(&proxied, "proxied", false, "Cloudflare: proxy the record (--proxied=false: do not); without it, Cloudflare's default")
 	return cmd
@@ -360,7 +361,7 @@ record of --id, or every record of the zone with --all.
 
 ` + dnsDeleteForm.Help("zone", "polyctl dns list") + `
 
-` + app.RecordDeleteHelp("zone") + `
+` + app.RecordDeleteHelp("domain") + `
 
 With --all:
   Every record of the zone is deleted, or only the types of --type,
@@ -648,7 +649,7 @@ What it changes, for each name you give:
   records of the zone apex.
 
 On a terminal:
-` + app.RecordAskTerminalHelp("zone") + `
+` + app.RecordAskTerminalHelp("domain") + `
   - Without arguments, --record and --file, one record is asked for,
     with values until you leave one empty.
 
@@ -813,7 +814,8 @@ Details: docs/commands.md#dns-ensure`,
 	app.FlagValue(cmd.Flags(), "record", "name:type:value")
 	cmd.Flags().StringVarP(&file, "file", "f", "", "YAML file of records to ensure; combines with --record and the arguments")
 	cmd.Flags().BoolVar(&prune, "prune-duplicates", false, "when a name has several records of the type, keep one and delete the others")
-	cmd.Flags().StringVar(&ttl, "ttl", "", "TTL in <seconds>, or auto; without it an existing record keeps its TTL")
+	cmd.Flags().StringVar(&ttl, "ttl", "", "TTL of the records; without it an existing record keeps its TTL")
+	app.FlagValue(cmd.Flags(), "ttl", "seconds|auto")
 	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
 	cmd.Flags().BoolVar(&proxied, "proxied", false, "Cloudflare: proxy the record (--proxied=false: do not); without it, the setting stays")
 	return cmd

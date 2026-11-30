@@ -983,9 +983,10 @@ func TestMetaSummaryCountsProjects(t *testing.T) {
 }
 
 // recordFirst is what the record commands under path call their first
-// argument: the zone, or on name.com, GoDaddy and Alibaba Cloud the domain.
+// argument: the zone, or the domain for the neutral commands (<domain>) and
+// on name.com, GoDaddy and Alibaba Cloud.
 func recordFirst(path string) string {
-	for _, p := range []string{"namecom ", "godaddy ", "aliyun "} {
+	for _, p := range []string{"dns ", "namecom ", "godaddy ", "aliyun "} {
 		if strings.HasPrefix(path, p) {
 			return "domain"
 		}

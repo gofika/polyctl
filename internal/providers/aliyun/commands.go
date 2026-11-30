@@ -352,7 +352,8 @@ func newDNSRecordCreateCmd(rt *app.Runtime) *cobra.Command {
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds; 0 takes the default of Alibaba Cloud DNS, 600")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL of the record; 0 takes the default of Alibaba Cloud DNS, 600")
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, 1-50")
 	cmd.Flags().StringVar(&line, "line", "", "resolution line: default, telecom, unicom, mobile, oversea, ...")
 	return cmd
@@ -507,7 +508,8 @@ line the record is on, when records of the name differ in nothing else;
 	cmd.Flags().StringVar(&typ, "type", "", "new record type")
 	cmd.Flags().StringVar(&name, "name", "", "new record name, relative to the domain (www, @)")
 	cmd.Flags().StringVar(&value, "value", "", "new record value")
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "new TTL in seconds")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "new TTL of the record")
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "new priority of an MX record, 1-50")
 	cmd.Flags().StringVar(&line, "line", "", "new resolution line")
 	return cmd

@@ -61,7 +61,8 @@ func TestDNSAddChecksTheRecordFirst(t *testing.T) {
 }
 
 // polyctl dns --help lists the types each platform writes and the value
-// forms of the less common ones, from the checks themselves; the record
+// forms of the common ones, from the checks themselves, and names the
+// section of docs/commands.md that has every type; the record
 // commands of a platform name its types.
 func TestRecordTypesHelp(t *testing.T) {
 	_, cfgPath, _ := ensureZone(t)
@@ -79,8 +80,8 @@ func TestRecordTypesHelp(t *testing.T) {
 			t.Errorf("no line for %s %v in:\n%s", id, types, stdout)
 		}
 	}
-	for _, want := range []string{"SRV <priority> <weight> <port> <target> e.g. 10 5 5060 sip.example.com", "TLSA <usage> <selector> <matching-type> <hex data> e.g. 3 1 1 <64 hex digits>",
-		"The priority of an MX record goes in front of its value", "Details: docs/commands.md#dns"} {
+	for _, want := range []string{"SRV <priority> <weight> <port> <target> 10 5 5060 sip.example.com", "MX [<priority>] <host> 10 mail.example.com",
+		"All types and value forms: docs/commands.md#record-types", "Details: docs/commands.md#dns"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("help lacks %q", want)
 		}

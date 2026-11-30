@@ -755,12 +755,13 @@ kept: to replace them, use "polyctl godaddy dns upsert".`,
 	}
 	app.FormerRecordFlags(cmd, false)
 	cmd.Flags().IntVar(&ttl, "ttl", 0, ttlFlagHelp)
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
 	return cmd
 }
 
 // ttlFlagHelp is the usage text of --ttl on dns add and dns upsert.
-const ttlFlagHelp = "TTL in <seconds>, at least 600; 0 means the default of GoDaddy"
+const ttlFlagHelp = "TTL of the record, at least 600; 0 means the default of GoDaddy"
 
 // recordArgsHelp is the paragraph of the record commands about their
 // positional record.
@@ -836,6 +837,7 @@ use "polyctl godaddy dns add".`,
 	}
 	app.FormerRecordFlags(cmd, true)
 	cmd.Flags().IntVar(&ttl, "ttl", 0, ttlFlagHelp)
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
 	return cmd
 }
