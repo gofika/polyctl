@@ -74,7 +74,8 @@ site of the first one), --set region=<id> (default ` + DefaultRegion + `),
 --set aliyun_profile=<profile> to import the AccessKey of that aliyun CLI profile
 (~/.aliyun/config.json); the key is copied into polyctl's credential store.
 Non-interactive: --set site=cn|intl and --set access_key_id=... --set access_key_secret=- (the
-secret on stdin), or ` + envKeyID + ` / ` + envKeySecret + `, or --set aliyun_profile=<profile>.`
+secret on stdin), or ` + envKeyID + ` / ` + envKeySecret + `, or --set aliyun_profile=<profile>.
+On a terminal an AccessKey in ` + envKeyID + ` / ` + envKeySecret + ` is offered in a list, never used without asking.`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

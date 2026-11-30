@@ -83,6 +83,14 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 			"it needs. Ctrl-C, or Ctrl-D on an empty line, leaves a question of the login\n" +
 			"flow: nothing is stored then. Browser-based flows open the default browser;\n" +
 			"--no-browser prints the URL instead.\n\n" +
+			"Credentials exported in the environment (CLOUDFLARE_API_TOKEN, AWS_ACCESS_KEY_ID\n" +
+			"and AWS_SECRET_ACCESS_KEY, ALIBABA_CLOUD_ACCESS_KEY_ID and\n" +
+			"ALIBABA_CLOUD_ACCESS_KEY_SECRET) are never used in the interactive flow without\n" +
+			"asking: when nothing on the command line decides, the login asks with a list\n" +
+			"whose first option uses them and shows what they belong to (the account, the\n" +
+			"access key id) or that they are not valid. The other ways to log in follow, the\n" +
+			"one the login takes without the variables preselected, so Enter never logs in\n" +
+			"with them. The non-interactive flow uses them, with a note naming the variables.\n\n" +
 			"In the non-interactive flow (no terminal on stdin and stderr,\n" +
 			"--non-interactive or POLYCTL_NON_INTERACTIVE=1) nothing is asked, no browser\n" +
 			"is opened and nothing is read from a terminal: the platform is required,\n" +

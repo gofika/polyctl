@@ -120,7 +120,8 @@ func (*provider) LoginHelp() string {
 			"instead, which is what the non-interactive flow always needs."
 	}
 	return "API token created in the dashboard (--set method=token). Non-interactive: export\n" +
-		tokenEnv + " or pass --set token=- with the token on stdin.\n" +
+		tokenEnv + " or pass --set token=- with the token on stdin. On a terminal a token\n" +
+		"in " + tokenEnv + " is offered in a list, never used without asking.\n" +
 		browser + "\n" +
 		"The login works on every account the credentials see. --set account_id=<id>\n" +
 		"names the default account, where new zones are created: a first\n" +

@@ -145,3 +145,10 @@ func TestLoginEnvKeyBesideSet(t *testing.T) {
 		t.Fatalf("err %v, result %+v, asked %+v", err, res, pick.Asked)
 	}
 }
+
+// The login help says the variables are offered on a terminal.
+func TestLoginHelpOffersEnvKey(t *testing.T) {
+	if h := (&provider{}).LoginHelp(); !strings.Contains(h, "an AccessKey in "+envKeyID+" / "+envKeySecret+" is offered in a list, never used without asking") {
+		t.Errorf("help: %s", h)
+	}
+}

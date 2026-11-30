@@ -199,3 +199,10 @@ func TestLoginEnvTokenNonInteractive(t *testing.T) {
 		t.Errorf("stderr: %s", stderr.String())
 	}
 }
+
+// The login help says the variable is offered on a terminal.
+func TestLoginHelpOffersEnvToken(t *testing.T) {
+	if h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " "); !strings.Contains(h, "a token in "+tokenEnv+" is offered in a list, never used without asking") {
+		t.Errorf("help: %s", h)
+	}
+}

@@ -164,3 +164,10 @@ func TestLoginKeysEnvBesideSet(t *testing.T) {
 		t.Fatalf("--set session_token: err %v, result %+v, asked %d, verified %v", err, res, len(pick.Asked), *seen)
 	}
 }
+
+// The login help says the variables are offered on a terminal.
+func TestLoginHelpOffersEnvKeys(t *testing.T) {
+	if h := (&provider{}).LoginHelp(); !strings.Contains(h, envSessionToken+" (on a terminal offered in a list, never used without asking)") {
+		t.Errorf("help: %s", h)
+	}
+}
