@@ -272,8 +272,13 @@ func InstancePasswordCommand(rt *Runtime, pc PasswordCommand) *cobra.Command {
 	if pc.Detail != "" {
 		paragraphs = append(paragraphs, pc.Detail)
 	}
+	// What tells instances of one name apart: the id, the location and,
+	// where the platform has projects, the project.
 	narrow := "pass the id"
-	if pc.LocationFlag != "" {
+	switch {
+	case pc.LocationFlag != "" && pc.Project != nil:
+		narrow += ", --" + pc.LocationFlag + " or --project <id>"
+	case pc.LocationFlag != "":
 		narrow += " or --" + pc.LocationFlag
 	}
 	paragraphs = append(paragraphs, "In scripts:\n"+
