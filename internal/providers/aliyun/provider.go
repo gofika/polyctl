@@ -109,7 +109,8 @@ const (
 
 // Login runs the AccessKey flow (or imports from the aliyun CLI). The key
 // comes from --set aliyun_profile, from --set access_key_id / access_key_secret,
-// then from the environment. After that the interactive flow asks for what
+// then from the environment, which the interactive flow uses only when the
+// person chooses it (askEnvKey). After that the interactive flow asks for what
 // is missing; the non-interactive flow asks nothing: a missing value is a
 // usage error, and the region falls back to its default.
 func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
@@ -133,6 +134,9 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		return nil, err
 	}
 
+	// verified is the identity of the environment's AccessKey, when the
+	// person chose it after seeing it.
+	var verified *platform.Identity
 	if cliProfile := in.Opt(optCLIProfile, ""); cliProfile != "" {
 		cp, err := loadCLIProfile(cliConfigPath(), cliProfile)
 		if err != nil {
@@ -143,10 +147,15 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 			region = cp.RegionID
 		}
 		fmt.Fprintf(io.Err, "Imported AccessKey %s... from aliyun CLI profile %q.\n", keyPrefix(keyID), cp.Name)
-	} else if keyID == "" && keySecret == "" && strings.TrimSpace(os.Getenv(envKeyID)) != "" && strings.TrimSpace(os.Getenv(envKeySecret)) != "" {
+	} else if envID, envSecret := strings.TrimSpace(os.Getenv(envKeyID)), strings.TrimSpace(os.Getenv(envKeySecret)); keyID == "" && keySecret == "" && envID != "" && envSecret != "" {
 		// As a whole only, so that halves of two keys are never mixed.
-		keyID, keySecret = strings.TrimSpace(os.Getenv(envKeyID)), strings.TrimSpace(os.Getenv(envKeySecret))
-		fmt.Fprintf(io.Err, "using the AccessKey from %s / %s\n", envKeyID, envKeySecret)
+		use, identity, err := askEnvKey(ctx, in, io, site, envID, envSecret)
+		if err != nil {
+			return nil, err
+		}
+		if use {
+			keyID, keySecret, verified = envID, envSecret, identity
+		}
 	}
 	if (keyID == "" || keySecret == "") && !in.Interactive {
 		return nil, app.UsageErrf("aliyun login needs an AccessKey: %s", keyHint(keyID, keySecret))
@@ -197,9 +206,11 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 
 	c := newClient(region, keyID, keySecret)
 	c.site = site
-	id, err := c.Verify(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("verify AccessKey: %w", err)
+	id := verified
+	if id == nil {
+		if id, err = c.Verify(ctx); err != nil {
+			return nil, fmt.Errorf("verify AccessKey: %w", err)
+		}
 	}
 	c.checkSite(ctx, id.Extra["identity_type"], site, io.Err)
 	if pickRegion {
@@ -221,6 +232,38 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		Metadata: meta,
 		Label:    fmt.Sprintf("%s (account %s, region %s)", id.User, id.Account, region),
 	}, nil
+}
+
+// askEnvKey decides whether the login uses the AccessKey of the environment
+// (see app.AskEnvCredentials): the non-interactive flow does; the
+// interactive flow verifies it, shows its id and account and asks, entering
+// another AccessKey being the default. use says the key of the environment
+// is used; identity is what its verification found, when it ran and
+// succeeded.
+func askEnvKey(ctx context.Context, in platform.LoginInput, io *prompt.IO, site, keyID, keySecret string) (use bool, identity *platform.Identity, err error) {
+	v, err := app.AskEnvCredentials(in, io, app.EnvCredentials{
+		What: "AccessKey",
+		Vars: []string{envKeyID, envKeySecret},
+		// The AccessKey ID is no secret: it names the key.
+		Identify: func() (string, error) {
+			region := in.Opt("region", in.Existing[metaRegion])
+			if region == "" {
+				region = DefaultRegion
+			}
+			c := newClient(region, keyID, keySecret)
+			c.site = site
+			id, err := c.Verify(ctx)
+			if err != nil {
+				return keyID, err
+			}
+			identity = id
+			return keyID + ", account " + id.Account, nil
+		},
+	}, []prompt.Option{{Label: "Enter another AccessKey", Value: "another"}}, "")
+	if err != nil || v != app.UseEnvCredentials {
+		return false, nil, err
+	}
+	return true, identity, nil
 }
 
 // keyHint names the ways to pass the parts of the AccessKey that are
