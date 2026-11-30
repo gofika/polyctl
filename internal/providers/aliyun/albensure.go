@@ -170,59 +170,40 @@ func albLBEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var w app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "ensure <domain>",
-		Short: "Make sure a dual-zone ALB with HTTP / HTTPS listeners serves an ECS instance",
-		Long: `Make sure an Internet-facing ALB load balancer serves the ECS instance --service
-(name or id, in the account and region of the command; required) for
-<domain>, with two EIPs, HTTP and HTTPS listeners and the certificate of the
-domain. Running it again changes nothing. Nothing created is rolled back
-when a later step fails: run ensure again to go on (EIPs allocated for a
-load balancer whose creation failed are named on stderr: they stay idle
-and billed until the next run reuses them).
+		Short: "Make sure an ALB serves a domain from an ECS instance",
+		Long: help(docALB,
+			`Make sure an Internet-facing ALB load balancer serves <domain> from the
+ECS instance --service, over HTTP and HTTPS. What is there already is
+left alone: you can run it again at any time.`,
+			`What it creates, when it is missing:
+  - the load balancer lb-<domain>, dots written as hyphens, in the VPC
+    of the instance and in two zones, each with a vSwitch and an EIP
+  - the server group <service>-http, with the instance on port 80
+  - the listeners http:80 and https:443, or those of --listener; an
+    HTTPS listener that exists gets the certificate when it differs`,
+			`What it needs:
+  --service  the name or the id of the ECS instance
+  A certificate for HTTPS: --cert <id>, else the latest valid one
+  uploaded to CAS for the domain. ensure never issues one: see
+  "polyctl cert ensure" and "aliyun cas certificate upload".`,
+			`On a terminal:
+  A missing <domain> is asked for, and a missing --service is chosen
+  from the running instances.`,
+			`In scripts:
+  <domain> and --service are required (exit code 2 without them).`,
+			`DNS is not written: the last row names the addresses to point <domain>
+to, for "polyctl dns ensure".`),
+		Example: `  # show the plan, and change nothing
+  polyctl aliyun alb load-balancer ensure example.com --service site-a \
+    --dry-run
 
-Before anything is written the instance and, when an HTTPS listener is
-wanted, the certificate are looked up: a missing one is exit code 4 with
-nothing created.
+  # HTTPS reaches the instance on port 443, in a server group of its own
+  polyctl aliyun alb load-balancer ensure example.com --service site-a \
+    --https-backend
 
-- The load balancer is named by naming.aliyun_alb_load_balancer (lb-{name},
-  {name} being <domain> with every dot replaced by a hyphen) and looked up
-  by name. An existing one is used as it is (its VPC, zones and EIPs are not
-  touched); one that is not Active yet is waited for, an Inactive one is
-  exit code 1.
-- A missing one is created in the instance's VPC (--vpc, an id or name,
-  has to be that VPC) in two zones: --zones, else the first two zones of
-  the region that offer ALB (fewer than two is exit code 7). Each zone gets
-  the vSwitch naming.aliyun_vswitch names in that VPC (a missing one is
-  created on the first free /22) and an EIP: an idle EIP of the account of
-  the ISP defaults.aliyun.eip.isp whose name and description are empty is
-  reused, else one is allocated (BGP_PRO, 200 Mbps, pay by traffic; see
-  aliyun eip address --help). The load balancer is Standard, pay as you
-  go, and is waited for until Active (polled every 5 seconds, bounded by
-  --timeout); --no-wait skips the wait and every later step.
-- The server group naming.aliyun_alb_server_group ({service}-http, or
-  --server-group) of the VPC is created when missing (health check and
-  session persistence off) and gets the instance on port 80 when it has no
-  server; a group that has servers is left as it is. With --https-backend
-  the HTTPS listener forwards to its own group ({service}-https, port 443);
-  otherwise it reuses the HTTP group.
-- Listeners (--listener, http:80 and https:443 by default): a missing one is
-  created and waited for until Running. A listener matches by protocol and
-  port; http:80 and https:443 otherwise take an existing listener of their
-  protocol whatever its port (one no other --listener matched). Of an
-  existing listener only the certificate of an
-  HTTPS one is compared: another one is replaced, and the listener waited
-  for until Running again.
-- The certificate is --cert (a CAS certificate id), else the latest valid
-  certificate uploaded for the domain's registered domain (named
-  upload_<root>_<date>, else whose common name is the root domain or its
-  wildcard), from the CAS store of the region. ensure never issues one: run
-  polyctl cert ensure and polyctl aliyun cas certificate upload first.
-- DNS is not written: the last row (dns/addresses) and, in a table, a note
-  on stderr name the addresses to point <domain> to (polyctl dns ensure).
-  -o json adds "load_balancer": {"id", "name", "dns_name"} and
-  "addresses".`,
-		Example: `  polyctl aliyun alb load-balancer ensure example.com --service site-a --dry-run -o json
-  polyctl aliyun alb load-balancer ensure example.com --service site-a --https-backend
-  polyctl aliyun alb load-balancer ensure example.com --service site-a --cert 1234567`,
+  # a certificate of your choice
+  polyctl aliyun alb load-balancer ensure example.com --service site-a \
+    --cert 1234567`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -308,15 +289,15 @@ nothing created.
 			return e.run(ctx)
 		},
 	}
-	cmd.Flags().StringVar(&service, "service", "", "ECS instance behind the load balancer, name or id (required)")
-	cmd.Flags().StringArrayVar(&listeners, "listener", []string{"http:80", "https:443"}, "listener <protocol>:<port>, protocol http or https (repeatable)")
-	cmd.Flags().IntVar(&eips, "eips", albEIPCount, "EIPs of the load balancer (only 2 is supported)")
-	cmd.Flags().BoolVar(&httpsBackend, "https-backend", false, "the HTTPS listener forwards to its own HTTPS server group ({service}-https, port 443)")
-	cmd.Flags().StringVar(&cert, "cert", "", "CAS certificate id of the HTTPS listener (default: the latest valid one uploaded for the domain)")
-	cmd.Flags().StringVar(&groupFlag, "server-group", "", "name of the HTTP server group (default naming.aliyun_alb_server_group); the HTTPS group drops a trailing -http and adds -https")
-	cmd.Flags().StringSliceVar(&zones, "zones", nil, "the two zones of a new load balancer: suffixes (b,c) or zone ids (default: the first two zones offering ALB)")
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of a new load balancer, id or name (default and only choice: the instance's VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&service, "service", "", "ECS instance behind the load balancer, name or id")
+	cmd.Flags().StringArrayVar(&listeners, "listener", []string{"http:80", "https:443"}, "listener to have, <protocol>:<port> with protocol http|https (repeatable)")
+	cmd.Flags().IntVar(&eips, "eips", albEIPCount, "number of EIPs of the load balancer; only 2 is supported")
+	cmd.Flags().BoolVar(&httpsBackend, "https-backend", false, "forward HTTPS to a server group of its own, {service}-https on port 443")
+	cmd.Flags().StringVar(&cert, "cert", "", "id of the CAS certificate for HTTPS (default: the latest valid one of the domain)")
+	cmd.Flags().StringVar(&groupFlag, "server-group", "", "name of the HTTP server group (default: {service}-http)")
+	cmd.Flags().StringSliceVar(&zones, "zones", nil, "two zones of a new load balancer: b,c or zone ids (default: the first two with ALB)")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of a new load balancer, id or name; it must be the VPC of the instance")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	app.AddWaitFlags(cmd, &w, true, app.DefaultWaitTimeout)
 	return cmd
 }
