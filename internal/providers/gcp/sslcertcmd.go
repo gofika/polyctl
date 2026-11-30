@@ -422,8 +422,8 @@ func sslCertUpdateCmd(rt *app.Runtime) *cobra.Command {
 proxy that uses it. Google Cloud cannot change a certificate in place, so
 polyctl uploads the new one under a new name and switches the proxies.`,
 			`What it changes:
-  - A new certificate {slug}-cert-{YYYYMMDD} is uploaded, named after
-    the domain of the new certificate.
+  - A new certificate <domain>-cert-<YYYYMMDD> is uploaded, named after
+    the domain of the new certificate, its dots written as hyphens.
   - Every HTTPS proxy that uses <name> is switched to it; the other
     certificates of a proxy stay.
   - <name> is deleted, unless you pass --keep-old.

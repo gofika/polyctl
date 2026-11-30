@@ -542,7 +542,7 @@ is written, so the command can be run again and again.`,
   - --instance <name|id> adds the instance to the group; it keeps the
     groups it already has.`,
 			`The VPC is that of --instance, else --vpc, else the VPC polyctl names
-for the region, {region}-vpc, which must exist. On a terminal, a
+for the region, <region>-vpc, which must exist. On a terminal, a
 missing name is asked for.`,
 			sgRuleHelp),
 		Example: `  # a group for a web server, with the instance in it
@@ -724,7 +724,7 @@ missing name is asked for.`,
 			return rt.Ensure(ctx, "aliyun.ecs.security-group.ensure", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcFlag, "vpc", "", "VPC of the group, id or name (default: the VPC of --instance, else {region}-vpc)")
+	cmd.Flags().StringVar(&vpcFlag, "vpc", "", "VPC of the group, id or name (default: the VPC of --instance, else <region>-vpc)")
 	cmd.Flags().StringArrayVar(&specs, "rule", nil, sgRuleFlag)
 	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	cmd.Flags().IntVar(&priority, "priority", sgPriorityDefault, sgPriorityFlag)
