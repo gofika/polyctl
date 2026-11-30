@@ -402,10 +402,12 @@ type tokenCheck struct {
 }
 
 // checkToken verifies the API token of a and lists the accounts it sees.
+// A failed verification request is "verify token: ..."; a token that is
+// not active is platform.ErrUnauthorized naming its status.
 func checkToken(ctx context.Context, a *api) (*tokenCheck, error) {
 	tok, err := a.verifyToken(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("verify token: %w", err)
 	}
 	if tok.Status != "" && tok.Status != "active" {
 		return nil, fmt.Errorf("%w: token status is %q", platform.ErrUnauthorized, tok.Status)
@@ -486,7 +488,7 @@ func (p *provider) loginToken(ctx context.Context, in platform.LoginInput, io *p
 	if check == nil {
 		var err error
 		if check, err = checkToken(ctx, newAPI(p.base(), token, "")); err != nil {
-			return nil, fmt.Errorf("verify token: %w", err)
+			return nil, err
 		}
 	}
 	tok, accounts, accErr := check.tok, check.accounts, check.accErr
