@@ -243,16 +243,8 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set <domain> <nameserver>...",
 		Short: "Set the nameservers of a domain at its registrar",
-		Long: "Replace the nameservers of <domain> at its registrar with the ones given.\n" + app.NameserverHelp + `
-
-The change is made at once, without a question: --dry-run shows it
-first.
-
-On a terminal:
-  Leave out the nameservers to choose those of a DNS zone of the domain
-  in your accounts, or to type them.
-
-Details: docs/commands.md#domains`,
+		Long: "Replace the nameservers of <domain> at its registrar with the ones given.\n" + app.NameserverHelp + "\n\n" +
+			app.NameserverSetHelp + "\n\nDetails: docs/commands.md#domains",
 		Example: `  polyctl domain ns set example.com ns1.example.net ns2.example.net
 
   # show the change and make none

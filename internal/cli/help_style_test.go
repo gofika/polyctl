@@ -115,7 +115,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl aliyun vpc vswitch":                    true,
 	"polyctl aliyun vpc vswitch create":             true,
 	"polyctl aliyun vpc vswitch get":                true,
-	"polyctl aliyun whoami":                         true,
 
 	// aws
 	"polyctl aws":                                true,
@@ -185,7 +184,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl aws route53 zone get":               true,
 	"polyctl aws route53domains get":             true,
 	"polyctl aws route53domains ns get":          true,
-	"polyctl aws whoami":                         true,
 
 	// cloudflare
 	"polyctl cloudflare":                    true,
@@ -285,7 +283,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl gcp project enable":                  true,
 	"polyctl gcp project list":                    true,
 	"polyctl gcp project use":                     true,
-	"polyctl gcp whoami":                          true,
 
 	// godaddy
 	"polyctl godaddy dns add":          true,
@@ -298,7 +295,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl godaddy domain lock":      true,
 	"polyctl godaddy domain ns get":    true,
 	"polyctl godaddy domain unlock":    true,
-	"polyctl godaddy whoami":           true,
 
 	// namecom
 	"polyctl namecom":                  true,
@@ -312,7 +308,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl namecom domain lock":      true,
 	"polyctl namecom domain ns get":    true,
 	"polyctl namecom domain unlock":    true,
-	"polyctl namecom whoami":           true,
 }
 
 // helpCommandLine is a line that shows a command to type: those belong in
