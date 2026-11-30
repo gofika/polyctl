@@ -53,15 +53,27 @@ func netClock() platform.Clock {
 func newVPCCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "vpc",
-		Short: "Virtual Private Cloud: VPCs and vSwitches",
-		Long: `VPCs and vSwitches. Both belong to one region (--region, the profile's region
-by default). Alibaba Cloud keeps the names of neither unique: a name held by
-several is a pick on a terminal and ambiguous (exit code 5) in the
-non-interactive flow; pass the id.`,
+		Short: "Manage VPCs and their vSwitches",
+		Long: help(docVPC,
+			`Manage the networks of your instances: VPCs, and the vSwitches that
+give a VPC a subnet in a zone.`,
+			`Start here:
+  polyctl aliyun vpc vpc list      list the VPCs of your region
+  polyctl aliyun vpc vpc ensure    make sure the VPC of the region exists
+  polyctl aliyun vpc vswitch list  list the vSwitches`,
+			`VPCs and vSwitches belong to one region, and are named by their id or
+their name. They are read from Alibaba Cloud every time.`,
+			sameNameHelp("VPCs or vSwitches", "the id")),
 	}
-	v := &cobra.Command{Use: "vpc", Short: "VPCs"}
+	v := &cobra.Command{Use: "vpc", Short: "List, show, create and ensure VPCs",
+		Long: help(docVPC,
+			`Manage VPCs: the private networks that instances, vSwitches and
+security groups are in.`)}
 	v.AddCommand(vpcListCmd(rt), vpcGetCmd(rt), vpcCreateCmd(rt), vpcEnsureCmd(rt))
-	s := &cobra.Command{Use: "vswitch", Short: "vSwitches (subnets of a VPC in one zone)"}
+	s := &cobra.Command{Use: "vswitch", Short: "List, show, create and ensure the vSwitches of a VPC",
+		Long: help(docVPC,
+			`Manage vSwitches: the subnets of a VPC, each in one zone. An instance
+is created in a vSwitch, which decides its zone.`)}
 	s.AddCommand(vswListCmd(rt), vswGetCmd(rt), vswCreateCmd(rt), vswEnsureCmd(rt))
 	cmd.AddCommand(v, s)
 	return cmd
@@ -399,12 +411,16 @@ func vpcListCmd(rt *app.Runtime) *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the VPCs of a region (the default VPC with --all)",
-		Long: `List the VPCs of the profile's region, or of --region, read from the API. The
-default VPC (which Alibaba Cloud creates on its own) is left out unless --all
-is given.`,
-		Example: "  polyctl aliyun vpc vpc list --region cn-hongkong -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the VPCs of a region",
+		Long: help(docVPC,
+			`List the VPCs of the region of your login, or of --region. The default
+VPC, which Alibaba Cloud creates on its own, is left out unless you
+pass --all.`),
+		Example: `  polyctl aliyun vpc vpc list
+
+  # another region, the default VPC included, as JSON
+  polyctl aliyun vpc vpc list --region cn-hongkong --all -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			s, err := netReadScope(ctx, rt, region)
@@ -427,7 +443,7 @@ is given.`,
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "include the default VPC")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -443,7 +459,15 @@ func vpcGetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
 		Short: "Show a VPC and its vSwitches",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docVPC,
+			`Show a VPC and its vSwitches.`,
+			`<name|id> is the id (vpc-...) or the name of the VPC. On a terminal,
+leave it out to choose the VPC from a list.`),
+		Example: `  polyctl aliyun vpc vpc get cn-hongkong-vpc
+
+  # by id, as JSON
+  polyctl aliyun vpc vpc get vpc-0abc -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			s, err := netReadScope(ctx, rt, region)
@@ -482,7 +506,7 @@ func vpcGetCmd(rt *app.Runtime) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -492,14 +516,17 @@ func vpcCreateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create a VPC",
-		Long: `Create the VPC <name> with the CIDR block --cidr (172.16.0.0/12 by default; it
-cannot be changed later). A VPC of that name in the region is an error (exit
-code 1): use ensure to reuse it. With --wait the command returns once the VPC
-is Available (about 3 seconds), bounded by --timeout. On a terminal a
-missing <name> is asked (the naming.aliyun_vpc name proposed when it is
-free), checked as it is typed.`,
-		Example: "  polyctl aliyun vpc vpc create web --cidr 10.0.0.0/16 --wait",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docVPC,
+			`Create the VPC <name>. Its CIDR block is --cidr and cannot be changed
+later.`,
+			`A name that a VPC of the region already has is refused: "vpc ensure"
+uses the VPC that exists. --wait waits until the VPC is available.`,
+			`On a terminal, a missing name is asked for.`),
+		Example: `  polyctl aliyun vpc vpc create web
+
+  # another CIDR block, and wait until the VPC is available
+  polyctl aliyun vpc vpc create web --cidr 10.0.0.0/16 --wait`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -560,8 +587,8 @@ free), checked as it is typed.`,
 			return rt.Ensure(ctx, "aliyun.vpc.vpc.create", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&cidr, "cidr", defaultVPCCIDR, "CIDR block of the VPC (cannot be changed later)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&cidr, "cidr", defaultVPCCIDR, "CIDR block of the VPC; it cannot be changed later")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	app.AddWaitFlags(cmd, &w, false, vpcWaitTimeout)
 	return cmd
 }
@@ -574,21 +601,22 @@ func vpcEnsureCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ensure [<name>]",
 		Short: "Make sure a VPC and its vSwitches exist",
-		Long: `Make sure the VPC <name> (default naming.aliyun_vpc, {region}-vpc) exists with a
-vSwitch in each of --zones, as vswitch ensure does. Running it again changes
-nothing.
+		Long: help(docVPC,
+			`Make sure a VPC exists and has a vSwitch in each zone of --zones.
+Running the command again changes nothing.`,
+			`<name> defaults to the name polyctl gives the VPC of a region,
+{region}-vpc (naming.aliyun_vpc in config.yaml).`,
+			`What it changes:
+  - A missing VPC is created with --cidr. One that exists is used as it
+    is, whatever its CIDR block.
+  - A missing vSwitch is created in each zone, as "vswitch ensure"
+    does: named {region}-switch-{zone}, on the first free /22 block.`,
+			`--no-wait returns before a new VPC is available; its vSwitches are then
+skipped: run the command again.`),
+		Example: `  # the VPC of the region with its vSwitches; show the plan only
+  polyctl aliyun vpc vpc ensure --region cn-hongkong --dry-run
 
-- A missing VPC is created with --cidr (172.16.0.0/12 by default) and waited
-  for until it is Available (bounded by --timeout): a Pending VPC refuses
-  vSwitches. An existing one is used as it is: its status and CIDR block are
-  not compared, but a Pending one is waited for. Several VPCs of the name are
-  a pick on a terminal and ambiguous (exit code 5) otherwise.
-- vSwitches are named by naming.aliyun_vswitch ({region}-switch-{zone}, zone
-  being the suffix) and looked up by name in the VPC only. The missing ones
-  get the first free /--netmask blocks of the VPC's CIDR block.
-- --no-wait returns once the VPC creation was requested; the vSwitches of a
-  VPC that is not Available yet are then skipped (run ensure again).`,
-		Example: `  polyctl aliyun vpc vpc ensure --region cn-hongkong --dry-run
+  # a VPC of your own, with vSwitches in three zones
   polyctl aliyun vpc vpc ensure web-vpc --cidr 10.0.0.0/16 --zones b,c,d`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -693,10 +721,10 @@ nothing.
 			return rt.Ensure(ctx, "aliyun.vpc.vpc.ensure", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&cidr, "cidr", defaultVPCCIDR, "CIDR block of a new VPC (cannot be changed later)")
-	cmd.Flags().StringSliceVar(&zones, "zones", defaultZones, "zones of the vSwitches: suffixes (b) or zone ids of the region (cn-hongkong-b)")
-	cmd.Flags().IntVar(&mask, "netmask", defaultVSwitchMask, "mask length of the vSwitches created (16-29)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&cidr, "cidr", defaultVPCCIDR, "CIDR block of a new VPC; it cannot be changed later")
+	cmd.Flags().StringSliceVar(&zones, "zones", defaultZones, "zones of the vSwitches: suffixes (b) or zone ids (cn-hongkong-b)")
+	cmd.Flags().IntVar(&mask, "netmask", defaultVSwitchMask, "mask length of the vSwitches created, 16-29")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	app.AddWaitFlags(cmd, &w, true, vpcWaitTimeout)
 	return cmd
 }
@@ -714,10 +742,17 @@ func vswGrid(list []vSwitch) output.Grid {
 func vswListCmd(rt *app.Runtime) *cobra.Command {
 	var region, vpcRef string
 	cmd := &cobra.Command{
-		Use:     "list",
-		Short:   "List the vSwitches of a region, or of one VPC",
-		Example: "  polyctl aliyun vpc vswitch list --vpc cn-hongkong-vpc",
-		Args:    cobra.NoArgs,
+		Use:   "list",
+		Short: "List the vSwitches of a region, or of one VPC",
+		Long: help(docVPC,
+			`List the vSwitches of the region of your login, or of --region, with
+their VPC, zone, CIDR block and free addresses.`,
+			`--vpc keeps the vSwitches of one VPC.`),
+		Example: `  polyctl aliyun vpc vswitch list
+
+  # the vSwitches of one VPC
+  polyctl aliyun vpc vswitch list --vpc cn-hongkong-vpc`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			s, err := netReadScope(ctx, rt, region)
@@ -747,8 +782,8 @@ func vswListCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(list, func() output.Grid { return vswGrid(list) })
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "only the vSwitches of this VPC (id or name)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "only the vSwitches of this VPC, id or name")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -806,7 +841,16 @@ func vswGetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
 		Short: "Show a vSwitch",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docVPC,
+			`Show a vSwitch: its VPC, zone, CIDR block, status and free addresses.`,
+			`<name|id> is the id (vsw-...) or the name of the vSwitch; --vpc says in
+which VPC to look for a name. On a terminal, leave it out to choose the
+vSwitch from a list.`),
+		Example: `  polyctl aliyun vpc vswitch get cn-hongkong-switch-b
+
+  # a name that several VPCs have
+  polyctl aliyun vpc vswitch get web-b --vpc cn-hongkong-vpc`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			s, err := netReadScope(ctx, rt, region)
@@ -831,8 +875,8 @@ func vswGetCmd(rt *app.Runtime) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC (id or name) to look the name up in (default: every VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "look for the name in this VPC only, id or name")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -841,18 +885,23 @@ func vswCreateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create a vSwitch in a VPC and zone",
-		Long: `Create the vSwitch <name> in --vpc (id or name) and --zone (a suffix such as b,
-or a zone id of the region), both required. --cidr gives its block (inside
-the VPC's, aligned to its mask); without it the first free /22 of the VPC's
-block is taken. A vSwitch of that name in the same zone of the VPC is an
-error (exit code 1): use ensure. The command waits up to 30 seconds for the
-vSwitch to be Available; running out of time is only a warning. On a
-terminal a missing --vpc is picked from the Available VPCs, a missing --zone
-from the zones that offer instances (the first default zone without a
-vSwitch of the VPC preselected), and a missing <name> asked (the
-naming.aliyun_vswitch name of the zone proposed).`,
-		Example: "  polyctl aliyun vpc vswitch create web-b --vpc cn-hongkong-vpc --zone b --cidr 172.16.8.0/22",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docVPC,
+			`Create the vSwitch <name> in a VPC and a zone. --zone is a zone id
+(cn-hongkong-b) or its suffix (b).`,
+			`Without --cidr the vSwitch gets the first free /22 block of the VPC.
+A name that a vSwitch of the VPC has in that zone is refused:
+"vswitch ensure" uses the one that exists.`,
+			`On a terminal:
+  A missing --vpc and --zone are chosen from lists, and a missing name
+  is asked for.`,
+			`In scripts:
+  <name>, --vpc and --zone are required (exit code 2 without them).`),
+		Example: `  polyctl aliyun vpc vswitch create web-b --vpc cn-hongkong-vpc --zone b
+
+  # with a CIDR block of your choice
+  polyctl aliyun vpc vswitch create web-c --vpc cn-hongkong-vpc --zone c \
+    --cidr 172.16.8.0/22`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -939,10 +988,10 @@ naming.aliyun_vswitch name of the zone proposed).`,
 			return rt.Ensure(ctx, "aliyun.vpc.vswitch.create", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of the vSwitch, id or name (required)")
-	cmd.Flags().StringVar(&zone, "zone", "", "zone of the vSwitch: a suffix (b) or a zone id of the region (required)")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of the vSwitch, id or name")
+	cmd.Flags().StringVar(&zone, "zone", "", "zone of the vSwitch: a suffix (b) or a zone id (cn-hongkong-b)")
 	cmd.Flags().StringVar(&cidr, "cidr", "", "CIDR block of the vSwitch (default: the first free /22 of the VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -953,22 +1002,25 @@ func vswEnsureCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ensure",
 		Short: "Make sure a VPC has a vSwitch in each zone",
-		Long: `Make sure the VPC --vpc (id or name; default naming.aliyun_vpc, {region}-vpc,
-which must exist) has a vSwitch in each of --zones (b,c by default: the zones
-{region}-b and {region}-c). Running it again changes nothing.
+		Long: help(docVPC,
+			`Make sure a VPC has a vSwitch in each zone of --zones. Running the
+command again changes nothing.`,
+			`The VPC is --vpc, else the VPC polyctl names for the region,
+{region}-vpc, which must exist: "vpc ensure" creates it too.`,
+			`What it changes:
+  - A vSwitch is looked for by its name in that VPC:
+    {region}-switch-{zone}, or <prefix>-<zone> with --prefix. One that
+    exists is left as it is.
+  - A missing one is created on the first free /22 block of the VPC;
+    --netmask sets another block size.`,
+			`A zone the region does not have is exit code 7: pass --zones.`),
+		Example: `  # the VPC of the region, zones b and c
+  polyctl aliyun vpc vswitch ensure
 
-- vSwitches are named <prefix>-<zone suffix> with --prefix, else by
-  naming.aliyun_vswitch ({region}-switch-{zone}, zone being the suffix), and
-  looked up by name in that VPC only: a vSwitch of the name in another VPC
-  never counts.
-- An existing vSwitch is unchanged, whatever its zone or block (a warning
-  says when its zone differs: vSwitches cannot be changed).
-- A missing one gets the first free /--netmask block of the VPC's CIDR
-  block (scanned from its start, so --dry-run shows the real blocks) and is
-  waited for up to 30 seconds.
-- A zone the region does not have is exit code 7: pass --zones.`,
-		Example: "  polyctl aliyun vpc vswitch ensure --vpc cn-hongkong-vpc --zones b,c,d",
-		Args:    cobra.NoArgs,
+  # three zones of a VPC, with smaller blocks; show the plan only
+  polyctl aliyun vpc vswitch ensure --vpc cn-hongkong-vpc --zones b,c,d \
+    --netmask 24 --dry-run`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if err := checkNetmask(mask); err != nil {
@@ -1023,10 +1075,10 @@ which must exist) has a vSwitch in each of --zones (b,c by default: the zones
 			return rt.Ensure(ctx, "aliyun.vpc.vswitch.ensure", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC, id or name (default: naming.aliyun_vpc)")
-	cmd.Flags().StringSliceVar(&zones, "zones", defaultZones, "zones: suffixes (b) or zone ids of the region (cn-hongkong-b)")
-	cmd.Flags().StringVar(&prefix, "prefix", "", "name prefix of the vSwitches (<prefix>-<zone suffix>; default naming.aliyun_vswitch)")
-	cmd.Flags().IntVar(&mask, "netmask", defaultVSwitchMask, "mask length of the vSwitches created (16-29)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC, id or name (default: {region}-vpc)")
+	cmd.Flags().StringSliceVar(&zones, "zones", defaultZones, "zones of the vSwitches: suffixes (b) or zone ids (cn-hongkong-b)")
+	cmd.Flags().StringVar(&prefix, "prefix", "", "name the vSwitches <prefix>-<zone> instead of {region}-switch-{zone}")
+	cmd.Flags().IntVar(&mask, "netmask", defaultVSwitchMask, "mask length of the vSwitches created, 16-29")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
