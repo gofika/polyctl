@@ -54,15 +54,16 @@ again at any time.`,
 differs is reported skipped (use "instance resize"), and so is a
 stopped instance (start it).`,
 			`What it needs:
-  A key pair for a Linux instance: --key-pair, or --ssh-key-file to
-  use the key pair of a public key. Type, image, disk and Windows
-  work as in "instance create"; without --type or its default in
-  config.yaml, the instance is an `+defaultInstanceType+`.`,
+  A key pair for a Linux instance, given as in "instance create":
+  --key-pair, --ssh-key-file or both. Type, image, disk and Windows
+  work as there too; without --type or its default in config.yaml,
+  the instance is an `+defaultInstanceType+`.`,
 			`On a terminal:
   A missing name or key pair is asked for.`,
 			`In scripts:
-  A missing one is a usage error (exit code 2); nothing is created.`),
-		Example: `  # a Linux instance with all it needs, and the key to log in with
+  <name> and a Linux key pair are required, by flag or default (exit
+  code 2 without one); nothing is created.`),
+		Example: `  # a Linux instance with all it needs; the key is imported as ops if new
   polyctl aliyun ecs instance ensure site-a --key-pair ops \
     --ssh-key-file ~/.ssh/id_ed25519.pub
 

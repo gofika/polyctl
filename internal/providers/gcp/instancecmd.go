@@ -799,7 +799,8 @@ The image is the latest Debian, unless you pass --os or --image.`,
   A missing name, zone or machine type is asked for, and a public key
   is offered when a Linux instance would have none.`,
 			`In scripts:
-  A missing one is a usage error (exit code 2); nothing is created.`,
+  <name>, --zone, --machine-type and, for Linux, an SSH key as above
+  are required (exit code 2 without one); nothing is created.`,
 			`Windows:
   --os windows has the instance create the user polyctl-admin with a
   new password. polyctl stores the login: "instance password" shows it.`),

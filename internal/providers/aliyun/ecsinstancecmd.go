@@ -714,13 +714,13 @@ The image is the latest Alibaba Cloud Linux, unless you pass --os
 windows or --image. --eip gives the instance a public address: an idle
 EIP of the region, else a new one.`,
 			`What it needs:
-  --type            an instance type (ecs.u1-c1m2.large), or a size
-                    such as 2H4G: the cheapest type of that shape
+  --type            an instance type (ecs.u1-c1m2.large) or a size (2H4G)
   --security-group  a security group in the VPC of the vSwitch
-  --vswitch         a vSwitch, which decides the zone (default: the
-                    one polyctl names for zone b)
-  a key pair        for Linux: --key-pair, or --ssh-key-file to use
-                    the key pair of a public key
+  --vswitch         a vSwitch, which decides the zone (default:
+                    <region>-switch-b, which "vpc vpc ensure" creates)
+  a key pair        for Linux: --key-pair <name> for one that exists,
+                    or --ssh-key-file <pub> for the one holding that
+                    key. With both, a new key is imported as <name>.
 --type and the key pair default to ecs_instance_type and ecs_key_pair
 of defaults.aliyun in config.yaml. "instance ensure" creates the
 network and the security group too.`,
@@ -728,12 +728,12 @@ network and the security group too.`,
   A missing name, type, vSwitch, security group or key pair is asked
   for; you can create a security group or import a key there.`,
 			`In scripts:
-  A missing one is a usage error (exit code 2); nothing is created.`,
+  <name>, --type, --security-group, a vSwitch and a Linux key pair
+  are required (exit code 2 without one); nothing is created.`,
 			`Windows:
-  --os windows, or a Windows --image, takes no key pair. polyctl
-  generates the Administrator password and stores the login:
-  "instance password" shows it.`),
-		Example: `  # Linux: a size, a security group and the public key to log in with
+  --os windows, or a Windows --image, takes no key pair: polyctl sets
+  the Administrator password, which "instance password" shows.`),
+		Example: `  # Linux: a size and a security group; the key is imported as ops if new
   polyctl aliyun ecs instance create site-a --type 2H4G \
     --security-group web --key-pair ops \
     --ssh-key-file ~/.ssh/id_ed25519.pub

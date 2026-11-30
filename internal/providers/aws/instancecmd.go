@@ -663,24 +663,27 @@ func ec2CreateCmd(rt *app.Runtime) *cobra.Command {
 			`Create an EC2 instance named <name> and wait until it runs. The image is
 the latest Amazon Linux 2023, unless you pass --os windows or --ami.`,
 			`What it needs:
-  --type      an instance type (c6a.xlarge), or a size such as 2H4G:
-              2 vCPUs and 4 GiB, resolved to a type of that shape
+  --type      an instance type (c6a.xlarge), or a size such as 2H4G
   --subnet    the subnet of the instance
-  --key-pair  the key pair to log in to a Linux instance with, or
-              --ssh-key-file to use the key pair of a public key
-  --sg        security groups (default: the default group of the VPC)
-These default to instance_type, subnet_id, key_name and
-security_group_ids of defaults.aws in config.yaml.`,
+  --sg        security groups; without any, the default group of the VPC
+  a key pair  for Linux: --key-pair <name> for one that exists, or
+              --ssh-key-file <pub> for the one that holds that key. With
+              both, a key that no key pair holds is imported as <name>.
+These default to instance_type, subnet_id, security_group_ids and
+key_name of defaults.aws in config.yaml.`,
+			`What it creates:
+  - the instance, with a public IP unless --public-ip=false
+  - with --disk <GB>, a data disk, kept when the instance is deleted
+A name that an instance of the region already has is refused.`,
 			`On a terminal:
   A missing name, subnet, type or key pair is asked for.`,
 			`In scripts:
-  A missing one is a usage error (exit code 2); nothing is created.`,
+  <name>, --type, --subnet and a Linux key pair are required, by flag
+  or default (exit code 2 without one); nothing is created.`,
 			`Windows:
   The key pair is created for you. polyctl waits for the password the
-  instance generates and stores the login: "instance password" shows it.`,
-			`--disk <GB> adds a data disk, which is kept when the instance is deleted.
-A name that an instance of the region already has is refused.`),
-		Example: `  # Linux: a size, and the public key to log in with
+  instance generates and stores the login: "instance password" shows it.`),
+		Example: `  # Linux, 2 vCPUs and 4 GiB; the key is imported as ops if it is new
   polyctl aws ec2 instance create web-01 --type 2H4G --key-pair ops \
     --ssh-key-file ~/.ssh/id_ed25519.pub
 
