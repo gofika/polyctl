@@ -1,0 +1,214 @@
+package cloudflare
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
+	"github.com/gofika/polyctl/internal/prompt/prompttest"
+)
+
+// envLogin runs an interactive login with CLOUDFLARE_API_TOKEN set to env.
+// It returns the result, everything printed and the questions asked.
+func envLogin(t *testing.T, p *provider, env string, pick *prompttest.Picker, stdin io.Reader, opts, existing map[string]string) (*platform.LoginResult, string, error) {
+	t.Helper()
+	t.Setenv(tokenEnv, env)
+	var out, stderr bytes.Buffer
+	in := platform.LoginInput{
+		ProfileName: "cf", Interactive: true, Options: opts, Existing: existing,
+		Stdin: stdin, Stdout: &out, Stderr: &stderr, NoBrowser: true,
+		OpenBrowser: func(string) error { return nil },
+	}
+	if pick != nil {
+		in.Picker = pick
+	}
+	res, err := p.Login(context.Background(), in)
+	return res, out.String() + stderr.String(), err
+}
+
+// labels joins the labels and titles of what a picker asked, for checks
+// that no secret is shown.
+func asked(p *prompttest.Picker) string {
+	var b strings.Builder
+	for _, a := range p.Asked {
+		b.WriteString(a.Title + "\n")
+		for _, o := range a.Options {
+			b.WriteString(o.Label + "\n")
+		}
+	}
+	return b.String()
+}
+
+// On a terminal the token of CLOUDFLARE_API_TOKEN is not used without
+// asking: the question shows what it belongs to and no secret, and is not
+// answered by the token's option. Choosing another token asks for it and
+// stores that one.
+func TestLoginEnvTokenAsks(t *testing.T) {
+	f, srv := newFake(t)
+	p := &provider{baseURL: srv.URL}
+	pick := prompttest.New(t,
+		prompttest.Then{Do: func() { f.token = "typed-token" }, Answer: prompttest.Label("Enter another API token")},
+	)
+	res, printed, err := envLogin(t, p, "good-token", pick, strings.NewReader("typed-token\n"), map[string]string{"account_id": "acc1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Secret[secretToken] != "typed-token" {
+		t.Errorf("stored token = %q, want the typed one", res.Secret[secretToken])
+	}
+	if len(pick.Asked) != 1 {
+		t.Fatalf("asked %d questions, want 1: %+v", len(pick.Asked), pick.Asked)
+	}
+	q := pick.Asked[0]
+	if !strings.Contains(q.Title, tokenEnv) || len(q.Options) != 2 {
+		t.Fatalf("question: %+v", q)
+	}
+	if want := "Use the API token from " + tokenEnv + " (accounts Acme, Beta)"; q.Options[0].Label != want || q.Options[0].Value != app.UseEnvCredentials {
+		t.Errorf("first option = %+v, want %q", q.Options[0], want)
+	}
+	if q.Default != methodToken || q.Options[1].Value != methodToken {
+		t.Errorf("default %q, options %+v: want entering another token by default", q.Default, q.Options)
+	}
+	if all := printed + asked(pick); strings.Contains(all, "good-token") || strings.Contains(all, "typed-token") {
+		t.Errorf("a token is shown: %s", all)
+	}
+}
+
+// Choosing the variable logs in with it, verified once.
+func TestLoginEnvTokenChosen(t *testing.T) {
+	f, srv := newFake(t)
+	p := &provider{baseURL: srv.URL}
+	pick := prompttest.New(t, app.UseEnvCredentials)
+	res, printed, err := envLogin(t, p, " good-token ", pick, refusingReader{t}, map[string]string{"account_id": "acc1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Secret[secretToken] != "good-token" || res.Metadata[metaAccountID] != "acc1" {
+		t.Errorf("result: %v %v", res.Secret, res.Metadata)
+	}
+	if n := f.count("GET /user/tokens/verify"); n != 1 {
+		t.Errorf("verified %d times, want once", n)
+	}
+	if n := f.count("GET /accounts?"); n != 1 {
+		t.Errorf("listed the accounts %d times, want once", n)
+	}
+	if strings.Contains(printed+asked(pick), "good-token") {
+		t.Errorf("the token is shown: %s", printed)
+	}
+}
+
+// Enter takes the default, which is not the variable: the login asks for a
+// token. Without a picker the question is a numbered list.
+func TestLoginEnvTokenEnterIsNotTheVariable(t *testing.T) {
+	_, srv := newFake(t)
+	p := &provider{baseURL: srv.URL}
+	res, printed, err := envLogin(t, p, "good-token", nil, strings.NewReader("\ngood-token\n"), map[string]string{"account_id": "acc1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(printed, "Cloudflare authenticates polyctl with an API token.") || !strings.Contains(printed, "API token:") {
+		t.Errorf("Enter did not lead to the token question: %s", printed)
+	}
+	if !strings.Contains(printed, "* 2) Enter another API token") || !strings.Contains(printed, "1) Use the API token from "+tokenEnv+" (accounts Acme, Beta)") {
+		t.Errorf("the list: %s", printed)
+	}
+	if res.Secret[secretToken] != "good-token" || strings.Contains(printed, "good-token") {
+		t.Errorf("result %v, printed %s", res.Secret, printed)
+	}
+}
+
+// A token the verification refuses is shown as not valid, and is not the
+// default.
+func TestLoginEnvTokenInvalid(t *testing.T) {
+	_, srv := newFake(t)
+	p := &provider{baseURL: srv.URL}
+	pick := prompttest.New(t, prompttest.Label("Enter another API token"))
+	res, printed, err := envLogin(t, p, "stale-token", pick, strings.NewReader("good-token\n"), map[string]string{"account_id": "acc1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := pick.Asked[0]
+	if l := q.Options[0].Label; !strings.HasPrefix(l, "Use the API token from "+tokenEnv+" (not valid: ") || q.Default == app.UseEnvCredentials {
+		t.Errorf("option %q, default %q", l, q.Default)
+	}
+	if res.Secret[secretToken] != "good-token" || strings.Contains(printed+asked(pick), "stale-token") {
+		t.Errorf("result %v, printed %s", res.Secret, printed)
+	}
+}
+
+// Where the browser login is the default (polyctl's OAuth client public, or
+// an account authorized in a browser logged in again), it is offered and
+// preselected. Leaving the question ends the login with prompt.ErrAborted,
+// which exits 0, before anything is stored.
+func TestLoginEnvTokenBrowserDefault(t *testing.T) {
+	_, srv := newFake(t)
+	p := &provider{baseURL: srv.URL}
+	for _, tc := range []struct {
+		name     string
+		public   bool
+		existing map[string]string
+		opts     map[string]string
+		want     []string
+		def      string
+	}{
+		{name: "private", want: []string{app.UseEnvCredentials, methodToken}, def: methodToken},
+		{name: "public", public: true, want: []string{app.UseEnvCredentials, methodOAuth, methodToken}, def: methodOAuth},
+		{name: "public, token account again", public: true, existing: map[string]string{metaMethod: storedToken}, want: []string{app.UseEnvCredentials, methodOAuth, methodToken}, def: methodToken},
+		{name: "public, --set method=token", public: true, opts: map[string]string{"method": "token"}, want: []string{app.UseEnvCredentials, methodToken}, def: methodToken},
+		{name: "browser account again", existing: map[string]string{metaMethod: methodOAuth}, want: []string{app.UseEnvCredentials, methodOAuth, methodToken}, def: methodOAuth},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := oauthClientPublic
+			oauthClientPublic = tc.public
+			t.Cleanup(func() { oauthClientPublic = old })
+			pick := prompttest.New(t, prompttest.Abort{})
+			_, _, err := envLogin(t, p, "good-token", pick, refusingReader{t}, tc.opts, tc.existing)
+			if !errors.Is(err, prompt.ErrAborted) {
+				t.Fatalf("err = %v, want prompt.ErrAborted", err)
+			}
+			q := pick.Asked[0]
+			var values []string
+			for _, o := range q.Options {
+				values = append(values, o.Value)
+			}
+			if strings.Join(values, ",") != strings.Join(tc.want, ",") || q.Default != tc.def {
+				t.Errorf("options %q, default %q; want %q, %q", values, q.Default, tc.want, tc.def)
+			}
+		})
+	}
+}
+
+// --set token beside the variable decides: nothing is asked.
+func TestLoginEnvTokenBesideSetToken(t *testing.T) {
+	_, srv := newFake(t)
+	p := &provider{baseURL: srv.URL}
+	pick := prompttest.New(t)
+	res, _, err := envLogin(t, p, "other-token", pick, refusingReader{t}, map[string]string{"token": "good-token", "account_id": "acc1"}, nil)
+	if err != nil || res.Secret[secretToken] != "good-token" || len(pick.Asked) != 0 {
+		t.Fatalf("err %v, result %+v, asked %+v", err, res, pick.Asked)
+	}
+}
+
+// The non-interactive flow uses the variable, as before, and says so.
+func TestLoginEnvTokenNonInteractive(t *testing.T) {
+	_, srv := newFake(t)
+	p := &provider{baseURL: srv.URL}
+	t.Setenv(tokenEnv, "good-token")
+	var stderr bytes.Buffer
+	res, err := p.Login(context.Background(), platform.LoginInput{
+		ProfileName: "cf", Options: map[string]string{"account_id": "acc1"}, Existing: map[string]string{metaMethod: storedToken},
+		Stdin: refusingReader{t}, Stdout: &bytes.Buffer{}, Stderr: &stderr,
+	})
+	if err != nil || res.Secret[secretToken] != "good-token" {
+		t.Fatalf("err %v, result %+v", err, res)
+	}
+	if !strings.Contains(stderr.String(), "using the API token from "+tokenEnv) || strings.Contains(stderr.String(), "good-token") {
+		t.Errorf("stderr: %s", stderr.String())
+	}
+}

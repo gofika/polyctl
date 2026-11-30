@@ -615,8 +615,8 @@ func TestLoginMethodMatrix(t *testing.T) {
 		{name: "private, interactive", interactive: true, want: methodToken},
 		{name: "private, non-interactive", wantErr: []string{"--set token=-", tokenEnv}},
 		{name: "private, token option", opts: map[string]string{"token": "t"}, want: methodToken, wantToken: "t"},
-		{name: "private, token from env", env: "e", want: methodToken, wantToken: "e"},
-		{name: "private, interactive, token from env", interactive: true, env: "e", want: methodToken, wantToken: "e"},
+		{name: "private, token from env", env: "e", want: methodEnv, wantToken: "e"},
+		{name: "private, interactive, token from env", interactive: true, env: "e", want: methodEnv, wantToken: "e"},
 		{name: "private, explicit oauth", interactive: true, opts: map[string]string{"method": "oauth"}, want: methodOAuth},
 		{name: "private, explicit oauth, non-interactive", opts: map[string]string{"method": "oauth"}, wantErr: []string{"interactive flow only", "--set token=-", tokenEnv}},
 		{name: "private, explicit token", interactive: true, opts: map[string]string{"method": "token"}, want: methodToken},
@@ -625,9 +625,13 @@ func TestLoginMethodMatrix(t *testing.T) {
 		{name: "public, interactive", public: true, interactive: true, want: methodOAuth},
 		{name: "public, non-interactive", public: true, wantErr: []string{"--set token=-", tokenEnv}},
 		{name: "public, interactive, token option", public: true, interactive: true, opts: map[string]string{"token": "t"}, want: methodToken, wantToken: "t"},
-		{name: "public, interactive, token from env", public: true, interactive: true, env: "e", want: methodToken, wantToken: "e"},
-		{name: "public, non-interactive, token from env", public: true, env: "e", want: methodToken, wantToken: "e"},
+		{name: "public, interactive, token from env", public: true, interactive: true, env: "e", want: methodEnv, wantToken: "e"},
+		{name: "public, non-interactive, token from env", public: true, env: "e", want: methodEnv, wantToken: "e"},
 		{name: "public, explicit token", public: true, interactive: true, opts: map[string]string{"method": "token"}, want: methodToken},
+		// The token of the environment is decided on by askEnvToken, in
+		// both flows, unless the command line decides.
+		{name: "explicit token with env token", interactive: true, opts: map[string]string{"method": "token"}, env: "e", want: methodEnv, wantToken: "e"},
+		{name: "again: oauth, env token", interactive: true, existing: oauthAcct, env: "e", want: methodEnv, wantToken: "e"},
 		{name: "public, explicit oauth, non-interactive", public: true, opts: map[string]string{"method": "oauth"}, wantErr: []string{"interactive flow only"}},
 		// The option wins over the environment; a token given with it is a
 		// contradiction.
