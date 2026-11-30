@@ -38,52 +38,40 @@ func ecsEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var specs []string
 	cmd := &cobra.Command{
 		Use:   "ensure <name>",
-		Short: "Make sure an ECS instance exists, with everything it needs, Running and with an EIP",
-		Long: `Make sure the ECS instance <name> exists in the region (--region, else the
-profile's), Running, with an EIP. Running it again changes nothing.
+		Short: "Make sure an ECS instance exists, runs and has an EIP",
+		Long: help(docInstances+", docs/instances.md",
+			`Make sure the ECS instance <name> exists, runs and has an EIP as its
+public address. What is there already is left alone: you can run it
+again at any time.`,
+			`What it creates, when the instance is missing:
+  - the key pair, unless a key pair already holds your public key
+  - the VPC of the region and its vSwitches in zones b and c
+  - the security group (--security-group, default sg-common), with
+    the --rule rules; rules are added, never removed
+  - the instance in zone b, and its EIP: an idle one, else a new one
+  Nothing is rolled back when a step fails: run ensure again.`,
+			`An instance that exists is used as it is: a --type or --disk that
+differs is reported skipped (use "instance resize"), and so is a
+stopped instance (start it).`,
+			`What it needs:
+  A key pair for a Linux instance: --key-pair, or --ssh-key-file to
+  use the key pair of a public key. Type, image, disk and Windows
+  work as in "instance create"; without --type or its default in
+  config.yaml, the instance is an `+defaultInstanceType+`.`,
+			`On a terminal:
+  A missing name or key pair is asked for.`,
+			`In scripts:
+  A missing one is a usage error (exit code 2); nothing is created.`),
+		Example: `  # a Linux instance with all it needs, and the key to log in with
+  polyctl aliyun ecs instance ensure site-a --key-pair ops \
+    --ssh-key-file ~/.ssh/id_ed25519.pub
 
-- An instance of the name (compared case-sensitively; several are exit code
-  5) is used as it is: nothing it depends on is checked or repaired, and a
-  --type or --disk that differs is reported skipped ("use resize"), never
-  changed (a --type size is compared with the vCPUs and memory of the
-  instance). A Stopped instance is reported skipped (start it); one that is
-  Pending or Starting is waited for.
-- Otherwise everything missing is created, in this order: the key pair (an
-  existing one first: --key-pair, or the key pair holding --ssh-key /
-  --ssh-key-file; no name is ever chosen for you), the VPC
-  (naming.aliyun_vpc, {region}-vpc, 172.16.0.0/12, waited for until
-  Available), its vSwitches in zones b and c (naming.aliyun_vswitch, the
-  first free /22 blocks), the security group (--security-group, else
-  naming.aliyun_ecs_security_group, sg-common) in that VPC with the --rule
-  ingress rules (else defaults.aliyun.ecs_security_group_rules, else
-  icmp:all, tcp:80 and tcp:443 from 0.0.0.0/0; missing rules are added,
-  none removed), then the instance in the vSwitch of zone b (--vswitch
-  places it in an existing vSwitch instead: the VPC and vSwitches are then
-  not ensured). Nothing created is rolled back when a later step fails:
-  running ensure again goes on from there.
-- The instance is --type (defaults.aliyun.ecs_instance_type, else
-  ecs.u1-c1m1.large; a type id, or a size <cores>H<memory>G such as 2H4G,
-  see Instance sizes below), --image or the newest image of --os for the
-  type's architecture (as for create, --os windows and a Windows --image
-  included; a new instance of an --image reads the image first), a --disk GiB
-  --disk-category system disk, pay as you go, without a public address of
-  its own. A Linux instance logs in with its key pair only (polyctl never
-  sets a password). A new Windows instance (--os windows, or an --image
-  whose OSType is windows) gets a generated
-  Administrator password, stored encrypted and shown as create shows it
-  (printed at the end when interactive; otherwise a note names
-  ` + "`polyctl aliyun ecs instance password <name|id>`" + `); an existing
-  instance keeps its password. It is waited for until Running (every 2
-  seconds, --timeout 10m); --no-wait returns at once and skips the EIP.
-- --eip (default; --eip=false skips it) binds an idle EIP of the region,
-  else a new one (see aliyun eip address), unless the instance holds one.
-- Another account or region of the inventory holding an instance of the
-  name is a note, not an error.
-- -o json adds "result": {"instance_id", "public_ip"}.
-` + instanceSizeHelp,
-		Example: `  polyctl aliyun ecs instance ensure site-a --type ecs.u1-c1m1.large --disk 40 \
-    --ssh-key-file ~/.ssh/id_ed25519.pub --key-pair ops --region cn-hongkong
-  polyctl aliyun ecs instance ensure site-a --ssh-key-file ~/.ssh/id_ed25519.pub --dry-run`,
+  # a size, a larger disk and one more rule; show the plan only
+  polyctl aliyun ecs instance ensure site-a --type 2H4G --disk 40 \
+    --rule tcp:ssh:203.0.113.7 --key-pair ops --dry-run
+
+  # Windows Server, without an EIP
+  polyctl aliyun ecs instance ensure win-1 --os windows --eip=false`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -186,8 +174,8 @@ profile's), Running, with an EIP. Running it again changes nothing.
 			return e.run(ctx)
 		},
 	}
-	f.add(cmd, true, true, "instance type id, or a size <cores>H<memory>G such as 2H4G resolved to the cheapest x86 type in stock (default defaults.aliyun.ecs_instance_type, else "+defaultInstanceType+")", "security group, name (default naming.aliyun_ecs_security_group, sg-common) or id")
-	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule of the security group <protocol>:<port|from-to|alias|all>:<source> (repeatable; default defaults.aliyun.ecs_security_group_rules, else icmp, 80 and 443 from anywhere)")
+	f.add(cmd, true, true, instanceTypeFlag, "security group, name or id (default: naming.aliyun_ecs_security_group, sg-common)")
+	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule the group must have (repeatable; default: ICMP, 80 and 443 from anywhere)")
 	return cmd
 }
 

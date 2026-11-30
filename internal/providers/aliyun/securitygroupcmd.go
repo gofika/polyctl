@@ -21,30 +21,23 @@ import (
 func newSecurityGroupCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "security-group",
-		Short: "ECS security groups (VPC type) and their ingress rules",
-		Long: `ECS security groups and their ingress rules. A security group belongs to one
-region (--region, the profile's region by default) and one VPC; polyctl only
-creates VPC security groups, and never without a VPC.
-
-A security group is named by its id (sg-...) or by its name. Alibaba Cloud
-does not keep names unique, not even within a VPC: a name held by several
-groups is a pick on a terminal and ambiguous (exit code 5) in the
-non-interactive flow; pass the id, or --vpc.
-
-Rules are written <protocol>:<port|from-to|alias|all>:<source>:
-  protocol  tcp, udp, icmp or all
-  port      80, 8000-8999, an alias (ssh, http, https, mysql, postgres, ...),
-            all (every port: icmp:all, all:all, and tcp:all / udp:all for 1-65535)
-  source    an IPv4 or IPv6 CIDR (a bare address gets /32 or /128) or a
-            security group id of the same account
-Examples: tcp:443:0.0.0.0/0, tcp:ssh:10.0.0.0/8, icmp:all:0.0.0.0/0,
-tcp:8000-8999:sg-0123456789abcdef. Rules are written with the policy accept
-and --priority (1-100, default 1).
-
-Rules are compared by protocol, ports, source and policy; their priority
-and description never count. Only ingress rules are managed.`,
+		Short: "Manage ECS security groups and their ingress rules",
+		Long: help(docSG,
+			`Manage ECS security groups: the rules that say who may connect to your
+instances. polyctl manages ingress rules only.`,
+			`Start here:
+  polyctl aliyun ecs security-group list           list the groups
+  polyctl aliyun ecs security-group get <name>     show a group and its rules
+  polyctl aliyun ecs security-group ensure <name>  create a group, add rules`,
+			`A group belongs to one region and one VPC, and is named by its id
+(sg-...) or its name. A name that several groups have is asked about on
+a terminal. In scripts it is exit code 5: pass --vpc or the id.`,
+			sgRuleHelp),
 	}
-	rule := &cobra.Command{Use: "rule", Short: "Ingress rules of a security group"}
+	rule := &cobra.Command{Use: "rule", Short: "Add and remove the ingress rules of a security group",
+		Long: help(docSG,
+			`Add and remove the ingress rules of a security group.`,
+			sgRuleHelp)}
 	rule.AddCommand(sgRuleAddCmd(rt), sgRuleRemoveCmd(rt))
 	cmd.AddCommand(sgListCmd(rt), sgGetCmd(rt), sgCreateCmd(rt), sgDeleteCmd(rt), sgEnsureCmd(rt), rule)
 	return cmd
@@ -313,12 +306,17 @@ func sgListCmd(rt *app.Runtime) *cobra.Command {
 	var vpc, region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the security groups of a region (cached locally)",
-		Long: `List the security groups of the profile's region, or of --region; the list is
-cached in the local inventory per region. --vpc keeps the groups of one VPC
-(by id). RULES counts the rules of both directions, as ECS reports it.`,
-		Example: "  polyctl aliyun ecs security-group list --vpc vpc-0abc -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the security groups of a region",
+		Long: help(docSG,
+			`List the security groups of the region of your login, or of --region.
+RULES counts the rules of both directions.`,
+			inventoryHelp("groups"),
+			`--vpc <id> keeps the groups of one VPC.`),
+		Example: `  polyctl aliyun ecs security-group list
+
+  # the groups of one VPC, as JSON
+  polyctl aliyun ecs security-group list --vpc vpc-0abc -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if vpc != "" && !looksLikeVPCID(vpc) {
@@ -374,8 +372,8 @@ cached in the local inventory per region. --vpc keeps the groups of one VPC
 			return rt.Render(sgs, func() output.Grid { return sgListGrid(sgs) })
 		},
 	}
-	cmd.Flags().StringVar(&vpc, "vpc", "", "only the groups of this VPC (id)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&vpc, "vpc", "", "only the groups of this VPC, by its id")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -386,7 +384,12 @@ func sgGetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
 		Short: "Show a security group and its ingress rules",
+		Long: help(docSG,
+			`Show a security group and its ingress rules, each with its id.`,
+			sgArgHelp("<name|id>")),
 		Example: `  polyctl aliyun ecs security-group get web
+
+  # by id, as JSON
   polyctl aliyun ecs security-group get sg-0123456789abcdef -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -414,8 +417,8 @@ func sgGetCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(d, func() output.Grid { return sgDetailGrid(d) })
 		},
 	}
-	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC (id or name) to look the name up in (default: every VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&vpc, "vpc", "", sgVPCFlag)
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -441,15 +444,21 @@ func sgCreateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create a security group in a VPC",
-		Long: `Create the security group <name> in --vpc (an id or a name; required: a
-security group is never created without a VPC, since Alibaba Cloud would
-then create a default VPC on its own). A group of that name in the VPC is an
-error (exit code 1): use ensure to reuse it. Add rules with rule add or
-ensure. On a terminal, without --vpc the Available VPCs of the region are
-offered (the naming.aliyun_vpc one preselected), and without <name> a name
-is asked, checked as it is typed against the groups of the VPC.`,
-		Example: `  polyctl aliyun ecs security-group create web --vpc cn-hongkong-vpc --description "web servers"`,
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docSG,
+			`Create the security group <name> in a VPC. Add its rules with
+"security-group rule add", or let "security-group ensure" do both.`,
+			`A name that a group of the VPC already has is refused.`,
+			`On a terminal:
+  A missing --vpc is chosen from the VPCs of the region, and a missing
+  name is asked for.`,
+			`In scripts:
+  <name> and --vpc are required (exit code 2 without them).`),
+		Example: `  polyctl aliyun ecs security-group create web --vpc cn-hongkong-vpc
+
+  # with a description; show the plan, create nothing
+  polyctl aliyun ecs security-group create web --vpc vpc-0abc \
+    --description "web servers" --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -509,9 +518,9 @@ is asked, checked as it is typed against the groups of the VPC.`,
 			return rt.Ensure(ctx, "aliyun.ecs.security-group.create", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC of the group, id or name (required)")
+	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC of the group, id or name")
 	cmd.Flags().StringVar(&desc, "description", "", "description of the group")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -521,29 +530,28 @@ func sgEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var priority int
 	cmd := &cobra.Command{
 		Use:   "ensure <name>",
-		Short: "Make sure a security group exists, holds the rules and is joined to an instance",
-		Long: `Make sure the security group <name> exists, holds the --rule ingress rules and,
-with --instance, that the instance is in it. Running it again changes
-nothing.
+		Short: "Make sure a security group exists, has rules and holds an instance",
+		Long: help(docSG,
+			`Make sure the security group <name> exists, has the --rule ingress rules
+and, with --instance, that the instance is in it. Only what is missing
+is written, so the command can be run again and again.`,
+			`What it changes:
+  - A missing group is created; an existing one is used as it is.
+  - Rules that are missing are added. No rule is ever removed: use
+    "security-group rule remove" for that.
+  - --instance <name|id> adds the instance to the group; it keeps the
+    groups it already has.`,
+			`The VPC is that of --instance, else --vpc, else the VPC polyctl names
+for the region, {region}-vpc, which must exist. On a terminal, a
+missing name is asked for.`,
+			sgRuleHelp),
+		Example: `  # a group for a web server, with the instance in it
+  polyctl aliyun ecs security-group ensure web --instance site-a \
+    --rule tcp:http:0.0.0.0/0 --rule tcp:https:0.0.0.0/0
 
-- The VPC is the instance's with --instance (another --vpc is a usage
-  error), else --vpc (id or name), else the VPC named by naming.aliyun_vpc
-  ({region}-vpc), which must exist (otherwise exit code 2: pass --vpc). A
-  group given by id without --vpc or --instance keeps its own VPC.
-- The group is looked up by name in that VPC: none is created (with
-  --description), one is used as it is, several are a pick on a terminal
-  and ambiguous (exit code 5) otherwise.
-  A group given by id that is in another VPC is an error (exit code 1): a
-  group cannot change VPCs.
-- Rules present (compared by protocol, ports, source and policy) are
-  unchanged; the missing ones are added in one call, with --priority. Rules
-  are never removed (use rule remove). Without --rule only the group is
-  ensured.
-- --instance (name or id, found through the inventory in every selected
-  account) joins the instance to the group, keeping its other groups.`,
-		Example: `  polyctl aliyun ecs security-group ensure web --vpc cn-hongkong-vpc \
-    --rule icmp:all:0.0.0.0/0 --rule tcp:http:0.0.0.0/0 --rule tcp:https:0.0.0.0/0 --dry-run
-  polyctl aliyun ecs security-group ensure web --instance site-1 --rule tcp:ssh:203.0.113.7`,
+  # a group in a VPC, open for SSH from one address; show the plan only
+  polyctl aliyun ecs security-group ensure office-ssh --vpc vpc-0abc \
+    --rule tcp:ssh:203.0.113.7 --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -716,12 +724,12 @@ nothing.
 			return rt.Ensure(ctx, "aliyun.ecs.security-group.ensure", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcFlag, "vpc", "", "VPC of the group, id or name (default: the instance's, else naming.aliyun_vpc)")
-	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule <protocol>:<port|from-to|alias|all>:<source> (repeatable)")
-	cmd.Flags().IntVar(&priority, "priority", sgPriorityDefault, "priority of the rules added (1-100, 1 is the highest)")
+	cmd.Flags().StringVar(&vpcFlag, "vpc", "", "VPC of the group, id or name (default: the VPC of --instance, else {region}-vpc)")
+	cmd.Flags().StringArrayVar(&specs, "rule", nil, sgRuleFlag)
+	cmd.Flags().IntVar(&priority, "priority", sgPriorityDefault, sgPriorityFlag)
 	cmd.Flags().StringVar(&desc, "description", "", "description of a new group")
-	cmd.Flags().StringVar(&instance, "instance", "", "join this instance (name or id) to the group; its VPC is the group's")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region, or the instance's)")
+	cmd.Flags().StringVar(&instance, "instance", "", "add this instance, name or id, to the group; the group is in its VPC")
+	cmd.Flags().StringVar(&region, "region", "", "region id (default: the region of your login, or of --instance)")
 	return cmd
 }
 
@@ -739,15 +747,19 @@ func sgDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var vpc, region string
 	cmd := &cobra.Command{
 		Use:   "delete <name|id>",
-		Short: "Delete a security group (asks first)",
-		Long: `Delete a security group. Its name, id, VPC and rule count are shown first, then a
-confirmation is asked (default no; --yes skips it, and the non-interactive
-flow needs --yes, exit code 2). A group that instances are still in, or
-that another group's rule references, is not deleted (exit code 1): remove
-the instances or the reference first; polyctl never does it for you. A
-group that is gone by the time it is deleted is reported unchanged.`,
-		Example: "  polyctl aliyun ecs security-group delete web --vpc cn-hongkong-vpc --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete a security group",
+		Long: help(docSG,
+			`Delete a security group, with its rules.`,
+			sgArgHelp("<name|id>"),
+			confirmHelp(`  The group is shown with its VPC and the number of its rules, and
+  you confirm the deletion.`),
+			`A group that instances are still in, or that a rule of another group
+names, is not deleted: take the instances out or remove that rule first.`),
+		Example: `  polyctl aliyun ecs security-group delete web
+
+  # in a script: the group of one VPC, without the question
+  polyctl aliyun ecs security-group delete web --vpc cn-hongkong-vpc --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			action := "delete security group " + app.Arg(args, 0)
@@ -798,8 +810,8 @@ group that is gone by the time it is deleted is reported unchanged.`,
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC (id or name) to look the name up in (default: every VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&vpc, "vpc", "", sgVPCFlag)
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -834,16 +846,23 @@ func sgRuleAddCmd(rt *app.Runtime) *cobra.Command {
 	var priority int
 	cmd := &cobra.Command{
 		Use:   "add <sg>",
-		Short: "Add ingress rules to a security group (present ones are unchanged)",
-		Long: `Add the --rule ingress rules to an existing security group (name or id; a
-missing group is exit code 4). Rules already present (same protocol, ports,
-source and policy, whatever their priority or description) are unchanged;
-the others are added in one call with --priority and --description. On a
-terminal, without <sg> the groups of the region are offered, and without
---rule the common rules the group lacks (ssh, http, https, icmp from
-anywhere) and typed ones, each checked as it is typed.`,
-		Example: `  polyctl aliyun ecs security-group rule add web --rule tcp:8000-8999:10.0.0.0/8 --description "internal"`,
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Add ingress rules to a security group",
+		Long: help(docSG,
+			`Add ingress rules to a security group. A rule the group already has,
+whatever its priority or description, is reported unchanged.`,
+			sgRuleHelp,
+			sgArgHelp("<sg>"),
+			`On a terminal:
+  Without --rule, you tick the common rules the group lacks (ssh,
+  http, https and icmp from anywhere) or type your own.`,
+			`In scripts:
+  --rule is required (exit code 2 without it).`),
+		Example: `  polyctl aliyun ecs security-group rule add web --rule tcp:https:0.0.0.0/0
+
+  # a port range from a private network, with a description
+  polyctl aliyun ecs security-group rule add web \
+    --rule tcp:8000-8999:10.0.0.0/8 --description internal`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			rules, err := parseRules(specs, !rt.Interactive())
@@ -884,11 +903,11 @@ anywhere) and typed ones, each checked as it is typed.`,
 			return rt.Ensure(ctx, "aliyun.ecs.security-group.rule.add", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule <protocol>:<port|from-to|alias|all>:<source> (repeatable, required)")
-	cmd.Flags().StringVar(&desc, "description", "", "description of every rule added (never compared)")
-	cmd.Flags().IntVar(&priority, "priority", sgPriorityDefault, "priority of the rules added (1-100, 1 is the highest)")
-	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC (id or name) to look the name up in (default: every VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringArrayVar(&specs, "rule", nil, sgRuleFlag)
+	cmd.Flags().StringVar(&desc, "description", "", "description of every rule added")
+	cmd.Flags().IntVar(&priority, "priority", sgPriorityDefault, sgPriorityFlag)
+	cmd.Flags().StringVar(&vpc, "vpc", "", sgVPCFlag)
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -897,17 +916,25 @@ func sgRuleRemoveCmd(rt *app.Runtime) *cobra.Command {
 	var specs, ids []string
 	cmd := &cobra.Command{
 		Use:   "remove <sg>",
-		Short: "Remove ingress rules from a security group (asks first)",
-		Long: `Remove ingress rules from a security group, given as --rule (compared by
-protocol, ports, source and policy; every stored rule equal to it is
-removed) or as --rule-id (the sgr-... ids get shows), not both. A rule that
-is not there is unchanged. The rules to remove are shown and a confirmation
-is asked (default no; --yes skips it, and the non-interactive flow needs
---yes, exit code 2); nothing to remove asks nothing. On a terminal, without
-<sg> the groups of the region are offered, and without --rule / --rule-id
-the rules of the group (multiple choice; none is nothing to do).`,
-		Example: `  polyctl aliyun ecs security-group rule remove web --rule tcp:8000-8999:10.0.0.0/8 --yes
-  polyctl aliyun ecs security-group rule remove sg-0123456789abcdef --rule-id sgr-0123456789abcdef --yes`,
+		Short: "Remove ingress rules from a security group",
+		Long: help(docSG,
+			`Remove ingress rules from a security group. Name them with --rule, or
+with --rule-id by the sgr-... ids "security-group get" shows. A rule
+the group does not have is reported unchanged.`,
+			sgRuleHelp,
+			sgArgHelp("<sg>"),
+			`On a terminal:
+  Without --rule or --rule-id, you tick the rules to remove in a list.
+  The rules are shown and you confirm the removal.`,
+			`In scripts:
+  --rule or --rule-id is required, and --yes (exit code 2 without
+  them).`),
+		Example: `  polyctl aliyun ecs security-group rule remove web \
+    --rule tcp:8000-8999:10.0.0.0/8
+
+  # in a script: by rule id, without the question
+  polyctl aliyun ecs security-group rule remove sg-0123456789abcdef \
+    --rule-id sgr-0123456789abcdef --yes`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1032,10 +1059,10 @@ the rules of the group (multiple choice; none is nothing to do).`,
 			return rt.Ensure(ctx, "aliyun.ecs.security-group.rule.remove", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule <protocol>:<port|from-to|alias|all>:<source> to remove (repeatable)")
+	cmd.Flags().StringArrayVar(&specs, "rule", nil, sgRuleFlag)
 	cmd.Flags().StringArrayVar(&ids, "rule-id", nil, "id of a rule to remove, sgr-... (repeatable)")
-	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC (id or name) to look the name up in (default: every VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&vpc, "vpc", "", sgVPCFlag)
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 

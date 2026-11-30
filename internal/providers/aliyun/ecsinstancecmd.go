@@ -189,19 +189,18 @@ func ecsGetCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
-		Short: "Show an ECS instance with its addresses",
-		Long: `Show an ECS instance: its type, status, public and private address and EIP.
-<name|id> is an instance id (i-...) or a name. Without --region the local
-inventory tells which account and region hold it (synced once when it does
-not know the instance; several instances of the name are a pick on a
-terminal and ambiguous otherwise, exit code 5, pass the id), and the
-instance is then read live. With --region the
-selected profile is asked in that region. The public address is the
-instance's own one, else its EIP's; the private address is the primary
-address of its network interface. With --offline the local inventory is
-shown as it is (exit code 6 when it does not hold the instance).`,
-		Example: "  polyctl aliyun ecs instance get site-a -o json",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show one ECS instance with its addresses",
+		Long: help(docInstances,
+			`Show one ECS instance: its type, status, public and private address and
+EIP. The instance is read from Alibaba Cloud every time.`,
+			instanceArgHelp,
+			`The public address is the one of the instance itself, else that of its
+EIP. --offline shows what the local inventory holds instead.`),
+		Example: `  polyctl aliyun ecs instance get site-a
+
+  # everything, as JSON
+  polyctl aliyun ecs instance get site-a -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := instanceArg(ctx, rt, args, region, "aliyun instance", nil)
@@ -236,7 +235,7 @@ shown as it is (exit code 6 when it does not hold the instance).`,
 			return rt.Render(d, func() output.Grid { return detailGrid(d) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	return cmd
 }
 
@@ -264,20 +263,20 @@ type instanceFlags struct {
 
 func (f *instanceFlags) add(cmd *cobra.Command, eipDefault, waitDefault bool, typeHelp, sgHelp string) {
 	cmd.Flags().StringVar(&f.typ, "type", "", typeHelp)
-	cmd.Flags().StringVar(&f.image, "image", "", "image id (default: the newest image of --os)")
-	cmd.Flags().StringVar(&f.osName, "os", osAlibabaCloudLinux, "operating system of the newest public image used when --image is not given: "+supportedOSes)
-	cmd.Flags().IntVar(&f.disk, "disk", defaultSystemDiskGiB, "system disk size in GiB (at least the image's size; for a Windows instance the default is 40, the least it takes, or a Windows --image's size if larger)")
-	cmd.Flags().StringVar(&f.diskCategory, "disk-category", defaultSystemDiskCat, "system disk category (cloud_essd_entry, cloud_essd, cloud_auto, ...)")
-	cmd.Flags().StringVar(&f.vswitch, "vswitch", "", "vSwitch of the instance, id or name (it decides the zone)")
+	cmd.Flags().StringVar(&f.image, "image", "", "image id, to use another image than the latest one of --os")
+	cmd.Flags().StringVar(&f.osName, "os", osAlibabaCloudLinux, "system of the image: "+listedOSes)
+	cmd.Flags().IntVar(&f.disk, "disk", defaultSystemDiskGiB, "size of the system disk in GiB; a Windows instance gets 40 by default, its minimum")
+	cmd.Flags().StringVar(&f.diskCategory, "disk-category", defaultSystemDiskCat, "category of the system disk: cloud_essd_entry, cloud_essd, cloud_auto, ...")
+	cmd.Flags().StringVar(&f.vswitch, "vswitch", "", "vSwitch of the instance, id or name; it decides the zone")
 	cmd.Flags().StringVar(&f.securityGroup, "security-group", "", sgHelp)
 	app.AddKeyFlags(cmd, &f.keys)
-	eipHelp := "bind an EIP once the instance is Running (an idle EIP is reused, else one is allocated)"
+	eipHelp := "bind an EIP once the instance runs: an idle one, else a new one"
 	if eipDefault {
 		eipHelp += "; --eip=false skips it"
 	}
 	cmd.Flags().BoolVar(&f.eip, "eip", eipDefault, eipHelp)
 	app.AddWaitFlags(cmd, &f.wait, waitDefault, defaultInstanceTimeout)
-	cmd.Flags().StringVar(&f.region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&f.region, "region", "", regionFlag)
 }
 
 // check validates the flags that need no account.
@@ -484,25 +483,6 @@ func (f *instanceFlags) keyInput(rt *app.Runtime) (platform.KeyInput, error) {
 	}
 	return in, nil
 }
-
-// instanceSizeHelp explains --type <cores>H<memory>G in the help of create
-// and ensure.
-const instanceSizeHelp = `
-Instance sizes: --type <cores>H<memory>G (2H4G, 4H8G, 1H0.5G; any case)
-is resolved on every run, in a dry run too, and never remembered (stock
-and prices change). The candidates are the x86 types of exactly that many
-vCPUs and GiB in stock for pay-as-you-go instances, in the zones the
-instance may go to (the zone of --vswitch, else the zones of the default
-vSwitches, b and c); each is priced by the hour with the image and the
-system disk the instance gets, the cheapest wins (ties: the type name,
-then the zone), and its zone places the instance. The system disk is
---disk-category when the type offers it there, else (unless
---disk-category was given) the first offered of cloud_essd_entry,
-cloud_essd, cloud_auto, cloud_efficiency, cloud_ssd. The choice is printed
-on stderr ("2H4G -> ecs.e-c1m2.large (cn-hongkong-b, 0.0123 CNY/hour)")
-and shown in the change report. The memory must match exactly (a 3.5 GiB
-type is not 4 GiB): no match is exit code 4, and a size of 0 vCPUs or
-0 GiB is exit code 2. Anything else is a type id, used as it is.`
 
 // createDesc describes the instance a step creates.
 func createDesc(typ string, disk int, category, image string) string {
@@ -727,72 +707,44 @@ func ecsCreateCmd(rt *app.Runtime) *cobra.Command {
 	var f instanceFlags
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create an ECS instance from existing network resources",
-		Long: `Create the ECS instance <name>, pay as you go, without a public address of its
-own (outbound bandwidth 0): the public address is an EIP (--eip). Nothing
-else is created except the key pair: use ensure to create the VPC, the
-vSwitches and the security group as well.
+		Short: "Create an ECS instance in a vSwitch and security group that exist",
+		Long: help(docInstances+", docs/instances.md",
+			`Create the ECS instance <name>, pay as you go, and wait until it runs.
+The image is the latest Alibaba Cloud Linux, unless you pass --os
+windows or --image. --eip gives the instance a public address: an idle
+EIP of the region, else a new one.`,
+			`What it needs:
+  --type            an instance type (ecs.u1-c1m2.large), or a size
+                    such as 2H4G: the cheapest type of that shape
+  --security-group  a security group in the VPC of the vSwitch
+  --vswitch         a vSwitch, which decides the zone (default: the
+                    one polyctl names for zone b)
+  a key pair        for Linux: --key-pair, or --ssh-key-file to use
+                    the key pair of a public key
+--type and the key pair default to ecs_instance_type and ecs_key_pair
+of defaults.aliyun in config.yaml. "instance ensure" creates the
+network and the security group too.`,
+			`On a terminal:
+  A missing name, type, vSwitch, security group or key pair is asked
+  for; you can create a security group or import a key there.`,
+			`In scripts:
+  A missing one is a usage error (exit code 2); nothing is created.`,
+			`Windows:
+  --os windows, or a Windows --image, takes no key pair. polyctl
+  generates the Administrator password and stores the login:
+  "instance password" shows it.`),
+		Example: `  # Linux: a size, a security group and the public key to log in with
+  polyctl aliyun ecs instance create site-a --type 2H4G \
+    --security-group web --key-pair ops \
+    --ssh-key-file ~/.ssh/id_ed25519.pub
 
-- --type is required (or defaults.aliyun.ecs_instance_type): a type id,
-  or a size <cores>H<memory>G such as 2H4G (see Instance sizes below). A
-  terminal without either asks for the size, from the sizes of the x86
-  types in stock in the instance's zones (2H4G preselected).
-- --vswitch (id or name) places the instance and decides its zone; default
-  the vSwitch named by naming.aliyun_vswitch for zone b ({region}-switch-b)
-  in the VPC named by naming.aliyun_vpc, which must exist (a terminal
-  without it offers the Available vSwitches of the region).
-- --security-group (name or id; required) is looked up in the vSwitch's
-  VPC. A terminal without it offers the groups of that VPC (the one of
-  naming.aliyun_ecs_security_group preselected) and "Create a new security
-  group...", which asks for the name and creates the group with the rules
-  of ensure (defaults.aliyun.ecs_security_group_rules, else ICMP, 80 and
-  443 from anywhere) before the instance.
-- <name> is asked on a terminal when it is left out, checked as it is
-  typed.
-- The key pair: an existing one first (--key-pair, or the key pair that
-  holds --ssh-key / --ssh-key-file, compared by fingerprint), else the key
-  is imported under --key-pair (asked for on a terminal; no name is ever
-  chosen for you). Without any key flag, defaults.aliyun.ecs_key_pair is
-  used when it exists in the region. A key pair is required: Linux
-  instances log in with a key only and polyctl never sets a password;
-  without any key flag or default a terminal lists the key pairs of the
-  region (the one holding a ~/.ssh/*.pub key marked and preselected),
-  "Import a new key pair from a public key file..." and "... by entering
-  its public key..." (a key already registered is pointed out, with the
-  choice of using its key pair or importing it again), and the
-  non-interactive flow is exit code 2 before anything is read (with
-  --image, once the image is read: only then is it known to be Linux or
-  Windows; still before anything is written).
-- The image is --image (any image id: the way to use another system), else
-  the newest public image of --os (alibaba-cloud-linux, or windows; see
-  image latest) for the architecture of the type (a size resolves to an
-  x86 type). The system disk is --disk GiB of --disk-category.
-- --image is read first (DescribeImages, available images only: a missing
-  or deprecated image is exit code 4):
-  an image whose OSType is windows (such as an English Windows Server
-  image, which --os windows never picks) is created as --os windows is,
-  below, with --disk defaulting to 40 or the image's size if larger
-  (smaller than the image: exit code 2); any other image is Linux.
-- A Windows instance (--os windows, or a Windows --image) takes no key
-  pair flags (exit code 2) and imports no key pair (ECS key
-  pairs are for Linux only): polyctl generates the Administrator password
-  (20 characters from crypto/rand; no flag takes one) and sets it in
-  RunInstances, then stores the user name and password encrypted in its
-  database. An interactive create prints them, clearly labelled, at the
-  end (on stdout, on stderr with -o json / -o yaml); a non-interactive one
-  never prints the password: a note on stderr names the command that
-  shows it, ` + "`polyctl aliyun ecs instance password <name|id>`" + `. A dry
-  run generates and stores nothing. The host name holds no dots and at
-  most 15 characters. With --os windows, --disk defaults to 40 (smaller
-  is exit code 2) and an arm64 type is exit code 2.
-- The host name is the name with every character other than letters,
-  digits, hyphens and dots replaced by a hyphen, cut to 64 characters.
-- An instance of the name in the region is exit code 1: use ensure.
-- create waits until it is Running (by default, as on every platform:
-  polled every 2 seconds, --timeout; --no-wait returns at once); --eip waits too, then binds an idle EIP of the region, else a new one.
-` + instanceSizeHelp,
-		Example: `  polyctl aliyun ecs instance create site-a --type ecs.u1-c1m1.large --security-group sg-common \
-    --key-pair ops --ssh-key-file ~/.ssh/id_ed25519.pub`,
+  # an exact type in another zone, with an EIP; show the plan only
+  polyctl aliyun ecs instance create site-a --type ecs.u1-c1m2.large \
+    --vswitch cn-hongkong-switch-c --security-group web --eip --dry-run
+
+  # Windows Server; the login is stored for "instance password"
+  polyctl aliyun ecs instance create win-1 --os windows --type 2H4G \
+    --security-group web`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -996,7 +948,7 @@ vSwitches and the security group as well.
 			return err
 		},
 	}
-	f.add(cmd, false, true, "instance type id, or a size <cores>H<memory>G such as 2H4G resolved to the cheapest x86 type in stock (required, unless defaults.aliyun.ecs_instance_type is set)", "security group of the instance, name or id (required)")
+	f.add(cmd, false, true, instanceTypeFlag, "security group of the instance, name or id")
 	return cmd
 }
 
@@ -1171,27 +1123,28 @@ func ecsDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var force bool
 	var w app.WaitFlags
 	cmd := &cobra.Command{
-		Use:     "delete <name|id>",
+		Use:   "delete <name|id>",
+		Short: "Delete an ECS instance",
+		Long: help(docInstances,
+			`Delete an ECS instance. This cannot be undone. A running instance is
+stopped first; --force deletes it without the stop.`,
+			`What stays, and costs money until you release it:
+  - an EIP bound to the instance: it becomes idle, and the next
+    "instance ensure" reuses it`,
+			instanceArgHelp,
+			confirmHelp(`  The instance is shown with its addresses, and you confirm the
+  deletion.`),
+			`An instance with deletion protection is not deleted: switch the
+protection off in the console first. The Windows login polyctl stored
+for the instance is removed. --wait waits until the instance is gone.`),
+		Example: `  polyctl aliyun ecs instance delete site-old
+
+  # in a script: no question, and wait until it is gone
+  polyctl aliyun ecs instance delete site-old --yes --wait
+
+  # show what would be deleted, and delete nothing
+  polyctl aliyun ecs instance delete site-old --dry-run`,
 		Aliases: []string{"terminate"},
-		Short:   "Delete an ECS instance (asks first)",
-		Long: `Delete an ECS instance, found like get finds it. The instance and its
-addresses are shown, then a confirmation is asked (default no; --yes skips
-it, and the non-interactive flow needs --yes: exit code 2 without it).
-
-A Running instance is stopped first and deleted once Stopped; --force
-deletes it at once (DeleteInstance with Force). A Stopped instance is
-deleted. An instance that is Pending, Starting or Stopping is waited for
-until it is Running or Stopped (--timeout bounds every wait). A new
-instance cannot be deleted for about 45 seconds after its creation
-(IncorrectInstanceStatus.Initializing): the delete is retried for up to 2
-minutes. An instance with deletion protection is not deleted (exit code 1):
-switch the protection off in the console first. --wait then waits until
-the instance is no longer listed.
-
-An EIP bound to the instance is not released: it becomes idle, stays billed
-and is reused by the next ensure. The Windows credentials polyctl stored
-for the instance (see password) are removed once it is deleted.`,
-		Example: "  polyctl aliyun ecs instance delete site-a --yes",
 		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1279,9 +1232,9 @@ for the instance (see password) are removed once it is deleted.`,
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: changes})
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "delete a Running instance at once instead of stopping it first")
+	cmd.Flags().BoolVar(&force, "force", false, "delete a running instance at once, without stopping it first")
 	app.AddWaitFlags(cmd, &w, false, defaultInstanceTimeout)
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	return cmd
 }
 
@@ -1293,19 +1246,24 @@ func ecsRebootCmd(rt *app.Runtime) *cobra.Command {
 	var w app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "reboot <name|id>",
-		Short: "Reboot a Running ECS instance",
-		Long: `Reboot a Running ECS instance, found like get finds it. --force stops it hard
-(ForceStop, like pulling the power) instead of shutting it down, so it asks
-for a confirmation first (default no; --yes skips it, and the
-non-interactive flow needs --yes: exit code 2 without it); a plain reboot
-asks nothing. An instance that is not Running is
-exit code 1 (start a stopped one with start). --wait waits until it is
-Running again: a Running read counts only after the instance was seen
-leaving Running (or 30 seconds after the reboot), so a read taken before
-the reboot began does not end the wait; a Stopped read on the way is
-accepted for 30 seconds.`,
-		Example: "  polyctl aliyun ecs instance reboot site-a --wait",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Reboot a running ECS instance",
+		Long: help(docInstances,
+			`Reboot a running ECS instance. An instance that does not run is
+refused: start a stopped one with "instance start".`,
+			instanceArgHelp,
+			`--force cuts the power instead of shutting the system down, so data
+that is not saved is lost.`,
+			`On a terminal:
+  You confirm a --force reboot. A plain reboot asks nothing.`,
+			`In scripts:
+  --force needs --yes (exit code 2 without it).`,
+			`--wait waits until the instance runs again.`),
+		Example: `  # reboot, and wait until the instance runs again
+  polyctl aliyun ecs instance reboot site-a --wait
+
+  # an instance that hangs: cut the power, without the question
+  polyctl aliyun ecs instance reboot site-a --force --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := w.Resolve(cmd)
@@ -1363,8 +1321,8 @@ accepted for 30 seconds.`,
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "force the stop (ForceStop: like pulling the power)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().BoolVar(&force, "force", false, "cut the power instead of shutting the system down")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	app.AddWaitFlags(cmd, &w, false, defaultInstanceTimeout)
 	return cmd
 }
@@ -1393,35 +1351,34 @@ func ecsResizeCmd(rt *app.Runtime) *cobra.Command {
 	var port int
 	cmd := &cobra.Command{
 		Use:   "resize <name|id>",
-		Short: "Change the type of an ECS instance: stop, modify, start",
-		Long: `Change the instance type of an ECS instance, found like get finds it. ECS
-changes the type of a Stopped instance only, so a Running instance is
-stopped (after a confirmation, default no; --yes skips it, the
-non-interactive flow needs --yes: exit code 2), its type is changed
-(ModifyInstanceSpec), and it is started again. The instance ends in the
-power state it had: a Stopped instance stays Stopped (and needs no
-confirmation) unless --start is given, and --start=false leaves a Running
-one Stopped. An instance that is Pending, Starting or Stopping is waited
-for first. The stop is always waited for; --wait also waits until the
-instance is Running again (--timeout bounds every wait). --wait-port then
-waits until that TCP port (22 for SSH) accepts connections on the public
-IP, the EIP or the private IP; it implies --wait.
-The same type is unchanged. A type the zone has no stock of, or that the
-instance cannot change to, is exit code 1 with the Alibaba Cloud message;
-the instance is then Stopped with its old type: start it, or run the
-command again with another type.
+		Short: "Change the type of an ECS instance",
+		Long: help(docInstances,
+			`Change the type of an ECS instance. A running instance is stopped,
+changed and started again, so it is unavailable for a few minutes.`,
+			instanceSizeHelp,
+			instanceArgHelp,
+			`What it changes:
+  - The instance ends in the state it had: a stopped one stays stopped.
+    --start starts it anyway; --start=false leaves a running one stopped.
+  - An instance that has the type, or the size, already is unchanged.`,
+			`On a terminal:
+  A missing --type is chosen from a list, and you confirm the stop of a
+  running instance.`,
+			`In scripts:
+  --type is required, and --yes to stop a running instance (exit code 2
+  without them).`,
+			`If the change fails, the instance stays stopped with its old type:
+start it, or run the command again with another type. --wait waits
+until it runs again; --wait-port also until a TCP port answers.`),
+		Example: `  # a larger type; in a script, without the question
+  polyctl aliyun ecs instance resize site-a --type ecs.u1-c1m2.large --yes
 
---type also takes a size <cores>H<memory>G (2H4G, 4H8G, 1H0.5G), resolved
-before anything changes (in a dry run too, never remembered): an instance
-of that size already is unchanged; otherwise the candidates are the x86
-types of exactly that size in stock that the instance can change to in
-its zone (DescribeResourcesModification), each priced by the hour with
-its image and system disk, and the cheapest wins (ties: the type name).
-The choice is printed on stderr ("2H4G -> ecs.e-c1m2.large
-(cn-hongkong-b, 0.0123 CNY/hour)") and shown in the change report; no
-match is exit code 4, a size of 0 vCPUs or 0 GiB exit code 2.`,
-		Example: "  polyctl aliyun ecs instance resize site-a --type ecs.u1-c1m2.large --yes --wait",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # a size, and wait until SSH answers again
+  polyctl aliyun ecs instance resize site-a --type 4H8G --wait-port 22
+
+  # show the type a size resolves to, and change nothing
+  polyctl aliyun ecs instance resize site-a --type 4H8G --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if typ == "" && !rt.Interactive() {
@@ -1583,10 +1540,10 @@ match is exit code 4, a size of 0 vCPUs or 0 GiB exit code 2.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "new instance type id, or a size <cores>H<memory>G such as 2H4G resolved to the cheapest x86 type (required)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
-	cmd.Flags().BoolVar(&start, "start", false, "start the instance after the change (default: only when it was running; --start=false leaves it stopped)")
-	cmd.Flags().IntVar(&port, "wait-port", 0, "after the start, wait until this TCP port accepts connections (22 for SSH; implies --wait)")
+	cmd.Flags().StringVar(&typ, "type", "", "new instance type id, or a size such as 4H8G")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
+	cmd.Flags().BoolVar(&start, "start", false, "start the instance after the change; --start=false leaves a running one stopped")
+	cmd.Flags().IntVar(&port, "wait-port", 0, "after the start, wait until this TCP port answers, such as 22 for SSH (implies --wait)")
 	app.AddWaitFlags(cmd, &w, false, defaultInstanceTimeout)
 	return cmd
 }
