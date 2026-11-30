@@ -116,18 +116,14 @@ var helpStyleTodo = map[string]bool{
 	"polyctl aliyun vpc vswitch get":                true,
 
 	// aws
-	"polyctl aws acm certificate get":     true,
-	"polyctl aws acm certificate import":  true,
-	"polyctl aws acm certificate list":    true,
-	"polyctl aws acm certificate request": true,
-	"polyctl aws rds instance":            true,
-	"polyctl aws rds instance create":     true,
-	"polyctl aws rds instance delete":     true,
-	"polyctl aws rds instance ensure":     true,
-	"polyctl aws rds instance get":        true,
-	"polyctl aws rds instance list":       true,
-	"polyctl aws rds instance resize":     true,
-	"polyctl aws rds instance stop":       true,
+	"polyctl aws rds instance":        true,
+	"polyctl aws rds instance create": true,
+	"polyctl aws rds instance delete": true,
+	"polyctl aws rds instance ensure": true,
+	"polyctl aws rds instance get":    true,
+	"polyctl aws rds instance list":   true,
+	"polyctl aws rds instance resize": true,
+	"polyctl aws rds instance stop":   true,
 
 	// gcp
 	"polyctl gcp":         true,

@@ -30,27 +30,40 @@ func acmImportCmd(rt *app.Runtime) *cobra.Command {
 	var asNew, staging bool
 	cmd := &cobra.Command{
 		Use:   "import <domain>",
-		Short: "Import a certificate into ACM, replacing the content of the imported certificate of the domain",
-		Long: `Import a certificate into ACM: by default the certificate of the root domain of
-<domain> in the local store (` + "`polyctl cert ensure`" + `), or the PEM files of
---cert-file (the leaf, or the leaf followed by its chain), --chain-file and
---key-file (an unencrypted private key, which must belong to the leaf).
+		Short: "Import a certificate into ACM, or replace an imported one",
+		Long: help(docACM,
+			`Import a certificate for <domain> into ACM: the one "polyctl cert ensure"
+keeps in the local store, or the PEM files you name.`,
+			`When the region has an imported certificate of the domain already, its
+content is replaced and its ARN stays: the load balancers and CloudFront
+distributions that use it need no change. Otherwise a new certificate
+is imported.`,
+			`Source:
+  (no flag)     the certificate of the domain in the local store
+  --cert-file   the certificate, alone or followed by its chain
+  --key-file    its private key, not encrypted; goes with --cert-file
+  --chain-file  the intermediate certificates, if --cert-file has none`,
+			`Target:
+  --arn <arn>  replace this imported certificate
+  --new        import a new certificate, which gets a new ARN`,
+			`On a terminal:
+  Leave <domain> out to choose a certificate of the local store. If
+  the domain has several imported certificates, you choose the target.
 
-An imported certificate of the domain (primary name <domain> or its wildcard,
-type IMPORTED, not expired) in the region is re-imported in place: its ARN
-stays, so the load balancers and CloudFront distributions that use it need no
-change, and its tags stay. One that already holds the same serial number is
-unchanged. Several of them are ambiguous (exit code 5): pass --arn, or --new.
-Without one a new certificate is imported, tagged polyctl:domain=<domain>, the
-tags of defaults.aws.tags and --tag.
+In scripts:
+  Several imported certificates are exit code 5: pass --arn or --new.`,
+			`A certificate with another key algorithm cannot replace one: pass --new.
+An expired certificate is refused.`),
+		Example: `  # the certificate of the local store, for CloudFront
+  polyctl aws acm certificate import example.com --region us-east-1
 
-ACM cannot change the key algorithm of a certificate: re-importing a
-certificate with another key type is refused before anything is sent (exit
-code 1); --new imports it as a new certificate (a new ARN, to be set where the
-old one is used). An expired certificate cannot be imported (exit code 1).
-Amazon-issued certificates are renewed by ACM and never replaced.`,
-		Example: "  polyctl aws acm certificate import example.com --region us-east-1\n  polyctl aws acm certificate import example.com --cert-file fullchain.pem --key-file privkey.pem --arn arn:aws:acm:<region>:<account-id>:certificate/<uuid>",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # PEM files, into a certificate you name
+  polyctl aws acm certificate import example.com --cert-file fullchain.pem \
+    --key-file privkey.pem --arn "$CERT_ARN"
+
+  # show what would be imported, and import nothing
+  polyctl aws acm certificate import example.com --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if (certFile == "") != (keyFile == "") {
@@ -312,14 +325,14 @@ Amazon-issued certificates are renewed by ACM and never replaced.`,
 			return finish(nil)
 		},
 	}
-	cmd.Flags().StringVar(&certFile, "cert-file", "", "PEM file of the leaf certificate (and its chain) instead of the local store")
+	cmd.Flags().StringVar(&certFile, "cert-file", "", "PEM file of the certificate, alone or followed by its chain, instead of the local store")
 	cmd.Flags().StringVar(&chainFile, "chain-file", "", "PEM file of the intermediate certificates (with --cert-file)")
-	cmd.Flags().StringVar(&keyFile, "key-file", "", "PEM file of the unencrypted private key (with --cert-file)")
-	cmd.Flags().StringVar(&arn, "arn", "", "re-import into this imported certificate (its region is used)")
-	cmd.Flags().BoolVar(&asNew, "new", false, "import as a new certificate even when the domain has an imported one")
-	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "tag key=value of a new certificate (repeatable; added to defaults.aws.tags and polyctl:domain)")
-	cmd.Flags().BoolVar(&staging, "staging", false, "read the store of the Let's Encrypt staging CA")
-	cmd.Flags().StringVar(&region, "region", "", "region of the certificate (default: the profile's region; CloudFront needs us-east-1)")
+	cmd.Flags().StringVar(&keyFile, "key-file", "", "PEM file of the private key, not encrypted (with --cert-file)")
+	cmd.Flags().StringVar(&arn, "arn", "", "replace this imported certificate, <arn>; its region is used")
+	cmd.Flags().BoolVar(&asNew, "new", false, "import a new certificate, also when the domain has an imported one")
+	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "tag of a new certificate, key=value (repeatable)")
+	cmd.Flags().BoolVar(&staging, "staging", false, "use the local store of the Let's Encrypt staging CA")
+	cmd.Flags().StringVar(&region, "region", "", certRegionFlag)
 	return cmd
 }
 
