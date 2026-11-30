@@ -5,6 +5,7 @@ How the code is organised, what the local inventory stores, and how to check and
 - [Project layout](#project-layout)
 - [Adding a platform](#adding-a-platform)
 - [`inventory.db` schema](#inventorydb-schema)
+- [Writing help](#writing-help)
 - [Local CI](#local-ci)
 - [Releasing](#releasing)
 - [Roadmap](#roadmap)
@@ -127,6 +128,34 @@ CREATE TABLE profile_renames (         -- auth rename under way (moved, config n
 - `ip_index` is written with every resource that carries addresses (all interface, secondary and alias addresses of an instance, load balancer addresses and DNS names, elastic / static addresses, database endpoints). A prefix matches every address it contains. Older databases get the table on first use and fill it on the next sync.
 - Everything except `instance_secrets` is a cache: deleting the file is safe, polyctl re-fetches on demand.
 - `instance_secrets` is not a cache. Sync and `--refresh` leave it alone, `auth rename` moves its rows (recording the rename in `profile_renames` until the config is saved, so that the same rename run again after an interruption keeps the rows it moved instead of detaching them as a logged-out account's), `auth logout` detaches them (profile column set to `<profile>/detached`, readable by instance id only), and deleting the file loses stored Windows passwords, which no platform can show again.
+
+## Writing help
+
+The rules for the `Short`, `Long`, `Example` and flag descriptions of every command.
+
+1. **Reader.** An operator who wants to run the command now. Help answers, in this order: what does it do, what do I type, what will it change or ask, where is the detail. It is not the reference: rules for rare cases, exit code tables, JSON field lists, upgrade notes and the reasons behind a design live in `docs/`. The help ends with one line pointing there: `Details: docs/<page>.md#<anchor>`.
+2. **Short.** One line that starts with a verb, at most 70 characters, no final period, no parentheses full of exceptions.
+3. **Long.** The first sentence says what the command does, in plain words. Then short paragraphs or bullet lists; a paragraph has at most 4 lines. Typical length is 5 to 20 lines. More than 30 lines only for a command that needs it, with headed sections, and listed in `helpLongAllowed` with the reason. No line over 80 columns, table and example lines included. No sentence longer than about 30 words.
+4. **Structure.** Anything longer than a few lines gets headed sections with a blank line between: `Arguments:`, `What it changes:`, `On a terminal:`, `In scripts:`. Bullets start with `  - ` and wrapped lines align under the text. Tables are aligned with spaces and fit 80 columns.
+5. **Examples** go in Cobra's `Example` field, not in `Long`: 2 to 5 real command lines (one is enough for a command with a single form), each with a short `# comment` above or beside it, the most common use first, indented two spaces.
+6. **Words.** Say "on a terminal" and "in scripts"; the root help defines them once (scripts: no terminal, `--non-interactive` or `POLYCTL_NON_INTERACTIVE=1`). Do not write "the interactive flow" or "the non-interactive flow". No version history ("of 0.4.0", "former", "no longer", "still works"): hidden compatibility forms are not mentioned in help at all, `docs/` keeps them. No internal names. One term per thing. Second person or imperative, present tense.
+7. **Flags.** The description starts in lower case (an acronym or a proper noun may start it), is one line of at most 90 characters, says what the flag does and its value form (`<seconds>`, `a|b`), and does not repeat the default Cobra prints. Say that a flag is required only where that is conditional, and briefly.
+8. **Nothing true and useful is lost.** What leaves the help is already in `docs/`, or moves there (the right page and section) in the same commit. Help stays accurate: check each statement you keep against the code.
+9. **Groups** (commands that only hold subcommands): one or two sentences on what the group manages and, when it helps, a three-line `Start here:` with the commands used most.
+10. **Exit codes.** Only a code a script must handle for this command in normal use (the exit code 5 of `dns ensure` on a name with several records), one line each.
+
+`polyctl auth login <platform> --help` shows the login options of one platform; its text is the provider's `LoginHelp`, written to the same rules with the sections `Methods:`, `Options (--set key=value):`, `In scripts:` and `Environment:`.
+
+`TestHelpStyle` in `internal/cli/help_style_test.go` walks the visible command tree and checks what a test can: the length and form of `Short`, the 80 columns of `Long`, `Example` and the usage line, the 4 lines of a paragraph and the 30 lines of `Long`, command lines outside `Example`, a missing `Example` on a command with arguments, the length and first letter of flag descriptions, the words of version history and "interactive flow". Sentence length, word choice and accuracy are for the author and the reviewer.
+
+Commands that do not comply yet are listed in `helpStyleTodo` in that file, grouped by top-level command; the test skips them and fails for an entry that complies. To bring an area under the guide:
+
+```sh
+# what is wrong with every command of an area, listed ones included ("all": every command)
+POLYCTL_HELP_LINT="polyctl dns" go test ./internal/cli -run 'TestHelpStyle$' -v
+# rewrite the help, delete the area's entries from helpStyleTodo, then
+go test ./internal/cli -run 'TestHelpStyle$'
+```
 
 ## Local CI
 
