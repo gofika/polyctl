@@ -229,12 +229,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl cloudflare zone setting list":  true,
 	"polyctl cloudflare zone setting set":   true,
 
-	// completion (the texts are Cobra's own; replace them or keep the entries)
-	"polyctl completion bash":       true,
-	"polyctl completion fish":       true,
-	"polyctl completion powershell": true,
-	"polyctl completion zsh":        true,
-
 	// gcp
 	"polyctl gcp":         true,
 	"polyctl gcp compute": true,

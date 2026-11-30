@@ -415,12 +415,13 @@ Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 	}
 	root.AddGroup(&cobra.Group{ID: "platforms", Title: "Platform-specific Commands:"})
 	root.AddCommand(platformCommands(rt)...)
-	root.CompletionOptions.HiddenDefaultCmd = false
+	// The completion command is polyctl's own (newCompletionCmd).
+	root.CompletionOptions.DisableDefaultCmd = true
+	root.AddCommand(newCompletionCmd())
 	root.SetHelpCommand(newHelpCmd(root))
 	// A group is runnable only to have its arguments validated: its usage
 	// shows the subcommand form alone, not a line of its own.
 	root.SetUsageTemplate(strings.Replace(root.UsageTemplate(), "{{if .Runnable}}", `{{if and .Runnable (not (index .Annotations "`+groupAnnotation+`"))}}`, 1))
-	root.SetCompletionCommandGroupID("core")
 
 	// Mistakes caught by cobra/pflag (unknown flag or command, wrong number
 	// of arguments) are usage errors too and must exit with ExitUsage.
