@@ -2604,6 +2604,9 @@ func albACLEntryAddCmd(rt *app.Runtime) *cobra.Command {
 			`On a terminal:
   Leave <acl> out to choose the ACL from a list, and the entries to
   type them, one per line.`,
+			`In scripts:
+  <acl> and at least one <cidr> are required (exit code 2 without
+  them).`,
 			`An ACL that would get too many entries takes none of them: an account
 has 500 entries per ACL unless you had the limit raised.`),
 		Example: `  polyctl aliyun alb acl entry add office-allow 203.0.113.0/24
