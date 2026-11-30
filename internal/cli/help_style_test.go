@@ -536,3 +536,37 @@ func TestHelpStyle(t *testing.T) {
 		}
 	}
 }
+
+// The "Details:" line of a command names pages and sections that exist,
+// and every platform-neutral command has one (the completion scripts of
+// the shells are described by the group).
+func TestHelpDetailsExist(t *testing.T) {
+	rt := app.New(app.Flags{}, strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
+	ref := regexp.MustCompile(`^(docs/[a-z/]+\.md|README\.md)(?:#([a-z0-9-]+))?$`)
+	neutral := map[string]bool{"auth": true, "dns": true, "domain": true, "cert": true, "find": true, "sync": true, "inventory": true, "completion": true}
+	for path, c := range visibleCommands(NewRoot(rt)) {
+		var line string
+		for _, l := range strings.Split(c.Long, "\n") {
+			if strings.HasPrefix(l, "Details: ") {
+				line = strings.TrimPrefix(l, "Details: ")
+			}
+		}
+		words := strings.Fields(path)
+		if line == "" {
+			if len(words) > 1 && neutral[words[1]] && !(words[1] == "completion" && len(words) > 2) {
+				t.Errorf("%s: the help has no Details line", path)
+			}
+			continue
+		}
+		for _, r := range strings.Split(line, ", ") {
+			m := ref.FindStringSubmatch(r)
+			if m == nil {
+				t.Errorf("%s: Details names %q, want docs/<page>.md#<anchor>", path, r)
+				continue
+			}
+			if doc := readDoc(t, m[1]); m[2] != "" && !hasHeading(doc, m[2]) {
+				t.Errorf("%s: %s has no section #%s", path, m[1], m[2])
+			}
+		}
+	}
+}
