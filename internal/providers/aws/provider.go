@@ -156,14 +156,40 @@ func loginKeys(ctx context.Context, in platform.LoginInput, io *prompt.IO, regio
 	secret := strings.TrimSpace(in.Opt(secretSecretAccessKey, ""))
 	session := strings.TrimSpace(in.Opt(secretSessionToken, ""))
 	_, sessionSet := in.Options[secretSessionToken]
+	// verified is the identity of the environment's key, when the person
+	// chose it after seeing it.
+	var verified *platform.Identity
 	if keyID == "" && secret == "" {
 		envID, envSecret := strings.TrimSpace(os.Getenv(envAccessKeyID)), strings.TrimSpace(os.Getenv(envSecretAccessKey))
 		if envID != "" && envSecret != "" {
-			keyID, secret = envID, envSecret
+			envSession := session
 			if !sessionSet {
-				session, sessionSet = strings.TrimSpace(os.Getenv(envSessionToken)), true
+				envSession = strings.TrimSpace(os.Getenv(envSessionToken))
 			}
-			fmt.Fprintf(io.Err, "using the access key from %s / %s\n", envAccessKeyID, envSecretAccessKey)
+			var envIdentity *platform.Identity
+			v, err := app.AskEnvCredentials(in, io, app.EnvCredentials{
+				What: "access key",
+				Vars: []string{envAccessKeyID, envSecretAccessKey},
+				// The access key id is no secret: it names the key.
+				Identify: func() (string, error) {
+					id, err := verifyLogin(ctx, keysConfig(region, envID, envSecret, envSession))
+					if err != nil {
+						return envID, err
+					}
+					envIdentity = id
+					if id.Account == "" {
+						return envID, nil
+					}
+					return envID + ", account " + id.Account, nil
+				},
+			}, []prompt.Option{{Label: "Enter another access key", Value: methodKeys}}, "")
+			if err != nil {
+				return nil, err
+			}
+			if v == app.UseEnvCredentials {
+				keyID, secret, verified = envID, envSecret, envIdentity
+				session, sessionSet = envSession, true
+			}
 		}
 	}
 	if keyID == "" || secret == "" {
@@ -198,13 +224,12 @@ func loginKeys(ctx context.Context, in platform.LoginInput, io *prompt.IO, regio
 			}
 		}
 	}
-	cfg := awssdk.Config{
-		Region:      region,
-		Credentials: credentials.NewStaticCredentialsProvider(keyID, secret, session),
-	}
-	id, err := verifyLogin(ctx, cfg)
-	if err != nil {
-		return nil, err
+	id := verified
+	if id == nil {
+		var err error
+		if id, err = verifyLogin(ctx, keysConfig(region, keyID, secret, session)); err != nil {
+			return nil, err
+		}
 	}
 	sec := map[string]string{secretAccessKeyID: keyID, secretSecretAccessKey: secret}
 	if session != "" {
@@ -215,6 +240,11 @@ func loginKeys(ctx context.Context, in platform.LoginInput, io *prompt.IO, regio
 		Metadata: map[string]string{metaMethod: methodKeys, metaRegion: region},
 		Label:    identityLabel(id),
 	}, nil
+}
+
+// keysConfig is the configuration of a static access key.
+func keysConfig(region, keyID, secret, session string) awssdk.Config {
+	return awssdk.Config{Region: region, Credentials: credentials.NewStaticCredentialsProvider(keyID, secret, session)}
 }
 
 func loginProfile(ctx context.Context, in platform.LoginInput, io *prompt.IO, region string) (*platform.LoginResult, error) {
