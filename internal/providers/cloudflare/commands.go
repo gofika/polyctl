@@ -35,7 +35,7 @@ Cloudflare's options. "polyctl cf" is a short name for the same.`,
 			`Accounts:
   A login works on every Cloudflare account its credentials see. Lists
   and lookups cover all of them, and a new zone goes to the default
-  account. --account <id or name> names one account for a command.`,
+  account. --account <name|id> names one account for a command.`,
 			`A zone or bucket name that several accounts hold is asked about on a
 terminal. In scripts it is exit code 5: pass --account, or the zone id.`),
 	}

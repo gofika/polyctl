@@ -597,7 +597,7 @@ inventory.`,
 		},
 	}
 	cmd.Flags().StringVar(&instance, "instance", "", "only the volumes attached to this instance, <name|id>")
-	cmd.Flags().StringVar(&state, "state", "", "only volumes in this state ("+strings.Join(volumeStates, ", ")+")")
+	cmd.Flags().StringVar(&state, "state", "", "only volumes in this state: "+strings.Join(volumeStates, "|"))
 	cmd.Flags().StringVar(&az, "az", "", "only volumes of this availability zone")
 	cmd.Flags().StringVar(&name, "name", "", "only volumes whose Name tag matches this value (* and ? are wildcards)")
 	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
@@ -985,7 +985,7 @@ tag; a name that a volume of the region already has is refused.`,
 	app.FlagValue(cmd.Flags(), "size", "GB")
 	cmd.Flags().StringVar(&az, "az", "", "availability zone of the volume")
 	cmd.Flags().StringVar(&instance, "instance", "", "put the volume in the availability zone of this instance, <name|id>")
-	cmd.Flags().StringVar(&typ, "type", volumeDefaultType, "volume type ("+strings.Join(volumeTypes, ", ")+")")
+	cmd.Flags().StringVar(&typ, "type", volumeDefaultType, "volume type: "+strings.Join(volumeTypes, "|"))
 	cmd.Flags().Int32Var(&iops, "iops", volumeDefaultIops, "IOPS (gp3, io1, io2; required for io1 and io2)")
 	app.FlagValue(cmd.Flags(), "iops", "iops")
 	cmd.Flags().Int32Var(&throughput, "throughput", volumeDefaultThroughput, "throughput in MiB/s (gp3 only)")

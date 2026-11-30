@@ -289,7 +289,7 @@ to, for "polyctl dns ensure".`),
 			return e.run(ctx)
 		},
 	}
-	cmd.Flags().StringVar(&service, "service", "", "ECS instance behind the load balancer, name or id")
+	cmd.Flags().StringVar(&service, "service", "", "ECS instance behind the load balancer, <name|id>")
 	cmd.Flags().StringArrayVar(&listeners, "listener", []string{"http:80", "https:443"}, "listener to have, <protocol>:<port> with protocol http|https (repeatable)")
 	app.FlagValue(cmd.Flags(), "listener", "protocol:port")
 	cmd.Flags().IntVar(&eips, "eips", albEIPCount, "number of EIPs of the load balancer; only 2 is supported")
@@ -298,7 +298,7 @@ to, for "polyctl dns ensure".`),
 	cmd.Flags().StringVar(&groupFlag, "server-group", "", "name of the HTTP server group (default: <service>-http)")
 	cmd.Flags().StringSliceVar(&zones, "zones", nil, "two zones of a new load balancer: b,c or zone ids (default: the first two with ALB)")
 	app.FlagValue(cmd.Flags(), "zones", "zones")
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of a new load balancer, id or name; it must be the VPC of the instance")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of a new load balancer, <name|id>; it must be the VPC of the instance")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	app.AddWaitFlags(cmd, &w, true, app.DefaultWaitTimeout)
 	return cmd

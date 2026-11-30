@@ -175,7 +175,7 @@ stopped instance (start it).`,
 			return e.run(ctx)
 		},
 	}
-	f.add(cmd, true, true, instanceTypeFlag, "security group, name or id (default: naming.aliyun_ecs_security_group, sg-common)")
+	f.add(cmd, true, true, instanceTypeFlag, "security group, <name|id> (default: naming.aliyun_ecs_security_group, sg-common)")
 	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule the group must have, repeatable (default: see above)")
 	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	return cmd

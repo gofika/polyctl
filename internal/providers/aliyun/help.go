@@ -96,7 +96,7 @@ const sgRuleHelp = `Rules:
 const (
 	sgRuleFlag     = "ingress rule <protocol>:<port>:<source>, such as tcp:443:0.0.0.0/0 (repeatable)"
 	sgPriorityFlag = "priority of the rules added, 1-100; 1 is the highest"
-	sgVPCFlag      = "look for the name in this VPC only, id or name"
+	sgVPCFlag      = "look for the name in this VPC only, <name|id>"
 )
 
 // newEIPHelp is the section of the EIP commands about the flags that

@@ -783,7 +783,7 @@ their VPC, zone, CIDR block and free addresses.`,
 			return rt.Render(list, func() output.Grid { return vswGrid(list) })
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "only the vSwitches of this VPC, id or name")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "only the vSwitches of this VPC, <name|id>")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
@@ -876,7 +876,7 @@ vSwitch from a list.`),
 			})
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "look for the name in this VPC only, id or name")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "look for the name in this VPC only, <name|id>")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
@@ -989,7 +989,7 @@ A name that a vSwitch of the VPC has in that zone is refused:
 			return rt.Ensure(ctx, "aliyun.vpc.vswitch.create", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of the vSwitch, id or name")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of the vSwitch, <name|id>")
 	cmd.Flags().StringVar(&zone, "zone", "", "zone of the vSwitch: a suffix (b) or a zone id (cn-hongkong-b)")
 	cmd.Flags().StringVar(&cidr, "cidr", "", "CIDR block of the vSwitch (default: the first free /22 of the VPC)")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
@@ -1076,7 +1076,7 @@ command again changes nothing.`,
 			return rt.Ensure(ctx, "aliyun.vpc.vswitch.ensure", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC, id or name (default: <region>-vpc)")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC, <name|id> (default: <region>-vpc)")
 	cmd.Flags().StringSliceVar(&zones, "zones", defaultZones, "zones of the vSwitches: suffixes (b) or zone ids (cn-hongkong-b)")
 	app.FlagValue(cmd.Flags(), "zones", "zones")
 	cmd.Flags().StringVar(&prefix, "prefix", "", "name the vSwitches <prefix>-<zone> instead of <region>-switch-<zone>")

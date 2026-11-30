@@ -460,7 +460,7 @@ id of an instance that has no EIP yet.`,
 			return rt.Ensure(ctx, "aliyun.eip.address.associate", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&instance, "instance", "", "ECS instance to bind the EIP to, name or id")
+	cmd.Flags().StringVar(&instance, "instance", "", "ECS instance to bind the EIP to, <name|id>")
 	cmd.Flags().StringVar(&region, "region", "", "region of the EIP (default: the region of the instance)")
 	return cmd
 }
@@ -599,7 +599,7 @@ instance has one. Running the command again changes nothing.`,
 		},
 	}
 	cmd.Flags().IntVar(&count, "count", 1, "number of EIPs to make sure of; a load balancer in two zones needs 2")
-	cmd.Flags().StringVar(&instance, "instance", "", "bind the EIP to this ECS instance, name or id (with --count 1 only)")
+	cmd.Flags().StringVar(&instance, "instance", "", "bind the EIP to this ECS instance, <name|id> (with --count 1 only)")
 	cmd.Flags().StringSliceVar(&exclude, "exclude", nil, "allocation ids never to reuse (repeatable)")
 	app.FlagValue(cmd.Flags(), "exclude", "ids")
 	addEIPSpecFlags(cmd, &bandwidth, &isp, &group)

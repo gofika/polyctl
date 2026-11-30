@@ -1193,7 +1193,7 @@ func applyUpdate(ctx context.Context, rt *app.Runtime, run *r2Run, a *r2Acct, bu
 }
 
 // zoneFlagHelp is the usage text of --zone on r2 domain attach and ensure.
-const zoneFlagHelp = "zone of the domain, <name> or <id>; without it, the longest zone name the domain ends in"
+const zoneFlagHelp = "zone of the domain, <name|id>; without it, the longest zone name the domain ends in"
 
 func newR2DomainAttachCmd(rt *app.Runtime, jur *string) *cobra.Command {
 	var zone, minTLS string

@@ -989,7 +989,7 @@ the wait runs out of time, the instance is kept.`),
 	f.StringVar(&user, "master-user", rdsDefaultMasterUser, "name of the master user")
 	f.Int32Var(&maxSize, "max-size", rdsDefaultMaxSize, "size the storage may grow to, in GB; 0 keeps it from growing")
 	app.FlagValue(f, "max-size", "GB")
-	f.StringVar(&storageType, "storage-type", "", "storage type: gp2|gp3|io1|io2|standard (default: gp3)")
+	f.StringVar(&storageType, "storage-type", "", "storage type: gp2|gp3|io1|io2|standard (default \"gp3\")")
 	f.StringVar(&subnetGroup, "subnet-group", "", "DB subnet group (default: defaults.aws.rds.subnet_group)")
 	f.StringSliceVar(&securityGroups, "security-group", nil, "VPC security group id (repeatable; default: defaults.aws.rds.security_group_ids)")
 	app.FlagValue(f, "security-group", "ids")
