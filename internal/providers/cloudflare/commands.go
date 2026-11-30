@@ -514,6 +514,7 @@ func newDNSCreateCmd(rt *app.Runtime) *cobra.Command {
 type are left alone.
 
 ` + app.RecordArgsHelp("zone") + `
+
 ` + app.PlatformRecordTypesHelp(platform.Cloudflare) + `
 
 --proxied is a boolean: --proxied switches the proxy on, --proxied=false
@@ -605,7 +606,7 @@ Only the fields given with flags are changed; the positional <type> and
 
 ` + recordTargetHelp + `
 
-` + app.RecordUpdateHelp + `
+` + app.RecordUpdateHelp("zone") + `
 
 --proxied is a boolean: --proxied switches the proxy on, --proxied=false
 switches it off, and without it the record keeps its current setting.`,
@@ -732,7 +733,7 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 
 ` + recordTargetHelp + `
 
-` + app.RecordDeleteHelp + `
+` + app.RecordDeleteHelp("zone") + `
 
 The CNAME of an R2 custom domain is removed by unbinding the domain from its
 bucket. --dry-run reports what would be deleted and asks nothing.`,

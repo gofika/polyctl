@@ -71,19 +71,22 @@ func TestRecordTypesHelp(t *testing.T) {
 	}
 	// (The fakes stand in for Cloudflare and GoDaddy here, and say no
 	// types.)
+	// The table wraps at 80 columns: compare it without its line breaks.
+	flat := strings.Join(strings.Fields(stdout), " ")
 	for _, id := range []platform.ID{platform.AWS, platform.GCP, platform.Aliyun, platform.NameCom} {
 		types := platform.WritableRecordTypes(id)
-		if len(types) == 0 || !strings.Contains(stdout, string(id)+strings.Repeat(" ", 12-len(id))+strings.Join(types, " ")+"\n") {
+		if len(types) == 0 || !strings.Contains(flat, " "+string(id)+" "+strings.Join(types, " ")+" ") {
 			t.Errorf("no line for %s %v in:\n%s", id, types, stdout)
 		}
 	}
-	for _, want := range []string{"SRV        <priority> <weight> <port> <target>", "e.g. 10 5 5060 sip.example.com", "--priority is refused for them", "GoDaddy also takes @ for the zone apex as the target of a CNAME, NS, MX or SRV record"} {
-		if !strings.Contains(stdout, want) && !strings.Contains(strings.Join(strings.Fields(stdout), " "), want) {
+	for _, want := range []string{"SRV <priority> <weight> <port> <target> e.g. 10 5 5060 sip.example.com", "TLSA <usage> <selector> <matching-type> <hex data> e.g. 3 1 1 <64 hex digits>",
+		"The priority of an MX record goes in front of its value", "Details: docs/commands.md#dns"} {
+		if !strings.Contains(flat, want) {
 			t.Errorf("help lacks %q", want)
 		}
 	}
 	_, stdout, _ = mainRun(cfgPath, "namecom", "dns", "create", "--help")
-	if !strings.Contains(stdout, "Record types: A AAAA CNAME ANAME MX NS TXT SRV;") {
+	if !strings.Contains(stdout, "Record types: A AAAA CNAME ANAME MX NS TXT SRV\n") {
 		t.Errorf("namecom dns create help:\n%s", stdout)
 	}
 }

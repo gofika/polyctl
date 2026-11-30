@@ -103,9 +103,9 @@ func Nameservers(args []string) ([]string, error) {
 	return ns, nil
 }
 
-// NameserverHelp is the paragraph every `ns set` command shows about its
+// NameserverHelp is the sentence every `ns set` command shows about its
 // nameserver arguments.
-const NameserverHelp = "Pass one argument per nameserver; an argument may also be a comma-separated\nlist."
+const NameserverHelp = "Pass one nameserver per argument, or several separated by commas."
 
 // ProxiedArgs wraps the argument validator of a command with a boolean
 // --proxied flag. `--proxied true` (the spelling of polyctl 0.1.x, where

@@ -242,6 +242,7 @@ func newDNSRecordCreateCmd(rt *app.Runtime) *cobra.Command {
 		Long: `Create one record in <domain>.
 
 ` + app.RecordArgsHelp("domain") + `
+
 ` + app.PlatformRecordTypesHelp(platform.Aliyun) + `
 
 ` + app.RecordAskHelp("domain"),
@@ -351,7 +352,7 @@ A record can exist once per resolution line. --current-line says which line
 the record meant is on, and is needed only when records of the name differ in
 nothing else; --line is the line the record is moved to.
 
-` + app.RecordUpdateHelp,
+` + app.RecordUpdateHelp("domain"),
 		Example: `  polyctl aliyun dns record update example.com www --value 203.0.113.20
   polyctl aliyun dns record update example.com www A 203.0.113.10 --value 203.0.113.20
   polyctl aliyun dns record update example.com www A --current-line telecom --ttl 900
@@ -475,7 +476,7 @@ A record can exist once per resolution line. --line deletes the records on
 that line only, and is needed only when records of the name differ in nothing
 else.
 
-` + app.RecordDeleteHelp + `
+` + app.RecordDeleteHelp("domain") + `
 
 --dry-run reports what would be deleted and asks nothing.`,
 		Example: `  polyctl aliyun dns record delete example.com www

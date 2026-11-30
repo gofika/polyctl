@@ -20,13 +20,19 @@ import (
 func newDNSCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dns",
-		Short: "Platform-neutral DNS record management (auto-routed by domain)",
-		Long: `Manage DNS records of any zone regardless of where it is hosted. The owning
-account (profile and platform) is looked up in the local domain index; pass
---profile and/or --platform to narrow the search, --refresh to re-fetch from
-the platform, --offline to never touch the network.
+		Short: "Manage the DNS records of a domain on any platform",
+		Long: `Manage the DNS records of a domain, on whichever platform hosts its
+zone. polyctl finds the account that hosts the zone in the local
+inventory; --profile and --platform choose when several accounts do.
 
-` + app.RecordTypesHelp(),
+Start here:
+  polyctl dns list example.com               list the records
+  polyctl dns ensure example.com www A <ip>  set the record of a name
+  polyctl dns add example.com www A <ip>     add one more record
+
+` + app.RecordTypesHelp() + `
+
+Details: docs/commands.md#dns`,
 	}
 	addRouteFlags(rt, cmd)
 	cmd.AddCommand(newDNSListCmd(rt), newDNSAddCmd(rt), newDNSEnsureCmd(rt), newDNSDeleteCmd(rt))
@@ -63,12 +69,12 @@ func dnsFullName(t *app.Target) func(name, arg string) (string, error) {
 	return func(name, arg string) (string, error) { return dnsNameOf(t, name, arg) }
 }
 
-// recordHelp is the paragraph of the record commands about their positional
+// recordHelp is the "Arguments:" section of the commands that write a
 // record.
 var recordHelp = app.RecordArgsHelp("zone")
 
 // recordTypesPointer says where the record types and their value forms are.
-const recordTypesPointer = "The record types each platform writes and their value forms: `polyctl dns --help`."
+const recordTypesPointer = `Record types and the form of their values: "polyctl dns --help".`
 
 // recordGrid renders records of platform p; Cloudflare gets a PROXIED column.
 func recordGrid(recs []platform.Record, p platform.ID) output.Grid {
@@ -97,8 +103,23 @@ func recordGrid(recs []platform.Record, p platform.ID) output.Grid {
 func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 	var typ, name string
 	cmd := &cobra.Command{
-		Use:               "list <domain>",
-		Short:             "List DNS records of the zone that serves <domain>",
+		Use:   "list <domain>",
+		Short: "List the DNS records of a domain",
+		Long: `List the DNS records of the zone that serves <domain>, sorted by name
+and type. <domain> is the zone itself or any name in it.
+
+The records come from the local inventory while it is fresh; --refresh
+reads them from the platform again. A line on stderr names the account
+that was used.
+
+Details: docs/commands.md#dns`,
+		Example: `  polyctl dns list example.com
+
+  # only the A records of www
+  polyctl dns list example.com --name www --type A
+
+  # read from the platform again, as JSON
+  polyctl dns list example.com --refresh -o json`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeDomains(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -141,8 +162,8 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "filter by record type")
-	cmd.Flags().StringVar(&name, "name", "", "filter by record name (relative, @ or FQDN)")
+	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
+	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
 	return cmd
 }
 
@@ -159,24 +180,30 @@ func newDNSAddCmd(rt *app.Runtime) *cobra.Command {
 	var proxied bool
 	cmd := &cobra.Command{
 		Use:   "add <domain> <name> <type> <value>",
-		Short: "Add a DNS record, keeping the existing ones of that name + type",
-		Long: `Create one more record in the zone serving <domain>. The records the name
-already has are left alone, of its type or of others, which is how round-robin
-A records, several TXT or MX records, or records of several types on one name
-are built up (dns ensure is for a name with one record, and replaces a record
-of another type). A record the name's records cannot share it with (a CNAME
-beside other records) is refused. To change an existing record use
-` + "`polyctl dns ensure`" + `.
+		Short: "Add one DNS record and keep the ones the name already has",
+		Long: `Add one record to the zone that serves <domain>. The records the name
+already has are kept: this is how you build round-robin A records,
+several TXT or MX records, or records of several types on one name.
+
+To change the record of a name, use "polyctl dns ensure". A record that
+cannot share the name with the others (a CNAME beside other records)
+is refused.
 
 ` + recordHelp + `
+
 ` + recordTypesPointer + `
 
 ` + app.RecordAskHelp("zone") + `
 
---proxied (Cloudflare) is a boolean: --proxied switches the proxy on,
---proxied=false switches it off, and without it the platform default applies.`,
-		Example: `  polyctl dns add example.com www A 203.0.113.11
-  polyctl dns add example.com @ TXT "v=spf1 include:_spf.example.net ~all"`,
+Details: docs/commands.md#dns-add`,
+		Example: `  # one more A record for www
+  polyctl dns add example.com www A 203.0.113.11
+
+  # a TXT record at the apex; quote a value that contains spaces
+  polyctl dns add example.com @ TXT "v=spf1 include:_spf.example.net ~all"
+
+  # an MX record with its priority
+  polyctl dns add example.com @ MX "10 mail.example.com"`,
 		Args:              app.ProxiedRecordArgs(app.RecordArgsOrInteractive(rt, 1, 1), 1),
 		ValidArgsFunction: app.CompleteDomainRecordArgs(rt, completeDomains(rt)),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -283,9 +310,9 @@ beside other records) is refused. To change an existing record use
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds (0 = platform default)")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record (or in front of its value)")
-	cmd.Flags().BoolVar(&proxied, "proxied", false, "Cloudflare proxy status: --proxied or --proxied=false (default: the platform default)")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in <seconds>; without it, or with 0, the platform default applies")
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
+	cmd.Flags().BoolVar(&proxied, "proxied", false, "Cloudflare: proxy the record (--proxied=false: do not); without it, Cloudflare's default")
 	return cmd
 }
 
@@ -327,28 +354,35 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var all, keepBound bool
 	cmd := &cobra.Command{
 		Use:   "delete <domain> [<name> [<type> [<value>]]]",
-		Short: "Delete the DNS records of a name (optionally of one type and value), or all of them with --all",
-		Long: "Delete the records of <name> in the zone serving <domain>, or the one record\n" +
-			"with --id.\n" +
-			"\n" + dnsDeleteForm.Help("zone", "polyctl dns list") + "\n" +
-			"\n" + app.RecordDeleteHelp + "\n" +
-			"\n" +
-			"With --all, every record of the zone is deleted (it cannot be combined with\n" +
-			"a positional record or --id); --type then limits the deletion to the given types\n" +
-			"across the whole zone (repeatable or comma-separated). The SOA and the NS\n" +
-			"records of the zone apex are never deleted; delegations (NS records of names\n" +
-			"below the apex) are. A record owned by another service of the platform (the\n" +
-			"CNAME of an R2 custom domain on Cloudflare) is unbound there, which removes\n" +
-			"it; --keep-bound leaves such records alone. The interactive flow shows a\n" +
-			"summary and asks first (default no); the non-interactive flow needs --yes.\n" +
-			"A record that cannot be deleted does not stop the others: it is reported as\n" +
-			"failed and the command exits with code 1 at the end. The zone is read live:\n" +
-			"--offline is refused (exit code 6).",
-		Example: `  polyctl dns delete example.com www
+		Short: "Delete the DNS records of a name, or every record with --all",
+		Long: `Delete the records of <name> in the zone that serves <domain>, the one
+record of --id, or every record of the zone with --all.
+
+` + dnsDeleteForm.Help("zone", "polyctl dns list") + `
+
+` + app.RecordDeleteHelp("zone") + `
+
+With --all:
+  Every record of the zone is deleted, or only the types of --type,
+  after a summary and a confirmation (--yes in scripts). The SOA and
+  the NS records of the apex stay. A record that another service owns
+  (an R2 custom domain on Cloudflare) is unbound there, unless you
+  pass --keep-bound.
+
+Details: docs/commands.md#dns-delete`,
+		Example: `  # every record of www, when they all have one type
+  polyctl dns delete example.com www
+
+  # the A records of www; several are confirmed first
   polyctl dns delete example.com www A
+
+  # only the record with this value
   polyctl dns delete example.com www A 203.0.113.10
-  polyctl dns delete example.com @ TXT "v=spf1 -all" --yes
+
+  # one record by the id that dns list shows
   polyctl dns delete example.com --id 372e67954025e0ba6aaa6d586b9e0b59
+
+  # show what deleting every TXT record of the zone would do
   polyctl dns delete example.com --all --type TXT --dry-run`,
 		Args:              dnsDeleteForm.ArgsOrInteractive(rt),
 		ValidArgsFunction: dnsDeleteForm.Complete(rt, completeDomains(rt), ""),
@@ -425,14 +459,14 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(dnsResult{Target: t, Records: matches}, func() output.Grid { return output.Grid{} })
 		},
 	}
-	cmd.Flags().StringArrayVar(&types, "type", nil, "with --all, the types to delete across the zone (repeatable or comma-separated; default: every type)")
+	cmd.Flags().StringArrayVar(&types, "type", nil, "with --all, only delete records of these types (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&name, "name", "", "former form of <name>; default: <domain> itself")
 	cmd.Flags().StringVar(&value, "value", "", "former form of <value>")
 	// --type stays in the help: --all reads it.
 	app.HideFormerRecordFlags(cmd, "name", "value")
-	cmd.Flags().StringVar(&id, "id", "", "delete the record with this platform id")
-	cmd.Flags().BoolVar(&all, "all", false, "delete every record of the zone (except its SOA and apex NS records)")
-	cmd.Flags().BoolVar(&keepBound, "keep-bound", false, "with --all, leave records owned by another service (R2 custom domains) alone instead of unbinding them")
+	cmd.Flags().StringVar(&id, "id", "", "delete the one record with this id, as dns list shows it")
+	cmd.Flags().BoolVar(&all, "all", false, "delete every record of the zone, except its SOA and apex NS records")
+	cmd.Flags().BoolVar(&keepBound, "keep-bound", false, "with --all, leave the records another service owns (R2 custom domains) alone")
 	return cmd
 }
 
@@ -574,104 +608,71 @@ func newDNSEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var prune, proxied bool
 	cmd := &cobra.Command{
 		Use:   "ensure <domain> [<name> <type> <value>...]",
-		Short: "Converge DNS records: create the missing, update the differing, replace the one record of another type",
-		Long: `Bring records of the zone serving <domain> to the desired state in one run;
-the command can be repeated safely. It is meant for names that hold one record,
-or the set of one type (several MX or TXT values). For more than one record on
-a name, or records of several types, use ` + "`polyctl dns add`" + `.
+		Short: "Set the DNS record of a name: create, update or replace it",
+		Long: `Bring DNS records to the state you give, in the zone that serves
+<domain>. A missing record is created, one that differs is updated and
+one that is as you want it is left alone, so the command can be run
+again and again.
 
-One record, or the set of one name and type, is written as arguments:
-
-  polyctl dns ensure example.com www A 203.0.113.10
-  polyctl dns ensure example.com mail MX "10 mx1.example.net" "20 mx2.example.net"
+ensure is for a name with one record, or with several values of one
+type (MX, TXT). To put a record beside the ones a name already has, use
+"polyctl dns add".
 
 ` + recordHelp + `
+
+Several values are the records of that name and type: each one that is
+missing is created.
+
 ` + recordTypesPointer + `
 
-Several values are the set of that name and type. --ttl (seconds, or auto),
---priority and --proxied apply to the positional record only.
+More records:
+  --record  name:type:value[:ttl[:proxied]], repeatable
+  --file    a YAML file: under "records:", a list of entries with name,
+            type and value and, when needed, ttl, proxied, priority (MX)
+  Both combine with the arguments. --ttl, --priority and --proxied
+  apply to the record given as arguments only.
 
-More records come from --record (repeatable) and/or --file, which combine
-with the positional record:
+What it changes, for each name you give:
+  - No record: yours is created.
+  - One record of the type: updated in place when it differs. Its TTL
+    and proxied setting stay unless you give them.
+  - One record of another type: replaced, which deletes it and creates
+    yours, after a confirmation.
+  - Several records of other types: on a terminal you choose to replace
+    them, to add yours beside them, or to cancel.
+  - Several records of the type: fine when one of them has the value;
+    otherwise --prune-duplicates keeps one and deletes the others.
+  Records of other names are never touched, nor are the SOA and NS
+  records of the zone apex.
 
-  --record name:type:value[:ttl[:proxied]]
+On a terminal:
+` + app.RecordAskTerminalHelp("zone") + `
+  - Without arguments, --record and --file, one record is asked for,
+    with values until you leave one empty.
 
-name is read as <name> is. The TTL (seconds, or auto) and proxied
-(true or false, Cloudflare only) are optional; left out, an existing record
-keeps what it has and a new one gets the platform default. auto is the
-automatic TTL on Cloudflare and the same as leaving the TTL out elsewhere. A value that itself
-ends in ":<number>", or an IPv6 address that could also be read with a TTL,
-cannot be written inline: use a records file. An MX record's priority goes in
-front of its value ("10 mail.example.com"), an SRV value is
-"<priority> <weight> <port> <target>".
+In scripts:
+  - Nothing is asked: pass a whole record, --record or --file.
+  - Replacing a record of another type needs --yes (exit code 2
+    without it).
+  - Exit code 5: the name has several records of other types (use dns
+    add, or dns delete first), or several of the type, none with the
+    value, and --prune-duplicates is not given.
 
-  records:
-    - name: www
-      type: A
-      value: 203.0.113.10
-      ttl: 300          # optional
-      proxied: true     # optional
-    - name: mail
-      type: MX
-      value: mx1.example.net
-      priority: 10      # MX only
+Details: docs/commands.md#dns-ensure`,
+		Example: `  # the record of a name: created, or updated when it differs
+  polyctl dns ensure example.com www A 203.0.113.10
 
-What ensure changes, for each name it is given (records of names it is not
-given are never touched; the SOA and NS records of the zone apex are the
-zone's own: they never count, and a desired @ NS record is exit code 2):
+  # several values of one type
+  polyctl dns ensure example.com @ MX "10 mx1.example.net" "20 mx2.example.net"
 
-  - No record: the record is created.
-  - One record of the type: unchanged when it is as desired, else updated in
-    place, keeping its id (an existing TTL and proxied setting are kept unless
-    given).
-  - One record of another type: replaced, which deletes it and then creates the
-    record. A terminal shows it and asks first (default no); a script needs
-    --yes (exit code 2 without it).
-  - A record of the type beside records of other types: that record is
-    updated as above; the records of other types are left alone, unless the
-    type cannot share the name with them (a CNAME): then as below.
-  - Several records of other types and none of the type: a terminal lists them
-    and asks whether to replace them all (then confirmed), keep them and add the
-    record beside them (when the types can share the name), or cancel. A script
-    stops with exit code 5, --yes or not: several records of a name are never
-    deleted without a terminal. Use dns add to add the record beside them, or
-    dns delete first to replace them.
-  - Several records of the type (duplicates): fine when one of them is as
-    desired or has the desired value (its TTL or proxied setting is then
-    updated); otherwise exit code 5, unless --prune-duplicates keeps one
-    (updating the oldest when none has the desired value) and deletes the
-    others, after the creates and updates.
+  # replace the A record of www with a CNAME, without the question
+  polyctl dns ensure example.com www CNAME target.example.net --yes
 
-Several records of the same name and type form a set: each value that is
-missing is created and nothing is updated (several MX or TXT values); records
-of other types on the name are handled as above. Every name is decided before
-anything is written: a no or a cancel writes nothing (exit code 0). A
---dry-run reports the deletes and creates of a replace, asks no confirmation
-and needs no --yes; a choice between several records is still asked on a
-terminal (exit code 5 in a script). When a
-write fails after the records it replaces were deleted, the error names them
-with the ` + "`polyctl dns add`" + ` commands that restore them (exit code 1). A
-record that belongs to another service of the platform (the CNAME of a
-Cloudflare R2 custom domain) is never replaced: the run stops before anything
-is written; dns delete unbinds such a record. Nor is a record that dns add
-could not write again (a Route 53 alias record, a record of a routing policy).
-A CNAME at the zone apex is refused (exit code 2) on the platforms that do
-not take one there (Route 53, Cloud DNS, GoDaddy, name.com): write ALIAS or
-ANAME where the platform has it, or A or AAAA records.
-proxied=true on a platform other than Cloudflare reports the record as
-skipped (an apex CNAME among them is not refused). The zone is always read live: --offline is refused (exit code 6).
+  # several records at once, the second with a TTL
+  polyctl dns ensure example.com -r www:A:203.0.113.10 -r api:A:203.0.113.20:300
 
-` + app.RecordAskHelp("zone") + `
-
-Without a record, --record and --file one record is asked for in that way,
-and values are asked until one is left empty. With --record or --file and no
-positional record nothing is asked.`,
-		Example: `  polyctl dns ensure example.com @ A 192.0.2.10
-  polyctl dns ensure example.com www CNAME target.example.net --ttl 300
-  polyctl dns ensure example.com _acme-challenge TXT "token-1" "token-2"
-  polyctl dns ensure example.com -r www:A:203.0.113.10:300 -r 'mail:MX:10 mx1.example.net'
-  polyctl dns ensure example.com -f records.yaml --dry-run
-  polyctl dns ensure example.com www CNAME target.example.net --yes   # replaces the A record of www`,
+  # show what a file of records would change
+  polyctl dns ensure example.com -f records.yaml --dry-run`,
 		Args:              app.ProxiedRecordArgs(app.RecordArgsOrInteractive(rt, 1, -1), -1),
 		ValidArgsFunction: app.CompleteDomainRecordArgs(rt, completeDomains(rt)),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -807,12 +808,12 @@ positional record nothing is asked.`,
 			return rt.Ensure(ctx, "dns.ensure", t.ReportTarget(), plan)
 		},
 	}
-	cmd.Flags().StringArrayVarP(&records, "record", "r", nil, "desired record name:type:value[:ttl[:proxied]] (repeatable)")
-	cmd.Flags().StringVarP(&file, "file", "f", "", "YAML file of desired records (see the help text); combines with --record")
-	cmd.Flags().BoolVar(&prune, "prune-duplicates", false, "when a name + type has several records, keep one and delete the others")
-	cmd.Flags().StringVar(&ttl, "ttl", "", "TTL of the positional record in seconds, or auto (default: keep the existing one; the platform default for a new record)")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority of the positional record (MX)")
-	cmd.Flags().BoolVar(&proxied, "proxied", false, "Cloudflare proxy status of the positional record: --proxied or --proxied=false (default: keep the current value; the platform default for a new record)")
+	cmd.Flags().StringArrayVarP(&records, "record", "r", nil, "record to ensure, as name:type:value[:ttl[:proxied]] (repeatable)")
+	cmd.Flags().StringVarP(&file, "file", "f", "", "YAML file of records to ensure; combines with --record and the arguments")
+	cmd.Flags().BoolVar(&prune, "prune-duplicates", false, "when a name has several records of the type, keep one and delete the others")
+	cmd.Flags().StringVar(&ttl, "ttl", "", "TTL in <seconds>, or auto; without it an existing record keeps its TTL")
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
+	cmd.Flags().BoolVar(&proxied, "proxied", false, "Cloudflare: proxy the record (--proxied=false: do not); without it, the setting stays")
 	return cmd
 }
 

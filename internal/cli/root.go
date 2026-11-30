@@ -518,6 +518,6 @@ func completeDomains(rt *app.Runtime) func(*cobra.Command, []string, string) ([]
 // It takes one platform, unlike the --platform filters of sync and
 // inventory list, which take a list.
 func addRouteFlags(rt *app.Runtime, cmd *cobra.Command) {
-	cmd.PersistentFlags().StringVar(&rt.Flags.Platform, "platform", "", "route to the account on this platform")
+	cmd.PersistentFlags().StringVar(&rt.Flags.Platform, "platform", "", "only use the account on this platform")
 	_ = cmd.RegisterFlagCompletionFunc("platform", completePlatforms)
 }
