@@ -70,8 +70,12 @@ func TestAuthLoginHelpOfAPlatform(t *testing.T) {
 		for _, problem := range helptest.Lines("auth login "+id+" --help", body) {
 			t.Error(problem)
 		}
-		if strings.Contains(out, "\nExamples:\n") {
-			t.Errorf("auth login %s --help shows the examples of the overview:\n%s", id, out)
+		// The usage names the platform, and the examples are its own.
+		if !strings.Contains(out, "\nUsage:\n  polyctl auth login "+id+" [flags]\n") {
+			t.Errorf("auth login %s --help: the usage does not name the platform:\n%s", id, out)
+		}
+		if !strings.Contains(out, "\nExamples:\n"+strings.Trim(p.LoginExample(), "\n")+"\n") || strings.Contains(out, "polyctl auth login namecom") != (id == "namecom") {
+			t.Errorf("auth login %s --help does not show the examples of the platform alone:\n%s", id, out)
 		}
 		// The section the last line names exists.
 		page, anchor, _ := strings.Cut(loginDocs[p.ID()], "#")

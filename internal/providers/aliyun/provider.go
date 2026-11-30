@@ -87,13 +87,24 @@ On a terminal:
 In scripts:
   Pass --set site=cn|intl and the AccessKey: with --set, in the
   environment, or with --set aliyun_profile=<profile>.
-    echo "$SECRET" | polyctl auth login aliyun --set site=intl \
-      --set access_key_id=LTAI... --set access_key_secret=-
 
 Environment:
   ` + envKeyID + `, ` + envKeySecret + `
       the AccessKey when --set gives none; on a terminal you are asked
       before it is used`
+}
+
+// LoginExample is the Example of `auth login aliyun --help`.
+func (*provider) LoginExample() string {
+	return `  # on a terminal: the login asks for the site, the AccessKey, the region
+  polyctl auth login aliyun
+
+  # in a script: the AccessKey Secret on stdin
+  echo "$SECRET" | polyctl auth login aliyun --set site=intl \
+    --set access_key_id=LTAI... --set access_key_secret=-
+
+  # import the AccessKey of a profile of the aliyun CLI
+  polyctl auth login aliyun --set site=cn --set aliyun_profile=default`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

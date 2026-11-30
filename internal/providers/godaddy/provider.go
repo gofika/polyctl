@@ -82,8 +82,16 @@ On a terminal:
   The login asks for the token.
 
 In scripts:
-  Pass --set token=-, or --set api_key=<key> --set api_secret=-.
-    echo "$TOKEN" | polyctl auth login godaddy --set token=-`
+  Pass --set token=-, or --set api_key=<key> --set api_secret=-.`
+}
+
+// LoginExample is the Example of `auth login godaddy --help`.
+func (*provider) LoginExample() string {
+	return `  # on a terminal: the login asks for the token
+  polyctl auth login godaddy
+
+  # in a script: the Personal Access Token on stdin
+  echo "$TOKEN" | polyctl auth login godaddy --set token=-`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

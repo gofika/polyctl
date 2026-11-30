@@ -321,6 +321,10 @@ type Provider interface {
 	// table), "On a terminal:", "In scripts:" and "Environment:", no line
 	// over 80 columns, about 30 lines.
 	LoginHelp() string
+	// LoginExample is the Example of `auth login <platform> --help`: two
+	// to five command lines, each under a "# comment", indented two
+	// spaces, the login on a terminal first.
+	LoginExample() string
 	// LoginOptions lists the keys `auth login --set key=value` accepts for
 	// this platform. Any other key is a usage error, so that a misspelled
 	// or removed option is never silently ignored.

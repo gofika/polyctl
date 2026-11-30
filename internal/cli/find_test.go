@@ -48,6 +48,7 @@ func (s *ipFakeState) callList() []string {
 func (p *ipFake) ID() platform.ID                    { return p.id }
 func (p *ipFake) DisplayName() string                { return "Fake " + string(p.id) }
 func (*ipFake) LoginHelp() string                    { return "fake" }
+func (*ipFake) LoginExample() string                 { return "" }
 func (*ipFake) LoginSummary() string                 { return "fake" }
 func (*ipFake) LoginOptions() []string               { return []string{"token"} }
 func (p *ipFake) FindTypes() []platform.ResourceType { return app.FindTypes }

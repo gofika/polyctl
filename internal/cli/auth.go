@@ -101,9 +101,10 @@ func loginHelpFunc(c *cobra.Command, args []string) {
 	if len(args) > 0 {
 		if id, err := platform.Parse(args[0]); err == nil {
 			if p, err := platform.Get(id); err == nil {
-				long, example := c.Long, c.Example
-				c.Long, c.Example = platformLoginHelp(p), ""
-				defer func() { c.Long, c.Example = long, example }()
+				long, example, use := c.Long, c.Example, c.Use
+				c.Long, c.Example = platformLoginHelp(p), strings.Trim(p.LoginExample(), "\n")
+				c.Use = "login " + string(p.ID())
+				defer func() { c.Long, c.Example, c.Use = long, example, use }()
 			}
 		}
 	}
