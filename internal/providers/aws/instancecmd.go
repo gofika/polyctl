@@ -1084,7 +1084,7 @@ A name that an instance of the region already has is refused.`,
 	cmd.Flags().Int32Var(&disk.size, "disk", 0, "add a data disk of this size in GB (kept when the instance is deleted)")
 	app.FlagValue(cmd.Flags(), "disk", "GB")
 	cmd.Flags().StringVar(&disk.device, "disk-device", "/dev/sdb", "device name of the data disk")
-	cmd.Flags().StringVar(&disk.typ, "disk-type", "gp3", "volume type of the data disk ("+strings.Join(diskTypes, ", ")+")")
+	cmd.Flags().StringVar(&disk.typ, "disk-type", "gp3", "volume type of the data disk: "+strings.Join(diskTypes, "|"))
 	cmd.Flags().Int32Var(&disk.iops, "disk-iops", 3000, "IOPS of the data disk (gp3, io1, io2; required for io1 and io2)")
 	app.FlagValue(cmd.Flags(), "disk-iops", "iops")
 	cmd.Flags().Int32Var(&disk.throughput, "disk-throughput", 125, "throughput of the data disk in MiB/s (gp3 only)")

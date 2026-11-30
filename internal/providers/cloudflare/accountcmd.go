@@ -800,7 +800,7 @@ disable it.`,
 			return b.finish(ctx, b.cur.AccountID, disabled)
 		},
 	}
-	cmd.Flags().StringVar(&newDefault, "default", "", "new default account, <id> or <name>, when you untick the default one in the list")
+	cmd.Flags().StringVar(&newDefault, "default", "", "new default account, <name|id>, when you untick the default one in the list")
 	formerName(cmd, "enable")
 	return cmd
 }
@@ -954,7 +954,7 @@ without it).`,
 			return b.finish(ctx, def, disabled)
 		},
 	}
-	cmd.Flags().StringVar(&newDefault, "default", "", "new default account, <id> or <name>; needed to disable the default one")
+	cmd.Flags().StringVar(&newDefault, "default", "", "new default account, <name|id>; needed to disable the default one")
 	formerName(cmd, "disable")
 	return cmd
 }

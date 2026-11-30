@@ -265,9 +265,9 @@ func (f *instanceFlags) add(cmd *cobra.Command, eipDefault, waitDefault bool, ty
 	cmd.Flags().StringVar(&f.typ, "type", "", typeHelp)
 	cmd.Flags().StringVar(&f.image, "image", "", "image id, to use another image than the latest one of --os")
 	cmd.Flags().StringVar(&f.osName, "os", osAlibabaCloudLinux, "system of the image: "+listedOSes)
-	cmd.Flags().IntVar(&f.disk, "disk", defaultSystemDiskGiB, "size of the system disk in GiB; a Windows instance gets 40 by default, its minimum")
+	cmd.Flags().IntVar(&f.disk, "disk", defaultSystemDiskGiB, "size of the system disk in GiB (default 20; 40 for Windows, its minimum)")
 	cmd.Flags().StringVar(&f.diskCategory, "disk-category", defaultSystemDiskCat, "category of the system disk: cloud_essd_entry, cloud_essd, cloud_auto, ...")
-	cmd.Flags().StringVar(&f.vswitch, "vswitch", "", "vSwitch of the instance, id or name; it decides the zone")
+	cmd.Flags().StringVar(&f.vswitch, "vswitch", "", "vSwitch of the instance, <name|id>; it decides the zone")
 	cmd.Flags().StringVar(&f.securityGroup, "security-group", "", sgHelp)
 	app.AddKeyFlags(cmd, &f.keys)
 	eipHelp := "bind an EIP once the instance runs: an idle one, else a new one"
@@ -948,7 +948,7 @@ network and the security group too.`,
 			return err
 		},
 	}
-	f.add(cmd, false, true, instanceTypeFlag, "security group of the instance, name or id")
+	f.add(cmd, false, true, instanceTypeFlag, "security group of the instance, <name|id>")
 	return cmd
 }
 

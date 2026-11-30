@@ -518,7 +518,7 @@ func sgCreateCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Ensure(ctx, "aliyun.ecs.security-group.create", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC of the group, id or name")
+	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC of the group, <name|id>")
 	cmd.Flags().StringVar(&desc, "description", "", "description of the group")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
@@ -724,12 +724,12 @@ missing name is asked for.`,
 			return rt.Ensure(ctx, "aliyun.ecs.security-group.ensure", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcFlag, "vpc", "", "VPC of the group, id or name (default: the VPC of --instance, else <region>-vpc)")
+	cmd.Flags().StringVar(&vpcFlag, "vpc", "", "VPC of the group, <name|id> (default: the VPC of --instance, else <region>-vpc)")
 	cmd.Flags().StringArrayVar(&specs, "rule", nil, sgRuleFlag)
 	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	cmd.Flags().IntVar(&priority, "priority", sgPriorityDefault, sgPriorityFlag)
 	cmd.Flags().StringVar(&desc, "description", "", "description of a new group")
-	cmd.Flags().StringVar(&instance, "instance", "", "add this instance, name or id, to the group; the group is in its VPC")
+	cmd.Flags().StringVar(&instance, "instance", "", "add this instance, <name|id>, to the group; the group is in its VPC")
 	cmd.Flags().StringVar(&region, "region", "", "region id (default: the region of your login, or of --instance)")
 	return cmd
 }

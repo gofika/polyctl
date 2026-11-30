@@ -1155,7 +1155,7 @@ it out to choose the load balancer from a list.`),
 			return rt.Render(ls, func() output.Grid { return albListenerGrid(ls) })
 		},
 	}
-	cmd.Flags().StringVar(&lbRef, "lb", "", "load balancer, name or id")
+	cmd.Flags().StringVar(&lbRef, "lb", "", "load balancer, <name|id>")
 	cmd.Flags().StringVar(&protocol, "protocol", "", "only the listeners of this protocol: HTTP, HTTPS or QUIC")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
@@ -1228,9 +1228,9 @@ func albListenerCreateCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docALB,
 			`Create a listener on a load balancer, and wait until it runs.`,
 			`What it needs:
-  --lb            the load balancer, name or id
+  --lb            the load balancer, <name|id>
   --listener      <protocol>:<port>, such as http:80 or https:443
-  --server-group  the server group to forward to, name or id
+  --server-group  the server group to forward to, <name|id>
   --cert          for HTTPS: the id of a certificate uploaded to CAS`,
 			`On a terminal:
   What you leave out of these is chosen from a list, or asked for.`,
@@ -1330,9 +1330,9 @@ func albListenerCreateCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Ensure(ctx, "aliyun.alb.listener.create", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&lbRef, "lb", "", "load balancer, name or id")
+	cmd.Flags().StringVar(&lbRef, "lb", "", "load balancer, <name|id>")
 	cmd.Flags().StringVar(&spec, "listener", "", "<protocol>:<port> with protocol http|https, such as https:443")
-	cmd.Flags().StringVar(&groupRef, "server-group", "", "server group to forward to, name or id")
+	cmd.Flags().StringVar(&groupRef, "server-group", "", "server group to forward to, <name|id>")
 	cmd.Flags().StringVar(&cert, "cert", "", "id of a certificate uploaded to CAS, for an HTTPS listener")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
@@ -1468,7 +1468,7 @@ listener already has is reported unchanged.`,
 			return rt.Ensure(ctx, "aliyun.alb.listener.update", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&groupRef, "server-group", "", "server group to forward to, name or id")
+	cmd.Flags().StringVar(&groupRef, "server-group", "", "server group to forward to, <name|id>")
 	cmd.Flags().StringVar(&cert, "cert", "", "id of a certificate uploaded to CAS, for an HTTPS listener")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
@@ -1770,7 +1770,7 @@ func albSGCreateCmd(rt *app.Runtime) *cobra.Command {
 			`Create the server group <name> for ECS instances, with the health check
 and session persistence off: "server-group update" switches them on.`,
 			`What it needs:
-  --vpc       the VPC of the group, id or name
+  --vpc       the VPC of the group, <name|id>
   --protocol  HTTP or HTTPS: how the load balancer talks to the servers`,
 			`On a terminal:
   A missing --vpc and --protocol are chosen from lists, and a missing
@@ -1865,7 +1865,7 @@ and session persistence off: "server-group update" switches them on.`,
 			return rt.Ensure(ctx, "aliyun.alb.server_group.create", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of the server group, id or name")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC of the server group, <name|id>")
 	cmd.Flags().StringVar(&protocol, "protocol", "", "protocol the servers are reached with: HTTP|HTTPS")
 	cmd.Flags().StringVar(&group, "resource-group", "", resourceGroupFlag)
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
@@ -2288,7 +2288,7 @@ group.`,
 			return rt.Ensure(ctx, "aliyun.alb.server_group.server.add", sc.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&instance, "instance", "", "ECS instance to add, name or id")
+	cmd.Flags().StringVar(&instance, "instance", "", "ECS instance to add, <name|id>")
 	cmd.Flags().IntVar(&port, "port", 0, "port of the instance the group forwards to")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd

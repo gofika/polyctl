@@ -821,7 +821,7 @@ The image is the latest Debian, unless you pass --os or --image.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.machineType, "machine-type", "", "machine type (e2-standard-4) or size (2H4G); default: defaults.gcp.machine_type")
+	f.StringVar(&o.machineType, "machine-type", "", "machine type (e2-standard-4) or size (2H4G) (default: defaults.gcp.machine_type)")
 	f.StringVar(&o.zone, "zone", "", "zone of the instance (default: defaults.gcp.zone)")
 	f.Int64Var(&o.disk, "disk", 0, "add an empty data disk of this size in GB, deleted with the instance")
 	f.Int64Var(&o.bootDiskSize, "boot-disk-size", 0, "size of the boot disk in GB (default: the minimum of the image)")
@@ -843,7 +843,7 @@ The image is the latest Debian, unless you pass --os or --image.`,
 	f.BoolVar(&o.spot, "spot", false, "create a Spot instance, which Google Cloud may stop at any time")
 	f.BoolVar(&o.ipForward, "ip-forward", false, "allow the instance to forward IP packets")
 	f.BoolVar(&o.staticIP, "static-ip", true, "reserve static external and internal addresses; --static-ip=false uses temporary ones")
-	f.StringVar(&o.serviceAccount, "service-account", "default", "service account e-mail, or default for the default compute service account")
+	f.StringVar(&o.serviceAccount, "service-account", "default", "service account e-mail; \"default\" is the default compute service account")
 	f.StringVar(&o.windowsUser, "windows-user", defaultWindowsUser, "Windows: the administrator the instance creates for you to log in as")
 	f.DurationVar(&o.passwordTimeout, "password-timeout", defaultPasswordTimeout, "Windows: upper bound of the wait for the password, as a duration such as 10m")
 	_ = cmd.MarkFlagFilename("ssh-key-file", "pub")

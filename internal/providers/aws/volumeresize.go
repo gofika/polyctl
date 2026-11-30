@@ -319,7 +319,7 @@ accepts one modification of a volume about every six hours.`),
 	app.FlagValue(cmd.Flags(), "iops", "iops")
 	cmd.Flags().Int32Var(&throughput, "throughput", 0, "new throughput in MiB/s (gp3)")
 	app.FlagValue(cmd.Flags(), "throughput", "MiB/s")
-	cmd.Flags().StringVar(&typ, "type", "", "new volume type ("+strings.Join(volumeTypes, ", ")+")")
+	cmd.Flags().StringVar(&typ, "type", "", "new volume type: "+strings.Join(volumeTypes, "|"))
 	cmd.Flags().StringVar(&instance, "instance", "", "find the volume on this instance, <name|id>, instead of naming it")
 	cmd.Flags().StringVar(&device, "device", "", "with --instance: device of the volume (default: the root device)")
 	cmd.Flags().BoolVar(&complete, "wait-complete", false, "wait until AWS has finished optimizing the volume, which can take hours")

@@ -137,7 +137,7 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&volume, "volume", "", "only the snapshots of this volume, <vol-id|name>")
-	cmd.Flags().StringVar(&state, "state", "", "only snapshots in this state ("+strings.Join(snapshotStates, ", ")+")")
+	cmd.Flags().StringVar(&state, "state", "", "only snapshots in this state: "+strings.Join(snapshotStates, "|"))
 	cmd.Flags().BoolVar(&latest, "latest", false, "only the newest completed snapshot")
 	cmd.Flags().StringVar(&name, "name", "", "only snapshots whose Name tag matches this value (* and ? are wildcards)")
 	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
