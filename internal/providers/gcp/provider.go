@@ -89,11 +89,24 @@ On a terminal:
   The login asks for the default project when it sees several.
 
 In scripts:
-  service_account needs key_file. oauth needs project; it prints the URL
-  and waits up to 5 minutes for the browser. Pass project when the
-  credentials see several projects.
-    polyctl auth login gcp --set method=service_account \
-      --set key_file=./sa.json --set project=acme-ci`
+  - service_account needs key_file.
+  - oauth needs project on a first login. It prints the URL and waits up
+    to 5 minutes for you to sign in.
+  - adc and service_account need project only when the credentials see
+    several projects.`
+}
+
+// LoginExample is the Example of `auth login gcp --help`.
+func (*provider) LoginExample() string {
+	return `  # on a terminal: sign in with your Google account in the browser
+  polyctl auth login gcp
+
+  # over SSH: print the URL instead of opening a browser
+  polyctl auth login gcp --no-browser
+
+  # in a script: the key file of a service account
+  polyctl auth login gcp --set method=service_account \
+    --set key_file=./sa.json --set project=acme-ci`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

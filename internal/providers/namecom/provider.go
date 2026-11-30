@@ -55,9 +55,17 @@ On a terminal:
   The login asks for the username and the token.
 
 In scripts:
-  Pass --set username=<user> and --set token=-.
-    echo "$TOKEN" | polyctl auth login namecom --set username=alice \
-      --set token=-`
+  Pass --set username=<user> and --set token=-.`
+}
+
+// LoginExample is the Example of `auth login namecom --help`.
+func (*provider) LoginExample() string {
+	return `  # on a terminal: the login asks for the username and the token
+  polyctl auth login namecom
+
+  # in a script: the token on stdin
+  echo "$TOKEN" | polyctl auth login namecom --set username=alice \
+    --set token=-`
 }
 
 // testUserSuffix is appended to the production username when talking to

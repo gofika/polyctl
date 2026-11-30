@@ -102,16 +102,30 @@ On a terminal:
   The login asks for the method (sso is preselected) and what it needs.
 
 In scripts:
-  A first login needs --set method. sso also needs start_url; it prints
-  the URL and the code and waits for the approval, and needs account_id
-  and role_name when you can reach several.
-    echo "$SECRET" | polyctl auth login aws --set method=keys \
-      --set access_key_id=AKIA... --set secret_access_key=-
+  - A first login needs --set method=<method>.
+  - sso needs start_url. It prints a URL and a code, then waits until
+    you approve the code in a browser.
+  - sso needs account_id and role_name when the login reaches several
+    accounts or roles.
+  - keys needs access_key_id and secret_access_key.
 
 Environment:
   ` + envAccessKeyID + `, ` + envSecretAccessKey + `, ` + envSessionToken + `
-      the key of method=keys when --set gives none; on a terminal you are
-      asked before it is used`
+      used for method=keys when --set gives no key; on a terminal you are
+      asked before they are used`
+}
+
+// LoginExample is the Example of `auth login aws --help`.
+func (*provider) LoginExample() string {
+	return `  # on a terminal: choose the method and answer the questions
+  polyctl auth login aws
+
+  # IAM Identity Center over SSH: print the URL, open no browser
+  polyctl auth login aws --set method=sso --no-browser
+
+  # in a script: access keys, the secret on stdin
+  echo "$SECRET" | polyctl auth login aws --set method=keys \
+    --set access_key_id=AKIA... --set secret_access_key=-`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

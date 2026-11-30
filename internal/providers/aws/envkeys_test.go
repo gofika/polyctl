@@ -170,7 +170,7 @@ func TestLoginKeysEnvBesideSet(t *testing.T) {
 // The login help says the variables are offered on a terminal.
 func TestLoginHelpOffersEnvKeys(t *testing.T) {
 	helptest.CheckLogin(t, &provider{})
-	if h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " "); !strings.Contains(h, "Environment: "+envAccessKeyID+", "+envSecretAccessKey+", "+envSessionToken+" the key of method=keys when --set gives none; on a terminal you are asked before it is used") {
+	if h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " "); !strings.Contains(h, "Environment: "+envAccessKeyID+", "+envSecretAccessKey+", "+envSessionToken+" used for method=keys when --set gives no key; on a terminal you are asked before they are used") {
 		t.Errorf("help: %s", h)
 	}
 }

@@ -67,9 +67,13 @@ func Lines(what, text string) []string {
 // optionRow is a row of the options table: "  key=<value>  what it is".
 var optionRow = regexp.MustCompile(`(?m)^  ([a-z_]+)=\S+ {2,}\S`)
 
+// commandLine is a line that shows a command to type.
+var commandLine = regexp.MustCompile(`(?m)^\s+(\S+ \| )?polyctl `)
+
 // CheckLogin holds the login help of a provider to "Writing help": its
 // sections, its width and length, its words, and an options table that
-// lists the keys of LoginOptions, no more and no less. hidden are keys the
+// lists the keys of LoginOptions, no more and no less; and its LoginExample
+// to the rules of an Example. hidden are keys the
 // login accepts for compatibility, which help does not mention.
 func CheckLogin(t *testing.T, p platform.Provider, hidden ...string) {
 	t.Helper()
@@ -113,6 +117,39 @@ func CheckLogin(t *testing.T, p platform.Provider, hidden ...string) {
 		if !valid[m[1]] {
 			t.Errorf("LoginHelp: the options table lists %q, which is not a login option", m[1])
 		}
+	}
+	// The examples are in LoginExample, not in the help: the login on a
+	// terminal first, each command under a comment.
+	if commandLine.MatchString(help) {
+		t.Error("LoginHelp: shows a command line; examples go in LoginExample")
+	}
+	example := p.LoginExample()
+	for _, problem := range append(Lines("LoginExample", example), Wording("LoginExample", example)...) {
+		t.Error(problem)
+	}
+	first, commands, comment := "", 0, false
+	for _, line := range strings.Split(example, "\n") {
+		text := strings.TrimSpace(line)
+		switch {
+		case line != "" && !strings.HasPrefix(line, "  "):
+			t.Errorf("LoginExample: a line is not indented two spaces: %q", line)
+		case strings.HasPrefix(text, "#"):
+			comment = true
+		case strings.HasPrefix(text, "polyctl auth login "+string(p.ID())) || strings.Contains(text, "| polyctl auth login "+string(p.ID())):
+			if commands++; first == "" {
+				first = text
+			}
+			if !comment {
+				t.Errorf("LoginExample: no comment above %q", text)
+			}
+			comment = false
+		}
+	}
+	if commands < 2 || commands > 5 {
+		t.Errorf("LoginExample: %d command lines, want 2 to 5", commands)
+	}
+	if first != "polyctl auth login "+string(p.ID()) {
+		t.Errorf("LoginExample: the first example is %q, want the login on a terminal", first)
 	}
 	summary := p.LoginSummary()
 	if summary == "" || utf8.RuneCountInString(summary) > summaryMax || strings.HasSuffix(summary, ".") || strings.Contains(summary, "\n") {

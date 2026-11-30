@@ -145,11 +145,23 @@ On a terminal:
 In scripts:
   Pass the token in ` + tokenEnv + ` or with --set token=-. A first
   login whose token sees several accounts needs --set account_id=<id>.
-    echo "$TOKEN" | polyctl auth login cloudflare --set token=-
 
 Environment:
   ` + tokenEnv + `  the API token; on a terminal you are asked before
                         it is used`
+}
+
+// LoginExample is the Example of `auth login cloudflare --help`.
+func (*provider) LoginExample() string {
+	return `  # on a terminal: the login asks for the token
+  polyctl auth login cloudflare
+
+  # in a script: the token on stdin
+  echo "$TOKEN" | polyctl auth login cloudflare --set token=-
+
+  # a token that sees several accounts: name the default one
+  echo "$TOKEN" | polyctl auth login cloudflare --set token=- \
+    --set account_id=023e105f4ecef8ad9ca31a8372d0c353`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).
