@@ -81,16 +81,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl aliyun cas certificate delete":      true,
 	"polyctl aliyun cas certificate list":        true,
 	"polyctl aliyun cas certificate upload":      true,
-	"polyctl aliyun eip address":                 true,
-	"polyctl aliyun eip address allocate":        true,
-	"polyctl aliyun eip address associate":       true,
-	"polyctl aliyun eip address ensure":          true,
-	"polyctl aliyun vpc":                         true,
-	"polyctl aliyun vpc vpc create":              true,
-	"polyctl aliyun vpc vpc get":                 true,
-	"polyctl aliyun vpc vswitch":                 true,
-	"polyctl aliyun vpc vswitch create":          true,
-	"polyctl aliyun vpc vswitch get":             true,
 }
 
 // helpCommandLine is a line that shows a command to type: those belong in

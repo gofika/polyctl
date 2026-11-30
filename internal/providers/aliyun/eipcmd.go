@@ -19,21 +19,23 @@ import (
 
 // newEIPCmd is `aliyun eip`: elastic IP addresses.
 func newEIPCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "eip", Short: "Elastic IP addresses"}
+	cmd := &cobra.Command{Use: "eip", Short: "Manage elastic IP addresses (EIPs)",
+		Long: help(docEIP,
+			`Manage elastic IP addresses (EIPs): public addresses that you bind to
+an instance or a load balancer.`,
+			`Start here:
+  polyctl aliyun eip address list --unused   list the EIPs nothing uses
+  polyctl aliyun eip address ensure          reuse an idle EIP, or get one
+  polyctl aliyun eip address associate <ip>  bind an EIP to an instance`,
+			eipCostHelp)}
 	addr := &cobra.Command{
 		Use:   "address",
-		Short: "Elastic IP addresses of a region",
-		Long: `Elastic IP addresses (EIPs). An EIP belongs to one region (--region, the
-profile's region by default) and is named by its allocation id (eip-...) or
-its address.
-
-New EIPs are allocated with AllocateEipAddress: --bandwidth Mbps (200 by
-default, or defaults.aliyun.eip.bandwidth), --isp (BGP_PRO by default, or
-defaults.aliyun.eip.isp), pay by traffic, pay as you go, paid automatically,
-in the resource group --resource-group (a name or an rg- id; default
-defaults.aliyun.resource_group, else the group named "default"). An EIP is
-billed as long as it exists, bound or not: there is no release command, and
-list --unused shows the idle ones.`,
+		Short: "List, allocate and bind the EIPs of a region",
+		Long: help(docEIP,
+			`Manage the EIPs of a region. An EIP is named by its allocation id
+(eip-...) or its address.`,
+			newEIPHelp,
+			eipCostHelp+` "list --unused" shows the idle ones.`),
 	}
 	addr.AddCommand(eipListCmd(rt), eipAllocateCmd(rt), eipAssociateCmd(rt), eipEnsureCmd(rt))
 	cmd.AddCommand(addr)
@@ -216,12 +218,18 @@ func eipListCmd(rt *app.Runtime) *cobra.Command {
 	var unused, bound bool
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the EIPs of a region (cached locally)",
-		Long: `List the EIPs of the profile's region, or of --region; the list is cached in the
-local inventory per region. --unused keeps the EIPs bound to nothing (they
-are billed all the same), --bound the others.`,
-		Example: "  polyctl aliyun eip address list --unused -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the EIPs of a region",
+		Long: help(docEIP,
+			`List the EIPs of the region of your login, or of --region, with what
+each is bound to.`,
+			inventoryHelp("EIPs"),
+			`--unused keeps the EIPs bound to nothing, which cost money all the
+same; --bound keeps the others.`),
+		Example: `  polyctl aliyun eip address list
+
+  # the EIPs nothing uses, as JSON
+  polyctl aliyun eip address list --unused -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if unused && bound {
@@ -268,16 +276,16 @@ are billed all the same), --bound the others.`,
 	}
 	cmd.Flags().BoolVar(&unused, "unused", false, "only the EIPs bound to nothing")
 	cmd.Flags().BoolVar(&bound, "bound", false, "only the EIPs bound to an instance, a network interface or a load balancer")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
 // ------------------------------------------------------------ allocate
 
 func addEIPSpecFlags(cmd *cobra.Command, bandwidth, isp, group *string) {
-	cmd.Flags().StringVar(bandwidth, "bandwidth", "", "peak bandwidth in Mbps of a new EIP (default defaults.aliyun.eip.bandwidth, else 200)")
-	cmd.Flags().StringVar(isp, "isp", "", "line type of a new EIP: BGP_PRO, BGP, ... (default defaults.aliyun.eip.isp, else BGP_PRO)")
-	cmd.Flags().StringVar(group, "resource-group", "", "resource group of a new EIP, a name or an rg- id (default defaults.aliyun.resource_group, else \"default\")")
+	cmd.Flags().StringVar(bandwidth, "bandwidth", "", "peak bandwidth of a new EIP in Mbps (default: defaults.aliyun.eip.bandwidth, else 200)")
+	cmd.Flags().StringVar(isp, "isp", "", "line type of a new EIP: BGP_PRO, BGP, ... (default: defaults.aliyun.eip.isp, else BGP_PRO)")
+	cmd.Flags().StringVar(group, "resource-group", "", resourceGroupFlag)
 }
 
 // allocateStep is the step that allocates an EIP; it stores it in *out.
@@ -297,12 +305,16 @@ func eipAllocateCmd(rt *app.Runtime) *cobra.Command {
 	var region, bandwidth, isp, group string
 	cmd := &cobra.Command{
 		Use:   "allocate",
-		Short: "Allocate a new EIP (billed until it is released)",
-		Long: `Allocate a new EIP with --bandwidth, --isp and --resource-group (see aliyun eip
-address --help for the defaults). It is billed until it is released, bound or
-not; ensure reuses an idle EIP instead.`,
-		Example: "  polyctl aliyun eip address allocate --bandwidth 100 --isp BGP",
-		Args:    cobra.NoArgs,
+		Short: "Allocate a new EIP",
+		Long: help(docEIP,
+			`Allocate a new EIP. It costs money until it is released, bound or not:
+"eip address ensure" reuses an idle EIP before it allocates one.`,
+			newEIPHelp),
+		Example: `  polyctl aliyun eip address allocate
+
+  # another bandwidth and line type
+  polyctl aliyun eip address allocate --bandwidth 100 --isp BGP`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if rt.Flags.Offline {
@@ -326,7 +338,7 @@ not; ensure reuses an idle EIP instead.`,
 		},
 	}
 	addEIPSpecFlags(cmd, &bandwidth, &isp, &group)
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
 }
 
@@ -350,18 +362,23 @@ func eipAssociateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "associate <allocation-id|ip>",
 		Short: "Bind an EIP to an ECS instance",
-		Long: `Bind the EIP (allocation id or address) to the ECS instance --instance (name or
-id, found through the inventory in every selected account; required). The
-EIP is looked up in the instance's region. The EIP has to be Available (an
-EIP bound elsewhere is exit code 1) and the instance has to be a VPC instance
-without an EIP; an EIP already bound to the instance is unchanged. The
-command waits up to 30 seconds for the EIP to be InUse. On a terminal a
-missing --instance is picked from the instances without a public address
-or EIP, and a missing EIP from the idle EIPs of the instance's region, or
-"Allocate a new EIP..." (defaults.aliyun.eip; always a choice, also when no
-EIP is idle).`,
-		Example: "  polyctl aliyun eip address associate 203.0.113.10 --instance site-a",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docEIP,
+			`Bind an EIP to an ECS instance, as its public address, and wait until
+the EIP is in use. An EIP the instance already has is unchanged.`,
+			`<allocation-id|ip> is the allocation id (eip-...) or the address of an
+idle EIP in the region of the instance. --instance is the name or the
+id of an instance that has no EIP yet.`,
+			`On a terminal:
+  A missing --instance is chosen from the instances without a public
+  address, and a missing EIP from the idle EIPs of its region; you can
+  allocate a new one there.`,
+			`In scripts:
+  The EIP and --instance are required (exit code 2 without them).`),
+		Example: `  polyctl aliyun eip address associate 203.0.113.10 --instance site-a
+
+  # by allocation id; show the plan, bind nothing
+  polyctl aliyun eip address associate eip-0abc --instance site-a --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			ref := app.Arg(args, 0)
@@ -443,8 +460,8 @@ EIP is idle).`,
 			return rt.Ensure(ctx, "aliyun.eip.address.associate", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&instance, "instance", "", "ECS instance to bind the EIP to, name or id (required)")
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the instance's region)")
+	cmd.Flags().StringVar(&instance, "instance", "", "ECS instance to bind the EIP to, name or id")
+	cmd.Flags().StringVar(&region, "region", "", "region of the EIP (default: the region of the instance)")
 	return cmd
 }
 
@@ -471,25 +488,22 @@ func eipEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var exclude []string
 	cmd := &cobra.Command{
 		Use:   "ensure",
-		Short: "Make sure there are EIPs to use: reuse idle ones, allocate the rest",
-		Long: `Make sure --count EIPs (1 by default) are there to use, and with --instance that
-the instance holds one. Running it again changes nothing.
+		Short: "Make sure there are EIPs to use, or that an instance has one",
+		Long: help(docEIP,
+			`Make sure --count EIPs are there to use and, with --instance, that the
+instance has one. Running the command again changes nothing.`,
+			`What it changes:
+  - Idle EIPs of the region are reused first: any EIP of the account
+    that nothing uses, of the line type of --isp. --exclude leaves
+    allocation ids out.
+  - The rest are allocated.
+  - --instance <name|id> binds the EIP to the instance. An instance
+    that has an EIP already is unchanged, and nothing is allocated.`,
+			newEIPHelp),
+		Example: `  # two EIPs, for a load balancer in two zones
+  polyctl aliyun eip address ensure --count 2
 
-- An idle EIP of the account in the region is reused first (unchanged,
-  "reuse idle"): bound to nothing, Available, not managed by a cloud product
-  (a load balancer keeps its EIPs managed for up to a minute after letting
-  them go) and of the ISP asked for (--isp). Any idle EIP of the account
-  qualifies, whoever allocated it. --exclude leaves allocation ids out;
-  the EIPs picked by one run are never picked twice.
-- The rest are allocated (created; see aliyun eip address --help for
-  --bandwidth, --isp and --resource-group) and read back once Available.
-- --instance (name or id, found through the inventory in every selected
-  account; the EIPs are those of its region) binds the EIP to the instance
-  (updated) and waits until it is InUse. An instance that holds an EIP
-  already is unchanged, and nothing is reused or allocated. --instance takes
-  --count 1 only.
-- -o json adds "result": {"eips": [{"allocation_id", "ip"}]}.`,
-		Example: `  polyctl aliyun eip address ensure --count 2
+  # an EIP for an instance; show the plan, change nothing
   polyctl aliyun eip address ensure --instance site-a --dry-run`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -584,11 +598,11 @@ the instance holds one. Running it again changes nothing.
 			return renderEIPEnsure(ctx, rt, s, &plan, picked)
 		},
 	}
-	cmd.Flags().IntVar(&count, "count", 1, "how many EIPs to make sure of (a dual-zone load balancer needs 2)")
-	cmd.Flags().StringVar(&instance, "instance", "", "bind the EIP to this ECS instance (name or id)")
+	cmd.Flags().IntVar(&count, "count", 1, "number of EIPs to make sure of; a load balancer in two zones needs 2")
+	cmd.Flags().StringVar(&instance, "instance", "", "bind the EIP to this ECS instance, name or id (with --count 1 only)")
 	cmd.Flags().StringSliceVar(&exclude, "exclude", nil, "allocation ids never to reuse (repeatable)")
 	addEIPSpecFlags(cmd, &bandwidth, &isp, &group)
-	cmd.Flags().StringVar(&region, "region", "", "region id (default: the profile's region, or the instance's)")
+	cmd.Flags().StringVar(&region, "region", "", "region id (default: the region of your login, or of --instance)")
 	return cmd
 }
 
