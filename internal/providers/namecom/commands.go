@@ -716,7 +716,8 @@ are kept.`,
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in <seconds>, at least 300; 0 means the default of name.com")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL of the record, at least 300; 0 means the default of name.com")
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
 	return cmd
 }
@@ -835,7 +836,8 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 	cmd.Flags().StringVar(&typ, "type", "", "new record type")
 	cmd.Flags().StringVar(&name, "name", "", "new record name: www, or @ for the apex")
 	cmd.Flags().StringVar(&value, "value", "", "new record value")
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "new TTL in <seconds>, at least 300")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "new TTL of the record, at least 300")
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "new priority of an MX record")
 	return cmd
 }

@@ -99,7 +99,7 @@ Every command that writes a record (`dns add`, `dns ensure`, and the `create`, `
 | `OPENPGPKEY` | `<base64 key>` | `mDMEXEcE6RYJ...` | yes | | | | | |
 | `IPSECKEY` | `<precedence> <gateway-type> <algorithm> <gateway> [<base64 key>]` | `10 1 2 192.0.2.38 AQNR...` | | | yes | | | |
 
-The hex data has the length its type calls for (TLSA / SMIMEA matching type 1: 64 digits, 2: 128; SSHFP fingerprint type 1: 40, 2: 64; DS digest type 1: 40, 2 and 3: 64, 4: 96). `polyctl dns --help` prints the same table from the checks themselves.
+The hex data has the length its type calls for (TLSA / SMIMEA matching type 1: 64 digits, 2: 128; SSHFP fingerprint type 1: 40, 2: 64; DS digest type 1: 40, 2 and 3: 64, 4: 96). `polyctl dns --help` prints the types each platform writes and the value forms of MX, TXT, SRV, CAA and HTTPS from the checks themselves.
 - After a write, the inventory is updated, so the next `dns list` shows the change without `--refresh`.
 - A Cloudflare, name.com or GoDaddy request refused for its rate limit (HTTP 429) waits for the delay the platform announces (`Retry-After`, `RateLimit-Reset`; at most 2 minutes per wait, 3 waits per request) and is sent again, so a long `dns delete --all` or sync rides out the limit window instead of failing partway.
 

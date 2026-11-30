@@ -174,8 +174,13 @@ func helpExample(example string) string {
 	return strings.Join(words, " ")
 }
 
+// helpValueForms are the record types whose value form `polyctl dns --help`
+// shows: the ones written most often that take more than an address or a
+// host name. docs/commands.md, "Record types", has every type.
+var helpValueForms = []string{"MX", "TXT", "SRV", "CAA", "HTTPS"}
+
 // RecordTypesHelp is the table of the record types each platform writes and
-// of the value forms of the less common ones, shown once, by `polyctl dns
+// of the value forms of the common ones, shown once, by `polyctl dns
 // --help`. It is made from what polyctl knows (platform.RecordType) and
 // what the providers say they write, so it cannot drift from the checks.
 func RecordTypesHelp() string {
@@ -188,20 +193,18 @@ func RecordTypesHelp() string {
 		}
 		b.WriteString(HelpWrap(fmt.Sprintf("  %-11s ", p.ID()), strings.Repeat(" ", 14), types) + "\n")
 	}
-	b.WriteString("\nValue forms (the other types take an address or a host name):\n")
-	for _, t := range platform.KnownRecordTypes {
+	b.WriteString("\nValue forms of common types, each with an example:\n")
+	for _, t := range helpValueForms {
 		info, _ := platform.RecordType(t)
-		switch t {
-		case "A", "AAAA", "CNAME", "ALIAS", "ANAME", "NS", "PTR", "SPF":
-			continue
+		form, example := info.Form, helpExample(info.Example)
+		if t == "TXT" {
+			// The quoted form of several strings is in docs/, and the
+			// example of the checks is too long for the line.
+			form, example = "<text>", `"v=spf1 -all"`
 		}
-		indent := strings.Repeat(" ", 14)
-		b.WriteString(HelpWrap(fmt.Sprintf("  %-11s ", t), indent, strings.Fields(info.Form)) + "\n")
-		b.WriteString(indent + "e.g. " + helpExample(info.Example) + "\n")
+		fmt.Fprintf(&b, "  %-6s %-39s %s\n", t, form, example)
 	}
-	b.WriteString(`
-The priority of an MX record goes in front of its value, as above, or
-in --priority.`)
+	b.WriteString("All types and value forms: docs/commands.md#record-types")
 	return b.String()
 }
 

@@ -724,7 +724,8 @@ and SPF values are quoted for you.`,
 		},
 	}
 	app.FormerRecordFlags(cmd, true)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds; 0 keeps the TTL of an existing set, and a new set gets 300")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL of the set; 0 keeps the TTL of an existing set, and a new set gets 300")
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "priority of the MX values that do not start with one")
 	return cmd
 }

@@ -570,7 +570,8 @@ the name already has are kept.`,
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in <seconds>; 0 or 1 means automatic")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL of the record; 0 or 1 means automatic")
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
 	cmd.Flags().BoolVar(&proxied, "proxied", false, "proxy the record (--proxied=false: do not); without it, Cloudflare's default")
 	cmd.Flags().StringVar(&comment, "comment", "", "comment to store with the record")
@@ -703,7 +704,8 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 	cmd.Flags().StringVar(&typ, "type", "", "new record type")
 	cmd.Flags().StringVar(&name, "name", "", "new record name: www, @ for the apex, or a full name")
 	cmd.Flags().StringVar(&value, "value", "", "new record value")
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "new TTL in <seconds>; 0 or 1 means automatic")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "new TTL of the record; 0 or 1 means automatic")
+	app.FlagValue(cmd.Flags(), "ttl", "seconds")
 	cmd.Flags().IntVar(&priority, "priority", 0, "new priority of an MX record")
 	cmd.Flags().BoolVar(&proxied, "proxied", false, "proxy the record (--proxied=false: do not); without it, the setting stays")
 	cmd.Flags().StringVar(&comment, "comment", "", "new comment of the record; an empty one clears it")

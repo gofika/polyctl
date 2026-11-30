@@ -30,7 +30,6 @@ const (
 // helpLongAllowed are the commands whose Long may take more than
 // helpLongMax lines, each with the reason. Their Long has headed sections.
 var helpLongAllowed = map[string]string{
-	"polyctl dns":        "the table of the record types each platform writes and of their value forms, made from the checks",
 	"polyctl dns delete": "two forms, by name and --all, each with what it deletes and when it asks",
 	"polyctl dns ensure": "the rule for each state a name can be in, and the three ways to give records",
 
