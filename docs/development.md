@@ -45,7 +45,7 @@ internal/loopback/      127.0.0.1 listener for the redirect of a browser login (
 
 ## Adding a platform
 
-1. Implement `platform.Provider` (and `DNSService` / `RegistrarService` as applicable) in a new `internal/providers/<name>` package.
+1. Implement `platform.Provider` (and `DNSService` / `RegistrarService` as applicable) in a new `internal/providers/<name>` package. Write its `LoginSummary` and `LoginHelp` to [Writing help](#writing-help), check them with `helptest.CheckLogin` in a test of the package, describe the login in `docs/accounts.md` and name that section in `loginDocs` (`internal/cli/auth.go`).
 2. Register it in `init()`.
 3. Mount its Cobra subtree in `internal/cli/platforms.go`.
 

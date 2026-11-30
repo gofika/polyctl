@@ -187,6 +187,13 @@ func newHelpCmd(root *cobra.Command) *cobra.Command {
 			if err != nil || target == nil {
 				return usageErr("unknown help topic %q; see `%s --help`", strings.Join(args, " "), root.CommandPath())
 			}
+			if len(rest) > 0 && target.Annotations[helpTopicsAnnotation] != "" {
+				// The help of this command takes the words that follow
+				// it (auth login: the platform).
+				target.InitDefaultHelpFlag()
+				target.HelpFunc()(target, rest)
+				return nil
+			}
 			if len(rest) > 0 {
 				if target.HasSubCommands() {
 					return unknownSubcommand(target, rest)

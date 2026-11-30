@@ -21,6 +21,15 @@ func newAuthCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auth",
 		Short: "Manage profiles and their platform accounts",
+		Long: `Manage the accounts polyctl works with. A profile is a named set of
+accounts, at most one per platform: usually one project or customer.
+
+Start here:
+  polyctl auth login <platform>  log in and add the account to a profile
+  polyctl auth list              show every profile and its accounts
+  polyctl auth manage            do all of it from a menu, on a terminal
+
+Details: docs/accounts.md`,
 	}
 	cmd.AddCommand(newAuthLoginCmd(rt), newAuthListCmd(rt), newAuthUseCmd(rt), newAuthStatusCmd(rt), newAuthLogoutCmd(rt),
 		newAuthRenameCmd(rt), newAuthManageCmd(rt))
@@ -41,13 +50,64 @@ const noDryRunAnnotation = app.NoDryRunAnnotation
 
 func markNoDryRun(c *cobra.Command) { app.MarkNoDryRun(c) }
 
-func loginHelp() string {
+// loginPlatforms is the table of platforms of `auth login --help`: each
+// with the ways to log in, in a few words.
+func loginPlatforms() string {
 	var b strings.Builder
-	indent := "\n" + strings.Repeat(" ", 14)
 	for _, p := range platform.Providers() {
-		fmt.Fprintf(&b, "  %-11s %s\n", p.ID(), strings.ReplaceAll(strings.TrimSpace(p.LoginHelp()), "\n", indent))
+		fmt.Fprintf(&b, "  %-11s %s\n", p.ID(), strings.TrimSpace(p.LoginSummary()))
 	}
 	return b.String()
+}
+
+// loginDocs is the section of docs/accounts.md about the login of each
+// platform, for the last line of `auth login <platform> --help`.
+var loginDocs = map[platform.ID]string{
+	platform.Cloudflare: "docs/accounts.md#cloudflare",
+	platform.NameCom:    "docs/accounts.md#namecom",
+	platform.GoDaddy:    "docs/accounts.md#godaddy",
+	platform.AWS:        "docs/accounts.md#aws",
+	platform.GCP:        "docs/accounts.md#gcp",
+	platform.Aliyun:     "docs/accounts.md#alibaba-cloud",
+}
+
+// platformLoginHelp is the help of `auth login <platform>`: what the
+// command does, the provider's description of its login, and where the
+// detail is.
+func platformLoginHelp(p platform.Provider) string {
+	doc := loginDocs[p.ID()]
+	if doc == "" {
+		doc = "docs/accounts.md#login-flows-per-platform"
+	}
+	return fmt.Sprintf("Log in to %s and add the account to a profile.\n\n%s\n\nDetails: %s",
+		p.DisplayName(), strings.TrimSpace(p.LoginHelp()), doc)
+}
+
+// helpTopicsAnnotation marks a command whose help takes an argument:
+// `polyctl help auth login aws` shows what `polyctl auth login aws --help`
+// shows.
+const helpTopicsAnnotation = "polyctl.help-topics"
+
+// loginHelpFunc is the help of auth login. With a platform as its argument
+// it shows the login of that platform; without one, or with a word that
+// names no platform, the overview.
+func loginHelpFunc(c *cobra.Command, args []string) {
+	// From --help the arguments were parsed with the flags; the help
+	// command passes the words that follow the command.
+	if c.Flags().Parsed() {
+		args = c.Flags().Args()
+	}
+	show := c.Parent().HelpFunc()
+	if len(args) > 0 {
+		if id, err := platform.Parse(args[0]); err == nil {
+			if p, err := platform.Get(id); err == nil {
+				long, example := c.Long, c.Example
+				c.Long, c.Example = platformLoginHelp(p), ""
+				defer func() { c.Long, c.Example = long, example }()
+			}
+		}
+	}
+	show(c, args)
 }
 
 // secretOptionKeys are --set keys whose value is a credential. Passing one
@@ -70,39 +130,37 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 	var sets []string
 	cmd := &cobra.Command{
 		Use:   "login <platform>",
-		Short: "Authenticate with a platform and add the account to a profile",
-		Long: "Authenticate with a platform and save the credentials in the system keyring\n" +
-			"(or a 0600 file when no keyring is available).\n\n" +
-			"A profile holds one account per platform, so a single profile can cover every\n" +
-			"platform a project uses. The account is added to --profile, or to the current\n" +
-			"profile, or to a profile named \"default\" when no profile is current (or the\n" +
-			"current one no longer exists). When the platform is already configured in\n" +
-			"another profile only, --profile is required.\n\n" +
-			"In the interactive flow (a terminal, without --non-interactive) the platform\n" +
-			"may be left out: it is then chosen from a list, and the login asks for what\n" +
-			"it needs. Ctrl-C, or Ctrl-D on an empty line, leaves a question of the login\n" +
-			"flow: nothing is stored then. Browser-based flows open the default browser;\n" +
-			"--no-browser prints the URL instead.\n\n" +
-			"Credentials exported in the environment (CLOUDFLARE_API_TOKEN, AWS_ACCESS_KEY_ID\n" +
-			"and AWS_SECRET_ACCESS_KEY, ALIBABA_CLOUD_ACCESS_KEY_ID and\n" +
-			"ALIBABA_CLOUD_ACCESS_KEY_SECRET) are never used in the interactive flow without\n" +
-			"asking: when nothing on the command line decides, the login asks with a list\n" +
-			"whose first option uses them and shows what they belong to (the account, the\n" +
-			"access key id) or that they are not valid. The other ways to log in follow, the\n" +
-			"one the login takes without the variables preselected, so Enter never logs in\n" +
-			"with them. The non-interactive flow uses them, with a note naming the variables.\n\n" +
-			"In the non-interactive flow (no terminal on stdin and stderr,\n" +
-			"--non-interactive or POLYCTL_NON_INTERACTIVE=1) nothing is asked, no browser\n" +
-			"is opened and nothing is read from a terminal: the platform is required,\n" +
-			"values come from --set and the documented environment variables, and a value\n" +
-			"or choice that is still missing is a usage error (exit code 2) naming the\n" +
-			"--set key to pass.\n\n" +
-			"Login flows:\n" + loginHelp() +
-			"\nPlatform-specific options are passed with --set key=value (see \"Login flows\n" +
-			"per platform\" in docs/accounts.md); a key the platform does not know is a\n" +
-			"usage error listing the valid ones. Any option may be given as --set key=- to\n" +
-			"read its value from stdin instead of argv, which secrets (token, api_secret,\n" +
-			"client_secret, ...) should: each one reads one line, in the order given.",
+		Short: "Log in to a platform and add the account to a profile",
+		Long: "Log in to a platform and add the account to a profile.\n\n" +
+			"The credentials are verified, then stored in the system keyring, or in a\n" +
+			"file only you can read when there is no keyring. The account goes to\n" +
+			"--profile, else to the current profile, else to a profile named \"default\".\n\n" +
+			"Platforms:\n" + loginPlatforms() +
+			"\nRun \"polyctl auth login <platform> --help\" for the options of a platform.\n\n" +
+			"On a terminal:\n" +
+			"  - Leave the platform out to choose it from a list. The login asks for\n" +
+			"    what it needs; Ctrl-C at a question ends it, and nothing is stored.\n" +
+			"  - Credentials found in the environment (CLOUDFLARE_API_TOKEN, ...) are\n" +
+			"    never used without asking.\n" +
+			"  - A browser login opens your browser; --no-browser prints the URL.\n\n" +
+			"In scripts:\n" +
+			"  - Nothing is asked and no browser opens. Pass the platform, and what\n" +
+			"    its login needs with --set key=value or its environment variables.\n" +
+			"  - Pass a secret as --set key=- to read it from stdin instead of argv.\n" +
+			"  - A value that is missing is a usage error (exit code 2) naming the key.\n\n" +
+			"Details: docs/accounts.md#auth-login",
+		Example: `  # log in on a terminal; the login asks for what it needs
+  polyctl auth login cloudflare
+
+  # add the account to the profile acme, created when it does not exist
+  polyctl auth login aws --profile acme
+
+  # in a script: the secret on stdin
+  echo "$TOKEN" | polyctl auth login namecom --set username=alice --set token=-
+
+  # over SSH: print the URL of a browser login instead of opening a browser
+  polyctl auth login gcp --no-browser`,
+		Annotations:       map[string]string{helpTopicsAnnotation: "1"},
 		Args:              oneArgOrInteractive(rt, errPlatformRequired),
 		ValidArgsFunction: completePlatforms,
 		RunE: quietAbort(rt, func(cmd *cobra.Command, args []string) error {
@@ -178,8 +236,9 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 			return loginAccount(cmd.Context(), rt, prov, name, rt.Flags.Profile != "", opts)
 		}),
 	}
-	cmd.Flags().StringArrayVar(&sets, "set", nil, "platform-specific login option key=value (repeatable; key=- reads the value, one line, from stdin)")
+	cmd.Flags().StringArrayVar(&sets, "set", nil, "login option of the platform, key=value (repeatable); key=- reads the value from stdin")
 	addNoBrowserFlag(rt, cmd)
+	cmd.SetHelpFunc(loginHelpFunc)
 	return cmd
 }
 
@@ -187,7 +246,7 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 // flow. Only auth login and auth manage do, so the flag is theirs and not a
 // global one.
 func addNoBrowserFlag(rt *app.Runtime, cmd *cobra.Command) {
-	cmd.Flags().BoolVar(&rt.Flags.NoBrowser, "no-browser", false, "do not open a browser during login; print the URL instead")
+	cmd.Flags().BoolVar(&rt.Flags.NoBrowser, "no-browser", false, "print the URL of a browser login instead of opening a browser")
 }
 
 // validateProfileName rejects names that cannot be a profile: the name is
@@ -517,8 +576,15 @@ func newAuthListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List every profile and its platform accounts",
-		Long: "List every profile and its platform accounts, one row per account. A profile\n" +
-			"without accounts is listed too, as one row without a platform.",
+		Long: `List every profile and its platform accounts, one row per account.
+
+The current profile is marked with "*". A profile without accounts is
+listed too. The list comes from the local configuration: nothing is
+verified. "polyctl auth status" verifies the credentials.
+
+Details: docs/accounts.md#auth-list`,
+		Example: `  polyctl auth list
+  polyctl auth list -o json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := rt.Config()
@@ -552,10 +618,17 @@ func newAuthUseCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "use <profile>",
 		Short: "Set the current profile",
-		Long: "Set the current profile. In the interactive flow (a terminal, without\n" +
-			"--non-interactive) the profile may be left out: it is then chosen from a\n" +
-			"list. In the non-interactive flow the profile is required (usage error, exit\n" +
-			"code 2).",
+		Long: `Set the current profile, the one later commands default to.
+
+On a terminal, leave the profile out to choose it from a list. In scripts
+the profile is required.
+
+Details: docs/accounts.md#auth-use`,
+		Example: `  # make acme the current profile
+  polyctl auth use acme
+
+  # on a terminal: choose the profile from a list
+  polyctl auth use`,
 		Args: oneArgOrInteractive(rt, errProfileRequired),
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, tc string) ([]string, cobra.ShellCompDirective) {
 			if len(args) > 0 {
@@ -610,8 +683,21 @@ type statusRow struct {
 func newAuthStatusCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Verify stored credentials (every account, or those of --profile)",
-		Args:  cobra.NoArgs,
+		Short: "Verify the stored credentials of every account",
+		Long: `Verify the stored credentials of every account with its platform, and
+show who they belong to. --profile limits the check to one profile.
+
+With --offline nothing is verified: the command only checks that the
+credentials are stored.
+
+Exit codes:
+  3  every account that failed did so for its credentials or permissions
+  1  an account failed for another reason (network, platform outage)
+
+Details: docs/accounts.md#auth-status`,
+		Example: `  polyctl auth status
+  polyctl auth status --profile acme -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			refs, err := rt.Accounts()
 			if err != nil {
@@ -767,19 +853,34 @@ func newAuthLogoutCmd(rt *app.Runtime) *cobra.Command {
 	var keepInventory bool
 	cmd := &cobra.Command{
 		Use:   "logout [platform] --profile <name>",
-		Short: "Remove a profile, or one platform account of it, with the stored credentials",
-		Long: "Without a platform, remove the whole profile: every account in it and their\n" +
-			"stored credentials. With a platform, remove only that account; the profile is\n" +
-			"removed too when it was its last one. An authorization a login left on the\n" +
-			"platform (a Cloudflare browser login) is revoked there first; when that cannot\n" +
-			"be done (no network, --offline) a note says so and the account is removed all\n" +
-			"the same.\n\n" +
-			"In the interactive flow (a terminal, without --non-interactive) --profile may\n" +
-			"be left out: the accounts to remove are then chosen from a list (only those on\n" +
-			"the platform, when one is given) and confirmed before anything is removed;\n" +
-			"--yes skips the confirmations. In the non-interactive flow --profile is\n" +
-			"required (usage error, exit code 2); naming the profile is the confirmation,\n" +
-			"so nothing is asked.",
+		Short: "Remove a profile or one of its accounts, with the stored credentials",
+		Long: `Remove accounts from polyctl, with their stored credentials and their
+cached resources.
+
+  - Without a platform, the whole profile is removed.
+  - With a platform, only that account is removed, and the profile with
+    its last account.
+
+A Cloudflare browser login is also revoked at Cloudflare. When that is not
+possible (no network, --offline), a note says so and the account is removed
+all the same.
+
+On a terminal:
+  Leave --profile out to tick the accounts to remove in a list. You confirm
+  before anything is removed; --yes skips the confirmations.
+
+In scripts:
+  --profile is required. Naming the profile is the confirmation.
+
+Details: docs/accounts.md#auth-logout`,
+		Example: `  # remove the whole profile acme
+  polyctl auth logout --profile acme
+
+  # remove only its Cloudflare account
+  polyctl auth logout cloudflare --profile acme
+
+  # on a terminal: choose the accounts to remove from a list
+  polyctl auth logout`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completePlatforms,
 		RunE: quietAbort(rt, func(cmd *cobra.Command, args []string) error {

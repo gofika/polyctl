@@ -296,9 +296,18 @@ func newAuthRenameCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "rename <old> <new>",
 		Short: "Rename a profile",
-		Long: "Rename a profile. Its accounts, their stored credentials and their cached\n" +
-			"resources move to the new name; when the profile was current, the new name\n" +
-			"becomes current.",
+		Long: `Rename a profile. Its accounts, their stored credentials and their cached
+resources move to the new name. A current profile stays current under its
+new name.
+
+On a terminal, leave the names out to choose the profile from a list and
+type the new name. In scripts both names are required.
+
+Details: docs/accounts.md#auth-rename`,
+		Example: `  polyctl auth rename acme acme-prod
+
+  # on a terminal: choose the profile, then type the new name
+  polyctl auth rename`,
 		Args: app.ArgsOrInteractive(rt, 2, nil),
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, tc string) ([]string, cobra.ShellCompDirective) {
 			if len(args) > 0 {
@@ -541,18 +550,23 @@ func newAuthManageCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "manage",
 		Short: "Manage profiles and accounts in an interactive menu",
-		Long: "Open an interactive menu to view, add, verify, rename and remove profiles\n" +
-			"and their accounts. Arrow keys (or j/k) move, space toggles in a multiple\n" +
-			"choice, \"/\" filters a list, enter confirms (in a yes/no question y and n\n" +
-			"select the answer, enter confirms it), Esc or Ctrl-C goes back (and leaves\n" +
-			"the menu from its top level). The questions of a login flow are left\n" +
-			"with Ctrl-C, or Ctrl-D on an empty line.\n\n" +
-			"The configuration is read again before every action, so changes made by\n" +
-			"other polyctl commands while the menu is open are kept.\n\n" +
-			"The menu is drawn on stderr and belongs to the interactive flow only: it\n" +
-			"needs a terminal on stdin and stderr and is refused with --non-interactive\n" +
-			"or POLYCTL_NON_INTERACTIVE=1 (usage error, exit code 2). In scripts use auth\n" +
-			"list, auth use, auth login, auth status, auth rename and auth logout instead.",
+		Long: `Open a menu to view, add, verify, rename and remove profiles and their
+accounts. The menu needs a terminal.
+
+Keys:
+  arrows, j/k  move                    /      filter a list
+  space        tick, in a list         enter  confirm
+  y, n         answer a yes/no question
+  Esc, Ctrl-C  go back; at the top of the menu, leave it
+
+In scripts the menu is a usage error (exit code 2). Use auth list, auth
+use, auth login, auth status, auth rename and auth logout there.
+
+Details: docs/accounts.md#interactive-management`,
+		Example: `  polyctl auth manage
+
+  # print the URL of a browser login instead of opening a browser
+  polyctl auth manage --no-browser`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !rt.Interactive() {

@@ -108,27 +108,48 @@ func (p *provider) base() string {
 	return apiBaseURL
 }
 
-func (*provider) ID() platform.ID     { return platform.Cloudflare }
-func (*provider) DisplayName() string { return "Cloudflare" }
+func (*provider) ID() platform.ID      { return platform.Cloudflare }
+func (*provider) DisplayName() string  { return "Cloudflare" }
+func (*provider) LoginSummary() string { return "API token, or approval in the browser" }
+
 func (*provider) LoginHelp() string {
-	browser := "--set method=oauth approves polyctl in the browser instead, for a whole account\n" +
-		"(interactive flow only). polyctl's OAuth client is not published yet: for now\n" +
-		"this works only for members of its publisher's Cloudflare account."
+	methods := `Methods:
+  token  An API token you create in the dashboard (the default).
+  oauth  Approve polyctl in the browser, for a whole account. On a terminal
+         only. Not open to everybody yet: polyctl's OAuth client is not
+         published, so it works only for members of its publisher's
+         Cloudflare account.`
 	if oauthClientPublic {
-		browser = "The interactive flow approves polyctl in the browser, for a whole account\n" +
-			"(--set method=oauth, the default there); --set method=token uses an API token\n" +
-			"instead, which is what the non-interactive flow always needs."
+		methods = `Methods:
+  oauth  Approve polyctl in the browser, for a whole account (the default
+         on a terminal). On a terminal only.
+  token  An API token you create in the dashboard (the default in
+         scripts).`
 	}
-	return "API token created in the dashboard (--set method=token). Non-interactive: export\n" +
-		tokenEnv + " or pass --set token=- with the token on stdin. On a terminal a token\n" +
-		"in " + tokenEnv + " is offered in a list, never used without asking.\n" +
-		browser + "\n" +
-		"The login works on every account the credentials see. --set account_id=<id>\n" +
-		"names the default account, where new zones are created: a first\n" +
-		"non-interactive login requires it when the credentials see several, and a\n" +
-		"later login keeps the stored one. --set disabled_accounts=<id>,<id>,... keeps\n" +
-		"accounts out of every sync, list and lookup (given empty, none is disabled);\n" +
-		"without it a later login keeps the stored list."
+	return methods + `
+
+Options (--set key=value):
+  method=token|oauth       how to log in
+  token=-                  read the API token from stdin
+  account_id=<id>          the default account, where new zones are created
+  disabled_accounts=<ids>  accounts (comma-separated) to keep out of every
+                           sync, list and lookup; empty disables none
+
+The login works on every account its credentials see. A later login keeps
+the method, the default account and the disabled accounts.
+
+On a terminal:
+  The login asks for the token and, when the token sees several accounts,
+  for the default account.
+
+In scripts:
+  Pass the token in ` + tokenEnv + ` or with --set token=-. A first
+  login whose token sees several accounts needs --set account_id=<id>.
+    echo "$TOKEN" | polyctl auth login cloudflare --set token=-
+
+Environment:
+  ` + tokenEnv + `  the API token; on a terminal you are asked before
+                        it is used`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

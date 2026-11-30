@@ -63,19 +63,37 @@ type provider struct{}
 func (*provider) ID() platform.ID     { return platform.Aliyun }
 func (*provider) DisplayName() string { return "Alibaba Cloud" }
 
+func (*provider) LoginSummary() string {
+	return "RAM AccessKey, typed or from an aliyun CLI profile"
+}
+
 func (*provider) LoginHelp() string {
-	return `RAM AccessKey. Asks first for the account's site (cn: China site, aliyun.com;
-intl: International site, alibabacloud.com; no default), then opens ` + accessKeyURL + ` so
-you can create a RAM user with AliyunDNSFullAccess / AliyunDomainFullAccess /
-AliyunECSReadOnlyAccess (AliyunECSFullAccess and AliyunVPCReadOnlyAccess for the
-ECS write commands, AliyunVPCFullAccess for the VPC write commands) as needed, and prompts for the AccessKey ID and Secret.
-Options: --set site=cn|intl (required in the non-interactive flow; a later login keeps the
-site of the first one), --set region=<id> (default ` + DefaultRegion + `),
---set aliyun_profile=<profile> to import the AccessKey of that aliyun CLI profile
-(~/.aliyun/config.json); the key is copied into polyctl's credential store.
-Non-interactive: --set site=cn|intl and --set access_key_id=... --set access_key_secret=- (the
-secret on stdin), or ` + envKeyID + ` / ` + envKeySecret + `, or --set aliyun_profile=<profile>.
-On a terminal an AccessKey in ` + envKeyID + ` / ` + envKeySecret + ` is offered in a list, never used without asking.`
+	return `Methods:
+  A RAM AccessKey: typed, passed with --set, or imported from a profile of
+  the aliyun CLI. Create one at ` + accessKeyURL + `
+
+Options (--set key=value):
+  site=cn|intl              the site of the account: cn is aliyun.com, intl
+                            is alibabacloud.com; a later login keeps it
+  region=<id>               default region (default ` + DefaultRegion + `)
+  access_key_id=<id>        the AccessKey ID
+  access_key_secret=-       read the AccessKey Secret from stdin
+  aliyun_profile=<profile>  import the AccessKey of this aliyun CLI profile
+                            (~/.aliyun/config.json); the key is copied
+
+On a terminal:
+  The login asks for the site, then the AccessKey, then the region.
+
+In scripts:
+  Pass --set site=cn|intl and the AccessKey: with --set, in the
+  environment, or with --set aliyun_profile=<profile>.
+    echo "$SECRET" | polyctl auth login aliyun --set site=intl \
+      --set access_key_id=LTAI... --set access_key_secret=-
+
+Environment:
+  ` + envKeyID + `, ` + envKeySecret + `
+      the AccessKey when --set gives none; on a terminal you are asked
+      before it is used`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

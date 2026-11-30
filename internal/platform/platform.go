@@ -310,7 +310,16 @@ type Identity struct {
 type Provider interface {
 	ID() ID
 	DisplayName() string
-	// LoginHelp is a short description of the login flow, shown in `auth login --help`.
+	// LoginSummary names the ways to log in, in a few words, for the table
+	// of platforms in `auth login --help`: "API token, or approval in the
+	// browser".
+	LoginSummary() string
+	// LoginHelp describes the login of the platform, shown by `auth login
+	// <platform> --help` under a first line that says what the command
+	// does. It follows docs/development.md, "Writing help": the headed
+	// sections "Methods:", "Options (--set key=value):" (an aligned
+	// table), "On a terminal:", "In scripts:" and "Environment:", no line
+	// over 80 columns, about 30 lines.
 	LoginHelp() string
 	// LoginOptions lists the keys `auth login --set key=value` accepts for
 	// this platform. Any other key is a usage error, so that a misspelled

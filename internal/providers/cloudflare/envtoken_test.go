@@ -204,7 +204,7 @@ func TestLoginEnvTokenNonInteractive(t *testing.T) {
 
 // The login help says the variable is offered on a terminal.
 func TestLoginHelpOffersEnvToken(t *testing.T) {
-	if h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " "); !strings.Contains(h, "a token in "+tokenEnv+" is offered in a list, never used without asking") {
+	if h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " "); !strings.Contains(h, "Environment: "+tokenEnv+" the API token; on a terminal you are asked before it is used") {
 		t.Errorf("help: %s", h)
 	}
 }

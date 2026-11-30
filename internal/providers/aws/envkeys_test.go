@@ -13,6 +13,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/platform/helptest"
 	"github.com/gofika/polyctl/internal/prompt"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
@@ -168,7 +169,8 @@ func TestLoginKeysEnvBesideSet(t *testing.T) {
 
 // The login help says the variables are offered on a terminal.
 func TestLoginHelpOffersEnvKeys(t *testing.T) {
-	if h := (&provider{}).LoginHelp(); !strings.Contains(h, envSessionToken+" (on a terminal offered in a list, never used without asking)") {
+	helptest.CheckLogin(t, &provider{})
+	if h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " "); !strings.Contains(h, "Environment: "+envAccessKeyID+", "+envSecretAccessKey+", "+envSessionToken+" the key of method=keys when --set gives none; on a terminal you are asked before it is used") {
 		t.Errorf("help: %s", h)
 	}
 }

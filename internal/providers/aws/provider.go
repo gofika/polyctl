@@ -75,8 +75,43 @@ type provider struct{}
 
 func (*provider) ID() platform.ID     { return platform.AWS }
 func (*provider) DisplayName() string { return "Amazon Web Services" }
+func (*provider) LoginSummary() string {
+	return "IAM Identity Center, access keys or an ~/.aws/config profile"
+}
+
 func (*provider) LoginHelp() string {
-	return "IAM Identity Center device login (--set method=sso, recommended), static access keys (--set method=keys) or a named profile from ~/.aws/config (--set method=profile --set aws_profile=<name>). Options: --set region=<default region>, --set start_url=..., --set sso_region=..., --set account_id=..., --set role_name=...; keys: --set access_key_id=... --set secret_access_key=- [--set session_token=-], or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN (on a terminal offered in a list, never used without asking). Non-interactive: --set method is required; sso needs --set start_url, prints the URL and code and waits for the approval, and needs --set account_id / --set role_name when several are accessible"
+	return `Methods:
+  sso      IAM Identity Center: you approve a code in the browser.
+  keys     An access key id and secret access key, with an optional
+           session token.
+  profile  A profile of ~/.aws/config, used in place: nothing is copied.
+
+Options (--set key=value):
+  method=sso|keys|profile  how to log in
+  region=<region>          default region (default ` + defaultRegion + `)
+  start_url=<url>          sso: the start URL of IAM Identity Center
+  sso_region=<region>      sso: the region of IAM Identity Center
+  account_id=<id>          sso: the AWS account
+  role_name=<name>         sso: the role in that account
+  access_key_id=<id>       keys: the access key id
+  secret_access_key=-      keys: read the secret access key from stdin
+  session_token=-          keys: read the session token from stdin
+  aws_profile=<name>       profile: the profile to use
+
+On a terminal:
+  The login asks for the method (sso is preselected) and what it needs.
+
+In scripts:
+  A first login needs --set method. sso also needs start_url; it prints
+  the URL and the code and waits for the approval, and needs account_id
+  and role_name when you can reach several.
+    echo "$SECRET" | polyctl auth login aws --set method=keys \
+      --set access_key_id=AKIA... --set secret_access_key=-
+
+Environment:
+  ` + envAccessKeyID + `, ` + envSecretAccessKey + `, ` + envSessionToken + `
+      the key of method=keys when --set gives none; on a terminal you are
+      asked before it is used`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

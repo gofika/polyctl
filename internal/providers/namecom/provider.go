@@ -34,12 +34,30 @@ const (
 
 type provider struct{}
 
-func (*provider) ID() platform.ID     { return platform.NameCom }
-func (*provider) DisplayName() string { return "name.com" }
+func (*provider) ID() platform.ID      { return platform.NameCom }
+func (*provider) DisplayName() string  { return "name.com" }
+func (*provider) LoginSummary() string { return "username and API token" }
+
 func (*provider) LoginHelp() string {
-	return "API token (HTTP Basic): create a token at " + apiTokenURL + ", then enter your username and token. " +
-		"Non-interactive: --set username=<user> --set token=- (token read from stdin); use --set env=test for api.dev.name.com " +
-		"(the test environment needs your username with " + testUserSuffix + " appended, added automatically, and a token created for that environment)."
+	return `Methods:
+  Your username and an API token. Create the token at
+  ` + apiTokenURL + `
+
+Options (--set key=value):
+  username=<user>      your name.com username
+  token=-              read the API token from stdin
+  env=production|test  the API to use; test is api.dev.name.com
+
+The test environment needs a token created for it. Its username is yours
+with "` + testUserSuffix + `" appended; polyctl appends it.
+
+On a terminal:
+  The login asks for the username and the token.
+
+In scripts:
+  Pass --set username=<user> and --set token=-.
+    echo "$TOKEN" | polyctl auth login namecom --set username=alice \
+      --set token=-`
 }
 
 // testUserSuffix is appended to the production username when talking to

@@ -26,6 +26,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/platform/helptest"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -1169,6 +1170,9 @@ func TestProviderRegistration(t *testing.T) {
 	if prov.DisplayName() != "Google Cloud" || !platform.Supports(prov, platform.ResDNSRecord) || !platform.Supports(prov, platform.ResInstance) || platform.Supports(prov, platform.ResDomain) {
 		t.Error("provider registration")
 	}
+	// projects is accepted for old command lines only: docs/accounts.md
+	// describes it, help does not.
+	helptest.CheckLogin(t, prov, "projects")
 	if !strings.Contains(prov.LoginHelp(), "adc") {
 		t.Error("login help")
 	}

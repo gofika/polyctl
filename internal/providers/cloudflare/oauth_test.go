@@ -686,7 +686,7 @@ func TestOAuthClientIsNotPublicYet(t *testing.T) {
 		t.Skip("the OAuth client is public")
 	}
 	p := &provider{}
-	if !strings.Contains(p.LoginHelp(), "not published yet") {
+	if h := strings.Join(strings.Fields(p.LoginHelp()), " "); !strings.Contains(h, "Not open to everybody yet: polyctl's OAuth client is not published") {
 		t.Errorf("the login help does not say that method=oauth is limited: %q", p.LoginHelp())
 	}
 	if !reflect.DeepEqual(p.LoginOptions(), []string{"method", "token", "account_id", "disabled_accounts"}) {
