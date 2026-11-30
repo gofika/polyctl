@@ -23,13 +23,23 @@ import (
 func Command(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "aws",
-		Short: "Amazon Web Services native commands",
-		Long: `Native Amazon Web Services commands: the identity check, Route 53 hosted
-zones and records, Route 53 Domains registrations, EC2 instances, key pairs
-and security groups, Elastic Load Balancing v2 load balancers, AWS
-Certificate Manager certificates, and RDS database instances. The profile is chosen with --profile (or the current profile);
-listing commands read the local inventory unless --refresh is given or the
-cached data has expired.`,
+		Short: "Manage AWS: Route 53, EC2, load balancers, certificates and RDS",
+		Long: help("",
+			`Manage what AWS has of its own: Route 53 zones and records, registered
+domains, EC2 instances with their key pairs, security groups and volumes,
+load balancers, ACM certificates and RDS databases.`,
+			`Start here:
+  polyctl aws whoami             check the login and show the account
+  polyctl aws ec2 instance list  list the EC2 instances of your region
+  polyctl aws route53 zone list  list the hosted zones`,
+			app.PlatformAccountHelp("AWS account"),
+			`Region:
+  Regional commands work in the default region of your AWS login;
+  --region names another one. A command that takes the name or id of
+  an instance, volume, load balancer, certificate or database finds
+  its account and region itself.`,
+			`Most lists come from the local inventory while it is fresh; --refresh
+reads them from AWS again.`),
 	}
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.AWS, "On AWS this calls sts GetCallerIdentity and reports the account, the ARN, the\nuser id and the profile's region."),
@@ -947,18 +957,31 @@ func instanceGrid(instances []instanceInfo) output.Grid {
 }
 
 func ec2Cmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "ec2", Short: "Elastic Compute Cloud"}
+	cmd := &cobra.Command{
+		Use:   "ec2",
+		Short: "Manage EC2 instances, key pairs, security groups and EBS volumes",
+		Long: help(docInstances,
+			`Manage EC2: instances, the key pairs and security groups they use, and
+EBS volumes with their snapshots.`,
+			`Start here:
+  polyctl aws ec2 instance list           list the instances of your region
+  polyctl aws ec2 instance create <name>  create an instance
+  polyctl aws ec2 instance get <name|id>  show one instance`),
+	}
 	instance := &cobra.Command{
 		Use:   "instance",
-		Short: "EC2 instances",
-		Long: `EC2 instances. get, delete, reboot and resize find the instance by its Name
-tag or its id in every selected AWS account, the way domains are routed:
-the inventory tells which account holds it (synced once when it does not
-know), and the account is asked live, so that a terminated instance of the
-same name is never picked. Several live instances of one name are ambiguous
-(exit code 5). --region looks in another region of the profile's account.
-password shows the Windows login create --os windows stored; ssh-key lists,
-adds and removes the SSH keys of a Linux instance over SSH.`,
+		Short: "Create, inspect, resize, start, stop and delete EC2 instances",
+		Long: help(docInstances,
+			`Manage EC2 instances: create, inspect, start, stop, resize and delete
+them, and manage how you log in to them.`,
+			`An instance is named by its Name tag or its id (i-...). polyctl finds its
+account and region itself, in the AWS accounts of all your profiles.
+--profile limits the search to one account.`,
+			`A name that several instances have is asked about on a terminal. In
+scripts it is exit code 5: pass the id, or --profile.`,
+			`Log in:
+  - ssh-key lists, adds and removes the SSH keys of a Linux instance.
+  - password shows the login of a Windows instance polyctl created.`),
 	}
 	instance.AddCommand(ec2ListCmd(rt), ec2GetCmd(rt), ec2CreateCmd(rt), ec2DeleteCmd(rt), ec2RebootCmd(rt), ec2ResizeCmd(rt),
 		ec2StateCmd(rt, "start"), ec2StateCmd(rt, "stop"), ec2PasswordCmd(rt), ec2SSHKeyCmd(rt))
@@ -971,15 +994,24 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 	var filters instanceFilters
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List EC2 instances (the profile's default region is cached locally)",
-		Long: `List the EC2 instances of the profile's region, every state included; the
-list is cached in the local inventory. --region lists another region, and
-the filters ask AWS directly, bypassing the inventory: --state and --type
-take one or more comma-separated values (repeatable), --name matches the
-Name tags that contain the value (a value holding * or ? is used as the
-EC2 wildcard pattern it is). Several filters must all match.`,
-		Example: "  polyctl aws ec2 instance list --state running --type c6a.large,c6a.xlarge --name web -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the EC2 instances of a region",
+		Long: help(docInstances,
+			`List the EC2 instances of your default region, in every state.`,
+			regionListHelp("instances", "--region and the filters always ask"),
+			`Filters:
+  --state  one or more states, comma-separated: running, stopped,
+           stopping, pending, terminated, shutting-down
+  --type   one or more instance types, comma-separated
+  --name   Name tags that contain the value; * and ? make it a pattern`,
+			`An instance must match every filter you give.`),
+		Example: `  polyctl aws ec2 instance list
+
+  # the running instances whose name contains web, as JSON
+  polyctl aws ec2 instance list --state running --name web -o json
+
+  # another region
+  polyctl aws ec2 instance list --region eu-west-1`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, s := range filters.States {
 				if !slices.Contains(instanceStates, s) {
@@ -1045,10 +1077,10 @@ EC2 wildcard pattern it is). Several filters must all match.`,
 			return rt.Render(res, func() output.Grid { return instanceGrid(res.Instances) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "list another region (bypasses the local inventory)")
-	cmd.Flags().StringSliceVar(&filters.States, "state", nil, "only instances in these states ("+strings.Join(instanceStates, ", ")+"; comma-separated)")
+	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
+	cmd.Flags().StringSliceVar(&filters.States, "state", nil, "only instances in these states, comma-separated, such as running,stopped")
 	cmd.Flags().StringSliceVar(&filters.Types, "type", nil, "only instances of these types (comma-separated)")
-	cmd.Flags().StringVar(&filters.Name, "name", "", "only instances whose Name tag contains this value (* and ? make it a pattern)")
+	cmd.Flags().StringVar(&filters.Name, "name", "", "only instances whose Name tag contains this value; * and ? make it a pattern")
 	return cmd
 }
 
@@ -1060,25 +1092,35 @@ func ec2StateCmd(rt *app.Runtime, action string) *cobra.Command {
 	if action == "stop" {
 		want = stateStopped
 	}
-	title := strings.ToUpper(action[:1]) + action[1:]
-	long := title + ` an EC2 instance, found like get finds it. An instance that is ` + want + `
-already is unchanged (exit code 0). --wait waits (5 second polls, at most
---timeout) until the instance is ` + want + `; after a start the new addresses
-are printed.`
-	if action == "stop" {
-		long += `
+	short, example := "Start a stopped EC2 instance", `  polyctl aws ec2 instance start web-01
 
-A confirmation is asked first (default no; --yes skips it, and the
-non-interactive flow needs --yes: exit code 2 without it). A declined
-confirmation is exit code 0. --force stops the instance without a clean
-shutdown of the operating system. A pending instance cannot be stopped
-yet: the command first waits (at most --timeout) until it is running.`
+  # wait until it runs, and print its addresses
+  polyctl aws ec2 instance start web-01 --wait`
+	long := help(docInstances,
+		`Start a stopped EC2 instance. An instance that runs already is reported
+unchanged.`,
+		instanceArgHelp,
+		`The instance gets a new public IP unless it has an Elastic IP. --wait
+waits until the instance runs and prints its addresses.`)
+	if action == "stop" {
+		short, example = "Stop a running EC2 instance", `  polyctl aws ec2 instance stop web-01
+
+  # in a script: no question, and wait until it is stopped
+  polyctl aws ec2 instance stop web-01 --yes --wait`
+		long = help(docInstances,
+			`Stop a running EC2 instance. It is unavailable until you start it again;
+an instance that is stopped already is reported unchanged.`,
+			instanceArgHelp,
+			confirmHelp("  You confirm the stop."),
+			`--force stops the instance without a clean shutdown of its system.
+--wait waits until the instance is stopped.`)
 	}
 	cmd := &cobra.Command{
-		Use:   action + " <name|id>",
-		Short: title + " an EC2 instance",
-		Long:  long,
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Use:     action + " <name|id>",
+		Short:   short,
+		Long:    long,
+		Example: example,
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)
@@ -1163,9 +1205,9 @@ yet: the command first waits (at most --timeout) until it is running.`
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	if action == "stop" {
-		cmd.Flags().BoolVar(&force, "force", false, "force the instance to stop without a clean shutdown")
+		cmd.Flags().BoolVar(&force, "force", false, "stop the instance without a clean shutdown of its system")
 	}
 	app.AddWaitFlags(cmd, &wf, false, defaultInstanceTimeout)
 	return cmd

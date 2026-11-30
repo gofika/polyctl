@@ -19,10 +19,15 @@ import (
 func keyPairCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "key-pair",
-		Short: "EC2 SSH key pairs (regional)",
-		Long: `EC2 SSH key pairs. A key pair belongs to one region: --region picks it (the
-profile's region by default). AWS imports RSA and ED25519 public keys only.
-A key pair is never replaced or deleted by polyctl.`,
+		Short: "List and import the SSH key pairs of EC2",
+		Long: help(docKeyPairs,
+			`Manage EC2 key pairs: the SSH public keys AWS puts on a new instance.`,
+			`Start here:
+  polyctl aws ec2 key-pair list             list the key pairs
+  polyctl aws ec2 key-pair ensure [<name>]  import a key that is missing`,
+			`A key pair belongs to one region: your default region, or --region. AWS
+takes RSA and ED25519 public keys. polyctl never replaces or deletes a
+key pair.`),
 	}
 	cmd.AddCommand(keyPairListCmd(rt), keyPairImportCmd(rt), keyPairEnsureCmd(rt))
 	return cmd
@@ -40,8 +45,16 @@ func keyPairListCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the key pairs of a region (the profile's region is cached locally)",
-		Args:  cobra.NoArgs,
+		Short: "List the key pairs of a region",
+		Long: help(docKeyPairs,
+			`List the EC2 key pairs of your default region, with the type, the
+fingerprint and the creation time of each.`,
+			regionListHelp("key pairs", "--region always asks")),
+		Example: `  polyctl aws ec2 key-pair list
+
+  # another region, as JSON
+  polyctl aws ec2 key-pair list --region eu-west-1 -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profName, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
@@ -98,7 +111,7 @@ func keyPairListCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(kps, func() output.Grid { return keyPairGrid(kps) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "list another region (bypasses the local inventory)")
+	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
 	return cmd
 }
 
@@ -156,19 +169,23 @@ func keyPairImportCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import <name>",
 		Short: "Import an SSH public key as a new key pair",
-		Long: `Import the public key of --ssh-key (the key itself) or --ssh-key-file (a .pub
-file) as the key pair <name>. A name that is taken is a usage error (exit
-code 2), whatever key it holds: the existing key pair is never replaced. Use
-key-pair ensure to reuse the key pair that already holds the key. On a
-terminal a missing key is picked from ~/.ssh/*.pub (type, fingerprint and
-comment shown, keys already registered marked), given as a path, or typed
-in itself ("Enter a public key...", one line, for a machine created for
-someone else). A key that a key pair already holds is pointed out: using
-that key pair imports nothing (unchanged, exit code 0), or the key is
-imported again when asked to. A missing <name> is asked, checked as it is
-typed (no default).`,
-		Example: "  polyctl aws ec2 key-pair import ops --ssh-key-file ~/.ssh/id_ed25519.pub",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docKeyPairs,
+			`Import an SSH public key as the new key pair <name>.`,
+			`The key is --ssh-key-file <path>, or --ssh-key with the key itself. A
+name that a key pair already has is refused: nothing is ever replaced.
+To reuse the key pair that already holds a key, use "key-pair ensure".`,
+			`On a terminal:
+  A missing name is asked for. A missing key is chosen from
+  ~/.ssh/*.pub, given as a path, or typed. When a key pair already
+  holds the key, you choose between using it and importing again.`,
+			`In scripts:
+  The name and a key flag are required (exit code 2 without them).`),
+		Example: `  polyctl aws ec2 key-pair import ops --ssh-key-file ~/.ssh/id_ed25519.pub
+
+  # the key itself, in another region
+  polyctl aws ec2 key-pair import ops --region eu-west-1 \
+    --ssh-key "ssh-ed25519 AAAA... alice@laptop"`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := app.Arg(args, 0)
 			if name != "" {
@@ -232,7 +249,7 @@ typed (no default).`,
 		},
 	}
 	app.AddPublicKeyFlags(cmd, &keys)
-	cmd.Flags().StringVar(&region, "region", "", "region of the key pair (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", "region of the key pair, instead of your default region")
 	return cmd
 }
 
@@ -241,23 +258,30 @@ func keyPairEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "ensure [<name>]",
-		Short: "Make sure a key pair holding the public key exists (existing first)",
-		Long: `Make sure a key pair exists, reusing an existing one first:
+		Short: "Import an SSH public key unless a key pair already holds it",
+		Long: help(docKeyPairs,
+			`Make sure a key pair holds your SSH public key, without importing the
+key twice. Running the command again changes nothing.`,
+			`With a key (--ssh-key-file <path>, or --ssh-key with the key itself):
+  - A key pair that already holds the key is used, under its own name.
+  - Otherwise the key is imported as the key pair <name>.`,
+			`With <name> alone, the key pair of that name is used if it exists.`,
+			`On a terminal:
+  You are asked for a missing name, for a missing key, and which key
+  pair to use when several hold the key.`,
+			`In scripts:
+  - A key that no key pair holds needs <name>, and a key pair <name>
+    that does not exist needs a key (exit code 2 without it).
+  - A key that several key pairs hold needs <name> to choose one of
+    them (exit code 5 without it).`,
+			`A key pair <name> that holds another key is never replaced: the command
+fails.`),
+		Example: `  # use the key pair that holds this key, or import the key as ops
+  polyctl aws ec2 key-pair ensure ops --ssh-key-file ~/.ssh/id_ed25519.pub
 
-- With a public key (--ssh-key or --ssh-key-file): the key pairs of the
-  region are compared with it by their public key. A key pair that holds
-  it is used as it is (unchanged), under its own name. When several do,
-  <name> picks one of them; otherwise a terminal asks, and the
-  non-interactive flow is ambiguous (exit code 5). When none does, the key
-  is imported as <name>; without <name> a terminal asks for the name and
-  the non-interactive flow is a usage error (exit code 2): no name is ever
-  chosen for you.
-- With <name> only: an existing key pair is used; a missing one needs a
-  public key (asked for on a terminal, a usage error otherwise).
-
-A key pair <name> that holds another key is never replaced: exit code 2.`,
-		Example: `  polyctl aws ec2 key-pair ensure ops --ssh-key-file ~/.ssh/id_ed25519.pub
-  polyctl aws ec2 key-pair ensure --ssh-key-file ~/.ssh/id_ed25519.pub --dry-run`,
+  # show what would happen, and import nothing
+  polyctl aws ec2 key-pair ensure ops --ssh-key-file ~/.ssh/id_ed25519.pub \
+    --dry-run`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
@@ -341,7 +365,7 @@ A key pair <name> that holds another key is never replaced: exit code 2.`,
 		},
 	}
 	app.AddPublicKeyFlags(cmd, &keys)
-	cmd.Flags().StringVar(&region, "region", "", "region of the key pair (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", "region of the key pair, instead of your default region")
 	return cmd
 }
 

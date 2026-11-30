@@ -1,0 +1,75 @@
+package aws
+
+import "github.com/gofika/polyctl/internal/app"
+
+// The help texts several commands share. They follow "Writing help" in
+// docs/development.md; docs/platforms/aws.md has what they leave out.
+
+// The sections of docs/platforms/aws.md the help of the EC2 commands
+// points to.
+const (
+	docInstances      = "ec2-instances"
+	docKeyPairs       = "ec2-key-pairs"
+	docSecurityGroups = "ec2-security-groups"
+	docVolumes        = "ebs-volumes-and-snapshots"
+)
+
+// help joins the paragraphs of the help of a command and ends it with the
+// line that names the section of docs/platforms/aws.md with the details
+// ("" for the page as a whole).
+func help(section string, paragraphs ...string) string {
+	ref := "docs/platforms/aws.md"
+	if section != "" {
+		ref += "#" + section
+	}
+	return app.HelpText(ref, paragraphs...)
+}
+
+// instanceArgHelp says what the <name|id> of an instance command takes.
+const instanceArgHelp = `<name|id> is the Name tag or the id of the instance; polyctl finds its
+account and region itself. On a terminal, leave it out to choose the
+instance from a list.`
+
+// instanceSizeHelp says what --type of instance create and resize takes.
+const instanceSizeHelp = `--type is an instance type (c6a.xlarge) or a size such as 2H4G: 2 vCPUs
+and 4 GiB of memory, which polyctl resolves to a type of that shape.`
+
+// volumeArgHelp says what the <vol-id|name> of a volume command takes.
+const volumeArgHelp = `<vol-id|name> is the id or the Name tag of the volume. A name is looked
+for in your default region, or in --region. On a terminal, leave it out
+to choose the volume from a list.`
+
+// sgArgHelp says what the <sg-id|name> of a security group command takes.
+const sgArgHelp = `<sg-id|name> is the id or the name of the group. A name is looked for in
+--vpc, else in the VPC of defaults.aws.vpc_id, else in every VPC of the
+region. On a terminal, leave it out to choose the group from a list.`
+
+// sgRuleHelp is the form of a --rule of the security group commands.
+const sgRuleHelp = `Rules:
+  A rule is <protocol>:<port>:<source>, such as tcp:443:0.0.0.0/0.
+    protocol  tcp, udp, icmp or all
+    port      a port (443), a range (8000-8999), a name (ssh, http,
+              https, mysql, postgres, rdp, ...) or all
+    source    a CIDR (10.0.0.0/8, ::/0), a single address, or the id
+              of a security group of the account`
+
+// confirmHelp is the two sections of a command that asks before it acts:
+// shown is what a terminal shows and asks, in lines indented two spaces.
+func confirmHelp(shown string) string {
+	return "On a terminal:\n" + shown + "\n\nIn scripts:\n  --yes is required (exit code 2 without it)."
+}
+
+// regionListHelp is the paragraph of a list command that shows the local
+// inventory for the default region: what are the things it lists, and
+// asks names what reads from AWS instead ("--region always asks").
+func regionListHelp(what, asks string) string {
+	return app.HelpFill("The " + what + " come from the local inventory while it is fresh; --refresh reads them from AWS again. " + asks + " AWS.")
+}
+
+// The descriptions of the --region flag the EC2 commands share.
+const (
+	instanceRegionFlag = "look for the instance in this region only, in the account of the profile"
+	volumeRegionFlag   = "region of the volume; needed for a name outside your default region"
+	sgRegionFlag       = "region of the group, instead of your default region"
+	listRegionFlag     = "region to list, instead of your default region"
+)

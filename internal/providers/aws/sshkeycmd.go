@@ -232,7 +232,7 @@ func ec2SSHKeyCmd(rt *app.Runtime) *cobra.Command {
 Manager Run Command, else EC2 Instance Connect. The user it logs in as
 follows the image (ec2-user, ubuntu, admin, ...); --login-user names it.`,
 		Flags: func(cmd *cobra.Command) {
-			cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+			cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 		},
 		Resolve: func(ctx context.Context, arg string) (*app.SSHKeyInstance, error) {
 			if arg == "" {

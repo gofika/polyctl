@@ -468,15 +468,24 @@ func ec2GetCmd(rt *app.Runtime) *cobra.Command {
 	var includeTerminated bool
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
-		Short: "Show one EC2 instance, its addresses and volumes",
-		Long: `Show one EC2 instance, found by its Name tag or its id in every selected AWS
-account (--profile narrows the search, --region looks in another region of
-the profile's account). Instances in any state but terminated are shown;
---include-terminated also finds a terminated one. --field prints the raw
-value of one field (public_ip, private_ip, instance_id, ...) for scripts;
-an empty value is exit code 1.`,
+		Short: "Show one EC2 instance with its addresses and volumes",
+		Long: help(docInstances,
+			`Show one EC2 instance: its state, type, addresses, network, key pair and
+volumes.`,
+			instanceArgHelp,
+			`A terminated instance is not found unless you pass --include-terminated.`,
+			`In scripts:
+  --field <name> prints the value of one field and nothing else. A
+  field that is empty, such as the public IP of a stopped instance, is
+  exit code 1.`,
+			app.HelpWrap("Fields:\n  ", "  ", detailFields)),
 		Example: `  polyctl aws ec2 instance get web-01
-  polyctl aws ec2 instance get web-01 --field public_ip`,
+
+  # the public IP alone, for a script
+  polyctl aws ec2 instance get web-01 --field public_ip
+
+  # everything, as JSON
+  polyctl aws ec2 instance get web-01 -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if field != "" && !slices.Contains(detailFields, field) {
@@ -518,8 +527,8 @@ an empty value is exit code 1.`,
 			return rt.Render(d, func() output.Grid { return detailGrid(d) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
-	cmd.Flags().StringVar(&field, "field", "", "print only the raw value of this field ("+strings.Join(detailFields, ", ")+")")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
+	cmd.Flags().StringVar(&field, "field", "", "print only the value of this field, such as public_ip")
 	cmd.Flags().BoolVar(&includeTerminated, "include-terminated", false, "also find a terminated instance")
 	return cmd
 }
@@ -649,88 +658,37 @@ func ec2CreateCmd(rt *app.Runtime) *cobra.Command {
 	var pwTimeout time.Duration
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create an EC2 instance (Amazon Linux 2023 by default, or Windows Server)",
-		Long: `Create an EC2 instance named <name> (its Name tag) in the profile's region, or
---region. An instance of that name that is not terminated is an error (exit
-code 1): AWS does not keep names unique, and two instances of one name
-cannot be told apart later.
+		Short: "Create an EC2 instance, Amazon Linux 2023 or Windows Server",
+		Long: app.HelpText("docs/platforms/aws.md#"+docInstances+", docs/instances.md",
+			`Create an EC2 instance named <name> and wait until it runs. The image is
+the latest Amazon Linux 2023, unless you pass --os windows or --ami.`,
+			`What it needs:
+  --type      an instance type (c6a.xlarge), or a size such as 2H4G:
+              2 vCPUs and 4 GiB, resolved to a type of that shape
+  --subnet    the subnet of the instance
+  --key-pair  the key pair to log in to a Linux instance with, or
+              --ssh-key-file to use the key pair of a public key
+  --sg        security groups (default: the default group of the VPC)
+These default to instance_type, subnet_id, key_name and
+security_group_ids of defaults.aws in config.yaml.`,
+			`On a terminal:
+  A missing name, subnet, type or key pair is asked for.`,
+			`In scripts:
+  A missing one is a usage error (exit code 2); nothing is created.`,
+			`Windows:
+  The key pair is created for you. polyctl waits for the password the
+  instance generates and stores the login: "instance password" shows it.`,
+			`--disk <GB> adds a data disk, which is kept when the instance is deleted.
+A name that an instance of the region already has is refused.`),
+		Example: `  # Linux: a size, and the public key to log in with
+  polyctl aws ec2 instance create web-01 --type 2H4G --key-pair ops \
+    --ssh-key-file ~/.ssh/id_ed25519.pub
 
-The image is --ami, or the latest Amazon Linux 2023 image of the instance
-type's architecture (--arch, x86_64 by default; only a type that runs
-nothing else, such as t4g.small, gets arm64: a size resolves to an x86_64
-type and polyctl never proposes or picks arm64 by itself): the SSM parameter al2023-ami-kernel-default-<arch> first;
-when the parameter cannot be read or its image is not available, the
-newest standard Amazon image named "al2023-ami-2023.*-kernel-*-<arch>" of
-any kernel line (highest release, then latest creation time; minimal
-images excluded), so the two may use different kernels. A default image
-is always available and not deprecated. No such image is
-exit code 4; pass --ami <ami-id> for any other image. Mac types
-(x86_64_mac, arm64_mac) have no default image: they need --ami (exit code 7
-without it).
+  # an exact type and a data disk; show the plan, create nothing
+  polyctl aws ec2 instance create web-01 --type c6a.xlarge --disk 400 --dry-run
 
---os windows takes the newest Windows Server English Full Base image
-(x86_64): the highest year among the public SSM parameters
-/aws/service/ami-windows-latest/Windows_Server-<year>-English-Full-Base,
-else, when they cannot be read or that image is not available, the
-newest available, not deprecated Amazon image named
-Windows_Server-<year>-English-Full-Base-<date>. An arm64 type is exit code
-2, a Mac type exit code 7. An --ami whose platform is windows is a Windows
-instance too.
-
---type, --subnet, --sg and --key-pair default to defaults.aws.instance_type,
-subnet_id, security_group_ids and key_name in config.yaml. A terminal asks
-for a missing <name> (checked as typed), subnet (the available subnets of
-the region) and type (the T3 sizes offered in the subnet's zone, or a size
-or type typed); the non-interactive flow is a usage error for each. The type may also be a size <cores>H<memory>G
-(2H2G, 2H4G, 4H8G, 2H0.5G), resolved in the subnet's availability zone on
-every run (in a dry run too, never remembered): the T3 type of exactly
-that shape (2H0.5G t3.nano, 2H1G t3.micro, 2H2G t3.small, 2H4G t3.medium,
-2H8G t3.large, 4H16G t3.xlarge, 8H32G t3.2xlarge) when the zone offers
-it, else the current-generation x86_64 type of exactly that shape offered
-there whose family comes first in t3, t3a, m7i, m6i, c7i, c6i, r7i, r6i,
-m5, c5, r5, then any other family, alphabetically. The choice is printed
-on stderr ("2H4G -> t3.medium (ap-east-1a, T3 preset)") and shown in the
-change report; no fit is exit code 4, a size of 0 vCPUs or 0 GiB or a
-size with --arch arm64 exit code 2. The network goes into one network
-interface with a public IP unless --public-ip=false. --ssh-key /
---ssh-key-file bind the key pair that holds that public key, importing it
-under --key-pair when none does. A key pair is required: Linux instances
-log in with a key only, and polyctl never sets or enables a password.
-Without --key-pair, --ssh-key, --ssh-key-file or defaults.aws.key_name (an
-existing key pair) a terminal offers the key pairs of the region or
-importing a new one from a public key file, and the
-non-interactive flow is exit code 2 before anything is created (with --ami,
-once the image is read and is not a Windows image).
-
-A Windows instance logs in as Administrator with the password the instance
-generates at its first boot, which AWS encrypts with the public key of the
-instance's RSA key pair (ED25519 key pairs cannot be used for Windows).
-Without --key-file polyctl creates the RSA key pair itself
-(naming.aws_windows_key_pair, {name}-win; one of that name already is exit
-code 2) and stores its private key encrypted in polyctl's database, never
-printed; --key-file <path> (an unencrypted RSA private key) uses the key
-pair that holds its public key instead, importing it under --key-pair when
-none does, and is never stored. --key-pair without --key-file asks a
-terminal for the path of that key pair's private key and is exit code 2
-in the non-interactive flow; --ssh-key and --ssh-key-file are exit code 2
-with Windows, and defaults.aws.key_name is not used. Once the instance runs, create waits for the password
-(GetPasswordData every 15 seconds, up to --password-timeout, 20 minutes by
-default), decrypts it and stores user and password encrypted: an
-interactive create prints them at the end, a non-interactive one prints a
-note naming "polyctl aws ec2 instance password <id>". A password not ready
-in time (or --no-wait) leaves the create successful, with a note: the
-password command fetches it later. A dry run creates and stores nothing.
-
---disk adds a data disk (/dev/sdb, gp3, 3000 IOPS, 125 MiB/s by default)
-that is kept when the instance is deleted; encryption follows the
-account's EBS default. The Name tag and the tags of defaults.aws.tags and
---tag go on the instance and on its volumes. create waits (by default, as
-on every platform; --no-wait returns at once) until the instance is
-running and prints its addresses.`,
-		Example: `  polyctl aws ec2 instance create site-new --type c6a.xlarge --disk 400 --dry-run
-  polyctl aws ec2 instance create site-new --type 2H4G --dry-run
-  polyctl aws ec2 instance create win-1 --os windows --type t3.large
-  polyctl aws ec2 instance create site-new --type t3.small --ssh-key-file ~/.ssh/id_ed25519.pub --key-pair ops`,
+  # Windows Server; the login is stored for "instance password"
+  polyctl aws ec2 instance create win-1 --os windows --type t3.large`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1110,15 +1068,15 @@ running and prints its addresses.`,
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "instance type such as c6a.xlarge, or a size <cores>H<memory>G such as 2H4G (default: defaults.aws.instance_type)")
-	cmd.Flags().StringVar(&ami, "ami", "", "image id (default: the latest image of --os)")
-	cmd.Flags().StringVar(&osName, "os", "al2023", "system whose latest image is used when --ami is not given: al2023 or windows (Windows Server English Full Base, newest year)")
-	cmd.Flags().StringVar(&arch, "arch", "", "image architecture, x86_64 or arm64 (default: x86_64, or arm64 for a type that runs only arm64)")
+	cmd.Flags().StringVar(&typ, "type", "", "instance type such as c6a.xlarge, or a size such as 2H4G")
+	cmd.Flags().StringVar(&ami, "ami", "", "image id; without it, the latest image of --os is used")
+	cmd.Flags().StringVar(&osName, "os", "al2023", "system of the image when --ami is not given: al2023|windows")
+	cmd.Flags().StringVar(&arch, "arch", "", "architecture of the image: x86_64|arm64 (default: x86_64, or what the type runs)")
 	cmd.Flags().StringVar(&subnet, "subnet", "", "subnet id (default: defaults.aws.subnet_id)")
 	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group id (repeatable; default: defaults.aws.security_group_ids)")
 	app.AddKeyFlags(cmd, &keys)
-	cmd.Flags().StringVar(&keyFile, "key-file", "", "Windows only: RSA private key (unencrypted PEM or OpenSSH; ~ is expanded) of the key pair to launch with, to decrypt the password; never stored (default: polyctl creates an RSA key pair)")
-	cmd.Flags().DurationVar(&pwTimeout, "password-timeout", defaultPasswordTimeout, "Windows only: upper bound of the wait for the generated password once the instance runs")
+	cmd.Flags().StringVar(&keyFile, "key-file", "", "Windows: RSA private key file of your own --key-pair, to decrypt the password")
+	cmd.Flags().DurationVar(&pwTimeout, "password-timeout", defaultPasswordTimeout, "Windows: upper bound of the wait for the password, as a duration such as 20m")
 	cmd.Flags().Int32Var(&disk.size, "disk", 0, "add a data disk of this size in GB (kept when the instance is deleted)")
 	cmd.Flags().StringVar(&disk.device, "disk-device", "/dev/sdb", "device name of the data disk")
 	cmd.Flags().StringVar(&disk.typ, "disk-type", "gp3", "volume type of the data disk ("+strings.Join(diskTypes, ", ")+")")
@@ -1126,7 +1084,7 @@ running and prints its addresses.`,
 	cmd.Flags().Int32Var(&disk.throughput, "disk-throughput", 125, "throughput of the data disk in MiB/s (gp3 only)")
 	cmd.Flags().BoolVar(&publicIP, "public-ip", true, "assign a public IP (--public-ip=false for none)")
 	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "extra tag key=value (repeatable; Name is always the instance name)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", "region of the instance, instead of your default region")
 	app.AddWaitFlags(cmd, &wf, true, defaultInstanceTimeout)
 	return cmd
 }
@@ -1139,22 +1097,26 @@ func ec2DeleteCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "delete <name|id>",
 		Aliases: []string{"terminate"},
-		Short:   "Terminate an EC2 instance (asks first)",
-		Long: `Terminate an EC2 instance, found like get finds it. The instance, its
-addresses and its volumes are shown first, then a confirmation is asked
-(default no; --yes skips it, and the non-interactive flow needs --yes). The
-root volume is deleted with the instance; data volumes created by create
-are kept and keep costing money until deleted, as do Elastic IPs and
-snapshots. An instance with termination protection is not terminated
-(exit code 1): switch the protection off in AWS first. A terminated
-instance is reported unchanged. --wait waits until it is terminated.
+		Short:   "Terminate an EC2 instance",
+		Long: help(docInstances,
+			`Terminate an EC2 instance. This cannot be undone: the instance and its
+root volume are deleted for good.`,
+			`What stays, and costs money until you delete it:
+  - data volumes, such as the disk "instance create --disk" added
+  - Elastic IPs and snapshots`,
+			instanceArgHelp,
+			confirmHelp("  The instance is shown with its addresses and what happens to each\n  of its volumes, and you confirm the termination."),
+			`An instance with termination protection is not terminated: switch the
+protection off in AWS first. The Windows login polyctl stored for the
+instance is removed, with the key pair polyctl created for it.`),
+		Example: `  polyctl aws ec2 instance delete web-old
 
-Once the termination is requested, the Windows login polyctl stored for
-the instance is removed, and the RSA key pair polyctl created for it (and
-recorded with that login) is deleted, when the instance still uses it; a
-key pair of yours is never deleted.`,
-		Example: "  polyctl aws ec2 instance delete site-old --yes --wait",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # in a script: no question, and wait until it is terminated
+  polyctl aws ec2 instance delete web-old --yes --wait
+
+  # show what would be deleted, and delete nothing
+  polyctl aws ec2 instance delete web-old --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)
@@ -1250,7 +1212,7 @@ key pair of yours is never deleted.`,
 			return rt.RenderReport(platform.Report{Target: target, Changes: changes})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	app.AddWaitFlags(cmd, &wf, false, defaultInstanceTimeout)
 	return cmd
 }
@@ -1263,15 +1225,18 @@ func ec2RebootCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "reboot <name|id>",
 		Short: "Reboot a running EC2 instance, or start a stopped one",
-		Long: `Reboot a running EC2 instance, or start it when it is stopped (rebooting a
-stopped instance means starting it). Any other state is exit code 1.
+		Long: help(docInstances,
+			`Reboot a running EC2 instance. A stopped instance is started instead; in
+any other state the command fails.`,
+			instanceArgHelp,
+			`A reboot keeps the addresses of the instance. A start gives it a new
+public IP unless it has an Elastic IP. --wait applies to that start
+only: it waits until the instance runs and prints its addresses.`),
+		Example: `  polyctl aws ec2 instance reboot web-01
 
-A reboot keeps the instance running with its addresses, so there is no
-state to wait for: --wait applies to the start of a stopped instance only,
-which waits until it runs and prints its new public IP (it changes unless
-the instance has an Elastic IP).`,
-		Example: "  polyctl aws ec2 instance reboot web-01",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # start it if it is stopped, and wait for its addresses
+  polyctl aws ec2 instance reboot web-01 --wait`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)
@@ -1327,7 +1292,7 @@ the instance has an Elastic IP).`,
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	app.AddWaitFlags(cmd, &wf, false, defaultInstanceTimeout)
 	return cmd
 }
@@ -1341,37 +1306,33 @@ func ec2ResizeCmd(rt *app.Runtime) *cobra.Command {
 	var waitPort int
 	cmd := &cobra.Command{
 		Use:   "resize <name|id>",
-		Short: "Change the type of an EC2 instance: stop, modify, start",
-		Long: `Change the instance type of an EC2 instance: stop it when it runs (after a
-confirmation, default no; --yes skips it and the non-interactive flow needs
-it), change the type, and start it again. Each step waits (5 second polls,
---timeout each). The instance ends in the power state it had: a stopped
-instance stays stopped unless --start is given, --start=false leaves a
-running one stopped.
+		Short: "Change the type of an EC2 instance",
+		Long: help(docInstances,
+			`Change the type of an EC2 instance, to give it more or less CPU and
+memory. A running instance is stopped, changed and started again, so it
+is unavailable for a few minutes.`,
+			instanceSizeHelp,
+			instanceArgHelp,
+			`What it changes:
+  - The instance ends in the state it had: a stopped one stays stopped.
+    --start starts it anyway; --start=false leaves a running one stopped.
+  - The public IP changes with the restart unless the instance has an
+    Elastic IP. The old and the new one are printed.`,
+			`On a terminal:
+  A missing --type is chosen from a list, and you confirm the stop of a
+  running instance.`,
+			`In scripts:
+  --type is required, and --yes to stop a running instance (exit code 2
+  without them).`,
+			`If the change fails, the instance stays stopped with its old type: run
+the command again to continue.`),
+		Example: `  # a larger type; in a script, without the question
+  polyctl aws ec2 instance resize web-01 --type c6a.2xlarge --yes
 
-The new type is checked before anything is written: an unknown type is a
-usage error, a type of another architecture (x86_64 and arm64 cannot be
-swapped) or one not offered in the instance's availability zone is exit
-code 1. A failed type change leaves the instance stopped with its old type;
-running the command again continues from there.
+  # a size, and wait until SSH answers again
+  polyctl aws ec2 instance resize web-01 --type 4H8G --wait-port 22
 
-Without an Elastic IP the public IP changes with the restart: the old and
-the new one are printed. --wait-port waits until that TCP port (22 for SSH,
-3389 for RDP) accepts connections after the start.
-
---type also takes a size <cores>H<memory>G (2H4G, 4H8G), resolved in the
-instance's availability zone before anything changes (in a dry run too,
-never remembered), as create resolves it: an instance whose type already
-has that shape is unchanged; otherwise the T3 type of exactly that shape
-when the zone offers it, else a current-generation x86_64 type of that
-shape by family preference. The choice is printed on stderr and shown in
-the change report; no fit is exit code 4, a size of 0 vCPUs or 0 GiB exit
-code 2. A size resolves to an x86_64 type: an arm64 instance needs an
-exact type.
-
-A gradual path that works well: c6a.large (2 vCPU, 4 GiB), c6a.xlarge,
-c6a.2xlarge, c6a.4xlarge; burstable t3 types can stall under steady load.`,
-		Example: `  polyctl aws ec2 instance resize web-01 --type c6a.2xlarge --yes
+  # show the type a size resolves to, and change nothing
   polyctl aws ec2 instance resize web-01 --type 4H8G --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1574,11 +1535,11 @@ c6a.2xlarge, c6a.4xlarge; burstable t3 types can stall under steady load.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "new instance type, or a size <cores>H<memory>G such as 2H4G (required)")
-	cmd.Flags().BoolVar(&start, "start", false, "start the instance after the change (default: the power state it had; --start=false leaves it stopped)")
-	cmd.Flags().DurationVar(&timeout, "timeout", defaultInstanceTimeout, "upper bound of each wait (a Go duration such as 90s or 10m)")
+	cmd.Flags().StringVar(&typ, "type", "", "new instance type such as c6a.2xlarge, or a size such as 4H8G")
+	cmd.Flags().BoolVar(&start, "start", false, "start the instance after the change; --start=false leaves it stopped")
+	cmd.Flags().DurationVar(&timeout, "timeout", defaultInstanceTimeout, "upper bound of each wait, as a duration such as 90s or 10m")
 	cmd.Flags().IntVar(&waitPort, "wait-port", 0, "after the start, wait until this TCP port accepts connections (22 for SSH, 3389 for RDP)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	return cmd
 }
 
