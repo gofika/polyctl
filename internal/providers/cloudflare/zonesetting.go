@@ -63,12 +63,12 @@ func settingName(arg string) (string, error) {
 func newZoneSettingCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "setting",
-		Short: "Read and write zone settings (ssl, always_use_https, 0rtt, argo_smart_routing, foundation_dns, ...)",
-		Long: `Read and write the settings of a zone by their Cloudflare id (ssl,
-always_use_https, 0rtt, min_tls_version, http3, ...). Two names address
-endpoints of their own: argo_smart_routing (Argo Smart Routing, on/off) and
-foundation_dns (Foundation DNS, true/false). Setting names are not checked
-by polyctl: an unknown one is not found (exit code 4).`,
+		Short: "Read and write the settings of a zone",
+		Long: help("zone-settings", `Read and write the settings of a zone. A setting is named by its
+Cloudflare id, such as ssl, always_use_https, min_tls_version or http3;
+the list command shows the ids a zone has.`,
+			`Two more names work with the get and set commands: argo_smart_routing
+(Argo Smart Routing) and foundation_dns (Foundation DNS).`),
 	}
 	cmd.AddCommand(newZoneSettingGetCmd(rt), newZoneSettingSetCmd(rt), newZoneSettingListCmd(rt))
 	return cmd
@@ -76,8 +76,14 @@ by polyctl: an unknown one is not found (exit code 4).`,
 
 func newZoneSettingListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
-		Use:               "list <zone>",
-		Short:             "List the settings of a zone (rum, Argo and Foundation DNS are read with `setting get`)",
+		Use:   "list <zone>",
+		Short: "List the settings of a zone",
+		Long: help("zone-settings", `List the settings of <zone> with their values, whether you can edit
+them, and when they were last modified.`,
+			`rum, argo_smart_routing and foundation_dns are not in the list:
+"zone setting get" reads them.`, zoneArgHelp),
+		Example: `  polyctl cloudflare zone setting list example.com
+  polyctl cloudflare zone setting list example.com -o json`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -99,8 +105,15 @@ func newZoneSettingListCmd(rt *app.Runtime) *cobra.Command {
 
 func newZoneSettingGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
-		Use:               "get <zone> <setting>",
-		Short:             "Show one setting of a zone",
+		Use:   "get <zone> <setting>",
+		Short: "Show one setting of a zone",
+		Long: help("zone-settings", `Show the value of one setting of <zone>, and whether you can edit it.
+<setting> is the Cloudflare id of the setting, argo_smart_routing or
+foundation_dns.`,
+			`On a terminal, leave <setting> out to choose it from the settings of
+the zone, and <zone> to choose the zone from a list.`),
+		Example: `  polyctl cloudflare zone setting get example.com min_tls_version
+  polyctl cloudflare zone setting get example.com foundation_dns`,
 		Args:              app.ArgsOrInteractive(rt, 2, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -143,20 +156,23 @@ func newZoneSettingSetCmd(rt *app.Runtime) *cobra.Command {
 	var timeout time.Duration
 	cmd := &cobra.Command{
 		Use:   "set <zone> <setting> <value>",
-		Short: "Set one setting of a zone (unchanged when it already has the value)",
-		Long: `Set the setting <setting> of <zone> to <value>. The setting is read first:
-when it already has the value nothing is written and it is reported as
-unchanged. Boolean settings take on or off (true and false are accepted and
-written as on / off); argo_smart_routing takes on or off, foundation_dns
-true or false (on / off are accepted). Other values are passed to the API
-as given (a number or a JSON object when the setting holds one), and the
-API judges them: an invalid value fails (exit code 1), a setting the plan
-cannot change is not supported (exit code 7).
-
-Switching foundation_dns changes the nameservers of the zone: the command
-waits (up to --timeout) until the zone reports the new ones and prints them;
-set them at the registrar (polyctl domain ns set).`,
+		Short: "Set one setting of a zone",
+		Long: help("zone-settings", `Set the setting <setting> of <zone> to <value>. A setting that has the
+value already is reported as unchanged, and nothing is written.`,
+			`Values:
+  - A setting that is on or off takes on or off (true and false work
+    too).
+  - Any other value is sent to Cloudflare as you give it: a word, a
+    number, or a JSON object for a setting that holds one.`,
+			`Switching foundation_dns changes the nameservers of the zone. The
+command waits for the new ones, up to --timeout, and prints them: set
+them at your registrar.`,
+			`On a terminal, leave out <value>, or <setting> too, to be asked for
+them, and <zone> to choose the zone from a list.`),
 		Example: `  polyctl cloudflare zone setting set example.com always_use_https on
+  polyctl cloudflare zone setting set example.com min_tls_version 1.2
+
+  # switch Argo Smart Routing on (it is billed)
   polyctl cloudflare zone setting set example.com argo_smart_routing on`,
 		Args:              app.ArgsOrInteractive(rt, 3, nil),
 		ValidArgsFunction: completeZones(rt),
@@ -243,7 +259,7 @@ set them at the registrar (polyctl domain ns set).`,
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().DurationVar(&timeout, "timeout", defaultFoundationTimeout, "foundation_dns: upper bound of the wait for the new nameservers (a Go duration such as 90s)")
+	cmd.Flags().DurationVar(&timeout, "timeout", defaultFoundationTimeout, "foundation_dns: how long to wait for the new nameservers, such as 90s")
 	return cmd
 }
 

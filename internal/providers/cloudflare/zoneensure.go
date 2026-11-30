@@ -383,25 +383,23 @@ func newZoneCreateCmd(rt *app.Runtime) *cobra.Command {
 	var foundation bool
 	cmd := &cobra.Command{
 		Use:   "create <domain>",
-		Short: "Add a zone to the account of --account, else the default account of the login (fails when it exists; see ensure)",
-		Long: `Add the zone <domain> (a registered domain such as example.com) to a
-Cloudflare account of the profile: --account, else the default account of
-the login. A new zone is "pending" until its nameservers, printed below the
-report, are set at the registrar; polyctl does not wait for it to become
-active.
+		Short: "Add a zone to a Cloudflare account",
+		Long: help("zones", `Add the zone <domain>, a registered domain such as example.com, to a
+Cloudflare account: the default account of the login, or the one
+--account names.`,
+			zonePendingHelp,
+			`Foundation DNS, Cloudflare's advanced nameservers, is switched on for
+the new zone when the account can use it. --foundation-dns=false
+skips that.`,
+			`A zone that exists already is an error: "zone ensure" reuses it.`),
+		Example: `  polyctl cloudflare zone create example.com
 
-Foundation DNS is switched on for the new zone (--foundation-dns=false skips
-it); an account that cannot use it keeps the default nameservers and the
-step is reported as skipped.
+  # in another account than the default one
+  polyctl cloudflare zone create example.com --account "Acme EU"
 
-A zone of that name that exists already is an error (exit code 1): use
-` + "`zone ensure`" + `, which reuses it. Without --account it is looked for in
-every enabled account of the login, and the error names the account that
-holds it; with --account in that account alone. Cloudflare holds an active
-domain in one account only, so a zone it refuses because another account,
-one the login does not work on, holds the domain is an error as well.`,
-		Example: "  polyctl cloudflare zone create example.com --profile acme\n  polyctl cloudflare zone create example.com --account acme-eu",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # keep the standard nameservers
+  polyctl cloudflare zone create example.com --foundation-dns=false`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			arg, err := newZoneDomain(cmd.Context(), rt, args)
 			if err != nil {
@@ -419,45 +417,50 @@ one the login does not work on, holds the domain is an error as well.`,
 			return e.run(cmd.Context(), "cloudflare.zone.create")
 		},
 	}
-	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch Foundation DNS on for the new zone (--foundation-dns=false skips it)")
+	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch Foundation DNS on for the new zone; --foundation-dns=false skips it")
 	return cmd
 }
+
+// zonePendingHelp is the paragraph of zone create and zone ensure about
+// the nameservers of a new zone.
+const zonePendingHelp = `The new zone is "pending" until you set its nameservers at the
+registrar. They are printed below the report; polyctl does not wait
+for the zone to become active.`
 
 func newZoneEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var foundation bool
 	var preset, ssl string
 	cmd := &cobra.Command{
 		Use:   "ensure <domain>",
-		Short: "Create the zone when it is missing and converge its settings (--preset optimized, --ssl)",
-		Long: `Make sure the zone <domain> exists in a Cloudflare account of the profile
-(created as ` + "`zone create`" + ` does, with Foundation DNS, when it is missing; reused
-when it exists) and, with --preset or --ssl, converge its settings: each
-setting is read first and written only when it differs. Running it again
-changes nothing.
+		Short: "Create a zone if it is missing, and apply settings to it",
+		Long: help("zones", `Make sure the zone <domain> exists, and bring its settings to the state
+you ask for. A missing zone is created as "zone create" does; an
+existing one is reused. Only what differs is written, so the command
+can be run again and again.`,
+			`Settings:
+  --preset optimized  switches on 0-RTT, Early Hints, RUM, Always Use
+                      HTTPS and Automatic HTTPS Rewrites, then sets the
+                      SSL mode. On Enterprise zones it also switches
+                      on response buffering and Argo Smart Routing,
+                      and IPv6 off.
+  --ssl <mode>        sets the SSL mode: flexible or strict. With
+                      --preset and no --ssl, the mode is the one of
+                      defaults.cloudflare.ssl in config.yaml, else
+                      strict.`,
+			`strict replaces flexible on a zone that has it: pass --ssl flexible
+for an origin without HTTPS. A setting the plan of the zone cannot
+change is reported as skipped.`,
+			`Without --account, the zone is looked for in every enabled account,
+and a missing one is created in the default account.`,
+			zonePendingHelp),
+		Example: `  # create the zone if it is missing, and nothing else
+  polyctl cloudflare zone ensure example.com
 
-Without --account the zone is looked for in every enabled account of the
-login: it is reused in the account that holds it (the report names that
-account), two accounts holding one are a pick on a terminal and ambiguous
-(exit code 5) otherwise, and a missing zone is created in the default
-account. With --account only that account is looked in and created in.
+  # the recommended settings, for an origin without HTTPS
+  polyctl cloudflare zone ensure example.com --preset optimized --ssl flexible
 
---preset optimized sets, in this order: 0rtt on, early_hints on, rum on,
-response_buffering on, ipv6 off and Argo Smart Routing on (these three on
-Enterprise zones only, reported as skipped on other plans: Argo is billed
-there), always_use_https on, automatic_https_rewrites on, and last the SSL
-mode: --ssl (flexible or strict), else defaults.cloudflare.ssl, else strict.
-Note that strict replaces flexible on a zone that has it: pass --ssl
-flexible for an origin without HTTPS. --ssl without --preset sets the SSL
-mode only. A setting the plan cannot change is reported as skipped.
-
---foundation-dns applies to a new zone (on by default); for an existing
-zone Foundation DNS is left alone unless --foundation-dns is given, which
-switches it on (--foundation-dns=false never switches it off).
-
-A new zone is "pending" until its nameservers, printed below the report, are
-set at the registrar; ensure does not wait for it.`,
-		Example: `  polyctl cloudflare zone ensure example.com --preset optimized --ssl flexible
-  polyctl cloudflare zone ensure example.com --preset optimized --dry-run -o json`,
+  # show what would change, and change nothing
+  polyctl cloudflare zone ensure example.com --preset optimized --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			arg, err := newZoneDomain(cmd.Context(), rt, args)
@@ -496,8 +499,8 @@ set at the registrar; ensure does not wait for it.`,
 			return e.run(cmd.Context(), "cloudflare.zone.ensure")
 		},
 	}
-	cmd.Flags().StringVar(&preset, "preset", "", "converge the settings of a preset: optimized")
-	cmd.Flags().StringVar(&ssl, "ssl", "", "SSL mode: flexible or strict (with --preset default: defaults.cloudflare.ssl, else strict)")
-	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch Foundation DNS on for a new zone; given explicitly, also for an existing one (--foundation-dns=false skips it)")
+	cmd.Flags().StringVar(&preset, "preset", "", "apply the settings of a preset: optimized")
+	cmd.Flags().StringVar(&ssl, "ssl", "", "SSL mode to set: flexible|strict")
+	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch Foundation DNS on for a new zone; passed explicitly, for an existing one too")
 	return cmd
 }

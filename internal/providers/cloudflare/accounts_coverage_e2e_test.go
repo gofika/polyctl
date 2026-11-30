@@ -427,13 +427,13 @@ func TestAccountListOfCredentialsThatCannotListThem(t *testing.T) {
 	}
 	_, stdout, stderr := e.run("cloudflare", "account", "enable", "--help")
 	help := strings.Join(strings.Fields(stdout+stderr), " ")
-	if strings.Contains(help, "and credentials that can list their accounts") || !strings.Contains(help, "are offered the accounts of their zones") {
+	if !strings.Contains(help, "Leave <account> out to see every account, the enabled ones ticked") {
 		t.Errorf("help of account enable: %s", help)
 	}
-	// disable has no list: its help sends to the one of enable.
+	// disable has no list: its help names enable, which has one.
 	_, stdout, stderr = e.run("cloudflare", "account", "disable", "--help")
 	help = strings.Join(strings.Fields(stdout+stderr), " ")
-	if strings.Contains(help, "are offered the accounts of their zones") || !strings.Contains(help, `run "polyctl cloudflare account enable" without arguments`) {
+	if strings.Contains(help, "ticked") || !strings.Contains(help, `"polyctl cloudflare account enable" takes an account back`) {
 		t.Errorf("help of account disable: %s", help)
 	}
 }

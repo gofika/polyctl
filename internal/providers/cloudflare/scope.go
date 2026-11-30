@@ -42,7 +42,7 @@ func (f accountFlag) Set(s string) error {
 }
 
 // accountFlagHelp is the usage text of --account.
-const accountFlagHelp = "Cloudflare account of this call, by id or name (default: every enabled account for lookups and lists, the default account for creates); a disabled account is read live and not cached"
+const accountFlagHelp = "work in this Cloudflare account only, <id> or <name>; it may be a disabled one"
 
 // addAccountFlag adds --account to a command and everything below it. A
 // command tree built without a runtime (to inspect it) gets a flag nothing

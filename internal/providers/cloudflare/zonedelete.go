@@ -15,25 +15,25 @@ func newZoneDeleteCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "delete <zone>",
 		Short: "Delete a zone and all of its DNS records",
-		Long: `Delete the zone <zone> (a name or a zone id) with all of its DNS records.
-The zone is found among the enabled accounts of the Cloudflare logins
-(narrowed by --profile and --account) and read live first. The interactive
-flow shows it with its plan, status and number of DNS records and asks for a
-confirmation (default no); the non-interactive flow needs --yes (exit code 2
-without it, before anything is read).
+		Long: help("zones", `Delete <zone>, a zone name or a zone id, with all of its DNS records.
+This cannot be undone.`,
+			`On a terminal:
+  The zone is shown with its plan, its status and the number of its
+  DNS records, and you confirm the deletion. Leave <zone> out to
+  choose the zone from a list.`,
+			`In scripts:
+  --yes is required (exit code 2 without it).`,
+			`An Enterprise zone must be moved to the Free plan before it can be
+deleted. polyctl does that only with --downgrade-enterprise, which
+changes the billing of the zone; without it the command stops.`),
+		Example: `  polyctl cloudflare zone delete example.com
 
-An Enterprise zone has to be moved to the Free plan before it can be
-deleted. polyctl does that only with --downgrade-enterprise, which changes
-the billing of the zone; without it the command stops (exit code 1) and asks
-you to downgrade the zone in the dashboard. A token without billing
-permission cannot downgrade (exit code 3, nothing is deleted). When the
-downgrade succeeds but the deletion fails, the zone stays on the Free plan:
-run the command again.
+  # in a script: no question
+  polyctl cloudflare zone delete example.com --yes
 
-A zone that no longer exists is not found (exit code 4) and is removed from
-the local inventory.`,
-		Example: "  polyctl cloudflare zone delete example.com\n  polyctl cloudflare zone delete example.com --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # show what would be deleted, and delete nothing
+  polyctl cloudflare zone delete example.com --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if !rt.DryRun() && len(args) > 0 {
@@ -102,6 +102,6 @@ the local inventory.`,
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: done})
 		},
 	}
-	cmd.Flags().BoolVar(&downgrade, "downgrade-enterprise", false, "move an Enterprise zone to the Free plan before deleting it (changes its billing)")
+	cmd.Flags().BoolVar(&downgrade, "downgrade-enterprise", false, "move an Enterprise zone to the Free plan first, which changes its billing")
 	return cmd
 }

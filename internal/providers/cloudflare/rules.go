@@ -49,6 +49,8 @@ type rulesetPhase struct {
 	Service string
 	// Permission is the hint of a refusal of the token.
 	Permission string
+	// About says, in the help, what the rules of the phase do.
+	About string
 }
 
 var (
@@ -56,11 +58,13 @@ var (
 		Phase: "http_request_cache_settings", Action: "set_cache_settings",
 		Noun: "cache rule", Res: "cache-rule", Service: "cache",
 		Permission: "Cache Rules edit",
+		About:      "Cache rules say what Cloudflare caches of the zone, and for how long.",
 	}
 	redirectRules = &rulesetPhase{
 		Phase: "http_request_dynamic_redirect", Action: "redirect",
 		Noun: "redirect rule", Res: "redirect-rule", Service: "redirect",
 		Permission: "Single Redirects (Dynamic URL Redirects) edit",
+		About:      "Redirect rules (Single Redirects) send matching requests to another URL.",
 	}
 )
 
