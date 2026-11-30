@@ -63,7 +63,7 @@ is stopped, changed and started again: a few minutes of downtime.`,
   - The instance ends in the state it had: a stopped one stays stopped.
     --start starts it anyway; --start=false leaves a running one stopped.
   - The addresses stay: before the stop, an IP that is not static is
-    reserved as {name}-external-ip or {name}-internal-ip.
+    reserved as <name>-external-ip or <name>-internal-ip.
   - If the change fails, the instance stays stopped with its old type.`,
 			`On a terminal:
   A missing --machine-type is chosen from a list, and you confirm the

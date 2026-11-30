@@ -605,12 +605,12 @@ func vpcEnsureCmd(rt *app.Runtime) *cobra.Command {
 			`Make sure a VPC exists and has a vSwitch in each zone of --zones.
 Running the command again changes nothing.`,
 			`<name> defaults to the name polyctl gives the VPC of a region,
-{region}-vpc (naming.aliyun_vpc in config.yaml).`,
+<region>-vpc (naming.aliyun_vpc in config.yaml).`,
 			`What it changes:
   - A missing VPC is created with --cidr. One that exists is used as it
     is, whatever its CIDR block.
   - A missing vSwitch is created in each zone, as "vswitch ensure"
-    does: named {region}-switch-{zone}, on the first free /22 block.`,
+    does: named <region>-switch-<zone>, on the first free /22 block.`,
 			`--no-wait returns before a new VPC is available; its vSwitches are then
 skipped: run the command again.`),
 		Example: `  # the VPC of the region with its vSwitches; show the plan only
@@ -1007,10 +1007,10 @@ func vswEnsureCmd(rt *app.Runtime) *cobra.Command {
 			`Make sure a VPC has a vSwitch in each zone of --zones. Running the
 command again changes nothing.`,
 			`The VPC is --vpc, else the VPC polyctl names for the region,
-{region}-vpc, which must exist: "vpc ensure" creates it too.`,
+<region>-vpc, which must exist: "vpc ensure" creates it too.`,
 			`What it changes:
   - A vSwitch is looked for by its name in that VPC:
-    {region}-switch-{zone}, or <prefix>-<zone> with --prefix. One that
+    <region>-switch-<zone>, or <prefix>-<zone> with --prefix. One that
     exists is left as it is.
   - A missing vSwitch is created on the first free /22 block of the VPC;
     --netmask sets another block size.`,
@@ -1076,10 +1076,10 @@ command again changes nothing.`,
 			return rt.Ensure(ctx, "aliyun.vpc.vswitch.ensure", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC, id or name (default: {region}-vpc)")
+	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC, id or name (default: <region>-vpc)")
 	cmd.Flags().StringSliceVar(&zones, "zones", defaultZones, "zones of the vSwitches: suffixes (b) or zone ids (cn-hongkong-b)")
 	app.FlagValue(cmd.Flags(), "zones", "zones")
-	cmd.Flags().StringVar(&prefix, "prefix", "", "name the vSwitches <prefix>-<zone> instead of {region}-switch-{zone}")
+	cmd.Flags().StringVar(&prefix, "prefix", "", "name the vSwitches <prefix>-<zone> instead of <region>-switch-<zone>")
 	cmd.Flags().IntVar(&mask, "netmask", defaultVSwitchMask, "mask length of the vSwitches created, 16-29")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd

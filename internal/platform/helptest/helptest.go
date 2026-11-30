@@ -36,8 +36,14 @@ var history = []*regexp.Regexp{
 // scripts".
 var flowWords = regexp.MustCompile(`(?i)\b(non-)?interactive flow\b`)
 
+// braces is a placeholder in braces, as the naming templates of config.yaml
+// write it: help writes what a name is made of as its arguments are
+// written, <region>-vpc.
+var braces = regexp.MustCompile(`\{[A-Za-z_-]+\}`)
+
 // Wording reports the words of version history and of "the interactive
-// flow" in a text of help; what names the text in the reports.
+// flow" in a text of help, and placeholders in braces; what names the text
+// in the reports.
 func Wording(what, text string) []string {
 	var out []string
 	for _, line := range strings.Split(text, "\n") {
@@ -45,6 +51,9 @@ func Wording(what, text string) []string {
 			if m := re.FindString(line); m != "" {
 				out = append(out, fmt.Sprintf("%s: version history %q in %q", what, strings.TrimSpace(m), strings.TrimSpace(line)))
 			}
+		}
+		if m := braces.FindString(line); m != "" {
+			out = append(out, fmt.Sprintf("%s: placeholder %s in braces; write <%s>: %q", what, m, strings.Trim(m, "{}"), strings.TrimSpace(line)))
 		}
 		if m := flowWords.FindString(line); m != "" {
 			out = append(out, fmt.Sprintf("%s: %q; say \"on a terminal\" or \"in scripts\": %q", what, m, strings.TrimSpace(line)))

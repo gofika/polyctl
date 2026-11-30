@@ -793,8 +793,8 @@ The image is the latest Debian, unless you pass --os or --image.`,
 			`What it creates:
   - the boot disk, and with --disk <GB> an empty data disk; both are
     deleted with the instance
-  - static external and internal addresses, {name}-external-ip and
-    {name}-internal-ip; --static-ip=false uses temporary ones`,
+  - static external and internal addresses, <name>-external-ip and
+    <name>-internal-ip; --static-ip=false uses temporary ones`,
 			`On a terminal:
   A missing name, zone or machine type is asked for, and a public key
   is offered when a Linux instance would have none.`,
@@ -1517,7 +1517,7 @@ for the instance is removed.`),
 		},
 	}
 	cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
-	cmd.Flags().BoolVar(&releaseIPs, "release-ips", false, "also delete the addresses {name}-external-ip and {name}-internal-ip when unused; waits")
+	cmd.Flags().BoolVar(&releaseIPs, "release-ips", false, "also delete the addresses <name>-external-ip and <name>-internal-ip when unused; waits")
 	app.AddWaitFlags(cmd, &wf, false, app.DefaultWaitTimeout)
 	return cmd
 }
