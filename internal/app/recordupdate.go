@@ -54,8 +54,8 @@ func RecordUpdateHelp(first string) string {
 	return strings.ReplaceAll(`Exactly one record is updated.
 
 On a terminal:
-  - Leave out <name>, or <{first}> too, to pick the record from a list.
-    Several matching records are listed in the same way.
+  - Leave out <name>, or the {first} too, to pick the record from a
+    list. Several matching records are listed in the same way.
   - Without a flag that changes something, the new value is asked for.
 
 In scripts:
@@ -75,8 +75,9 @@ func RecordDeleteHelp(first string) string {
     give <type> (exit code 5 without it in scripts, also with --yes).
 
 On a terminal:
-  Leave out <name>, or <{first}> too, to tick the records to delete in
-  a list. A name with records of several types lists them the same way.`, "{first}", first)
+  Leave out <name>, or the {first} too, to tick the records to delete
+  in a list. A name with records of several types lists them the same
+  way.`, "{first}", first)
 }
 
 // RecordSetDeleteHelp is RecordDeleteHelp for a platform that keeps the
@@ -90,7 +91,7 @@ func RecordSetDeleteHelp(first string) string {
     alone.
 
 On a terminal:
-  Leave out <name>, or <{first}> too, to pick the record set from a
+  Leave out <name>, or the {first} too, to pick the record set from a
   list. A name with record sets of several types lists them the same
   way.`, "{first}", first)
 }

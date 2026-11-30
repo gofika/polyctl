@@ -640,8 +640,9 @@ What it changes, for each name you give:
     yours, after a confirmation.
   - Several records of other types: on a terminal you choose to replace
     them, to add yours beside them, or to cancel.
-  - Several records of the type: fine when one of them has the value;
-    otherwise --prune-duplicates keeps one and deletes the others.
+  - Several records of the type: fine when one of them has the value.
+    Otherwise exit code 5, unless --prune-duplicates is given: it
+    keeps one and deletes the others.
   Records of other names are never touched, nor are the SOA and NS
   records of the zone apex.
 
@@ -654,9 +655,8 @@ In scripts:
   - Nothing is asked: pass a whole record, --record or --file.
   - Replacing a record of another type needs --yes (exit code 2
     without it).
-  - Exit code 5: the name has several records of other types (use dns
-    add, or dns delete first), or several of the type, none with the
-    value, and --prune-duplicates is not given.
+  - Exit code 5: the name has several records of other types. Use
+    dns add to put yours beside them, or dns delete first.
 
 Details: docs/commands.md#dns-ensure`,
 		Example: `  # the record of a name: created, or updated when it differs
