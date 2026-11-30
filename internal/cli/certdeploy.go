@@ -37,54 +37,45 @@ func newCertDeployCmd(rt *app.Runtime) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "deploy (<domain> | --all)",
-		Short: "Put the certificates of the local store on the cloud load balancers and certificate stores that serve them",
-		Long: `Find, live, every place of the cloud accounts that serves a certificate and put
-the certificate of the local store on the ones that need it:
+		Short: "Put the certificates of the local store where the cloud serves them",
+		Long: `Find the places in your cloud accounts that serve a certificate, and
+put the certificate of the local store on the ones that need it. It is
+issued or renewed first when it is due, as cert ensure does it.
 
-  aliyun-alb  Alibaba Cloud ALB HTTPS listeners (default certificate): the
-              certificate is uploaded to CAS once (upload_<root>_<expiry>) and
-              each listener is pointed at it and waited for until Running.
-  gcp-lb      GCP target HTTPS proxies of forwarding rules, global and
-              regional: a new certificate (cert-<root>-<expiry>) replaces the
-              old one in one SetSslCertificates per proxy, the old one is
-              deleted afterwards. Google-managed certificates are left alone.
-  aws-acm     AWS ACM imported certificates, re-imported under their ARN, so
-              load balancers and CloudFront need no change. Amazon-issued
-              certificates are renewed by ACM and left alone.
+With <domain>, the targets of that domain that do not hold the current
+certificate of the store are updated; with --all, the targets of every
+domain whose certificate has --days days left or fewer.
 
-With --all, a target is updated when its certificate has --days whole days
-left or fewer (default cert.renew_days, 30); with <domain>, every target whose
-certificate belongs to the root domain of <domain> and is not the store's
-current certificate, whatever its expiry. --force updates every matching
-target. The store's certificate of a root domain is ensured first, once per
-run, as cert ensure would with --days plus 5 (so that a certificate just
-deployed is not due again the next day); a domain no DNS account hosts skips
-its targets (their certificate is managed elsewhere), unless the store holds
-a certificate of it: an unexpired one is deployed with a warning, an expired
-one fails the domain. The first certificate needs an ACME account: --email
-and --agree-tos (or cert.email and cert.agree_tos: true) register it; the
-interactive flow asks for whichever is missing, and the non-interactive flow
-fails each root domain that needs one (exit code 1). The questions are asked
-once per run: declining the terms or leaving the e-mail prompt skips the
-targets of every root domain that needs the account.
+Deployers (--deployer, all by default):
+  aliyun-alb  HTTPS listeners of Alibaba Cloud ALB
+  gcp-lb      target HTTPS proxies of Google Cloud load balancers
+  aws-acm     imported certificates of AWS ACM
+  Certificates the platform manages itself are left alone.
 
-Every account of the platforms with a deployer is scanned, narrowed by
---profile, --platform and --deployer; cert.skip_accounts leaves out a profile
-("name") or one deployer of it ("name:aliyun-alb"). --region (repeatable)
-replaces cert.aws.regions and cert.aliyun.regions, which default to the
-profile's region; GCP scans every region unless --region names some ("global"
-names the global proxies).
+What it changes:
+  - Each target is handled on its own: a failure is reported, the run
+    goes on and ends with a non-zero exit code. Run it again to finish.
+  - --prune-expired also deletes the expired certificates that nothing
+    uses any more, after a confirmation.
+  - --dry-run reads everything and reports what would be done.
 
-Each target is handled on its own: a failure is reported, sent to
-hooks.on_failure (cert.deploy.failed) and the run goes on; the exit code is
-then 1 (3 when every failure is a credential or permission one). Nothing is
-rolled back: an uploaded certificate is found again by its name on the next
-run. --prune-expired also deletes the expired certificates nothing uses any
-more (CAS, GCP, ACM imported); it asks first (default no) and needs --yes in
-the non-interactive flow. --dry-run runs every read and reports what would be
-done, issuing, uploading, binding and deleting nothing. Typical cron use:
-polyctl cert deploy --all --prune-expired --yes.`,
-		Example: "  polyctl cert deploy example.com\n  polyctl cert deploy --all --prune-expired --yes -o json\n  polyctl cert deploy --all --platform aliyun --profile acme --deployer aliyun-alb --dry-run",
+On a terminal:
+  Without <domain> and --all you choose what to deploy from a list.
+
+In scripts:
+  - Pass <domain> or --all; --prune-expired needs --yes.
+  - The first certificate of a domain needs --email and --agree-tos,
+    or cert.email and cert.agree_tos in config.yaml.
+
+Details: docs/commands.md#deploying-certificates`,
+		Example: `  # put the current certificate of example.com on every target without it
+  polyctl cert deploy example.com
+
+  # from cron: renew and deploy what is due, delete what expired
+  polyctl cert deploy --all --prune-expired --yes -o json
+
+  # show what one deployer would do in the accounts of one profile
+  polyctl cert deploy --all --profile acme --deployer aliyun-alb --dry-run`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 1 {
 				return usageErr("cert deploy takes one domain, got %d arguments", len(args))
@@ -191,15 +182,15 @@ polyctl cert deploy --all --prune-expired --yes.`,
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&all, "all", false, "every target of the selected accounts whose certificate has --days days left or fewer")
-	f.IntVar(&days, "days", 0, "with --all, update a target whose certificate has this many whole days left or fewer (default: cert.renew_days, 30)")
+	f.BoolVar(&all, "all", false, "update every target whose certificate has --days days left or fewer")
+	f.IntVar(&days, "days", 0, "with --all, update at this many whole days left or fewer (default: cert.renew_days, or 30)")
 	f.BoolVar(&force, "force", false, "update every matching target, whatever its certificate")
-	f.StringArrayVar(&regions, "region", nil, "region to scan (repeatable; replaces cert.aws.regions / cert.aliyun.regions; \"global\" for GCP global proxies)")
-	f.StringArrayVar(&deployers, "deployer", nil, "deployer to run: "+strings.Join(platform.DeployerIDs(), ", ")+" (repeatable; default: all)")
-	f.BoolVar(&prune, "prune-expired", false, "also delete the expired certificates nothing uses any more (asks first; --yes in scripts)")
-	f.StringVar(&email, "email", "", "e-mail address of the ACME account, used when it is registered (default: cert.email)")
-	f.BoolVar(&agreeTOS, "agree-tos", false, "agree to the CA's terms of service when registering the ACME account (or cert.agree_tos: true)")
-	f.DurationVar(&issueTO, "issue-timeout", DefaultCertTimeout, "upper bound of ensuring the certificate of each root domain, waiting for its lock included")
+	f.StringArrayVar(&regions, "region", nil, "region to scan, repeatable, instead of the configured ones; global: GCP's global proxies")
+	f.StringArrayVar(&deployers, "deployer", nil, "deployer to run, repeatable: "+strings.Join(platform.DeployerIDs(), "|")+" (default: all)")
+	f.BoolVar(&prune, "prune-expired", false, "also delete the expired certificates nothing uses any more (asks; --yes in scripts)")
+	f.StringVar(&email, "email", "", certEmailUsage)
+	f.BoolVar(&agreeTOS, "agree-tos", false, certAgreeUsage)
+	f.DurationVar(&issueTO, "issue-timeout", DefaultCertTimeout, "upper bound of issuing or renewing the certificate of one domain, such as 10m")
 	app.AddWaitFlags(cmd, &wait, true, app.DefaultWaitTimeout)
 	_ = cmd.RegisterFlagCompletionFunc("deployer", cobra.FixedCompletions(platform.DeployerIDs(), cobra.ShellCompDirectiveNoFileComp))
 	addRouteFlags(rt, cmd)

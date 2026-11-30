@@ -25,11 +25,28 @@ const DefaultCertTimeout = 15 * time.Minute
 func newCertCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cert",
-		Short: "Issue Let's Encrypt certificates through DNS-01, keep them in a local store and deploy them to the cloud",
+		Short: "Issue Let's Encrypt certificates and deploy them to the cloud",
+		Long: `Issue Let's Encrypt certificates, keep them in a local store and put
+them on your cloud load balancers and certificate stores. A certificate
+covers a domain and its wildcard: example.com and *.example.com.
+
+Start here:
+  polyctl cert ensure example.com  issue the certificate, or renew it
+  polyctl cert get example.com     show it, or print its PEM files
+  polyctl cert deploy example.com  put it where the cloud serves it
+
+Details: docs/commands.md#certificates`,
 	}
 	cmd.AddCommand(newCertEnsureCmd(rt), newCertGetCmd(rt), newCertDeployCmd(rt))
 	return cmd
 }
+
+// The descriptions of the flags cert ensure and cert deploy share: what
+// registering the account at the CA needs.
+const (
+	certEmailUsage = "e-mail address for the account at the CA, used to register it (default: cert.email)"
+	certAgreeUsage = "agree to the CA's terms of service, needed to register the account (or cert.agree_tos)"
+)
 
 // newCertEnsureCmd is `cert ensure`.
 func newCertEnsureCmd(rt *app.Runtime) *cobra.Command {
@@ -44,27 +61,45 @@ func newCertEnsureCmd(rt *app.Runtime) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "ensure <domain>",
-		Short: "Make sure the local store holds a certificate of a domain and its wildcard that is not about to expire",
-		Long: `Make sure the local certificate store holds a Let's Encrypt certificate of the
-root domain of <domain> and its wildcard (example.com and *.example.com; a name
-below it, such as www.example.com or *.example.com, gives the same certificate)
-with more than --days whole days left: it is issued when missing, renewed when
-it has --days days left or fewer, does not hold both names, or has another key
-type than --key-type, and left alone otherwise. --force renews it anyway (mind
-the CA's rate limits).
+		Short: "Issue the certificate of a domain, or renew it when it is due",
+		Long: `Make sure the local store holds a Let's Encrypt certificate of
+<domain> that is not about to expire. It is issued when there is none,
+renewed when it has --days days left or fewer, and left alone
+otherwise: the command suits a daily cron job.
 
-The CA validates with DNS-01: the TXT records go to the DNS account the root
-domain routes to, like every dns command (--profile / --platform choose when
-several accounts hold it; none is exit code 4, several exit code 5). The first
-run registers an ACME account, which needs an e-mail address (--email or
-cert.email) and the agreement to the CA's terms of service (--agree-tos or
-cert.agree_tos); the interactive flow asks for both, the non-interactive flow
-fails with exit code 2 without them.
+The certificate covers the registered domain and its wildcard:
+www.example.com gives the one of example.com and *.example.com.
 
---staging uses the Let's Encrypt staging CA and a separate part of the store,
-which cert deploy never reads. --dry-run checks the store, the routing and the
-nameservers and reports what would be done, writing nothing. A failed issuance
-is not retried. Typical cron use: polyctl cert ensure example.com.`,
+What it does:
+  - The CA checks the domain through DNS (DNS-01). polyctl writes the
+    TXT record for it in the zone of the domain, in the account that
+    hosts the zone, and deletes it afterwards.
+  - The first run registers an account at the CA. That needs an e-mail
+    address and your agreement to the CA's terms of service.
+  - --dry-run reports what would be done and writes nothing.
+
+On a terminal:
+  The e-mail address and the agreement are asked for when they are
+  missing.
+
+In scripts:
+  - For the first run pass --email and --agree-tos, or set cert.email
+    and cert.agree_tos in config.yaml (exit code 2 without them).
+  - Exit code 4: no account hosts the zone. Exit code 5: several do;
+    choose one with --profile or --platform.
+
+Details: docs/commands.md#cert-ensure`,
+		Example: `  # issue the certificate, or renew it when it is due
+  polyctl cert ensure example.com
+
+  # the first run in a script: register the account at the CA
+  polyctl cert ensure example.com --email ops@example.com --agree-tos
+
+  # report what would be done, and write nothing
+  polyctl cert ensure example.com --dry-run
+
+  # try it with the Let's Encrypt staging CA first
+  polyctl cert ensure example.com --staging`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeDomains(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -130,13 +165,13 @@ is not retried. Typical cron use: polyctl cert ensure example.com.`,
 		},
 	}
 	f := cmd.Flags()
-	f.IntVar(&days, "days", 0, "renew when the certificate has this many whole days left or fewer (default: cert.renew_days, 30)")
-	f.BoolVar(&force, "force", false, "issue a new certificate whatever the current one's validity")
-	f.BoolVar(&staging, "staging", false, "use the Let's Encrypt staging CA and its separate store (for tests; never deployed)")
-	f.StringVar(&email, "email", "", "e-mail address of the ACME account, used when it is registered (default: cert.email)")
-	f.BoolVar(&agreeTOS, "agree-tos", false, "agree to the CA's terms of service when registering the ACME account (or cert.agree_tos: true)")
-	f.StringVar(&keyType, "key-type", "", "private key type: "+strings.Join(cert.KeyTypes, ", ")+" (default: cert.key_type, ec256)")
-	f.DurationVar(&timeout, "timeout", DefaultCertTimeout, "upper bound of the whole run, waiting for the lock included (a Go duration such as 10m)")
+	f.IntVar(&days, "days", 0, "renew at this many whole days left or fewer (default: cert.renew_days, or 30)")
+	f.BoolVar(&force, "force", false, "issue a new certificate even when the current one is not due")
+	f.BoolVar(&staging, "staging", false, "use the Let's Encrypt staging CA and its own store, for tests; never deployed")
+	f.StringVar(&email, "email", "", certEmailUsage)
+	f.BoolVar(&agreeTOS, "agree-tos", false, certAgreeUsage)
+	f.StringVar(&keyType, "key-type", "", "private key type: "+strings.Join(cert.KeyTypes, "|")+" (default: cert.key_type, or ec256)")
+	f.DurationVar(&timeout, "timeout", DefaultCertTimeout, "upper bound of the whole run, as a duration such as 10m")
 	_ = cmd.RegisterFlagCompletionFunc("key-type", cobra.FixedCompletions(cert.KeyTypes, cobra.ShellCompDirectiveNoFileComp))
 	addRouteFlags(rt, cmd)
 	return cmd
@@ -166,14 +201,26 @@ func newCertGetCmd(rt *app.Runtime) *cobra.Command {
 	var staging bool
 	cmd := &cobra.Command{
 		Use:   "get <domain>",
-		Short: "Show the certificate the local store holds for a domain, or print its PEM files",
-		Long: `Show the certificate of the root domain of <domain> in the local store (a name
-below it gives the same certificate): names, subject, issuer, serial number,
-validity, key type, SHA-256 fingerprint and directory. The private key is never
-shown. --print fullchain|cert|chain|privkey writes that PEM file as it is to
-stdout instead, for redirecting into a file (privkey says so on stderr; protect
-the file yourself). A domain without a certificate is exit code 4. --staging
-reads the store of the staging CA.`,
+		Short: "Show the certificate of a domain, or print its PEM files",
+		Long: `Show the certificate the local store holds for <domain>: its names,
+subject, issuer, serial number, validity, key type, SHA-256 fingerprint
+and directory. A name below the registered domain gives the same
+certificate.
+
+--print writes one PEM file to stdout instead, to redirect into a file:
+fullchain, cert, chain or privkey. The private key is shown in no other
+way; protect the file you write it to.
+
+A domain without a certificate is exit code 4.
+
+Details: docs/commands.md#cert-get`,
+		Example: `  polyctl cert get example.com
+
+  # write the certificate with its chain to a file
+  polyctl cert get www.example.com --print fullchain > fullchain.pem
+
+  # write the private key to a file only you can read
+  (umask 077; polyctl cert get example.com --print privkey > privkey.pem)`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeDomains(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -239,7 +286,7 @@ reads the store of the staging CA.`,
 			})
 		},
 	}
-	cmd.Flags().StringVar(&print, "print", "", "write one PEM file to stdout instead: "+strings.Join(certPrintParts, ", "))
+	cmd.Flags().StringVar(&print, "print", "", "write one PEM file to stdout instead: "+strings.Join(certPrintParts, "|"))
 	cmd.Flags().BoolVar(&staging, "staging", false, "read the store of the Let's Encrypt staging CA")
 	_ = cmd.RegisterFlagCompletionFunc("print", cobra.FixedCompletions(certPrintParts, cobra.ShellCompDirectiveNoFileComp))
 	return cmd

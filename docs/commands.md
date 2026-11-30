@@ -284,12 +284,12 @@ polyctl cert get example.com --print privkey > privkey.pem && chmod 600 privkey.
 - **Failures** are never retried automatically. The error includes the CA's detail and, on a rate limit, its `Retry-After`. Exit code 1, 3 when the DNS account's credentials are rejected, 7 when its platform cannot write TXT records. Failures are sent to `hooks.on_failure` as `{"event": "cert.ensure.failed", "domain", "error", "time"}`.
 - `--timeout` (default 15m) bounds the whole run, including waiting for the per-domain lock held by another run.
 - `--dry-run` checks routing, nameservers and the challenge name and reports `would create` / `would update`; it writes nothing. `--offline` is exit code 6 when a certificate would have to be issued.
-- `--staging` uses the Let's Encrypt staging CA (untrusted certificates, for testing) with a separate store; it cannot be combined with a custom `cert.acme_directory`.
+- `--staging` uses the Let's Encrypt staging CA (untrusted certificates, for testing) with a separate store, which `cert deploy` never reads; it cannot be combined with a custom `cert.acme_directory`.
 - Report rows: `acme-account/<ca>` and `cert/<root>` (`names=... not_after=YYYY-MM-DD days_left=N`). Issued certificates also appear in `inventory list --type certificate` (platform `local`).
 
 ### cert get
 
-Reads the store only: names, subject, issuer, serial, validity, days left, key type, SHA-256 fingerprint and directory. It never shows the private key unless `--print privkey` writes it to stdout. `--print` writes one PEM file (`fullchain`, `cert`, `chain`, `privkey`). No certificate is exit code 4.
+Reads the store only: names, subject, issuer, serial, validity, days left, key type, SHA-256 fingerprint and directory. It never shows the private key unless `--print privkey` writes it to stdout (a note on stderr says so; protect the file you redirect it into). `--print` writes one PEM file (`fullchain`, `cert`, `chain`, `privkey`). No certificate is exit code 4.
 
 ### The certificate store
 
