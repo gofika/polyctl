@@ -45,11 +45,6 @@ var helpLongAllowed = map[string]string{}
 // list as it would be generated from the tree today, run it with
 // POLYCTL_HELP_LINT=todo.
 var helpStyleTodo = map[string]bool{
-	"polyctl": true,
-
-	// help
-	"polyctl help": true,
-
 	// aliyun
 	"polyctl aliyun":                                true,
 	"polyctl aliyun alb":                            true,

@@ -19,6 +19,8 @@ How polyctl decides whether it may ask questions, what it asks on a terminal, an
 
 `--non-interactive=false` keeps a terminal interactive when the environment variable is set.
 
+The help of the commands calls the two flows "on a terminal" (interactive) and "in scripts" (non-interactive); `polyctl --help` defines the words once.
+
 - **Interactive**: missing arguments are picked from an arrow-key list, destructive actions ask for confirmation (default No), logins prompt for credentials and open a browser.
 - **Non-interactive**: never shows a menu, asks, reads an answer or opens a browser. A missing input fails at once with a usage error (exit code 2) that names the argument, flag, `--set` key or environment variable to pass, before anything is written.
 

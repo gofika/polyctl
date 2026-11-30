@@ -165,9 +165,14 @@ func isGroup(cmd *cobra.Command) bool { return cmd.Annotations[groupAnnotation] 
 // `polyctl help dns update` and `polyctl dns update` agree.
 func newHelpCmd(root *cobra.Command) *cobra.Command {
 	return &cobra.Command{
-		Use:     "help [command]",
-		Short:   "Help about any command",
-		Long:    "Help provides help for any command in the application.\nType `polyctl help [path to command]` for full details.",
+		Use:   "help [command]",
+		Short: "Help about any command",
+		Long: "Show the help of a command: \"polyctl help dns ensure\" shows what\n" +
+			"\"polyctl dns ensure --help\" shows.",
+		Example: `  polyctl help dns ensure
+
+  # the login of one platform
+  polyctl help auth login aws`,
 		GroupID: "core",
 		ValidArgsFunction: func(c *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			target, rest, err := root.Find(args)
@@ -321,26 +326,32 @@ func NewRoot(rt *app.Runtime) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "polyctl",
 		Short: "Manage domains, DNS and cloud resources across platforms",
-		Long: `polyctl is a multi-platform CLI for AWS, GCP, Alibaba Cloud, Cloudflare,
-name.com and GoDaddy.
+		Long: `polyctl manages domains, DNS records, certificates and cloud resources on
+AWS, Google Cloud, Alibaba Cloud, Cloudflare, name.com and GoDaddy.
 
-Platform-neutral commands (dns, domain, cert) route automatically to the account
-that owns a domain, using the local inventory (~/.config/polyctl/inventory.db).
-Platform-specific commands (aws, gcp, aliyun, cloudflare, namecom, godaddy)
-expose each platform's native features.
+  - dns, domain and cert work on every platform: they route to the account
+    that owns the domain, which they find in the local inventory.
+  - aws, gcp, aliyun, cloudflare, namecom and godaddy hold the commands of
+    one platform.
 
-polyctl has two flows. On a terminal it is interactive: a missing argument
-may be asked for, destructive actions are confirmed and logins prompt for
-credentials. Without a terminal on stdin and stderr (scripts, pipes, CI,
-cron), with --non-interactive or with POLYCTL_NON_INTERACTIVE=1 it is
-non-interactive: nothing is ever asked, a missing argument or an unconfirmed
-action is a usage error (exit code 2) that names what to pass, and --yes
-confirms.
+Start here:
+  polyctl auth login <platform>  log in and add the account to a profile
+  polyctl sync                   fetch your resources into the inventory
+  polyctl dns list <domain>      list the DNS records of a domain
 
-Every setting is resolved in the same order: command-line flag, then
-environment variable, then config.yaml, then the built-in default. So
---non-interactive=false keeps a terminal interactive although
-POLYCTL_NON_INTERACTIVE is set.`,
+On a terminal:
+  A missing argument is asked for, a deletion is confirmed first and a
+  login prompts for credentials.
+
+In scripts:
+  Nothing is asked. A missing argument or an unconfirmed action is a
+  usage error (exit code 2) that names what to pass; --yes confirms.
+  "In scripts" means: stdin or stderr is not a terminal (a pipe, CI,
+  cron), or --non-interactive or POLYCTL_NON_INTERACTIVE=1 is given.
+
+A flag wins over its environment variable, which wins over config.yaml.
+
+Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -376,15 +387,15 @@ POLYCTL_NON_INTERACTIVE is set.`,
 		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 	}
 	pf := root.PersistentFlags()
-	pf.StringVar(&rt.Flags.ConfigDir, "config-dir", "", "directory holding config.yaml, the file credential store and inventory.db (overrides POLYCTL_CONFIG_DIR; default ~/.config/polyctl)")
-	pf.StringVarP(&rt.Flags.Profile, "profile", "p", "", "profile to use (overrides the current profile and automatic routing)")
-	pf.BoolVar(&rt.Flags.Refresh, "refresh", false, "force fetching from the platform and update the local inventory")
-	pf.BoolVar(&rt.Flags.Offline, "offline", false, "never access the network; serve from the local inventory only")
-	pf.StringVarP(&rt.Flags.Output, "output", "o", "", "output format: table, json or yaml (overrides POLYCTL_OUTPUT and the config file; default table)")
-	pf.BoolVarP(&rt.Flags.Verbose, "verbose", "v", false, "verbose logging to stderr")
-	pf.BoolVarP(&rt.Flags.Yes, "yes", "y", false, "assume yes for confirmations (required for them in the non-interactive flow)")
-	pf.BoolVar(&rt.Flags.DryRun, "dry-run", false, "write commands only report what they would change (nothing is written or confirmed); read-only commands ignore it")
-	pf.VarPF(boolSetFlag{&rt.Flags.NonInteractive, &rt.Flags.NonInteractiveSet}, "non-interactive", "", "never ask questions, also on a terminal: missing arguments and unconfirmed actions are usage errors (overrides POLYCTL_NON_INTERACTIVE; --non-interactive=false keeps a terminal interactive)").NoOptDefVal = "true"
+	pf.StringVar(&rt.Flags.ConfigDir, "config-dir", "", "configuration directory (default ~/.config/polyctl; env POLYCTL_CONFIG_DIR)")
+	pf.StringVarP(&rt.Flags.Profile, "profile", "p", "", "profile to use, instead of the current one and of routing by domain")
+	pf.BoolVar(&rt.Flags.Refresh, "refresh", false, "fetch from the platform and update the local inventory")
+	pf.BoolVar(&rt.Flags.Offline, "offline", false, "never use the network: answer from the local inventory only")
+	pf.StringVarP(&rt.Flags.Output, "output", "o", "", "output format: table|json|yaml (default table; env POLYCTL_OUTPUT)")
+	pf.BoolVarP(&rt.Flags.Verbose, "verbose", "v", false, "log details to stderr")
+	pf.BoolVarP(&rt.Flags.Yes, "yes", "y", false, "answer yes to confirmations; in scripts they need it")
+	pf.BoolVar(&rt.Flags.DryRun, "dry-run", false, "report what a command would change, and change nothing")
+	pf.VarPF(boolSetFlag{&rt.Flags.NonInteractive, &rt.Flags.NonInteractiveSet}, "non-interactive", "", "ask nothing, also on a terminal (env POLYCTL_NON_INTERACTIVE=1)").NoOptDefVal = "true"
 	_ = root.RegisterFlagCompletionFunc("output", cobra.FixedCompletions([]string{"table", "json", "yaml"}, cobra.ShellCompDirectiveNoFileComp))
 	_ = root.RegisterFlagCompletionFunc("profile", completeProfiles(rt))
 	_ = root.MarkPersistentFlagDirname("config-dir")
