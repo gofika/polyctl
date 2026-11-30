@@ -126,14 +126,14 @@ func AddWaitFlags(cmd *cobra.Command, w *WaitFlags, defaultWait bool, defaultTim
 	}
 	help := "wait until the change has completed"
 	if defaultWait {
-		help += " (default; --no-wait or --wait=false returns at once)"
+		help += "; --no-wait returns at once"
 	}
 	cmd.Flags().BoolVar(&w.Wait, "wait", defaultWait, help)
-	cmd.Flags().BoolVar(&w.noWait, "no-wait", false, "return as soon as the change was requested, without waiting for it to complete")
+	cmd.Flags().BoolVar(&w.noWait, "no-wait", false, "return as soon as the change is requested, without waiting for it to complete")
 	if !defaultWait {
 		_ = cmd.Flags().MarkHidden("no-wait")
 	}
-	cmd.Flags().DurationVar(&w.Timeout, "timeout", defaultTimeout, "upper bound of the wait (a Go duration such as 90s or 10m)")
+	cmd.Flags().DurationVar(&w.Timeout, "timeout", defaultTimeout, "upper bound of the wait, as a duration such as 90s or 10m")
 }
 
 // Resolve validates the flags and returns whether to wait and for how long.

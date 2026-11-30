@@ -187,12 +187,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl aws route53domains ns get":          true,
 	"polyctl aws whoami":                         true,
 
-	// cert
-	"polyctl cert":        true,
-	"polyctl cert deploy": true,
-	"polyctl cert ensure": true,
-	"polyctl cert get":    true,
-
 	// cloudflare
 	"polyctl cloudflare":                    true,
 	"polyctl cloudflare account":            true,
