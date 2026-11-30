@@ -73,6 +73,15 @@ Runs the platform's login flow, verifies the credentials, stores the secret and 
 - Without `--profile`, if the target profile has no account on the platform but another profile does, the interactive flow asks whether to re-authenticate there, add a second account, or use a new profile. The non-interactive flow fails with exit code 2 listing those profiles: pass `--profile <name>`.
 - `--set key=value` (repeatable) passes platform options; `--set key=-` reads that value from stdin, one line per key in the order given. Use it for secrets, so they stay out of shell history and the process list. An unknown key is a usage error listing the valid ones.
 - In the interactive flow anything missing is asked. In the non-interactive flow nothing is asked, no browser opens, and a missing value is a usage error (exit code 2) naming the `--set` key. See [Interactive use](interactive.md).
+- **Credentials in the environment** (`CLOUDFLARE_API_TOKEN`, `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`, `ALIBABA_CLOUD_ACCESS_KEY_ID` + `ALIBABA_CLOUD_ACCESS_KEY_SECRET`): scripts use them, with a note on stderr naming the variables. On a terminal they are never used without asking, because they may belong to another account than the one you mean. The login verifies them once and asks one question:
+
+  ```text
+  AWS_ACCESS_KEY_ID is set (AKIA..., account 123456789012). How do you want to log in?
+  > Enter another access key
+    Use the access key from AWS_ACCESS_KEY_ID
+  ```
+
+  The question says what the credentials belong to, and never shows a secret. When the platform refused them it says `..., but the access key is not valid: <reason>`; when the platform could not be asked (no network, an error on its side) it says `..., but the access key could not be verified: <reason>`. The option that uses them is never preselected, so Enter does not log in with them. Choosing them after a failed verification ends the login with that failure (they are not verified twice); a verification interrupted with Ctrl-C ends the login without a question.
 - `--no-browser` prints the URL of a browser-based flow instead of opening it (useful over SSH).
 - `--offline` makes `auth login` fail with exit code 6 before anything is asked.
 - Platform aliases are accepted: `cf`, `name.com`, `gd`, `google`, `alibaba`, ...
@@ -150,8 +159,8 @@ Without `--set method`, a token given with `--set token` selects `token`, and a 
 
 **Token from the environment:** the non-interactive flow uses `CLOUDFLARE_API_TOKEN` when `--set token` is not given (a note on stderr names the variable). On a terminal the variable is never used without asking, at a first login and a re-login alike: unless `--set token` or `--set method=oauth` decides, polyctl verifies the token and asks with one list:
 
-- `Use the API token from CLOUDFLARE_API_TOKEN (accounts Acme, Beta)`: the accounts the token sees (up to three names), else the email of its user, else its id. A token the verification refuses is shown as `(not valid: <reason>)`.
-- `Log in in a browser`, where the browser login is offered: once polyctl's OAuth client is public (not with `--set method=token`), or for an account authorized in a browser.
+- `Use the API token from CLOUDFLARE_API_TOKEN`. The question above the list says what the token belongs to, `CLOUDFLARE_API_TOKEN is set (accounts Acme, Beta)`: the accounts the token sees (up to three names), else the email of its user, else its id. A token Cloudflare refuses reads `..., but the API token is not valid: <Cloudflare's message>`, and one that could not be checked `..., but the API token could not be verified: <reason>` (see [auth login](#auth-login)).
+- `Log in with the browser`, where the browser login is offered: once polyctl's OAuth client is public (not with `--set method=token`), or for an account authorized in a browser.
 - `Enter another API token`.
 
 The way the login takes without the variable is preselected (the browser where it is the default, else entering a token), so Enter never logs in to the token's account. Choosing the variable's token reuses its verification.
@@ -225,7 +234,7 @@ Keys: `method`, `region`, `start_url`, `sso_region`, `account_id`, `role_name`, 
 
 `region` is the default region for EC2 and other regional services; Route 53 and Route 53 Domains are global.
 
-**Keys from the environment:** on a terminal `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are never used without asking, at a first login and a re-login alike. Once `method=keys` is chosen (how the method is chosen does not change) and neither key is given with `--set`, polyctl verifies the key and asks: `Use the access key from AWS_ACCESS_KEY_ID (AKIA..., account 123456789012)` (the access key id is not a secret; a key the verification refuses is shown as `not valid: <reason>`) or `Enter another access key`, which is preselected. `AWS_SESSION_TOKEN` goes with the key of the environment only; another key is asked for with its own optional session token. `--set session_token` alone does not decide which key is used.
+**Keys from the environment:** on a terminal `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are never used without asking, at a first login and a re-login alike. Once `method=keys` is chosen (how the method is chosen does not change) and neither key is given with `--set`, polyctl verifies the key and asks `AWS_ACCESS_KEY_ID is set (AKIA..., account 123456789012). How do you want to log in?` (the access key id is not a secret; a key AWS refuses reads `..., but the access key is not valid: <error code>`, see [auth login](#auth-login)), with the options `Use the access key from AWS_ACCESS_KEY_ID` and `Enter another access key`, which is preselected. `AWS_SESSION_TOKEN` goes with the key of the environment only; another key is asked for with its own optional session token. `--set session_token` alone does not decide which key is used.
 
 **Non-interactive:** `--set method=` is required (a re-login keeps its method).
 
@@ -293,7 +302,7 @@ printf '%s\n' "$CLIENT_SECRET" | polyctl auth login gcp --profile me --set metho
 
 Keys: `site`, `access_key_id`, `access_key_secret`, `region`, `aliyun_profile`.
 
-RAM AccessKey pair from <https://ram.console.aliyun.com/manage/ak>. polyctl asks for the site, then the key id and secret, then the region. The key can also come from `--set` or, when neither key is given with `--set`, from `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET`. On a terminal those variables are never used without asking, at a first login and a re-login alike: after the site, polyctl verifies the key and asks `Use the AccessKey from ALIBABA_CLOUD_ACCESS_KEY_ID (LTAI..., account 1234567890)` (a key the verification refuses is shown as `not valid: <reason>`) or `Enter another AccessKey`, which is preselected. `--set aliyun_profile` or a key given with `--set` asks nothing.
+RAM AccessKey pair from <https://ram.console.aliyun.com/manage/ak>. polyctl asks for the site, then the key id and secret, then the region. The key can also come from `--set` or, when neither key is given with `--set`, from `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET`. On a terminal those variables are never used without asking, at a first login and a re-login alike: after the site, polyctl verifies the key and asks `ALIBABA_CLOUD_ACCESS_KEY_ID is set (LTAI..., account 1234567890). How do you want to log in?` (a key Alibaba Cloud refuses reads `..., but the AccessKey is not valid: <error code>`, see [auth login](#auth-login)), with the options `Use the AccessKey from ALIBABA_CLOUD_ACCESS_KEY_ID` and `Enter another AccessKey`, which is preselected. `--set aliyun_profile` or a key given with `--set` asks nothing.
 
 - **`site`** (`cn` = aliyun.com, `intl` = alibabacloud.com) is required when adding an account; there is no default. It selects the registrar API and console links. It cannot change later: a different `--set site` is a usage error; remove and re-add the account instead. For main accounts polyctl cross-checks the site with the billing API and warns if it looks wrong (skipped for RAM users without billing permission). Accounts added before the site was required derive it from the region; log in again with `--set site=` to record it.
 - **`region`**: default region for ECS (default `cn-hangzhou`). Alidns is region-independent.

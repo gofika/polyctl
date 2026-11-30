@@ -55,10 +55,10 @@ func TestLoginEnvTokenAsks(t *testing.T) {
 		t.Fatalf("asked %d questions, want 1: %+v", len(pick.Asked), pick.Asked)
 	}
 	q := pick.Asked[0]
-	if !strings.Contains(q.Title, tokenEnv) || len(q.Options) != 2 {
-		t.Fatalf("question: %+v", q)
+	if want := tokenEnv + " is set (accounts Acme, Beta). How do you want to log in?"; q.Title != want || len(q.Options) != 2 {
+		t.Fatalf("question: %+v, want title %q", q, want)
 	}
-	if want := "Use the API token from " + tokenEnv + " (accounts Acme, Beta)"; q.Options[0].Label != want || q.Options[0].Value != app.UseEnvCredentials {
+	if want := "Use the API token from " + tokenEnv; q.Options[0].Label != want || q.Options[0].Value != app.UseEnvCredentials {
 		t.Errorf("first option = %+v, want %q", q.Options[0], want)
 	}
 	if q.Default != methodToken || q.Options[1].Value != methodToken {
@@ -104,7 +104,7 @@ func TestLoginEnvTokenEnterIsNotTheVariable(t *testing.T) {
 	if !strings.Contains(printed, "Cloudflare authenticates polyctl with an API token.") || !strings.Contains(printed, "API token:") {
 		t.Errorf("Enter did not lead to the token question: %s", printed)
 	}
-	if !strings.Contains(printed, "* 2) Enter another API token") || !strings.Contains(printed, "1) Use the API token from "+tokenEnv+" (accounts Acme, Beta)") {
+	if !strings.Contains(printed, "* 2) Enter another API token") || !strings.Contains(printed, "1) Use the API token from "+tokenEnv+"\n") || !strings.Contains(printed, tokenEnv+" is set (accounts Acme, Beta). How do you want to log in?") {
 		t.Errorf("the list: %s", printed)
 	}
 	if res.Secret[secretToken] != "good-token" || strings.Contains(printed, "good-token") {
@@ -123,8 +123,8 @@ func TestLoginEnvTokenInvalid(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := pick.Asked[0]
-	if l := q.Options[0].Label; !strings.HasPrefix(l, "Use the API token from "+tokenEnv+" (not valid: ") || q.Default == app.UseEnvCredentials {
-		t.Errorf("option %q, default %q", l, q.Default)
+	if want := tokenEnv + " is set, but the API token is not valid: Authentication error. How do you want to log in?"; q.Title != want || q.Default == app.UseEnvCredentials {
+		t.Errorf("title %q, default %q; want title %q", q.Title, q.Default, want)
 	}
 	if res.Secret[secretToken] != "good-token" || strings.Contains(printed+pick.Shown(), "stale-token") {
 		t.Errorf("result %v, printed %s", res.Secret, printed)

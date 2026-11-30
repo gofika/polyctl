@@ -336,30 +336,25 @@ func (p *provider) askEnvToken(ctx context.Context, in platform.LoginInput, io *
 	}
 	var others []prompt.Option
 	if given == "" && (def == methodOAuth || oauthClientPublic) {
-		others = append(others, prompt.Option{Label: "Log in in a browser", Value: methodOAuth})
+		others = append(others, prompt.Option{Label: "Log in with the browser", Value: methodOAuth})
 	}
 	others = append(others, prompt.Option{Label: "Enter another API token", Value: methodToken})
-	// identifyErr is why the verification failed: choosing the token then
-	// ends the login with it rather than verifying the token again.
-	var identifyErr error
 	v, err := app.AskEnvCredentials(in, io, app.EnvCredentials{
 		What: "API token",
 		Vars: []string{tokenEnv},
 		Identify: func() (string, error) {
 			c, err := checkToken(ctx, newAPI(p.base(), envToken, ""))
 			if err != nil {
-				identifyErr = err
 				return "", err
 			}
 			check = c
 			return c.identity(ctx), nil
 		},
+		Reason: apiMessage,
 	}, others, def)
 	switch {
 	case err != nil:
 		return "", "", nil, err
-	case v == app.UseEnvCredentials && identifyErr != nil:
-		return "", "", nil, identifyErr
 	case v == app.UseEnvCredentials:
 		return methodToken, envToken, check, nil
 	}
@@ -393,6 +388,16 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		return p.loginOAuth(ctx, in, io)
 	}
 	return p.loginToken(ctx, in, io, token, check)
+}
+
+// apiMessage is the message of the API in err ("Invalid API Token"), or ""
+// when err is not an answer of the API.
+func apiMessage(err error) string {
+	var e *Error
+	if errors.As(err, &e) && len(e.Errors) > 0 {
+		return e.Errors[0].Message
+	}
+	return ""
 }
 
 // tokenCheck is what the verification of an API token found.
