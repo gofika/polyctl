@@ -395,7 +395,7 @@ Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 	pf.BoolVarP(&rt.Flags.Verbose, "verbose", "v", false, "log details to stderr")
 	pf.BoolVarP(&rt.Flags.Yes, "yes", "y", false, "answer yes to confirmations; in scripts they need it")
 	pf.BoolVar(&rt.Flags.DryRun, "dry-run", false, "report what a command would change, and change nothing")
-	pf.VarPF(boolSetFlag{&rt.Flags.NonInteractive, &rt.Flags.NonInteractiveSet}, "non-interactive", "", "ask nothing, also on a terminal (env POLYCTL_NON_INTERACTIVE=1)").NoOptDefVal = "true"
+	pf.VarPF(boolSetFlag{&rt.Flags.NonInteractive, &rt.Flags.NonInteractiveSet}, "non-interactive", "", "ask nothing, even on a terminal (env POLYCTL_NON_INTERACTIVE=1)").NoOptDefVal = "true"
 	_ = root.RegisterFlagCompletionFunc("output", cobra.FixedCompletions([]string{"table", "json", "yaml"}, cobra.ShellCompDirectiveNoFileComp))
 	_ = root.RegisterFlagCompletionFunc("profile", completeProfiles(rt))
 	_ = root.MarkPersistentFlagDirname("config-dir")

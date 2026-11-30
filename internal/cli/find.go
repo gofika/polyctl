@@ -24,7 +24,7 @@ func newFindCmd(rt *app.Runtime) *cobra.Command {
 endpoints that hold an IP address or a DNS name, in every account of
 every profile. --profile and --platform narrow the search.
 
-find reads the local inventory only. It never fetches by itself, also
+find reads the local inventory only. It never fetches by itself, even
 when the inventory is old or holds no match: --refresh fetches those
 resources from the selected accounts first.
 
