@@ -210,7 +210,7 @@ polyctl domain list  [--refresh]
 All take `--profile` and `--platform`.
 
 - **`domain info`** shows the registrar view (status, expiry, auto-renew, lock, privacy, nameservers) and the DNS zone that serves the domain with its nameservers. Either part may be missing if only one kind of account knows the domain. With `--platform`, a part held on another platform is mentioned on stderr.
-- **`domain ns get` / `ns set`** read and write the nameservers **at the registrar** (name.com, GoDaddy, Route 53 Domains, Alibaba Cloud Domains). `ns set` takes at least one nameserver; each argument may be a comma-separated list:
+- **`domain ns get` / `ns set`** read and write the nameservers **at the registrar** (name.com, GoDaddy, Route 53 Domains, Alibaba Cloud Domains). `ns set` takes at least one nameserver; each argument may be a comma-separated list. It asks no confirmation: `--dry-run` shows the change and makes none.
 
   ```sh
   polyctl domain ns set example.com ns1.example.net ns2.example.net
