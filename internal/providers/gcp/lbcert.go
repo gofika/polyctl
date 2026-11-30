@@ -354,7 +354,8 @@ func lbCertSetCmd(rt *app.Runtime) *cobra.Command {
   - --cert-file and --key-file, when you pass them. They must cover
     --domain.`,
 			`What it changes:
-  - The certificate is uploaded as {slug}-cert-{YYYYMMDD}.
+  - The certificate is uploaded as <domain>-cert-<YYYYMMDD>, with the
+    dots of the domain written as hyphens.
   - On every HTTPS proxy it replaces the certificates of that domain;
     those of other domains stay. The replaced ones are deleted, unless
     you pass --keep-old.
@@ -459,7 +460,8 @@ func lbCertSetCmd(rt *app.Runtime) *cobra.Command {
 	cmd.Flags().StringVar(&o.domain, "domain", "", "domain of the certificate, such as example.com or *.example.com")
 	cmd.Flags().StringVar(&certFile, "cert-file", "", "PEM file of the chain, leaf first, instead of the certificate store; @- reads stdin")
 	cmd.Flags().StringVar(&keyFile, "key-file", "", "PEM file of the unencrypted private key, with --cert-file; @- reads stdin")
-	cmd.Flags().IntVar(&days, "days", 30, "days left at which a certificate of the store is renewed first; config: cert.renew_days")
+	cmd.Flags().IntVar(&days, "days", 30, "renew at this many whole days left or fewer (default: cert.renew_days, or 30)")
+	app.FlagValue(cmd.Flags(), "days", "days")
 	cmd.Flags().BoolVar(&o.newIP, "new-ip", false, "give port 443 of an HTTP-only load balancer a new IP instead of the IP of port 80")
 	cmd.Flags().BoolVar(&o.keepOld, "keep-old", false, "keep the certificates this one replaces")
 	sf.register(cmd, "load balancer")

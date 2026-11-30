@@ -639,6 +639,7 @@ missing is written, so the command can be run again and again.`,
 	}
 	rf.register(cmd, true)
 	fl := cmd.Flags()
+	fl.Lookup("priority").Usage = "priority of a new rule, 0 to 65535 (default 1000); an existing rule keeps its own"
 	fl.StringVar(&preset, "preset", "", "lb-health-check: the rule that load balancer health checks and proxies need")
 	fl.StringVar(&region, "region", "", "with --preset: region whose subnetworks may connect (default: the region of --instance)")
 	fl.StringVar(&instance, "instance", "", "with --preset: also put the tag of the rule on this instance, <name|id>")

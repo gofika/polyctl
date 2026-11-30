@@ -642,6 +642,12 @@ rule and create it again.`,
 	// flags are there to say so, and the help does not list them.
 	_ = cmd.Flags().MarkHidden("network")
 	_ = cmd.Flags().MarkHidden("direction")
+	// What you do not name stays as it is: the flags say what they change,
+	// and --priority shows no default, since none is applied.
+	prio := cmd.Flags().Lookup("priority")
+	prio.Usage, prio.DefValue = "new priority of the rule, 0 to 65535; the lower number wins", "0"
+	cmd.Flags().Lookup("target-tag").Usage = "network tag that replaces the tags of the rule (repeatable); \"\" clears them"
+	cmd.Flags().Lookup("description").Usage = "new description of the rule"
 	cmd.Flags().StringArrayVar(&addSources, "add-source-range", nil, "add a source CIDR to the ones the rule has (repeatable)")
 	app.FlagValue(cmd.Flags(), "add-source-range", "cidr")
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)

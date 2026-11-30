@@ -88,7 +88,8 @@ to its project, region and network.`,
   - a backend service and, for http and https, a URL map
   - a target proxy and the forwarding rule, on a temporary IP or on
     the static address --address
-The load balancer is named lb-<instance>; --name gives another name.`,
+The load balancer is named lb-<instance>, or lb-tcp-<instance> for tcp;
+--name gives another name.`,
 			`On a terminal:
   A missing instance, protocol, port or certificate is asked for.`,
 			`In scripts:
@@ -248,14 +249,18 @@ with https: the two share the backend.`),
 	fl.StringVar(&protocol, "protocol", "", "protocol of the front end: http|https|tcp")
 	fl.Int64Var(&port, "port", 0, "port of the front end (default: 80 for http, 443 for https; tcp needs it)")
 	fl.Int64Var(&backendPort, "backend-port", 0, "port the instance serves on (default: 80 for http and https, --port for tcp)")
-	fl.StringVar(&name, "name", "", "name of the load balancer, which its parts follow (default: lb-{instance})")
+	fl.StringVar(&name, "name", "", "name of the load balancer and its parts (default: lb-<instance>, tcp: lb-tcp-<instance>)")
 	fl.Int64Var(&checkPort, "health-check-port", 0, "port the health check probes (default: the backend port)")
-	fl.StringVar(&checkName, "health-check-name", "", "name of the health check (default: check-{port})")
+	fl.StringVar(&checkName, "health-check-name", "", "name of the health check (default: check-<port it probes>, such as check-80)")
 	fl.StringVar(&sslCert, "ssl-certificate", "", "regional SSL certificate of the HTTPS proxy; https needs it")
 	fl.StringVar(&backendProtocol, "backend-protocol", "", "with https: protocol to the instance, http|https (default: http, TLS ends here)")
 	fl.StringVar(&address, "address", "", "static address of the front end, reserved when missing (default: a temporary IP)")
 	fl.StringVar(&zone, "zone", "", instanceZoneFlag)
+	// The load balancer is in the region of the instance: --region changes
+	// nothing (a region that differs is noted), so the help does not list
+	// it; docs/platforms/gcp.md does.
 	fl.StringVar(&region, "region", "", "region you expect the instance in; a different one is noted and not used")
+	_ = fl.MarkHidden("region")
 	fl.DurationVar(&healthTimeout, "health-timeout", defaultHealthTimeout, "how long http and https wait for a healthy backend, as a duration such as 3m")
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
