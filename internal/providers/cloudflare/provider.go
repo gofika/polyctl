@@ -245,16 +245,16 @@ func isOAuth(p platform.Profile) bool {
 // the token when it was supplied.
 //
 // --set method= decides when given. Without it, a token supplied through
-// --set token or CLOUDFLARE_API_TOKEN selects the API-token method; then an
-// account that is logged in again keeps its method; then the interactive
-// flow uses the browser once polyctl's OAuth client is public, and
-// everything else an API token. The browser needs a person, so it is never
-// chosen, and is refused when asked for, in the non-interactive flow.
+// --set token selects the API-token method; then CLOUDFLARE_API_TOKEN,
+// returned as methodEnv for askEnvToken to decide on; then an account that
+// is logged in again keeps its method; then the interactive flow uses the
+// browser once polyctl's OAuth client is public, and everything else an
+// API token. The browser needs a person, so it is never chosen, and is
+// refused when asked for, in the non-interactive flow.
 func loginMethod(in platform.LoginInput, pio *prompt.IO) (method, token string, err error) {
 	method = strings.ToLower(strings.TrimSpace(in.Opt(metaMethod, "")))
 	optToken := strings.TrimSpace(in.Opt("token", ""))
 	envToken := strings.TrimSpace(os.Getenv(tokenEnv))
-	const tokenWays = "set " + tokenEnv + " or pass --set token=- with the token on stdin"
 	switch method {
 	case "", methodToken:
 	case methodOAuth:
@@ -275,9 +275,25 @@ func loginMethod(in platform.LoginInput, pio *prompt.IO) (method, token string, 
 		return methodToken, optToken, nil
 	}
 	if envToken != "" {
-		fmt.Fprintf(pio.Err, "using the API token from %s\n", tokenEnv)
-		return methodToken, envToken, nil
+		return methodEnv, envToken, nil
 	}
+	method, err = methodWithoutToken(in, method)
+	return method, "", err
+}
+
+// tokenWays names the ways to pass an API token to the non-interactive flow.
+const tokenWays = "set " + tokenEnv + " or pass --set token=- with the token on stdin"
+
+// methodEnv is the method loginMethod returns, with the token of
+// CLOUDFLARE_API_TOKEN, when that variable is set and nothing on the
+// command line decides: askEnvToken decides then.
+const methodEnv = "\x00env"
+
+// methodWithoutToken is the method of a login that was given no token:
+// method ("" or token) as given with --set method, then the method of the
+// account that is logged in again, then the browser in the interactive
+// flow once polyctl's OAuth client is public, else an API token.
+func methodWithoutToken(in platform.LoginInput, method string) (string, error) {
 	if method == "" {
 		switch {
 		case in.Existing != nil:
@@ -290,41 +306,162 @@ func loginMethod(in platform.LoginInput, pio *prompt.IO) (method, token string, 
 		}
 		if method == methodOAuth {
 			if !in.Interactive {
-				return "", "", app.UsageErrf("this cloudflare account was authorized in a browser, which needs the interactive flow; log in there, or switch the account to an API token: %s", tokenWays)
+				return "", app.UsageErrf("this cloudflare account was authorized in a browser, which needs the interactive flow; log in there, or switch the account to an API token: %s", tokenWays)
 			}
-			return methodOAuth, "", nil
+			return methodOAuth, nil
 		}
 	}
 	if !in.Interactive {
-		return "", "", app.UsageErrf("cloudflare login needs an API token: %s (create one at %s)", tokenWays, tokenPageURL)
+		return "", app.UsageErrf("cloudflare login needs an API token: %s (create one at %s)", tokenWays, tokenPageURL)
 	}
-	return methodToken, "", nil
+	return methodToken, nil
+}
+
+// askEnvToken decides whether a login uses the token of
+// CLOUDFLARE_API_TOKEN (see app.AskEnvCredentials): the non-interactive
+// flow does; the interactive flow verifies the token, shows what it
+// belongs to and asks, the method the login takes without the variable
+// being the default. It returns the method chosen, the token when it is
+// the variable's, and the verification when it succeeded, for the login
+// to go on with.
+func (p *provider) askEnvToken(ctx context.Context, in platform.LoginInput, io *prompt.IO, envToken string) (method, token string, check *tokenCheck, err error) {
+	given := strings.ToLower(strings.TrimSpace(in.Opt(metaMethod, "")))
+	def := methodToken
+	if in.Interactive {
+		if def, err = methodWithoutToken(in, given); err != nil {
+			return "", "", nil, err
+		}
+	}
+	var others []prompt.Option
+	if given == "" && (def == methodOAuth || oauthClientPublic) {
+		others = append(others, prompt.Option{Label: "Log in in a browser", Value: methodOAuth})
+	}
+	others = append(others, prompt.Option{Label: "Enter another API token", Value: methodToken})
+	v, err := app.AskEnvCredentials(in, io, app.EnvCredentials{
+		What: "API token",
+		Vars: []string{tokenEnv},
+		Identify: func() (string, error) {
+			c, err := checkToken(ctx, newAPI(p.base(), envToken, ""))
+			if err != nil {
+				return "", err
+			}
+			check = c
+			return c.identity(ctx), nil
+		},
+	}, others, def)
+	switch {
+	case err != nil:
+		return "", "", nil, err
+	case v == app.UseEnvCredentials:
+		return methodToken, envToken, check, nil
+	}
+	return v, "", nil, nil
 }
 
 // Login authenticates with an API token or through the browser (see
 // loginMethod for which).
 //
 // The API token comes from --set token (the CLI warns about argv exposure
-// and accepts `--set token=-` for stdin), then from CLOUDFLARE_API_TOKEN.
-// After that the interactive flow asks for it; the non-interactive flow
-// fails with a usage error. It does not fall back to reading stdin on its
-// own: a pipe that stays open without data (ssh without -n, docker run -i,
-// some CI runners) would block the command forever, and a script fed to a
-// shell on stdin would lose its next line.
+// and accepts `--set token=-` for stdin), then from CLOUDFLARE_API_TOKEN,
+// which the interactive flow uses only when the person chooses it. After
+// that the interactive flow asks for it; the non-interactive flow fails
+// with a usage error. It does not fall back to reading stdin on its own: a
+// pipe that stays open without data (ssh without -n, docker run -i, some
+// CI runners) would block the command forever, and a script fed to a shell
+// on stdin would lose its next line.
 func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
 	io := in.IO(ctx)
 	method, token, err := loginMethod(in, io)
 	if err != nil {
 		return nil, err
 	}
+	var check *tokenCheck
+	if method == methodEnv {
+		if method, token, check, err = p.askEnvToken(ctx, in, io, token); err != nil {
+			return nil, err
+		}
+	}
 	if method == methodOAuth {
 		return p.loginOAuth(ctx, in, io)
 	}
-	return p.loginToken(ctx, in, io, token)
+	return p.loginToken(ctx, in, io, token, check)
 }
 
-// loginToken obtains and verifies an API token.
-func (p *provider) loginToken(ctx context.Context, in platform.LoginInput, io *prompt.IO, token string) (*platform.LoginResult, error) {
+// tokenCheck is what the verification of an API token found.
+type tokenCheck struct {
+	a        *api
+	tok      *tokenInfo
+	accounts []account
+	// accErr is why the accounts could not be listed (no Account:Read).
+	accErr error
+	// usr is the user of the token, once asked for (nil when it could not
+	// be read: it needs User:Read).
+	usr      *user
+	usrAsked bool
+}
+
+// checkToken verifies the API token of a and lists the accounts it sees.
+func checkToken(ctx context.Context, a *api) (*tokenCheck, error) {
+	tok, err := a.verifyToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if tok.Status != "" && tok.Status != "active" {
+		return nil, fmt.Errorf("%w: token status is %q", platform.ErrUnauthorized, tok.Status)
+	}
+	accounts, accErr := a.listAccounts(ctx)
+	return &tokenCheck{a: a, tok: tok, accounts: accounts, accErr: accErr}, nil
+}
+
+// user returns the user of the token, asked for once; nil when it cannot
+// be read.
+func (c *tokenCheck) user(ctx context.Context) *user {
+	if !c.usrAsked {
+		c.usrAsked = true
+		if u, err := c.a.getUser(ctx); err == nil && u.Email != "" {
+			c.usr = u
+		}
+	}
+	return c.usr
+}
+
+// maxIdentityAccounts is how many account names identity shows.
+const maxIdentityAccounts = 3
+
+// identity says what the token belongs to: the names of the accounts it
+// sees ("account Acme", "accounts Acme, Beta"), else the email of its user,
+// else its id.
+func (c *tokenCheck) identity(ctx context.Context) string {
+	if c.accErr == nil && len(c.accounts) > 0 {
+		var names []string
+		for _, acc := range c.accounts {
+			if len(names) == maxIdentityAccounts {
+				break
+			}
+			name := acc.Name
+			if name == "" {
+				name = acc.ID
+			}
+			names = append(names, name)
+		}
+		s := "account " + names[0]
+		if len(c.accounts) > 1 {
+			s = "accounts " + strings.Join(names, ", ")
+		}
+		if more := len(c.accounts) - len(names); more > 0 {
+			s += fmt.Sprintf(" and %d more", more)
+		}
+		return s
+	}
+	if u := c.user(ctx); u != nil {
+		return "user " + u.Email
+	}
+	return "token " + c.tok.ID
+}
+
+// loginToken obtains and verifies an API token. check is the verification
+// of that token when it was made already (askEnvToken), else nil.
+func (p *provider) loginToken(ctx context.Context, in platform.LoginInput, io *prompt.IO, token string, check *tokenCheck) (*platform.LoginResult, error) {
 	if token == "" {
 		fmt.Fprintln(io.Err, "Cloudflare authenticates polyctl with an API token.")
 		fmt.Fprintln(io.Err, "Create one at:", tokenPageURL)
@@ -342,19 +479,18 @@ func (p *provider) loginToken(ctx context.Context, in platform.LoginInput, io *p
 			return nil, err
 		}
 		token = strings.TrimSpace(token)
+		check = nil
 	}
 
-	a := newAPI(p.base(), token, "")
-	tok, err := a.verifyToken(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("verify token: %w", err)
+	if check == nil {
+		var err error
+		if check, err = checkToken(ctx, newAPI(p.base(), token, "")); err != nil {
+			return nil, fmt.Errorf("verify token: %w", err)
+		}
 	}
-	if tok.Status != "" && tok.Status != "active" {
-		return nil, fmt.Errorf("%w: token status is %q", platform.ErrUnauthorized, tok.Status)
-	}
+	tok, accounts, accErr := check.tok, check.accounts, check.accErr
 
 	meta := map[string]string{metaMethod: storedToken, metaTokenID: tok.ID}
-	accounts, accErr := a.listAccounts(ctx)
 	if accErr != nil {
 		fmt.Fprintf(io.Err, "note: the token cannot list accounts (%v); zones will be listed across all accounts it can see\n", accErr)
 	}
@@ -365,7 +501,7 @@ func (p *provider) loginToken(ctx context.Context, in platform.LoginInput, io *p
 	chosen.store(meta)
 
 	// User details are optional (needs User:Read).
-	if u, err := a.getUser(ctx); err == nil && u.Email != "" {
+	if u := check.user(ctx); u != nil {
 		meta[metaEmail] = u.Email
 	}
 	return &platform.LoginResult{
