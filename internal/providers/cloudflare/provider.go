@@ -324,7 +324,8 @@ func methodWithoutToken(in platform.LoginInput, method string) (string, error) {
 // belongs to and asks, the method the login takes without the variable
 // being the default. It returns the method chosen, the token when it is
 // the variable's, and the verification when it succeeded, for the login
-// to go on with.
+// to go on with; choosing a token whose verification failed is that
+// failure, the token verified once.
 func (p *provider) askEnvToken(ctx context.Context, in platform.LoginInput, io *prompt.IO, envToken string) (method, token string, check *tokenCheck, err error) {
 	given := strings.ToLower(strings.TrimSpace(in.Opt(metaMethod, "")))
 	def := methodToken
@@ -338,12 +339,16 @@ func (p *provider) askEnvToken(ctx context.Context, in platform.LoginInput, io *
 		others = append(others, prompt.Option{Label: "Log in in a browser", Value: methodOAuth})
 	}
 	others = append(others, prompt.Option{Label: "Enter another API token", Value: methodToken})
+	// identifyErr is why the verification failed: choosing the token then
+	// ends the login with it rather than verifying the token again.
+	var identifyErr error
 	v, err := app.AskEnvCredentials(in, io, app.EnvCredentials{
 		What: "API token",
 		Vars: []string{tokenEnv},
 		Identify: func() (string, error) {
 			c, err := checkToken(ctx, newAPI(p.base(), envToken, ""))
 			if err != nil {
+				identifyErr = err
 				return "", err
 			}
 			check = c
@@ -353,6 +358,8 @@ func (p *provider) askEnvToken(ctx context.Context, in platform.LoginInput, io *
 	switch {
 	case err != nil:
 		return "", "", nil, err
+	case v == app.UseEnvCredentials && identifyErr != nil:
+		return "", "", nil, identifyErr
 	case v == app.UseEnvCredentials:
 		return methodToken, envToken, check, nil
 	}

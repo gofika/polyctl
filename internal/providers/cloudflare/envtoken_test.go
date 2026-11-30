@@ -231,3 +231,21 @@ func TestLoginTokenNotActive(t *testing.T) {
 		t.Errorf("the token is shown: %s", stderr.String())
 	}
 }
+
+// Choosing a token shown as not valid ends the login with the failure of
+// its verification, exit code 3, without verifying it again.
+func TestLoginEnvTokenInvalidChosen(t *testing.T) {
+	f, srv := newFake(t)
+	p := &provider{baseURL: srv.URL}
+	pick := prompttest.New(t, app.UseEnvCredentials)
+	res, printed, err := envLogin(t, p, "stale-token", pick, refusingReader{t}, map[string]string{"account_id": "acc1"}, nil)
+	if res != nil || !errors.Is(err, platform.ErrUnauthorized) || !strings.HasPrefix(err.Error(), "verify token: ") {
+		t.Fatalf("result %v, err %v", res, err)
+	}
+	if n := f.count("GET /user/tokens/verify"); n != 1 {
+		t.Errorf("verified %d times, want once", n)
+	}
+	if strings.Contains(printed+pick.Shown()+err.Error(), "stale-token") {
+		t.Errorf("the token is shown: %s", printed)
+	}
+}
