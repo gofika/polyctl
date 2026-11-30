@@ -166,6 +166,7 @@ Details: docs/commands.md#cert-ensure`,
 	}
 	f := cmd.Flags()
 	f.IntVar(&days, "days", 0, "renew at this many whole days left or fewer (default: cert.renew_days, or 30)")
+	app.FlagValue(f, "days", "days")
 	f.BoolVar(&force, "force", false, "issue a new certificate even when the current one is not due")
 	f.BoolVar(&staging, "staging", false, "use the Let's Encrypt staging CA and its own store, for tests; never deployed")
 	f.StringVar(&email, "email", "", certEmailUsage)

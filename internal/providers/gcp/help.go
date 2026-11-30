@@ -100,7 +100,7 @@ choose the instance from a list.`
 
 // instanceZoneFlag is the description of the --zone of the commands that
 // take an instance.
-const instanceZoneFlag = "look for the instance in this zone only; also finds one the inventory does not know"
+const instanceZoneFlag = "zone of the instance; with it the instance is read live, so a new one is found too"
 
 // machineSizeHelp says what --machine-type of instance resize takes.
 const machineSizeHelp = `--machine-type is a machine type (e2-standard-8) or a size such as 4H8G:

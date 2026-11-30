@@ -405,9 +405,10 @@ Requirements, checked before anything is written (also in `--dry-run`):
 | `--backend-port` | 80 for http/https, `--port` for tcp | Port the instance serves on. |
 | `--backend-protocol` | `http` | With https: `https` re-encrypts to the backend. |
 | `--health-check-port` | backend port | TCP health check port. |
-| `--health-check-name` | `check-{port}` | Shared by the load balancers of the region. |
+| `--health-check-name` | `check-{health-check-port}` | Shared by the load balancers of the region. |
 | `--name` | `lb-{instance}` (tcp: `lb-tcp-{instance}`) | Load balancer name; other components follow it (`ig-`, `bs-`, `proxy-`, `fr-`). |
 | `--address` | ephemeral IP | Regional static external address, reserved when missing (suggested `{lb-name}-ip`). When the forwarding rule already exists, the address is reserved with its IP, in the rule's network tier. |
+| `--region` | | Not needed: the load balancer is in the region of the instance. A region that differs from it is noted and not used; `--help` does not list the flag. |
 | `--health-timeout` | `3m` | Wait for a `HEALTHY` backend (http/https). Timing out is reported `skipped` with a checklist, exit code 0. |
 | `--no-wait` / `--timeout` | wait, `10m` | `--no-wait` skips the health wait; `--timeout` bounds each operation. |
 | `--zone` / `--region` | the instance's | `--zone` pins the instance (only one in that zone is used); a different `--region` is noted and the instance's region used. |

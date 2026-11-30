@@ -184,6 +184,7 @@ Details: docs/commands.md#deploying-certificates`,
 	f := cmd.Flags()
 	f.BoolVar(&all, "all", false, "update every target whose certificate has --days days left or fewer")
 	f.IntVar(&days, "days", 0, "with --all, update at this many whole days left or fewer (default: cert.renew_days, or 30)")
+	app.FlagValue(f, "days", "days")
 	f.BoolVar(&force, "force", false, "update every matching target, whatever its certificate")
 	f.StringArrayVar(&regions, "region", nil, "region to scan, repeatable, instead of the configured ones; global: GCP's global proxies")
 	app.FlagValue(f, "region", "region")
