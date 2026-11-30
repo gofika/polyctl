@@ -262,35 +262,30 @@ func storedLabel(name, id, location, user string, more ...string) string {
 // updated_at).
 func InstancePasswordCommand(rt *Runtime, pc PasswordCommand) *cobra.Command {
 	var location string
-	long := "Show the Windows user name and password of an instance created by polyctl\n" +
-		"with --os windows. create stores them encrypted in polyctl's database\n" +
-		"(inventory.db, AES-256-GCM, with the data key in the OS keyring or\n" +
-		"credentials.json); this command decrypts and prints them. It is the only\n" +
-		"command besides an interactive create that prints a password: treat its\n" +
-		"output as a secret. It reads nothing but the local database"
-	switch {
-	case pc.Retrieve != nil:
-		long += ",\nunless the platform has to be asked (see below)"
-	case pc.Reset:
-		long += ",\nunless --reset sets a new password (see below)"
+	paragraphs := []string{
+		"Show the user name and the password of a Windows instance that polyctl\n" +
+			"created. polyctl keeps the login encrypted on this machine; this command\n" +
+			"decrypts and prints it.",
+		"<name|id> is the name or the id of the instance. On a terminal, leave it\n" +
+			"out to choose from the instances with a stored login.",
 	}
-	long += ".\n\nThe instance is given by its id or its name; on a terminal, without it the\n" +
-		"instances with stored credentials are offered (none is nothing to do), and\n" +
-		"a name stored for several instances is a pick. In the non-interactive flow\n" +
-		"a name stored for several instances is exit code 5 (pass the id"
-	if pc.LocationFlag != "" {
-		long += " or --" + pc.LocationFlag
-	}
-	long += "). An instance with no\nstored credentials is exit code 4; credentials that cannot be decrypted (the\n" +
-		"data key was removed from the credential store) are exit code 1."
 	if pc.Detail != "" {
-		long += "\n\n" + pc.Detail
+		paragraphs = append(paragraphs, pc.Detail)
 	}
+	narrow := "pass the id"
+	if pc.LocationFlag != "" {
+		narrow += " or --" + pc.LocationFlag
+	}
+	paragraphs = append(paragraphs, "In scripts:\n"+
+		"  - exit code 4: no login is stored for the instance\n"+
+		"  - exit code 5: several instances with a stored login have that name;\n"+
+		"    "+narrow)
 	cmd := &cobra.Command{
 		Use:   "password <name|id>",
-		Short: "Show the stored Windows user name and password of an instance",
-		Long:  long,
-		Example: "  polyctl " + pc.Tree + " password win-1\n" +
+		Short: "Show the stored login of a Windows instance",
+		Long:  HelpText("docs/instances.md#windows-passwords", paragraphs...),
+		Example: "  polyctl " + pc.Tree + " password win-1\n\n" +
+			"  # as JSON, for a script\n" +
 			"  polyctl " + pc.Tree + " password win-1 -o json",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 && rt.Interactive() {
@@ -424,7 +419,7 @@ func InstancePasswordCommand(rt *Runtime, pc PasswordCommand) *cobra.Command {
 		},
 	}
 	if pc.LocationFlag != "" {
-		cmd.Flags().StringVar(&location, pc.LocationFlag, "", "look only at the instances of this "+pc.LocationFlag+" (default: every "+pc.LocationFlag+")")
+		cmd.Flags().StringVar(&location, pc.LocationFlag, "", "look only at the instances of this "+pc.LocationFlag)
 	}
 	return cmd
 }
