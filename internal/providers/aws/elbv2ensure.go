@@ -95,7 +95,7 @@ What is there already is left alone: you can run it again at any time.`,
   - a target group per port, <name>-<port>-target, with the instance in it
   - the load balancer <name>-lb, internet-facing, in the instance's subnet
   - a TCP listener per port: 80 and 443, or the ports of --listener
-  <name> has at most 21 characters, so that these names fit AWS's 32.`,
+  <name> has at most 21 characters, 20 or 19 with a 4- or 5-digit port.`,
 			`--instance is the Name tag or the id of a running instance. TLS is not
 ended at the load balancer: port 443 reaches the instance as it is.`,
 			`On a terminal:
@@ -108,8 +108,8 @@ In scripts:
 DNS name and addresses. --wait-healthy also waits until the instance is
 healthy in every target group.`,
 			`Before you run it:
-  - Open the ports to the clients in the instance's security groups:
-    it sees their addresses, not the load balancer's.
+  - Open the ports to the clients in the security groups of the instance:
+    traffic arrives with the client's address, not the load balancer's.
   - Pass --sg if the load balancer needs security groups: one created
     without any can never get one.`),
 		Example: `  # show the plan, change nothing
@@ -197,7 +197,7 @@ healthy in every target group.`,
 	cmd.Flags().StringVar(&targetType, "target-type", "instance", "what to register: instance (its id) or ip (its private address)")
 	cmd.Flags().StringArrayVar(&subnets, "subnet", nil, "subnet of a new load balancer, one per zone (repeatable; default: the instance's subnet)")
 	app.FlagValue(cmd.Flags(), "subnet", "subnet")
-	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group of a new load balancer (repeatable; default: elb_security_group_ids)")
+	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group id, repeatable (default: defaults.aws.elb_security_group_ids)")
 	app.FlagValue(cmd.Flags(), "sg", "id")
 	cmd.Flags().BoolVar(&waitHealthy, "wait-healthy", false, "also wait until the instance is healthy in every target group")
 	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
