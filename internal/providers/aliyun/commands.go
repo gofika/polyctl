@@ -21,10 +21,10 @@ func Command(rt *app.Runtime) *cobra.Command {
 		Use:   "aliyun",
 		Short: "Manage Alibaba Cloud: DNS, domains, ECS, VPCs, EIPs, ALB and CAS",
 		Long: help("",
-			`Manage what Alibaba Cloud has of its own: Alibaba Cloud DNS domains and
-records, registered domains, ECS instances with their security groups
-and key pairs, VPCs and vSwitches, elastic IP addresses, Application
-Load Balancers and the certificates uploaded to CAS.`,
+			`Manage Alibaba Cloud resources: Alibaba Cloud DNS domains and records,
+registered domains, ECS instances with their security groups and key
+pairs, VPCs and vSwitches, elastic IP addresses, Application Load
+Balancers and the certificates uploaded to CAS.`,
 			`Start here:
   polyctl aliyun whoami             check the login and show the account
   polyctl aliyun ecs instance list  list the instances of your region

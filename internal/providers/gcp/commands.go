@@ -25,9 +25,9 @@ func Command(rt *app.Runtime) *cobra.Command {
 		Use:   "gcp",
 		Short: "Manage Google Cloud: Cloud DNS, Compute Engine and load balancers",
 		Long: help("",
-			`Manage what Google Cloud has of its own: Cloud DNS managed zones and
-record sets, Compute Engine instances, firewall rules, SSL certificates
-and load balancers.`,
+			`Manage Google Cloud resources: Cloud DNS managed zones and record
+sets, Compute Engine instances, firewall rules, SSL certificates and
+load balancers.`,
 			`Start here:
   polyctl gcp whoami                 check the login and show the account
   polyctl gcp compute instance list  list the instances
