@@ -73,6 +73,19 @@ func (p *Picker) next(a Asked) (any, error) {
 	return v, nil
 }
 
+// Shown is every title and option label the picker showed, one per line:
+// what tests search for text that must not be shown, such as a secret.
+func (p *Picker) Shown() string {
+	var b strings.Builder
+	for _, a := range p.Asked {
+		b.WriteString(a.Title + "\n")
+		for _, o := range a.Options {
+			b.WriteString(o.Label + "\n")
+		}
+	}
+	return b.String()
+}
+
 // HasValue reports whether v is the value of one of opts.
 func HasValue(opts []prompt.Option, v string) bool {
 	for _, o := range opts {

@@ -32,19 +32,6 @@ func envLogin(t *testing.T, p *provider, env string, pick *prompttest.Picker, st
 	return res, out.String() + stderr.String(), err
 }
 
-// labels joins the labels and titles of what a picker asked, for checks
-// that no secret is shown.
-func asked(p *prompttest.Picker) string {
-	var b strings.Builder
-	for _, a := range p.Asked {
-		b.WriteString(a.Title + "\n")
-		for _, o := range a.Options {
-			b.WriteString(o.Label + "\n")
-		}
-	}
-	return b.String()
-}
-
 // On a terminal the token of CLOUDFLARE_API_TOKEN is not used without
 // asking: the question shows what it belongs to and no secret, and is not
 // answered by the token's option. Choosing another token asks for it and
@@ -75,7 +62,7 @@ func TestLoginEnvTokenAsks(t *testing.T) {
 	if q.Default != methodToken || q.Options[1].Value != methodToken {
 		t.Errorf("default %q, options %+v: want entering another token by default", q.Default, q.Options)
 	}
-	if all := printed + asked(pick); strings.Contains(all, "good-token") || strings.Contains(all, "typed-token") {
+	if all := printed + pick.Shown(); strings.Contains(all, "good-token") || strings.Contains(all, "typed-token") {
 		t.Errorf("a token is shown: %s", all)
 	}
 }
@@ -98,7 +85,7 @@ func TestLoginEnvTokenChosen(t *testing.T) {
 	if n := f.count("GET /accounts?"); n != 1 {
 		t.Errorf("listed the accounts %d times, want once", n)
 	}
-	if strings.Contains(printed+asked(pick), "good-token") {
+	if strings.Contains(printed+pick.Shown(), "good-token") {
 		t.Errorf("the token is shown: %s", printed)
 	}
 }
@@ -137,7 +124,7 @@ func TestLoginEnvTokenInvalid(t *testing.T) {
 	if l := q.Options[0].Label; !strings.HasPrefix(l, "Use the API token from "+tokenEnv+" (not valid: ") || q.Default == app.UseEnvCredentials {
 		t.Errorf("option %q, default %q", l, q.Default)
 	}
-	if res.Secret[secretToken] != "good-token" || strings.Contains(printed+asked(pick), "stale-token") {
+	if res.Secret[secretToken] != "good-token" || strings.Contains(printed+pick.Shown(), "stale-token") {
 		t.Errorf("result %v, printed %s", res.Secret, printed)
 	}
 }
