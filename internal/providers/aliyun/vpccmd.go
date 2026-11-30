@@ -1012,7 +1012,7 @@ command again changes nothing.`,
   - A vSwitch is looked for by its name in that VPC:
     {region}-switch-{zone}, or <prefix>-<zone> with --prefix. One that
     exists is left as it is.
-  - A missing one is created on the first free /22 block of the VPC;
+  - A missing vSwitch is created on the first free /22 block of the VPC;
     --netmask sets another block size.`,
 			`A zone the region does not have is exit code 7: pass --zones.`),
 		Example: `  # the VPC of the region, zones b and c

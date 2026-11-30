@@ -264,7 +264,7 @@ func (sc SSHKeyCommand) addFlags(cmd *cobra.Command, f *sshKeyFlags) {
 	cmd.Flags().IntVar(&f.port, "port", 22, "SSH port")
 	cmd.Flags().StringVar(&f.identityFile, "identity-file", "", "private key file to log in with, instead of the key of the instance's key pair")
 	_ = cmd.MarkFlagFilename("identity-file")
-	cmd.Flags().StringVar(&f.loginUser, "login-user", "", "user to log in as (default: the default users of the image, tried in order)")
+	cmd.Flags().StringVar(&f.loginUser, "login-user", "", "user polyctl logs in as (default: the default users of the image, tried in order)")
 	cmd.Flags().BoolVar(&f.acceptNew, "accept-new-host-key", false, "trust the host key of an instance that is not in ~/.ssh/known_hosts yet")
 }
 
@@ -272,8 +272,11 @@ func (sc SSHKeyCommand) userHelp() string {
 	if sc.Metadata {
 		return "user the key logs in as (default: the user of the user@host that ends the key's comment)"
 	}
-	return "user whose keys to edit (default: the login user; another user needs sudo)"
+	return sshUserFlag
 }
+
+// sshUserFlag describes --user where the keys are edited over SSH.
+const sshUserFlag = "user whose keys to edit (default: the user polyctl logs in as; another user needs sudo)"
 
 func (sc SSHKeyCommand) use(verb string) string { return verb + " <name|id>" }
 
@@ -292,12 +295,31 @@ func (sc SSHKeyCommand) inUseHelp() string {
 	return " The key polyctl logged in with is marked \"in use\"."
 }
 
-// addUserHelp says which user a key of ssh-key add is for.
-func (sc SSHKeyCommand) addUserHelp() string {
+// sshWhose says whose authorized_keys a command edits over SSH.
+const sshWhose = "of --user (default: the user it logs in as)."
+
+// changeHelp is the "What it changes:" section of ssh-key add and remove:
+// how polyctl reaches the keys and whose keys it edits. ssh is what a
+// login over SSH does to authorized_keys ("adds the key to"), metadata the
+// lines of a platform that keeps the keys in its metadata.
+func (sc SSHKeyCommand) changeHelp(ssh, metadata string) string {
 	if sc.Metadata {
-		return "It is added for --user, else for the user of the user@host that ends\nthe comment of the key."
+		return "What it changes:\n" + metadata + "\n" +
+			"  The metadata is written through the platform: no login is needed,\n" +
+			"  and the instance need not be running."
 	}
-	return "It is added for the user polyctl logs in as; --user names another user\nof the instance."
+	return "What it changes:\n" +
+		"  Over SSH, polyctl logs in to the running instance and " + ssh + "\n" +
+		"  ~/.ssh/authorized_keys " + sshWhose + "\n" +
+		"  How it logs in: \"polyctl " + sc.Tree + " ssh-key --help\"."
+}
+
+// readHelp is the paragraph of ssh-key list about where the keys are read.
+func (sc SSHKeyCommand) readHelp() string {
+	if sc.Metadata {
+		return "The keys are read from the ssh-keys metadata of the instance and of the\nproject: no login is needed, and the instance need not be running."
+	}
+	return "polyctl logs in to the running instance over SSH and reads\n~/.ssh/authorized_keys of --user (default: the user it logs in as)."
 }
 
 // lockoutHelp is the paragraph of ssh-key remove about the keys it does
@@ -367,6 +389,7 @@ func sshKeyListCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 			"List the SSH public keys a Linux instance accepts, with the user, the\n"+
 				"type, the SHA256 fingerprint and the comment of each, and where it is\n"+
 				"kept."+sc.inUseHelp(),
+			sc.readHelp(),
 			sshKeyInstanceHelp),
 		Example: sc.example("list web-1") + "\n\n" +
 			"  # the keys of one user, as JSON\n" +
@@ -423,7 +446,7 @@ func (sc SSHKeyCommand) listUserHelp() string {
 	if sc.Metadata {
 		return "list only the keys of this user"
 	}
-	return "user whose keys to list (default: the login user; another user needs sudo)"
+	return "user whose keys to list (default: the user polyctl logs in as; another user needs sudo)"
 }
 
 func sshKeyAddCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
@@ -432,9 +455,12 @@ func sshKeyAddCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 		Use:   sc.use("add"),
 		Short: "Add an SSH public key to a Linux instance",
 		Long: HelpText(sshKeyDocs,
-			"Add an SSH public key to a Linux instance, so that its owner can log in.\n"+
-				"A key the user already has is reported unchanged, and nothing is written.",
-			"The key is --ssh-key-file <path>, or --ssh-key with the key itself.\n"+sc.addUserHelp(),
+			"Add an SSH public key to a Linux instance, so that the holder of the key\n"+
+				"can log in. A key the user already has is reported unchanged.",
+			"The key is --ssh-key-file <path>, or --ssh-key with the key itself.",
+			sc.changeHelp("adds the key to",
+				"  The key is added to the ssh-keys metadata of the instance, for\n"+
+					"  --user, else for the user of the user@host that ends its comment."),
 			"On a terminal:\n"+
 				"  Leave <name|id> out to choose the instance from a list. Without a\n"+
 				"  key flag, you choose a key of ~/.ssh/*.pub, name another file or\n"+
@@ -545,11 +571,14 @@ func sshKeyRemoveCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 		Use:   sc.use("remove"),
 		Short: "Remove SSH public keys from a Linux instance",
 		Long: HelpText(sshKeyDocs,
-			"Remove SSH public keys from a Linux instance: the owner of a removed key\n"+
-				"cannot log in with it any more. A key that is not there is reported\n"+
+			"Remove SSH public keys from a Linux instance: the holder of a removed\n"+
+				"key cannot log in with it any more. A key that is not there is reported\n"+
 				"unchanged.",
 			"Name a key by --fingerprint (as \"ssh-key list\" shows it; repeatable),\n"+
-				"by --ssh-key-file <path>, or by --ssh-key with the key itself."+sc.lockoutHelp(),
+				"by --ssh-key-file <path>, or by --ssh-key with the key itself.",
+			sc.changeHelp("removes the key from",
+				"  The key is removed from the ssh-keys metadata of the instance, for\n"+
+					"  every user that has it, or for --user only.")+sc.lockoutHelp(),
 			"On a terminal:\n"+
 				"  Leave <name|id> out to choose the instance from a list. Without a\n"+
 				"  key flag, you tick the keys to remove in a list. You confirm the\n"+
@@ -720,7 +749,7 @@ func (sc SSHKeyCommand) removeUserHelp() string {
 	if sc.Metadata {
 		return "remove the key for this user only (default: for every user that has it)"
 	}
-	return "user whose keys to edit (default: the login user; another user needs sudo)"
+	return sshUserFlag
 }
 
 // sshKeyMatch is a key to remove: by public key or by SHA256 fingerprint,

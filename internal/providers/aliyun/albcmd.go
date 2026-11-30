@@ -754,7 +754,8 @@ The two EIPs must be of the same line type (ISP).`,
   VPCs, and each missing --zone-mapping from the vSwitches and the
   idle EIPs.`,
 			`In scripts:
-  A missing one is a usage error (exit code 2); nothing is created.`,
+  <name>, --vpc and both --zone-mapping are required (exit code 2
+  without them); nothing is created.`,
 			`A name that a load balancer of the region already has is refused.
 --wait waits until the load balancer is active, about 45 seconds.`),
 		Example: `  # two zones, each with its vSwitch and its EIP; wait until it is active
@@ -1232,9 +1233,10 @@ func albListenerCreateCmd(rt *app.Runtime) *cobra.Command {
   --server-group  the server group to forward to, name or id
   --cert          for HTTPS: the id of a certificate uploaded to CAS`,
 			`On a terminal:
-  A missing one is chosen from a list, or asked for.`,
+  What you leave out of these is chosen from a list, or asked for.`,
 			`In scripts:
-  A missing one is a usage error (exit code 2).`),
+  --lb, --listener and --server-group are required, and --cert for
+  HTTPS (exit code 2 without them).`),
 		Example: `  polyctl aliyun alb listener create --lb lb-example-com \
     --listener http:80 --server-group site-a-http
 
@@ -1774,7 +1776,8 @@ and session persistence off: "server-group update" switches them on.`,
   A missing --vpc and --protocol are chosen from lists, and a missing
   name is asked for.`,
 			`In scripts:
-  A missing one is a usage error (exit code 2); nothing is created.`,
+  <name>, --vpc and --protocol are required (exit code 2 without
+  them); nothing is created.`,
 			`A name that a server group of the VPC already has is refused.`),
 		Example: `  polyctl aliyun alb server-group create site-a-http \
     --vpc cn-hongkong-vpc --protocol HTTP`,
