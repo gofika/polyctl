@@ -235,9 +235,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl completion powershell": true,
 	"polyctl completion zsh":        true,
 
-	// find
-	"polyctl find": true,
-
 	// gcp
 	"polyctl gcp":         true,
 	"polyctl gcp compute": true,
@@ -309,9 +306,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl godaddy domain unlock":    true,
 	"polyctl godaddy whoami":           true,
 
-	// inventory
-	"polyctl inventory list": true,
-
 	// namecom
 	"polyctl namecom":                  true,
 	"polyctl namecom dns create":       true,
@@ -325,9 +319,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl namecom domain ns get":    true,
 	"polyctl namecom domain unlock":    true,
 	"polyctl namecom whoami":           true,
-
-	// sync
-	"polyctl sync": true,
 }
 
 // helpCommandLine is a line that shows a command to type: those belong in

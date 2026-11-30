@@ -19,20 +19,28 @@ func newFindCmd(rt *app.Runtime) *cobra.Command {
 	var detail bool
 	cmd := &cobra.Command{
 		Use:   "find <ip|dns-name>",
-		Short: "Find the resources that hold an IP address or DNS name, in the local inventory",
-		Long: `Find the instances, load balancers, elastic / static IP addresses and database
-endpoints that hold an IP address (IPv4 or IPv6) or a DNS name, across every
-account of every profile (narrow with --profile and --platform).
+		Short: "Find the cloud resources that hold an IP address or a DNS name",
+		Long: `Find the instances, load balancers, public IP addresses and database
+endpoints that hold an IP address or a DNS name, in every account of
+every profile. --profile and --platform narrow the search.
 
-find reads the local inventory only and never syncs on its own, even when it is
-stale or finds nothing: --refresh syncs the instance, load_balancer, eip and
-db_instance sets of the selected accounts first. --detail looks up the subnet
-of each matched instance live. Several matches are not an error: the same
-private address commonly exists in several networks, and all of them are
-listed with their network.`,
+find reads the local inventory only. It never fetches by itself, also
+when the inventory is old or holds no match: --refresh fetches those
+resources from the selected accounts first.
+
+Several matches are normal, and all are listed: the same private
+address exists in many networks. No match is exit code 4.
+
+Details: docs/commands.md#finding-resources-by-ip-or-dns-name`,
 		Example: `  polyctl find 203.0.113.10
+
+  # a private address on two platforms, with the subnet of each match
   polyctl find 10.0.1.100 --platform gcp,aws --detail
+
+  # the endpoint of a database, as JSON
   polyctl find mydb.abc123.ap-east-1.rds.amazonaws.com -o json
+
+  # fetch the resources from the platforms first
   polyctl find 203.0.113.10 --refresh`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
