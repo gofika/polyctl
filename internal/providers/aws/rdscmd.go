@@ -53,16 +53,26 @@ var rdsStorageTypes = map[string]int32{"gp2": 5, "gp3": 20, "io1": 100, "io2": 1
 func rdsCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rds",
-		Short: "Amazon RDS: database instances",
-		Long:  "Amazon Relational Database Service. Only MySQL instances are created for now;\nlisting and the lifecycle commands work for any engine except Aurora.",
+		Short: "Manage RDS database instances",
+		Long: help(docRDS,
+			`Manage the database instances of Amazon RDS. polyctl creates MySQL
+instances; the other commands work with every engine except Aurora.`,
+			`Start here:
+  polyctl aws rds instance list         list the instances of your region
+  polyctl aws rds instance get <id>     show one instance
+  polyctl aws rds instance create <id>  create a MySQL instance`),
 	}
 	inst := &cobra.Command{
 		Use:   "instance",
-		Short: "RDS database instances: list, get, create, start, stop, resize, delete, ensure",
-		Long: `RDS database instances. An instance is named by its identifier, or by its
-endpoint DNS name (identifiers cannot hold a dot): the inventory tells which
-account and region hold it, as for domains. The inventory (db_instance)
-holds the instances of every enabled region.`,
+		Short: "Create, inspect, start, stop, resize and delete RDS instances",
+		Long: help(docRDS,
+			`Create, inspect, start, stop, resize and delete RDS database instances.`,
+			`An instance is named by its identifier, or by the DNS name of its
+endpoint. polyctl finds its account and region itself, in the AWS
+accounts of all your profiles. --profile limits the search to one.`,
+			`An identifier that several instances have is asked about on a terminal.
+In scripts it is exit code 5: pass --profile or --region.`,
+			dbRestartHelp),
 	}
 	inst.AddCommand(rdsListCmd(rt), rdsGetCmd(rt), rdsCreateCmd(rt), rdsPowerCmd(rt, true), rdsPowerCmd(rt, false),
 		rdsResizeCmd(rt), rdsDeleteCmd(rt), rdsEnsureCmd(rt))
@@ -465,15 +475,23 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 	var state, class, name, region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List RDS instances (the inventory caches every region)",
-		Long: `List the RDS instances of the profile's region from the local inventory,
-which holds those of every enabled region; --region <r> shows another region
-and --region all every region. --refresh reads AWS again, --offline reads
-only the inventory. --state keeps instances in that status (available,
-stopped, creating, ...), --class those of that class, --name those whose
-identifier matches the glob pattern (db-*).`,
-		Example: "  polyctl aws rds instance list --state available\n  polyctl aws rds instance list --name 'db-test-*' --region all -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the RDS instances of a region",
+		Long: help(docRDS,
+			`List the RDS instances of your default region, in every status.`,
+			app.HelpFill(app.InventoryHelp("instances", "AWS")+" --region <region> shows another region, and --region all every region."),
+			`Filters:
+  --state  an RDS status, such as available or stopped
+  --class  an instance class, such as db.t3.micro
+  --name   an identifier, or a pattern with * and ?`,
+			`An instance must match every filter you give.`),
+		Example: `  polyctl aws rds instance list
+
+  # the instances that run
+  polyctl aws rds instance list --state available
+
+  # those named db-test-..., in every region, as JSON
+  polyctl aws rds instance list --name 'db-test-*' --region all -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if name != "" {
@@ -554,10 +572,10 @@ identifier matches the glob pattern (db-*).`,
 			return rt.Render(out, func() output.Grid { return dbListGrid(out) })
 		},
 	}
-	cmd.Flags().StringVar(&state, "state", "", "only instances in this status (the RDS status as it is: available, stopped, ...)")
-	cmd.Flags().StringVar(&class, "class", "", "only instances of this class (db.t3.micro, ...)")
-	cmd.Flags().StringVar(&name, "name", "", "only instances whose identifier matches this glob pattern")
-	cmd.Flags().StringVar(&region, "region", "", "region to show (default: the profile's), or all")
+	cmd.Flags().StringVar(&state, "state", "", "only instances in this RDS status, such as available or stopped")
+	cmd.Flags().StringVar(&class, "class", "", "only instances of this class, such as db.t3.micro")
+	cmd.Flags().StringVar(&name, "name", "", "only instances of this identifier; * and ? make it a pattern")
+	cmd.Flags().StringVar(&region, "region", "", "region to list instead of your default region, or all for every region")
 	return cmd
 }
 
@@ -567,14 +585,18 @@ func rdsGetCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "get <id|endpoint-dns>",
-		Short: "Show an RDS instance",
-		Long: `Show an RDS instance, named by its identifier or its endpoint DNS name. The
-account and region come from the inventory (synced once when it does not know
-the instance; several matches are exit code 5: pass --profile and/or
---region). The instance is read live; with --offline the inventory's copy is
-shown.`,
-		Example: "  polyctl aws rds instance get db-prod-01 -o json\n  polyctl aws rds instance get db-prod-01.abc123.eu-west-1.rds.amazonaws.com",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show one RDS instance",
+		Long: help(docRDS,
+			`Show an RDS instance: its class, status, engine, storage and endpoint,
+its network and backup settings, and its tags.`,
+			readLiveHelp,
+			dbArgHelp),
+		Example: `  polyctl aws rds instance get db-prod-01
+
+  # by the DNS name of its endpoint, as JSON
+  polyctl aws rds instance get \
+    db-prod-01.abc123.eu-west-1.rds.amazonaws.com -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := dbArg(ctx, rt, args, region, "AWS RDS instance", nil)
@@ -611,7 +633,7 @@ shown.`,
 			return rt.Render(d, func() output.Grid { return dbDetailGrid(d) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	return cmd
 }
 
@@ -752,31 +774,36 @@ func rdsCreateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <id>",
 		Short: "Create a MySQL RDS instance and wait for its endpoint",
-		Long: `Create a MySQL RDS instance in the account of --profile and the region of
---region (or the profile's). --size (GB) and --az are required: put the
-instance in the availability zone of the instances that use it, as traffic
-across zones costs money. The master password comes from --password-stdin or
---password-env <VAR>, never from an argument. On a terminal a missing <id>,
---size and --az are asked (the zones offering the class with the storage
-type), and without either password flag the password is typed twice without
-echo.
+		Long: help(docRDS,
+			`Create the MySQL RDS instance <id>, wait until it is available and
+print its endpoint.`,
+			`What it needs:
+  --size      the storage to allocate, in GB
+  --az        the availability zone. Take the zone of the instances
+              that use the database: traffic between zones costs money.
+  a password  for the master user, from --password-stdin or from
+              --password-env <VAR>; it is never an argument`,
+			`What you get without other flags:
+  the newest MySQL 8.0 on a db.m5.large, gp3 storage that grows up to
+  1000 GB, 7 days of backups, the master user admin, no public address.
+  defaults.aws.rds in config.yaml changes these defaults.`,
+			`On a terminal:
+  A missing <id>, --size and --az are asked for. Without a password
+  flag you type the password twice; it is not shown.
 
-The version is --engine-version, or with latest (the default) the newest
-available version of --major (default 8.0, defaults.aws.rds.default_major),
-compared number by number; a plain version wins over an -rds.<date> build of
-the same version. --class defaults to defaults.aws.rds.default_class (built-in
-db.m5.large), --storage-type to gp3, --max-size (storage autoscaling limit) to
-1000 GB (0 turns autoscaling off), --subnet-group, --security-group and
---parameter-group to defaults.aws.rds.*; without them AWS uses the default VPC
-and its default subnet group. Tags: Name=<id>, defaults.aws.tags,
-defaults.aws.rds.default_tags, then --tag. An instance of that identifier is
-exit code 1. create waits until the instance is available (30 second polls,
---timeout 30m; --wait=false returns at once) and prints its endpoint:
-RDS_ENDPOINT=... and RDS_PORT=... lines, or {"id", "endpoint", "port",
-"engine_version", "status"} with -o json. A wait that runs out of time keeps
-the instance.`,
-		Example: "  RDS_PW=... polyctl aws rds instance create db-test-01 --size 50 --az eu-west-1a --password-env RDS_PW --major 8.0 --class db.t3.medium\n" +
-			"  printf '%s\\n' \"$PW\" | polyctl aws rds instance create db-test-01 --size 20 --az eu-west-1a --password-stdin --dry-run",
+In scripts:
+  <id>, --size, --az and a password flag are required (exit code 2
+  without them).`,
+			`The endpoint is printed as RDS_ENDPOINT=... and RDS_PORT=... lines. An
+identifier that an instance of the region already has is refused. If
+the wait runs out of time, the instance is kept.`),
+		Example: `  # the password from an environment variable
+  RDS_PW=... polyctl aws rds instance create db-test-01 --size 50 \
+    --az eu-west-1a --password-env RDS_PW --class db.t3.medium
+
+  # the password on stdin; show the plan, create nothing
+  printf '%s\n' "$PW" | polyctl aws rds instance create db-test-01 \
+    --size 20 --az eu-west-1a --password-stdin --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -950,26 +977,26 @@ the instance.`,
 		},
 	}
 	f := cmd.Flags()
-	f.Int32Var(&size, "size", 0, "allocated storage in GB (required)")
-	f.StringVar(&az, "az", "", "availability zone (required; the zone of the instances that use the database)")
+	f.Int32Var(&size, "size", 0, "storage to allocate, in GB")
+	f.StringVar(&az, "az", "", "availability zone; take the zone of the instances that use the database")
 	f.BoolVar(&passwordStdin, "password-stdin", false, "read the master password from stdin")
-	f.StringVar(&passwordEnv, "password-env", "", "read the master password from this environment variable")
-	f.StringVar(&engine, "engine", rdsEngineMySQL, "database engine (only mysql for now)")
-	f.StringVar(&version, "engine-version", "latest", "engine version (8.0.36, ...), or latest: the newest of --major")
-	f.StringVar(&major, "major", rdsDefaultMajor, "major version that latest picks from (X.Y; default defaults.aws.rds.default_major, else 8.0)")
-	f.StringVar(&class, "class", "", "instance class (default defaults.aws.rds.default_class, else "+rdsDefaultClass+")")
-	f.StringVar(&user, "master-user", rdsDefaultMasterUser, "master user name")
-	f.Int32Var(&maxSize, "max-size", rdsDefaultMaxSize, "storage autoscaling limit in GB (0: no autoscaling)")
-	f.StringVar(&storageType, "storage-type", "", "storage type: gp2, gp3, io1, io2 or standard (default defaults.aws.rds.default_storage_type, else gp3)")
-	f.StringVar(&subnetGroup, "subnet-group", "", "DB subnet group (default defaults.aws.rds.subnet_group)")
-	f.StringSliceVar(&securityGroups, "security-group", nil, "VPC security group id (repeatable; default defaults.aws.rds.security_group_ids)")
-	f.StringVar(&parameterGroup, "parameter-group", "", "DB parameter group (default defaults.aws.rds.parameter_group)")
-	f.Int32Var(&retention, "backup-retention", rdsDefaultRetention, "days automated backups are kept")
-	f.StringVar(&backupWindow, "backup-window", rdsDefaultBackupWin, "daily backup window, hh:mm-hh:mm UTC")
-	f.StringVar(&maintWindow, "maintenance-window", rdsDefaultMaintWin, "weekly maintenance window, ddd:hh:mm-ddd:hh:mm UTC")
-	f.StringArrayVar(&tags, "tag", nil, "tag key=value (repeatable; overrides a default tag of the same key)")
-	f.BoolVar(&public, "public", false, "make the instance publicly accessible")
-	f.StringVar(&region, "region", "", "region (default: the profile's)")
+	f.StringVar(&passwordEnv, "password-env", "", "read the master password from this environment variable, <VAR>")
+	f.StringVar(&engine, "engine", rdsEngineMySQL, "database engine; only mysql can be created")
+	f.StringVar(&version, "engine-version", "latest", "engine version such as 8.0.36, or latest: the newest of --major")
+	f.StringVar(&major, "major", rdsDefaultMajor, "major version that latest picks from, X.Y")
+	f.StringVar(&class, "class", "", "instance class (default: defaults.aws.rds.default_class, else "+rdsDefaultClass+")")
+	f.StringVar(&user, "master-user", rdsDefaultMasterUser, "name of the master user")
+	f.Int32Var(&maxSize, "max-size", rdsDefaultMaxSize, "size the storage may grow to, in GB; 0 keeps it from growing")
+	f.StringVar(&storageType, "storage-type", "", "storage type: gp2|gp3|io1|io2|standard (default: gp3)")
+	f.StringVar(&subnetGroup, "subnet-group", "", "DB subnet group (default: defaults.aws.rds.subnet_group)")
+	f.StringSliceVar(&securityGroups, "security-group", nil, "VPC security group id (repeatable; default: defaults.aws.rds.security_group_ids)")
+	f.StringVar(&parameterGroup, "parameter-group", "", "DB parameter group (default: defaults.aws.rds.parameter_group)")
+	f.Int32Var(&retention, "backup-retention", rdsDefaultRetention, "days the automated backups are kept")
+	f.StringVar(&backupWindow, "backup-window", rdsDefaultBackupWin, "daily backup window in UTC, hh:mm-hh:mm")
+	f.StringVar(&maintWindow, "maintenance-window", rdsDefaultMaintWin, "weekly maintenance window in UTC, ddd:hh:mm-ddd:hh:mm")
+	f.StringArrayVar(&tags, "tag", nil, "tag key=value (repeatable); it replaces a default tag of the same key")
+	f.BoolVar(&public, "public", false, "give the instance a public address")
+	f.StringVar(&region, "region", "", "region of the instance, instead of your default region")
 	app.AddWaitFlags(cmd, &wf, true, rdsCreateTimeout)
 	return cmd
 }
@@ -983,24 +1010,31 @@ func rdsPowerCmd(rt *app.Runtime, start bool) *cobra.Command {
 	if start {
 		verb, want, going, from = "start", dbAvailable, dbStarting, dbStopped
 	}
-	long := `Start a stopped RDS instance. An available instance is reported unchanged
-and nothing is sent; a starting one too (--wait waits until it is available).
-Any other status is exit code 1. --wait waits until the instance is available
-(15 second polls, --timeout 30m).`
+	short := "Start a stopped RDS instance"
+	long := help(docRDS,
+		`Start a stopped RDS instance. An instance that is available or starting
+already is reported unchanged; one in any other status is refused.`,
+		dbArgHelp,
+		`--wait waits until the instance is available.`)
 	if !start {
-		long = `Stop an available RDS instance (no snapshot is taken). A stopped instance is
-reported unchanged and nothing is sent; a stopping one too (--wait waits until
-it is stopped). Any other status is exit code 1. --wait waits until the
-instance is stopped (15 second polls, --timeout 30m). AWS starts a stopped
-instance again after 7 days: run ` + "`rds instance ensure <id> --state stopped`" + `
-daily (cron) to keep it stopped.`
+		short = "Stop an available RDS instance"
+		long = help(docRDS,
+			`Stop an available RDS instance. No snapshot is taken. An instance that
+is stopped or stopping already is reported unchanged; one in any other
+status is refused.`,
+			dbRestartHelp,
+			dbArgHelp,
+			`--wait waits until the instance is stopped.`)
 	}
 	cmd := &cobra.Command{
-		Use:     verb + " <id|endpoint-dns>",
-		Short:   strings.ToUpper(verb[:1]) + verb[1:] + " an RDS instance",
-		Long:    long,
-		Example: "  polyctl aws rds instance " + verb + " db-test-01 --wait",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Use:   verb + " <id|endpoint-dns>",
+		Short: short,
+		Long:  long,
+		Example: "  polyctl aws rds instance " + verb + ` db-test-01
+
+  # wait until it is ` + want + `
+  polyctl aws rds instance ` + verb + " db-test-01 --wait",
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)
@@ -1077,7 +1111,7 @@ daily (cron) to keep it stopped.`
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	app.AddWaitFlags(cmd, &wf, false, rdsPowerTimeout)
 	return cmd
 }
@@ -1089,16 +1123,25 @@ func rdsResizeCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "resize <id|endpoint-dns> --class <db.xxx>",
-		Short: "Change the class of an RDS instance and wait for it",
-		Long: `Change the class of an RDS instance at once (ApplyImmediately). This restarts
-the instance: a few minutes of downtime, a failover for Multi-AZ. The same
-class is reported unchanged. An instance that is not available is waited for
-first; a stopped one is exit code 1 (start it first). resize waits until the
-new class is in place and the instance is available again (15 second polls,
---timeout 60m; --no-wait returns at once). AWS checks that the class fits the
-engine and storage.`,
-		Example: "  polyctl aws rds instance resize db-test-01 --class db.m5.xlarge",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Change the class of an RDS instance",
+		Long: help(docRDS,
+			`Change the class of an RDS instance, at once. The instance restarts:
+expect a few minutes of downtime, or a failover with Multi-AZ. The
+command does not ask before it does this.`,
+			dbArgHelp,
+			`On a terminal:
+  Without --class you choose the new class from a list.
+
+In scripts:
+  --class is required (exit code 2 without it).`,
+			`A stopped instance is refused: start it first. The command waits until
+the new class is in place and the instance is available again;
+--no-wait returns at once.`),
+		Example: `  polyctl aws rds instance resize db-test-01 --class db.m5.xlarge
+
+  # show the change and make none
+  polyctl aws rds instance resize db-test-01 --class db.m5.xlarge --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			class = strings.TrimSpace(class)
@@ -1205,8 +1248,8 @@ engine and storage.`,
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&class, "class", "", "the new instance class (required)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().StringVar(&class, "class", "", "new instance class, such as db.m5.xlarge")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	app.AddWaitFlags(cmd, &wf, true, rdsResizeTimeout)
 	return cmd
 }
@@ -1234,18 +1277,27 @@ func rdsDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "delete <id|endpoint-dns>",
-		Short: "Delete an RDS instance, with a final snapshot (asks first)",
-		Long: `Delete an RDS instance. A final snapshot is taken unless --skip-final-snapshot:
-<id>-final-snapshot, or --final-snapshot <name>. A snapshot of that name that
-exists already is exit code 1 before anything changes. Automated backups are
-deleted with the instance (the AWS default). The instance, its status, its
-deletion protection and the snapshot are shown, then a confirmation is asked
-(default no; --yes skips it, and the non-interactive flow needs --yes). With
-deletion protection on, it is switched off first, unless --keep-protection
-(then exit code 1). An instance being deleted is reported unchanged. --wait
-waits until the instance is gone (30 second polls, --timeout 60m).`,
-		Example: "  polyctl aws rds instance delete db-test-01 --yes\n  polyctl aws rds instance delete db-test-01 --skip-final-snapshot --yes --wait",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete an RDS instance, with a final snapshot",
+		Long: help(docRDS,
+			`Delete an RDS instance. A final snapshot named <id>-final-snapshot is
+taken first. The automated backups are deleted with the instance.`,
+			`Final snapshot:
+  --final-snapshot <name>  give the snapshot another name
+  --skip-final-snapshot    take none: the data is gone for good`,
+			dbArgHelp,
+			confirmHelp(`  The instance is shown with its status, its deletion protection and
+  the final snapshot, and you confirm the deletion.`),
+			`Deletion protection is switched off for you. With --keep-protection it
+stays, and a protected instance is not deleted. --wait waits until the
+instance is gone.`),
+		Example: `  polyctl aws rds instance delete db-test-01
+
+  # in a script: no question, no snapshot, and wait until it is gone
+  polyctl aws rds instance delete db-test-01 --skip-final-snapshot --yes --wait
+
+  # show what would be deleted, and delete nothing
+  polyctl aws rds instance delete db-test-01 --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if skip && cmd.Flags().Changed("final-snapshot") {
@@ -1370,10 +1422,10 @@ waits until the instance is gone (30 second polls, --timeout 60m).`,
 			return rt.RenderReport(platform.Report{Target: target, Changes: changes})
 		},
 	}
-	cmd.Flags().StringVar(&snapshot, "final-snapshot", "", "name of the final snapshot (default <id>-final-snapshot)")
+	cmd.Flags().StringVar(&snapshot, "final-snapshot", "", "name of the final snapshot (default: <id>-final-snapshot)")
 	cmd.Flags().BoolVar(&skip, "skip-final-snapshot", false, "take no final snapshot: the data is gone for good")
-	cmd.Flags().BoolVar(&keepProtection, "keep-protection", false, "leave deletion protection on: a protected instance is then not deleted (exit code 1)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: look it up in the inventory of every account)")
+	cmd.Flags().BoolVar(&keepProtection, "keep-protection", false, "leave deletion protection on; a protected instance is then not deleted")
+	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	app.AddWaitFlags(cmd, &wf, false, rdsDeleteTimeout)
 	return cmd
 }

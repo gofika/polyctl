@@ -188,28 +188,37 @@ func rdsEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var continueOnError bool
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
-		Use:   "ensure <id|endpoint-dns>... --state stopped|running",
-		Short: "Keep RDS instances stopped (or running); run it daily",
-		Long: `Bring RDS instances to a state and keep them there; a second run changes
-nothing. --state stopped stops available instances; stopped and stopping ones
-are unchanged; an instance that is starting, modifying, backing up or the like
-is waited for until it is available, then stopped. --state running (alias
-available) is the mirror image. Instances being created or deleted, failed or
-otherwise broken are skipped and count as failures. ensure waits until the
-state is reached (--no-wait returns once the request is sent; --timeout 30m
-bounds each wait).
+		Use:   "ensure <id|endpoint-dns>... --state <state>",
+		Short: "Keep RDS instances stopped, or running",
+		Long: help(docRDS,
+			`Bring RDS instances to a state, stopped or running. An instance that is
+there already is left alone, so you can run the command as often as you
+like.`,
+			`AWS starts a stopped instance again after 7 days. To keep instances
+stopped, run this command every day, from cron.`,
+			`An instance that is busy (starting, modifying, backing up) is waited
+for, then stopped or started. One that is being created or deleted, or
+has failed, is skipped and counts as a failure.`,
+			`On a terminal:
+  A missing --state and missing instances are chosen from lists.
 
-AWS starts a stopped instance again after 7 days, so one run is not enough:
-run ensure --state stopped every day, for example from cron:
+In scripts:
+  --state and an instance are required (exit code 2 without them).`,
+			`Exit codes:
+  0  every instance is as asked
+  4  every failure is an instance that does not exist
+  1  any other failure`,
+			`After a failure the other instances are still handled, unless you pass
+--continue-on-error=false.`),
+		Example: `  # stop two instances, if they run
+  polyctl aws rds instance ensure db-test-01 db-test-02 --state stopped
 
-  0 3 * * * polyctl aws rds instance ensure db-test-01 db-test-02 --state stopped
+  # from cron, every day at 03:00
+  0 3 * * * polyctl aws rds instance ensure db-test-01 --state stopped
 
-Every instance is handled even when one fails (--continue-on-error=false stops
-at the first failure); the failures are listed at the end. Exit code: 0 when
-all are as asked, 4 when every failure is a missing instance, 1 otherwise.
-A failure is sent to hooks.on_failure.`,
-		Example: "  polyctl aws rds instance ensure db-test-01 db-test-02 --state stopped\n  polyctl aws rds instance ensure db-test-01 --state stopped --dry-run -o json",
-		Args:    app.MinArgsOrInteractive(rt, 1),
+  # show what would change, as JSON
+  polyctl aws rds instance ensure db-test-01 --state stopped --dry-run -o json`,
+		Args: app.MinArgsOrInteractive(rt, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if strings.TrimSpace(state) == "" && rt.Interactive() {
@@ -326,9 +335,9 @@ A failure is sent to hooks.on_failure.`,
 			return final
 		},
 	}
-	cmd.Flags().StringVar(&state, "state", "", "the state to bring the instances to: stopped or running (required)")
+	cmd.Flags().StringVar(&state, "state", "", "state to bring the instances to: stopped|running")
 	cmd.Flags().BoolVar(&continueOnError, "continue-on-error", true, "go on with the other instances after a failure")
-	cmd.Flags().StringVar(&region, "region", "", "region of the instances (default: look them up in the inventory of every account)")
+	cmd.Flags().StringVar(&region, "region", "", "look for the instances in this region only, in the account of the profile")
 	app.AddWaitFlags(cmd, &wf, true, rdsEnsureTimeout)
 	return cmd
 }
