@@ -27,18 +27,23 @@ const casOnlyALBNote = "note: only ALB listeners were checked for references"
 func newCASCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cas",
-		Short: "Certificate Management Service (CAS)",
-		Long: `Certificate Management Service (CAS): the certificates uploaded to the
-account, which ALB listeners reference by id.
-
-An account has two separate certificate stores: cas.aliyuncs.com and
-cas.ap-southeast-1.aliyuncs.com; a certificate uploaded to one is missing
-from the other. polyctl uses the Singapore store for a profile whose region
-is cn-hongkong (ALB listeners there take "<id>-ap-southeast-1"), the central
-store otherwise. defaults.aliyun.cas_region and defaults.aliyun.cas_endpoint
-in config.yaml override the region and the endpoint.`,
+		Short: "Manage the certificates uploaded to CAS",
+		Long: help(docCAS,
+			`Manage the certificates uploaded to Certificate Management Service
+(CAS). An HTTPS listener of ALB uses such a certificate by its id.`,
+			`Start here:
+  polyctl aliyun cas certificate list           list the certificates
+  polyctl aliyun cas certificate upload <name>  upload one`,
+			`Stores:
+  An account has two certificate stores, and a certificate uploaded to
+  one is missing in the other. polyctl uses the Singapore store when
+  the region of your login is cn-hongkong, else the central one;
+  defaults.aliyun.cas_region in config.yaml names another.`),
 	}
-	cert := &cobra.Command{Use: "certificate", Short: "Uploaded certificates (account-wide)"}
+	cert := &cobra.Command{Use: "certificate", Short: "List, upload and delete uploaded certificates",
+		Long: help(docCAS,
+			`List, upload and delete the certificates you uploaded to CAS.
+Certificates bought or issued in CAS are not shown.`)}
 	cert.AddCommand(casListCmd(rt), casUploadCmd(rt), casDeleteCmd(rt))
 	cmd.AddCommand(cert)
 	return cmd
@@ -111,20 +116,22 @@ func casListCmd(rt *app.Runtime) *cobra.Command {
 	var within int
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the uploaded certificates with their expiry (cached locally)",
-		Long: `List the certificates uploaded to CAS (OrderType UPLOAD: neither the free
-nor the bought certificate orders), every page, with their common name,
-start and end dates (UTC dates, as CAS reports them) and the whole days to
-their end date. The list is cached in the local inventory.
+		Short: "List the uploaded certificates with their expiry",
+		Long: help(docCAS,
+			`List the certificates uploaded to CAS, with their common name, their
+start and end date (UTC) and the days left.`,
+			inventoryHelp("certificates"),
+			`Filters:
+  --name            certificates whose name contains the text
+  --expired         certificates that have expired
+  --expires-within  certificates with at most that many days left,
+                    expired ones included`,
+			`A certificate counts as expired from 00:00 UTC of its end date.`),
+		Example: `  polyctl aliyun cas certificate list
 
-A certificate counts as expired from 00:00 UTC of its end date on (CAS keeps
-dates only), and so does one without an end date. --expired keeps the
-expired ones, --expires-within <days> those with at most that many days
-left (expired ones included), --name those whose name holds the text. No
-certificate is [], a note on stderr and exit code 0. A RAM user without CAS
-permissions is exit code 3.`,
-		Example: "  polyctl aliyun cas certificate list --expires-within 30",
-		Args:    cobra.NoArgs,
+  # those that expire within 30 days, as JSON
+  polyctl aliyun cas certificate list --expires-within 30 -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			filterWithin := cmd.Flags().Changed("expires-within")
 			if filterWithin && within < 0 {
@@ -180,9 +187,9 @@ permissions is exit code 3.`,
 			})
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "", "only the certificates whose name holds this text")
+	cmd.Flags().StringVar(&name, "name", "", "only the certificates whose name contains this text")
 	cmd.Flags().BoolVar(&expired, "expired", false, "only the expired certificates")
-	cmd.Flags().IntVar(&within, "expires-within", 0, "only the certificates with at most this many days left (expired ones included)")
+	cmd.Flags().IntVar(&within, "expires-within", 0, "only the certificates with at most this many days left, expired ones included")
 	return cmd
 }
 
@@ -250,30 +257,31 @@ func casUploadCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "upload <name>",
 		Short: "Upload a certificate, or reuse the one of that name",
-		Long: `Upload the certificate chain --cert (PEM, leaf first: fullchain.pem) with its
-unencrypted PEM private key --key under <name>; "-" reads one of them from
-stdin. The files are checked before anything is sent: unreadable PEM, an
-encrypted key, a key that does not belong to the first certificate and an
-expired certificate are exit code 2.
+		Long: help(docCAS,
+			`Upload a certificate with its private key to CAS under <name>. ALB
+listeners can use its id at once.`,
+			`What it needs:
+  --cert  the certificate chain, PEM, leaf first (fullchain.pem)
+  --key   the private key, PEM, not encrypted (privkey.pem)
+  "-" reads one of the two from stdin.`,
+			`Names:
+  CAS tells certificates apart by name only: when one of that name
+  exists, it is reused as it is and nothing is uploaded. So put the
+  expiry date in the name, upload_<domain>_<YYYY-MM-DD>: a renewed
+  certificate then gets a new name.`,
+			`On a terminal:
+  Missing files are asked for, and a missing name too, with that name
+  proposed.`,
+			`In scripts:
+  <name>, --cert and --key are required (exit code 2 without them).`,
+			`The files are checked before anything is sent: a key that does not
+belong to the certificate, or an expired certificate, is refused.`),
+		Example: `  polyctl aliyun cas certificate upload upload_example.com_2027-02-01 \
+    --cert fullchain.pem --key privkey.pem
 
-Names are unique within a CAS store, and certificates are told apart by
-name only: when an uploaded certificate has the name already, it is reused
-as it is (unchanged, with its id), whatever it holds. Name certificates
-after their expiry, upload_<root domain>_<YYYY-MM-DD> (the date of NotAfter,
-UTC), so that a renewed certificate gets a new name and is uploaded while
-the same one is reused. CAS does not refuse the same certificate under
-another name.
-
-The upload is synchronous: the id can be used by ALB listeners at once.
--o json prints the change report; --dry-run checks the files, reads the
-list and reports what it would do.
-
-On a terminal a missing --cert and --key are asked for as file paths, each
-checked as it is typed (the key against the certificate), and a missing
-<name> is asked for with upload_<root domain>_<YYYY-MM-DD> of the
-certificate proposed.`,
-		Example: `  polyctl aliyun cas certificate upload upload_example.com_2027-02-01 --cert fullchain.pem --key privkey.pem --dry-run
-  polyctl aliyun cas certificate upload upload_example.com_2027-02-01 --cert fullchain.pem --key privkey.pem -o json`,
+  # check the files and show what would happen
+  polyctl aliyun cas certificate upload upload_example.com_2027-02-01 \
+    --cert fullchain.pem --key privkey.pem --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -332,8 +340,8 @@ certificate proposed.`,
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&certFile, "cert", "", "PEM certificate chain, leaf first (fullchain.pem); - reads stdin")
-	cmd.Flags().StringVar(&keyFile, "key", "", "unencrypted PEM private key; - reads stdin")
+	cmd.Flags().StringVar(&certFile, "cert", "", "PEM file of the certificate chain, leaf first (fullchain.pem); - reads stdin")
+	cmd.Flags().StringVar(&keyFile, "key", "", "PEM file of the unencrypted private key; - reads stdin")
 	return cmd
 }
 
@@ -435,34 +443,32 @@ func casDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var regions []string
 	cmd := &cobra.Command{
 		Use:   "delete [<cert-id>]",
-		Short: "Delete an uploaded certificate no ALB listener uses, or every expired one (asks first)",
-		Long: `Delete the uploaded certificate <cert-id> (an integer), or with --expired
-(and no id) every uploaded certificate that has expired (from 00:00 UTC of
-its end date on). On a terminal, without either, "All expired certificates
-(N)" and the uploaded certificates are offered.
-
-CAS deletes a certificate that a listener still uses without a word, and
-the listener keeps a dangling id. So polyctl first reads the HTTPS and QUIC
-listeners of the account's ALB load balancers, in every region of the
-account or in the --region ones, and refuses to delete a certificate one of
-them holds (as its default, an additional or a CA certificate): exit code 1,
-naming every listener. With --expired such a
-certificate is skipped (and reported), and the others are deleted. When the
-listeners of a region cannot be read, nothing is deleted: exit code 3 for a
-permission denial, 1 otherwise, naming the region (a region of the account
-without an ALB endpoint has no listeners; a --region one must be readable).
-Only ALB listeners are
-checked (classic load balancers, API gateways, WAF and other products are
-not), which a note on stderr says.
-
---force deletes without the check: listeners that use the certificate stop
-working. A confirmation is asked first (default no; --yes skips it, and the
-non-interactive flow needs --yes). A missing certificate is exit code 4; a
-deletion of --expired that fails is reported, the others go on, and the
-command ends with exit code 1. --dry-run runs the check (it only reads) and
-reports what would be deleted, skipped or refused, without asking.`,
+		Short: "Delete an uploaded certificate, or every expired one",
+		Long: help(docCAS,
+			`Delete the uploaded certificate <cert-id>, or with --expired every
+uploaded certificate that has expired. "cas certificate list" shows
+the ids.`,
+			`A certificate in use:
+  CAS deletes a certificate that a listener still uses without a word.
+  So polyctl first reads the HTTPS and QUIC listeners of your ALB load
+  balancers, and does not delete a certificate one of them uses.
+  Other products are not checked. --force deletes without the check:
+  listeners that use the certificate stop working.`,
+			`On a terminal:
+  Without <cert-id> or --expired, you choose what to delete from a
+  list. The certificates are shown and you confirm the deletion.`,
+			`In scripts:
+  <cert-id> or --expired is required, and --yes (exit code 2 without
+  them).`,
+			`--region limits the regions whose listeners are read. --dry-run runs
+the check and reports what would be deleted.`),
 		Example: `  polyctl aliyun cas certificate delete 1234567
-  polyctl aliyun cas certificate delete --expired -y`,
+
+  # every expired certificate that no listener uses, without the question
+  polyctl aliyun cas certificate delete --expired --yes
+
+  # show what would be deleted, skipped or refused
+  polyctl aliyun cas certificate delete --expired --dry-run`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -520,7 +526,7 @@ reports what would be deleted, skipped or refused, without asking.`,
 			return fmt.Errorf("%w: certificate %s is not in the CAS store %s (aliyun/%s)", platform.ErrNotFound, id, s.Endpoint, p.Name)
 		},
 	}
-	cmd.Flags().BoolVar(&expired, "expired", false, "delete every expired uploaded certificate (without <cert-id>)")
+	cmd.Flags().BoolVar(&expired, "expired", false, "delete every uploaded certificate that has expired, instead of <cert-id>")
 	cmd.Flags().BoolVar(&force, "force", false, "delete without checking whether ALB listeners use the certificate")
 	cmd.Flags().StringSliceVar(&regions, "region", nil, "regions whose ALB listeners are checked (default: every region of the account)")
 	return cmd

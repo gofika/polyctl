@@ -55,13 +55,7 @@ var helpLongAllowed = map[string]string{
 // with a command path prefix, or "all" for every command. To print this
 // list as it would be generated from the tree today, run it with
 // POLYCTL_HELP_LINT=todo.
-var helpStyleTodo = map[string]bool{
-	// aliyun
-	"polyctl aliyun cas":                    true,
-	"polyctl aliyun cas certificate delete": true,
-	"polyctl aliyun cas certificate list":   true,
-	"polyctl aliyun cas certificate upload": true,
-}
+var helpStyleTodo = map[string]bool{}
 
 // helpCommandLine is a line that shows a command to type: those belong in
 // Example.
