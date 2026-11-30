@@ -253,19 +253,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl godaddy domain lock":      true,
 	"polyctl godaddy domain ns get":    true,
 	"polyctl godaddy domain unlock":    true,
-
-	// namecom
-	"polyctl namecom":                  true,
-	"polyctl namecom dns create":       true,
-	"polyctl namecom dns delete":       true,
-	"polyctl namecom dns list":         true,
-	"polyctl namecom domain":           true,
-	"polyctl namecom domain autorenew": true,
-	"polyctl namecom domain check":     true,
-	"polyctl namecom domain get":       true,
-	"polyctl namecom domain lock":      true,
-	"polyctl namecom domain ns get":    true,
-	"polyctl namecom domain unlock":    true,
 }
 
 // helpCommandLine is a line that shows a command to type: those belong in
