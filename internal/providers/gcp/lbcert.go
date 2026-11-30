@@ -351,18 +351,19 @@ func lbCertSetCmd(rt *app.Runtime) *cobra.Command {
 			`Where the certificate comes from:
   - the certificate store of "polyctl cert", by default. It is issued
     or renewed first when it has --days days left or fewer.
-  - --cert-file and --key-file, when you pass them. They must cover
-    --domain.`,
+  - --cert-file and --key-file when you pass them; they must cover --domain`,
 			`What it changes:
-  - The certificate is uploaded as <domain>-cert-<YYYYMMDD>, with the
-    dots of the domain written as hyphens.
+  - It is uploaded as <domain>-cert-<YYYYMMDD>, dots written as hyphens.
   - On every HTTPS proxy it replaces the certificates of that domain;
     those of other domains stay. The replaced ones are deleted, unless
     you pass --keep-old.
   - A regional load balancer that serves HTTP only gets an HTTPS proxy
     and a forwarding rule for port 443, on the IP of port 80. --new-ip
     gives port 443 a new IP instead.`,
-			lbArgHelp("<lb>"),
+			`<lb> is the name of the load balancer or of one of its forwarding rules;
+--region or --global says which when both scopes have that name.`,
+			`On a terminal:
+  Leave <lb> out to choose the load balancer from a list.`,
 			`In scripts:
   <lb> and --domain are required (exit code 2 without them).`),
 		Example: `  # the certificate of the store, renewed when due; show the plan first
