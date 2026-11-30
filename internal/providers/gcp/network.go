@@ -252,13 +252,25 @@ func proxyOnlySubnets(subnets []*compute.Subnetwork) []string {
 // ------------------------------------------------------------ commands
 
 func newNetworkCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "network", Short: "VPC networks (read-only)"}
+	cmd := &cobra.Command{
+		Use:   "network",
+		Short: "List and show VPC networks",
+		Long: help(docNetworks,
+			`List and show the VPC networks of your projects. polyctl only reads
+them: create and change networks in Google Cloud.`),
+	}
 	cmd.AddCommand(networkListCmd(rt), networkGetCmd(rt))
 	return cmd
 }
 
 func newSubnetCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "subnet", Short: "VPC subnetworks (read-only)"}
+	cmd := &cobra.Command{
+		Use:   "subnet",
+		Short: "List VPC subnetworks",
+		Long: help(docNetworks,
+			`List the subnetworks of the VPC networks of your projects. polyctl only
+reads them: create and change subnetworks in Google Cloud.`),
+	}
 	cmd.AddCommand(subnetListCmd(rt))
 	return cmd
 }
@@ -304,7 +316,15 @@ func networkListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the VPC networks of the enabled projects",
-		Args:  cobra.NoArgs,
+		Long: help(docNetworks,
+			`List the VPC networks of every enabled project, with their mode, routing
+mode, MTU and number of subnetworks.`,
+			readLiveHelp),
+		Example: `  polyctl gcp compute network list
+
+  # the networks of one project, as JSON
+  polyctl gcp compute network list --project acme-prod -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, profile, err := openGCP(cmd.Context(), rt)
 			if err != nil {
@@ -354,9 +374,18 @@ func networkListCmd(rt *app.Runtime) *cobra.Command {
 func networkGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <name>",
-		Short: "Show a VPC network with its subnetworks in every region",
-		Long:  "Show a VPC network with its subnetworks in every region. On a terminal,\nwithout <name> the networks of one project are offered (which one is asked\nfirst when several are enabled).",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show a VPC network with its subnetworks",
+		Long: help(docNetworks,
+			`Show a VPC network and its subnetworks in every region, with their
+ranges.`,
+			`<name> is the name of the network. On a terminal, leave it out to choose
+the network from a list; with several enabled projects you choose the
+project first.`),
+		Example: `  polyctl gcp compute network get default
+
+  # as JSON
+  polyctl gcp compute network get default -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, profile, err := openGCP(ctx, rt)
@@ -431,14 +460,22 @@ func subnetListCmd(rt *app.Runtime) *cobra.Command {
 	var proxyOnly bool
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List subnetworks, of every region or of --region, optionally of one --network",
-		Long: `List the subnetworks of the enabled projects with their primary and secondary ranges,
-purpose and role. --region lists one region, otherwise every region is
-listed. --network keeps the subnetworks of that network (its name must
-match exactly). --proxy-only keeps the proxy-only subnetworks (purpose
-REGIONAL_MANAGED_PROXY, GLOBAL_MANAGED_PROXY or INTERNAL_HTTPS_LOAD_BALANCER).`,
-		Example: "  polyctl gcp compute subnet list --network default --region us-central1 --proxy-only",
-		Args:    cobra.NoArgs,
+		Short: "List the subnetworks of the enabled projects",
+		Long: help(docNetworks,
+			`List the subnetworks of every enabled project, with their network,
+ranges, purpose and role.`,
+			`Filters:
+  --region      one region instead of every region
+  --network     the subnetworks of one network, named exactly
+  --proxy-only  the proxy-only subnetworks, which regional load
+                balancers need`,
+			readLiveHelp),
+		Example: `  polyctl gcp compute subnet list
+
+  # the proxy-only subnetworks of a network in one region
+  polyctl gcp compute subnet list --network default --region us-central1 \
+    --proxy-only`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, profile, err := openGCP(ctx, rt)
@@ -477,7 +514,7 @@ REGIONAL_MANAGED_PROXY, GLOBAL_MANAGED_PROXY or INTERNAL_HTTPS_LOAD_BALANCER).`,
 		},
 	}
 	cmd.Flags().StringVar(&network, "network", "", "only the subnetworks of this VPC network (exact name)")
-	cmd.Flags().StringVar(&region, "region", "", "only this region (default: every region)")
-	cmd.Flags().BoolVar(&proxyOnly, "proxy-only", false, "only proxy-only subnetworks")
+	cmd.Flags().StringVar(&region, "region", "", "only the subnetworks of this region")
+	cmd.Flags().BoolVar(&proxyOnly, "proxy-only", false, "only proxy-only subnetworks, the ones load balancers need")
 	return cmd
 }

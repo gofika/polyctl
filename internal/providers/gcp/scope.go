@@ -41,7 +41,7 @@ func (f projectFlag) Set(s string) error {
 }
 
 // projectFlagHelp is the usage text of --project.
-const projectFlagHelp = "Google Cloud project of this call (default: every enabled project for lookups and lists, the default project for creates); a disabled project is read live and not cached"
+const projectFlagHelp = "project of this call: the only one read, and where a create goes; may be a disabled one"
 
 // addProjectFlag adds --project to a command and everything below it.
 func addProjectFlag(rt *app.Runtime, cmd *cobra.Command) {

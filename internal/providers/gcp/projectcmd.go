@@ -21,24 +21,19 @@ import (
 func newProjectCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "project",
-		Short: "Google Cloud projects of the account: the default one, and the ones kept out of every sync",
-		Long: `A gcp account works on every project its credentials see: the inventory,
-name lookups, domain routing and certificate deployment cover all of them, the
-ones created later included. One of them is the default project, where new
-resources are created and which a command works on when nothing names a
-project: use sets it.
-
-enable manages which projects are enabled: on a terminal, without arguments,
-it lists every project the credentials see with the enabled ones ticked, and
-what is ticked at the end is enabled and the rest disabled. A disabled project
-is kept out of every sync, list and lookup: disable the ones that are
-certainly not used. "enable <project-id>..." and "disable <project-id>..." are
-the shortcuts that change the projects named, for scripts. A project in which
-the Compute Engine or Cloud DNS API is not enabled holds nothing and is
-skipped with a note; disabling it stops asking it.
-
-A disabled project can still be named with --project on the gcp dns and gcp
-compute commands: it is read live and nothing of it is cached.`,
+		Short: "Choose the default project and the projects polyctl works on",
+		Long: help(docProjects,
+			`Choose which Google Cloud projects of your account polyctl works on.`,
+			`An account works on every project its credentials see, also one created
+later. You disable the projects you do not use: a disabled project is
+left out of every sync, list and lookup. One enabled project is the
+default project, where new resources are created.`,
+			`Start here:
+  polyctl gcp project list      list the projects; * marks the default
+  polyctl gcp project use <id>  make a project the default
+  polyctl gcp project enable    choose the enabled projects from a list`,
+			`--project <id> on a gcp dns or gcp compute command still reaches a
+disabled project, for that one call.`),
 	}
 	cmd.AddCommand(newProjectListCmd(rt), newProjectCurrentCmd(rt), newProjectUseCmd(rt),
 		newProjectEnableCmd(rt, "enable", false), newProjectDisableCmd(rt, "disable", false),
@@ -102,14 +97,16 @@ func projectRows(ctx context.Context, c *client) ([]projectRow, error) {
 func newProjectListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List the active projects visible to the credentials, with the default and the disabled ones marked",
-		Long: `List the active projects visible to the profile's credentials. Every one is
-enabled (synced, listed and searched) unless it was disabled: ENABLED says
-which, and * marks the default project. The default project and the disabled
-projects the credentials do not list are shown without name and state.
+		Short: "List the projects your credentials see",
+		Long: help(docProjects,
+			`List the projects your credentials see. The ENABLED column says whether
+polyctl works on a project, and * marks the default project.`,
+			`A project is enabled unless you disabled it. The command needs the
+network.`),
+		Example: `  polyctl gcp project list
 
-In JSON and YAML "enabled" says the same; "selected" is a deprecated copy of
-it, kept for scripts written for polyctl 0.4.0.`,
+  # as JSON, for a script
+  polyctl gcp project list -o json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, prof, err := openClient(cmd.Context(), rt)
@@ -195,11 +192,16 @@ func renderCurrent(rt *app.Runtime, cur currentProject) error {
 func newProjectCurrentCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "current",
-		Short: "Show the default project and the disabled projects of the gcp account",
-		Long: `Show the default project and the disabled projects of the profile's gcp
-account, from the local configuration (nothing is asked of Google Cloud; works
-with --offline). The enabled projects are every other project the credentials
-see: "polyctl gcp project list" reads them.`,
+		Short: "Show the default project and the disabled projects",
+		Long: help(docProjects,
+			`Show the default project and the disabled projects of your GCP account.`,
+			`This reads the local configuration only, so it works with --offline too.
+The enabled projects are all the others your credentials see: "project
+list" shows them.`),
+		Example: `  polyctl gcp project current
+
+  # as JSON, for a script
+  polyctl gcp project current -o json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := rt.ProfileFor(platform.GCP)
@@ -484,15 +486,17 @@ func projectOptions(rows []projectRow) []prompt.Option {
 func newProjectUseCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "use <project-id>",
-		Short: "Make a project the default project of the gcp account",
-		Long: `Make <project-id> the default project of the profile's gcp account: the one
-new resources are created in and commands work on when nothing else names a
-project. A disabled project that becomes the default is enabled again. The
-credentials must reach the project (not checked with --offline). On a
-terminal, without <project-id> the visible projects are offered.
+		Short: "Make a project the default project",
+		Long: help(docProjects,
+			`Make <project-id> the default project of your GCP account: new resources
+are created there, and a command works on it when nothing names a project.`,
+			`polyctl checks that your credentials reach the project. A disabled
+project that becomes the default is enabled again.`,
+			`On a terminal, leave <project-id> out to choose the project from a list.`),
+		Example: `  polyctl gcp project use acme-prod
 
-Only the local configuration changes; the cached inventory of the account is
-synced again on its next use.`,
+  # on a terminal: choose from the projects your credentials see
+  polyctl gcp project use`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -551,11 +555,12 @@ synced again on its next use.`,
 	return cmd
 }
 
-// formerName says, in the help of a hidden command, which command it is
-// the former name of.
-func formerName(cmd *cobra.Command, now string) {
+// hideHelp leaves a hidden command, a former name of another one, its
+// one-line Short and nothing else: docs/platforms/gcp.md says what the
+// former names do.
+func hideHelp(cmd *cobra.Command) {
 	if cmd.Hidden {
-		cmd.Long = fmt.Sprintf("The name \"polyctl gcp project %s\" had in polyctl 0.4.0; it does the same.\n\n", now) + cmd.Long
+		cmd.Long, cmd.Example = "", ""
 	}
 }
 
@@ -566,33 +571,28 @@ func newProjectEnableCmd(rt *app.Runtime, name string, hidden bool) *cobra.Comma
 	cmd := &cobra.Command{
 		Use:    name + " [<project-id>...]",
 		Hidden: hidden,
-		Short:  "Choose which projects of the gcp account are enabled, or enable the ones named",
-		Long: `Manage which projects of the profile's gcp account are enabled. An enabled
-project is covered by the inventory, name lookups, domain routing and
-certificate deployment; a disabled one is kept out of every sync, list and
-lookup. Every project the credentials see is enabled unless it was disabled,
-the ones created later included.
+		Short:  "Choose the enabled projects, or enable the ones you name",
+		Long: help(docProjects,
+			`Choose which projects of your GCP account are enabled, or enable the ones
+you name. polyctl syncs, lists and searches the enabled projects only.`,
+			`With <project-id>..., the projects named are enabled and the others stay
+as they are. "project disable <project-id>..." is the opposite.`,
+			`On a terminal:
+  Without <project-id>, every project your credentials see is listed,
+  the enabled ones ticked. What is ticked when you confirm is enabled;
+  the rest is disabled. If you untick the default project, you are
+  asked for the new default, unless --default <id> names it.`,
+			`In scripts:
+  At least one <project-id> is required (exit code 2 without one).`,
+			`Only the local configuration changes. --dry-run shows what would change.`),
+		Example: `  # on a terminal: tick the projects to work on
+  polyctl gcp project enable
 
-On a terminal, without <project-id> every project the credentials see is
-listed with the enabled ones ticked: what is ticked at the end is enabled, the
-rest is disabled. A default project that was unticked is replaced by --default
-<id>, or by the answer to a question when it is left out. The list needs
-Google Cloud (not with --offline). Off a terminal the project ids are required
-(exit code 2).
+  # take one project back
+  polyctl gcp project enable acme-lab
 
-With <project-id>... the projects named are enabled again, and the others are
-left as they are; "polyctl gcp project disable <project-id>..." is the
-opposite shortcut.
-
-A project that is enabled already is left as it is (exit code 0, nothing is
-written). One that is neither disabled nor visible to the credentials is not
-found (exit code 4): name it with --project, or make it the default project
-with "polyctl gcp project use". A disabled project that is no longer visible
-is forgotten.
-
-Only the local configuration changes; the cached inventory of the account is
-synced again on its next use. --dry-run reports what would change and writes
-nothing. Works with --offline for projects that are disabled.`,
+  # show what would change, and change nothing
+  polyctl gcp project enable acme-lab acme-old --dry-run`,
 		Args: app.RangeArgsOrInteractive(rt, 1, 100, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -653,8 +653,8 @@ nothing. Works with --offline for projects that are disabled.`,
 			return finishProjects(ctx, rt, profile, cur, cur.Project, disabled)
 		},
 	}
-	cmd.Flags().StringVar(&newDefault, "default", "", "the enabled project that becomes the default, when the default project is unticked in the list (enabling the projects named never needs it)")
-	formerName(cmd, "enable")
+	cmd.Flags().StringVar(&newDefault, "default", "", "new default project, when you untick the default project in the list")
+	hideHelp(cmd)
 	return cmd
 }
 
@@ -678,20 +678,6 @@ func disableArgs(rt *app.Runtime, name string) cobra.PositionalArgs {
 	}
 }
 
-// disableNeedsProject is the paragraph of the help of disable about running
-// it without a project, and removeNeedsProject the one that takes its place
-// in the help of remove, which still opens the list on a terminal.
-const (
-	disableNeedsProject = `At least one <project-id> is required (exit code 2 without one, on a terminal
-too): to choose from a list of the projects, with the enabled ones ticked, run
-"polyctl gcp project enable" without arguments.`
-	removeNeedsProject = `On a terminal, without <project-id>, this former name still opens the list of
-"polyctl gcp project enable", in which the enabled projects are ticked. Off a
-terminal at least one <project-id> is required (exit code 2 without one).`
-	removeFormerName = `The name "polyctl gcp project disable" had in polyctl 0.4.0. It does the same
-with the projects named; without one it differs, as said below.`
-)
-
 // newProjectDisableCmd builds disable, and remove, the name it had in
 // polyctl 0.4.0, kept hidden for the scripts written then.
 func newProjectDisableCmd(rt *app.Runtime, name string, hidden bool) *cobra.Command {
@@ -699,30 +685,27 @@ func newProjectDisableCmd(rt *app.Runtime, name string, hidden bool) *cobra.Comm
 	cmd := &cobra.Command{
 		Use:    name + " <project-id>...",
 		Hidden: hidden,
-		Short:  "Disable the projects named: keep them out of every sync, list and lookup",
-		Long: `Disable the projects named of the profile's gcp account: the ones that are
-certainly not used. Nothing in Google Cloud changes: the projects are no longer synced,
-listed or searched, and what the inventory cached of them is dropped (stored
-instance passwords stay). "polyctl gcp project enable" takes them back, and
---project still names one for a single call.
+		Short:  "Disable the projects you do not use",
+		Long: help(docProjects,
+			`Disable the projects named: polyctl stops syncing, listing and searching
+them. Nothing changes in Google Cloud, and "project enable" takes them
+back.`,
+			`What it changes:
+  - The local configuration, and what the inventory cached of the
+    projects, which is dropped. Stored instance passwords stay.
+  - Disabling the default project needs a new one: --default <id> names
+    an enabled project. On a terminal it is asked for; in scripts it is
+    a usage error (exit code 2) without it.`,
+			`At least one <project-id> is required, on a terminal too. To choose from
+a list instead, run "project enable" without arguments.`,
+			`No confirmation is asked. --dry-run shows what would change.`),
+		Example: `  polyctl gcp project disable acme-lab acme-old
 
-A project that is disabled already is left as it is (exit code 0, nothing is
-written). One the credentials do not see is not found (exit code 4).
+  # disabling the default project names its successor
+  polyctl gcp project disable acme-prod --default acme-dns
 
-The default project can be disabled only together with --default <id>, which
-names the enabled project that becomes the default (on a terminal it is
-asked); without it this is a usage error (exit code 2), as is disabling every
-project (log the account out with "polyctl auth logout gcp" instead).
---default is applied whenever the call disables a project, also when the
-default project is not one of them; when every project named is disabled
-already nothing is written and a note says that --default was not applied.
-
-` + disableNeedsProject + `
-
-No confirmation is asked: only the local configuration and a cache that the
-next sync rebuilds change. --dry-run reports what would change and writes
-nothing. With --offline the projects are not checked against what the
-credentials see.`,
+  # show what would change, and change nothing
+  polyctl gcp project disable acme-lab --dry-run`,
 		Args: disableArgs(rt, name),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -805,12 +788,11 @@ credentials see.`,
 			return finishProjects(ctx, rt, profile, cur, def, disabled)
 		},
 	}
-	cmd.Flags().StringVar(&newDefault, "default", "", "the enabled project that becomes the default: needed when the default project is disabled, and applied whenever the call disables a project")
+	cmd.Flags().StringVar(&newDefault, "default", "", "enabled project that becomes the default; needed when you disable the default project")
 	if cmd.Hidden {
-		// remove is not disable under another name in one respect: say it
-		// once, in place of the paragraph that is true of disable alone.
+		// remove, unlike disable, opens the list of enable on a terminal.
 		cmd.Use = name + " [<project-id>...]"
-		cmd.Long = removeFormerName + "\n\n" + strings.Replace(cmd.Long, disableNeedsProject, removeNeedsProject, 1)
 	}
+	hideHelp(cmd)
 	return cmd
 }

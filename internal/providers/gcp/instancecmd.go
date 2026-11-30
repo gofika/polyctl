@@ -584,16 +584,23 @@ func computeGetCmd(rt *app.Runtime) *cobra.Command {
 	var zone, field string
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
-		Short: "Show one Compute Engine instance, its addresses and disks",
-		Long: `Show one Compute Engine instance, found by its name or id in the inventory of
-every selected GCP account (in any status; --profile narrows the search,
---zone and --project pick among instances of one name in several zones or
-projects). The instance is read live. --field prints one raw value for scripts: external-ip,
-internal-ip, status, zone or machine-type. An instance without an external
-IP is exit code 1 with --field external-ip, with the reason on stderr and
-nothing on stdout.`,
+		Short: "Show one Compute Engine instance with its addresses and disks",
+		Long: help(docInstancePower,
+			`Show one Compute Engine instance: its status, machine type, addresses,
+network, tags and disks. It is read from Google Cloud every time.`,
+			instanceArgHelp,
+			`In scripts:
+  --field <name> prints the value of one field and nothing else:
+  external-ip, internal-ip, status, zone or machine-type. A field that
+  is empty, such as the external IP of an instance that has none, is
+  exit code 1.`),
 		Example: `  polyctl gcp compute instance get web-1
-  polyctl gcp compute instance get web-1 --field external-ip`,
+
+  # the external IP alone, for a script
+  polyctl gcp compute instance get web-1 --field external-ip
+
+  # the one of that name in a zone, as JSON
+  polyctl gcp compute instance get web-1 --zone us-central1-a -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -629,8 +636,8 @@ nothing on stdout.`,
 			return rt.Render(d, func() output.Grid { return detailGrid(d) })
 		},
 	}
-	cmd.Flags().StringVar(&zone, "zone", "", "zone of the instance; only an instance in this zone is used (default: from the inventory)")
-	cmd.Flags().StringVar(&field, "field", "", "print only the raw value of this field ("+strings.Join(getFields, ", ")+")")
+	cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
+	cmd.Flags().StringVar(&field, "field", "", "print only the value of this field: "+strings.Join(getFields, "|"))
 	return cmd
 }
 
@@ -772,132 +779,69 @@ func computeCreateCmd(rt *app.Runtime) *cobra.Command {
 	o := &createOptions{}
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a Compute Engine instance",
-		Long: `Create a Compute Engine instance named <name> in --zone, in the default
-project of the selected profile's account (--profile, or the default GCP
-profile) or in the project of --project. An instance of that
-name in the zone is exit code 1: create is not ensure. The name must start
-with a lower-case letter (exit code 2 otherwise).
+		Short: "Create a Compute Engine instance, Linux or Windows Server",
+		Long: app.HelpText("docs/platforms/gcp.md#"+docCreate+", docs/instances.md",
+			`Create a Compute Engine instance named <name> and wait until it runs.
+The image is the latest Debian, unless you pass --os or --image.`,
+			`What it needs:
+  --zone          the zone of the instance
+  --machine-type  a machine type (e2-standard-4), or a size such as
+                  2H4G: 2 vCPUs and 4 GiB, resolved to an E2 type
+  an SSH key      for Linux: --ssh-key-file or --ssh-key, unless the
+                  project has SSH keys or OS Login already
+--zone and --machine-type default to defaults.gcp in config.yaml.`,
+			`What it creates:
+  - the boot disk, and with --disk <GB> an empty data disk; both are
+    deleted with the instance
+  - static external and internal addresses, {name}-external-ip and
+    {name}-internal-ip; --static-ip=false uses temporary ones`,
+			`On a terminal:
+  A missing name, zone or machine type is asked for, and a public key
+  is offered when a Linux instance would have none.`,
+			`In scripts:
+  A missing one is a usage error (exit code 2); nothing is created.`,
+			`Windows:
+  --os windows has the instance create the user polyctl-admin with a
+  new password. polyctl stores the login: "instance password" shows it.`),
+		Example: `  # Linux: a size, and the public key to log in with
+  polyctl gcp compute instance create web-1 --zone us-central1-a \
+    --machine-type 2H4G --ssh-key-file ~/.ssh/id_ed25519.pub
 
---machine-type and --zone default to defaults.gcp.machine_type and zone in
-config.yaml; neither is a usage error. The machine type must exist in the
-zone (exit code 2). It may also be a size <cores>H<memory>G (2H2G, 2H4G,
-4H4G, 1H0.5G), resolved in the zone on every run (in a dry run too, never
-remembered): the predefined E2 type of exactly that shape (2H1G e2-micro,
-2H2G e2-small, 2H4G e2-medium, 2H8G e2-standard-2, 4H4G e2-highcpu-4,
-2H16G e2-highmem-2, ...; the shared-core types first) when the zone has
-it, else the E2 custom type e2-custom-<cores>-<MiB> (an even number of 2
-to 32 vCPUs, 0.5 to 8 GiB per vCPU, at most 128 GiB, in multiples of 0.25
-GiB). The choice is printed on stderr ("2H4G -> e2-medium (us-central1-a,
-E2 predefined)") and shown in the change report. No fit is exit code 4
-with the nearest E2 size; a size of 0 vCPUs or 0 GiB is exit code 2.
+  # Ubuntu with a data disk and a network tag; show the plan, create nothing
+  polyctl gcp compute instance create web-1 --os ubuntu --disk 100 \
+    --tag http-server --dry-run
 
-The image is --image (projects/<p>/global/images/<name> or
-.../family/<family>; an image whose architecture differs from the
-machine type's is exit code 2), or the latest public image of --os
-(debian by default: it boots from the smallest disk, 10 GB; ubuntu picks
-the newest LTS) and --os-version for the architecture of the machine type:
-the one the API reports, else arm64 for the Arm families (t2a, c4a, n4a,
-a4x) and x86_64 for the others; a size is always x86_64. The highest
-release is found in the image list on every run, never written into
-polyctl; deprecated, obsolete, deleted and not READY images are never
-picked. Nothing found (windows has no arm64 image) is exit code 4. The
-boot disk ({name}-boot, --disk-type, pd-balanced by default) has the
-image's minimum size unless --boot-disk-size; --disk adds
-an empty data disk ({name}-data). Both disks are deleted with the instance.
-
-The network is --network (default defaults.gcp.network, else "default");
-the subnetwork is --subnet (default defaults.gcp.subnet), else the only
-ordinary subnetwork of that network in the zone's region (proxy-only ones
-left out; several are a usage error). With --static-ip (default) the external and internal addresses
-{name}-external-ip and {name}-internal-ip (naming.gcp_instance_external_ip
-and naming.gcp_instance_internal_ip) are reserved, or reused when they
-exist, and bound to the instance; --static-ip=false uses ephemeral ones.
-
---ssh-key (the public key itself, "user:ssh-ed25519 AAAA..." or a key whose
-comment ends with an e-mail address, whose whole local part is the user),
---ssh-key-file (every key of the file; --ssh-user names the user) and
-defaults.gcp.ssh_keys go into the instance's ssh-keys metadata, except the
-keys the project metadata already holds (--ssh-key-instance-only writes
-them anyway). Unlike on AWS and Alibaba Cloud, where an instance binds one
-key pair and the two flags take one key and exclude each other, both flags
-repeat and combine here: Compute Engine metadata holds any number of keys.
-Linux instances log in with an SSH key only: polyctl never sets or
-enables a password. Without any key of its own, a Linux instance (any
-image but --os windows, an image of the windows-cloud project or one
-with the WINDOWS guest OS feature) is created only when the project
-metadata holds SSH keys (not blocked) or enables OS Login; otherwise
-create is exit code 2 before anything is written (on a terminal, a public
-key from ~/.ssh/*.pub, another file or a key typed in is offered for the
-instance's own ssh-keys metadata instead; a key the project metadata holds
-for that user is pointed out).
-
-On a terminal, what is missing is asked: the zone (UP, not deprecated),
-the machine type of the zone (x86_64, current families, not deprecated,
-the E2 presets first, e2-medium preselected; or a size), the network when
-the project has none named default, the subnetwork when the network has
-several in the region, and the name, checked as it is typed against the
-name rules and the instances of the zone. A configured default is used
-without asking.
-
-A Windows instance (--os windows, an image of the windows-cloud project
-or one with the WINDOWS guest OS feature) logs in with a user name and a
-password. Compute Engine Windows images have no password of their own, so
-once the instance runs create asks its guest agent to create the user
---windows-user (polyctl-admin by default; an administrator) and set a new
-password, the way gcloud compute reset-windows-password does: an RSA-2048
-key generated for this request (kept in memory only), its public half
-written into the windows-keys metadata of the instance, and the password
-the agent encrypts with it read from serial port 4 (every 10 seconds, up
-to --password-timeout, 10m) and decrypted. User and password are stored
-encrypted in polyctl's database: an interactive create prints them at the
-end, a non-interactive one prints a note naming "polyctl gcp compute
-instance password <id>". When the agent does not answer in time, or with
---no-wait, the create still succeeds with a note: "password <id> --reset"
-sets a password later. --windows-user and --password-timeout are exit
-code 2 with a Linux image. A dry run generates, writes and stores nothing.
-
---tag and defaults.gcp.tags are network tags. The instance
-gets the service account --service-account (default: the default compute
-service account), Shielded VM with vTPM and integrity monitoring, and
-ip forwarding only with --ip-forward.
-
-By default create waits until the instance runs (--timeout, 10m) and
-prints its addresses; --no-wait returns once the creation was accepted.
-Nothing is rolled back on failure: reserved addresses are kept and reused
-by the next attempt.`,
-		Example: `  polyctl gcp compute instance create web-1 --machine-type e2-standard-4 --zone us-central1-a \
-    --disk 100 --os ubuntu --ssh-key-file ~/.ssh/id_ed25519.pub --tag http-server --dry-run
-  polyctl gcp compute instance create tmp-1 --machine-type e2-medium --zone us-central1-a --os debian --os-version 12 --static-ip=false
-  polyctl gcp compute instance create win-1 --machine-type e2-standard-4 --zone us-central1-a --os windows`,
+  # Windows Server; the login is stored for "instance password"
+  polyctl gcp compute instance create win-1 --os windows \
+    --machine-type e2-standard-4`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCreate(cmd, rt, o, strings.TrimSpace(app.Arg(args, 0)))
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.machineType, "machine-type", "", "machine type such as e2-standard-4, or a size <cores>H<memory>G such as 2H4G (default: defaults.gcp.machine_type)")
+	f.StringVar(&o.machineType, "machine-type", "", "machine type (e2-standard-4) or size (2H4G); default: defaults.gcp.machine_type")
 	f.StringVar(&o.zone, "zone", "", "zone of the instance (default: defaults.gcp.zone)")
-	f.Int64Var(&o.disk, "disk", 0, "size in GB of an empty data disk to add (0: none)")
-	f.Int64Var(&o.bootDiskSize, "boot-disk-size", 0, "boot disk size in GB (default: the image's minimum)")
-	f.StringVar(&o.diskType, "disk-type", "pd-balanced", "boot disk type ("+strings.Join(diskTypes, ", ")+")")
-	f.StringVar(&o.dataDiskType, "data-disk-type", "", "data disk type (default: --disk-type)")
-	f.StringVar(&o.osName, "os", "debian", "system whose latest public image for the machine type's architecture is used ("+strings.Join(supportedOS, ", ")+")")
+	f.Int64Var(&o.disk, "disk", 0, "add an empty data disk of this size in GB, deleted with the instance")
+	f.Int64Var(&o.bootDiskSize, "boot-disk-size", 0, "size of the boot disk in GB (default: the minimum of the image)")
+	f.StringVar(&o.diskType, "disk-type", "pd-balanced", "type of the boot disk: "+strings.Join(diskTypes, "|"))
+	f.StringVar(&o.dataDiskType, "data-disk-type", "", "type of the data disk (default: --disk-type)")
+	f.StringVar(&o.osName, "os", "debian", "system of the image: "+strings.Join(listedOS(), "|"))
 	f.StringVar(&o.osVersion, "os-version", "", "release of --os, such as 12 or 22.04 (default: the latest)")
-	f.StringVar(&o.image, "image", "", "image path projects/<p>/global/images/<name> or .../family/<family> (overrides --os)")
+	f.StringVar(&o.image, "image", "", "image to use instead of --os: projects/<p>/global/images/<name> or .../family/<family>")
 	f.StringArrayVar(&o.sshKeys, "ssh-key", nil, "SSH public key itself, optionally as user:<key> (repeatable)")
-	f.StringArrayVar(&o.sshKeyFiles, "ssh-key-file", nil, "file of SSH public keys, every key line is used (repeatable; ~ is expanded)")
-	f.StringVar(&o.sshUser, "ssh-user", "", "user of the keys that carry no user: prefix")
-	f.BoolVar(&o.sshInstanceOnly, "ssh-key-instance-only", false, "write the keys into the instance metadata even when the project metadata holds them")
+	f.StringArrayVar(&o.sshKeyFiles, "ssh-key-file", nil, "file of SSH public keys; every key line is used (repeatable)")
+	f.StringVar(&o.sshUser, "ssh-user", "", "user of the keys that have no user: prefix")
+	f.BoolVar(&o.sshInstanceOnly, "ssh-key-instance-only", false, "write the keys to the instance even when the project metadata already holds them")
 	f.StringArrayVar(&o.tags, "tag", nil, "network tag (repeatable; added to defaults.gcp.tags)")
 	f.StringVar(&o.network, "network", "", "VPC network (default: defaults.gcp.network, else default)")
-	f.StringVar(&o.subnet, "subnet", "", "subnetwork in the zone's region (default: defaults.gcp.subnet, else the network's only one)")
-	f.BoolVar(&o.spot, "spot", false, "create a Spot (preemptible) instance")
-	f.BoolVar(&o.ipForward, "ip-forward", false, "allow the instance to forward IP packets (--ip-forward=false: no)")
-	f.BoolVar(&o.staticIP, "static-ip", true, "reserve static external and internal addresses (--static-ip=false: ephemeral)")
+	f.StringVar(&o.subnet, "subnet", "", "subnetwork in the region of the zone (default: defaults.gcp.subnet, else the only one)")
+	f.BoolVar(&o.spot, "spot", false, "create a Spot instance, which Google Cloud may stop at any time")
+	f.BoolVar(&o.ipForward, "ip-forward", false, "allow the instance to forward IP packets")
+	f.BoolVar(&o.staticIP, "static-ip", true, "reserve static external and internal addresses; --static-ip=false uses temporary ones")
 	f.StringVar(&o.serviceAccount, "service-account", "default", "service account e-mail, or default for the default compute service account")
-	f.StringVar(&o.windowsUser, "windows-user", defaultWindowsUser, "Windows only: the user the guest agent creates (an administrator) and sets the password of")
-	f.DurationVar(&o.passwordTimeout, "password-timeout", defaultPasswordTimeout, "Windows only: upper bound of the wait for the guest agent to set the password once the instance runs")
+	f.StringVar(&o.windowsUser, "windows-user", defaultWindowsUser, "Windows: the administrator the instance creates for you to log in as")
+	f.DurationVar(&o.passwordTimeout, "password-timeout", defaultPasswordTimeout, "Windows: upper bound of the wait for the password, as a duration such as 10m")
 	_ = cmd.MarkFlagFilename("ssh-key-file", "pub")
 	app.AddWaitFlags(cmd, &o.wf, true, app.DefaultWaitTimeout)
 	return cmd
@@ -1454,22 +1398,27 @@ func computeDeleteCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "delete <name|id>",
 		Aliases: []string{"terminate"},
-		Short:   "Delete a Compute Engine instance (asks first)",
-		Long: `Delete a Compute Engine instance, found like get finds it. The instance, its
-disks and the static addresses it keeps are shown first, then a confirmation
-is asked (default no; --yes skips it, and the non-interactive flow needs
---yes). Disks created with the instance (auto-delete) go with it; disks
-attached later and static addresses are kept, and keep costing money. An
-instance with deletion protection is exit code 1: polyctl never switches
-the protection off.
+		Short:   "Delete a Compute Engine instance",
+		Long: help(docDelete,
+			`Delete a Compute Engine instance. This cannot be undone: the instance and
+the disks created with it are deleted for good.`,
+			`What stays, and costs money until you delete it:
+  - disks that were attached later
+  - static addresses, unless you pass --release-ips`,
+			instanceArgHelp,
+			confirmHelp(`  The instance is shown with its disks and the static addresses it
+  keeps, and you confirm the deletion.`),
+			`An instance with deletion protection is not deleted: switch the
+protection off in Google Cloud first. The Windows login polyctl stored
+for the instance is removed.`),
+		Example: `  polyctl gcp compute instance delete tmp-1
 
---release-ips also deletes the addresses {name}-external-ip and
-{name}-internal-ip once the instance is gone, when they are RESERVED (an
-address another resource uses is skipped); it implies --wait. --wait waits
-until the instance is deleted (--timeout, 10m). Once the deletion is
-requested, the Windows login polyctl stored for the instance is removed.`,
-		Example: "  polyctl gcp compute instance delete tmp-1 --release-ips --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # in a script: no question, and the static addresses go too
+  polyctl gcp compute instance delete tmp-1 --release-ips --yes
+
+  # show what would be deleted, and delete nothing
+  polyctl gcp compute instance delete tmp-1 --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)
@@ -1563,8 +1512,8 @@ requested, the Windows login polyctl stored for the instance is removed.`,
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&zone, "zone", "", "zone of the instance; only an instance in this zone is used (default: from the inventory)")
-	cmd.Flags().BoolVar(&releaseIPs, "release-ips", false, "also delete the RESERVED addresses {name}-external-ip and {name}-internal-ip (implies --wait)")
+	cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
+	cmd.Flags().BoolVar(&releaseIPs, "release-ips", false, "also delete the addresses {name}-external-ip and {name}-internal-ip when unused; waits")
 	app.AddWaitFlags(cmd, &wf, false, app.DefaultWaitTimeout)
 	return cmd
 }
@@ -1579,20 +1528,21 @@ func computeRebootCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "reboot <name|id|ip>",
-		Short: "Hard-reset a running Compute Engine instance (asks first)",
-		Long: `Hard-reset a running Compute Engine instance, like
-"gcloud compute instances reset": the virtual machine is restarted at once,
-without a graceful shutdown of the operating system, so data not yet
-written to disk is lost. The instance keeps its addresses and stays
-RUNNING; it is never stopped and started.
-
-The instance is found like get finds it, or by its internal or external IP;
-an IP that instances of several projects share is ambiguous (exit code 5;
-a terminal lets you choose). Its status is read live: an instance that is
-not RUNNING is exit code 1. A confirmation is asked (default no; --yes
-skips it, and the non-interactive flow needs --yes). --wait waits for the
-reset to complete (--timeout, 3m).`,
+		Short: "Hard-reset a running Compute Engine instance",
+		Long: help(docInstancePower,
+			`Reset a running Compute Engine instance, as "gcloud compute instances
+reset" does. The machine restarts at once, without a clean shutdown of
+its system: data not yet written to disk is lost.`,
+			`The instance keeps its addresses. One that is not running is refused
+(exit code 1): start it instead.`,
+			`<name|id|ip> is the name, the numeric id or an internal or external IP
+of the instance; polyctl finds its account, project and zone itself. On
+a terminal, leave it out to choose the instance from a list.`,
+			confirmHelp("  You confirm the reset."),
+			`--wait waits until the reset has completed.`),
 		Example: `  polyctl gcp compute instance reboot web-1
+
+  # by IP address, in a script: no question
   polyctl gcp compute instance reboot 203.0.113.10 --yes`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1644,7 +1594,7 @@ reset to complete (--timeout, 3m).`,
 			return rt.RenderReport(platform.Report{Target: l.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&zone, "zone", "", "zone of the instance; only an instance in this zone is used (default: from the inventory)")
+	cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
 	app.AddWaitFlags(cmd, &wf, false, defaultResetTimeout)
 	return cmd
 }
@@ -1656,16 +1606,24 @@ func computeUpdateCmd(rt *app.Runtime) *cobra.Command {
 	var ipForward bool
 	cmd := &cobra.Command{
 		Use:   "update <name|id>",
-		Short: "Change settings of a Compute Engine instance in place",
-		Long: `Change settings of a Compute Engine instance in place, without stopping or
-recreating it. --ip-forward[=false] switches IP forwarding (CanIpForward) on
-or off, running or stopped: the instance is sent back whole with that field
-changed, allowing at most a refresh (never a restart). A value that is
-already set is unchanged. Without any setting to change it is a usage
-error; on a terminal, IP forwarding on or off is asked instead (the current
-value marked).`,
-		Example: "  polyctl gcp compute instance update web-1 --ip-forward",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Switch the IP forwarding of a Compute Engine instance on or off",
+		Long: help(docInstancePower,
+			`Switch the IP forwarding of a Compute Engine instance on or off, without
+stopping or restarting it. An instance needs it to route packets that are
+not addressed to it, as a NAT gateway or a VPN endpoint does.`,
+			`--ip-forward switches it on, --ip-forward=false off. A value that is set
+already is reported unchanged.`,
+			instanceArgHelp,
+			`On a terminal:
+  Without --ip-forward, you choose on or off; the current value is
+  marked.`,
+			`In scripts:
+  --ip-forward is required (exit code 2 without it).`),
+		Example: `  polyctl gcp compute instance update web-1 --ip-forward
+
+  # switch it off again
+  polyctl gcp compute instance update web-1 --ip-forward=false`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			askForward := !cmd.Flags().Changed("ip-forward")
@@ -1710,7 +1668,7 @@ value marked).`,
 			return rt.RenderReport(platform.Report{Target: l.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&zone, "zone", "", "zone of the instance; only an instance in this zone is used (default: from the inventory)")
-	cmd.Flags().BoolVar(&ipForward, "ip-forward", false, "allow the instance to forward IP packets (--ip-forward=false switches it off)")
+	cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
+	cmd.Flags().BoolVar(&ipForward, "ip-forward", false, "allow the instance to forward IP packets; --ip-forward=false switches it off")
 	return cmd
 }

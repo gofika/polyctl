@@ -20,7 +20,20 @@ import (
 )
 
 func newSSLCertificateCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "ssl-certificate", Short: "Self-managed SSL certificates of load balancers (regional and global)"}
+	cmd := &cobra.Command{
+		Use:   "ssl-certificate",
+		Short: "Manage the self-managed SSL certificates of load balancers",
+		Long: help(docCertificates,
+			`Manage the SSL certificates you upload for load balancers. A regional
+certificate serves the load balancers of its region, a global one the
+global load balancers. Google-managed certificates are listed, never
+changed.`,
+			`Start here:
+  polyctl gcp compute ssl-certificate list           list them, with expiry
+  polyctl gcp compute ssl-certificate create <name>  upload a certificate
+  polyctl gcp compute ssl-certificate update <name>  replace one in use`,
+			`To put a certificate on a load balancer, use "load-balancer cert set".`),
+	}
 	cmd.AddCommand(sslCertListCmd(rt), sslCertCreateCmd(rt), sslCertUpdateCmd(rt), sslCertDeleteCmd(rt))
 	return cmd
 }
@@ -34,6 +47,13 @@ type scopeFlags struct {
 func (f *scopeFlags) register(cmd *cobra.Command, what string) {
 	cmd.Flags().StringVar(&f.region, "region", "", "region of a regional "+what)
 	cmd.Flags().BoolVar(&f.global, "global", false, "a global "+what)
+}
+
+// registerList adds the two flags to a list command: plural is what it
+// lists.
+func (f *scopeFlags) registerList(cmd *cobra.Command, plural string) {
+	cmd.Flags().StringVar(&f.region, "region", "", "only the "+plural+" of this region")
+	cmd.Flags().BoolVar(&f.global, "global", false, "only the global "+plural)
 }
 
 // resolve returns the region ("" for global). required makes one of the
@@ -151,19 +171,21 @@ func sslCertListCmd(rt *app.Runtime) *cobra.Command {
 	var expiring int
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the SSL certificates of the enabled projects with their expiry and the proxies that use them",
-		Long: `List the SSL certificates of the enabled projects, read live: every region and the
-global scope by default, one region with --region, the global scope with
---global. Each certificate shows its type (SELF_MANAGED or MANAGED), its
-domains, its expiry in UTC, the whole days left and the target HTTPS proxies
-that use it (USED-BY). A self-managed certificate no proxy uses is marked
-with * after its name: an orphan, typically the old certificate of a
-replacement whose deletion failed, to delete by hand.
-
+		Short: "List the SSL certificates with their expiry and their proxies",
+		Long: help(docCertificates,
+			`List the SSL certificates of every enabled project, with their domains,
+expiry (UTC), days left and the HTTPS proxies that use them.`,
+			`A * after the name marks a self-managed certificate that no proxy uses,
+such as an old one a replacement left behind: delete it by hand.`,
+			`--region or --global lists one scope instead of all of them, and
 --expiring-in <days> keeps the certificates with at most that many days
-left. No certificate is exit code 0 with an empty list and a note.`,
-		Example: "  polyctl gcp compute ssl-certificate list --expiring-in 30 -o json",
-		Args:    cobra.NoArgs,
+left.`,
+			readLiveHelp),
+		Example: `  polyctl gcp compute ssl-certificate list
+
+  # what expires within 30 days, as JSON
+  polyctl gcp compute ssl-certificate list --expiring-in 30 -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			region, all, err := sf.resolve(false)
@@ -273,8 +295,8 @@ left. No certificate is exit code 0 with an empty list and a note.`,
 			})
 		},
 	}
-	sf.register(cmd, "certificate (default: every scope)")
-	cmd.Flags().IntVar(&expiring, "expiring-in", 0, "only the certificates with at most this many whole days left")
+	sf.registerList(cmd, "certificates")
+	cmd.Flags().IntVar(&expiring, "expiring-in", 0, "only certificates with at most this many whole days left")
 	return cmd
 }
 
@@ -292,30 +314,33 @@ func sslCertCreateCmd(rt *app.Runtime) *cobra.Command {
 	var certFile, keyFile, description string
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Upload a self-managed SSL certificate (an existing certificate of that name is an error)",
-		Long: `Upload a self-managed SSL certificate: --cert-file is the PEM chain, leaf first
-(fullchain.pem), --key-file the unencrypted PEM private key; @- reads stdin
-(both @- read one text holding both). --region <r> makes a regional
-certificate (for regional load balancers of that region), --global a global
-one; one of them is required.
+		Short: "Upload a self-managed SSL certificate",
+		Long: help(docCertificates,
+			`Upload a certificate and its private key as a self-managed SSL
+certificate named <name>, for the HTTPS proxies of load balancers.`,
+			`What it needs:
+  --cert-file  the PEM chain, leaf first (fullchain.pem)
+  --key-file   the PEM private key, not encrypted
+  --region     the region, for a regional certificate; --global for a
+               global one
+@- as a file reads stdin; one text may hold both.`,
+			`polyctl checks the files before it uploads them: the key must belong to
+the certificate, and the certificate must not have expired.`,
+			`On a terminal:
+  What is missing is asked for. The certificate can also be taken from
+  the certificate store of "polyctl cert".`,
+			`In scripts:
+  The name, both files and --region or --global are required.`,
+			`A certificate cannot be changed once it is uploaded: "ssl-certificate
+update" replaces one.`),
+		Example: `  # a regional certificate
+  polyctl gcp compute ssl-certificate create web-example-com-cert-20261117 \
+    --cert-file fullchain.pem --key-file privkey.pem --region us-central1
 
-The files are checked before anything is sent, since Compute Engine accepts
-a key that does not belong to the certificate and an expired certificate:
-unreadable PEM, an encrypted key, a key that does not match the leaf and an
-expired leaf are exit code 2. The name must follow the Compute Engine rule (a
-lower-case letter first, at most 63 characters; exit code 2). A certificate
-of that name in the scope is exit code 1: certificates cannot be changed, use
-update to replace one. --description defaults to "SSL certificate for
-<domain>".
-
-On a terminal, what is missing is asked: the certificate, from the
-unexpired certificates of polyctl's certificate store, or two files checked
-as they are typed; the scope (Global, or a region that is UP; the region of
-defaults.gcp.zone preselected); the name, the templated name
-(naming.gcp_ssl_certificate) of the certificate's domain proposed, checked
-as it is typed against the certificates of the scope.`,
-		Example: "  polyctl gcp compute ssl-certificate create web-example-com-cert-20261117 --cert-file fullchain.pem --key-file privkey.pem --region <region>",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # a global one; show the plan, upload nothing
+  polyctl gcp compute ssl-certificate create web-example-com-cert-20261117 \
+    --cert-file fullchain.pem --key-file privkey.pem --global --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -377,9 +402,9 @@ as it is typed against the certificates of the scope.`,
 		},
 	}
 	sf.register(cmd, "certificate")
-	cmd.Flags().StringVar(&certFile, "cert-file", "", "PEM chain, leaf first (fullchain.pem); @- reads stdin")
-	cmd.Flags().StringVar(&keyFile, "key-file", "", "unencrypted PEM private key; @- reads stdin")
-	cmd.Flags().StringVar(&description, "description", "", "description (default: SSL certificate for <domain>)")
+	cmd.Flags().StringVar(&certFile, "cert-file", "", certFileFlag)
+	cmd.Flags().StringVar(&keyFile, "key-file", "", keyFileFlag)
+	cmd.Flags().StringVar(&description, "description", "", "description of the certificate (default: SSL certificate for <domain>)")
 	return cmd
 }
 
@@ -391,29 +416,28 @@ func sslCertUpdateCmd(rt *app.Runtime) *cobra.Command {
 	var keepOld bool
 	cmd := &cobra.Command{
 		Use:   "update <name>",
-		Short: "Replace a certificate: create a new one, switch every proxy that uses it, delete the old one",
-		Long: `Replace the content of a self-managed certificate. Certificates cannot be
-changed in place and cannot be deleted while a proxy uses them, so update
-creates a new certificate named {slug}-cert-{YYYYMMDD} after the domain of
-the new leaf (naming.gcp_ssl_certificate; -2, -3... when that name already
-holds another certificate), switches every target HTTPS proxy of the scope
-that uses <name> to it (their other certificates are kept), then deletes
-<name> unless --keep-old. A certificate that still holds the same leaf
-(compared by the SHA-256 of its DER) is unchanged; a certificate of the
-candidate name that holds it already (a run whose switch failed) is reused.
-An old certificate still used elsewhere is skipped, not a failure.
+		Short: "Replace an SSL certificate on every proxy that uses it",
+		Long: help(docCertificates,
+			`Replace a self-managed SSL certificate with a new one, on every HTTPS
+proxy that uses it. Google Cloud cannot change a certificate in place, so
+polyctl uploads the new one under a new name and switches the proxies.`,
+			`What it changes:
+  - A new certificate {slug}-cert-{YYYYMMDD} is uploaded, named after
+    the domain of the new certificate.
+  - Every HTTPS proxy that uses <name> is switched to it; the other
+    certificates of a proxy stay.
+  - <name> is deleted, unless you pass --keep-old.
+A certificate that holds the new content already is reported unchanged.`,
+			`--cert-file and --key-file are the new chain and key, as for
+"ssl-certificate create". On a terminal, missing files are asked for.`,
+			certArgHelp),
+		Example: `  polyctl gcp compute ssl-certificate update web-example-com-cert-20260901 \
+    --cert-file new-fullchain.pem --key-file new-privkey.pem
 
-The files are checked as for create (exit code 2). A missing certificate is
-exit code 4; a Google-managed one cannot be replaced (exit code 1).
-
-A name without --region / --global is looked up in every scope: the one
-scope that holds it is used, several are exit code 5 naming the two flags (a
-terminal lets you choose). On a terminal, without <name> the self-managed
-certificates of every scope are offered (the scope then follows from the
-pick); missing files are asked as for create, the store entry covering the
-certificate's domain preselected.`,
-		Example: "  polyctl gcp compute ssl-certificate update web-example-com-cert-20260901 --cert-file new-fullchain.pem --key-file new-privkey.pem --region <region>",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # show the plan, change nothing
+  polyctl gcp compute ssl-certificate update web-example-com-cert-20260901 \
+    --cert-file new-fullchain.pem --key-file new-privkey.pem --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -500,8 +524,8 @@ certificate's domain preselected.`,
 		},
 	}
 	sf.register(cmd, "certificate")
-	cmd.Flags().StringVar(&certFile, "cert-file", "", "PEM chain, leaf first (fullchain.pem); @- reads stdin")
-	cmd.Flags().StringVar(&keyFile, "key-file", "", "unencrypted PEM private key; @- reads stdin")
+	cmd.Flags().StringVar(&certFile, "cert-file", "", certFileFlag)
+	cmd.Flags().StringVar(&keyFile, "key-file", "", keyFileFlag)
 	cmd.Flags().BoolVar(&keepOld, "keep-old", false, "keep the old certificate after the switch")
 	return cmd
 }
@@ -531,21 +555,19 @@ func sslCertDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var sf scopeFlags
 	cmd := &cobra.Command{
 		Use:   "delete <name>",
-		Short: "Delete an SSL certificate no proxy uses (asks first)",
-		Long: `Delete an SSL certificate. A certificate a target
-HTTPS proxy still uses cannot be deleted: that is exit code 1, naming the
-proxies (switch them to another certificate first, for example with update).
-The certificate is shown first, then a confirmation is asked (default no;
---yes skips it, and the non-interactive flow needs --yes). A missing
-certificate is exit code 4.
+		Short: "Delete an SSL certificate that no proxy uses",
+		Long: help(docCertificates,
+			`Delete an SSL certificate. A certificate that an HTTPS proxy still uses
+is refused: switch the proxy to another one first, with "ssl-certificate
+update" or "load-balancer cert set".`,
+			certArgHelp,
+			confirmHelp("  The certificate is shown, and you confirm the deletion.")),
+		Example: `  polyctl gcp compute ssl-certificate delete web-example-com-cert-20260901
 
-A name without --region / --global is looked up in every scope: the one
-scope that holds it is used, several are exit code 5 naming the two flags (a
-terminal lets you choose). On a terminal, without <name> the certificates
-of every scope that no proxy uses are offered (the scope then follows from
-the pick).`,
-		Example: "  polyctl gcp compute ssl-certificate delete web-example-com-cert-20260901 --region <region> --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # in a script: no question, and the scope named
+  polyctl gcp compute ssl-certificate delete web-example-com-cert-20260901 \
+    --region us-central1 --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)

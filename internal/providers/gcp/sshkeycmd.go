@@ -34,22 +34,14 @@ func computeSSHKeyCmd(rt *app.Runtime) *cobra.Command {
 		Platform: platform.GCP,
 		Tree:     computeInstanceTree,
 		Metadata: true,
-		Detail: `Compute Engine: add and remove edit only the instance's own ssh-keys
-metadata, keeping every other metadata item and every other line as it is
-(sent back with the metadata fingerprint; a fingerprint that changed
-meanwhile is read again and retried once). list also shows the
-project-wide keys (project metadata, read-only: they reach every instance
-of the project), marked ignored when the instance blocks them
-(block-project-ssh-keys=TRUE); a key whose google-ssh expireOn has passed
-is listed ignored, and add puts it in again without an expiry. When OS
-Login is enabled (enable-oslogin=TRUE in the instance metadata, else in
-the project metadata), the guest ignores the ssh-keys metadata: list says
-so, and add and remove are refused with exit code 7 (OS Login keys belong
-to the Google account: gcloud compute os-login ssh-keys add). The user of
-a key is --user, else the user of the user@host that ends the key's
-comment; on a terminal it is asked.`,
+		Detail: `The keys of the project metadata reach every instance of the project:
+"ssh-key list" shows them as read-only. add and remove change only the
+keys of the instance itself.
+
+When OS Login is enabled, the instance ignores these keys: list says so,
+and add and remove are refused (exit code 7).`,
 		Flags: func(cmd *cobra.Command) {
-			cmd.Flags().StringVar(&zone, "zone", "", "zone of the instance; only an instance in this zone is used, also one not in the inventory yet")
+			cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
 		},
 		Resolve: func(ctx context.Context, arg string) (*app.SSHKeyInstance, error) {
 			if arg == "" {
