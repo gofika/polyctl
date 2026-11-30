@@ -79,6 +79,9 @@ func newRuleCmd(rt *app.Runtime, ph *rulesetPhase) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rule",
 		Short: "List and set the " + ph.Noun + "s of a zone",
+		Long: help("cache-and-redirect-rules", app.HelpFill("List the "+ph.Noun+"s of a zone, and set them from a file. "+ph.About),
+			`To change the rules, save them with "rule list -o yaml", edit the
+file, and write it back with "rule set --file".`),
 	}
 	cmd.AddCommand(newRuleListCmd(rt, ph), newRuleSetCmd(rt, ph))
 	return cmd
@@ -88,14 +91,17 @@ func newRuleListCmd(rt *app.Runtime, ph *rulesetPhase) *cobra.Command {
 	var wide bool
 	cmd := &cobra.Command{
 		Use:   "list <zone>",
-		Short: "List the " + ph.Noun + "s of a zone, in execution order",
-		Long: `List the ` + ph.Noun + `s of <zone> (a name or a zone id), in execution order,
-read live from the entrypoint ruleset of the phase ` + ph.Phase + `.
-A zone that never had any is listed empty. The table cuts expressions at
-` + strconv.Itoa(expressionWidth) + ` characters; --wide prints them whole and adds the details. The rules
-of -o json / -o yaml are cleaned (only description, ref, enabled, action,
-expression and action_parameters) and are the input of 'rule set --file'.`,
-		Example:           fmt.Sprintf("  polyctl cloudflare %s rule list example.com\n  polyctl cloudflare %s rule list example.com -o yaml > rules.yaml", ph.Service, ph.Service),
+		Short: "List the " + ph.Noun + "s of a zone, in the order they run",
+		Long: help("cache-and-redirect-rules", app.HelpFill("List the "+ph.Noun+"s of <zone> in the order they run. "+ph.About),
+			`The table cuts an expression at `+strconv.Itoa(expressionWidth)+` characters; --wide shows it whole.
+With -o yaml or -o json the output is a file that "rule set --file"
+takes: save it, edit it and write it back.`,
+			`The rules are read from Cloudflare each time (not with --offline).`,
+			zoneArgHelp),
+		Example: fmt.Sprintf(`  polyctl cloudflare %[1]s rule list example.com
+
+  # save the rules to a file, to edit them
+  polyctl cloudflare %[1]s rule list example.com -o yaml > rules.yaml`, ph.Service),
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -123,7 +129,7 @@ expression and action_parameters) and are the input of 'rule set --file'.`,
 			return rt.Render(out, func() output.Grid { return rulesGrid(ph, out.Rules, wide) })
 		},
 	}
-	cmd.Flags().BoolVar(&wide, "wide", false, "print expressions whole and add the details (status code TTLs, redirect targets)")
+	cmd.Flags().BoolVar(&wide, "wide", false, "show expressions whole and add columns: REF, and STATUS_TTL for cache rules")
 	return cmd
 }
 
@@ -132,33 +138,33 @@ func newRuleSetCmd(rt *app.Runtime, ph *rulesetPhase) *cobra.Command {
 	var replace, first bool
 	cmd := &cobra.Command{
 		Use:   "set <zone> --file <rules.yaml>",
-		Short: "Merge the " + ph.Noun + "s of a file into a zone (--replace: make them the whole list)",
-		Long: `Write the ` + ph.Noun + `s of --file (YAML or JSON; - reads stdin) to <zone>.
-The file is a rules: list (or a bare list), each rule with the keys of the
-Cloudflare API: description, action (` + ph.Action + `), expression,
-enabled (default true), action_parameters, and optionally ref. description,
-action and expression are required, and descriptions must be unique: they
-identify the rules. The output of 'rule list -o yaml' is a valid file.
+		Short: "Write the " + ph.Noun + "s of a file to a zone",
+		Long: help("cache-and-redirect-rules", `Write the `+ph.Noun+`s of a file to <zone>. The file is merged into
+the rules the zone has: nothing is deleted unless you pass --replace.`,
+			`The file (YAML or JSON, - for stdin):
+  A "rules:" list. Each rule has description, action (`+ph.Action+`)
+  and expression, and may have enabled, action_parameters and ref.
+  The description identifies the rule and is unique in the file.
+  "rule list -o yaml" prints the rules of a zone in this form.`,
+			`What it changes:
+  - A rule whose description the zone has replaces that rule in place.
+  - A new rule goes to the end, or to the front with --first. Rules
+    run in the order of the list.
+  - Rules the file does not name stay. With --replace they are
+    deleted: the file becomes the whole list.
+  - When nothing differs, nothing is written.`,
+			`--replace lists the rules it deletes and asks first; in scripts it
+needs --yes. --dry-run shows the changes and writes nothing.`,
+			`Run one "rule set" per zone at a time: each writes the whole list.`,
+			zoneArgHelp),
+		Example: fmt.Sprintf(`  # show what the file would change
+  polyctl cloudflare %[1]s rule set example.com -f rules.yaml --dry-run
 
-Cloudflare replaces the whole list of a phase on every write, so set reads
-the rules first and merges: a rule whose description matches an existing
-one replaces it in place, a new one is appended at the end (--first puts the
-new ones first, in file order; the order of the rules is their execution
-order), and existing rules the file does not name are kept. A file rule
-without ref keeps the ref of the rule it replaces. When the result equals
-what exists, nothing is written and every rule is reported unchanged;
-otherwise the whole list is written with one request, which succeeds or
-fails as a whole.
+  # merge the rules of the file into the zone
+  polyctl cloudflare %[1]s rule set example.com -f rules.yaml
 
---replace makes the file the whole list: existing rules it does not name are
-deleted. That asks for a confirmation (default no) in the interactive flow
-and needs --yes in the non-interactive one. --dry-run reads and reports
-what would change, and asks nothing.
-
-The write has no lock: run one set per zone and phase at a time.`,
-		Example: fmt.Sprintf(`  polyctl cloudflare %[1]s rule set example.com --file rules.yaml --dry-run
-  polyctl cloudflare %[1]s rule set example.com --file rules.yaml
-  polyctl cloudflare %[1]s rule set example.com --file rules.yaml --replace -y`, ph.Service),
+  # make the file the whole list, without the question
+  polyctl cloudflare %[1]s rule set example.com -f rules.yaml --replace --yes`, ph.Service),
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -236,9 +242,9 @@ The write has no lock: run one set per zone and phase at a time.`,
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: changes})
 		},
 	}
-	cmd.Flags().StringVarP(&file, "file", "f", "", "YAML or JSON rules file (- reads stdin); see the help text")
-	cmd.Flags().BoolVar(&replace, "replace", false, "make the file the whole list: delete the existing rules it does not name (asks for confirmation)")
-	cmd.Flags().BoolVar(&first, "first", false, "put new rules first (in file order) instead of appending them")
+	cmd.Flags().StringVarP(&file, "file", "f", "", "rules file, YAML or JSON; - reads stdin")
+	cmd.Flags().BoolVar(&replace, "replace", false, "make the file the whole list: delete the rules it does not name")
+	cmd.Flags().BoolVar(&first, "first", false, "put new rules in front, in file order, instead of at the end")
 	return cmd
 }
 
@@ -414,7 +420,11 @@ func statusTTLText(p map[string]any) string {
 
 // newRedirectCmd is the `redirect` group: Single Redirects.
 func newRedirectCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "redirect", Short: "Redirect rules (Single Redirects)"}
+	cmd := &cobra.Command{
+		Use:   "redirect",
+		Short: "Manage the redirect rules of a zone",
+		Long:  help("cache-and-redirect-rules", app.HelpFill("List the redirect rules of a zone, and set them from a file. "+redirectRules.About)),
+	}
 	cmd.AddCommand(newRuleCmd(rt, redirectRules))
 	return cmd
 }

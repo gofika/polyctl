@@ -22,23 +22,16 @@ import (
 func newAccountCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "account",
-		Short: "Cloudflare accounts of the login: the default one, and the ones kept out of every sync",
-		Long: `A Cloudflare login works on every account its credentials see: the
-inventory, name lookups and domain routing cover all of them, the ones the
-credentials reach later included. One of them is the default account, where
-new zones are created and which a command works on when nothing names an
-account: use sets it.
-
-enable manages which accounts are enabled: on a terminal, without arguments,
-it lists every account the credentials see with the enabled ones ticked, and
-what is ticked at the end is enabled and the rest disabled. A disabled account
-is kept out of every sync, list and lookup: disable the ones that are
-certainly not used. "enable <account>..." and "disable <account>..." are the
-shortcuts that change the accounts named, for scripts.
-
-A disabled account can still be named with --account on the cloudflare zone,
-dns, cache, redirect, dev-mode, ssl-mode and r2 commands: it is read live and
-nothing of it is cached.`,
+		Short: "Choose the default account and disable the ones you do not use",
+		Long: help("accounts", `Manage the Cloudflare accounts a login works on. A login works on every
+account its credentials see: nothing has to be added.`,
+			`  - The default account is where a new zone is created.
+  - A disabled account is left out of every sync, list and lookup.
+    Disable the accounts you do not use; --account still reaches one.`,
+			`Start here:
+  polyctl cloudflare account list           show the accounts and their state
+  polyctl cloudflare account use <account>  set the default account
+  polyctl cloudflare account enable         tick the enabled ones in a list`),
 	}
 	cmd.AddCommand(newAccountListCmd(rt), newAccountCurrentCmd(rt), newAccountUseCmd(rt),
 		newAccountEnableCmd(rt, "enable", false), newAccountDisableCmd(rt, "disable", false),
@@ -111,12 +104,16 @@ func accountGrid(rows []accountRow) output.Grid {
 func newAccountListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List the accounts visible to the credentials, with the default and the disabled ones marked",
-		Long: `List the accounts visible to the profile's credentials (API token:
-Account:Read; browser login: the account-settings.read scope). Every one is
-enabled (synced, listed and searched) unless it was disabled: ENABLED says
-which, and * marks the default account. The default account and the disabled
-accounts the credentials do not list are shown without a type.`,
+		Short: "List the Cloudflare accounts the credentials see",
+		Long: help("accounts", `List the Cloudflare accounts the credentials of the profile see. The
+column ENABLED says whether an account is enabled, and "*" marks the
+default account.`,
+			`The list is read from Cloudflare, so it needs the network, and
+credentials that may list accounts: an API token needs Account:Read.`),
+		Example: `  polyctl cloudflare account list
+
+  # the accounts of the profile acme, as JSON
+  polyctl cloudflare account list --profile acme -o json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if rt.Flags.Offline {
@@ -197,12 +194,14 @@ func renderCurrent(rt *app.Runtime, cur currentAccount) error {
 func newAccountCurrentCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "current",
-		Short: "Show the default account and the disabled accounts of the Cloudflare login",
-		Long: `Show the default account and the disabled accounts of the profile's
-Cloudflare login, as the local configuration holds them. Nothing is requested:
-it works with --offline. The enabled accounts are every other account the
-credentials see: "polyctl cloudflare account list" reads them.`,
-		Args: cobra.NoArgs,
+		Short: "Show the default and the disabled Cloudflare accounts",
+		Long: help("accounts", `Show the default account and the disabled accounts of the profile's
+Cloudflare login, as the local configuration holds them. Nothing is
+asked of Cloudflare, so the command works with --offline.`,
+			`Every other account the credentials see is enabled:
+"polyctl cloudflare account list" shows them.`),
+		Example: `  polyctl cloudflare account current`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := rt.ProfileFor(platform.Cloudflare)
 			if err != nil {
@@ -657,18 +656,17 @@ func (b *accountBook) apply(ctx context.Context, def string, disabled []string) 
 func newAccountUseCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "use <account>",
-		Short: "Make an account the default account of the Cloudflare login",
-		Long: `Make <account>, an account id or name, the default account of the profile's
-Cloudflare login: the one new zones are created in and commands work on when
---account names no other. A disabled account that becomes the default is
-enabled again. The credentials must see it (not checked with --offline, nor
-when they cannot list their accounts). On a terminal, without <account> the
-visible accounts are offered.
+		Short: "Set the default account of the Cloudflare login",
+		Long: help("accounts", `Make <account> the default account of the profile's Cloudflare login:
+the account a new zone is created in. Name it by its id or its name.`,
+			`Only the default changes: the login keeps working on every account
+its credentials see. A disabled account that becomes the default is
+enabled again.`,
+			`On a terminal, leave <account> out to choose it from a list.`),
+		Example: `  polyctl cloudflare account use "Acme Ltd"
 
-Nothing else changes: the login keeps working on every account its
-credentials see, also a login that had no default account before. Only the
-local configuration is written; the cached inventory is synced again on its
-next use when the account was disabled.`,
+  # by account id, for the profile acme
+  polyctl cloudflare account use 0123456789abcdef0123456789abcdef --profile acme`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -721,11 +719,12 @@ next use when the account was disabled.`,
 	return cmd
 }
 
-// formerName says, in the help of a hidden command, which command it is
-// the former name of.
+// formerName gives a hidden command, the former name of account now, the
+// one line of help a hidden command has.
 func formerName(cmd *cobra.Command, now string) {
 	if cmd.Hidden {
-		cmd.Long = fmt.Sprintf("The former name of \"polyctl cloudflare account %s\"; it does the same.\n\n", now) + cmd.Long
+		cmd.Short = fmt.Sprintf("Do what \"polyctl cloudflare account %s\" does", now)
+		cmd.Long, cmd.Example = "", ""
 	}
 }
 
@@ -736,37 +735,28 @@ func newAccountEnableCmd(rt *app.Runtime, name string, hidden bool) *cobra.Comma
 	cmd := &cobra.Command{
 		Use:    name + " [<account>...]",
 		Hidden: hidden,
-		Short:  "Choose which accounts of the Cloudflare login are enabled, or enable the ones named",
-		Long: `Manage which accounts of the profile's Cloudflare login are enabled. An
-enabled account is covered by the inventory, name lookups and domain routing;
-a disabled one is kept out of every sync, list and lookup. Every account the
-credentials see is enabled unless it was disabled.
+		Short:  "Enable accounts, or choose the enabled ones from a list",
+		Long: help("accounts", `Enable accounts of the profile's Cloudflare login again, or choose in a
+list which ones are enabled. An enabled account is synced, listed and
+searched. Every account the credentials see is enabled until you
+disable it.`,
+			`On a terminal:
+  Leave <account> out to see every account, the enabled ones ticked.
+  What is ticked when you confirm is enabled, the rest is disabled. If
+  you untick the default account you are asked for the new one, unless
+  --default names it.`,
+			`In scripts:
+  Name the accounts to enable, by id or name. The others stay as they
+  are, and an account that is enabled already is no error.`,
+			`Only the local configuration changes, so nothing is confirmed.`),
+		Example: `  # on a terminal: tick the accounts that stay enabled
+  polyctl cloudflare account enable
 
-On a terminal, without <account> every account the credentials see is listed
-with the enabled ones ticked: what is ticked at the end is enabled, the rest
-is disabled. A default account that was unticked is replaced by --default
-<account>, or by the answer to a question when it is left out. The list needs
-Cloudflare (not with --offline). Credentials that cannot list their accounts
-are offered the accounts of their zones, which leaves out an account without
-a zone; when they see no zone either there is nothing to offer (exit code 2:
-pass the account ids). Off a terminal the accounts are required (exit code 2).
+  # enable one account again
+  polyctl cloudflare account enable "Acme Lab"
 
-With <account>... the accounts named, by id or name, are enabled again, and
-the others are left as they are; "polyctl cloudflare account disable
-<account>..." is the opposite shortcut.
-
-An account that is enabled already is left as it is (exit code 0, nothing is
-written). One that is neither disabled nor visible to the credentials is not
-found (exit code 4): name it with --account, or make it the default account
-with "polyctl cloudflare account use". When the credentials cannot list their
-accounts nothing tells that they do not see an id: it counts as enabled
-already. A disabled account that is no longer visible is forgotten.
-
-Only the local configuration changes; the cached inventory of the login is
-synced again on its next use. --dry-run reports what would change and writes
-nothing. Works with --offline for accounts named by id; whether the
-credentials see an account that is not disabled is not checked then, which a
-note says.`,
+  # show what would change, and change nothing
+  polyctl cloudflare account enable "Acme Lab" --dry-run`,
 		Args: app.RangeArgsOrInteractive(rt, 1, 100, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -810,7 +800,7 @@ note says.`,
 			return b.finish(ctx, b.cur.AccountID, disabled)
 		},
 	}
-	cmd.Flags().StringVar(&newDefault, "default", "", "the enabled account, by id or name, that becomes the default when the default account is unticked in the list (enabling the accounts named never needs it)")
+	cmd.Flags().StringVar(&newDefault, "default", "", "new default account, <id> or <name>, when you untick the default one in the list")
 	formerName(cmd, "enable")
 	return cmd
 }
@@ -885,38 +875,23 @@ func newAccountDisableCmd(rt *app.Runtime, name string, hidden bool) *cobra.Comm
 	cmd := &cobra.Command{
 		Use:    name + " <account>...",
 		Hidden: hidden,
-		Short:  "Disable the accounts named: keep them out of every sync, list and lookup",
-		Long: `Disable the accounts named, by id or name, of the profile's Cloudflare login:
-the ones that are certainly not used. Nothing at Cloudflare changes and the credentials
-stay as they are: the accounts are no longer synced, listed or searched, and
-what the inventory cached of them (zones, their records, R2 buckets) is
-dropped. "polyctl cloudflare account enable" takes them back, and --account
-still names one for a single call.
+		Short:  "Disable accounts you do not use",
+		Long: help("accounts", `Disable the accounts named, by id or name. A disabled account is left
+out of every sync, list and lookup, and what the local inventory holds
+of it is dropped. Nothing changes at Cloudflare.`,
+			`"polyctl cloudflare account enable" takes an account back, and
+--account still reaches a disabled account for one command.`,
+			`Disabling the default account needs a new default. On a terminal you
+are asked for it; in scripts pass --default <account> (exit code 2
+without it).`,
+			`Only the local configuration changes, so nothing is confirmed.`),
+		Example: `  polyctl cloudflare account disable "Acme Lab"
 
-An account that is disabled already is left as it is (exit code 0, nothing is
-written). One the credentials do not see is not found (exit code 4). When
-they cannot list their accounts these are read off their zones: a name is
-that of an account with a zone, and an id that list does not show is taken as
-it is, which is said.
+  # disable the default account and name the new one
+  polyctl cloudflare account disable "Acme Ltd" --default "Acme EU"
 
-The default account can be disabled only together with --default <account>,
-which names the enabled account that becomes the default (on a terminal it is
-asked); without it this is a usage error (exit code 2), as is disabling every
-account (log the login out with "polyctl auth logout cloudflare" instead).
---default is applied whenever the call disables an account, also when the
-default account is not one of them; when every account named is disabled
-already nothing is written and a note says that --default was not applied.
-
-At least one <account> is required (exit code 2 without one, on a terminal
-too): to choose from a list of the accounts, with the enabled ones ticked, run
-"polyctl cloudflare account enable" without arguments.
-
-No confirmation is asked: only the local configuration and a cache that the
-next sync rebuilds change. --dry-run reports what would change and writes
-nothing. Works with --offline for the accounts named; a name is then one
-the profile knows (that of the default account, or of an account with a
-cached zone), and the accounts are not checked against what the credentials
-see.`,
+  # show what would change, and change nothing
+  polyctl cloudflare account disable "Acme Lab" --dry-run`,
 		Args: disableArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -979,7 +954,7 @@ see.`,
 			return b.finish(ctx, def, disabled)
 		},
 	}
-	cmd.Flags().StringVar(&newDefault, "default", "", "the enabled account, by id or name, that becomes the default: needed when the default account is disabled, and applied whenever the call disables an account")
+	cmd.Flags().StringVar(&newDefault, "default", "", "new default account, <id> or <name>; needed to disable the default one")
 	formerName(cmd, "disable")
 	return cmd
 }

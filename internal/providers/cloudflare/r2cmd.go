@@ -25,30 +25,39 @@ func newR2Cmd(rt *app.Runtime) *cobra.Command {
 	var jur string
 	cmd := &cobra.Command{
 		Use:   "r2",
-		Short: "R2 buckets and their custom domains",
-		Long: `R2 buckets and the custom domains bound to them.
-
-R2 is addressed per account. ` + "`r2 bucket list`" + ` lists the buckets of every
-enabled account of every Cloudflare profile, and the ` + "`r2 domain`" + ` commands
-find the account that holds <bucket> among them. --profile narrows both to
-the accounts of one profile and --account to one account, by id or name; an
-account that is disabled for the login is read live and not cached. The name of
-a bucket is unique in its account only: a name held by several accounts is a
-list to pick from in the interactive flow and ambiguous (exit code 5)
-otherwise: pass --account, or --profile when the accounts are of different
-profiles. Accounts that have not enabled R2 are skipped.
-
-A custom domain must be in a zone of the bucket's account; by default the
-zone is the longest zone name <domain> ends in. Binding a domain makes
-Cloudflare create a proxied CNAME record <domain> -> public.r2.dev in that
-zone, and unbinding it removes that record; the record cannot be changed or
-deleted through the DNS API.`,
+		Short: "Manage the custom domains of R2 buckets",
+		Long: help("r2-custom-domains", `List R2 buckets, and manage the custom domains that serve them. A
+custom domain is a hostname of one of your zones, such as
+cdn.example.com, that Cloudflare binds to a bucket.`,
+			`Start here:
+  polyctl cloudflare r2 bucket list                      list your buckets
+  polyctl cloudflare r2 domain list <bucket>             list its domains
+  polyctl cloudflare r2 domain ensure <bucket> <domain>  bind a domain`,
+			`The commands look in every enabled account of every Cloudflare
+profile. --profile narrows them to one profile, --account to one
+account.`,
+			`A bucket name that several accounts hold is asked about on a
+terminal. In scripts it is exit code 5: pass --account or --profile.`,
+			`The r2 commands need an API token: a browser login does not cover R2.`),
 	}
 	addAccountFlag(rt, cmd)
-	cmd.PersistentFlags().StringVar(&jur, "jurisdiction", "", "R2 jurisdiction of the buckets (eu, fedramp; default: the default jurisdiction)")
-	bucket := &cobra.Command{Use: "bucket", Short: "R2 buckets"}
+	cmd.PersistentFlags().StringVar(&jur, "jurisdiction", "", "work on the buckets of this R2 jurisdiction: eu|fedramp")
+	bucket := &cobra.Command{
+		Use:   "bucket",
+		Short: "List R2 buckets",
+		Long: help("r2-custom-domains", `List the R2 buckets of your Cloudflare accounts. polyctl does not create
+or delete buckets, and does not read or write their objects.`),
+	}
 	bucket.AddCommand(newR2BucketListCmd(rt, &jur))
-	domain := &cobra.Command{Use: "domain", Short: "Custom domains of an R2 bucket"}
+	domain := &cobra.Command{
+		Use:   "domain",
+		Short: "Bind custom domains to R2 buckets, and change or unbind them",
+		Long: help("r2-custom-domains", `Manage the custom domains of an R2 bucket: the hostnames that serve
+its objects.`,
+			`Binding a domain makes Cloudflare create a proxied CNAME record for it
+in its zone, and unbinding it removes that record. The zone must be in
+the account of the bucket.`),
+	}
 	domain.AddCommand(newR2DomainListCmd(rt, &jur), newR2DomainGetCmd(rt, &jur), newR2DomainAttachCmd(rt, &jur),
 		newR2DomainUpdateCmd(rt, &jur), newR2DomainDetachCmd(rt, &jur), newR2DomainEnsureCmd(rt, &jur))
 	cmd.AddCommand(bucket, domain)
@@ -517,21 +526,20 @@ func newR2BucketListCmd(rt *app.Runtime, jur *string) *cobra.Command {
 	var wide bool
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the R2 buckets of every Cloudflare profile (or of --profile)",
-		Long: `List the R2 buckets of every enabled account of every Cloudflare profile, of
-the profile of --profile, or of the account of --account.
+		Short: "List the R2 buckets of your Cloudflare accounts",
+		Long: help("r2-custom-domains", `List the R2 buckets of every enabled account of every Cloudflare
+profile, with their creation date. --profile lists those of one
+profile, --account those of one account.`,
+			app.InventoryHelp("buckets", "Cloudflare"),
+			`--wide reads each bucket for its location, storage class and
+jurisdiction. An account without R2 is skipped.`),
+		Example: `  polyctl cloudflare r2 bucket list
 
-The buckets of the default jurisdiction come from the local inventory
-(resource type r2_bucket, kept fresh for an hour; --refresh reads them
-again, --offline only reads the inventory); with --jurisdiction, and for an
-account of --account that is disabled for the login, they are read live.
-The listing names each bucket and its creation date, and its account when a
-profile lists the buckets of several; --wide also reads each bucket for its
-location, storage class and jurisdiction (one more request per bucket, so
-not with --offline). An account listed by one profile is not listed again
-by another. Without --profile, an account that has not enabled R2 is
-skipped silently and a profile that fails is reported as a warning; the
-command fails only when no account could be read.`,
+  # with location, storage class and jurisdiction
+  polyctl cloudflare r2 bucket list --wide
+
+  # the buckets of the EU jurisdiction of one profile
+  polyctl cloudflare r2 bucket list --jurisdiction eu --profile acme`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -674,7 +682,7 @@ command fails only when no account could be read.`,
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&wide, "wide", false, "also show location, storage class and jurisdiction (one request per bucket)")
+	cmd.Flags().BoolVar(&wide, "wide", false, "also show location, storage class and jurisdiction: one request per bucket")
 	return cmd
 }
 
@@ -790,7 +798,14 @@ func newR2DomainListCmd(rt *app.Runtime, jur *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list <bucket>",
 		Short: "List the custom domains of a bucket",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help("r2-custom-domains", `List the custom domains bound to <bucket>: whether each is enabled, its
+zone, its minimum TLS version and the status of its certificate.`,
+			bucketArgHelp),
+		Example: `  polyctl cloudflare r2 domain list assets
+
+  # the bucket of one account, as JSON
+  polyctl cloudflare r2 domain list assets --account "Acme Ltd" -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := bucketArgs(ctx, rt, args)
@@ -854,7 +869,12 @@ func newR2DomainGetCmd(rt *app.Runtime, jur *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <bucket> <domain>",
 		Short: "Show one custom domain of a bucket",
-		Args:  app.ArgsOrInteractive(rt, 2, nil),
+		Long: help("r2-custom-domains", `Show one custom domain of <bucket>: whether it is enabled, its zone, its
+minimum TLS version and the status of its certificate. A status of
+pending or initializing is normal right after binding.`,
+			bucketDomainArgHelp),
+		Example: `  polyctl cloudflare r2 domain get assets cdn.example.com`,
+		Args:    app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			args, err := bucketArgs(ctx, rt, args)
@@ -1172,20 +1192,31 @@ func applyUpdate(ctx context.Context, rt *app.Runtime, run *r2Run, a *r2Acct, bu
 	return nil
 }
 
+// zoneFlagHelp is the usage text of --zone on r2 domain attach and ensure.
+const zoneFlagHelp = "zone of the domain, <name> or <id>; without it, the longest zone name the domain ends in"
+
 func newR2DomainAttachCmd(rt *app.Runtime, jur *string) *cobra.Command {
 	var zone, minTLS string
 	var disabled bool
 	cmd := &cobra.Command{
 		Use:   "attach <bucket> <domain>",
-		Short: "Bind a custom domain to a bucket (fails when it is bound already)",
-		Long: `Bind the custom domain <domain> to <bucket>. Cloudflare then creates the proxied
-CNAME record <domain> -> public.r2.dev in the zone.
+		Short: "Bind a custom domain to a bucket",
+		Long: help("r2-custom-domains", `Bind the custom domain <domain> to <bucket>. Cloudflare creates a
+proxied CNAME record for <domain> in its zone.`,
+			`The zone is the longest zone name <domain> ends in, in the account of
+the bucket; --zone names another. The zone must be active.`,
+			`The command fails when the domain is bound already, to this bucket or
+another, or when its name has an A, AAAA or CNAME record. For a
+binding that may exist, use "r2 domain ensure".`,
+			`On a terminal, leave <domain> out to type it, and <bucket> to choose
+the bucket from a list.`),
+		Example: `  polyctl cloudflare r2 domain attach assets cdn.example.com
 
-The zone is --zone (a name or an id) or else the longest zone name <domain>
-ends in, among the zones of the bucket's account; it must be active. A domain
-that is bound already (to this bucket or another) is an error: use
-` + "`r2 domain ensure`" + ` for a binding that may exist. So is an A, AAAA or CNAME record
-of the same name in the zone.`,
+  # with a minimum TLS version
+  polyctl cloudflare r2 domain attach assets cdn.example.com --min-tls 1.2
+
+  # bound but not served yet
+  polyctl cloudflare r2 domain attach assets cdn.example.com --disabled`,
 		Args: app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1239,9 +1270,9 @@ of the same name in the zone.`,
 			return run.finish(ctx, "", bind(ctx, rt, run, a, bucket, domain, z, !disabled, minTLS))
 		},
 	}
-	cmd.Flags().StringVar(&zone, "zone", "", "zone name or id (default: the longest zone name the domain ends in, in the bucket's account)")
-	cmd.Flags().BoolVar(&disabled, "disabled", false, "create the binding disabled (default: enabled)")
-	cmd.Flags().StringVar(&minTLS, "min-tls", "", "minimum TLS version: 1.0, 1.1, 1.2 or 1.3 (default: not set, Cloudflare decides)")
+	cmd.Flags().StringVar(&zone, "zone", "", zoneFlagHelp)
+	cmd.Flags().BoolVar(&disabled, "disabled", false, "bind the domain disabled: it is not served until you enable it")
+	cmd.Flags().StringVar(&minTLS, "min-tls", "", "minimum TLS version: 1.0|1.1|1.2|1.3; without it, Cloudflare decides")
 	return cmd
 }
 
@@ -1263,10 +1294,18 @@ func newR2DomainUpdateCmd(rt *app.Runtime, jur *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update <bucket> <domain>",
 		Short: "Enable or disable a custom domain, or set its minimum TLS version",
-		Long: `Change a custom domain of a bucket: --enabled / --enabled=false switches it on
-or off (the = is required), --min-tls sets its minimum TLS version. At least
-one of them is required; what is not given keeps its value. A domain that is
-not bound to the bucket is not found (exit code 4).`,
+		Long: help("r2-custom-domains", `Change a custom domain of <bucket>: --enabled switches it on,
+--enabled=false off (the = is needed), and --min-tls sets its minimum
+TLS version. What you do not give keeps its value.`,
+			`On a terminal:
+  Without --enabled and --min-tls you are asked what to change. Leave
+  out <domain>, or <bucket> too, to choose from a list.`,
+			`In scripts:
+  --enabled or --min-tls is required (exit code 2 without).`),
+		Example: `  # stop serving the domain, and keep it bound
+  polyctl cloudflare r2 domain update assets cdn.example.com --enabled=false
+
+  polyctl cloudflare r2 domain update assets cdn.example.com --min-tls 1.3`,
 		Args: app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1320,20 +1359,26 @@ not bound to the bucket is not found (exit code 4).`,
 			return run.finish(ctx, "", applyUpdate(ctx, rt, run, a, bucket, domain, *cur, want, minTLS))
 		},
 	}
-	cmd.Flags().BoolVar(&enabled, "enabled", false, "serve the domain: --enabled or --enabled=false (default: keep)")
-	cmd.Flags().StringVar(&minTLS, "min-tls", "", "minimum TLS version: 1.0, 1.1, 1.2 or 1.3 (default: keep)")
+	cmd.Flags().BoolVar(&enabled, "enabled", false, "serve the domain (--enabled=false: do not); without it, the state stays")
+	cmd.Flags().StringVar(&minTLS, "min-tls", "", "new minimum TLS version: 1.0|1.1|1.2|1.3")
 	return cmd
 }
 
 func newR2DomainDetachCmd(rt *app.Runtime, jur *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "detach <bucket> <domain>",
-		Short: "Unbind a custom domain from a bucket (Cloudflare deletes its CNAME record)",
-		Long: `Unbind the custom domain <domain> from <bucket>; Cloudflare deletes the CNAME
-record it created for it. The interactive flow asks for confirmation (default
-no; --yes skips it). The non-interactive flow asks nothing: --yes is required,
-and without it the command is a usage error (exit code 2). A domain that is
-not bound to the bucket is not found (exit code 4).`,
+		Short: "Unbind a custom domain from a bucket",
+		Long: help("r2-custom-domains", `Unbind the custom domain <domain> from <bucket>. Cloudflare deletes the
+CNAME record it created for the domain.`,
+			`On a terminal:
+  You confirm first; --yes skips the question. Leave out <domain>, or
+  <bucket> too, to choose from a list.`,
+			`In scripts:
+  --yes is required (exit code 2 without it).`),
+		Example: `  polyctl cloudflare r2 domain detach assets cdn.example.com
+
+  # in a script: no question
+  polyctl cloudflare r2 domain detach assets cdn.example.com --yes`,
 		Args: app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1401,16 +1446,25 @@ func newR2DomainEnsureCmd(rt *app.Runtime, jur *string) *cobra.Command {
 	var disabled bool
 	cmd := &cobra.Command{
 		Use:   "ensure <bucket> <domain>",
-		Short: "Make sure a custom domain is bound to a bucket, as given",
-		Long: `Make sure <domain> is bound to <bucket>, enabled (or disabled with --disabled)
-and, with --min-tls, with that minimum TLS version. A binding that is as
-given is reported unchanged and nothing is written; one that differs is
-updated; a missing one is created like ` + "`r2 domain attach`" + ` does, with the zone
-of --zone or the longest zone name <domain> ends in, in the bucket's account.
+		Short: "Bind a custom domain to a bucket, or bring the binding up to date",
+		Long: help("r2-custom-domains", `Make sure <domain> is bound to <bucket> in the state you give: enabled,
+or disabled with --disabled, and with the minimum TLS version of
+--min-tls when you pass it. The command can be run again and again.`,
+			`What it changes:
+  - No binding: the domain is bound, as "r2 domain attach" does.
+  - A binding that differs: it is updated.
+  - A binding as you gave it: nothing is written.`,
+			`A domain that is bound to another bucket, or in another zone than
+--zone, is an error: it is never unbound for you.`,
+			`On a terminal, leave <domain> out to type it, and <bucket> to choose
+the bucket from a list.`),
+		Example: `  polyctl cloudflare r2 domain ensure assets cdn.example.com
 
-A domain bound with another zone than --zone is an error: it is not
-unbound automatically. A domain bound to another bucket makes the creation
-fail. Running the command again changes nothing.`,
+  # with a minimum TLS version
+  polyctl cloudflare r2 domain ensure assets cdn.example.com --min-tls 1.2
+
+  # show what would change, and change nothing
+  polyctl cloudflare r2 domain ensure assets cdn.example.com --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1495,8 +1549,8 @@ fail. Running the command again changes nothing.`,
 			return run.finish(ctx, event, bind(ctx, rt, run, a, bucket, domain, z, want, minTLS))
 		},
 	}
-	cmd.Flags().StringVar(&zone, "zone", "", "zone name or id (default: the longest zone name the domain ends in, in the bucket's account)")
-	cmd.Flags().BoolVar(&disabled, "disabled", false, "keep the domain bound but disabled (default: enabled)")
-	cmd.Flags().StringVar(&minTLS, "min-tls", "", "minimum TLS version: 1.0, 1.1, 1.2 or 1.3 (default: not compared, not set)")
+	cmd.Flags().StringVar(&zone, "zone", "", zoneFlagHelp)
+	cmd.Flags().BoolVar(&disabled, "disabled", false, "keep the domain bound but disabled: it is not served")
+	cmd.Flags().StringVar(&minTLS, "min-tls", "", "minimum TLS version: 1.0|1.1|1.2|1.3; without it, it is left as it is")
 	return cmd
 }

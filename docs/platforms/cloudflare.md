@@ -8,6 +8,7 @@ Commands of `polyctl cloudflare` (alias `polyctl cf`): zones and their settings,
 - [Zones](#zones)
 - [Zone settings](#zone-settings)
 - [DNS records](#dns-records)
+- [Cache, development mode and SSL mode](#cache-development-mode-and-ssl-mode)
 - [Cache and redirect rules](#cache-and-redirect-rules)
 - [R2 custom domains](#r2-custom-domains)
 
@@ -224,7 +225,27 @@ polyctl cf dns delete example.com --id 372e67954025e0ba6aaa6d586b9e0b59
 - `--proxied` is the orange cloud: `--proxied` on, `--proxied=false` off. Without it, `create` uses Cloudflare's default and `update` keeps the current setting. `--proxied` on a record whose type is not A, AAAA or CNAME is exit code 2, before any request when the type is on the command line, else before the update is sent; `--proxied=false` is accepted on any type. An `update` that changes a proxied record to a type that cannot be proxied turns the proxy off.
 - `--priority` is the priority of an MX record (SRV and URI carry theirs in the value); `--comment` sets a comment (`update --comment ""` clears it). The types Cloudflare writes and their value forms: [Record types](../commands.md#record-types).
 
-`dev-mode` and `ssl-mode` without a value show the current state.
+## Cache, development mode and SSL mode
+
+```sh
+polyctl cf cache purge example.com --everything
+polyctl cf cache purge example.com --url https://example.com/a.css --url https://example.com/b.js
+polyctl cf dev-mode example.com on
+polyctl cf ssl-mode example.com strict
+```
+
+**`cache purge <zone>`** removes content of the zone from Cloudflare's cache.
+
+- `--everything` purges the whole cache of the zone. `--url`, `--host`, `--tag` and `--prefix` purge what they name; each is repeatable and they combine in one request. `--host`, `--tag` and `--prefix` need an Enterprise plan. `--everything` together with one of the others is exit code 2.
+- On a terminal, without any of these flags, polyctl asks what to purge: everything, or URLs, hosts, cache tags or URL prefixes, typed as a list separated by spaces or commas (a URL starts with `http://` or `https://`). In scripts one of the flags is required (exit code 2).
+- The purge is not confirmed first. `--dry-run` reports what would be purged and purges nothing. `--offline` is refused (exit code 6).
+- JSON: `{"profile", "zone", "zone_id", "request", "id"}`; `request` is the body sent to Cloudflare and `id` the id Cloudflare gives the purge.
+
+**`dev-mode <zone> [on|off]`** shows or sets Development Mode: while it is on, Cloudflare serves the zone without its cache, and Cloudflare switches it off again after 3 hours. **`ssl-mode <zone> [off|flexible|full|strict]`** shows or sets the SSL/TLS encryption mode: `off` (no HTTPS), `flexible` (HTTPS for visitors, HTTP to the origin), `full` (HTTPS to the origin, with any certificate) or `strict` (HTTPS to the origin, with a valid certificate; Cloudflare calls it Full (strict)).
+
+- Without a value both show the current state; with one they set it. Another value than the ones listed is exit code 2.
+- JSON: `{"profile", "zone", "zone_id", "setting": {"id", "value", "editable", ...}}`. Development mode also shows `time_remaining`, the seconds until Cloudflare switches it off.
+- Both need the network (exit code 6 with `--offline`); setting a value honours `--dry-run`.
 
 ## Cache and redirect rules
 
@@ -237,7 +258,7 @@ polyctl cf cache rule set example.com --file rules.yaml
 polyctl cf cache rule set example.com --file rules.yaml --replace -y
 ```
 
-**`rule list <zone>`** shows the rules in execution order: `#`, `ENABLED`, `DESCRIPTION`, `EXPRESSION`, plus `CACHE`, `EDGE_TTL`, `BROWSER_TTL` (cache rules) or `STATUS`, `TARGET`, `KEEP_QUERY` (redirect rules). Expressions are cut at 40 characters; `--wide` prints them whole and adds `STATUS_TTL` and `REF`. The `-o yaml` / `-o json` output (`{"zone", "phase", "ruleset_id", "rules"}`) is a valid `--file` for `set`.
+**`rule list <zone>`** shows the rules in execution order: `#`, `ENABLED`, `DESCRIPTION`, `EXPRESSION`, plus `CACHE`, `EDGE_TTL`, `BROWSER_TTL` (cache rules) or `STATUS`, `TARGET`, `KEEP_QUERY` (redirect rules). Expressions are cut at 40 characters; `--wide` prints them whole and adds `STATUS_TTL` and `REF`. The `-o yaml` / `-o json` output (`{"zone", "phase", "ruleset_id", "rules"}`) is a valid `--file` for `set`: its rules carry only the keys `set` takes (`description`, `ref`, `enabled`, `action`, `expression`, `action_parameters`). A zone that never had rules of the phase is listed empty.
 
 **`rule set <zone> --file <file>`** writes the rules of a YAML or JSON file (`-` reads stdin):
 
@@ -258,6 +279,7 @@ rules:
 - **`--replace`:** the file becomes the whole list; rules it does not name are deleted. This asks for confirmation (default no) after listing them, and needs `--yes` in the non-interactive flow. A declined confirmation writes nothing (exit code 0). `--first` and `--replace` cannot be combined.
 - When the result equals what exists (order included), nothing is written and every rule is `unchanged`. Otherwise the whole list is written in one request that succeeds or fails as a whole.
 - There is no lock: run one `set` per zone and phase at a time.
+- `--dry-run` reads the rules, reports what would change and asks nothing.
 - Report rows per rule: `zone/<zone>/cache-rule/<description>` (or `redirect-rule/...`) with `unchanged`, `created` (`position 2`), `updated` (`edge_ttl.default 3600 -> 2678400`, `expression`, `enabled true -> false`, `position 3 -> 1`) or `deleted`; a last row `zone/<zone>/cache-rules  updated  PUT entrypoint (4 rules)` stands for the write.
 
 Errors: a missing zone is exit code 4 (and leaves the inventory); a token without the phase's Rulesets permission is exit code 3; more rules than the plan allows is exit code 7 (Free: 10 cache rules); an invalid expression or parameter is exit code 1 with the API's message.
@@ -289,6 +311,7 @@ polyctl cf r2 domain detach assets cdn.example.com --yes
 - `domain list` / `get`: enabled state, zone, minimum TLS (`-` when never set), ownership and SSL status (`pending` / `initializing` right after binding is normal). A domain not bound to the bucket is exit code 4.
 - `domain attach`: binds `<domain>` (no wildcards). The zone is `--zone` (name or id) or the longest zone name the domain ends in, within the bucket's account; it must be active. Cloudflare creates the proxied CNAME `<domain> -> public.r2.dev`. A domain already bound (to any bucket), or an existing A, AAAA or CNAME record of that name, is exit code 1 (a TXT record is fine). `--disabled` binds it disabled; `--min-tls` sets the minimum TLS version (not set by default).
 - `domain update`: changes `--enabled` / `--enabled=false` and/or `--min-tls` (at least one).
+- The CNAME record of a custom domain belongs to the binding: it cannot be changed or deleted as a DNS record. `cloudflare dns delete` and `polyctl dns delete` remove it by unbinding the domain from its bucket.
 - `domain detach`: unbinds the domain and Cloudflare deletes its CNAME. Asks for confirmation (default no); needs `--yes` in the non-interactive flow.
 - `domain ensure`: idempotent; a binding with the wanted enabled state (and `--min-tls`, when given) is `unchanged`, a differing one is updated, a missing one is attached. A binding in another zone than `--zone` is an error and is never unbound automatically.
 - `update`, `detach` and `ensure` read the domain first; a domain that is not bound is exit code 4.
