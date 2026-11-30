@@ -19,21 +19,34 @@ import (
 func Command(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "namecom",
-		Short: "name.com native commands",
-		Long: `Operate a name.com account directly: registered domains (nameservers, lock,
-auto-renew, availability) and the DNS records name.com hosts for each domain.
-
-The profile is chosen with --profile, the current profile, or the only name.com
-profile configured. Listing commands serve the local inventory unless --refresh
-is given or the cached data has expired; --offline never touches the network.`,
+		Short: "Manage name.com domains and their DNS records",
+		Long: help("", `Manage the domains registered at name.com, and the DNS records name.com
+hosts for them.`,
+			`Start here:
+  polyctl namecom domain list        list your domains
+  polyctl namecom dns list <domain>  list the DNS records of a domain
+  polyctl namecom whoami             check the credentials`,
+			app.PlatformAccountHelp("name.com account")),
 	}
 	cmd.AddCommand(
-		app.WhoamiCommand(rt, platform.NameCom, "On name.com this calls GET /v4/hello and reports the user name, the\nenvironment and the server time."),
+		app.WhoamiCommand(rt, platform.NameCom, `name.com answers with the user name, the environment (production or
+test) and the time of its server.`),
 		newDomainCmd(rt), newDNSCmd(rt))
 	return cmd
 }
 
 // --- shared helpers ---------------------------------------------------------
+
+// help joins the paragraphs of the help of a command and ends it with the
+// line that names the section of docs/platforms/namecom.md with the
+// details ("" for the page as a whole).
+func help(section string, paragraphs ...string) string {
+	ref := "docs/platforms/namecom.md"
+	if section != "" {
+		ref += "#" + section
+	}
+	return app.HelpText(ref, paragraphs...)
+}
 
 // open resolves the name.com profile and opens an authenticated client.
 func open(ctx context.Context, rt *app.Runtime) (*Client, platform.Profile, error) {
@@ -232,9 +245,15 @@ type recordsResult struct {
 func newDomainCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "domain",
-		Short: "Registered domains: list, details, nameservers, lock, auto-renew, availability",
+		Short: "Inspect registered domains and change their settings",
+		Long: help("commands", `List the domains registered at name.com, and change their nameservers,
+their transfer lock and their automatic renewal.`),
 	}
-	ns := &cobra.Command{Use: "ns", Short: "Get or set the nameservers of a domain"}
+	ns := &cobra.Command{
+		Use:   "ns",
+		Short: "Read and set the nameservers of a domain",
+		Long:  help("commands", `Read and set the nameservers of a domain registered at name.com.`),
+	}
 	ns.AddCommand(newDomainNSGetCmd(rt), newDomainNSSetCmd(rt))
 	cmd.AddCommand(
 		newDomainListCmd(rt),
@@ -252,7 +271,14 @@ func newDomainListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the domains registered in the account",
-		Args:  cobra.NoArgs,
+		Long: help("commands", `List the domains registered in the name.com account, with their expiry
+date, automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
+			app.InventoryHelp("domains", "name.com")),
+		Example: `  polyctl namecom domain list
+
+  # read from name.com again, as JSON
+  polyctl namecom domain list --refresh -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profile, err := rt.ProfileFor(platform.NameCom)
 			if err != nil {
@@ -290,7 +316,15 @@ func newDomainGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <domain>",
 		Short: "Show the details of a registered domain",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help("commands", `Show what name.com knows about <domain>: its status, expiry date,
+automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
+			app.InventoryHelp("details", "name.com"),
+			app.DomainArgHelp),
+		Example: `  polyctl namecom domain get example.com
+
+  # read from name.com again
+  polyctl namecom domain get example.com --refresh`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.NameCom, platform.ResDomain, nil)
 			if err != nil {
@@ -314,7 +348,11 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <domain>",
 		Short: "Show the nameservers of a domain",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help("commands", `Show the nameservers of <domain> as they are set at name.com.`,
+			app.InventoryHelp("nameservers", "name.com"),
+			app.DomainArgHelp),
+		Example: `  polyctl namecom domain ns get example.com`,
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.NameCom, platform.ResDomain, nil)
 			if err != nil {
@@ -342,11 +380,15 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 
 func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "set <domain> <nameserver>...",
-		Short:   "Replace the nameservers of a domain",
-		Long:    "Replace the nameservers of <domain> with the ones given.\n" + app.NameserverHelp,
-		Example: "  polyctl namecom domain ns set example.com ns1.example.net ns2.example.net",
-		Args:    app.NameserverArgsOrInteractive(rt),
+		Use:   "set <domain> <nameserver>...",
+		Short: "Replace the nameservers of a domain",
+		Long: help("commands", "Replace the nameservers of <domain> at name.com with the ones given.\n"+app.NameserverHelp,
+			app.NameserverSetHelp),
+		Example: `  polyctl namecom domain ns set example.com ns1.example.net ns2.example.net
+
+  # show the change and make none
+  polyctl namecom domain ns set example.com ns1.example.net --dry-run`,
+		Args: app.NameserverArgsOrInteractive(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.NameCom, platform.ResDomain, nil)
 			if err != nil {
@@ -395,9 +437,11 @@ func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
 		use, short = "lock <domain>", "Lock a domain against transfers"
 	}
 	return &cobra.Command{
-		Use:   use,
-		Short: short,
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Use:     use,
+		Short:   short,
+		Long:    help("commands", app.DomainLockHelp(lock)),
+		Example: "  polyctl namecom domain " + strings.Replace(use, "<domain>", "example.com", 1),
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// lock offers the unlocked domains, unlock the locked ones.
 			args, err := rt.DomainArg(cmd.Context(), args, platform.NameCom, platform.ResDomain, func(d platform.Domain) bool {
@@ -427,7 +471,9 @@ func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
 func newDomainAutorenewCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:       "autorenew <domain> on|off",
-		Short:     "Enable or disable automatic renewal of a domain",
+		Short:     "Switch the automatic renewal of a domain on or off",
+		Long:      help("commands", app.DomainAutorenewHelp),
+		Example:   "  polyctl namecom domain autorenew example.com on",
 		Args:      app.ArgsOrInteractive(rt, 2, nil),
 		ValidArgs: []string{"on", "off"},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -479,8 +525,13 @@ func newDomainAutorenewCmd(rt *app.Runtime) *cobra.Command {
 func newDomainCheckCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "check <name>...",
-		Short: "Check availability and purchase price of domain names",
-		Args:  app.MinArgsOrInteractive(rt, 1),
+		Short: "Check whether domain names can be registered, and their price",
+		Long: help("commands", `Check whether domain names can be registered at name.com. For each
+name the table says whether it can be bought, whether it is a premium
+name, and what the purchase and the renewal cost.`,
+			`On a terminal, leave the names out to type them.`),
+		Example: `  polyctl namecom domain check example.com example.net`,
+		Args:    app.MinArgsOrInteractive(rt, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.NamesArgs(args)
 			if err != nil {
@@ -515,7 +566,11 @@ func newDomainCheckCmd(rt *app.Runtime) *cobra.Command {
 func newDNSCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dns",
-		Short: "DNS records hosted by name.com for a domain",
+		Short: "Manage the DNS records name.com hosts for a domain",
+		Long: help("commands", `List, create, update and delete the DNS records name.com hosts for a
+domain.`,
+			`To work by domain on any platform, or to bring records to a wanted
+state, use "polyctl dns".`),
 	}
 	cmd.AddCommand(newDNSListCmd(rt), newDNSCreateCmd(rt), newDNSUpdateCmd(rt), newDNSDeleteCmd(rt))
 	return cmd
@@ -526,7 +581,18 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list <domain>",
 		Short: "List the DNS records of a domain",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help("commands", `List the DNS records name.com hosts for <domain>, sorted by name and
+type.`,
+			app.InventoryHelp("records", "name.com"),
+			app.DomainArgHelp),
+		Example: `  polyctl namecom dns list example.com
+
+  # only the A records of www
+  polyctl namecom dns list example.com --name www --type A
+
+  # read from name.com again, as JSON
+  polyctl namecom dns list example.com --refresh -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.NameCom, platform.ResZone, nil)
 			if err != nil {
@@ -583,8 +649,8 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "filter by record type")
-	cmd.Flags().StringVar(&name, "name", "", "filter by record name (relative, @ or FQDN)")
+	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
+	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
 	return cmd
 }
 
@@ -592,18 +658,20 @@ func newDNSCreateCmd(rt *app.Runtime) *cobra.Command {
 	var ttl, priority int
 	cmd := &cobra.Command{
 		Use:   "create <domain> <name> <type> <value>",
-		Short: "Create a DNS record",
-		Long: `Create one record of <domain>. Records that already have the same name and
-type are left alone.
+		Short: "Create one DNS record",
+		Long: help("commands", `Create one DNS record of <domain>. The records the name already has
+are kept.`,
+			app.RecordArgsHelp("domain"),
+			app.PlatformRecordTypesHelp(platform.NameCom),
+			app.RecordAskHelp("domain")),
+		Example: `  # an A record for www
+  polyctl namecom dns create example.com www A 203.0.113.10
 
-` + app.RecordArgsHelp("domain") + `
+  # an MX record with its priority
+  polyctl namecom dns create example.com @ MX "10 mail.example.com"
 
-` + app.PlatformRecordTypesHelp(platform.NameCom) + `
-
-` + app.RecordAskHelp("domain"),
-		Example: `  polyctl namecom dns create example.com www A 203.0.113.10
-  polyctl namecom dns create example.com @ MX mail.example.com --priority 10
-  polyctl namecom dns create example.com @ TXT "v=spf1 include:_spf.example.net ~all"`,
+  # a TXT record at the apex; quote a value that contains spaces
+  polyctl namecom dns create example.com @ TXT "v=spf1 mx -all"`,
 		Args:              app.RecordArgsOrInteractive(rt, 1, 1),
 		ValidArgsFunction: app.CompleteRecordArgs(app.CompleteDomainArg(rt, platform.NameCom), platform.NameCom),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -648,8 +716,8 @@ type are left alone.
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds (0 = name.com default, minimum 300)")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record (or in front of its value)")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in <seconds>, at least 300; 0 means the default of name.com")
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
 	return cmd
 }
 
@@ -673,17 +741,24 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 	changeFlags := []string{"value", "ttl", "priority", "name", "type"}
 	cmd := &cobra.Command{
 		Use:   "update <domain> [<name> [<type> [<value>]]]",
-		Short: "Update one DNS record (fields that are not given keep their value)",
-		Long: `Update one DNS record of <domain>: the record of <name>, or the one with --id.
-Only the fields given with flags are changed; the positional <type> and
-<value> say which record is meant, --type and --value what it becomes.
+		Short: "Update one DNS record in place",
+		Long: help("commands", `Update one DNS record of <domain>: the record of <name>, or the one of
+--id. Only what you give with a flag changes.`,
+			`The arguments <type> and <value> say which record you mean; the flags
+--type and --value say what it becomes.`,
+			recordTargetHelp,
+			app.RecordUpdateHelp("domain")),
+		Example: `  # a new value for the record of www
+  polyctl namecom dns update example.com www --value 203.0.113.20
 
-` + recordTargetHelp + `
+  # one of several A records, named by its value
+  polyctl namecom dns update example.com www A 203.0.113.10 \
+    --value 203.0.113.20
 
-` + app.RecordUpdateHelp("domain"),
-		Example: `  polyctl namecom dns update example.com www --value 203.0.113.20
-  polyctl namecom dns update example.com www A 203.0.113.10 --value 203.0.113.20
+  # a new priority for the MX record of the apex
   polyctl namecom dns update example.com @ MX --priority 20
+
+  # one record by the id that dns list shows
   polyctl namecom dns update example.com --id 12345 --ttl 600`,
 		Args:              recordTargetForm.ArgsOrInteractive(rt),
 		ValidArgsFunction: recordTargetForm.Complete(rt, app.CompleteDomainArg(rt, platform.NameCom), platform.NameCom),
@@ -756,11 +831,11 @@ Only the fields given with flags are changed; the positional <type> and
 			})
 		},
 	}
-	cmd.Flags().StringVar(&id, "id", "", "update the record with this id")
+	cmd.Flags().StringVar(&id, "id", "", "update the one record with this id, as dns list shows it")
 	cmd.Flags().StringVar(&typ, "type", "", "new record type")
-	cmd.Flags().StringVar(&name, "name", "", "new record name relative to the domain (www, @)")
+	cmd.Flags().StringVar(&name, "name", "", "new record name: www, or @ for the apex")
 	cmd.Flags().StringVar(&value, "value", "", "new record value")
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "new TTL in seconds (minimum 300)")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "new TTL in <seconds>, at least 300")
 	cmd.Flags().IntVar(&priority, "priority", 0, "new priority of an MX record")
 	return cmd
 }
@@ -779,17 +854,20 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var id string
 	cmd := &cobra.Command{
 		Use:   "delete <domain> [<name> [<type> [<value>]]]",
-		Short: "Delete the DNS records of a name (optionally of one type and value), or one record by --id",
-		Long: `Delete the records of <name> in <domain>, or the one record with --id.
+		Short: "Delete the DNS records of a name, or one record by --id",
+		Long: help("commands", `Delete the records of <name> in <domain>, or the one record of --id.`,
+			recordTargetHelp,
+			app.RecordDeleteHelp("domain")),
+		Example: `  # every record of www, when they all have one type
+  polyctl namecom dns delete example.com www
 
-` + recordTargetHelp + `
-
-` + app.RecordDeleteHelp("domain") + `
-
---dry-run reports what would be deleted and asks nothing.`,
-		Example: `  polyctl namecom dns delete example.com www
+  # the A records of www; several are confirmed first
   polyctl namecom dns delete example.com www A
+
+  # only the record with this value
   polyctl namecom dns delete example.com www A 203.0.113.10
+
+  # one record by the id that dns list shows
   polyctl namecom dns delete example.com --id 12345`,
 		Args:              recordTargetForm.ArgsOrInteractive(rt),
 		ValidArgsFunction: recordTargetForm.Complete(rt, app.CompleteDomainArg(rt, platform.NameCom), platform.NameCom),
@@ -830,6 +908,6 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(res, func() output.Grid { return output.Grid{} })
 		},
 	}
-	cmd.Flags().StringVar(&id, "id", "", "delete the record with this id")
+	cmd.Flags().StringVar(&id, "id", "", "delete the one record with this id, as dns list shows it")
 	return cmd
 }
