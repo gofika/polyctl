@@ -57,8 +57,33 @@ type provider struct{}
 func (*provider) ID() platform.ID     { return platform.GoDaddy }
 func (*provider) DisplayName() string { return "GoDaddy" }
 
+func (*provider) LoginSummary() string { return "Personal Access Token" }
+
 func (*provider) LoginHelp() string {
-	return "Personal Access Token created at " + keysURL + " (" + accessRequirement + "; use --set env=ote for the test environment). Non-interactive: --set token=- reads the token from stdin (legacy API key pair: --set api_key=<key> --set api_secret=-, which selects --set method=api_key by itself)"
+	return `Methods:
+  ` + methodPAT + `      A Personal Access Token (the default). Create it at
+           ` + keysURL + `
+  ` + methodAPIKey + `  An API key and its secret. Passing api_key or api_secret
+           selects it.
+
+Options (--set key=value):
+  method=` + methodPAT + `|` + methodAPIKey + `  how to log in
+  token=-             read the Personal Access Token from stdin
+  api_key=<key>       the API key
+  api_secret=-        read the API secret from stdin
+  env=production|ote  the API to use; ote is GoDaddy's test environment
+  base_url=<url>      another API endpoint
+
+GoDaddy opens its production API to an account that holds at least one
+domain or is on a plan that grants API management access. Paid operations
+need a billing method on file.
+
+On a terminal:
+  The login asks for the token.
+
+In scripts:
+  Pass --set token=-, or --set api_key=<key> --set api_secret=-.
+    echo "$TOKEN" | polyctl auth login godaddy --set token=-`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

@@ -14,16 +14,17 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform/helptest"
 )
 
 // The limits of docs/development.md, "Writing help".
 const (
-	helpShortMax    = 70 // characters of Short
-	helpLineMax     = 80 // columns of a line of Long, Example and usage
-	helpFlagMax     = 90 // characters of a flag description
-	helpLongMax     = 30 // lines of Long, see helpLongAllowed
-	helpParagraph   = 4  // lines of a paragraph of Long
-	helpExamplesMax = 5  // command lines of Example
+	helpShortMax    = 70               // characters of Short
+	helpLineMax     = helptest.LineMax // columns of a line of Long, Example and usage
+	helpFlagMax     = 90               // characters of a flag description
+	helpLongMax     = 30               // lines of Long, see helpLongAllowed
+	helpParagraph   = 4                // lines of a paragraph of Long
+	helpExamplesMax = 5                // command lines of Example
 )
 
 // helpLongAllowed are the commands whose Long may take more than
@@ -116,13 +117,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl aliyun vpc vswitch create":             true,
 	"polyctl aliyun vpc vswitch get":                true,
 	"polyctl aliyun whoami":                         true,
-
-	// auth
-	"polyctl auth login":  true,
-	"polyctl auth logout": true,
-	"polyctl auth manage": true,
-	"polyctl auth rename": true,
-	"polyctl auth use":    true,
 
 	// aws
 	"polyctl aws":                                true,
@@ -357,19 +351,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl sync": true,
 }
 
-// helpHistory are words of version history: help describes the command as
-// it is. Hidden compatibility forms are documented in docs/ only.
-var helpHistory = []*regexp.Regexp{
-	regexp.MustCompile(`(^|[^0-9.])0\.[0-9]+(\.[0-9x]+)?($|[^0-9.]|\.(\s|$))`),
-	regexp.MustCompile(`(?i)\bformer(ly)?\b`),
-	regexp.MustCompile(`(?i)\bno longer\b`),
-	regexp.MustCompile(`(?i)\bstill works?\b`),
-}
-
-// helpFlowWords are the terms help replaces with "on a terminal" and "in
-// scripts".
-var helpFlowWords = regexp.MustCompile(`(?i)\b(non-)?interactive flow\b`)
-
 // helpCommandLine is a line that shows a command to type: those belong in
 // Example.
 var helpCommandLine = regexp.MustCompile(`^\s+(\$ )?polyctl( |$)`)
@@ -379,34 +360,6 @@ var helpCommandLine = regexp.MustCompile(`^\s+(\$ )?polyctl( |$)`)
 var helpProperNouns = map[string]bool{
 	"Cloudflare": true, "Alibaba": true, "Google": true, "Amazon": true, "Route": true,
 	"Let's": true, "Windows": true, "Linux": true, "Unix": true,
-}
-
-// helpWording reports the history and flow words of one text of a command.
-func helpWording(what, text string) []string {
-	var out []string
-	for _, line := range strings.Split(text, "\n") {
-		for _, re := range helpHistory {
-			if m := re.FindString(line); m != "" {
-				out = append(out, fmt.Sprintf("%s: version history %q in %q", what, strings.TrimSpace(m), strings.TrimSpace(line)))
-			}
-		}
-		if m := helpFlowWords.FindString(line); m != "" {
-			out = append(out, fmt.Sprintf("%s: %q; say \"on a terminal\" or \"in scripts\": %q", what, m, strings.TrimSpace(line)))
-		}
-	}
-	return out
-}
-
-// helpLines reports the lines of text that take more than helpLineMax
-// columns.
-func helpLines(what, text string) []string {
-	var out []string
-	for i, line := range strings.Split(text, "\n") {
-		if n := utf8.RuneCountInString(line); n > helpLineMax {
-			out = append(out, fmt.Sprintf("%s: line %d takes %d columns, more than %d: %q", what, i+1, n, helpLineMax, line))
-		}
-	}
-	return out
 }
 
 // helpLowerStart reports whether a flag description starts as the guide
@@ -455,19 +408,29 @@ func helpViolations(c *cobra.Command) []string {
 	if strings.HasSuffix(short, ".") || strings.Contains(short, "\n") {
 		out = append(out, fmt.Sprintf("Short: one line without a final period: %q", short))
 	}
-	out = append(out, helpWording("Short", short)...)
+	out = append(out, helptest.Wording("Short", short)...)
 
 	// Long: short lines and paragraphs, no command lines.
 	long := strings.Trim(c.Long, "\n")
-	out = append(out, helpLines("Long", long)...)
-	out = append(out, helpWording("Long", long)...)
+	out = append(out, helptest.Lines("Long", long)...)
+	out = append(out, helptest.Wording("Long", long)...)
 	lines := strings.Split(long, "\n")
 	if n := len(lines); long != "" && n > helpLongMax && helpLongAllowed[c.CommandPath()] == "" {
 		out = append(out, fmt.Sprintf("Long: %d lines, more than %d (move detail to docs/, or add the command to helpLongAllowed with the reason)", n, helpLongMax))
 	}
 	run := 0
+	startHere := false // in the "Start here:" list of a group
 	for i, line := range lines {
+		if line == "Start here:" && group {
+			startHere = true
+			continue
+		}
+		if line == "" {
+			startHere = false
+		}
 		switch {
+		case startHere:
+			run = 0
 		case helpCommandLine.MatchString(line):
 			out = append(out, fmt.Sprintf("Long: line %d shows a command; examples go in Example: %q", i+1, line))
 			run = 0
@@ -484,8 +447,8 @@ func helpViolations(c *cobra.Command) []string {
 
 	// Example: there for a command with arguments, indented, a few lines.
 	example := strings.Trim(c.Example, "\n")
-	out = append(out, helpLines("Example", example)...)
-	out = append(out, helpWording("Example", example)...)
+	out = append(out, helptest.Lines("Example", example)...)
+	out = append(out, helptest.Wording("Example", example)...)
 	if example == "" {
 		if !group && takesArguments(c) {
 			out = append(out, fmt.Sprintf("Example: missing, and the command takes arguments (%s)", c.Use))
@@ -522,7 +485,7 @@ func helpViolations(c *cobra.Command) []string {
 		if !helpLowerStart(f.Usage) {
 			out = append(out, fmt.Sprintf("%s: starts in upper case: %q", what, f.Usage))
 		}
-		out = append(out, helpWording(what, f.Usage)...)
+		out = append(out, helptest.Wording(what, f.Usage)...)
 	})
 	return out
 }

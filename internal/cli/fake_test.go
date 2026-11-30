@@ -133,6 +133,7 @@ type fakeProvider struct {
 func (p *fakeProvider) ID() platform.ID     { return p.id }
 func (p *fakeProvider) DisplayName() string { return p.name }
 func (*fakeProvider) LoginHelp() string     { return "fake login" }
+func (*fakeProvider) LoginSummary() string  { return "fake" }
 func (*fakeProvider) LoginOptions() []string {
 	return []string{"token", "account", "api_key", "api_secret"}
 }

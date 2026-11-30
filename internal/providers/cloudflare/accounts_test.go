@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/platform/helptest"
 )
 
 // openSelection opens an API-token profile whose metadata is meta.
@@ -634,18 +635,21 @@ func TestZoneHint(t *testing.T) {
 	}
 }
 
-// The login help states what a login has to name: only a first
-// non-interactive login of credentials that see several accounts needs the
-// default account; a later one keeps what is stored.
+// The login help follows "Writing help" and states what a login has to
+// name: only a first login in a script whose token sees several accounts
+// needs the default account; a later one keeps what is stored.
 func TestLoginHelpNamesTheAccountRule(t *testing.T) {
+	helptest.CheckLogin(t, &provider{})
 	h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " ")
-	for _, want := range []string{"The login works on every account the credentials see", "a first non-interactive login requires it when the credentials see several",
-		"later login keeps the stored one", "--set disabled_accounts=<id>,<id>,...", "without it a later login keeps the stored list"} {
+	for _, want := range []string{"The login works on every account its credentials see",
+		"A first login whose token sees several accounts needs --set account_id=<id>",
+		"A later login keeps the method, the default account and the disabled accounts",
+		"disabled_accounts=<ids>", "empty disables none"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("the login help lacks %q: %s", want, h)
 		}
 	}
 	if strings.Contains(h, "--set accounts=") {
-		t.Errorf("the login help names the former option: %s", h)
+		t.Errorf("the login help names an option that does not exist: %s", h)
 	}
 }

@@ -59,30 +59,41 @@ type provider struct{}
 
 func (*provider) ID() platform.ID     { return platform.GCP }
 func (*provider) DisplayName() string { return "Google Cloud" }
+func (*provider) LoginSummary() string {
+	return "browser login, service account key or gcloud's ADC"
+}
+
 func (*provider) LoginHelp() string {
-	return `Google Cloud: without --set method, a terminal login opens the browser and
-signs in with polyctl's built-in OAuth client (gcloud is not needed); a build
-without that client uses Application Default Credentials when there are any
-and asks which way to log in otherwise. Methods: method=oauth is the browser
-login, with the built-in client or, with --set client_id=... --set
-client_secret=- (the secret read from stdin), an OAuth client of your own
-(type "Desktop app"); method=service_account stores a JSON key file (--set
-key_file=PATH); method=adc uses Application Default Credentials from "gcloud
-auth application-default login". A re-login keeps the method of the account.
-One account works on every project its credentials see, the ones created
-later included; "polyctl gcp project enable" chooses which ones are enabled,
-and a disabled one is kept out of every sync. A login chooses the default project only, the one new
-resources are created in: on a terminal it is asked when several projects are
-visible, and a re-login keeps the one it had. --set project=ID sets it without
-prompting; change it later with "polyctl gcp project use". --set
-disabled_projects=ID,ID,... sets the disabled projects (an empty value enables
-all of them again); without it a re-login keeps them. --set projects=..., which
-chose the projects of an account in polyctl 0.4.0, is accepted and no longer
-used, apart from naming the default project when project is not given.
-Non-interactive: nothing is asked and the default method is adc; key_file, the
-project (for oauth, or when several are visible) and, without a built-in
-client, client_id and client_secret must be given, and the oauth flow prints
-the URL and waits up to 5 minutes for the browser to return.`
+	return `Methods:
+  oauth            Sign in with your Google account in the browser (the
+                   default on a terminal). gcloud is not needed.
+  service_account  The JSON key file of a service account.
+  adc              Application Default Credentials, as "gcloud auth
+                   application-default login" writes them (the default in
+                   scripts). Nothing is stored.
+
+Options (--set key=value):
+  method=<method>          oauth, service_account or adc
+  project=<id>             the default project, where new resources go
+  disabled_projects=<ids>  projects (comma-separated) to keep out of every
+                           sync; empty disables none
+  key_file=<path>          service_account: the JSON key file
+  client_id=<id>           oauth: an OAuth client of your own, of type
+                           "Desktop app"
+  client_secret=-          oauth: read the secret of that client from stdin
+
+The account works on every project its credentials see. A later login
+keeps the method, the default project and the disabled projects.
+
+On a terminal:
+  The login asks for the default project when it sees several.
+
+In scripts:
+  service_account needs key_file. oauth needs project; it prints the URL
+  and waits up to 5 minutes for the browser. Pass project when the
+  credentials see several projects.
+    polyctl auth login gcp --set method=service_account \
+      --set key_file=./sa.json --set project=acme-ci`
 }
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).

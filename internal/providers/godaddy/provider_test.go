@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/platform/helptest"
 )
 
 func TestProviderRegistered(t *testing.T) {
@@ -20,6 +21,7 @@ func TestProviderRegistered(t *testing.T) {
 	if p.DisplayName() != "GoDaddy" || len(p.ResourceTypes()) != 3 {
 		t.Errorf("provider: %s %v", p.DisplayName(), p.ResourceTypes())
 	}
+	helptest.CheckLogin(t, p)
 	if !strings.Contains(p.LoginHelp(), keysURL) || !strings.Contains(p.LoginHelp(), "Personal Access Token") || !strings.Contains(p.LoginHelp(), "--set token=") {
 		t.Errorf("login help should describe PATs at %s: %q", keysURL, p.LoginHelp())
 	}

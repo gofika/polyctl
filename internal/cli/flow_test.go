@@ -597,7 +597,7 @@ func TestEnvCredentialsQuestionDocumented(t *testing.T) {
 	_, cfgPath := setup(t, false)
 	stdout, _, err := run(t, cfgPath, "auth", "login", "--help")
 	flat := strings.Join(strings.Fields(stdout), " ")
-	if err != nil || !strings.Contains(flat, "are never used in the interactive flow without asking") {
+	if err != nil || !strings.Contains(flat, "Credentials found in the environment (CLOUDFLARE_API_TOKEN, ...) are never used without asking") {
 		t.Errorf("auth login --help does not describe the question: %v\n%s", err, stdout)
 	}
 	accounts := readDoc(t, "docs/accounts.md")
