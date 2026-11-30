@@ -16,12 +16,27 @@ func newSyncCmd(rt *app.Runtime) *cobra.Command {
 	var platforms, types []string
 	cmd := &cobra.Command{
 		Use:   "sync",
-		Short: "Fetch resources from the platforms into the local inventory",
-		Long: `Fetch resources of every account of every profile (or those selected with
---profile / --platform) and replace them in the local inventory. Resource types default to
-everything the platform supports; narrow with --type. When the selection names
-no account, or no account is configured, nothing is synced, which is not an
-error.`,
+		Short: "Fetch your resources from the platforms into the local inventory",
+		Long: `Fetch the resources of your accounts from the platforms and store them
+in the local inventory, where the other commands look up a domain, an
+address or a resource by its name.
+
+Every account of every profile is synced, with every resource type its
+platform has; --profile, --platform and --type narrow that. What is
+fetched replaces what the inventory held of that account and type.
+
+` + resourceTypesHelp + `
+
+No account to sync, or none that matches, is not an error.
+
+Details: docs/configuration.md#caching`,
+		Example: `  polyctl sync
+
+  # only the domains and zones of one profile
+  polyctl sync --profile acme --type domain,zone
+
+  # only two platforms
+  polyctl sync --platform cloudflare,aws`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if rt.Flags.Offline {
@@ -79,15 +94,15 @@ error.`,
 		},
 	}
 	cmd.Flags().StringSliceVar(&platforms, "platform", nil, "only sync these platforms (comma-separated)")
-	cmd.Flags().StringSliceVar(&types, "type", nil, "only sync these resource types: "+resourceTypeNames)
+	cmd.Flags().StringSliceVar(&types, "type", nil, "only sync these resource types (comma-separated)")
 	_ = cmd.RegisterFlagCompletionFunc("platform", completePlatformList)
 	_ = cmd.RegisterFlagCompletionFunc("type", completeResourceTypes)
 	return cmd
 }
 
-// resourceTypeNames lists the values of the --type filter of sync and
-// inventory list, for their help.
-var resourceTypeNames = strings.Join(platform.ResourceTypeNames(), ", ") + " (comma-separated)"
+// resourceTypesHelp is the section of sync and inventory list about the
+// values of their --type.
+var resourceTypesHelp = app.HelpWrap("Resource types (--type):\n  ", "  ", platform.ResourceTypeNames())
 
 // completeResourceTypes completes the --type filter of sync and inventory
 // list.
@@ -143,12 +158,23 @@ func renderSyncReports(rt *app.Runtime, reports []app.SyncReport, firstErr error
 func newInventoryCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "inventory",
-		Short: "Inspect the local resource inventory",
+		Short: "Inspect the local inventory of your resources",
+		Long: `Inspect the local inventory: the copy of your domains, zones, records
+and cloud resources that polyctl keeps in a database on this machine.
+"polyctl sync" fills it, and commands that read fetch what is missing
+or too old.
+
+Details: docs/configuration.md#caching`,
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "stats",
-		Short: "Show counts and freshness per profile and resource type",
-		Args:  cobra.NoArgs,
+		Short: "Show how many resources the inventory holds, and how fresh",
+		Long: `Show, for each account and resource type, how many resources the local
+inventory holds, when they were fetched and when they expire.
+
+Details: docs/configuration.md#caching`,
+		Example: `  polyctl inventory stats`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			db, err := rt.DB()
 			if err != nil {
@@ -171,10 +197,21 @@ func newInventoryCmd(rt *app.Runtime) *cobra.Command {
 	var name string
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "List cached resources",
-		Long: `List the resources cached in the local inventory, optionally narrowed with
---profile, --platform, --type and --name. --platform and --type take lists,
-as on sync: repeat the flag or separate the values with commas.`,
+		Short: "List the resources in the local inventory",
+		Long: `List the resources the local inventory holds, as they were last
+fetched: nothing is read from the platforms. --profile, --platform,
+--type and --name narrow the list.
+
+` + resourceTypesHelp + `
+
+Details: docs/configuration.md#caching`,
+		Example: `  polyctl inventory list
+
+  # the instances and load balancers of two platforms
+  polyctl inventory list --platform aws,gcp --type instance,load_balancer
+
+  # every resource with this name
+  polyctl inventory list --name web-1`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			db, err := rt.DB()
@@ -218,16 +255,23 @@ as on sync: repeat the flag or separate the values with commas.`,
 		},
 	}
 	list.Flags().StringSliceVar(&platforms, "platform", nil, "only list these platforms (comma-separated)")
-	list.Flags().StringSliceVar(&types, "type", nil, "only list these resource types: "+resourceTypeNames)
+	list.Flags().StringSliceVar(&types, "type", nil, "only list these resource types (comma-separated)")
 	list.Flags().StringVar(&name, "name", "", "only list resources with exactly this name")
 	_ = list.RegisterFlagCompletionFunc("platform", completePlatformList)
 	_ = list.RegisterFlagCompletionFunc("type", completeResourceTypes)
 	cmd.AddCommand(list)
 	cmd.AddCommand(&cobra.Command{
 		Use:   "path",
-		Short: "Print the inventory database path",
-		Long: "Print the inventory database path. The table output is the bare path, for\n" +
-			"$(polyctl inventory path); -o json and -o yaml print {\"path\": \"...\"}.",
+		Short: "Print the path of the inventory database",
+		Long: `Print the path of the inventory database, an SQLite file. The table
+output is the bare path, for a shell substitution; -o json and -o yaml
+print {"path": "..."}.
+
+Details: docs/configuration.md#files`,
+		Example: `  polyctl inventory path
+
+  # look into the database
+  sqlite3 "$(polyctl inventory path)" .tables`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := rt.InventoryPath()

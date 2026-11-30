@@ -133,12 +133,13 @@ func (rt *Runtime) AskNewRecordValue(p platform.ID, cur platform.Record) (string
 // helpWidth is the width of a line of help ("Writing help").
 const helpWidth = 80
 
-// wrapWords joins words with spaces into lines of at most helpWidth
-// columns: the first line follows first, the others indent.
-func wrapWords(first, indent string, words []string) string {
+// HelpWrap joins words with spaces into lines of at most 80 columns, for
+// a list in the help of a command: the first line follows first, the
+// others indent.
+func HelpWrap(first, indent string, words []string) string {
 	var b strings.Builder
 	b.WriteString(first)
-	col := len(first)
+	col := len(first) - strings.LastIndex(first, "\n") - 1
 	for i, w := range words {
 		switch {
 		case i == 0:
@@ -184,7 +185,7 @@ func RecordTypesHelp() string {
 		if len(types) == 0 {
 			continue
 		}
-		b.WriteString(wrapWords(fmt.Sprintf("  %-11s ", p.ID()), strings.Repeat(" ", 14), types) + "\n")
+		b.WriteString(HelpWrap(fmt.Sprintf("  %-11s ", p.ID()), strings.Repeat(" ", 14), types) + "\n")
 	}
 	b.WriteString("\nValue forms (the other types take an address or a host name):\n")
 	for _, t := range platform.KnownRecordTypes {
@@ -194,7 +195,7 @@ func RecordTypesHelp() string {
 			continue
 		}
 		indent := strings.Repeat(" ", 14)
-		b.WriteString(wrapWords(fmt.Sprintf("  %-11s ", t), indent, strings.Fields(info.Form)) + "\n")
+		b.WriteString(HelpWrap(fmt.Sprintf("  %-11s ", t), indent, strings.Fields(info.Form)) + "\n")
 		b.WriteString(indent + "e.g. " + helpExample(info.Example) + "\n")
 	}
 	b.WriteString(`
@@ -206,6 +207,6 @@ in --priority.`)
 // PlatformRecordTypesHelp is the lines a record command of platform id
 // shows about the types it writes.
 func PlatformRecordTypesHelp(id platform.ID) string {
-	return wrapWords("Record types: ", strings.Repeat(" ", 14), platform.WritableRecordTypes(id)) +
+	return HelpWrap("Record types: ", strings.Repeat(" ", 14), platform.WritableRecordTypes(id)) +
 		"\nValue forms:  see \"polyctl dns --help\""
 }
