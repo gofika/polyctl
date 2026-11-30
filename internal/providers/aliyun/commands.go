@@ -290,15 +290,15 @@ func newDNSRecordCreateCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "create <domain> <name> <type> <value>",
 		Short: "Create a record in a DNS domain",
 		Long: help(docDNS,
-			`Create one record in <domain>.`,
+			`Create one DNS record in <domain>. The records the name already has
+are kept.`,
 			app.RecordArgsHelp("domain"),
 			app.PlatformRecordTypesHelp(platform.Aliyun),
 			app.RecordAskHelp("domain")),
 		Example: `  polyctl aliyun dns record create example.com www A 203.0.113.10
 
-  # an MX record at the apex, with its priority
-  polyctl aliyun dns record create example.com @ MX mail.example.com \
-    --priority 10
+  # an MX record at the apex, with its priority in front
+  polyctl aliyun dns record create example.com @ MX "10 mail.example.com"
 
   # a record that only visitors on one resolution line get
   polyctl aliyun dns record create example.com www CNAME cdn.example.net \
@@ -354,7 +354,7 @@ func newDNSRecordCreateCmd(rt *app.Runtime) *cobra.Command {
 	app.FormerRecordFlags(cmd, false)
 	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL of the record; 0 takes the default of Alibaba Cloud DNS, 600")
 	app.FlagValue(cmd.Flags(), "ttl", "seconds")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, 1-50")
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, 1-50, when not in front of its value")
 	cmd.Flags().StringVar(&line, "line", "", "resolution line: default, telecom, unicom, mobile, oversea, ...")
 	return cmd
 }
@@ -398,12 +398,12 @@ func newDNSRecordUpdateCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "update <domain> [<name> [<type> [<value>]]]",
 		Short: "Update one record of a DNS domain",
 		Long: help(docDNS,
-			`Update one record of <domain>: the record of <name>, or the one with --id.
-Flags say what changes; <type> and <value> only say which record is meant.`,
+			`Update one DNS record of <domain>: the record of <name>, or the one of
+--id. Only what you give with a flag changes: the arguments <type> and
+<value> say which record you mean, --type and --value what it becomes.`,
 			recordTargetHelp,
-			`A record can exist once per resolution line. --current-line says which
-line the record is on, when records of the name differ in nothing else;
---line moves the record to another line.`,
+			`A record can exist once per resolution line: --current-line says which
+line the record you mean is on, and --line moves it to another line.`,
 			app.RecordUpdateHelp("domain")),
 		Example: `  # the only record of www gets a new value
   polyctl aliyun dns record update example.com www --value 203.0.113.20
@@ -503,7 +503,7 @@ line the record is on, when records of the name differ in nothing else;
 			})
 		},
 	}
-	cmd.Flags().StringVar(&id, "id", "", "update the record with this id")
+	cmd.Flags().StringVar(&id, "id", "", "update the one record with this id, as dns record list shows it")
 	cmd.Flags().StringVar(&currentLine, "current-line", "", "resolution line the record is on, to tell records apart")
 	cmd.Flags().StringVar(&typ, "type", "", "new record type")
 	cmd.Flags().StringVar(&name, "name", "", "new record name, relative to the domain (www, @)")
@@ -591,7 +591,7 @@ on that line only, when records of the name differ in nothing else.`,
 			return rt.Render(res, func() output.Grid { return output.Grid{} })
 		},
 	}
-	cmd.Flags().StringVar(&id, "id", "", "delete the record with this id")
+	cmd.Flags().StringVar(&id, "id", "", "delete the one record with this id, as dns record list shows it")
 	cmd.Flags().StringVar(&line, "line", "", "only the records on this resolution line, to tell records apart")
 	return cmd
 }
