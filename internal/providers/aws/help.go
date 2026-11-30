@@ -82,6 +82,7 @@ const (
 	docLoadBalancers = "load-balancers"
 	docTargetGroups  = "target-groups-and-listeners"
 	docACM           = "certificate-manager-acm"
+	docRDS           = "rds-database-instances"
 )
 
 // zoneArgHelp says what the <zone> of a Route 53 command takes.
@@ -150,3 +151,12 @@ const (
 	certRegionFlag  = "region of the certificate, instead of your default region"
 	certKeyTypeHint = "comma-separated (default: EC_prime256v1,RSA_2048)"
 )
+
+// dbArgHelp says what the <id|endpoint-dns> of an RDS command takes.
+const dbArgHelp = `<id|endpoint-dns> is the identifier of the instance or the DNS name of
+its endpoint; polyctl finds its account and region itself. On a
+terminal, leave it out to choose the instance from a list.`
+
+// dbRestartHelp says why a stopped RDS instance does not stay stopped.
+const dbRestartHelp = `AWS starts a stopped instance again after 7 days. To keep one stopped,
+run "rds instance ensure <id> --state stopped" every day, from cron.`

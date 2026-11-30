@@ -289,10 +289,10 @@ ACM certificates belong to one region of one account. CloudFront uses `us-east-1
 
 ## RDS database instances
 
-`create` supports MySQL only (`--engine mysql`, the default; other engines: exit code 7). The other commands work for any engine except Aurora (exit code 7). Instances are named by identifier or endpoint DNS name and found across accounts and regions.
+`create` supports MySQL only (`--engine mysql`, the default; other engines: exit code 7). The other commands work for any engine except Aurora (exit code 7). Instances are named by identifier or endpoint DNS name (an identifier cannot hold a dot) and found across accounts and regions: the inventory, which holds the instances of every enabled region, tells which account and region hold one, and is synced once when it does not know it. Several matches are asked about on a terminal and exit code 5 otherwise (pass `--profile` and/or `--region`). With `--region`, an identifier is asked of the profile's account in that region directly.
 
-- `list` reads the inventory of the profile's region (`--region <r>` or `all`); filters `--state`, `--class`, `--name` (glob).
-- `get` reads the instance live.
+- `list` reads the inventory of the profile's region (`--region <r>` or `all`), `--refresh` reads AWS again and `--offline` reads only the inventory; filters `--state` (the RDS status as it is: `available`, `stopped`, `creating`, ...), `--class`, `--name` (glob).
+- `get` reads the instance live; with `--offline` the inventory's copy is shown.
 
 **create `<id>`**
 
@@ -303,12 +303,13 @@ RDS_PW=... polyctl aws rds instance create db-test-01 --size 50 --az eu-west-1a 
 
 - Required: `--size <GB>`, `--az` (use the zone of the instances that use the database: cross-zone traffic costs money), and the master password from `--password-stdin` or `--password-env <VAR>` (at least 8 characters; never taken as an argument, never printed or stored).
 - Identifier: starts with a letter, ASCII letters, digits and hyphens, at most 63 characters.
-- Version: `--engine-version`, or `latest` (default) = newest of `--major` (default `8.0` or `defaults.aws.rds.default_major`).
+- Version: `--engine-version`, or `latest` (default) = newest of `--major` (default `8.0` or `defaults.aws.rds.default_major`), compared number by number; a plain version wins over an `-rds.<date>` build of the same version.
+- On a terminal a missing `<id>`, `--size` and `--az` are asked for (the zones that offer the class with the storage type), and without a password flag the password is typed twice without echo.
 - Defaults: `--class` (`defaults.aws.rds.default_class`, else `db.m5.large`), `--master-user admin`, `--storage-type` (`defaults.aws.rds.default_storage_type`, else `gp3`; minimum 5 GB for gp2/standard, 20 GB for gp3, 100 GB for io1/io2), `--max-size 1000` (autoscaling limit; 0 turns it off), `--subnet-group`, `--security-group`, `--parameter-group` (from `defaults.aws.rds.subnet_group`, `security_group_ids`, `parameter_group`; without them AWS uses the default VPC), `--backup-retention 7`, `--backup-window 03:00-04:00`, `--maintenance-window sun:04:00-sun:05:00` (UTC), not public unless `--public`.
 - Tags: `Name=<id>`, `defaults.aws.tags`, `defaults.aws.rds.default_tags`, `--tag`.
-- An existing identifier is exit code 1. Waits until available (`--timeout 30m`; about 7 minutes for a small instance) and prints `RDS_ENDPOINT=` and `RDS_PORT=`. A failed wait keeps the instance.
+- An existing identifier is exit code 1. Waits until available (30 second polls, `--timeout 30m`, `--no-wait` returns at once; about 7 minutes for a small instance) and prints `RDS_ENDPOINT=` and `RDS_PORT=` lines, or `{"id", "endpoint", "port", "engine_version", "status"}` with `-o json`. A failed wait keeps the instance.
 
-**start / stop** — work on `available` / `stopped` instances; one already there (or on its way) is `unchanged`. `stop` takes no snapshot. AWS cannot stop read replicas, instances with replicas, or SQL Server Multi-AZ.
+**start / stop** — work on `available` / `stopped` instances; one already there (or on its way) is `unchanged`, and any other status is exit code 1. `--wait` waits until the instance is there (15 second polls, `--timeout 30m`). `stop` takes no snapshot. AWS cannot stop read replicas, instances with replicas, or SQL Server Multi-AZ.
 
 **AWS restarts a stopped instance after 7 days.** Keep instances stopped with a daily `ensure`:
 
@@ -316,10 +317,10 @@ RDS_PW=... polyctl aws rds instance create db-test-01 --size 50 --az eu-west-1a 
 0 3 * * * polyctl aws rds instance ensure db-test-01 db-test-02 --state stopped >>/var/log/polyctl-rds.log 2>&1
 ```
 
-`ensure <id>... --state stopped|running` (`available` is an alias of `running`) waits for instances in transition, then stops or starts them. Instances being created, deleted or broken are `skipped` and count as failures. All instances are handled even when one fails (`--continue-on-error=false` stops at the first). Exit code 0 when all are as asked, 4 when every failure is a missing instance, 1 otherwise; failures are sent to `hooks.on_failure` as `aws.rds.instance.ensure.failed`.
+`ensure <id>... --state stopped|running` (`available` is an alias of `running`) waits for instances in transition, then stops or starts them, and waits until the state is reached (`--no-wait` returns once the request is sent; `--timeout 30m` bounds each wait). On a terminal a missing `--state` and missing instances are chosen from lists. Instances being created, deleted or broken are `skipped` and count as failures. All instances are handled even when one fails (`--continue-on-error=false` stops at the first). Exit code 0 when all are as asked, 4 when every failure is a missing instance, 1 otherwise; failures are sent to `hooks.on_failure` as `aws.rds.instance.ensure.failed`.
 
-**resize `--class <c>`** applies at once: **the instance restarts** (a few minutes of downtime; a failover for Multi-AZ). A stopped instance is exit code 1. Waits until the new class is in place (`--timeout 60m`).
+**resize `--class <c>`** applies at once: **the instance restarts** (a few minutes of downtime; a failover for Multi-AZ). The same class is `unchanged`. An instance that is not available is waited for first; a stopped one is exit code 1. Waits until the new class is in place and the instance is available again (15 second polls, `--timeout 60m`; `--no-wait` returns at once). AWS checks that the class fits the engine and the storage. On a terminal, without `--class`, the new class is chosen from the x86 classes of a current generation that the engine offers in the instance's zone. `resize` asks no confirmation.
 
-**delete** — takes a final snapshot `<id>-final-snapshot` unless `--final-snapshot <name>` or `--skip-final-snapshot` (data gone for good). An existing snapshot name is exit code 1. Automated backups are deleted with the instance. Asks `Delete RDS instance <id>? (y/N)`. Deletion protection is switched off first unless `--keep-protection` (then exit code 1). `--wait` waits until gone (`--timeout 60m`).
+**delete** — takes a final snapshot `<id>-final-snapshot` unless `--final-snapshot <name>` or `--skip-final-snapshot` (data gone for good). An existing snapshot name is exit code 1. Automated backups are deleted with the instance. Asks `Delete RDS instance <id>? (y/N)`. Deletion protection is switched off first unless `--keep-protection` (then exit code 1). An instance that is being deleted already is `unchanged`. `--wait` waits until gone (30 second polls, `--timeout 60m`).
 
 Errors: `DBInstanceNotFound` is exit code 4; other RDS errors are exit code 1 with the AWS code, message and a hint (for example a zone missing from the subnet group, or `InsufficientDBInstanceCapacity`).
