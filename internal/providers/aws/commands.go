@@ -42,7 +42,7 @@ load balancers, ACM certificates and RDS databases.`,
 reads them from AWS again.`),
 	}
 	cmd.AddCommand(
-		app.WhoamiCommand(rt, platform.AWS, "On AWS this calls sts GetCallerIdentity and reports the account, the ARN, the\nuser id and the profile's region."),
+		app.WhoamiCommand(rt, platform.AWS, "On AWS it shows the account id, the ARN and the user id of the login, and\nits default region."),
 		route53Cmd(rt), route53domainsCmd(rt), ec2Cmd(rt), elbv2Cmd(rt), acmCmd(rt), rdsCmd(rt))
 	return cmd
 }
@@ -230,10 +230,36 @@ func sortRecords(recs []platform.Record) {
 }
 
 func route53Cmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "route53", Short: "Route 53 hosted zones and records"}
-	zone := &cobra.Command{Use: "zone", Short: "Hosted zones"}
+	cmd := &cobra.Command{
+		Use:   "route53",
+		Short: "Manage Route 53 hosted zones and their record sets",
+		Long: help(docRoute53,
+			`Manage the hosted zones of Route 53 and the record sets in them.`,
+			`Start here:
+  polyctl aws route53 zone list           list the hosted zones
+  polyctl aws route53 record list <zone>  list the records of a zone
+  polyctl aws route53 record upsert       create or replace a record set`,
+			`Route 53 keeps the records of a name and type as one record set. To
+work by domain on any platform, or to bring records to a wanted state,
+use "polyctl dns".`),
+	}
+	zone := &cobra.Command{
+		Use:   "zone",
+		Short: "List and show Route 53 hosted zones",
+		Long: help(docRoute53,
+			`List the hosted zones of the AWS account, or show one of them with its
+nameservers.`),
+	}
 	zone.AddCommand(zoneListCmd(rt), zoneGetCmd(rt))
-	record := &cobra.Command{Use: "record", Short: "Record sets of a hosted zone (<zone> is a name or id)"}
+	record := &cobra.Command{
+		Use:   "record",
+		Short: "List, write and delete the record sets of a hosted zone",
+		Long: help(docRoute53,
+			`List the records of a hosted zone, and write or delete its record sets.
+A record set is every value of one name and type: upsert writes a whole
+set, delete removes one.`,
+			zoneArgHelp),
+	}
 	record.AddCommand(recordListCmd(rt), recordUpsertCmd(rt), recordDeleteCmd(rt))
 	cmd.AddCommand(zone, record)
 	return cmd
@@ -242,8 +268,16 @@ func route53Cmd(rt *app.Runtime) *cobra.Command {
 func zoneListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List hosted zones",
-		Args:  cobra.NoArgs,
+		Short: "List the hosted zones of the account",
+		Long: help(docRoute53,
+			`List the hosted zones of the AWS account, with their id, number of
+records and nameservers.`,
+			app.InventoryHelp("zones", "AWS")),
+		Example: `  polyctl aws route53 zone list
+
+  # read from AWS again, as JSON
+  polyctl aws route53 zone list --refresh -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profName, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
@@ -283,8 +317,17 @@ func zoneListCmd(rt *app.Runtime) *cobra.Command {
 func zoneGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <zone>",
-		Short: "Show one hosted zone (by name or id)",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show one hosted zone",
+		Long: help(docRoute53,
+			`Show a hosted zone: its id, status, number of records, comment and
+nameservers.`,
+			readLiveHelp,
+			zoneArgHelp),
+		Example: `  polyctl aws route53 zone get example.com
+
+  # by id, as JSON
+  polyctl aws route53 zone get Z0123456789ABCDEFGHIJ -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.AWS, platform.ResZone, nil)
 			if err != nil {
@@ -318,8 +361,21 @@ func recordListCmd(rt *app.Runtime) *cobra.Command {
 	var typ, name string
 	cmd := &cobra.Command{
 		Use:   "list <zone>",
-		Short: "List the records of a hosted zone (one row per value)",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "List the records of a hosted zone",
+		Long: help(docRoute53,
+			`List the records of a hosted zone, one row per value, sorted by name and
+type. The SET column is the set identifier of a routing-policy set.`,
+			app.InventoryHelp("records", "AWS"),
+			`--name and --type keep the records of one name, of one type, or of both.`,
+			zoneArgHelp),
+		Example: `  polyctl aws route53 record list example.com
+
+  # only the A records of www
+  polyctl aws route53 record list example.com --name www --type A
+
+  # read from AWS again, as JSON
+  polyctl aws route53 record list example.com --refresh -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.AWS, platform.ResZone, nil)
 			if err != nil {
@@ -375,8 +431,8 @@ func recordListCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(recordResult{Profile: profName, Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "filter by record type")
-	cmd.Flags().StringVar(&name, "name", "", "filter by record name (relative, @ or FQDN)")
+	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")
+	cmd.Flags().StringVar(&name, "name", "", "only records of this name: relative (www), @ for the apex, or a full name")
 	return cmd
 }
 
@@ -414,27 +470,27 @@ func recordUpsertCmd(rt *app.Runtime) *cobra.Command {
 	var ttl, priority int
 	cmd := &cobra.Command{
 		Use:   "upsert <zone> <name> <type> <value>...",
-		Short: "Create or replace a whole record set (name + type) with the given values",
-		Long: `Create or replace the record set of <name> and <type>. Every <value> becomes
-one value of the set; existing values that are not repeated are removed. MX
-values take their priority as a leading number inside the value ("10
-mail.example.com"), or from --priority; an SRV value starts with its own.
+		Short: "Create or replace a whole record set",
+		Long: help(docRoute53,
+			`Create or replace the record set of <name> and <type> in a hosted zone.
+The set becomes exactly the values you give: a value it has now and you
+do not repeat is removed.`,
+			recordArgsHelp,
+			app.PlatformRecordTypesHelp(platform.AWS),
+			setIdentifierHelp+`
+The set keeps its routing policy; this command cannot create one.`,
+			app.RecordSetAskHelp("zone")),
+		Example: `  # two A records for www
+  polyctl aws route53 record upsert example.com www A 203.0.113.10 \
+    203.0.113.11
 
-` + recordArgsHelp + `
+  # MX records at the apex, with their priorities and a TTL
+  polyctl aws route53 record upsert example.com @ MX "10 mx1.example.net" \
+    "20 mx2.example.net" --ttl 300
 
-` + app.PlatformRecordTypesHelp(platform.AWS) + `
-
-A routing-policy set (weighted, latency, failover, geolocation...) is
-chosen with --set-identifier and keeps its policy; a set identifier that
-does not exist is not found (exit code 4), since this command sets no
-routing policy. Without it, a name and type that hold only routing-policy
-sets are a list to choose from on a terminal and ambiguous (exit code 5)
-in the non-interactive flow.
-
-` + app.RecordSetAskHelp("zone"),
-		Example: `  polyctl aws route53 record upsert example.com www A 203.0.113.10 203.0.113.11
-  polyctl aws route53 record upsert example.com @ MX "10 mx1.example.net" "20 mx2.example.net" --ttl 300
-  polyctl aws route53 record upsert example.com www A 203.0.113.12 --set-identifier eu`,
+  # one routing-policy set of www
+  polyctl aws route53 record upsert example.com www A 203.0.113.12 \
+    --set-identifier eu`,
 		Args:              app.RecordArgsOrInteractive(rt, 1, -1),
 		ValidArgsFunction: app.CompleteRecordArgs(app.CompleteDomainArg(rt, platform.AWS), platform.AWS),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -502,9 +558,9 @@ in the non-interactive flow.
 		},
 	}
 	app.FormerRecordFlags(cmd, true)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds (0 = keep existing, or 300 for a new set)")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority of MX values that do not start with one")
-	cmd.Flags().StringVar(&setID, "set-identifier", "", "set identifier of a routing-policy record set (weighted, latency, failover...)")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds; 0 keeps the TTL of the set, or uses 300 for a new set")
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of the MX values that do not start with one")
+	cmd.Flags().StringVar(&setID, "set-identifier", "", setIdentifierFlag)
 	return cmd
 }
 
@@ -520,27 +576,23 @@ func recordDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var setID string
 	cmd := &cobra.Command{
 		Use:   "delete <zone> [<name> [<type>]]",
-		Short: "Delete the record set of a name (optionally of one type)",
-		Long: `Delete the record set of <name> and <type>, with every value in it.
+		Short: "Delete the record set of a name",
+		Long: help(docRoute53,
+			`Delete a record set of a hosted zone: every value of <name> and <type>.`,
+			recordDeleteForm.Help("zone", ""),
+			app.RecordSetDeleteHelp("zone"),
+			setIdentifierHelp,
+			`The values of the set are listed and you confirm the deletion; in
+scripts that needs --yes (exit code 2 without it).`),
+		Example: `  # the record set of a name that has only one
+  polyctl aws route53 record delete example.com _acme-challenge
 
-` + recordDeleteForm.Help("zone", "") + `
+  # the TXT set of a name that has sets of several types
+  polyctl aws route53 record delete example.com _acme-challenge TXT
 
-` + app.RecordSetDeleteHelp("zone") + `
-
-A routing-policy set (weighted, latency, failover, geolocation...) is
-chosen with --set-identifier; without it, a name and type that hold only
-routing-policy sets are a list to choose from on a terminal, and ambiguous
-(exit code 5, the identifiers listed) in the non-interactive flow. Beside a
-name alone, --set-identifier says which set is meant: only the sets with
-that identifier count, and only those are offered.
-
-The values to delete are listed, then one yes/no question is asked (default
-no; --yes skips it). The non-interactive flow asks nothing: --yes is required
-(exit code 2 without it: for <name> <type> before anything is read, for a
-name alone once it is known to mean one record set). Declining changes
-nothing. A missing set is not found (exit code 4) before the question.
---dry-run reports what would be deleted and asks nothing.`,
-		Example:           "  polyctl aws route53 record delete example.com _acme-challenge\n  polyctl aws route53 record delete example.com _acme-challenge TXT\n  polyctl aws route53 record delete example.com www A --set-identifier eu --yes",
+  # one routing-policy set, in a script
+  polyctl aws route53 record delete example.com www A --set-identifier eu \
+    --yes`,
 		Args:              recordDeleteForm.ArgsOrInteractive(rt),
 		ValidArgsFunction: recordDeleteForm.Complete(rt, app.CompleteDomainArg(rt, platform.AWS), platform.AWS),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -663,7 +715,7 @@ nothing. A missing set is not found (exit code 4) before the question.
 	}
 	cmd.Flags().String("type", "", "record type")
 	cmd.Flags().String("name", "", "record name relative to the zone (www, @); default: the zone apex")
-	cmd.Flags().StringVar(&setID, "set-identifier", "", "set identifier of a routing-policy record set (weighted, latency, failover...)")
+	cmd.Flags().StringVar(&setID, "set-identifier", "", setIdentifierFlag)
 	app.HideFormerRecordFlags(cmd)
 	return cmd
 }
@@ -732,8 +784,24 @@ func route53domainsCmd(rt *app.Runtime) *cobra.Command {
 	// route53domains is this tree's registrar group, like `domain` in the
 	// namecom, godaddy and aliyun trees: list, get and ns get|set sit
 	// directly below it.
-	cmd := &cobra.Command{Use: "route53domains", Short: "Route 53 Domains: registered domains and their nameservers"}
-	ns := &cobra.Command{Use: "ns", Short: "Nameservers of a registered domain"}
+	cmd := &cobra.Command{
+		Use:   "route53domains",
+		Short: "Inspect registered domains and set their nameservers",
+		Long: help(docRoute53,
+			`Inspect the domains registered with Route 53 Domains, and replace their
+nameservers.`,
+			`Start here:
+  polyctl aws route53domains list             list the registered domains
+  polyctl aws route53domains get <domain>     show one domain
+  polyctl aws route53domains ns get <domain>  show its nameservers`),
+	}
+	ns := &cobra.Command{
+		Use:   "ns",
+		Short: "Show and replace the nameservers of a registered domain",
+		Long: help(docRoute53,
+			`Show the nameservers a registered domain has at Route 53 Domains, or
+replace them.`),
+	}
 	ns.AddCommand(nsGetCmd(rt), nsSetCmd(rt))
 	cmd.AddCommand(domainListCmd(rt), domainGetCmd(rt), ns)
 	return cmd
@@ -750,8 +818,13 @@ type nameserversResult struct {
 func nsGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <domain>",
-		Short: "Show the nameservers of a registered domain (local inventory with --offline)",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show the nameservers of a registered domain",
+		Long: help(docRoute53,
+			`Show the nameservers of <domain> as they are set at Route 53 Domains.`,
+			readLiveHelp,
+			app.DomainArgHelp),
+		Example: `  polyctl aws route53domains ns get example.com`,
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.AWS, platform.ResDomain, nil)
 			if err != nil {
@@ -792,8 +865,16 @@ func nsGetCmd(rt *app.Runtime) *cobra.Command {
 func domainListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List registered domains",
-		Args:  cobra.NoArgs,
+		Short: "List the domains registered in the account",
+		Long: help(docRoute53,
+			`List the domains registered in the AWS account, with their expiry date,
+automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
+			app.InventoryHelp("domains", "AWS")),
+		Example: `  polyctl aws route53domains list
+
+  # read from AWS again, as JSON
+  polyctl aws route53domains list --refresh -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profName, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
@@ -857,8 +938,18 @@ func storeDomain(ctx context.Context, rt *app.Runtime, profName string, d *platf
 func domainGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <domain>",
-		Short: "Show one registered domain",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show the details of a registered domain",
+		Long: help(docRoute53,
+			`Show what Route 53 Domains knows about <domain>: its status, expiry date,
+automatic renewal, transfer lock, WHOIS privacy, nameservers and
+registrar.`,
+			readLiveHelp,
+			app.DomainArgHelp),
+		Example: `  polyctl aws route53domains get example.com
+
+  # as JSON
+  polyctl aws route53domains get example.com -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.AWS, platform.ResDomain, nil)
 			if err != nil {
@@ -890,11 +981,16 @@ func domainGetCmd(rt *app.Runtime) *cobra.Command {
 
 func nsSetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "set <domain> <nameserver>...",
-		Short:   "Replace the nameservers of a registered domain",
-		Long:    "Replace the nameservers of <domain> with the ones given.\n" + app.NameserverHelp,
-		Example: "  polyctl aws route53domains ns set example.com ns1.example.net ns2.example.net",
-		Args:    app.NameserverArgsOrInteractive(rt),
+		Use:   "set <domain> <nameserver>...",
+		Short: "Replace the nameservers of a registered domain",
+		Long: help(docRoute53,
+			"Replace the nameservers of <domain> at Route 53 Domains with the ones given.\n"+app.NameserverHelp,
+			app.NameserverSetHelp),
+		Example: `  polyctl aws route53domains ns set example.com ns1.example.net ns2.example.net
+
+  # show the change and make none
+  polyctl aws route53domains ns set example.com ns1.example.net --dry-run`,
+		Args: app.NameserverArgsOrInteractive(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.AWS, platform.ResDomain, nil)
 			if err != nil {

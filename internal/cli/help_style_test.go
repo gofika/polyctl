@@ -33,6 +33,8 @@ var helpLongAllowed = map[string]string{
 	"polyctl dns":        "the table of the record types each platform writes and of their value forms, made from the checks",
 	"polyctl dns delete": "two forms, by name and --all, each with what it deletes and when it asks",
 	"polyctl dns ensure": "the rule for each state a name can be in, and the three ways to give records",
+
+	"polyctl aws route53 record upsert": "the sections every record command shares, and the routing-policy sets of Route 53",
 }
 
 // helpStyleTodo are the commands whose help does not follow "Writing help"
@@ -141,12 +143,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl aws rds instance list":          true,
 	"polyctl aws rds instance resize":        true,
 	"polyctl aws rds instance stop":          true,
-	"polyctl aws route53 record delete":      true,
-	"polyctl aws route53 record list":        true,
-	"polyctl aws route53 record upsert":      true,
-	"polyctl aws route53 zone get":           true,
-	"polyctl aws route53domains get":         true,
-	"polyctl aws route53domains ns get":      true,
 
 	// gcp
 	"polyctl gcp":         true,

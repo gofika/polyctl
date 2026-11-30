@@ -73,3 +73,27 @@ const (
 	sgRegionFlag       = "region of the group, instead of your default region"
 	listRegionFlag     = "region to list, instead of your default region"
 )
+
+// The sections of docs/platforms/aws.md the help of the other commands
+// points to.
+const (
+	docRoute53 = "route-53-and-route-53-domains"
+)
+
+// zoneArgHelp says what the <zone> of a Route 53 command takes.
+const zoneArgHelp = `<zone> is the name of the hosted zone (example.com) or its id. On a
+terminal, leave it out to choose the zone from a list.`
+
+// readLiveHelp is the sentence of a command that reads what it shows from
+// AWS every time, and from the local inventory only with --offline.
+const readLiveHelp = `It is read from AWS every time; --offline shows what the local inventory
+holds instead.`
+
+// setIdentifierHelp is the paragraph of the record commands about the
+// routing-policy sets of Route 53.
+const setIdentifierHelp = `Routing-policy sets (weighted, latency, failover, geolocation) share a
+name and type: --set-identifier <id> says which one you mean. Without it
+you choose from a list on a terminal; in scripts it is exit code 5.`
+
+// setIdentifierFlag is the description of --set-identifier.
+const setIdentifierFlag = "set identifier of a routing-policy record set (weighted, latency, failover, ...)"
