@@ -529,6 +529,7 @@ type sgWriteFlags struct {
 func (f *sgWriteFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.vpc, "vpc", "", "VPC of the group (default: defaults.aws.vpc_id)")
 	cmd.Flags().StringArrayVar(&f.rules, "rule", nil, "ingress rule <protocol>:<port>:<source>, such as tcp:443:0.0.0.0/0 (repeatable)")
+	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	cmd.Flags().StringVar(&f.description, "description", "", `description of a new group (default "auto created <name>"; AWS cannot change it later)`)
 	cmd.Flags().StringVar(&f.ruleDescription, "rule-description", "", "description of every rule this command adds")
 	cmd.Flags().StringVar(&f.region, "region", "", sgRegionFlag)
@@ -941,6 +942,7 @@ reported unchanged.`,
 		},
 	}
 	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule <protocol>:<port>:<source>, such as tcp:443:0.0.0.0/0 (repeatable)")
+	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	cmd.Flags().StringVar(&ruleDesc, "rule-description", "", "description of every rule this command adds")
 	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC to look the name up in (default: defaults.aws.vpc_id, else every VPC)")
 	cmd.Flags().StringVar(&region, "region", "", sgRegionFlag)
@@ -1028,6 +1030,7 @@ unchanged.`,
 		},
 	}
 	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule <protocol>:<port>:<source>, such as tcp:443:0.0.0.0/0 (repeatable)")
+	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC to look the name up in (default: defaults.aws.vpc_id, else every VPC)")
 	cmd.Flags().StringVar(&region, "region", "", sgRegionFlag)
 	return cmd

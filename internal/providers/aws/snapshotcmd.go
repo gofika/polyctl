@@ -239,6 +239,7 @@ snapshot is completed, which takes long for a large volume.`),
 	}
 	cmd.Flags().StringVar(&description, "description", "", "description of the snapshot")
 	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "extra tag key=value (repeatable); Name=... names the snapshot")
+	app.FlagValue(cmd.Flags(), "tag", "key=value")
 	cmd.Flags().StringVar(&region, "region", "", volumeRegionFlag)
 	app.AddWaitFlags(cmd, &wf, false, snapshotWaitTimeout)
 	return cmd

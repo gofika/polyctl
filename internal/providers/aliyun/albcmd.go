@@ -839,6 +839,7 @@ The two EIPs must be of the same line type (ISP).`,
 	}
 	cmd.Flags().StringVar(&vpcID, "vpc", "", "id of the VPC of the load balancer")
 	cmd.Flags().StringArrayVar(&mappings, "zone-mapping", nil, "<zone-id>:<vswitch-id>:<eip-allocation-id> of one zone (pass it twice)")
+	app.FlagValue(cmd.Flags(), "zone-mapping", "mapping")
 	cmd.Flags().StringVar(&group, "resource-group", "", resourceGroupFlag)
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	app.AddWaitFlags(cmd, &w, false, app.DefaultWaitTimeout)

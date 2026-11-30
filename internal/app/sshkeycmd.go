@@ -710,6 +710,7 @@ func sshKeyRemoveCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 	}
 	AddPublicKeyFlags(cmd, &f.keys)
 	cmd.Flags().StringArrayVar(&f.fingerprints, "fingerprint", nil, "SHA256 fingerprint of a key to remove, as ssh-key list shows it (repeatable)")
+	FlagValue(cmd.Flags(), "fingerprint", "fingerprint")
 	cmd.Flags().StringVar(&f.user, "user", "", sc.removeUserHelp())
 	sc.addFlags(cmd, f)
 	return cmd

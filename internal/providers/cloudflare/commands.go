@@ -889,9 +889,13 @@ everything, or only what you name:`,
 	}
 	purge.Flags().BoolVar(&everything, "everything", false, "purge the whole cache of the zone")
 	purge.Flags().StringArrayVar(&urls, "url", nil, "purge this URL (repeatable)")
+	app.FlagValue(purge.Flags(), "url", "url")
 	purge.Flags().StringArrayVar(&hosts, "host", nil, "purge every URL of this hostname (repeatable; Enterprise plans)")
+	app.FlagValue(purge.Flags(), "host", "host")
 	purge.Flags().StringArrayVar(&tags, "tag", nil, "purge the responses with this cache tag (repeatable; Enterprise plans)")
+	app.FlagValue(purge.Flags(), "tag", "tag")
 	purge.Flags().StringArrayVar(&prefixes, "prefix", nil, "purge every URL below this prefix (repeatable; Enterprise plans)")
+	app.FlagValue(purge.Flags(), "prefix", "prefix")
 	cmd.AddCommand(purge, newRuleCmd(rt, cacheRules))
 	return cmd
 }

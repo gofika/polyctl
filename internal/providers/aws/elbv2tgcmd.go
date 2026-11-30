@@ -379,6 +379,7 @@ In scripts:
 	cmd.Flags().StringVar(&hf.port, "health-check-port", "", "port of the health check: traffic-port or <port> (default: traffic-port)")
 	cmd.Flags().IntVar(&hf.interval, "health-check-interval", 0, healthIntervalFlag+" (default: 30)")
 	cmd.Flags().StringArrayVar(&targetSpecs, "target", nil, "target to register, <id>[:<port>] (repeatable)")
+	app.FlagValue(cmd.Flags(), "target", "id[:port]")
 	cmd.Flags().StringVar(&region, "region", "", tgRegionFlag)
 	return cmd
 }
@@ -547,8 +548,11 @@ be combined with --add-target or --remove-target.`,
 		},
 	}
 	cmd.Flags().StringArrayVar(&add, "add-target", nil, "target to register, <id>[:<port>] (repeatable)")
+	app.FlagValue(cmd.Flags(), "add-target", "id[:port]")
 	cmd.Flags().StringArrayVar(&remove, "remove-target", nil, "target to deregister, <id>[:<port>] (repeatable)")
+	app.FlagValue(cmd.Flags(), "remove-target", "id[:port]")
 	cmd.Flags().StringArrayVar(&set, "set-target", nil, "target to keep on its port, <id>[:<port>] (repeatable); the others are deregistered")
+	app.FlagValue(cmd.Flags(), "set-target", "id[:port]")
 	cmd.Flags().StringVar(&hf.protocol, "health-check-protocol", "", healthProtocolFlag)
 	cmd.Flags().IntVar(&hf.interval, "health-check-interval", 0, healthIntervalFlag)
 	cmd.Flags().StringVar(&region, "region", "", tgRegionFlag)

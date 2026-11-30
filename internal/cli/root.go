@@ -421,7 +421,13 @@ Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 	root.SetHelpCommand(newHelpCmd(root))
 	// A group is runnable only to have its arguments validated: its usage
 	// shows the subcommand form alone, not a line of its own.
-	root.SetUsageTemplate(strings.Replace(root.UsageTemplate(), "{{if .Runnable}}", `{{if and .Runnable (not (index .Annotations "`+groupAnnotation+`"))}}`, 1))
+	// The flags are listed by app.FlagUsages, which names their values in
+	// the words of an operator instead of Go types.
+	cobra.AddTemplateFunc("flagUsages", app.FlagUsages)
+	usage := strings.Replace(root.UsageTemplate(), "{{if .Runnable}}", `{{if and .Runnable (not (index .Annotations "`+groupAnnotation+`"))}}`, 1)
+	usage = strings.Replace(usage, "{{.LocalFlags.FlagUsages", "{{flagUsages .LocalFlags", 1)
+	usage = strings.Replace(usage, "{{.InheritedFlags.FlagUsages", "{{flagUsages .InheritedFlags", 1)
+	root.SetUsageTemplate(usage)
 
 	// Mistakes caught by cobra/pflag (unknown flag or command, wrong number
 	// of arguments) are usage errors too and must exit with ExitUsage.

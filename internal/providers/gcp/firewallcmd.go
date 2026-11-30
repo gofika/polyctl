@@ -234,9 +234,13 @@ func (f *ruleFlags) register(cmd *cobra.Command, withNetworkDefault bool) {
 	}
 	fl.StringVar(&f.network, "network", "", network)
 	fl.StringArrayVar(&f.allow, "allow", nil, "what to allow, <protocol>[:<ports>], such as tcp:80,443 or icmp (repeatable)")
+	app.FlagValue(fl, "allow", "protocol[:ports]")
 	fl.StringArrayVar(&f.sourceRanges, "source-range", nil, "source CIDR of an ingress rule (repeatable)")
+	app.FlagValue(fl, "source-range", "cidr")
 	fl.StringArrayVar(&f.destRanges, "destination-range", nil, "destination CIDR of an egress rule (repeatable)")
+	app.FlagValue(fl, "destination-range", "cidr")
 	fl.StringArrayVar(&f.targetTags, "target-tag", nil, "network tag of the instances the rule applies to (repeatable; without it: all)")
+	app.FlagValue(fl, "target-tag", "tag")
 	fl.StringVar(&f.direction, "direction", "ingress", "direction of the rule: ingress|egress")
 	fl.Int64Var(&f.priority, "priority", defaultFirewallPriority, "priority of the rule, 0 to 65535; the lower number wins")
 	fl.StringVar(&f.description, "description", "", "description of the rule")
@@ -639,6 +643,7 @@ rule and create it again.`,
 	_ = cmd.Flags().MarkHidden("network")
 	_ = cmd.Flags().MarkHidden("direction")
 	cmd.Flags().StringArrayVar(&addSources, "add-source-range", nil, "add a source CIDR to the ones the rule has (repeatable)")
+	app.FlagValue(cmd.Flags(), "add-source-range", "cidr")
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
 }

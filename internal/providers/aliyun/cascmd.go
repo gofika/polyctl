@@ -529,6 +529,7 @@ the check and reports what would be deleted.`),
 	cmd.Flags().BoolVar(&expired, "expired", false, "delete every uploaded certificate that has expired, instead of <cert-id>")
 	cmd.Flags().BoolVar(&force, "force", false, "delete without checking whether ALB listeners use the certificate")
 	cmd.Flags().StringSliceVar(&regions, "region", nil, "regions whose ALB listeners are checked (default: every region of the account)")
+	app.FlagValue(cmd.Flags(), "region", "regions")
 	return cmd
 }
 

@@ -176,6 +176,7 @@ stopped instance (start it).`,
 	}
 	f.add(cmd, true, true, instanceTypeFlag, "security group, name or id (default: naming.aliyun_ecs_security_group, sg-common)")
 	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule the group must have (repeatable; default: ICMP, 80 and 443 from anywhere)")
+	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	return cmd
 }
 

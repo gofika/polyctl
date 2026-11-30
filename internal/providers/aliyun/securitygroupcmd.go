@@ -726,6 +726,7 @@ missing name is asked for.`,
 	}
 	cmd.Flags().StringVar(&vpcFlag, "vpc", "", "VPC of the group, id or name (default: the VPC of --instance, else {region}-vpc)")
 	cmd.Flags().StringArrayVar(&specs, "rule", nil, sgRuleFlag)
+	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	cmd.Flags().IntVar(&priority, "priority", sgPriorityDefault, sgPriorityFlag)
 	cmd.Flags().StringVar(&desc, "description", "", "description of a new group")
 	cmd.Flags().StringVar(&instance, "instance", "", "add this instance, name or id, to the group; the group is in its VPC")
@@ -904,6 +905,7 @@ whatever its priority or description, is reported unchanged.`,
 		},
 	}
 	cmd.Flags().StringArrayVar(&specs, "rule", nil, sgRuleFlag)
+	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	cmd.Flags().StringVar(&desc, "description", "", "description of every rule added")
 	cmd.Flags().IntVar(&priority, "priority", sgPriorityDefault, sgPriorityFlag)
 	cmd.Flags().StringVar(&vpc, "vpc", "", sgVPCFlag)
@@ -1060,7 +1062,9 @@ the group does not have is reported unchanged.`,
 		},
 	}
 	cmd.Flags().StringArrayVar(&specs, "rule", nil, sgRuleFlag)
+	app.FlagValue(cmd.Flags(), "rule", "protocol:port:source")
 	cmd.Flags().StringArrayVar(&ids, "rule-id", nil, "id of a rule to remove, sgr-... (repeatable)")
+	app.FlagValue(cmd.Flags(), "rule-id", "id")
 	cmd.Flags().StringVar(&vpc, "vpc", "", sgVPCFlag)
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd

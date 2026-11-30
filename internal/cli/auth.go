@@ -237,6 +237,7 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 		}),
 	}
 	cmd.Flags().StringArrayVar(&sets, "set", nil, "login option of the platform, key=value (repeatable); key=- reads the value from stdin")
+	app.FlagValue(cmd.Flags(), "set", "key=value")
 	addNoBrowserFlag(rt, cmd)
 	cmd.SetHelpFunc(loginHelpFunc)
 	return cmd
