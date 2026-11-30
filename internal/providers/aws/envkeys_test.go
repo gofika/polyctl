@@ -171,3 +171,18 @@ func TestLoginHelpOffersEnvKeys(t *testing.T) {
 		t.Errorf("help: %s", h)
 	}
 }
+
+// Choosing a key shown as not valid ends the login with the failure of its
+// verification, without verifying it again.
+func TestLoginKeysEnvInvalidChosen(t *testing.T) {
+	seen := stubVerifyKeys(t)
+	pick := prompttest.New(t, app.UseEnvCredentials)
+	res, printed, err := envKeysLogin(t, "AKIABAD", pick, refusingReader{t}, nil)
+	if res != nil || err == nil || !strings.Contains(err.Error(), "InvalidClientTokenId") {
+		t.Fatalf("result %v, err %v", res, err)
+	}
+	if len(*seen) != 1 {
+		t.Errorf("verified %v, want once", *seen)
+	}
+	noSecret(t, printed+pick.Shown()+err.Error())
+}

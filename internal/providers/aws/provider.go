@@ -167,6 +167,10 @@ func loginKeys(ctx context.Context, in platform.LoginInput, io *prompt.IO, regio
 				envSession = strings.TrimSpace(os.Getenv(envSessionToken))
 			}
 			var envIdentity *platform.Identity
+			// identifyErr is why the verification failed: choosing the
+			// key then ends the login with it rather than verifying the
+			// key again.
+			var identifyErr error
 			v, err := app.AskEnvCredentials(in, io, app.EnvCredentials{
 				What: "access key",
 				Vars: []string{envAccessKeyID, envSecretAccessKey},
@@ -174,6 +178,7 @@ func loginKeys(ctx context.Context, in platform.LoginInput, io *prompt.IO, regio
 				Identify: func() (string, error) {
 					id, err := verifyLogin(ctx, keysConfig(region, envID, envSecret, envSession))
 					if err != nil {
+						identifyErr = err
 						return envID, err
 					}
 					envIdentity = id
@@ -187,6 +192,9 @@ func loginKeys(ctx context.Context, in platform.LoginInput, io *prompt.IO, regio
 				return nil, err
 			}
 			if v == app.UseEnvCredentials {
+				if identifyErr != nil {
+					return nil, identifyErr
+				}
 				keyID, secret, verified = envID, envSecret, envIdentity
 				session, sessionSet = envSession, true
 			}
