@@ -77,7 +77,10 @@ const (
 // The sections of docs/platforms/aws.md the help of the other commands
 // points to.
 const (
-	docRoute53 = "route-53-and-route-53-domains"
+	docRoute53       = "route-53-and-route-53-domains"
+	docELB           = "elastic-load-balancing-v2"
+	docLoadBalancers = "load-balancers"
+	docTargetGroups  = "target-groups-and-listeners"
 )
 
 // zoneArgHelp says what the <zone> of a Route 53 command takes.
@@ -97,3 +100,42 @@ you choose from a list on a terminal; in scripts it is exit code 5.`
 
 // setIdentifierFlag is the description of --set-identifier.
 const setIdentifierFlag = "set identifier of a routing-policy record set (weighted, latency, failover, ...)"
+
+// lbRefHelp says how a load balancer is named, and lbArgHelp adds what a
+// terminal offers when it is left out.
+const (
+	lbRefHelp = `The load balancer is named by its name, its ARN or its DNS name; polyctl
+finds its account and region itself.`
+	lbArgHelp = lbRefHelp + ` On a terminal, leave it out to
+choose the load balancer from a list.`
+)
+
+// tgArgHelp says what the <name|arn> of a target group command takes.
+const tgArgHelp = `<name|arn> is the name or the ARN of the target group. A name is looked
+for in your default region, or in --region. On a terminal, leave it out
+to choose the target group from a list.`
+
+// listenerArgHelp says what the <listener-arn|lb:port> of a listener
+// command takes.
+const listenerArgHelp = `<listener-arn|lb:port> is the ARN of the listener, or its load balancer
+and port, such as site-lb:443. On a terminal, leave it out to choose the
+load balancer, then the listener.`
+
+// changeFlagHelp is the two sections of an update command that asks what
+// to change when no flag says it: asked is what a terminal asks, in lines
+// indented two spaces.
+func changeFlagHelp(asked string) string {
+	return "On a terminal:\n" + asked + "\n\nIn scripts:\n  One of these flags is required (exit code 2 without one)."
+}
+
+// The descriptions of the flags the load balancer commands share.
+const (
+	lbRegionFlag       = "look for the load balancer in this region only, in the account of the profile"
+	tgRegionFlag       = "region of the target group, instead of your default region"
+	elbProtocolValues  = "TCP|TLS|UDP|TCP_UDP|HTTP|HTTPS"
+	healthProtocolFlag = "protocol of the health check: TCP|HTTP|HTTPS"
+	healthIntervalFlag = "seconds between health checks, 5 to 300"
+)
+
+// elbProtocolsHelp lists the protocols of a listener or target group.
+const elbProtocolsHelp = "TCP, TLS, UDP, TCP_UDP, HTTP or HTTPS"
