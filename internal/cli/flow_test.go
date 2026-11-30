@@ -591,6 +591,27 @@ func TestNonInteractiveFlagInHelp(t *testing.T) {
 	}
 }
 
+// The help of auth login and the documents say that credentials found in
+// the environment are offered on a terminal, never used without asking.
+func TestEnvCredentialsQuestionDocumented(t *testing.T) {
+	_, cfgPath := setup(t, false)
+	stdout, _, err := run(t, cfgPath, "auth", "login", "--help")
+	flat := strings.Join(strings.Fields(stdout), " ")
+	if err != nil || !strings.Contains(flat, "are never used in the interactive flow without asking") {
+		t.Errorf("auth login --help does not describe the question: %v\n%s", err, stdout)
+	}
+	accounts := readDoc(t, "docs/accounts.md")
+	for _, label := range []string{"Use the API token from CLOUDFLARE_API_TOKEN (", "Log in in a browser", "Enter another API token",
+		"Use the access key from AWS_ACCESS_KEY_ID (", "Enter another access key", "Use the AccessKey from ALIBABA_CLOUD_ACCESS_KEY_ID (", "Enter another AccessKey"} {
+		if !strings.Contains(accounts, label) {
+			t.Errorf("docs/accounts.md does not show the option %q", label)
+		}
+	}
+	if interactive := readDoc(t, "docs/interactive.md"); strings.Count(interactive, "or enter another") < 3 {
+		t.Errorf("docs/interactive.md does not describe the question for the three logins")
+	}
+}
+
 // Only a credential on the command line draws the argv warning. GoDaddy's
 // legacy key id is not one: the documented scripted form
 // `--set api_key=<key> --set api_secret=-` must not be warned against.

@@ -146,7 +146,15 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 
 > The browser login is not available to everybody yet: polyctl's OAuth client is not published, so `method=oauth` only works for members of the publisher's Cloudflare account. Everyone else should use an API token.
 
-Without `--set method`, a token given with `--set token` or `CLOUDFLARE_API_TOKEN` selects `token`, and a re-login keeps the stored method. `method=oauth` with `--set token` is a usage error; `CLOUDFLARE_API_TOKEN` is ignored (with a note) for `method=oauth`.
+Without `--set method`, a token given with `--set token` selects `token`, and a re-login keeps the stored method. `method=oauth` with `--set token` is a usage error; `CLOUDFLARE_API_TOKEN` is ignored (with a note) for `method=oauth`.
+
+**Token from the environment:** the non-interactive flow uses `CLOUDFLARE_API_TOKEN` when `--set token` is not given (a note on stderr names the variable). On a terminal the variable is never used without asking, at a first login and a re-login alike: unless `--set token` or `--set method=oauth` decides, polyctl verifies the token and asks with one list:
+
+- `Use the API token from CLOUDFLARE_API_TOKEN (accounts Acme, Beta)`: the accounts the token sees (up to three names), else the email of its user, else its id. A token the verification refuses is shown as `(not valid: <reason>)`.
+- `Log in in a browser`, where the browser login is offered: once polyctl's OAuth client is public (not with `--set method=token`), or for an account authorized in a browser.
+- `Enter another API token`.
+
+The way the login takes without the variable is preselected (the browser where it is the default, else entering a token), so Enter never logs in to the token's account. Choosing the variable's token reuses its verification.
 
 A login works on every account its credentials see ([Enabled, disabled and default](#enabled-disabled-and-default)). It chooses the default account only, where new zones are created. Credentials that see one account use it and nothing is asked.
 
@@ -212,10 +220,12 @@ Keys: `method`, `region`, `start_url`, `sso_region`, `account_id`, `role_name`, 
 | `method` | Flow |
 | --- | --- |
 | `sso` (default) | IAM Identity Center device-code login. Asks for `start_url`, `sso_region`, `account_id`, `role_name` when not given, opens the verification URL and waits for approval. Role credentials are exchanged again before they expire, also during a long wait in one command (the access token is refreshed with the refresh token when it has expired); when the SSO session itself expires (after 8 hours by default; IAM Identity Center sets the duration, see the [FAQ](faq.md#aws-why-does-the-iam-identity-center-login-expire-and-how-long-does-it-last)), log in again. |
-| `keys` | Static access key id, secret access key and optional session token: asked, passed with `--set`, or taken from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` when neither key is given with `--set`. |
+| `keys` | Static access key id, secret access key and optional session token: asked, passed with `--set`, or taken from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` when neither key is given with `--set` (on a terminal only when chosen, see below). |
 | `profile` | References a profile in `~/.aws/config` / `~/.aws/credentials` (`aws_profile`). Nothing is copied; the AWS SDK resolves it. |
 
 `region` is the default region for EC2 and other regional services; Route 53 and Route 53 Domains are global.
+
+**Keys from the environment:** on a terminal `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are never used without asking, at a first login and a re-login alike. Once `method=keys` is chosen (how the method is chosen does not change) and neither key is given with `--set`, polyctl verifies the key and asks: `Use the access key from AWS_ACCESS_KEY_ID (AKIA..., account 123456789012)` (the access key id is not a secret; a key the verification refuses is shown as `not valid: <reason>`) or `Enter another access key`, which is preselected. `AWS_SESSION_TOKEN` goes with the key of the environment only; another key is asked for with its own optional session token. `--set session_token` alone does not decide which key is used.
 
 **Non-interactive:** `--set method=` is required (a re-login keeps its method).
 
@@ -283,7 +293,7 @@ printf '%s\n' "$CLIENT_SECRET" | polyctl auth login gcp --profile me --set metho
 
 Keys: `site`, `access_key_id`, `access_key_secret`, `region`, `aliyun_profile`.
 
-RAM AccessKey pair from <https://ram.console.aliyun.com/manage/ak>. polyctl asks for the site, then the key id and secret, then the region. The key can also come from `--set` or, when neither key is given with `--set`, from `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET`.
+RAM AccessKey pair from <https://ram.console.aliyun.com/manage/ak>. polyctl asks for the site, then the key id and secret, then the region. The key can also come from `--set` or, when neither key is given with `--set`, from `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET`. On a terminal those variables are never used without asking, at a first login and a re-login alike: after the site, polyctl verifies the key and asks `Use the AccessKey from ALIBABA_CLOUD_ACCESS_KEY_ID (LTAI..., account 1234567890)` (a key the verification refuses is shown as `not valid: <reason>`) or `Enter another AccessKey`, which is preselected. `--set aliyun_profile` or a key given with `--set` asks nothing.
 
 - **`site`** (`cn` = aliyun.com, `intl` = alibabacloud.com) is required when adding an account; there is no default. It selects the registrar API and console links. It cannot change later: a different `--set site` is a usage error; remove and re-add the account instead. For main accounts polyctl cross-checks the site with the billing API and warns if it looks wrong (skipped for RAM users without billing permission). Accounts added before the site was required derive it from the region; log in again with `--set site=` to record it.
 - **`region`**: default region for ECS (default `cn-hangzhou`). Alidns is region-independent.
