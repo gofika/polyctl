@@ -441,7 +441,7 @@ can be run again and again.`,
   --preset optimized  switches on 0-RTT, Early Hints, RUM, Always Use
                       HTTPS and Automatic HTTPS Rewrites, then sets the
                       SSL mode. On Enterprise zones it also switches
-                      on response buffering and Argo Smart Routing,
+                      response buffering and Argo Smart Routing on,
                       and IPv6 off.
   --ssl <mode>        sets the SSL mode: flexible or strict. With
                       --preset and no --ssl, the mode is the one of
@@ -451,7 +451,9 @@ can be run again and again.`,
 for an origin without HTTPS. A setting the plan of the zone cannot
 change is reported as skipped.`,
 			`Without --account, the zone is looked for in every enabled account,
-and a missing one is created in the default account.`,
+and a missing one is created in the default account. A new zone gets
+Foundation DNS when the account can use it; --foundation-dns switches
+it on for an existing zone too.`,
 			zonePendingHelp),
 		Example: `  # create the zone if it is missing, and nothing else
   polyctl cloudflare zone ensure example.com
@@ -501,6 +503,6 @@ and a missing one is created in the default account.`,
 	}
 	cmd.Flags().StringVar(&preset, "preset", "", "apply the settings of a preset: optimized")
 	cmd.Flags().StringVar(&ssl, "ssl", "", "SSL mode to set: flexible|strict")
-	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch Foundation DNS on for a new zone; passed explicitly, for an existing one too")
+	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch Foundation DNS on for a new zone; pass it to switch it on for an existing zone too")
 	return cmd
 }
