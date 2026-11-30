@@ -460,6 +460,7 @@ Details: docs/commands.md#dns-delete`,
 		},
 	}
 	cmd.Flags().StringArrayVar(&types, "type", nil, "with --all, only delete records of these types (repeatable or comma-separated)")
+	app.FlagValue(cmd.Flags(), "type", "types")
 	cmd.Flags().StringVar(&name, "name", "", "former form of <name>; default: <domain> itself")
 	cmd.Flags().StringVar(&value, "value", "", "former form of <value>")
 	// --type stays in the help: --all reads it.
@@ -809,6 +810,7 @@ Details: docs/commands.md#dns-ensure`,
 		},
 	}
 	cmd.Flags().StringArrayVarP(&records, "record", "r", nil, "record to ensure, as name:type:value[:ttl[:proxied]] (repeatable)")
+	app.FlagValue(cmd.Flags(), "record", "name:type:value")
 	cmd.Flags().StringVarP(&file, "file", "f", "", "YAML file of records to ensure; combines with --record and the arguments")
 	cmd.Flags().BoolVar(&prune, "prune-duplicates", false, "when a name has several records of the type, keep one and delete the others")
 	cmd.Flags().StringVar(&ttl, "ttl", "", "TTL in <seconds>, or auto; without it an existing record keeps its TTL")

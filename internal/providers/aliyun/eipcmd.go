@@ -601,6 +601,7 @@ instance has one. Running the command again changes nothing.`,
 	cmd.Flags().IntVar(&count, "count", 1, "number of EIPs to make sure of; a load balancer in two zones needs 2")
 	cmd.Flags().StringVar(&instance, "instance", "", "bind the EIP to this ECS instance, name or id (with --count 1 only)")
 	cmd.Flags().StringSliceVar(&exclude, "exclude", nil, "allocation ids never to reuse (repeatable)")
+	app.FlagValue(cmd.Flags(), "exclude", "ids")
 	addEIPSpecFlags(cmd, &bandwidth, &isp, &group)
 	cmd.Flags().StringVar(&region, "region", "", "region id (default: the region of your login, or of --instance)")
 	return cmd

@@ -314,8 +314,11 @@ accepts one modification of a volume about every six hours.`),
 		},
 	}
 	cmd.Flags().Int32Var(&size, "size", 0, "new size in GB (grow only)")
+	app.FlagValue(cmd.Flags(), "size", "GB")
 	cmd.Flags().Int32Var(&iops, "iops", 0, "new IOPS (gp3, io1, io2)")
+	app.FlagValue(cmd.Flags(), "iops", "iops")
 	cmd.Flags().Int32Var(&throughput, "throughput", 0, "new throughput in MiB/s (gp3)")
+	app.FlagValue(cmd.Flags(), "throughput", "MiB/s")
 	cmd.Flags().StringVar(&typ, "type", "", "new volume type ("+strings.Join(volumeTypes, ", ")+")")
 	cmd.Flags().StringVar(&instance, "instance", "", "find the volume on this instance, <name|id>, instead of naming it")
 	cmd.Flags().StringVar(&device, "device", "", "with --instance: device of the volume (default: the root device)")

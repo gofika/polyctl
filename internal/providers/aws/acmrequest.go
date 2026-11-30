@@ -255,8 +255,10 @@ it through them. On Cloudflare they must not be proxied.`),
 	}
 	cmd.Flags().BoolVar(&wildcard, "wildcard", true, "request *.<domain> and <domain>; --wildcard=false requests <domain> alone")
 	cmd.Flags().StringArrayVar(&sans, "san", nil, "additional name of the certificate (repeatable)")
+	app.FlagValue(cmd.Flags(), "san", "name")
 	cmd.Flags().StringVar(&keyAlgorithm, "key-algorithm", acmDefaultKeyAlgorithm, "key algorithm, such as EC_prime256v1, EC_secp384r1 or RSA_2048")
 	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "tag of the certificate, key=value (repeatable)")
+	app.FlagValue(cmd.Flags(), "tag", "key=value")
 	cmd.Flags().StringVar(&region, "region", "", certRegionFlag)
 	app.AddWaitFlags(cmd, &wf, true, acmValidationTimeout)
 	return cmd

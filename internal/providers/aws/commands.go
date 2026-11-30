@@ -1175,7 +1175,9 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
 	cmd.Flags().StringSliceVar(&filters.States, "state", nil, "only instances in these states, comma-separated, such as running,stopped")
+	app.FlagValue(cmd.Flags(), "state", "states")
 	cmd.Flags().StringSliceVar(&filters.Types, "type", nil, "only instances of these types (comma-separated)")
+	app.FlagValue(cmd.Flags(), "type", "types")
 	cmd.Flags().StringVar(&filters.Name, "name", "", "only instances whose Name tag contains this value; * and ? make it a pattern")
 	return cmd
 }

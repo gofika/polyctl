@@ -86,6 +86,7 @@ Details: docs/commands.md#finding-resources-by-ip-or-dns-name`,
 		},
 	}
 	cmd.Flags().StringSliceVar(&platforms, "platform", nil, "only search these platforms (comma-separated)")
+	app.FlagValue(cmd.Flags(), "platform", "platforms")
 	cmd.Flags().BoolVar(&detail, "detail", false, "look up the subnet of each matched instance on its platform (uses the network)")
 	_ = cmd.RegisterFlagCompletionFunc("platform", completePlatformList)
 	return cmd

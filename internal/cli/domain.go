@@ -675,6 +675,7 @@ Details: docs/commands.md#domain-ns-check`,
 		},
 	}
 	cmd.Flags().StringSliceVar(&resolvers, "resolver", nil, "resolvers to ask, in order: <ip> or <ip:port>, comma-separated; else dns.resolvers")
+	app.FlagValue(cmd.Flags(), "resolver", "resolvers")
 	cmd.Flags().DurationVar(&timeout, "timeout", platform.DefaultNSTimeout, "timeout of one DNS query, such as 3s; without it dns.timeout applies")
 	cmd.Flags().BoolVar(&noRegistrar, "no-registrar", false, "skip the registrar side")
 	cmd.Flags().BoolVar(&noZone, "no-zone", false, "skip the hosted zone side")

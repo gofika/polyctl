@@ -94,7 +94,9 @@ Details: docs/configuration.md#caching`,
 		},
 	}
 	cmd.Flags().StringSliceVar(&platforms, "platform", nil, "only sync these platforms (comma-separated)")
+	app.FlagValue(cmd.Flags(), "platform", "platforms")
 	cmd.Flags().StringSliceVar(&types, "type", nil, "only sync these resource types (comma-separated)")
+	app.FlagValue(cmd.Flags(), "type", "types")
 	_ = cmd.RegisterFlagCompletionFunc("platform", completePlatformList)
 	_ = cmd.RegisterFlagCompletionFunc("type", completeResourceTypes)
 	return cmd
@@ -255,7 +257,9 @@ Details: docs/configuration.md#caching`,
 		},
 	}
 	list.Flags().StringSliceVar(&platforms, "platform", nil, "only list these platforms (comma-separated)")
+	app.FlagValue(list.Flags(), "platform", "platforms")
 	list.Flags().StringSliceVar(&types, "type", nil, "only list these resource types (comma-separated)")
+	app.FlagValue(list.Flags(), "type", "types")
 	list.Flags().StringVar(&name, "name", "", "only list resources with exactly this name")
 	_ = list.RegisterFlagCompletionFunc("platform", completePlatformList)
 	_ = list.RegisterFlagCompletionFunc("type", completeResourceTypes)

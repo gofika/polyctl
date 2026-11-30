@@ -982,12 +982,16 @@ tag; a name that a volume of the region already has is refused.`,
 	}
 	cmd.Flags().StringVar(&snapshot, "from-snapshot", "", "restore this snapshot (snap-...)")
 	cmd.Flags().Int32Var(&size, "size", 0, "size in GB; from a snapshot, at least the size of the snapshot")
+	app.FlagValue(cmd.Flags(), "size", "GB")
 	cmd.Flags().StringVar(&az, "az", "", "availability zone of the volume")
 	cmd.Flags().StringVar(&instance, "instance", "", "put the volume in the availability zone of this instance, <name|id>")
 	cmd.Flags().StringVar(&typ, "type", volumeDefaultType, "volume type ("+strings.Join(volumeTypes, ", ")+")")
 	cmd.Flags().Int32Var(&iops, "iops", volumeDefaultIops, "IOPS (gp3, io1, io2; required for io1 and io2)")
+	app.FlagValue(cmd.Flags(), "iops", "iops")
 	cmd.Flags().Int32Var(&throughput, "throughput", volumeDefaultThroughput, "throughput in MiB/s (gp3 only)")
+	app.FlagValue(cmd.Flags(), "throughput", "MiB/s")
 	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "extra tag key=value (repeatable)")
+	app.FlagValue(cmd.Flags(), "tag", "key=value")
 	cmd.Flags().StringVar(&region, "region", "", "region of the volume (default: the region of --az or of --instance)")
 	app.AddWaitFlags(cmd, &wf, false, volumeWaitTimeout)
 	return cmd

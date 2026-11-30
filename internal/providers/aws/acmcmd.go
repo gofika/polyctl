@@ -731,7 +731,9 @@ Give several key algorithms or states separated by commas.`),
 		},
 	}
 	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "only these key algorithms, "+certKeyTypeHint)
+	app.FlagValue(cmd.Flags(), "key-type", "types")
 	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only certificates in these states, comma-separated, such as ISSUED,EXPIRED")
+	app.FlagValue(cmd.Flags(), "status", "statuses")
 	cmd.Flags().StringVar(&domain, "domain", "", "only certificates whose main name is this domain or its wildcard")
 	cmd.Flags().StringVar(&region, "region", "", "region to list instead of your default region, or all for every region")
 	return cmd
@@ -968,6 +970,7 @@ of the request, and keep them: ACM renews the certificate through them.`),
 		},
 	}
 	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "key algorithms to look a domain up in, "+certKeyTypeHint)
+	app.FlagValue(cmd.Flags(), "key-type", "types")
 	cmd.Flags().StringVar(&region, "region", "", "look the domain up in this region only, in the account of the profile")
 	cmd.Flags().BoolVar(&withRecords, "validation-records", false, "show the DNS validation records, also of a certificate that is issued")
 	return cmd

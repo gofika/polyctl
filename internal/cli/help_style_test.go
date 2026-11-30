@@ -193,8 +193,16 @@ func helpViolations(c *cobra.Command) []string {
 		}
 		out = append(out, helptest.Wording(what, f.Usage)...)
 	})
+	// The value of a flag is named in the words of an operator.
+	for _, m := range helpGoType.FindAllStringSubmatch(app.FlagUsages(c.LocalFlags()), -1) {
+		out = append(out, fmt.Sprintf("--%s: the help shows the Go type %q as its value; name it with app.FlagValue", m[1], m[2]))
+	}
 	return out
 }
+
+// helpGoType is a line of the list of flags that shows the name of a Go
+// type as the value of the flag.
+var helpGoType = regexp.MustCompile(`(?m)^\s+(?:-\w, )?--([a-z0-9-]+) (stringArray|strings|stringSlice|ints|intSlice|int8|int16|int32|int64|uint\d*|float\d+)\b`)
 
 // visibleCommands are the commands of the tree a person sees, by path.
 func visibleCommands(root *cobra.Command) map[string]*cobra.Command {

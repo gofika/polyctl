@@ -862,7 +862,9 @@ its target groups and listeners, use "load-balancer ensure".`),
 	cmd.Flags().StringVar(&typ, "type", "", "type of the load balancer: network|application")
 	cmd.Flags().StringVar(&scheme, "scheme", "internet-facing", "who reaches the load balancer: internet-facing|internal")
 	cmd.Flags().StringArrayVar(&subnets, "subnet", nil, "subnet id, one per availability zone (repeatable)")
+	app.FlagValue(cmd.Flags(), "subnet", "id")
 	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group id (repeatable)")
+	app.FlagValue(cmd.Flags(), "sg", "id")
 	cmd.Flags().StringVar(&ipType, "ip-address-type", "ipv4", "addresses of the load balancer: ipv4|dualstack")
 	cmd.Flags().StringVar(&region, "region", "", "region of the load balancer, instead of your default region")
 	app.AddWaitFlags(cmd, &wf, false, app.DefaultWaitTimeout)
@@ -1016,7 +1018,9 @@ an IPv6 block.`,
 		},
 	}
 	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group id (repeatable); the list replaces the current one")
+	app.FlagValue(cmd.Flags(), "sg", "id")
 	cmd.Flags().StringArrayVar(&subnets, "subnet", nil, "subnet id (repeatable); the list replaces the current one")
+	app.FlagValue(cmd.Flags(), "subnet", "id")
 	cmd.Flags().StringVar(&ipType, "ip-address-type", "", "addresses of the load balancer: ipv4|dualstack")
 	cmd.Flags().BoolVar(&deletionProtection, "deletion-protection", false, "switch deletion protection on; --deletion-protection=false switches it off")
 	cmd.Flags().BoolVar(&crossZone, "cross-zone", false, "switch cross-zone load balancing on; --cross-zone=false switches it off")

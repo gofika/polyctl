@@ -723,6 +723,7 @@ skipped: run the command again.`),
 	}
 	cmd.Flags().StringVar(&cidr, "cidr", defaultVPCCIDR, "CIDR block of a new VPC; it cannot be changed later")
 	cmd.Flags().StringSliceVar(&zones, "zones", defaultZones, "zones of the vSwitches: suffixes (b) or zone ids (cn-hongkong-b)")
+	app.FlagValue(cmd.Flags(), "zones", "zones")
 	cmd.Flags().IntVar(&mask, "netmask", defaultVSwitchMask, "mask length of the vSwitches created, 16-29")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	app.AddWaitFlags(cmd, &w, true, vpcWaitTimeout)
@@ -1077,6 +1078,7 @@ command again changes nothing.`,
 	}
 	cmd.Flags().StringVar(&vpcRef, "vpc", "", "VPC, id or name (default: {region}-vpc)")
 	cmd.Flags().StringSliceVar(&zones, "zones", defaultZones, "zones of the vSwitches: suffixes (b) or zone ids (cn-hongkong-b)")
+	app.FlagValue(cmd.Flags(), "zones", "zones")
 	cmd.Flags().StringVar(&prefix, "prefix", "", "name the vSwitches <prefix>-<zone> instead of {region}-switch-{zone}")
 	cmd.Flags().IntVar(&mask, "netmask", defaultVSwitchMask, "mask length of the vSwitches created, 16-29")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)

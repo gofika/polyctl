@@ -192,6 +192,7 @@ nameservers.`,
 		},
 	}
 	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only list domains with these statuses, comma-separated: ACTIVE,EXPIRED")
+	app.FlagValue(cmd.Flags(), "status", "statuses")
 	return cmd
 }
 
