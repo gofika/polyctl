@@ -37,7 +37,7 @@ func newCertDeployCmd(rt *app.Runtime) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "deploy (<domain> | --all)",
-		Short: "Put the certificates of the local store where the cloud serves them",
+		Short: "Deploy the certificates of the local store to the cloud",
 		Long: `Find the places in your cloud accounts that serve a certificate, and
 put the certificate of the local store on the ones that need it. It is
 issued or renewed first when it is due, as cert ensure does it.
