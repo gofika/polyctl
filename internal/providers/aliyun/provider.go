@@ -240,8 +240,10 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 // interactive flow verifies it, shows its id and account and asks, entering
 // another AccessKey being the default. use says the key of the environment
 // is used; identity is what its verification found, when it ran and
-// succeeded.
+// succeeded. Choosing a key whose verification failed is that failure, as
+// "verify AccessKey: ...", the key verified once.
 func askEnvKey(ctx context.Context, in platform.LoginInput, io *prompt.IO, site, keyID, keySecret string) (use bool, identity *platform.Identity, err error) {
+	var identifyErr error
 	v, err := app.AskEnvCredentials(in, io, app.EnvCredentials{
 		What: "AccessKey",
 		Vars: []string{envKeyID, envKeySecret},
@@ -255,6 +257,7 @@ func askEnvKey(ctx context.Context, in platform.LoginInput, io *prompt.IO, site,
 			c.site = site
 			id, err := c.Verify(ctx)
 			if err != nil {
+				identifyErr = err
 				return keyID, err
 			}
 			identity = id
@@ -263,6 +266,9 @@ func askEnvKey(ctx context.Context, in platform.LoginInput, io *prompt.IO, site,
 	}, []prompt.Option{{Label: "Enter another AccessKey", Value: "another"}}, "")
 	if err != nil || v != app.UseEnvCredentials {
 		return false, nil, err
+	}
+	if identifyErr != nil {
+		return false, nil, fmt.Errorf("verify AccessKey: %w", identifyErr)
 	}
 	return true, identity, nil
 }
