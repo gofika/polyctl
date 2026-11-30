@@ -529,7 +529,7 @@ AWS for it and stores it; exit code 4 says it is not ready yet.
 
 --key-file <path> is the RSA private key of the instance's key pair. It
 is needed for an instance that was launched with a key pair of your
-own, also one polyctl did not create; polyctl never stores that key.`,
+own, even one polyctl did not create; polyctl never stores that key.`,
 		Retrieve: func(ctx context.Context, profile, location, ref string, stored *secrets.Credentials) (*secrets.Credentials, error) {
 			return retrieveWindowsLogin(ctx, rt, profile, location, ref, stored, keyFile)
 		},

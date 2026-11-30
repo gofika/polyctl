@@ -24,7 +24,7 @@ func newProjectCmd(rt *app.Runtime) *cobra.Command {
 		Short: "Choose the default project and the projects polyctl works on",
 		Long: help(docProjects,
 			`Choose which Google Cloud projects of your account polyctl works on.`,
-			`An account works on every project its credentials see, also one created
+			`An account works on every project its credentials see, even one created
 later. You disable the projects you do not use: a disabled project is
 left out of every sync, list and lookup. One enabled project is the
 default project, where new resources are created.`,

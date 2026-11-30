@@ -329,7 +329,7 @@ An expired certificate is refused.`),
 	cmd.Flags().StringVar(&chainFile, "chain-file", "", "PEM file of the intermediate certificates (with --cert-file)")
 	cmd.Flags().StringVar(&keyFile, "key-file", "", "PEM file of the private key, not encrypted (with --cert-file)")
 	cmd.Flags().StringVar(&arn, "arn", "", "replace this imported certificate, <arn>; its region is used")
-	cmd.Flags().BoolVar(&asNew, "new", false, "import a new certificate, also when the domain has an imported one")
+	cmd.Flags().BoolVar(&asNew, "new", false, "import a new certificate even when the domain has an imported one")
 	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "tag of a new certificate, key=value (repeatable)")
 	app.FlagValue(cmd.Flags(), "tag", "key=value")
 	cmd.Flags().BoolVar(&staging, "staging", false, "use the local store of the Let's Encrypt staging CA")

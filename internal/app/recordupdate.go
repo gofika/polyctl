@@ -72,7 +72,8 @@ func RecordDeleteHelp(first string) string {
   - Several matching records are listed and confirmed first; in scripts
     that needs --yes. Add <value> or use --id to delete only one.
   - A name with records of several types is not deleted as a whole:
-    give <type> (exit code 5 without it in scripts, also with --yes).
+    give <type>. In scripts a missing <type> is exit code 5, even with
+    --yes.
 
 On a terminal:
   Leave out <name>, or the {first} too, to tick the records to delete
@@ -86,7 +87,8 @@ func RecordSetDeleteHelp(first string) string {
 	return strings.ReplaceAll(`What it deletes:
   - A name with one record set needs no <type>.
   - A name with record sets of several types is not deleted as a whole:
-    give <type> (exit code 5 without it in scripts, also with --yes).
+    give <type>. In scripts a missing <type> is exit code 5, even with
+    --yes.
   - The SOA and NS sets of the {first} apex are never meant by the name
     alone.
 

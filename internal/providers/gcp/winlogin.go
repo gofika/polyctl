@@ -502,7 +502,7 @@ func computePasswordCmd(rt *app.Runtime) *cobra.Command {
 		Detail: `Compute Engine Windows images have no password of their own: "instance
 create --os windows" has the instance create a user and set one.
 
---reset sets a new password on a running Windows instance, also one
+--reset sets a new password on a running Windows instance, even one
 polyctl did not create, then stores and shows it. The old password stops
 working, so you confirm first; in scripts that needs --yes.
 
