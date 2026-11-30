@@ -25,9 +25,9 @@ func Command(rt *app.Runtime) *cobra.Command {
 		Use:   "aws",
 		Short: "Manage AWS: Route 53, EC2, load balancers, certificates and RDS",
 		Long: help("",
-			`Manage what AWS has of its own: Route 53 zones and records, registered
-domains, EC2 instances with their key pairs, security groups and volumes,
-load balancers, ACM certificates and RDS databases.`,
+			`Manage AWS resources: Route 53 zones and records, registered domains,
+EC2 instances with their key pairs, security groups and volumes, load
+balancers, ACM certificates and RDS databases.`,
 			`Start here:
   polyctl aws whoami             check the login and show the account
   polyctl aws ec2 instance list  list the EC2 instances of your region

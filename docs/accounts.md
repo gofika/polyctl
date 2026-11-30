@@ -60,7 +60,7 @@ polyctl auth list
 polyctl auth use <profile>
 polyctl auth status [--profile <name>]
 polyctl auth rename <old> <new>
-polyctl auth logout [platform] --profile <name> [--keep-inventory]
+polyctl auth logout [platform] [--profile <name>] [--keep-inventory]
 polyctl auth manage [--no-browser]
 ```
 

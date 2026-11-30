@@ -854,10 +854,10 @@ func verifyAccount(ctx context.Context, rt *app.Runtime, ref config.AccountRef) 
 func newAuthLogoutCmd(rt *app.Runtime) *cobra.Command {
 	var keepInventory bool
 	cmd := &cobra.Command{
-		Use:   "logout [platform] --profile <name>",
+		Use:   "logout [platform] [--profile <name>]",
 		Short: "Remove a profile or one of its accounts, with the stored credentials",
-		Long: `Remove accounts from polyctl, with their stored credentials and their
-cached resources.
+		Long: `Remove accounts from polyctl, with their stored credentials and what
+the local inventory holds of them.
 
   - Without a platform, the whole profile is removed.
   - With a platform, only that account is removed, and the profile with
@@ -971,7 +971,7 @@ Details: docs/accounts.md#auth-logout`,
 			return nil
 		}),
 	}
-	cmd.Flags().BoolVar(&keepInventory, "keep-inventory", false, "keep the cached resources of the removed accounts in the local inventory")
+	cmd.Flags().BoolVar(&keepInventory, "keep-inventory", false, "keep what the local inventory holds of the removed accounts")
 	return cmd
 }
 

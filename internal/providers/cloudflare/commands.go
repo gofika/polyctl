@@ -23,9 +23,9 @@ func Command(rt *app.Runtime) *cobra.Command {
 		Use:     "cloudflare",
 		Aliases: []string{"cf"},
 		Short:   "Manage Cloudflare zones, DNS, cache, rules and R2 (alias: cf)",
-		Long: help("", `Manage what Cloudflare has of its own: zones and their settings, cache
-and redirect rules, the edge cache, R2 custom domains, and DNS records
-with Cloudflare's options. "polyctl cf" is a short name for the same.`,
+		Long: help("", `Manage Cloudflare resources: zones and their settings, cache and
+redirect rules, the edge cache, R2 custom domains, and DNS records with
+Cloudflare's options. "polyctl cf" is a short name for the same.`,
 			`Start here:
   polyctl cloudflare zone list           list your zones
   polyctl cloudflare dns list <zone>     list the DNS records of a zone

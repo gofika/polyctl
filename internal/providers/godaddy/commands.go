@@ -28,19 +28,11 @@ hosts for them.`,
   polyctl godaddy whoami             check the credentials`,
 			app.PlatformAccountHelp("GoDaddy account")),
 	}
-	cmd.AddGroup(
-		&cobra.Group{ID: "account", Title: "Account:"},
-		&cobra.Group{ID: "registrar", Title: "Registrar:"},
-		&cobra.Group{ID: "dns", Title: "DNS:"},
-	)
 	domain := newDomainCmd(rt)
-	domain.GroupID = "registrar"
 	dns := newDNSCmd(rt)
-	dns.GroupID = "dns"
 	whoami := app.WhoamiCommand(rt, platform.GoDaddy, `GoDaddy does not say who a token belongs to: the credentials are
 verified by listing one domain, and the output names the login method
 and the environment (production or OTE).`)
-	whoami.GroupID = "account"
 	cmd.AddCommand(whoami, domain, dns)
 	return cmd
 }
