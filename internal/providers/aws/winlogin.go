@@ -523,25 +523,20 @@ func ec2PasswordCmd(rt *app.Runtime) *cobra.Command {
 		Platform:     platform.AWS,
 		Tree:         ec2InstanceTree,
 		LocationFlag: "region",
-		Detail: `AWS EC2: a Windows instance generates the password of Administrator at
-its first boot and AWS encrypts it with the public key of the instance's
-RSA key pair. create --os windows waits for it (--password-timeout, 20
-minutes by default), decrypts it and stores it. When it was not ready in
-time, this command asks AWS again (ec2:GetPasswordData) and decrypts it
-with the private key polyctl stored, when polyctl created the key pair,
-or with --key-file: the private key of a key pair of yours (polyctl does
-not store it). The password is stored once it is known. A password AWS
-has not generated yet is exit code 4 ("try again in a few minutes"), as
-is an instance with nothing stored and no --key-file. --key-file also
-fetches the password of a Windows instance polyctl did not create.
-Deleting the instance with polyctl removes its stored credentials and the
-key pair polyctl created for it.`,
+		Detail: `On AWS the instance generates the password at its first boot. When
+"instance create" could not wait long enough for it, this command asks
+AWS for it and stores it; exit code 4 says it is not ready yet.
+
+--key-file <path> is the RSA private key of the instance's key pair. It
+is needed for an instance that was launched with a key pair of your
+own, also one polyctl did not create; polyctl never stores that key.`,
 		Retrieve: func(ctx context.Context, profile, location, ref string, stored *secrets.Credentials) (*secrets.Credentials, error) {
 			return retrieveWindowsLogin(ctx, rt, profile, location, ref, stored, keyFile)
 		},
 	})
-	cmd.Example += "\n  polyctl " + ec2InstanceTree + " password win-1 --key-file ~/.ssh/ops-rsa.pem"
-	cmd.Flags().StringVar(&keyFile, "key-file", "", "RSA private key of the instance's key pair (PEM or OpenSSH, unencrypted; ~ is expanded) to decrypt the password with; never stored")
+	cmd.Example += "\n\n  # an instance launched with a key pair of your own\n" +
+		"  polyctl " + ec2InstanceTree + " password win-1 --key-file ~/.ssh/ops-rsa.pem"
+	cmd.Flags().StringVar(&keyFile, "key-file", "", "RSA private key file of the instance's key pair, to decrypt the password; never stored")
 	return cmd
 }
 

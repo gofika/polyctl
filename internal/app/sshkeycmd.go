@@ -213,56 +213,45 @@ type sshKeyFlags struct {
 func SSHKeyCommands(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 	group := &cobra.Command{
 		Use:   "ssh-key",
-		Short: "List, add and remove the SSH public keys a Linux instance accepts",
-		Long: "List, add and remove the SSH public keys a Linux instance accepts.\n\n" +
-			sshKeyMechanism(sc) + "\n\nWindows instances log in with a password, not a key: the commands refuse\n" +
-			"them with exit code 7 (see `polyctl " + sc.Tree + " password`).",
+		Short: "List, add and remove the SSH keys a Linux instance accepts",
+		Long: HelpText(sshKeyDocs,
+			"List, add and remove the SSH public keys a Linux instance accepts: the\n"+
+				"keys whose owners can log in to it.",
+			"Start here:\n"+
+				"  polyctl "+sc.Tree+" ssh-key list <name|id>  list the keys\n"+
+				"  polyctl "+sc.Tree+" ssh-key add <name|id>   add a key",
+			sshKeyMechanism(sc),
+			"A Windows instance logs in with a password instead: the password\n"+
+				"command, next to ssh-key, shows it."),
 	}
 	group.AddCommand(sshKeyListCommand(rt, sc), sshKeyAddCommand(rt, sc), sshKeyRemoveCommand(rt, sc))
 	return group
 }
 
+// sshKeyDocs is the section of docs/ the help of the ssh-key commands
+// points to.
+const sshKeyDocs = "docs/instances.md#managing-ssh-keys"
+
+// sshKeyMechanism says where the keys are and how polyctl reaches them,
+// followed by the platform's paragraph.
 func sshKeyMechanism(sc SSHKeyCommand) string {
+	s := "The keys are the lines of ~/.ssh/authorized_keys of a user on the\n" +
+		"instance, so the instance must be running. polyctl logs in over SSH\n" +
+		"with the private key of the instance's key pair, which it looks for in\n" +
+		"your SSH agent and in ~/.ssh; --identity-file names another key."
 	if sc.Metadata {
-		s := "The keys are the instance's ssh-keys metadata (lines user:key), written\n" +
-			"through the platform API; the instance need not be running."
-		if sc.Detail != "" {
-			s += "\n\n" + sc.Detail
-		}
-		return s
+		s = "The keys are the ssh-keys metadata of the instance, which polyctl\n" +
+			"writes through the platform: no login is needed, and the instance\n" +
+			"need not be running."
 	}
-	s := "An instance binds one key pair when it is created; these commands manage\n" +
-		"further keys by editing ~/.ssh/authorized_keys of the user, so the instance\n" +
-		"must be running. ~/.ssh/authorized_keys2, which sshd reads by default, is\n" +
-		"listed too, and remove deletes the key from both files.\n\n" +
-		"Login: --identity-file, when given, is the only key (an encrypted one asks\n" +
-		"for its passphrase on a terminal, and is exit code 2 in the non-interactive\n" +
-		"flow, where an SSH agent is the way: SSH_AUTH_SOCK, or on Windows the\n" +
-		"OpenSSH agent pipe \\\\.\\pipe\\openssh-ssh-agent). Otherwise only the\n" +
-		"local private key of the instance's key pair is offered: the key of the SSH\n" +
-		"agent, of ~/.ssh/id_ed25519, id_ecdsa or id_rsa, or of ~/.ssh/<key pair>.pem\n" +
-		"or ~/.ssh/<key pair> whose public key is the key pair's (an encrypted file\n" +
-		"is matched by its .pub, and only a match asks for its passphrase). No other\n" +
-		"key is tried. When there is none (no key pair, one that cannot be read, or\n" +
-		"no matching local key: the instance may have been created for someone\n" +
-		"else), a note says so and the platform's temporary ways in are tried\n" +
-		"instead, without asking (see below); when none works the error names each\n" +
-		"one and why.\n\n" +
-		"Over SSH: the address is the public IP, else the private IP (with a note);\n" +
-		"--address and --port override. Login user: --login-user, else the default\n" +
-		"users of the instance (see below), tried in order. Host key: checked\n" +
-		"against ~/.ssh/known_hosts; a different key is refused (exit code 1) and\n" +
-		"never replaced; an unknown host is asked about on a terminal (default no),\n" +
-		"and needs --accept-new-host-key otherwise (exit code 2). No password is ever\n" +
-		"used or enabled. Keys of another user than the login user (--user) are\n" +
-		"edited as that user through `sudo -n -u`. Through a command the platform\n" +
-		"runs as root, the keys are edited as the user (runuser, else sudo -n -u);\n" +
-		"the user is --user, else the first default user that exists."
 	if sc.Detail != "" {
 		s += "\n\n" + sc.Detail
 	}
 	return s
 }
+
+// sshKeyInstanceHelp says what a terminal offers for a missing <name|id>.
+const sshKeyInstanceHelp = "On a terminal, leave <name|id> out to choose the instance from a list."
 
 func (sc SSHKeyCommand) addFlags(cmd *cobra.Command, f *sshKeyFlags) {
 	if sc.Flags != nil {
@@ -271,22 +260,54 @@ func (sc SSHKeyCommand) addFlags(cmd *cobra.Command, f *sshKeyFlags) {
 	if sc.Metadata {
 		return
 	}
-	cmd.Flags().StringVar(&f.address, "address", "", "address to connect to (default: the instance's public IP, else its private IP)")
+	cmd.Flags().StringVar(&f.address, "address", "", "address to connect to (default: the public IP of the instance, else the private one)")
 	cmd.Flags().IntVar(&f.port, "port", 22, "SSH port")
-	cmd.Flags().StringVar(&f.identityFile, "identity-file", "", "private key to log in with, the only one tried (~ is expanded; never stored); default: the local key of the instance's key pair")
+	cmd.Flags().StringVar(&f.identityFile, "identity-file", "", "private key file to log in with, instead of the key of the instance's key pair")
 	_ = cmd.MarkFlagFilename("identity-file")
-	cmd.Flags().StringVar(&f.loginUser, "login-user", "", "user to log in as (default: the instance's default users, tried in order)")
-	cmd.Flags().BoolVar(&f.acceptNew, "accept-new-host-key", false, "trust and record the host key of an instance not in ~/.ssh/known_hosts yet (a changed key is still refused)")
+	cmd.Flags().StringVar(&f.loginUser, "login-user", "", "user to log in as (default: the default users of the image, tried in order)")
+	cmd.Flags().BoolVar(&f.acceptNew, "accept-new-host-key", false, "trust the host key of an instance that is not in ~/.ssh/known_hosts yet")
 }
 
 func (sc SSHKeyCommand) userHelp() string {
 	if sc.Metadata {
 		return "user the key logs in as (default: the user of the user@host that ends the key's comment)"
 	}
-	return "user whose authorized_keys to edit (default: the login user; another user needs sudo)"
+	return "user whose keys to edit (default: the login user; another user needs sudo)"
 }
 
 func (sc SSHKeyCommand) use(verb string) string { return verb + " <name|id>" }
+
+// example is an example line of an ssh-key command: what follows
+// "ssh-key ".
+func (sc SSHKeyCommand) example(rest string) string {
+	return "  polyctl " + sc.Tree + " ssh-key " + rest
+}
+
+// inUseHelp is the sentence of ssh-key list about the key polyctl logged
+// in with (there is none when the keys are managed through the platform).
+func (sc SSHKeyCommand) inUseHelp() string {
+	if sc.Metadata {
+		return ""
+	}
+	return " The key polyctl logged in with is marked \"in use\"."
+}
+
+// addUserHelp says which user a key of ssh-key add is for.
+func (sc SSHKeyCommand) addUserHelp() string {
+	if sc.Metadata {
+		return "It is added for --user, else for the user of the user@host that ends\nthe comment of the key."
+	}
+	return "It is added for the user polyctl logs in as; --user names another user\nof the instance."
+}
+
+// lockoutHelp is the paragraph of ssh-key remove about the keys it does
+// not remove.
+func (sc SSHKeyCommand) lockoutHelp() string {
+	if sc.Metadata {
+		return ""
+	}
+	return "\n\npolyctl does not remove the key it logged in with, nor the last key of\na user, so that you are never locked out."
+}
 
 func (sc SSHKeyCommand) args(rt *Runtime) cobra.PositionalArgs {
 	return RangeArgsOrInteractive(rt, 1, 1, func(cmd *cobra.Command, args []string) error {
@@ -341,13 +362,16 @@ func sshKeyListCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 	f := &sshKeyFlags{}
 	cmd := &cobra.Command{
 		Use:   sc.use("list"),
-		Short: "List the SSH public keys of a Linux instance",
-		Long: "List the SSH public keys a Linux instance accepts: USER, TYPE, FINGERPRINT\n" +
-			"(SHA256), COMMENT and SOURCE (-o json / -o yaml: user, type, fingerprint,\n" +
-			"comment, source, in_use, read_only, ignored). The key the command logged in\n" +
-			"with is marked in use. On a terminal, without the instance one is picked.",
-		Example: "  polyctl " + sc.Tree + " ssh-key list web-1",
-		Args:    sc.args(rt),
+		Short: "List the SSH public keys a Linux instance accepts",
+		Long: HelpText(sshKeyDocs,
+			"List the SSH public keys a Linux instance accepts, with the user, the\n"+
+				"type, the SHA256 fingerprint and the comment of each, and where it is\n"+
+				"kept."+sc.inUseHelp(),
+			sshKeyInstanceHelp),
+		Example: sc.example("list web-1") + "\n\n" +
+			"  # the keys of one user, as JSON\n" +
+			sc.example("list web-1 --user deploy -o json"),
+		Args: sc.args(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := sc.checkFlags(f); err != nil {
 				return err
@@ -399,25 +423,30 @@ func (sc SSHKeyCommand) listUserHelp() string {
 	if sc.Metadata {
 		return "list only the keys of this user"
 	}
-	return "user whose authorized_keys to list (default: the login user; another user needs sudo)"
+	return "user whose keys to list (default: the login user; another user needs sudo)"
 }
 
 func sshKeyAddCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 	f := &sshKeyFlags{}
 	cmd := &cobra.Command{
 		Use:   sc.use("add"),
-		Short: "Add an SSH public key to a Linux instance (ensure: nothing changes when it is there)",
-		Long: "Add an SSH public key to a Linux instance. Like ensure, it reads first: a key\n" +
-			"the user already has (compared by type and key data, not by comment or\n" +
-			"options) is reported unchanged and nothing is written. The report names the\n" +
-			"key as key/<user>/<SHA256 fingerprint>; --dry-run reads and reports would\n" +
-			"create.\n\n" +
-			"The key is --ssh-key (the key itself) or --ssh-key-file; on a terminal,\n" +
-			"without either, the ~/.ssh/*.pub keys are offered, with another file and\n" +
-			"typing the key. In the non-interactive flow a missing key is exit code 2\n" +
-			"before anything is read.",
-		Example: "  polyctl " + sc.Tree + " ssh-key add web-1 --ssh-key-file ~/.ssh/id_ed25519.pub\n" +
-			"  polyctl " + sc.Tree + " ssh-key add web-1 --ssh-key \"ssh-ed25519 AAAA... alice@laptop\" --user deploy",
+		Short: "Add an SSH public key to a Linux instance",
+		Long: HelpText(sshKeyDocs,
+			"Add an SSH public key to a Linux instance, so that its owner can log in.\n"+
+				"A key the user already has is reported unchanged, and nothing is written.",
+			"The key is --ssh-key-file <path>, or --ssh-key with the key itself.\n"+sc.addUserHelp(),
+			"On a terminal:\n"+
+				"  Leave <name|id> out to choose the instance from a list. Without a\n"+
+				"  key flag, you choose a key of ~/.ssh/*.pub, name another file or\n"+
+				"  type the key.",
+			"In scripts:\n"+
+				"  The instance and a key flag are required (exit code 2 without them)."),
+		Example: "  # add your own public key\n" +
+			sc.example("add web-1 \\") + "\n" +
+			"    --ssh-key-file ~/.ssh/id_ed25519.pub\n\n" +
+			"  # add the key of a colleague for the user deploy\n" +
+			sc.example("add web-1 --user deploy \\") + "\n" +
+			"    --ssh-key \"ssh-ed25519 AAAA... alice@laptop\"",
 		Args: sc.args(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -514,19 +543,25 @@ func sshKeyRemoveCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 	f := &sshKeyFlags{}
 	cmd := &cobra.Command{
 		Use:   sc.use("remove"),
-		Short: "Remove SSH public keys from a Linux instance (asks for confirmation)",
-		Long: "Remove SSH public keys from a Linux instance: every entry of the user that\n" +
-			"holds the key (--ssh-key, --ssh-key-file, or --fingerprint SHA256:...,\n" +
-			"repeatable) is removed, from authorized_keys and authorized_keys2 alike;\n" +
-			"the others are kept as they are. A key that is not\n" +
-			"there is reported unchanged. On a terminal, without a key flag, the keys\n" +
-			"are listed to pick from (several may be ticked).\n\n" +
-			"It asks for confirmation (default no; --yes answers yes, and the\n" +
-			"non-interactive flow needs it). It refuses (exit code 1) to remove the key\n" +
-			"the command logged in with (a local key), and the last key of the user,\n" +
-			"so that the user is never locked out of the instance.",
-		Example: "  polyctl " + sc.Tree + " ssh-key remove web-1 --fingerprint SHA256:abc... --yes\n" +
-			"  polyctl " + sc.Tree + " ssh-key remove web-1 --ssh-key-file ~/.ssh/old.pub --user deploy",
+		Short: "Remove SSH public keys from a Linux instance",
+		Long: HelpText(sshKeyDocs,
+			"Remove SSH public keys from a Linux instance: the owner of a removed key\n"+
+				"cannot log in with it any more. A key that is not there is reported\n"+
+				"unchanged.",
+			"Name a key by --fingerprint (as \"ssh-key list\" shows it; repeatable),\n"+
+				"by --ssh-key-file <path>, or by --ssh-key with the key itself."+sc.lockoutHelp(),
+			"On a terminal:\n"+
+				"  Leave <name|id> out to choose the instance from a list. Without a\n"+
+				"  key flag, you tick the keys to remove in a list. You confirm the\n"+
+				"  removal.",
+			"In scripts:\n"+
+				"  A key flag and --yes are required (exit code 2 without them)."),
+		Example: "  # the fingerprint is the one \"ssh-key list\" shows\n" +
+			sc.example("remove web-1 \\") + "\n" +
+			"    --fingerprint SHA256:abc...\n\n" +
+			"  # in a script: the key of a file, for the user deploy, no question\n" +
+			sc.example("remove web-1 --user deploy \\") + "\n" +
+			"    --ssh-key-file ~/.ssh/old.pub --yes",
 		Args: sc.args(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -674,7 +709,7 @@ func sshKeyRemoveCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 		},
 	}
 	AddPublicKeyFlags(cmd, &f.keys)
-	cmd.Flags().StringArrayVar(&f.fingerprints, "fingerprint", nil, "SHA256 fingerprint of a key to remove, as ssh-key list shows it; repeatable")
+	cmd.Flags().StringArrayVar(&f.fingerprints, "fingerprint", nil, "SHA256 fingerprint of a key to remove, as ssh-key list shows it (repeatable)")
 	cmd.Flags().StringVar(&f.user, "user", "", sc.removeUserHelp())
 	sc.addFlags(cmd, f)
 	return cmd
@@ -684,7 +719,7 @@ func (sc SSHKeyCommand) removeUserHelp() string {
 	if sc.Metadata {
 		return "remove the key for this user only (default: for every user that has it)"
 	}
-	return "user whose authorized_keys to edit (default: the login user; another user needs sudo)"
+	return "user whose keys to edit (default: the login user; another user needs sudo)"
 }
 
 // sshKeyMatch is a key to remove: by public key or by SHA256 fingerprint,
