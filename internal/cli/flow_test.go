@@ -601,8 +601,9 @@ func TestEnvCredentialsQuestionDocumented(t *testing.T) {
 		t.Errorf("auth login --help does not describe the question: %v\n%s", err, stdout)
 	}
 	accounts := readDoc(t, "docs/accounts.md")
-	for _, label := range []string{"Use the API token from CLOUDFLARE_API_TOKEN (", "Log in in a browser", "Enter another API token",
-		"Use the access key from AWS_ACCESS_KEY_ID (", "Enter another access key", "Use the AccessKey from ALIBABA_CLOUD_ACCESS_KEY_ID (", "Enter another AccessKey"} {
+	for _, label := range []string{"`Use the API token from CLOUDFLARE_API_TOKEN`", "`Log in with the browser`", "`Enter another API token`",
+		"`Use the access key from AWS_ACCESS_KEY_ID`", "`Enter another access key`", "`Use the AccessKey from ALIBABA_CLOUD_ACCESS_KEY_ID`", "`Enter another AccessKey`",
+		"is not valid: <reason>", "could not be verified: <reason>", "How do you want to log in?"} {
 		if !strings.Contains(accounts, label) {
 			t.Errorf("docs/accounts.md does not show the option %q", label)
 		}

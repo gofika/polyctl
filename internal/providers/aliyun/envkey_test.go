@@ -74,11 +74,11 @@ func TestLoginEnvKeyAsks(t *testing.T) {
 		t.Errorf("stored %+v, want the typed key", res.Secret)
 	}
 	q := pick.Asked[0]
-	if want := "Use the AccessKey from " + envKeyID + " (LTAIenv, account 42)"; len(q.Options) != 2 || q.Options[0].Label != want || q.Options[0].Value != app.UseEnvCredentials {
+	if want := "Use the AccessKey from " + envKeyID; len(q.Options) != 2 || q.Options[0].Label != want || q.Options[0].Value != app.UseEnvCredentials {
 		t.Errorf("options %+v, want first %q", q.Options, want)
 	}
-	if q.Default == app.UseEnvCredentials || !strings.Contains(q.Title, envKeyID) {
-		t.Errorf("question %+v", q)
+	if want := envKeyID + " is set (LTAIenv, account 42). How do you want to log in?"; q.Default == app.UseEnvCredentials || q.Title != want {
+		t.Errorf("question %+v, want title %q", q, want)
 	}
 	if strings.Join(*seen, ",") != "LTAIenv,LTAItyped" {
 		t.Errorf("verified %v", *seen)
@@ -130,8 +130,8 @@ func TestLoginEnvKeyInvalid(t *testing.T) {
 		t.Fatalf("err = %v, want prompt.ErrAborted", err)
 	}
 	q := pick.Asked[0]
-	if l := q.Options[0].Label; !strings.HasPrefix(l, "Use the AccessKey from "+envKeyID+" (LTAIbad, not valid: ") || q.Default == app.UseEnvCredentials {
-		t.Errorf("option %q, default %q", l, q.Default)
+	if want := envKeyID + " is set (LTAIbad), but the AccessKey is not valid: InvalidAccessKeyId.NotFound. How do you want to log in?"; q.Title != want || q.Default == app.UseEnvCredentials {
+		t.Errorf("title %q, default %q; want title %q", q.Title, q.Default, want)
 	}
 	noKeySecret(t, printed+pick.Shown())
 }

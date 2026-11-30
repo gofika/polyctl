@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -30,7 +31,7 @@ func stubVerifyKeys(t *testing.T) *[]string {
 		}
 		seen = append(seen, c.AccessKeyID)
 		if c.AccessKeyID == "AKIABAD" {
-			return nil, errors.New("verify credentials: InvalidClientTokenId: The security token included in the request is invalid")
+			return nil, fmt.Errorf("verify credentials: %w", mapErr(&fakeAPIError{"InvalidClientTokenId", "The security token included in the request is invalid."}))
 		}
 		return &platform.Identity{Account: "111122223333", User: "arn:aws:iam::111122223333:user/dev"}, nil
 	}
@@ -86,11 +87,11 @@ func TestLoginKeysEnvAsks(t *testing.T) {
 		t.Errorf("the session token of the environment was stored with another key")
 	}
 	q := pick.Asked[0]
-	if want := "Use the access key from " + envAccessKeyID + " (AKIAENV, account 111122223333)"; len(q.Options) != 2 || q.Options[0].Label != want || q.Options[0].Value != app.UseEnvCredentials {
+	if want := "Use the access key from " + envAccessKeyID; len(q.Options) != 2 || q.Options[0].Label != want || q.Options[0].Value != app.UseEnvCredentials {
 		t.Errorf("options %+v, want first %q", q.Options, want)
 	}
-	if q.Default != methodKeys || !strings.Contains(q.Title, envAccessKeyID) {
-		t.Errorf("question %+v", q)
+	if want := envAccessKeyID + " is set (AKIAENV, account 111122223333). How do you want to log in?"; q.Default != methodKeys || q.Title != want {
+		t.Errorf("question %+v, want title %q", q, want)
 	}
 	if strings.Join(*seen, ",") != "AKIAENV,AKIATYPED" {
 		t.Errorf("verified %v", *seen)
@@ -142,8 +143,8 @@ func TestLoginKeysEnvInvalid(t *testing.T) {
 		t.Fatalf("err = %v, want prompt.ErrAborted", err)
 	}
 	q := pick.Asked[0]
-	if l := q.Options[0].Label; !strings.HasPrefix(l, "Use the access key from "+envAccessKeyID+" (AKIABAD, not valid: ") || q.Default == app.UseEnvCredentials {
-		t.Errorf("option %q, default %q", l, q.Default)
+	if want := envAccessKeyID + " is set (AKIABAD), but the access key is not valid: InvalidClientTokenId. How do you want to log in?"; q.Title != want || q.Default == app.UseEnvCredentials {
+		t.Errorf("title %q, default %q; want title %q", q.Title, q.Default, want)
 	}
 	noSecret(t, printed+pick.Shown())
 }

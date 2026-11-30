@@ -538,3 +538,44 @@ func TestTitlesStartWhereLabelsStart(t *testing.T) {
 		}
 	}
 }
+
+// A question that tells credentials apart in its title, as the login does
+// for credentials found in the environment, shows all of it on a terminal
+// of 80 and of 60 columns: the title wraps, and the short options are not
+// cut.
+func TestLongTitleWrapsAndShortOptionsStayWhole(t *testing.T) {
+	titles := []string{
+		"ALIBABA_CLOUD_ACCESS_KEY_ID is set (LTAI5tAbCdEfGhIjKlMnOpQr, account 1234567890123456). How do you want to log in?",
+		"ALIBABA_CLOUD_ACCESS_KEY_ID is set (LTAI5tAbCdEfGhIjKlMnOpQr), but the AccessKey is not valid: InvalidAccessKeyId.NotFound. How do you want to log in?",
+		"AWS_ACCESS_KEY_ID is set (AKIAIOSFODNN7EXAMPLE), but the access key could not be verified: dial tcp 192.0.2.1:443: connect: connection refused. How do you want to log in?",
+	}
+	opts := []Option{{Label: "Use the AccessKey from ALIBABA_CLOUD_ACCESS_KEY_ID", Value: "env"}, {Label: "Log in with the browser", Value: "browser"}, {Label: "Enter another AccessKey", Value: "another"}}
+	for _, cols := range []int{80, 60} {
+		for _, title := range titles {
+			var value string
+			field := selectField(title, huhOptions(opts, max(cols-selectPrefix-1, 4)), &value, cols, 24)
+			form := huh.NewForm(huh.NewGroup(field))
+			form.Init()
+			form.Update(tea.WindowSizeMsg{Width: cols, Height: 24})
+			view := ansi.Strip(form.View())
+			var rows []string
+			for _, line := range strings.Split(view, "\n") {
+				if w := ansi.StringWidth(line); w > cols {
+					t.Errorf("%d columns: a row takes %d columns: %q", cols, w, line)
+				}
+				rows = append(rows, strings.Trim(line, "┃> "))
+			}
+			// A wrap may fall inside a word (an address), so the spaces do
+			// not count.
+			flat := strings.Join(strings.Fields(strings.Join(rows, "")), "")
+			if !strings.Contains(flat, strings.Join(strings.Fields(title), "")) {
+				t.Errorf("%d columns: the title is not shown in full:\n%s", cols, view)
+			}
+			for _, o := range opts {
+				if !strings.Contains(view, o.Label) {
+					t.Errorf("%d columns: the option %q is cut:\n%s", cols, o.Label, view)
+				}
+			}
+		}
+	}
+}
