@@ -20,31 +20,27 @@ import (
 func securityGroupCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "security-group",
-		Short: "EC2 security groups and their ingress rules",
-		Long: `EC2 security groups (regional, one VPC each) and their ingress rules.
-
-A security group is named by its id (sg-...) or by its name. Names are
-unique within a VPC only: a name is looked up in --vpc, else in
-defaults.aws.vpc_id, else in every VPC of the region, where a name held by
-several groups is ambiguous (exit code 5). An id is looked up in the account
-whose inventory holds it when --profile and --region are not given.
-
-Rules are written <protocol>:<port|from-to|alias|all>:<source>:
-  protocol  tcp, udp, icmp or all
-  port      80, 8000-8999, an alias (ssh, http, https, mysql, postgres, ...),
-            all (every port: icmp:all, all:all, and tcp:all / udp:all for 1-65535)
-  source    an IPv4 or IPv6 CIDR (a bare address gets /32 or /128) or a
-            security group id of the same account
-Examples: tcp:443:0.0.0.0/0, tcp:ssh:10.0.0.0/8, icmp:all:::/0,
-all:all:sg-0123456789abcdef0. ICMP from an IPv6 source is ICMPv6.
-
-Rules are compared by protocol, ports and source; their descriptions never
-count. Egress rules are not managed: a new group keeps the AWS default that
-allows all outbound traffic.`,
+		Short: "Manage EC2 security groups and their ingress rules",
+		Long: help(docSecurityGroups,
+			`Manage EC2 security groups: the rules that say who may connect to your
+instances. polyctl manages ingress rules only; a new group keeps the AWS
+default that allows all outbound traffic.`,
+			`Start here:
+  polyctl aws ec2 security-group list           list the groups
+  polyctl aws ec2 security-group get <name>     show a group and its rules
+  polyctl aws ec2 security-group ensure <name>  create a group, add rules`,
+			`A group belongs to one region and one VPC, and is named by its id
+(sg-...) or its name. A name that groups of several VPCs have is asked
+about on a terminal. In scripts it is exit code 5: pass --vpc or the id.`,
+			sgRuleHelp),
 	}
 	rule := &cobra.Command{
 		Use:   "rule",
-		Short: "Ingress rules of a security group",
+		Short: "Add and remove the ingress rules of a security group",
+		Long: help(docSecurityGroups,
+			`Add and remove the ingress rules of a security group: who may connect to
+the instances the group is attached to.`,
+			sgRuleHelp),
 	}
 	rule.AddCommand(sgRuleAddCmd(rt), sgRuleRemoveCmd(rt))
 	cmd.AddCommand(sgListCmd(rt), sgGetCmd(rt), sgCreateCmd(rt), sgDeleteCmd(rt), sgEnsureCmd(rt), rule)
@@ -382,14 +378,23 @@ func sgListCmd(rt *app.Runtime) *cobra.Command {
 	var vpc, name, instance, region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List security groups (the profile's region is cached locally)",
-		Long: `List the security groups of the profile's region; the list is cached in the
-local inventory. --region, --vpc and --name ask AWS directly: --vpc keeps the
-groups of one VPC, --name the groups of that name (* is a wildcard).
---instance lists the groups attached to an instance, found like
-instance get finds it. RULES counts the ingress rules, one per source.`,
-		Example: "  polyctl aws ec2 security-group list --vpc vpc-0abc -o json\n  polyctl aws ec2 security-group list --instance site-xz7",
-		Args:    cobra.NoArgs,
+		Short: "List the security groups of a region",
+		Long: help(docSecurityGroups,
+			`List the security groups of your default region, with the VPC and the
+number of ingress rules of each.`,
+			regionListHelp("groups", "--region and the filters always ask"),
+			`Filters:
+  --vpc       the groups of that VPC
+  --name      the groups of that name; * is a wildcard
+  --instance  the groups attached to that instance`),
+		Example: `  polyctl aws ec2 security-group list
+
+  # the groups of one VPC, as JSON
+  polyctl aws ec2 security-group list --vpc vpc-0abc -o json
+
+  # the groups attached to an instance
+  polyctl aws ec2 security-group list --instance web-01`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			filter := platform.SecurityGroupFilter{VPC: vpc, Name: name}
@@ -465,8 +470,8 @@ instance get finds it. RULES counts the ingress rules, one per source.`,
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "only the groups of this VPC")
 	cmd.Flags().StringVar(&name, "name", "", "only the groups of this name (* is a wildcard)")
-	cmd.Flags().StringVar(&instance, "instance", "", "only the groups attached to this instance (Name tag or id)")
-	cmd.Flags().StringVar(&region, "region", "", "list another region (bypasses the local inventory)")
+	cmd.Flags().StringVar(&instance, "instance", "", "only the groups attached to this instance, <name|id>")
+	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
 	return cmd
 }
 
@@ -477,7 +482,16 @@ func sgGetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <sg-id|name>",
 		Short: "Show a security group, its ingress rules and its instances",
-		Example: `  polyctl aws ec2 security-group get web --vpc vpc-0abc
+		Long: help(docSecurityGroups,
+			`Show a security group: its VPC, its ingress rules and the instances it
+is attached to.`,
+			sgArgHelp),
+		Example: `  polyctl aws ec2 security-group get web
+
+  # a name that several VPCs have
+  polyctl aws ec2 security-group get web --vpc vpc-0abc
+
+  # by id, as JSON
   polyctl aws ec2 security-group get sg-0123456789abcdef0 -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -500,7 +514,7 @@ func sgGetCmd(rt *app.Runtime) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC to look the name up in (default: defaults.aws.vpc_id, else every VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the group (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", sgRegionFlag)
 	return cmd
 }
 
@@ -514,10 +528,10 @@ type sgWriteFlags struct {
 
 func (f *sgWriteFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.vpc, "vpc", "", "VPC of the group (default: defaults.aws.vpc_id)")
-	cmd.Flags().StringArrayVar(&f.rules, "rule", nil, "ingress rule <protocol>:<port|from-to|alias|all>:<source> (repeatable)")
+	cmd.Flags().StringArrayVar(&f.rules, "rule", nil, "ingress rule <protocol>:<port>:<source>, such as tcp:443:0.0.0.0/0 (repeatable)")
 	cmd.Flags().StringVar(&f.description, "description", "", `description of a new group (default "auto created <name>"; AWS cannot change it later)`)
-	cmd.Flags().StringVar(&f.ruleDescription, "rule-description", "", "description of every rule this command adds (never compared)")
-	cmd.Flags().StringVar(&f.region, "region", "", "region of the group (default: the profile's region)")
+	cmd.Flags().StringVar(&f.ruleDescription, "rule-description", "", "description of every rule this command adds")
+	cmd.Flags().StringVar(&f.region, "region", "", sgRegionFlag)
 }
 
 // check validates the name, the rules and the descriptions.
@@ -582,12 +596,24 @@ func sgCreateCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create a security group with ingress rules",
-		Long: `Create the security group <name> in --vpc (default: defaults.aws.vpc_id; one
-of the two is required) with the --rule ingress rules. A group of that name
-in the VPC is an error (exit code 1): use ensure to reuse it. The group is
-tagged Name=<name>, polyctl:managed=true and the tags of defaults.aws.tags.`,
-		Example: `  polyctl aws ec2 security-group create web --vpc vpc-0abc --rule tcp:http:0.0.0.0/0 --rule tcp:https:0.0.0.0/0`,
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Long: help(docSecurityGroups,
+			`Create the security group <name> with the ingress rules you pass as
+--rule. A name that a group of the VPC already has is refused: use
+"security-group ensure" to reuse that group.`,
+			`The group goes to --vpc, else to the VPC of defaults.aws.vpc_id in
+config.yaml.`,
+			sgRuleHelp,
+			`On a terminal:
+  A missing name and a missing VPC are asked for.`,
+			`In scripts:
+  The name and a VPC are required (exit code 2 without them).`),
+		Example: `  # a group for a web server
+  polyctl aws ec2 security-group create web --vpc vpc-0abc \
+    --rule tcp:http:0.0.0.0/0 --rule tcp:https:0.0.0.0/0
+
+  # show what would be created, and create nothing
+  polyctl aws ec2 security-group create web --vpc vpc-0abc --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -646,27 +672,26 @@ func sgEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var instance string
 	cmd := &cobra.Command{
 		Use:   "ensure <name>",
-		Short: "Make sure a security group exists, holds the rules and is attached to an instance",
-		Long: `Make sure the security group <name> exists, holds the --rule ingress rules and,
-with --instance, is attached to that instance. Running it again changes
-nothing.
+		Short: "Make sure a security group exists, has rules and is attached",
+		Long: help(docSecurityGroups,
+			`Make sure the security group <name> exists, has the --rule ingress rules
+and, with --instance, is attached to that instance. Only what is missing
+is written, so the command can be run again and again.`,
+			`What it changes:
+  - A missing group is created; an existing one is used as it is.
+  - Rules that are missing are added. No rule is ever removed: use
+    "security-group rule remove" for that.
+  - --instance <name|id> adds the group to the instance, which keeps
+    the groups it already has.`,
+			`The VPC is --vpc, else the VPC of --instance, else defaults.aws.vpc_id
+in config.yaml. On a terminal, a missing name or VPC is asked for.`,
+			sgRuleHelp),
+		Example: `  # a group for a web server, attached to an instance
+  polyctl aws ec2 security-group ensure web --instance web-01 \
+    --rule tcp:http:0.0.0.0/0 --rule tcp:https:0.0.0.0/0
 
-- The VPC is --vpc, else the instance's VPC, else defaults.aws.vpc_id; none
-  is a usage error (exit code 2). With --instance the group must be in the
-  instance's VPC: another --vpc is a usage error.
-- A missing group is created (description "auto created <name>" unless
-  --description; tags as for create). An existing one is used as it is: its
-  description cannot be changed.
-- Missing rules are added in one call; rules present are unchanged, whatever
-  their description. Rules are never removed (use rule remove).
-- --instance (Name tag or id, found like instance get finds it, in every
-  selected account) attaches the group, keeping every group the instance
-  already has. An instance that already has 5 groups (the default quota) is
-  an error before anything is written, and so is an instance with several
-  network interfaces, which is not supported.`,
-		Example: `  polyctl aws ec2 security-group ensure web --instance site-xz7 \
-    --rule tcp:http:0.0.0.0/0 --rule tcp:https:0.0.0.0/0 --rule tcp:ssh:10.0.0.0/8
-  polyctl aws ec2 security-group ensure existing-sg --instance site-xz7 --dry-run`,
+  # attach an existing group; show the plan, change nothing
+  polyctl aws ec2 security-group ensure office-ssh --instance web-01 --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -789,7 +814,7 @@ nothing.
 		},
 	}
 	f.add(cmd)
-	cmd.Flags().StringVar(&instance, "instance", "", "attach the group to this instance (Name tag or id); its VPC is the group's")
+	cmd.Flags().StringVar(&instance, "instance", "", "attach the group to this instance, <name|id>; the group must be in its VPC")
 	return cmd
 }
 
@@ -799,16 +824,18 @@ func sgDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var vpc, region string
 	cmd := &cobra.Command{
 		Use:   "delete <sg-id|name>",
-		Short: "Delete a security group (asks first)",
-		Long: `Delete a security group. Its name, VPC and the instances it is attached to are
-shown first, then a confirmation is asked (default no; --yes skips it, and
-the non-interactive flow needs --yes). A group still attached to an
-instance or network interface, or used as the source of another group's
-rule, is not deleted (exit code 1): detach it or remove the reference
-first. The default group of a VPC cannot be deleted. A group that is gone
-by the time it is deleted is reported unchanged.`,
-		Example: "  polyctl aws ec2 security-group delete web --vpc vpc-0abc --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete a security group",
+		Long: help(docSecurityGroups,
+			`Delete a security group. A group that is still attached to an instance
+or a network interface, or that a rule of another group names as its
+source, is not deleted: detach it or remove that rule first.`,
+			sgArgHelp,
+			confirmHelp("  The group is shown with its VPC and the instances it is attached\n  to, and you confirm the deletion.")),
+		Example: `  polyctl aws ec2 security-group delete web
+
+  # in a script: the group of one VPC, without the question
+  polyctl aws ec2 security-group delete web --vpc vpc-0abc --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			// The default group of a VPC cannot be deleted: it is never
@@ -854,7 +881,7 @@ by the time it is deleted is reported unchanged.`,
 		},
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC to look the name up in (default: defaults.aws.vpc_id, else every VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the group (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", sgRegionFlag)
 	return cmd
 }
 
@@ -865,12 +892,23 @@ func sgRuleAddCmd(rt *app.Runtime) *cobra.Command {
 	var specs []string
 	cmd := &cobra.Command{
 		Use:   "add <sg-id|name>",
-		Short: "Add ingress rules to a security group (present ones are unchanged)",
-		Long: `Add the --rule ingress rules to an existing security group (a missing group is
-exit code 4). Rules already present, whatever their description, are
-unchanged; the others are added in one call, each with --rule-description.`,
-		Example: `  polyctl aws ec2 security-group rule add sg-0123456789abcdef0 --rule icmp:all:::/0 --rule-description "ping v6"`,
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Add ingress rules to a security group",
+		Long: help(docSecurityGroups,
+			`Add ingress rules to a security group. A rule the group already has is
+reported unchanged.`,
+			sgRuleHelp,
+			sgArgHelp,
+			`On a terminal:
+  Without --rule, you choose from common rules or type your own.`,
+			`In scripts:
+  --rule is required (exit code 2 without it).`),
+		Example: `  # let the office network reach SSH
+  polyctl aws ec2 security-group rule add web --rule tcp:ssh:10.0.0.0/8
+
+  # ping over IPv6, with a description of the rule
+  polyctl aws ec2 security-group rule add sg-0123456789abcdef0 \
+    --rule icmp:all:::/0 --rule-description "ping v6"`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			rules, err := parseRules(specs, !rt.Interactive())
@@ -902,10 +940,10 @@ unchanged; the others are added in one call, each with --rule-description.`,
 			return rt.Ensure(ctx, "aws.ec2.security-group.rule.add", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule <protocol>:<port|from-to|alias|all>:<source> (repeatable, required)")
-	cmd.Flags().StringVar(&ruleDesc, "rule-description", "", "description of every rule added (never compared)")
+	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule <protocol>:<port>:<source>, such as tcp:443:0.0.0.0/0 (repeatable)")
+	cmd.Flags().StringVar(&ruleDesc, "rule-description", "", "description of every rule this command adds")
 	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC to look the name up in (default: defaults.aws.vpc_id, else every VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the group (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", sgRegionFlag)
 	return cmd
 }
 
@@ -914,14 +952,24 @@ func sgRuleRemoveCmd(rt *app.Runtime) *cobra.Command {
 	var specs []string
 	cmd := &cobra.Command{
 		Use:   "remove <sg-id|name>",
-		Short: "Remove ingress rules from a security group (asks first)",
-		Long: `Remove the --rule ingress rules from a security group, compared by protocol,
-ports and source (descriptions do not matter). Rules that are not there are
-reported unchanged. The rules to remove are shown and a confirmation is
-asked (default no; --yes skips it, and the non-interactive flow needs
---yes); nothing to remove asks nothing.`,
-		Example: "  polyctl aws ec2 security-group rule remove web --vpc vpc-0abc --rule tcp:22:10.0.0.0/8 --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Remove ingress rules from a security group",
+		Long: help(docSecurityGroups,
+			`Remove ingress rules from a security group. A rule is found by its
+protocol, ports and source; one the group does not have is reported
+unchanged.`,
+			sgRuleHelp,
+			sgArgHelp,
+			`On a terminal:
+  Without --rule, you tick the rules to remove in a list. The rules are
+  shown and you confirm the removal.`,
+			`In scripts:
+  --rule and --yes are required (exit code 2 without them).`),
+		Example: `  polyctl aws ec2 security-group rule remove web --rule tcp:22:10.0.0.0/8
+
+  # in a script: without the question
+  polyctl aws ec2 security-group rule remove web --vpc vpc-0abc \
+    --rule tcp:22:10.0.0.0/8 --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			rules, err := parseRules(specs, !rt.Interactive())
@@ -979,8 +1027,8 @@ asked (default no; --yes skips it, and the non-interactive flow needs
 			return rt.Ensure(ctx, "aws.ec2.security-group.rule.remove", s.target(), &plan)
 		},
 	}
-	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule <protocol>:<port|from-to|alias|all>:<source> (repeatable, required)")
+	cmd.Flags().StringArrayVar(&specs, "rule", nil, "ingress rule <protocol>:<port>:<source>, such as tcp:443:0.0.0.0/0 (repeatable)")
 	cmd.Flags().StringVar(&vpc, "vpc", "", "VPC to look the name up in (default: defaults.aws.vpc_id, else every VPC)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the group (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", sgRegionFlag)
 	return cmd
 }

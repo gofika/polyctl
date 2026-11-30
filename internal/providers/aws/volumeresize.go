@@ -128,31 +128,35 @@ func volumeResizeCmd(rt *app.Runtime) *cobra.Command {
 	var complete bool
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
-		Use:   "resize [<vol-id|name>] [--size <GB>] [--iops <n>] [--throughput <n>] [--type <t>]",
+		Use:   "resize [<vol-id|name>]",
 		Short: "Grow an EBS volume or change its type, IOPS or throughput",
-		Long: `Change an EBS volume in AWS: --size grows it (EBS volumes cannot shrink: a
-smaller size is exit code 2), --type, --iops and --throughput change its
-performance. Only the fields given are sent. The volume is named by its id
-or Name tag, or, without it, by --instance and --device (default: the
-instance's root device): a volume is never guessed when the instance has
-several and none is attached as that device. That is exit code 5, naming
-the volumes; a terminal lets you choose.
+		Long: help(docVolumes,
+			`Grow an EBS volume, or change its type, IOPS or throughput, while it
+stays in use. A volume cannot shrink. Only what you pass changes.`,
+			`Which volume:
+  <vol-id|name>         the volume, by id or Name tag
+  --instance <name|id>  the root volume of that instance, or with
+                        --device <dev> the volume attached as that device`,
+			`The partition and the file system keep their old size: polyctl prints
+the commands that grow them, to run inside the instance.`,
+			`On a terminal:
+  A missing volume is chosen from a list, and without a change you are
+  asked for the new size.`,
+			`In scripts:
+  The volume and one of --size, --type, --iops and --throughput are
+  required (exit code 2 without them).`,
+			`The command waits until the new size is usable. --wait-complete waits
+until AWS has finished optimizing the volume, which can take hours. AWS
+accepts one modification of a volume about every six hours.`),
+		Example: `  # grow a volume to 500 GB; show the plan, change nothing
+  polyctl aws ec2 volume resize vol-0222 --size 500 --dry-run
 
-When every field given is as asked already, the volume is reported
-unchanged and nothing is sent: AWS accepts such a request and counts it
-against the modification rate limit. A modification still modifying or
-optimizing is exit code 1 (also with --dry-run). The rate limit
-(VolumeModificationRateExceeded) is exit code 1 with the time AWS names for
-the next modification. AWS checks the IOPS and throughput ranges.
+  # the data disk of an instance, found by its device
+  polyctl aws ec2 volume resize --instance web-01 --device /dev/sdb --size 500
 
-resize waits until the modification is optimizing or completed, when the
-new size is visible inside the instance (5 second polls, --timeout 10m;
---no-wait returns at once); --wait-complete waits for completed, which can
-take hours for large volumes (--timeout defaults to 6h then). polyctl does
-not grow the partition or file system: the commands to run inside the
-instance are printed.`,
-		Example: "  polyctl aws ec2 volume resize vol-0222 --size 500 --dry-run\n  polyctl aws ec2 volume resize --instance site-xz7 --device /dev/sdb --size 500",
-		Args:    cobra.MaximumNArgs(1),
+  # more IOPS and throughput for a gp3 volume
+  polyctl aws ec2 volume resize data-1 --iops 6000 --throughput 250`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			flags := cmd.Flags()
@@ -312,11 +316,11 @@ instance are printed.`,
 	cmd.Flags().Int32Var(&size, "size", 0, "new size in GB (grow only)")
 	cmd.Flags().Int32Var(&iops, "iops", 0, "new IOPS (gp3, io1, io2)")
 	cmd.Flags().Int32Var(&throughput, "throughput", 0, "new throughput in MiB/s (gp3)")
-	cmd.Flags().StringVar(&typ, "type", "", "new volume type ("+strings.Join(volumeTypes, ", ")+"; default: unchanged)")
-	cmd.Flags().StringVar(&instance, "instance", "", "find the volume on this instance (name or id) instead of naming it")
-	cmd.Flags().StringVar(&device, "device", "", "with --instance: the device of the volume (default: the instance's root device)")
-	cmd.Flags().BoolVar(&complete, "wait-complete", false, "wait until the modification is completed, not only optimizing (can take hours)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the volume or instance (default: looked up)")
+	cmd.Flags().StringVar(&typ, "type", "", "new volume type ("+strings.Join(volumeTypes, ", ")+")")
+	cmd.Flags().StringVar(&instance, "instance", "", "find the volume on this instance, <name|id>, instead of naming it")
+	cmd.Flags().StringVar(&device, "device", "", "with --instance: device of the volume (default: the root device)")
+	cmd.Flags().BoolVar(&complete, "wait-complete", false, "wait until AWS has finished optimizing the volume, which can take hours")
+	cmd.Flags().StringVar(&region, "region", "", volumeRegionFlag)
 	app.AddWaitFlags(cmd, &wf, true, volumeResizeTimeout)
 	return cmd
 }

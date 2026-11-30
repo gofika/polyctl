@@ -20,10 +20,14 @@ import (
 func snapshotCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "snapshot",
-		Short: "EBS snapshots: list, create",
-		Long: `EBS snapshots of the account's own volumes (other accounts' public snapshots
-are never listed). Snapshots are read live; the inventory does not cache
-them.`,
+		Short: "List and create snapshots of EBS volumes",
+		Long: help(docVolumes,
+			`List and create EBS snapshots: copies of your volumes as they were at
+one moment. Only the snapshots your account owns are listed, and they
+are read from AWS each time.`,
+			`Start here:
+  polyctl aws ec2 snapshot list                  list your snapshots
+  polyctl aws ec2 snapshot create <vol-id|name>  snapshot a volume`),
 	}
 	cmd.AddCommand(snapshotListCmd(rt), snapshotCreateCmd(rt))
 	return cmd
@@ -43,16 +47,21 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 	var latest bool
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the account's EBS snapshots, newest first",
-		Long: `List the EBS snapshots the account owns in the profile's region (--region
-another one), newest first. --volume keeps the snapshots of that volume (its
-id or Name tag; its account and region are found like volume get finds
-them; the id of a deleted volume still lists its snapshots), --state those in that state (completed, pending, error), --name those
-whose Name tag matches the value (* and ? are wildcards). --latest shows
-only the newest completed snapshot. No match is an empty list and exit code
-0.`,
-		Example: "  polyctl aws ec2 snapshot list --volume vol-0222 --latest -o json",
-		Args:    cobra.NoArgs,
+		Short: "List your EBS snapshots, newest first",
+		Long: help(docVolumes,
+			`List the EBS snapshots your account owns in your default region, or in
+--region, newest first.`,
+			`Filters:
+  --volume  the snapshots of that volume, by id or Name tag; the id of
+            a deleted volume works too
+  --state   completed, pending or error
+  --name    Name tags that match the value; * and ? are wildcards
+  --latest  only the newest completed snapshot`),
+		Example: `  polyctl aws ec2 snapshot list
+
+  # the newest completed snapshot of a volume, as JSON
+  polyctl aws ec2 snapshot list --volume vol-0222 --latest -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if state != "" && !slices.Contains(snapshotStates, state) {
@@ -127,11 +136,11 @@ only the newest completed snapshot. No match is an empty list and exit code
 			return rt.Render(rows, func() output.Grid { return snapshotListGrid(rows) })
 		},
 	}
-	cmd.Flags().StringVar(&volume, "volume", "", "only the snapshots of this volume (id or name)")
+	cmd.Flags().StringVar(&volume, "volume", "", "only the snapshots of this volume, <vol-id|name>")
 	cmd.Flags().StringVar(&state, "state", "", "only snapshots in this state ("+strings.Join(snapshotStates, ", ")+")")
 	cmd.Flags().BoolVar(&latest, "latest", false, "only the newest completed snapshot")
 	cmd.Flags().StringVar(&name, "name", "", "only snapshots whose Name tag matches this value (* and ? are wildcards)")
-	cmd.Flags().StringVar(&region, "region", "", "region to list (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
 	return cmd
 }
 
@@ -151,17 +160,21 @@ func snapshotCreateCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "create <vol-id|name>",
-		Short: "Snapshot an EBS volume",
-		Long: `Take a snapshot of an EBS volume. Its Name tag is the volume's name (or id)
-and the UTC time, <name>-20260102T0304Z, unless --tag Name=...; the tags of
-defaults.aws.tags and --tag go on it. A snapshot is crash-consistent: stop
-the writes or unmount the file system first for an application-consistent
-copy. A snapshot of the volume still in progress is exit code 1 (AWS takes
-one at a time per volume). --wait waits until the snapshot is completed (15
-second polls, --timeout 30m; large volumes take long; the error state
-fails).`,
-		Example: `  polyctl aws ec2 snapshot create vol-0222 --description "before resize" --wait`,
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Take a snapshot of an EBS volume",
+		Long: help(docVolumes,
+			`Take a snapshot of an EBS volume. The snapshot is named after the volume
+and the UTC time, such as data-1-20260102T0304Z; --tag Name=... names it
+yourself.`,
+			`A snapshot holds what is on the disk at that moment. For a clean copy,
+stop the writes or unmount the file system first.`,
+			volumeArgHelp,
+			`AWS takes one snapshot of a volume at a time. --wait waits until the
+snapshot is completed, which takes long for a large volume.`),
+		Example: `  polyctl aws ec2 snapshot create data-1
+
+  # before a risky change, and wait until the snapshot is completed
+  polyctl aws ec2 snapshot create data-1 --description "before resize" --wait`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			region := region
@@ -225,8 +238,8 @@ fails).`,
 		},
 	}
 	cmd.Flags().StringVar(&description, "description", "", "description of the snapshot")
-	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "extra tag key=value (repeatable; Name=... replaces the default name)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the volume (default: looked up)")
+	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "extra tag key=value (repeatable); Name=... names the snapshot")
+	cmd.Flags().StringVar(&region, "region", "", volumeRegionFlag)
 	app.AddWaitFlags(cmd, &wf, false, snapshotWaitTimeout)
 	return cmd
 }

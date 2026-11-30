@@ -38,14 +38,18 @@ const (
 func volumeCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "volume",
-		Short: "EBS volumes: list, get, create, resize, attach, detach, delete",
-		Long: `EBS volumes. A volume is named by its id (vol-...) or its Name tag. An id is
-looked up in the inventory (volume), which holds the volumes of every
-enabled region of every selected account (synced once when it does not know
-the id); --region asks the selected profile's account in that region
-directly. A Name tag is looked up live in the region of each selected
-account (the profile's region, or --region); several volumes of one name
-are ambiguous (exit code 5).`,
+		Short: "Manage EBS volumes: create, resize, attach, detach and delete",
+		Long: help(docVolumes,
+			`Manage EBS volumes: the disks of your EC2 instances.`,
+			`Start here:
+  polyctl aws ec2 volume list                  list the volumes
+  polyctl aws ec2 volume get <vol-id|name>     show one volume
+  polyctl aws ec2 volume resize <vol-id|name>  grow a volume`,
+			`A volume is named by its id (vol-...) or its Name tag. polyctl finds the
+account and region of an id itself; a name is looked for in your default
+region, or in --region.`,
+			`A name that several volumes have is asked about on a terminal. In
+scripts it is exit code 5: pass the id, --profile or --region.`),
 	}
 	cmd.AddCommand(volumeListCmd(rt), volumeGetCmd(rt), volumeCreateCmd(rt), volumeResizeCmd(rt), volumeAttachCmd(rt), volumeDetachCmd(rt), volumeDeleteCmd(rt))
 	return cmd
@@ -513,17 +517,26 @@ func volumeListCmd(rt *app.Runtime) *cobra.Command {
 	var instance, state, az, name, region string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List EBS volumes",
-		Long: `List the EBS volumes of the profile's region (--region another one), read
-live from AWS. --instance keeps the volumes attached to that instance (its
-name or id; its account and region are found like instance get finds them),
---state those in that state (available, in-use, creating, deleting, error;
-available lists the volumes attached to nothing), --az those of that
-availability zone, --name those whose Name tag matches the value (* and ?
-are wildcards). Several filters must all match. With --offline the volumes
-come from the inventory. No match is an empty list and exit code 0.`,
-		Example: "  polyctl aws ec2 volume list --instance site-xz7\n  polyctl aws ec2 volume list --state available -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the EBS volumes of a region",
+		Long: help(docVolumes,
+			`List the EBS volumes of your default region, or of --region. The list is
+read from AWS each time; with --offline it comes from the local
+inventory.`,
+			`Filters:
+  --instance  the volumes attached to that instance
+  --state     available, in-use, creating, deleting or error; available
+              means attached to nothing
+  --az        the volumes of that availability zone
+  --name      Name tags that match the value; * and ? are wildcards`,
+			`A volume must match every filter you give.`),
+		Example: `  polyctl aws ec2 volume list
+
+  # the volumes of one instance
+  polyctl aws ec2 volume list --instance web-01
+
+  # the volumes attached to nothing, as JSON
+  polyctl aws ec2 volume list --state available -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if state != "" && !slices.Contains(volumeStates, state) {
@@ -583,11 +596,11 @@ come from the inventory. No match is an empty list and exit code 0.`,
 			return rt.Render(rows, func() output.Grid { return volumeListGrid(rows) })
 		},
 	}
-	cmd.Flags().StringVar(&instance, "instance", "", "only the volumes attached to this instance (name or id)")
+	cmd.Flags().StringVar(&instance, "instance", "", "only the volumes attached to this instance, <name|id>")
 	cmd.Flags().StringVar(&state, "state", "", "only volumes in this state ("+strings.Join(volumeStates, ", ")+")")
 	cmd.Flags().StringVar(&az, "az", "", "only volumes of this availability zone")
 	cmd.Flags().StringVar(&name, "name", "", "only volumes whose Name tag matches this value (* and ? are wildcards)")
-	cmd.Flags().StringVar(&region, "region", "", "region to list (default: the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
 	return cmd
 }
 
@@ -640,15 +653,18 @@ func volumeGetCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "get <vol-id|name>",
-		Short: "Show an EBS volume and its latest modification",
-		Long: `Show an EBS volume: size, type, IOPS, throughput, state, encryption, source
-snapshot, attachments (with the instance names) and, when AWS still keeps
-one, the latest modification (state, progress, original and target size and
-type). AWS keeps only the latest modification of a volume, for a limited
-time. With --offline the inventory's copy is shown, without the
-modification.`,
-		Example: "  polyctl aws ec2 volume get vol-0222\n  polyctl aws ec2 volume get site-xz7-data -o json",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show one EBS volume",
+		Long: help(docVolumes,
+			`Show one EBS volume: its size, type, IOPS, throughput, state, encryption,
+source snapshot and the instances it is attached to.`,
+			`The latest modification of the volume is shown too, with its progress,
+while AWS still keeps it: that is how you follow a resize.`,
+			volumeArgHelp),
+		Example: `  polyctl aws ec2 volume get data-1
+
+  # by id, as JSON
+  polyctl aws ec2 volume get vol-0222 -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			region := region
@@ -695,7 +711,7 @@ modification.`,
 			return rt.Render(d, func() output.Grid { return volumeDetailGrid(d) })
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the volume (default: an id is looked up in the inventory, a name in the profile's region)")
+	cmd.Flags().StringVar(&region, "region", "", volumeRegionFlag)
 	return cmd
 }
 
@@ -767,26 +783,35 @@ func volumeCreateCmd(rt *app.Runtime) *cobra.Command {
 	var tagArgs []string
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
-		Use:   "create [<name>] (--from-snapshot <snap-id> | --size <GB>) [--az <az> | --instance <name|id>]",
+		Use:   "create [<name>]",
 		Short: "Create an EBS volume, empty or from a snapshot",
-		Long: `Create an EBS volume, named <name> (its Name tag; without it the volume has
-no Name tag). --size makes an empty volume of that size in GB; --from-snapshot
-restores a snapshot, as large as the snapshot unless --size asks for more (a
-smaller --size is a usage error: AWS would silently use the snapshot's size).
-The availability zone is --az, or the zone of --instance (whose account and
-region are found like instance get finds them); a volume attaches only to
-instances of its zone. Without --instance the volume goes to the selected
-profile's account, in the region of --az.
+		Long: help(docVolumes,
+			`Create an EBS volume, empty or from a snapshot. <name> becomes its Name
+tag; a name that a volume of the region already has is refused.`,
+			`What it holds:
+  --size <GB>           an empty volume of that size
+  --from-snapshot <id>  the content of a snapshot; --size may make the
+                        volume larger than the snapshot, never smaller`,
+			`Where it goes:
+  --instance <name|id>  the availability zone of that instance, so that
+                        the volume can be attached to it
+  --az <zone>           that availability zone`,
+			`The type is gp3 with 3000 IOPS and 125 MiB/s unless you pass --type,
+--iops or --throughput. io1 and io2 need --iops.`,
+			`On a terminal:
+  What the volume holds and where it goes are asked for when you leave
+  them out.`,
+			`In scripts:
+  One flag of each of the two lists above is required (exit code 2
+  without it).`,
+			`--wait waits until the volume is available.`),
+		Example: `  # restore a snapshot next to an instance, and wait for the volume
+  polyctl aws ec2 volume create data-1 --from-snapshot snap-0aaa \
+    --instance web-01 --wait
 
-The type is gp3 by default, with 3000 IOPS and 125 MiB/s; IOPS and
-throughput are sent for gp3 only, io1 and io2 need --iops, gp2, st1 and sc1
-take neither. Encryption follows the snapshot or the account's EBS default.
-A volume of that name that is not deleted in the region is exit code 1. The
-tags of defaults.aws.tags and --tag go on the volume (--tag Name=... is the
-name). --wait waits until the volume is available (5 second polls; a volume
-in the error state fails).`,
-		Example: "  polyctl aws ec2 volume create site-xz7-data --from-snapshot snap-0aaa --instance site-tmp --wait\n  polyctl aws ec2 volume create scratch --size 100 --az ap-east-1a --dry-run",
-		Args:    cobra.MaximumNArgs(1),
+  # an empty volume of 100 GB; show the plan, create nothing
+  polyctl aws ec2 volume create scratch --size 100 --az ap-east-1a --dry-run`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := ""
@@ -956,14 +981,14 @@ in the error state fails).`,
 		},
 	}
 	cmd.Flags().StringVar(&snapshot, "from-snapshot", "", "restore this snapshot (snap-...)")
-	cmd.Flags().Int32Var(&size, "size", 0, "size in GB (required for an empty volume; from a snapshot at least the snapshot's size)")
+	cmd.Flags().Int32Var(&size, "size", 0, "size in GB; from a snapshot, at least the size of the snapshot")
 	cmd.Flags().StringVar(&az, "az", "", "availability zone of the volume")
-	cmd.Flags().StringVar(&instance, "instance", "", "put the volume in the availability zone of this instance (name or id)")
+	cmd.Flags().StringVar(&instance, "instance", "", "put the volume in the availability zone of this instance, <name|id>")
 	cmd.Flags().StringVar(&typ, "type", volumeDefaultType, "volume type ("+strings.Join(volumeTypes, ", ")+")")
 	cmd.Flags().Int32Var(&iops, "iops", volumeDefaultIops, "IOPS (gp3, io1, io2; required for io1 and io2)")
 	cmd.Flags().Int32Var(&throughput, "throughput", volumeDefaultThroughput, "throughput in MiB/s (gp3 only)")
 	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "extra tag key=value (repeatable)")
-	cmd.Flags().StringVar(&region, "region", "", "region (default: the region of --az, or of --instance)")
+	cmd.Flags().StringVar(&region, "region", "", "region of the volume (default: the region of --az or of --instance)")
 	app.AddWaitFlags(cmd, &wf, false, volumeWaitTimeout)
 	return cmd
 }

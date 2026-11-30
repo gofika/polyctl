@@ -21,21 +21,26 @@ func volumeAttachCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "attach <vol-id|name> --instance <name|id>",
 		Short: "Attach an EBS volume to an instance",
-		Long: `Attach an EBS volume to an instance as --device (default /dev/sdb). The
-volume and the instance must be in one account, region and availability zone
-(exit code 1 otherwise). A volume being created is waited for until it is
-available first. A volume attached to that instance as that device already
-is reported unchanged; one attached elsewhere is exit code 1 (detach it
-first). A device the instance uses already is exit code 2. attach waits
-until the attachment is attached (5 second polls, --timeout 5m; --no-wait
-returns at once).
+		Long: help(docVolumes,
+			`Attach an EBS volume to an instance as a device (--device), and wait
+until it is attached.`,
+			`The volume and the instance must be in the same account, region and
+availability zone. A volume that is attached to another instance must be
+detached first.`,
+			volumeArgHelp,
+			`On a terminal:
+  A missing volume is chosen from the available ones, and a missing
+  --instance from the instances of its availability zone.`,
+			`In scripts:
+  The volume and --instance are required (exit code 2 without them).`,
+			`Inside the instance the volume has an NVMe name on Nitro instances:
+/dev/sdb is /dev/nvme1n1 or the like. Mounting it is up to you.`),
+		Example: `  polyctl aws ec2 volume attach data-1 --instance web-01
 
-Inside the instance the volume shows up under its NVMe name (/dev/sdb is
-/dev/nvme1n1 or the like on Nitro instances); mounting it is up to you. A
-volume restored from a snapshot loads its blocks from S3 on first access,
-which makes the first reads slow.`,
-		Example: "  polyctl aws ec2 volume attach site-xz7-data --instance site-tmp --device /dev/sdb",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # as another device, without waiting
+  polyctl aws ec2 volume attach data-1 --instance web-01 \
+    --device /dev/sdc --no-wait`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			region := region
@@ -217,9 +222,9 @@ which makes the first reads slow.`,
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{ch}})
 		},
 	}
-	cmd.Flags().StringVar(&instance, "instance", "", "the instance to attach the volume to (name or id; required)")
+	cmd.Flags().StringVar(&instance, "instance", "", "instance to attach the volume to, <name|id>")
 	cmd.Flags().StringVar(&device, "device", volumeDefaultDevice, "device name of the volume on the instance")
-	cmd.Flags().StringVar(&region, "region", "", "region of the volume and instance (default: looked up)")
+	cmd.Flags().StringVar(&region, "region", "", volumeRegionFlag)
 	app.AddWaitFlags(cmd, &wf, true, volumeWaitTimeout)
 	return cmd
 }
@@ -232,18 +237,20 @@ func volumeDetachCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "detach <vol-id|name>",
-		Short: "Detach an EBS volume from its instance (asks first)",
-		Long: `Detach an EBS volume from its instance. Unmount it inside the instance first:
-detaching a mounted file system can corrupt it. The volume and its instance
-are shown, then a confirmation is asked (default no; --yes skips it, and the
-non-interactive flow needs --yes). A volume attached to nothing is reported
-unchanged, as is one being detached already (detach waits for it). The root volume of an instance is exit code 1 (stop or terminate
-the instance instead). --force detaches forcibly, which can lose data: use
-it only when a normal detach is stuck; it always needs --yes. detach waits
-until the volume is available (5 second polls, --timeout 5m; --no-wait
-returns at once).`,
-		Example: "  polyctl aws ec2 volume detach site-xz7-data --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Detach an EBS volume from its instance",
+		Long: help(docVolumes,
+			`Detach an EBS volume from its instance, and wait until it is free.
+Unmount it inside the instance first: detaching a mounted file system
+can corrupt it.`,
+			volumeArgHelp,
+			confirmHelp("  The volume and its instance are shown, and you confirm."),
+			`The root volume of an instance cannot be detached. --force detaches a
+volume whose normal detach is stuck; it can lose data.`),
+		Example: `  polyctl aws ec2 volume detach data-1
+
+  # in a script: without the question
+  polyctl aws ec2 volume detach data-1 --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if force && !rt.Flags.Yes {
@@ -346,7 +353,7 @@ returns at once).`,
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "detach forcibly (can lose data; needs --yes)")
-	cmd.Flags().StringVar(&region, "region", "", "region of the volume (default: looked up)")
+	cmd.Flags().StringVar(&region, "region", "", volumeRegionFlag)
 	app.AddWaitFlags(cmd, &wf, true, volumeWaitTimeout)
 	return cmd
 }
@@ -357,17 +364,22 @@ func volumeDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var region string
 	cmd := &cobra.Command{
 		Use:   "delete <vol-id|name>",
-		Short: "Delete an EBS volume (asks first)",
-		Long: `Delete an EBS volume. This cannot be undone. The volume (name, size, type,
-zone, source snapshot) and its latest completed snapshot are shown, with a
-warning when it has no snapshot at all, then a confirmation is asked
-(default no; --yes skips it, and the non-interactive flow needs --yes). An
-attached volume is exit code 1: detach it first (after an instance
-termination, the instance's data volumes stay in use until the instance is
-terminated). A volume being deleted, or one that is gone, is reported
-unchanged. Snapshots of the volume are kept.`,
-		Example: "  polyctl aws ec2 volume delete site-xz7-data --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete an EBS volume",
+		Long: help(docVolumes,
+			`Delete an EBS volume. This cannot be undone; the snapshots of the volume
+are kept.`,
+			volumeArgHelp,
+			confirmHelp("  The volume is shown with its latest snapshot, or with a warning\n  that it has none, and you confirm the deletion."),
+			`A volume that is attached to an instance is not deleted: detach it
+first.`),
+		Example: `  polyctl aws ec2 volume delete data-1
+
+  # in a script: without the question
+  polyctl aws ec2 volume delete data-1 --yes
+
+  # show what would be deleted, and delete nothing
+  polyctl aws ec2 volume delete data-1 --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			region := region
@@ -443,6 +455,6 @@ unchanged. Snapshots of the volume are kept.`,
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{ch}})
 		},
 	}
-	cmd.Flags().StringVar(&region, "region", "", "region of the volume (default: looked up)")
+	cmd.Flags().StringVar(&region, "region", "", volumeRegionFlag)
 	return cmd
 }
