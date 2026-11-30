@@ -575,23 +575,31 @@ func (rt *Runtime) askAnotherRecordValue(typ string, check func(string) error) (
 	})
 }
 
-// RecordAskHelp is the paragraph a command that writes a record shows
-// about what its interactive flow asks. first is what the first argument
-// is called ("zone", "domain").
-func RecordAskHelp(first string) string {
-	return strings.NewReplacer("{first}", first).Replace(
-		`On a terminal, what is left out is asked, in the order {first}, name, type
-and value: a record may stop after the {first}, the name or the type. The
-name is chosen from the names the {first} already has, @ for the apex, or
-typed in; the type from the types the platform can write at that name (the
-one the name already has is preselected), and a type given is checked, with
-the name when it is given too, before anything is read or asked; the value
-is checked as it is typed. The
-non-interactive flow asks nothing: an incomplete record is a usage error
-(exit code 2).`)
+// RecordAskTerminalHelp is the bullets a command that writes a record
+// shows under "On a terminal:" about what it asks. first is what the first
+// argument is called ("zone", "domain").
+func RecordAskTerminalHelp(first string) string {
+	return strings.ReplaceAll(`  - What you leave out is asked for, in the order {first}, name, type,
+    value: the arguments may stop after any of them.
+  - The name is picked from the names the {first} has, or typed in; the
+    type from the types the platform writes at that name.`, "{first}", first)
 }
 
-// RecordSetAskHelp is the paragraph that follows RecordAskHelp on a command
-// that replaces a whole record set (an upsert).
-const RecordSetAskHelp = `The values the set has now are shown and the first one is proposed. Values
-are asked until one is left empty; the set becomes the values entered.`
+// recordAskScriptHelp is the "In scripts:" section of those commands.
+const recordAskScriptHelp = `In scripts:
+  Nothing is asked: an incomplete record is a usage error (exit code 2).`
+
+// RecordAskHelp is the "On a terminal:" and "In scripts:" sections of a
+// command that writes one record.
+func RecordAskHelp(first string) string {
+	return "On a terminal:\n" + RecordAskTerminalHelp(first) + "\n\n" + recordAskScriptHelp
+}
+
+// RecordSetAskHelp is RecordAskHelp for a command that replaces a whole
+// record set (an upsert).
+func RecordSetAskHelp(first string) string {
+	return "On a terminal:\n" + RecordAskTerminalHelp(first) + `
+  - The values the set has now are shown and the first one is proposed.
+    Values are asked for until you leave one empty; the set becomes
+    the values entered.` + "\n\n" + recordAskScriptHelp
+}

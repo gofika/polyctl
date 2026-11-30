@@ -334,7 +334,7 @@ func TestRoutePlatformHelp(t *testing.T) {
 	for _, group := range []string{"dns", "domain"} {
 		c, _, _ := root.Find([]string{group})
 		f := c.PersistentFlags().Lookup("platform")
-		if f == nil || f.Usage != "route to the account on this platform" || f.Value.Type() != "string" {
+		if f == nil || f.Usage != "only use the account on this platform" || f.Value.Type() != "string" {
 			t.Errorf("%s --platform = %+v", group, f)
 		}
 	}
@@ -509,7 +509,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		if many {
 			use += "..."
 		}
-		if !strings.HasSuffix(c.Use, use) || !strings.Contains(c.Long, "On a terminal, what is left out is asked, in the order") {
+		if !strings.HasSuffix(c.Use, use) || !strings.Contains(c.Long, app.RecordAskTerminalHelp(recordFirst(path))) {
 			t.Errorf("%s: use %q, or its help does not say what a terminal asks", path, c.Use)
 		}
 		for _, name := range []string{"name", "type", "value"} {
@@ -549,12 +549,12 @@ func TestPlatformTreeShapes(t *testing.T) {
 	// The delete commands of the platforms with records, and of those with
 	// record sets, share what they say about <type>.
 	for _, path := range []string{"dns delete", "cloudflare dns delete", "namecom dns delete", "godaddy dns delete", "aliyun dns record delete"} {
-		if c := find(root, path); c == nil || !strings.Contains(c.Long, app.RecordDeleteHelp) {
+		if c := find(root, path); c == nil || !strings.Contains(c.Long, app.RecordDeleteHelp(recordFirst(path))) {
 			t.Errorf("%s: the help lacks the shared paragraph of a record delete", path)
 		}
 	}
 	for _, path := range []string{"aws route53 record delete", "gcp dns record delete"} {
-		if c := find(root, path); c == nil || !strings.Contains(c.Long, app.RecordSetDeleteHelp) {
+		if c := find(root, path); c == nil || !strings.Contains(c.Long, app.RecordSetDeleteHelp("zone")) {
 			t.Errorf("%s: the help lacks the shared paragraph of a record set delete", path)
 		}
 	}
@@ -980,4 +980,15 @@ func TestMetaSummaryCountsProjects(t *testing.T) {
 	if got := identitySummary(&platform.Identity{User: "a@b"}); got != "a@b" {
 		t.Errorf("identitySummary without accounts = %q", got)
 	}
+}
+
+// recordFirst is what the record commands under path call their first
+// argument: the zone, or on name.com, GoDaddy and Alibaba Cloud the domain.
+func recordFirst(path string) string {
+	for _, p := range []string{"namecom ", "godaddy ", "aliyun "} {
+		if strings.HasPrefix(path, p) {
+			return "domain"
+		}
+	}
+	return "zone"
 }

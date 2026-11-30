@@ -29,7 +29,11 @@ const (
 
 // helpLongAllowed are the commands whose Long may take more than
 // helpLongMax lines, each with the reason. Their Long has headed sections.
-var helpLongAllowed = map[string]string{}
+var helpLongAllowed = map[string]string{
+	"polyctl dns":        "the table of the record types each platform writes and of their value forms, made from the checks",
+	"polyctl dns delete": "two forms, by name and --all, each with what it deletes and when it asks",
+	"polyctl dns ensure": "the rule for each state a name can be in, and the three ways to give records",
+}
 
 // helpStyleTodo are the commands whose help does not follow "Writing help"
 // yet, grouped by top-level command. TestHelpStyle skips them, and fails
@@ -237,13 +241,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl completion powershell": true,
 	"polyctl completion zsh":        true,
 
-	// dns
-	"polyctl dns":        true,
-	"polyctl dns add":    true,
-	"polyctl dns delete": true,
-	"polyctl dns ensure": true,
-	"polyctl dns list":   true,
-
 	// domain
 	"polyctl domain info":     true,
 	"polyctl domain ns check": true,
@@ -332,7 +329,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl namecom dns create":       true,
 	"polyctl namecom dns delete":       true,
 	"polyctl namecom dns list":         true,
-	"polyctl namecom dns update":       true,
 	"polyctl namecom domain":           true,
 	"polyctl namecom domain autorenew": true,
 	"polyctl namecom domain check":     true,

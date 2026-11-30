@@ -597,6 +597,7 @@ func newDNSCreateCmd(rt *app.Runtime) *cobra.Command {
 type are left alone.
 
 ` + app.RecordArgsHelp("domain") + `
+
 ` + app.PlatformRecordTypesHelp(platform.NameCom) + `
 
 ` + app.RecordAskHelp("domain"),
@@ -679,7 +680,7 @@ Only the fields given with flags are changed; the positional <type> and
 
 ` + recordTargetHelp + `
 
-` + app.RecordUpdateHelp,
+` + app.RecordUpdateHelp("domain"),
 		Example: `  polyctl namecom dns update example.com www --value 203.0.113.20
   polyctl namecom dns update example.com www A 203.0.113.10 --value 203.0.113.20
   polyctl namecom dns update example.com @ MX --priority 20
@@ -783,7 +784,7 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 
 ` + recordTargetHelp + `
 
-` + app.RecordDeleteHelp + `
+` + app.RecordDeleteHelp("domain") + `
 
 --dry-run reports what would be deleted and asks nothing.`,
 		Example: `  polyctl namecom dns delete example.com www

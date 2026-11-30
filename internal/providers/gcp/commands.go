@@ -599,6 +599,7 @@ values of a name/type pair in one set; this command makes the set equal to
 the values given, one argument each.
 
 ` + recordArgsHelp + `
+
 ` + app.PlatformRecordTypesHelp(platform.GCP) + `
 
 MX values take the priority as a leading number inside the value ("10
@@ -606,7 +607,7 @@ mail.example.com"), or from --priority; an SRV value starts with its own.
 Hostnames get the trailing dot Cloud DNS expects; TXT and SPF values are
 quoted automatically.
 
-` + app.RecordAskHelp("zone") + "\n\n" + app.RecordSetAskHelp,
+` + app.RecordSetAskHelp("zone"),
 		Example: `  polyctl gcp dns record upsert example-zone www A 203.0.113.10 203.0.113.11
   polyctl gcp dns record upsert example-zone @ MX "10 mx1.example.net" "20 mx2.example.net" --ttl 300
   polyctl gcp dns record upsert example-zone @ TXT "v=spf1 include:_spf.example.net ~all"`,
@@ -701,7 +702,7 @@ required argument.
 
 ` + recordArgsHelp + `
 
-` + app.RecordSetDeleteHelp + `
+` + app.RecordSetDeleteHelp("zone") + `
 
 On a terminal, a missing <zone> is picked from the managed zones of the
 profile, and with only the zone the record sets of the zone are offered (the

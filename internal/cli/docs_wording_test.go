@@ -86,34 +86,33 @@ func TestDocsDescribeEnabledProjectsAndAccounts(t *testing.T) {
 }
 
 // What dns ensure changes is stated where a user meets it: the help of dns
-// ensure and dns add, and the documents.
+// ensure and dns add in short, and the documents with the rare cases.
 func TestDNSEnsureRulesAreDocumented(t *testing.T) {
 	rt := app.New(app.Flags{}, strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
 	root := NewRoot(rt)
 	ensure, add := find(root, "dns ensure"), find(root, "dns add")
 	help := strings.Join(strings.Fields(ensure.Long), " ")
 	for _, phrase := range []string{
-		"What ensure changes",
-		"No record: the record is created.",
-		"One record of the type: unchanged when it is as desired, else updated in place",
-		"One record of another type: replaced, which deletes it and then creates the record. A terminal shows it and asks first (default no); a script needs --yes",
-		"the records of other types are left alone",
-		"several records of a name are never deleted without a terminal",
-		"Several records of the type (duplicates)",
-		"For more than one record on a name, or records of several types, use `polyctl dns add`.",
-		"the error names them with the `polyctl dns add` commands that restore them",
-		"A record that belongs to another service of the platform (the CNAME of a Cloudflare R2 custom domain) is never replaced",
-		"Nor is a record that dns add could not write again (a Route 53 alias record, a record of a routing policy).",
-		"A --dry-run reports the deletes and creates of a replace, asks no confirmation and needs no --yes; a choice between several records is still asked on a terminal (exit code 5 in a script).",
+		"What it changes, for each name you give",
+		"No record: yours is created.",
+		"One record of the type: updated in place when it differs.",
+		"One record of another type: replaced, which deletes it and creates yours, after a confirmation.",
+		"Several records of other types: on a terminal you choose to replace them, to add yours beside them, or to cancel.",
+		"Several records of the type: fine when one of them has the value; otherwise --prune-duplicates keeps one and deletes the others.",
+		"Records of other names are never touched",
+		"Replacing a record of another type needs --yes (exit code 2 without it).",
+		"Exit code 5: the name has several records of other types (use dns add, or dns delete first)",
+		"To put a record beside the ones a name already has, use \"polyctl dns add\".",
+		"Details: docs/commands.md#dns-ensure",
 	} {
 		if !strings.Contains(help, phrase) {
 			t.Errorf("dns ensure --help does not say %q", phrase)
 		}
 	}
-	if !strings.Contains(ensure.Short, "replace the one record of another type") || !strings.Contains(ensure.Example, "--yes   # replaces the A record of www") {
+	if !strings.Contains(ensure.Short, "replace") || !strings.Contains(ensure.Example, "# replace the A record of www with a CNAME, without the question\n  polyctl dns ensure example.com www CNAME target.example.net --yes") {
 		t.Errorf("dns ensure short %q / examples %q", ensure.Short, ensure.Example)
 	}
-	if h := strings.Join(strings.Fields(add.Long), " "); !strings.Contains(h, "records of several types on one name") || !strings.Contains(h, "dns ensure is for a name with one record") {
+	if h := strings.Join(strings.Fields(add.Long), " "); !strings.Contains(h, "records of several types on one name") || !strings.Contains(h, "To change the record of a name, use \"polyctl dns ensure\".") {
 		t.Errorf("dns add --help does not point to it for several records of a name:\n%s", add.Long)
 	}
 	for _, tc := range []struct {

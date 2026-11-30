@@ -285,10 +285,10 @@ func TestProxiedSeparateValueIsNamed(t *testing.T) {
 	}
 	_, add, _ := mainExit(dir, "dns", "add", "--help")
 	_, ensure, _ := mainExit(dir, "dns", "ensure", "--help")
-	if !strings.Contains(add, "--proxied=false (default: the platform default)") || strings.Contains(add, "keep the current value") {
+	if !strings.Contains(add, "(--proxied=false: do not); without it, Cloudflare's default") || strings.Contains(add, "the setting stays") {
 		t.Errorf("dns add --help describes --proxied as:\n%s", add)
 	}
-	if !strings.Contains(ensure, "--proxied=false (default: keep the current value") {
+	if !strings.Contains(ensure, "(--proxied=false: do not); without it, the setting stays") {
 		t.Errorf("dns ensure --help describes --proxied as:\n%s", ensure)
 	}
 }

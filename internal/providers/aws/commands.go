@@ -411,6 +411,7 @@ values take their priority as a leading number inside the value ("10
 mail.example.com"), or from --priority; an SRV value starts with its own.
 
 ` + recordArgsHelp + `
+
 ` + app.PlatformRecordTypesHelp(platform.AWS) + `
 
 A routing-policy set (weighted, latency, failover, geolocation...) is
@@ -420,7 +421,7 @@ routing policy. Without it, a name and type that hold only routing-policy
 sets are a list to choose from on a terminal and ambiguous (exit code 5)
 in the non-interactive flow.
 
-` + app.RecordAskHelp("zone") + "\n\n" + app.RecordSetAskHelp,
+` + app.RecordSetAskHelp("zone"),
 		Example: `  polyctl aws route53 record upsert example.com www A 203.0.113.10 203.0.113.11
   polyctl aws route53 record upsert example.com @ MX "10 mx1.example.net" "20 mx2.example.net" --ttl 300
   polyctl aws route53 record upsert example.com www A 203.0.113.12 --set-identifier eu`,
@@ -514,7 +515,7 @@ func recordDeleteCmd(rt *app.Runtime) *cobra.Command {
 
 ` + recordDeleteForm.Help("zone", "") + `
 
-` + app.RecordSetDeleteHelp + `
+` + app.RecordSetDeleteHelp("zone") + `
 
 A routing-policy set (weighted, latency, failover, geolocation...) is
 chosen with --set-identifier; without it, a name and type that hold only
