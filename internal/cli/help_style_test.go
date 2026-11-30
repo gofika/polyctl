@@ -241,18 +241,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl gcp project enable":                  true,
 	"polyctl gcp project list":                    true,
 	"polyctl gcp project use":                     true,
-
-	// godaddy
-	"polyctl godaddy dns add":          true,
-	"polyctl godaddy dns delete":       true,
-	"polyctl godaddy dns list":         true,
-	"polyctl godaddy dns upsert":       true,
-	"polyctl godaddy domain autorenew": true,
-	"polyctl godaddy domain check":     true,
-	"polyctl godaddy domain get":       true,
-	"polyctl godaddy domain lock":      true,
-	"polyctl godaddy domain ns get":    true,
-	"polyctl godaddy domain unlock":    true,
 }
 
 // helpCommandLine is a line that shows a command to type: those belong in

@@ -19,12 +19,14 @@ import (
 func Command(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "godaddy",
-		Short: "GoDaddy native commands",
-		Long: `Registrar and DNS operations on a GoDaddy account.
-
-The profile is chosen with --profile, the current profile, or the only GoDaddy
-profile. Listing commands read the local inventory unless --refresh is given or
-the cached data has expired; mutations always talk to the API.`,
+		Short: "Manage GoDaddy domains and their DNS records",
+		Long: help("", `Manage the domains registered at GoDaddy, and the DNS records GoDaddy
+hosts for them.`,
+			`Start here:
+  polyctl godaddy domain list        list your domains
+  polyctl godaddy dns list <domain>  list the DNS records of a domain
+  polyctl godaddy whoami             check the credentials`,
+			app.PlatformAccountHelp("GoDaddy account")),
 	}
 	cmd.AddGroup(
 		&cobra.Group{ID: "account", Title: "Account:"},
@@ -35,10 +37,23 @@ the cached data has expired; mutations always talk to the API.`,
 	domain.GroupID = "registrar"
 	dns := newDNSCmd(rt)
 	dns.GroupID = "dns"
-	whoami := app.WhoamiCommand(rt, platform.GoDaddy, "GoDaddy has no identity endpoint: the credentials are verified by listing one\ndomain, and the login method and the environment are reported.")
+	whoami := app.WhoamiCommand(rt, platform.GoDaddy, `GoDaddy does not say who a token belongs to: the credentials are
+verified by listing one domain, and the output names the login method
+and the environment (production or OTE).`)
 	whoami.GroupID = "account"
 	cmd.AddCommand(whoami, domain, dns)
 	return cmd
+}
+
+// help joins the paragraphs of the help of a command and ends it with the
+// line that names the section of docs/platforms/godaddy.md with the
+// details ("" for the page as a whole).
+func help(section string, paragraphs ...string) string {
+	ref := "docs/platforms/godaddy.md"
+	if section != "" {
+		ref += "#" + section
+	}
+	return app.HelpText(ref, paragraphs...)
 }
 
 // openClient opens the GoDaddy client for the resolved profile.
@@ -57,8 +72,17 @@ func openClient(ctx context.Context, rt *app.Runtime) (*client, platform.Profile
 // ---- domain ----
 
 func newDomainCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "domain", Short: "Registered domains"}
-	ns := &cobra.Command{Use: "ns", Short: "Nameservers of a domain"}
+	cmd := &cobra.Command{
+		Use:   "domain",
+		Short: "Inspect registered domains and change their settings",
+		Long: help("commands", `List the domains registered at GoDaddy, and change their nameservers,
+their transfer lock and their automatic renewal.`),
+	}
+	ns := &cobra.Command{
+		Use:   "ns",
+		Short: "Read and set the nameservers of a domain",
+		Long:  help("commands", `Read and set the nameservers of a domain registered at GoDaddy.`),
+	}
 	ns.AddCommand(newDomainNSGetCmd(rt), newDomainNSSetCmd(rt))
 	cmd.AddCommand(
 		newDomainListCmd(rt),
@@ -118,8 +142,19 @@ func newDomainListCmd(rt *app.Runtime) *cobra.Command {
 	var statuses []string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the domains of the account",
-		Args:  cobra.NoArgs,
+		Short: "List the domains registered in the account",
+		Long: help("commands", `List the domains registered in the GoDaddy account, with their status,
+expiry date, automatic renewal, transfer lock, WHOIS privacy and
+nameservers.`,
+			app.InventoryHelp("domains", "GoDaddy")),
+		Example: `  polyctl godaddy domain list
+
+  # only the domains that are active or expired
+  polyctl godaddy domain list --status ACTIVE,EXPIRED
+
+  # read from GoDaddy again, as JSON
+  polyctl godaddy domain list --refresh -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := rt.ProfileFor(platform.GoDaddy)
 			if err != nil {
@@ -156,7 +191,7 @@ func newDomainListCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(domainResult{Profile: name, Cached: cached, Domains: domains}, func() output.Grid { return domainGrid(domains) })
 		},
 	}
-	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only show domains with these statuses (e.g. ACTIVE,EXPIRED)")
+	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only list domains with these statuses, comma-separated: ACTIVE,EXPIRED")
 	return cmd
 }
 
@@ -255,8 +290,16 @@ func refreshDomain(ctx context.Context, rt *app.Runtime, c *client, profile, nam
 func newDomainGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <domain>",
-		Short: "Show the details of a domain",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show the details of a registered domain",
+		Long: help("commands", `Show what GoDaddy knows about <domain>: its status, expiry date,
+automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
+			app.InventoryHelp("details", "GoDaddy"),
+			app.DomainArgHelp),
+		Example: `  polyctl godaddy domain get example.com
+
+  # read from GoDaddy again
+  polyctl godaddy domain get example.com --refresh`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.GoDaddy, platform.ResDomain, nil)
 			if err != nil {
@@ -284,7 +327,11 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <domain>",
 		Short: "Show the nameservers of a domain",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help("commands", `Show the nameservers of <domain> as they are set at GoDaddy.`,
+			app.InventoryHelp("nameservers", "GoDaddy"),
+			app.DomainArgHelp),
+		Example: `  polyctl godaddy domain ns get example.com`,
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.GoDaddy, platform.ResDomain, nil)
 			if err != nil {
@@ -302,11 +349,16 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 
 func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "set <domain> <nameserver>...",
-		Short:   "Replace the nameservers of a domain",
-		Long:    "Replace the nameservers of <domain> with the ones given (GoDaddy wants at\nleast two).\n" + app.NameserverHelp,
-		Example: "  polyctl godaddy domain ns set example.com ns1.example.net ns2.example.net",
-		Args:    app.NameserverArgsOrInteractive(rt),
+		Use:   "set <domain> <nameserver>...",
+		Short: "Replace the nameservers of a domain",
+		Long: help("commands", "Replace the nameservers of <domain> at GoDaddy with the ones given.\n"+app.NameserverHelp+"\nGoDaddy wants at least two.",
+			app.NameserverSetHelp),
+		Example: `  polyctl godaddy domain ns set example.com ns1.example.net ns2.example.net
+
+  # show the change and make none
+  polyctl godaddy domain ns set example.com ns1.example.net,ns2.example.net \
+    --dry-run`,
+		Args: app.NameserverArgsOrInteractive(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.GoDaddy, platform.ResDomain, nil)
 			if err != nil {
@@ -349,14 +401,16 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 }
 
 func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
-	use, short := "lock <domain>", "Enable the registrar transfer lock"
+	use, short := "lock <domain>", "Lock a domain against transfers"
 	if !lock {
-		use, short = "unlock <domain>", "Disable the registrar transfer lock"
+		use, short = "unlock <domain>", "Unlock a domain to allow transfers"
 	}
 	return &cobra.Command{
-		Use:   use,
-		Short: short,
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Use:     use,
+		Short:   short,
+		Long:    help("commands", app.DomainLockHelp(lock)),
+		Example: "  polyctl godaddy domain " + strings.Replace(use, "<domain>", "example.com", 1),
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// lock offers the unlocked domains, unlock the locked ones.
 			args, err := rt.DomainArg(cmd.Context(), args, platform.GoDaddy, platform.ResDomain, func(d platform.Domain) bool {
@@ -392,7 +446,9 @@ func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
 func newDomainAutoRenewCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:       "autorenew <domain> on|off",
-		Short:     "Enable or disable automatic renewal",
+		Short:     "Switch the automatic renewal of a domain on or off",
+		Long:      help("commands", app.DomainAutorenewHelp),
+		Example:   "  polyctl godaddy domain autorenew example.com on",
 		Args:      app.ArgsOrInteractive(rt, 2, nil),
 		ValidArgs: []string{"on", "off"},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -447,8 +503,13 @@ func newDomainAutoRenewCmd(rt *app.Runtime) *cobra.Command {
 func newDomainCheckCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "check <name>...",
-		Short: "Check whether domains are available for registration",
-		Args:  app.MinArgsOrInteractive(rt, 1),
+		Short: "Check whether domain names can be registered, and their price",
+		Long: help("commands", `Check whether domain names can be registered at GoDaddy. For each name
+the table says whether it is available, whether that answer is
+definitive, and the price with the period it is for.`,
+			`On a terminal, leave the names out to type them.`),
+		Example: `  polyctl godaddy domain check example.com example.net`,
+		Args:    app.MinArgsOrInteractive(rt, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.NamesArgs(args)
 			if err != nil {
@@ -493,12 +554,13 @@ func newDomainCheckCmd(rt *app.Runtime) *cobra.Command {
 func newDNSCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dns",
-		Short: "DNS records of a GoDaddy-hosted zone",
-		Long: `Manage the DNS records GoDaddy hosts for a domain.
-
-GoDaddy addresses records by type + name rather than by id; polyctl shows a
-synthesized id of the form zone|TYPE|name|value that works with the generic
-"polyctl dns" commands as well.`,
+		Short: "Manage the DNS records GoDaddy hosts for a domain",
+		Long: help("dns-records", `List, add, replace and delete the DNS records GoDaddy hosts for a
+domain.`,
+			`GoDaddy gives records no id. polyctl makes one for each record, of the
+form zone|TYPE|name|value: "dns list" shows it, and --id takes it.`,
+			`To work by domain on any platform, or to bring records to a wanted
+state, use "polyctl dns".`),
 	}
 	cmd.AddCommand(newDNSListCmd(rt), newDNSAddCmd(rt), newDNSUpsertCmd(rt), newDNSDeleteCmd(rt))
 	return cmd
@@ -550,7 +612,18 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list <domain>",
 		Short: "List the DNS records of a domain",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Long: help("dns-records", `List the DNS records GoDaddy hosts for <domain>, sorted by name and
+type.`,
+			app.InventoryHelp("records", "GoDaddy"),
+			app.DomainArgHelp),
+		Example: `  polyctl godaddy dns list example.com
+
+  # only the A records of www
+  polyctl godaddy dns list example.com --name www --type A
+
+  # read from GoDaddy again, as JSON
+  polyctl godaddy dns list example.com --refresh -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := rt.DomainArg(cmd.Context(), args, platform.GoDaddy, platform.ResZone, nil)
 			if err != nil {
@@ -608,8 +681,8 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 			return rt.Render(dnsResult{Profile: profile, Zone: zone, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "filter by record type")
-	cmd.Flags().StringVar(&name, "name", "", "filter by record name (relative, @ or FQDN)")
+	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
+	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
 	return cmd
 }
 
@@ -622,18 +695,20 @@ func newDNSAddCmd(rt *app.Runtime) *cobra.Command {
 	var ttl, priority int
 	cmd := &cobra.Command{
 		Use:   "add <domain> <name> <type> <value>",
-		Short: "Add a DNS record (existing records of the same name and type are kept)",
-		Long: `Add one record to <domain>. Records that already have the same name and type
-are kept.
+		Short: "Add one DNS record and keep the ones the name already has",
+		Long: help("dns-records", `Add one DNS record to <domain>. The records the name already has are
+kept: to replace them, use "polyctl godaddy dns upsert".`,
+			recordArgsHelp,
+			app.PlatformRecordTypesHelp(platform.GoDaddy),
+			app.RecordAskHelp("domain")),
+		Example: `  # one more A record for www
+  polyctl godaddy dns add example.com www A 203.0.113.11
 
-` + recordArgsHelp + `
+  # an MX record with its priority
+  polyctl godaddy dns add example.com @ MX "10 mail.example.com"
 
-` + app.PlatformRecordTypesHelp(platform.GoDaddy) + `
-
-` + app.RecordAskHelp("domain"),
-		Example: `  polyctl godaddy dns add example.com www A 203.0.113.10
-  polyctl godaddy dns add example.com @ MX mail.example.com --priority 10
-  polyctl godaddy dns add example.com @ TXT "v=spf1 include:_spf.example.net ~all"`,
+  # a TXT record at the apex; quote a value that contains spaces
+  polyctl godaddy dns add example.com @ TXT "v=spf1 mx -all"`,
 		Args:              app.RecordArgsOrInteractive(rt, 1, 1),
 		ValidArgsFunction: app.CompleteRecordArgs(app.CompleteDomainArg(rt, platform.GoDaddy), platform.GoDaddy),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -678,10 +753,13 @@ are kept.
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds (0 = GoDaddy default; minimum 600)")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record (or in front of its value)")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, ttlFlagHelp)
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
 	return cmd
 }
+
+// ttlFlagHelp is the usage text of --ttl on dns add and dns upsert.
+const ttlFlagHelp = "TTL in <seconds>, at least 600; 0 means the default of GoDaddy"
 
 // recordArgsHelp is the paragraph of the record commands about their
 // positional record.
@@ -691,19 +769,22 @@ func newDNSUpsertCmd(rt *app.Runtime) *cobra.Command {
 	var ttl, priority int
 	cmd := &cobra.Command{
 		Use:   "upsert <domain> <name> <type> <value>...",
-		Short: "Create or replace the record set of a name and type with the given values",
-		Long: `Set the records of <name> and <type> to exactly the values given: the record
-set is created when it does not exist, and every record it holds is replaced
-when it does. Every <value> is one record. To add a record and keep the
-existing ones use ` + "`polyctl godaddy dns add`" + `.
+		Short: "Set the records of a name and type to the values given",
+		Long: help("dns-records", `Set the records of <name> and <type> in <domain> to exactly the values
+you give. Each <value> is one record; records of that name and type
+with other values are deleted. To add a record and keep the others,
+use "polyctl godaddy dns add".`,
+			recordArgsHelp,
+			app.PlatformRecordTypesHelp(platform.GoDaddy),
+			app.RecordSetAskHelp("domain")),
+		Example: `  # www gets exactly these two A records
+  polyctl godaddy dns upsert example.com www A 203.0.113.10 203.0.113.11
 
-` + recordArgsHelp + `
+  # one MX record, with a TTL of an hour
+  polyctl godaddy dns upsert example.com @ MX "10 mail.example.com" --ttl 3600
 
-` + app.PlatformRecordTypesHelp(platform.GoDaddy) + `
-
-` + app.RecordSetAskHelp("domain"),
-		Example: `  polyctl godaddy dns upsert example.com www A 203.0.113.10 203.0.113.11
-  polyctl godaddy dns upsert example.com @ MX mail.example.com --priority 10 --ttl 3600`,
+  # show what would change, and change nothing
+  polyctl godaddy dns upsert example.com www A 203.0.113.10 --dry-run`,
 		Args:              app.RecordArgsOrInteractive(rt, 1, -1),
 		ValidArgsFunction: app.CompleteRecordArgs(app.CompleteDomainArg(rt, platform.GoDaddy), platform.GoDaddy),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -753,8 +834,8 @@ existing ones use ` + "`polyctl godaddy dns add`" + `.
 		},
 	}
 	app.FormerRecordFlags(cmd, true)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds (0 = GoDaddy default; minimum 600)")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record (or in front of its value)")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, ttlFlagHelp)
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of an MX record, when not in front of its value")
 	return cmd
 }
 
@@ -778,19 +859,20 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var typ, name, id string
 	cmd := &cobra.Command{
 		Use:   "delete <domain> [<name> [<type> [<value>]]]",
-		Short: "Delete the DNS records of a name (optionally of one type and value), or one record by --id",
-		Long: `Delete the records of <name> in <domain>, or the one record with --id.
-GoDaddy addresses records by name and type; the id is the synthesized
-zone|TYPE|name|value that ` + "`polyctl godaddy dns list`" + ` shows.
+		Short: "Delete the DNS records of a name, or one record by --id",
+		Long: help("dns-records", `Delete the records of <name> in <domain>, or the one record of --id.`,
+			deleteForm.Help("domain", "polyctl godaddy dns list"),
+			app.RecordDeleteHelp("domain")),
+		Example: `  # every record of www, when they all have one type
+  polyctl godaddy dns delete example.com www
 
-` + deleteForm.Help("domain", "polyctl godaddy dns list") + `
-
-` + app.RecordDeleteHelp("domain") + `
-
---dry-run reports what would be deleted and asks nothing.`,
-		Example: `  polyctl godaddy dns delete example.com www
+  # the A records of www; several are confirmed first
   polyctl godaddy dns delete example.com www A
+
+  # only the record with this value
   polyctl godaddy dns delete example.com www A 203.0.113.10
+
+  # one record by the id that dns list shows; quote it
   polyctl godaddy dns delete example.com --id 'example.com|A|www|203.0.113.10'`,
 		Args:              deleteForm.ArgsOrInteractive(rt),
 		ValidArgsFunction: deleteForm.Complete(rt, app.CompleteDomainArg(rt, platform.GoDaddy), platform.GoDaddy),
@@ -840,7 +922,7 @@ zone|TYPE|name|value that ` + "`polyctl godaddy dns list`" + ` shows.
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "record type")
 	cmd.Flags().StringVar(&name, "name", "@", "record name relative to the domain (www, @)")
-	cmd.Flags().StringVar(&id, "id", "", "delete the record with this id (zone|TYPE|name|value, as dns list shows it)")
+	cmd.Flags().StringVar(&id, "id", "", "delete the one record with this id (zone|TYPE|name|value), as dns list shows it")
 	app.HideFormerRecordFlags(cmd)
 	return cmd
 }
