@@ -499,33 +499,22 @@ func computePasswordCmd(rt *app.Runtime) *cobra.Command {
 		Tree:         computeInstanceTree,
 		LocationFlag: "zone",
 		Reset:        true,
-		Detail: `Compute Engine: Windows images have no password of their own. create
---os windows asks the guest agent of the instance to create the user
-(--windows-user, polyctl-admin by default; an administrator) and set a new
-password, the way gcloud compute reset-windows-password does: polyctl
-generates an RSA key, writes its public half into the instance's
-windows-keys metadata, reads the password the agent encrypted with it
-from serial port 4 and decrypts it. The key lives only in memory.
+		Detail: `Compute Engine Windows images have no password of their own: "instance
+create --os windows" has the instance create a user and set one.
 
---reset does that again for a running Windows instance (its stored user,
-else polyctl-admin, or --user) and stores and shows the new password; the
-old password stops working, so it asks for a confirmation first (default
-no; --yes skips it, and the non-interactive flow needs --yes, exit code 2;
-a declined confirmation is exit code 0). It also works for a Windows
-instance polyctl did not create. --password-timeout (10m) bounds the wait
-for the agent; running out of time is exit code 1. A Linux instance is
-exit code 2: Linux instances log in with an SSH key only, and polyctl
-never sets a password on them. A stopped instance is exit code 1. With
---dry-run nothing is generated, written or asked. Without --reset, an
-instance with nothing stored is exit code 4 with a hint to use --reset.
-Deleting the instance with polyctl removes its stored credentials.`,
+--reset sets a new password on a running Windows instance, also one
+polyctl did not create, then stores and shows it. The old password stops
+working, so you confirm first; in scripts that needs --yes.
+
+--user names the Windows user of --reset; without it, the stored user or
+polyctl-admin. A user that does not exist is created.`,
 		Hint:    passwordResetHint,
 		Project: storedInstanceProject(rt),
 		Pinned:  func() string { return pinnedProject(rt) },
 	})
-	cmd.Short = "Show (or with --reset set) the Windows user name and password of an instance"
-	cmd.Example += "\n  polyctl " + computeInstanceTree + " password win-1 --reset\n" +
-		"  polyctl " + computeInstanceTree + " password win-1 --reset --user ops --yes -o json"
+	cmd.Short = "Show or reset the stored login of a Windows instance"
+	cmd.Example += "\n\n  # set a new password, in a script\n" +
+		"  polyctl " + computeInstanceTree + " password win-1 --reset --yes -o json"
 	show := cmd.RunE
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if !reset {
@@ -548,9 +537,9 @@ Deleting the instance with polyctl removes its stored credentials.`,
 		}
 		return runPasswordReset(cmd.Context(), rt, args[0], zone, user, limit)
 	}
-	cmd.Flags().BoolVar(&reset, "reset", false, "set a new password through the guest agent of the running instance, store and show it (asks first)")
-	cmd.Flags().StringVar(&user, "user", "", "with --reset: the Windows user (created when missing; default: the stored user, else "+defaultWindowsUser+")")
-	cmd.Flags().DurationVar(&limit, "password-timeout", defaultPasswordTimeout, "with --reset: upper bound of the wait for the guest agent")
+	cmd.Flags().BoolVar(&reset, "reset", false, "set a new password on the running instance, then store and show it")
+	cmd.Flags().StringVar(&user, "user", "", "with --reset: the Windows user, created when missing (default: the stored user)")
+	cmd.Flags().DurationVar(&limit, "password-timeout", defaultPasswordTimeout, "with --reset: upper bound of the wait for the password, as a duration such as 10m")
 	return cmd
 }
 

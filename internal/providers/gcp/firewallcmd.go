@@ -16,7 +16,19 @@ import (
 )
 
 func newFirewallCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "firewall", Short: "VPC firewall rules"}
+	cmd := &cobra.Command{
+		Use:   "firewall",
+		Short: "Manage VPC firewall rules",
+		Long: help(docFirewall,
+			`Manage VPC firewall rules: the rules that say who may connect to the
+instances of a network, and where they may connect to.`,
+			`Start here:
+  polyctl gcp compute firewall list           list the rules
+  polyctl gcp compute firewall get <name>     show one rule
+  polyctl gcp compute firewall ensure <name>  create a rule, or add to it`,
+			`A rule belongs to one project and one network. The rules are read from
+Google Cloud every time.`),
+	}
 	cmd.AddCommand(firewallListCmd(rt), firewallGetCmd(rt), firewallCreateCmd(rt), firewallUpdateCmd(rt), firewallDeleteCmd(rt), firewallEnsureCmd(rt))
 	return cmd
 }
@@ -53,13 +65,16 @@ func firewallListCmd(rt *app.Runtime) *cobra.Command {
 	var network string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the firewall rules of the enabled projects, or of one --network",
-		Long: `List the VPC firewall rules of the enabled projects, each project's sorted by priority (lower numbers
-win; at the same priority a deny rule wins over an allow rule). Without
---network the rules of every network are listed; --network keeps the rules
-of that network, matched by its exact name.`,
-		Example: "  polyctl gcp compute firewall list --network default -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the VPC firewall rules of the enabled projects",
+		Long: help(docFirewall,
+			`List the VPC firewall rules of every enabled project, sorted by priority
+in each project: the rule with the lower number wins.`,
+			`--network keeps the rules of one network, named exactly.`),
+		Example: `  polyctl gcp compute firewall list
+
+  # the rules of one network, as JSON
+  polyctl gcp compute firewall list --network default -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, profile, err := openGCP(cmd.Context(), rt)
 			if err != nil {
@@ -127,7 +142,7 @@ of that network, matched by its exact name.`,
 			})
 		},
 	}
-	cmd.Flags().StringVar(&network, "network", "", "only the rules of this VPC network (exact name; default: every network)")
+	cmd.Flags().StringVar(&network, "network", "", "only the rules of this VPC network (exact name)")
 	return cmd
 }
 
@@ -169,9 +184,16 @@ func firewallGrid(v firewallView) output.Grid {
 func firewallGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <name>",
-		Short: "Show one firewall rule",
-		Long:  "Show one VPC firewall rule. On a terminal, without <name> the rules of the\nenabled projects are offered.",
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show one VPC firewall rule",
+		Long: help(docFirewall,
+			`Show one VPC firewall rule: its network, direction, priority, allowed
+protocols, ranges and target tags.`,
+			ruleArgHelp),
+		Example: `  polyctl gcp compute firewall get allow-ssh-internal
+
+  # as JSON
+  polyctl gcp compute firewall get allow-ssh-internal -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, profile, err := openGCP(cmd.Context(), rt)
 			if err != nil {
@@ -206,17 +228,17 @@ type ruleFlags struct {
 
 func (f *ruleFlags) register(cmd *cobra.Command, withNetworkDefault bool) {
 	fl := cmd.Flags()
-	help := "VPC network of the rule"
+	network := "VPC network of the rule"
 	if withNetworkDefault {
-		help += " (default: defaults.gcp.network, else default)"
+		network += " (default: defaults.gcp.network, else default)"
 	}
-	fl.StringVar(&f.network, "network", "", help)
-	fl.StringArrayVar(&f.allow, "allow", nil, "allowed protocol and ports: tcp|udp|icmp|all, optionally :<ports> for tcp and udp (tcp:80,443,8000-8100, tcp:ssh); repeatable")
+	fl.StringVar(&f.network, "network", "", network)
+	fl.StringArrayVar(&f.allow, "allow", nil, "what to allow, <protocol>[:<ports>], such as tcp:80,443 or icmp (repeatable)")
 	fl.StringArrayVar(&f.sourceRanges, "source-range", nil, "source CIDR of an ingress rule (repeatable)")
 	fl.StringArrayVar(&f.destRanges, "destination-range", nil, "destination CIDR of an egress rule (repeatable)")
-	fl.StringArrayVar(&f.targetTags, "target-tag", nil, "network tag of the instances the rule applies to (repeatable; none: every instance of the network)")
-	fl.StringVar(&f.direction, "direction", "ingress", "ingress or egress")
-	fl.Int64Var(&f.priority, "priority", defaultFirewallPriority, "priority 0-65535 (lower numbers win)")
+	fl.StringArrayVar(&f.targetTags, "target-tag", nil, "network tag of the instances the rule applies to (repeatable; without it: all)")
+	fl.StringVar(&f.direction, "direction", "ingress", "direction of the rule: ingress|egress")
+	fl.Int64Var(&f.priority, "priority", defaultFirewallPriority, "priority of the rule, 0 to 65535; the lower number wins")
 	fl.StringVar(&f.description, "description", "", "description of the rule")
 }
 
@@ -307,29 +329,27 @@ func firewallCreateCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a firewall rule (an existing rule of that name is an error)",
-		Long: `Create a VPC firewall rule in the default project of the account, or in the
-project of --project. A rule of that name already in the project is exit
-code 1: use ensure to converge an existing rule, update to change it.
+		Short: "Create a VPC firewall rule",
+		Long: help(docFirewall,
+			`Create a VPC firewall rule in the default project, or in --project. A
+name that a rule of the project already has is refused: "firewall
+ensure" adds to an existing rule, "firewall update" changes it.`,
+			ruleHelp,
+			`An ingress rule needs --source-range: pass 0.0.0.0/0 to mean everyone.
+The network is --network, else defaults.gcp.network, else "default".`,
+			`On a terminal:
+  A missing name, --allow or range is asked for.`,
+			`In scripts:
+  The name, --allow and a range are required (exit code 2 without
+  them).`),
+		Example: `  # SSH from the internal network, to the instances tagged ssh-internal
+  polyctl gcp compute firewall create allow-ssh-internal --allow tcp:22 \
+    --source-range 10.0.0.0/8 --target-tag ssh-internal
 
---allow (required, repeatable) is <protocol> or <protocol>:<ports> with the
-protocol tcp, udp, icmp or all; only tcp and udp take ports: numbers,
-from-to ranges and the aliases ssh, http, https, mysql, ... separated by
-commas (tcp:80,443,8000-8100). An ingress rule (the default) needs
---source-range: Compute Engine would open a rule without one to
-0.0.0.0/0. --direction egress takes --destination-range instead. Without
---target-tag the rule applies to every instance of the network.
-
-On a terminal, what is missing is asked: the network when the project has
-none named default, the name (checked as it is typed against the rules of
-the project), the allowed protocols (common ones, or typed) and the ranges
-(the ranges of the network's subnetworks, the IAP range for SSH and RDP,
-0.0.0.0/0 never preselected, or typed).
-
-The command waits for the operation (--timeout, 10m); --no-wait returns once
-the creation was accepted.`,
-		Example: "  polyctl gcp compute firewall create allow-ssh-internal --network default --allow tcp:22 --source-range 10.0.0.0/8 --target-tag ssh-internal",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # HTTP and HTTPS from everywhere; show the plan, create nothing
+  polyctl gcp compute firewall create allow-web --allow tcp:80,443 \
+    --source-range 0.0.0.0/0 --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
@@ -405,26 +425,30 @@ func firewallUpdateCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "update <name>",
-		Short: "Change fields of a firewall rule",
-		Long: `Change fields of a VPC firewall rule; the others are kept. --allow,
---source-range, --destination-range and --target-tag replace that field as
-a whole; --add-source-range adds ranges to the existing ones (a union, never
-a removal). --description and --priority set those fields. Values that are
-already set are unchanged, and nothing is sent. Without any field to change
-it is exit code 2; on a terminal, what to change is asked instead (the
-allowed protocols, ranges to add, the target tags, the description or the
-priority, each with its current value), then its new value.
+		Short: "Change fields of a VPC firewall rule",
+		Long: help(docFirewall,
+			`Change fields of a VPC firewall rule. What you do not name stays as it
+is.`,
+			`What it changes:
+  - --allow, --source-range, --destination-range and --target-tag
+    replace the whole list of the rule; --target-tag "" clears it, and
+    the rule applies to every instance of the network.
+  - --add-source-range adds ranges to the ones the rule has.
+  - --description and --priority set that field.`,
+			`The network and the direction of a rule cannot be changed: delete the
+rule and create it again.`,
+			ruleArgHelp,
+			`On a terminal:
+  Without one of these flags, you choose what to change and enter the
+  new value.`,
+			`In scripts:
+  One of these flags is required (exit code 2 without one).`),
+		Example: `  # also allow port 2222
+  polyctl gcp compute firewall update allow-ssh-internal --allow tcp:22,2222
 
-The network and the direction of a rule are never changed (exit code 2):
-delete the rule and create it again. --target-tag "" makes the rule apply to
-every instance of the network; as only a full replacement of the rule can
-clear a list, the rule is then read and sent back whole. On a terminal,
-without <name> the rules of the enabled projects are offered.
-
-The command waits for the operation (--timeout, 10m); --no-wait returns once
-the change was accepted.`,
-		Example: `  polyctl gcp compute firewall update allow-lb-health-check-default --add-source-range 10.20.0.0/24
-  polyctl gcp compute firewall update allow-ssh-internal --allow tcp:22,2222`,
+  # add a range to the ones the rule has
+  polyctl gcp compute firewall update allow-ssh-internal \
+    --add-source-range 10.20.0.0/24`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -610,9 +634,11 @@ the change was accepted.`,
 		},
 	}
 	rf.register(cmd, false)
-	cmd.Flags().Lookup("network").Usage = "not supported: the network of a rule cannot be changed (delete and create it again)"
-	cmd.Flags().Lookup("direction").Usage = "not supported: the direction of a rule cannot be changed (delete and create it again)"
-	cmd.Flags().StringArrayVar(&addSources, "add-source-range", nil, "add a source CIDR to the existing ones (repeatable; a union, nothing is removed)")
+	// The network and the direction of a rule cannot be changed: the two
+	// flags are there to say so, and the help does not list them.
+	_ = cmd.Flags().MarkHidden("network")
+	_ = cmd.Flags().MarkHidden("direction")
+	cmd.Flags().StringArrayVar(&addSources, "add-source-range", nil, "add a source CIDR to the ones the rule has (repeatable)")
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
 }
@@ -648,15 +674,18 @@ func firewallDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "delete <name>",
-		Short: "Delete a firewall rule (asks first)",
-		Long: `Delete a VPC firewall rule. The rule (network, direction, protocols, ranges,
-target tags) is shown first, then a confirmation is asked (default no; --yes
-skips it, and the non-interactive flow needs --yes). A missing rule is exit
-code 4. The command waits for the operation (--timeout, 10m); --no-wait
-returns once the deletion was accepted. On a terminal, without <name> the
-rules of the enabled projects are offered.`,
-		Example: "  polyctl gcp compute firewall delete allow-ssh-internal --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete a VPC firewall rule",
+		Long: help(docFirewall,
+			`Delete a VPC firewall rule. This cannot be undone: to get the rule back,
+create it again.`,
+			ruleArgHelp,
+			confirmHelp(`  The rule is shown with its network, ranges and target tags, and you
+  confirm the deletion.`)),
+		Example: `  polyctl gcp compute firewall delete allow-ssh-internal
+
+  # in a script: no question
+  polyctl gcp compute firewall delete allow-ssh-internal --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)

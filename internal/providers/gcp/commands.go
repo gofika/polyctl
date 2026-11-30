@@ -23,33 +23,30 @@ import (
 func Command(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gcp",
-		Short: "Google Cloud native commands",
-		Long: `Google Cloud commands that follow the platform's own model: Cloud DNS managed
-zones hold multi-value record sets, Compute Engine instances live in zones.
-A gcp account works on every project its credentials see, unless one was
-disabled ("polyctl gcp project enable" chooses which are enabled). Lists and lookups cover every
-enabled project, a create goes to the default project, and --project on the
-dns and compute commands names the project of one call (pass --profile to pick
-another account).`,
+		Short: "Manage Google Cloud: Cloud DNS, Compute Engine and load balancers",
+		Long: help("",
+			`Manage what Google Cloud has of its own: Cloud DNS managed zones and
+record sets, Compute Engine instances, firewall rules, SSL certificates
+and load balancers.`,
+			`Start here:
+  polyctl gcp whoami                 check the login and show the account
+  polyctl gcp compute instance list  list the instances
+  polyctl gcp dns zone list          list the managed zones`,
+			app.PlatformAccountHelp("GCP account"),
+			`Projects:
+  One account works on every project its credentials see, unless you
+  disabled it with "gcp project disable". Lists and lookups cover every
+  enabled project; a create goes to the default project. --project <id>
+  on a dns or compute command names the project of that one call.`),
 	}
 	dns, compute := newDNSCmd(rt), newComputeCmd(rt)
-	noteSameName(dns)
-	noteSameName(compute)
+	noteSameName(dns, sameZoneHelp)
+	noteSameName(compute, sameNameHelp)
 	cmd.AddCommand(
-		app.WhoamiCommand(rt, platform.GCP, "On Google Cloud this reads the default project of the account (or, without\nthat permission, its Cloud DNS zones) and reports the default project, the\ndisabled projects, the signed-in account and the login method."),
+		app.WhoamiCommand(rt, platform.GCP, "On Google Cloud it shows the default project, the disabled projects, the\nsigned-in account and the login method."),
 		newProjectCmd(rt), dns, compute)
 	return cmd
 }
-
-// sameNameHelp is the paragraph every command that looks a resource up by
-// its name carries in its help: what happens when several projects hold
-// the name.
-const sameNameHelp = `
-
-One gcp account works on several projects. A name that several of the
-enabled projects hold (or several zones, regions or accounts) is asked on a
-terminal. In the non-interactive flow it is exit code 5: the error lists the
-candidates and names what chooses one, --project <id> among them.`
 
 // looksUpByName reports whether a command of the dns or compute tree finds
 // an existing resource by the name it is given: every command with a
@@ -69,17 +66,16 @@ func looksUpByName(c *cobra.Command) bool {
 	return true
 }
 
-// noteSameName appends sameNameHelp to the help of every command below c
-// that looks a resource up by name.
-func noteSameName(c *cobra.Command) {
-	if looksUpByName(c) {
-		if c.Long == "" {
-			c.Long = c.Short
-		}
-		c.Long += sameNameHelp
+// noteSameName adds paragraph, which says what happens to a name that is
+// held more than once, to the help of every command below c that looks a
+// resource up by name. The password command says it itself, in the list
+// of the exit codes a script meets.
+func noteSameName(c *cobra.Command, paragraph string) {
+	if looksUpByName(c) && c.Name() != "password" {
+		addParagraph(c, paragraph)
 	}
 	for _, sub := range c.Commands() {
-		noteSameName(sub)
+		noteSameName(sub, paragraph)
 	}
 }
 
@@ -105,10 +101,36 @@ func openClient(ctx context.Context, rt *app.Runtime) (*client, platform.Profile
 // ---------------------------------------------------------------- dns
 
 func newDNSCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "dns", Short: "Cloud DNS managed zones and record sets"}
-	zone := &cobra.Command{Use: "zone", Short: "Managed zones"}
+	cmd := &cobra.Command{
+		Use:   "dns",
+		Short: "Manage Cloud DNS managed zones and their record sets",
+		Long: help(docDNS,
+			`Manage Cloud DNS: managed zones and the record sets they hold. A record
+set is every value of one name and type.`,
+			`Start here:
+  polyctl gcp dns zone list           list the managed zones
+  polyctl gcp dns record list <zone>  list the records of a zone
+  polyctl gcp dns record upsert       create or replace a record set`,
+			`A zone is named by its managed zone name (example-zone), its DNS name
+(example.com) or its id, <project>/<managed zone>.`,
+			`To work by domain name, on any platform, use "polyctl dns".`),
+	}
+	zone := &cobra.Command{
+		Use:   "zone",
+		Short: "List and show Cloud DNS managed zones",
+		Long: help(docDNS,
+			`List and show the Cloud DNS managed zones of your projects. polyctl only
+reads them: create and delete zones in Google Cloud.`),
+	}
 	zone.AddCommand(newZoneListCmd(rt), newZoneGetCmd(rt))
-	record := &cobra.Command{Use: "record", Short: "Record sets of a managed zone"}
+	record := &cobra.Command{
+		Use:   "record",
+		Short: "List, write and delete the record sets of a managed zone",
+		Long: help(docDNS,
+			`List, write and delete the record sets of a managed zone. Cloud DNS
+keeps every value of one name and type in one record set: upsert writes
+the whole set, delete removes it or one value of it.`),
+	}
 	record.AddCommand(newRecordListCmd(rt), newRecordUpsertCmd(rt), newRecordDeleteCmd(rt))
 	cmd.AddCommand(zone, record)
 	addProjectFlag(rt, cmd)
@@ -325,7 +347,15 @@ func newZoneListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the managed zones of the enabled projects",
-		Args:  cobra.NoArgs,
+		Long: help(docDNS,
+			`List the Cloud DNS managed zones of every enabled project, with their
+DNS name, visibility and nameservers.`,
+			inventoryHelp("zones")),
+		Example: `  polyctl gcp dns zone list
+
+  # read from Google Cloud again, as JSON
+  polyctl gcp dns zone list --refresh -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profile, err := rt.ProfileFor(platform.GCP)
 			if err != nil {
@@ -344,12 +374,17 @@ func newZoneListCmd(rt *app.Runtime) *cobra.Command {
 func newZoneGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <zone>",
-		Short: "Show one managed zone (by zone id, managed zone name or DNS name)",
-		Long: `Show one managed zone, given by its id (<project>/<managed zone>), its
-managed zone name or its DNS name. A name several zones of the enabled
-projects answer to is asked on a terminal and is exit code 5 otherwise;
---project or the zone id chooses. On a terminal, without <zone> the managed
-zones of the profile are offered.`,
+		Short: "Show one managed zone",
+		Long: help(docDNS,
+			`Show one managed zone: its DNS name, visibility, nameservers, DNSSEC
+state and creation time.`,
+			`The zone comes from the local inventory while it is fresh; --refresh
+reads it from Google Cloud again.`,
+			zonePickHelp),
+		Example: `  polyctl gcp dns zone get example-zone
+
+  # by DNS name, as JSON
+  polyctl gcp dns zone get example.com -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profile, err := rt.ProfileFor(platform.GCP)
@@ -547,10 +582,20 @@ func newRecordListCmd(rt *app.Runtime) *cobra.Command {
 	var typ, name string
 	cmd := &cobra.Command{
 		Use:   "list <zone>",
-		Short: "List record values of a managed zone (one row per value)",
-		Long: `List the record values of a managed zone, one row per value (--type and
---name filter). On a terminal, without <zone> the managed zones of the
-profile are offered.`,
+		Short: "List the records of a managed zone",
+		Long: help(docDNS,
+			`List the records of a managed zone, one row per value. The ID column is
+what "record delete --id" takes.`,
+			inventoryHelp("records"),
+			`--name and --type keep the records of one name, of one type, or of both.`,
+			zonePickHelp),
+		Example: `  polyctl gcp dns record list example-zone
+
+  # only the A records of www
+  polyctl gcp dns record list example-zone --name www --type A
+
+  # read from Google Cloud again, as JSON
+  polyctl gcp dns record list example-zone --refresh -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profile, err := rt.ProfileFor(platform.GCP)
@@ -584,8 +629,8 @@ profile are offered.`,
 			return rt.Render(recordResult{Profile: profile, Zone: *z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
-	cmd.Flags().StringVar(&typ, "type", "", "filter by record type")
-	cmd.Flags().StringVar(&name, "name", "", "filter by record name (relative, @ or FQDN)")
+	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")
+	cmd.Flags().StringVar(&name, "name", "", "only records of this name: relative (www), @ for the apex, or a full name")
 	return cmd
 }
 
@@ -593,24 +638,27 @@ func newRecordUpsertCmd(rt *app.Runtime) *cobra.Command {
 	var ttl, priority int
 	cmd := &cobra.Command{
 		Use:   "upsert <zone> <name> <type> <value>...",
-		Short: "Create or replace a record set (the set becomes exactly the values given)",
-		Long: `Create or replace the record set of <name> and <type>. Cloud DNS stores all
-values of a name/type pair in one set; this command makes the set equal to
-the values given, one argument each.
+		Short: "Create or replace a record set of a managed zone",
+		Long: help(docDNS,
+			`Create or replace a record set of a managed zone: every value of <name>
+and <type>. The set becomes exactly the values you give, one argument
+each.`,
+			recordArgsHelp,
+			app.PlatformRecordTypesHelp(platform.GCP),
+			`An MX value starts with its priority ("10 mail.example.com") or takes it
+from --priority. Hostnames get the final dot Cloud DNS expects, and TXT
+and SPF values are quoted for you.`,
+			app.RecordSetAskHelp("zone")),
+		Example: `  # an A record set with two values
+  polyctl gcp dns record upsert example-zone www A 203.0.113.10 203.0.113.11
 
-` + recordArgsHelp + `
+  # the MX records of the apex, with a TTL
+  polyctl gcp dns record upsert example-zone @ MX "10 mx1.example.net" \
+    "20 mx2.example.net" --ttl 300
 
-` + app.PlatformRecordTypesHelp(platform.GCP) + `
-
-MX values take the priority as a leading number inside the value ("10
-mail.example.com"), or from --priority; an SRV value starts with its own.
-Hostnames get the trailing dot Cloud DNS expects; TXT and SPF values are
-quoted automatically.
-
-` + app.RecordSetAskHelp("zone"),
-		Example: `  polyctl gcp dns record upsert example-zone www A 203.0.113.10 203.0.113.11
-  polyctl gcp dns record upsert example-zone @ MX "10 mx1.example.net" "20 mx2.example.net" --ttl 300
-  polyctl gcp dns record upsert example-zone @ TXT "v=spf1 include:_spf.example.net ~all"`,
+  # a TXT record: quote a value that contains spaces
+  polyctl gcp dns record upsert example-zone @ TXT \
+    "v=spf1 include:_spf.example.net ~all"`,
 		Args:              app.RecordArgsOrInteractive(rt, 1, -1),
 		ValidArgsFunction: app.CompleteRecordArgs(app.CompleteDomainArg(rt, platform.GCP), platform.GCP),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -676,8 +724,8 @@ quoted automatically.
 		},
 	}
 	app.FormerRecordFlags(cmd, true)
-	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds (0 = keep existing, or 300 for a new set)")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority of MX values that do not start with one")
+	cmd.Flags().IntVar(&ttl, "ttl", 0, "TTL in seconds; 0 keeps the TTL of an existing set, and a new set gets 300")
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of the MX values that do not start with one")
 	return cmd
 }
 
@@ -694,34 +742,28 @@ func newRecordDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var priority int
 	cmd := &cobra.Command{
 		Use:   "delete <zone> [<name> [<type> [<value>]]]",
-		Short: "Delete the record set of a name (<name> [<type>]), one value of it (<value>) or a record by --id",
-		Long: `Delete the record set of <name> and <type>, only one of its values (<value>),
-or the record value given with --id. Cloud DNS addresses records by name and
-type, so the id is an optional second way to pick one value here, not a
-required argument.
+		Short: "Delete a record set of a managed zone, or one value of it",
+		Long: help(docDNS,
+			`Delete a record set of a managed zone, or one value of it.`,
+			recordArgsHelp,
+			`<type> is needed only to tell the record sets of a name apart. With
+<value>, or with --id, only that value is removed from its set.`,
+			app.RecordSetDeleteHelp("zone"),
+			`The values of a set are listed and you confirm the deletion; in scripts
+that needs --yes (exit code 2 without it). Removing one value asks
+nothing.`),
+		Example: `  # the record set of a name that has only one
+  polyctl gcp dns record delete example-zone _acme-challenge
 
-` + recordArgsHelp + `
-
-` + app.RecordSetDeleteHelp("zone") + `
-
-On a terminal, a missing <zone> is picked from the managed zones of the
-profile, and with only the zone the record sets of the zone are offered (the
-apex SOA and NS sets left out), then, for a set of several values, the whole
-set or one value.
-
-Deleting a whole record set lists its values with their ids and, for several
-values, says how to delete one of them only (<value> or --id), then asks one
-yes/no question (default no; --yes skips it). The non-interactive flow asks
-nothing: --yes is required (exit code 2 without it: for <name> <type> before
-anything is read, for a name alone once it is known to mean one record set).
-A name alone is looked up in the zone as it is, not in the inventory.
-Declining changes nothing; a missing set is not found (exit code 4) before
-the question. Removing one value (<value>, --id) asks nothing, like
-dns delete of one record. --dry-run asks nothing.`,
-		Example: `  polyctl gcp dns record delete example-zone _acme-challenge --yes
+  # the TXT set of a name that has sets of several types, in a script
   polyctl gcp dns record delete example-zone _acme-challenge TXT --yes
+
+  # one value of a set; the others stay
   polyctl gcp dns record delete example-zone www A 203.0.113.11
-  polyctl gcp dns record delete example-zone --id 'acme-prod/example-zone|A|www.example.com|203.0.113.11'`,
+
+  # one value, by the id that "record list" shows
+  polyctl gcp dns record delete example-zone \
+    --id 'acme-prod/example-zone|A|www.example.com|203.0.113.11'`,
 		Args:              recordDeleteForm.ArgsOrInteractive(rt),
 		ValidArgsFunction: recordDeleteForm.Complete(rt, app.CompleteDomainArg(rt, platform.GCP), platform.GCP),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -893,8 +935,8 @@ dns delete of one record. --dry-run asks nothing.`,
 	cmd.Flags().String("type", "", "record type")
 	cmd.Flags().String("name", "", "record name relative to the zone (www, @) or FQDN")
 	cmd.Flags().String("value", "", "only remove this value from the set")
-	cmd.Flags().IntVar(&priority, "priority", 0, "priority of the MX/SRV <value>, when the value does not start with one")
-	cmd.Flags().StringVar(&id, "id", "", "delete the record value with this id (project/zone|TYPE|name|value)")
+	cmd.Flags().IntVar(&priority, "priority", 0, "priority of the MX or SRV <value>, when the value does not start with one")
+	cmd.Flags().StringVar(&id, "id", "", "id of the one value to delete, as record list shows it: <project>/<zone>|TYPE|name|value")
 	app.HideFormerRecordFlags(cmd)
 	return cmd
 }
@@ -902,8 +944,33 @@ dns delete of one record. --dry-run asks nothing.`,
 // ---------------------------------------------------------------- compute
 
 func newComputeCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "compute", Short: "Compute Engine"}
-	instance := &cobra.Command{Use: "instance", Short: "Compute Engine instances"}
+	cmd := &cobra.Command{
+		Use:   "compute",
+		Short: "Manage Compute Engine: instances, firewall rules and load balancers",
+		Long: help(docCommon,
+			`Manage Compute Engine: instances, the firewall rules and networks around
+them, SSL certificates and load balancers.`,
+			`Start here:
+  polyctl gcp compute instance list           list the instances
+  polyctl gcp compute instance create <name>  create an instance
+  polyctl gcp compute load-balancer list      list the load balancers`,
+			`Lists and lookups cover every enabled project of your account, and a
+create goes to the default project. --project <id> names the project of
+one call instead.`),
+	}
+	instance := &cobra.Command{
+		Use:   "instance",
+		Short: "Create, inspect, resize, start, stop and delete instances",
+		Long: help(docInstances,
+			`Manage Compute Engine instances: create, inspect, start, stop, resize
+and delete them, and manage how you log in to them.`,
+			`An instance is named by its name or its numeric id. polyctl finds its
+project and zone itself, in the GCP accounts of all your profiles.
+--profile, --project and --zone limit the search.`,
+			`Log in:
+  - ssh-key lists, adds and removes the SSH keys of a Linux instance.
+  - password shows or resets the login of a Windows instance.`),
+	}
 	instance.AddCommand(newComputeListCmd(rt), computeGetCmd(rt), computeCreateCmd(rt), computeDeleteCmd(rt),
 		computeResizeCmd(rt), computeRebootCmd(rt), computeUpdateCmd(rt),
 		newComputePowerCmd(rt, "start"), newComputePowerCmd(rt, "stop"), computePasswordCmd(rt), computeSSHKeyCmd(rt))
@@ -990,8 +1057,19 @@ func cachedInstances(ctx context.Context, rt *app.Runtime, profile string) ([]In
 func newComputeListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List the Compute Engine instances of the enabled projects across all zones",
-		Args:  cobra.NoArgs,
+		Short: "List the Compute Engine instances of the enabled projects",
+		Long: help(docInstances,
+			`List the Compute Engine instances of every enabled project, in every
+zone and status, with their machine type and addresses.`,
+			inventoryHelp("instances")),
+		Example: `  polyctl gcp compute instance list
+
+  # read from Google Cloud again, as JSON
+  polyctl gcp compute instance list --refresh -o json
+
+  # the instances of one project
+  polyctl gcp compute instance list --project acme-prod`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profile, err := rt.ProfileFor(platform.GCP)
 			if err != nil {
@@ -1029,24 +1107,34 @@ func newComputePowerCmd(rt *app.Runtime, verb string) *cobra.Command {
 	if verb == "stop" {
 		want = statusTerminated
 	}
-	title := strings.ToUpper(verb[:1]) + verb[1:]
-	long := title + ` a Compute Engine instance, found like get finds it (--zone narrows several
-matches and finds an instance the inventory does not know yet). An instance
-that is ` + want + ` already is unchanged (exit code 0). --wait waits for the
-operation to finish (--timeout).`
-	if verb == "stop" {
-		long += `
+	short, example := "Start a stopped Compute Engine instance", `  polyctl gcp compute instance start web-1
 
-A confirmation is asked first (default no; --yes skips it, and the
-non-interactive flow needs --yes: exit code 2 without it). A declined
-confirmation is exit code 0. A stopped instance loses its ephemeral external
-IP.`
+  # wait until it runs, and print its addresses
+  polyctl gcp compute instance start web-1 --wait`
+	long := help(docInstancePower,
+		`Start a stopped Compute Engine instance. An instance that runs already is
+reported unchanged.`,
+		instanceArgHelp,
+		`--wait waits until the instance runs, and prints its addresses.`)
+	if verb == "stop" {
+		short, example = "Stop a running Compute Engine instance", `  polyctl gcp compute instance stop web-1
+
+  # in a script: no question, and wait until it is stopped
+  polyctl gcp compute instance stop web-1 --yes --wait`
+		long = help(docInstancePower,
+			`Stop a running Compute Engine instance. It is unavailable until you start
+it again, and it loses an external IP that is not static. An instance
+that is stopped already is reported unchanged.`,
+			instanceArgHelp,
+			confirmHelp("  You confirm the stop."),
+			`--wait waits until the instance is stopped.`)
 	}
 	cmd := &cobra.Command{
-		Use:   verb + " <name|id>",
-		Short: title + " a Compute Engine instance",
-		Long:  long,
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Use:     verb + " <name|id>",
+		Short:   short,
+		Long:    long,
+		Example: example,
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)
@@ -1117,7 +1205,7 @@ IP.`
 			return rt.RenderReport(platform.Report{Target: l.target(), Changes: []platform.Change{change}})
 		},
 	}
-	cmd.Flags().StringVar(&zone, "zone", "", "zone of the instance; only an instance in this zone is used (default: from the inventory)")
+	cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
 	app.AddWaitFlags(cmd, &wf, false, app.DefaultWaitTimeout)
 	return cmd
 }

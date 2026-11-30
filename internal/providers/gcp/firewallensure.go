@@ -477,46 +477,33 @@ func firewallEnsureCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ensure [<name>]",
 		Short: "Create a firewall rule, or add to an existing one what it lacks",
-		Long: `Make sure a VPC firewall rule allows what is asked: a missing rule is created;
-an existing one gets the ranges, target tags and allowed protocols it lacks
-added to the ones it has (a union: nothing is ever removed; use update
---source-range to replace ranges). --priority and --description change an
-existing rule only when given. A rule on another network, with the other
-direction, disabled, a deny rule or one targeting service accounts is exit
-code 1: polyctl does not move, turn, enable or retarget it. A rule without
-target tags applies to every instance and gets no tag.
+		Long: help(docFirewall,
+			`Make sure a VPC firewall rule allows what you ask for. Only what is
+missing is written, so the command can be run again and again.`,
+			`What it changes:
+  - A missing rule is created.
+  - An existing rule gets the protocols, ranges and target tags it
+    lacks. Nothing is ever removed: use "firewall update" for that.
+  - --priority and --description change an existing rule only when
+    you pass them.`,
+			ruleHelp,
+			`Load balancers:
+  --preset lb-health-check makes the rule that the health checks and
+  proxies of load balancers need. Its name, protocols and ranges are
+  worked out for you, for the subnetworks of the network in --region.
+  --instance <name|id> also puts the tag of the rule on that instance.`,
+			`On a terminal:
+  Without <name> and --preset, you choose a rule or name a new one, and
+  what it lacks is asked for.`,
+			`In scripts:
+  <name>, --allow and a range are required, unless you pass --preset.`),
+		Example: `  # SSH from the internal network, to the instances tagged ssh-internal
+  polyctl gcp compute firewall ensure allow-ssh-internal --allow tcp:22 \
+    --source-range 10.0.0.0/8 --target-tag ssh-internal
 
-Without --preset, <name>, --allow and --source-range (or, for --direction
-egress, --destination-range) are required, as for create.
-
---preset lb-health-check makes the rule load balancer health checks and
-proxies need: the name defaults to allow-lb-health-check-{network}
-(naming.gcp_lb_firewall; shortened with a hash beyond 63 characters), the
-source ranges are 35.191.0.0/16, 130.211.0.0/22 and every primary and
-secondary range of the network's subnetworks in --region, proxy-only
-subnetworks included, the target tag is lb-health-check
-(defaults.gcp.lb_network_tag, or --target-tag), the rule allows every tcp
-port (an existing rule that allows tcp on some ports is kept as it is;
---allow sets other protocols or ports), at priority 1000. --instance also
-adds the target tag to that instance (found like instance get finds it; the
-account holding it is used, and its network and region are the defaults of
---network and --region). Without --instance, --region defaults to the
-region of defaults.gcp.zone. Run it again for each region the network's load
-balancers use.
-
-On a terminal, without <name> and --preset a pick offers the health check
-rule of the preset, the rules of the project and "Create a new rule..." (its
-name checked as it is typed); then what the rule lacks is asked: the
-allowed protocols and the ranges of a new rule (common protocols, the
-ranges of the network's subnetworks, the IAP range for SSH and RDP,
-0.0.0.0/0 never preselected, or typed), the protocols to add to an
-existing one. The preset without a region asks for one of the regions
-where the network has subnetworks.
-
-The command waits for each operation (--timeout, 10m); --no-wait only
-submits them.`,
-		Example: `  polyctl gcp compute firewall ensure --preset lb-health-check --network default --region us-central1 --instance web-1 --dry-run
-  polyctl gcp compute firewall ensure allow-ssh-internal --network default --allow tcp:22 --source-range 10.0.0.0/8 --target-tag ssh-internal`,
+  # the rule load balancers need, and its tag on an instance; plan only
+  polyctl gcp compute firewall ensure --preset lb-health-check \
+    --instance web-1 --dry-run`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -652,10 +639,10 @@ submits them.`,
 	}
 	rf.register(cmd, true)
 	fl := cmd.Flags()
-	fl.StringVar(&preset, "preset", "", "lb-health-check: the rule load balancer health checks need (computed ranges, tag and protocol)")
-	fl.StringVar(&region, "region", "", "with --preset: the region whose subnetworks the rule allows (default: the --instance's region, else that of defaults.gcp.zone)")
-	fl.StringVar(&instance, "instance", "", "with --preset: also add the target tag to this instance (name or id)")
-	fl.StringVar(&zone, "zone", "", "zone of the --instance; only an instance in this zone is used (default: from the inventory)")
+	fl.StringVar(&preset, "preset", "", "lb-health-check: the rule that load balancer health checks and proxies need")
+	fl.StringVar(&region, "region", "", "with --preset: region whose subnetworks may connect (default: the region of --instance)")
+	fl.StringVar(&instance, "instance", "", "with --preset: also put the tag of the rule on this instance, <name|id>")
+	fl.StringVar(&zone, "zone", "", "zone of --instance; only an instance in this zone is used")
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
 }

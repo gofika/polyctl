@@ -1094,8 +1094,8 @@ func TestProjectUseEnableDisable(t *testing.T) {
 			t.Errorf("project %s has no --default", sub)
 		}
 		// The usage line shows the project ids as optional where the
-		// command opens the list without them, and the help of remove,
-		// which still opens it, does not repeat that disable never does.
+		// command opens the list without them. Only disable says that a
+		// project is required on a terminal too.
 		list := sub != "disable"
 		if optional := strings.Contains(c.Use, "[<project-id>"); sub != "use" && optional != list {
 			t.Errorf("project %s: usage %q", sub, c.Use)
@@ -1104,8 +1104,13 @@ func TestProjectUseEnableDisable(t *testing.T) {
 		if sub != "use" && strings.Contains(long, "on a terminal too") == list {
 			t.Errorf("project %s: help says a project is required on a terminal = %v:\n%s", sub, !list, c.Long)
 		}
-		if sub == "remove" && (strings.Contains(long, "it does the same.") || !strings.Contains(long, `still opens the list of "polyctl gcp project enable"`)) {
-			t.Errorf("project remove: %s", c.Long)
+		// A hidden former name has its one-line Short and nothing else:
+		// docs/platforms/gcp.md says what it does.
+		if hidden && (c.Short == "" || c.Long != "" || c.Example != "") {
+			t.Errorf("project %s is hidden: short %q, long %q, example %q", sub, c.Short, c.Long, c.Example)
+		}
+		if !hidden && (c.Long == "" || c.Example == "") {
+			t.Errorf("project %s: no help or no example", sub)
 		}
 	}
 }
@@ -1366,7 +1371,13 @@ func TestHelpOfNameLookupsNamesProjectAmbiguity(t *testing.T) {
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
 		if !c.HasSubCommands() {
-			says[strings.TrimPrefix(c.CommandPath(), "gcp ")] = strings.Contains(c.Long, "exit code 5") && strings.Contains(c.Long, "--project <id>") && strings.Contains(c.Long, "asked on a\nterminal")
+			// What the help says of such a name: a terminal asks, a script
+			// gets exit code 5, and --project <id> chooses. record delete
+			// also names exit code 5 for a name with several types, so the
+			// project flag is what tells the paragraph.
+			long := strings.Join(strings.Fields(c.Long), " ")
+			says[strings.TrimPrefix(c.CommandPath(), "gcp ")] = strings.Contains(long, "exit code 5") && strings.Contains(long, "--project <id>") &&
+				(strings.Contains(long, "asked about on a terminal") || strings.Contains(long, "In scripts: - exit code 4"))
 		}
 		for _, sub := range c.Commands() {
 			walk(sub)

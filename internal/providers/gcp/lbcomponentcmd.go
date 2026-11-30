@@ -258,10 +258,15 @@ func componentArg(ctx context.Context, rt *app.Runtime, spec componentSpec, args
 
 // componentSpec describes the commands of one kind of component.
 type componentSpec struct {
-	kind   lbKind
-	use    string
-	short  string
+	kind lbKind
+	use  string
+	// noun and plural are what the help calls the component ("backend
+	// service", "backend services"); about is the sentence that says what
+	// it is, and sample the name the examples use.
+	noun   string
 	plural string
+	about  string
+	sample string
 	// zonal components take --zone instead of --region / --global.
 	zonal bool
 	// usedBy names what a delete in use waits for ("the URL map or proxy").
@@ -270,25 +275,81 @@ type componentSpec struct {
 	headers []string
 	row     func(component) (any, []string)
 	detail  func(ctx context.Context, l *located) (any, output.Grid)
-	example string
+}
+
+// a is the noun with its article: "a backend service", "an instance
+// group".
+func (s componentSpec) a() string {
+	if strings.ContainsRune("aeiou", rune(s.noun[0])) {
+		return "an " + s.noun
+	}
+	return "a " + s.noun
+}
+
+// scope is how the examples name one scope: a region, or a zone.
+func (s componentSpec) scope() string {
+	if s.zonal {
+		return "--zone us-central1-a"
+	}
+	return "--region us-central1"
+}
+
+// scopeHelp is the sentence of list about the flags that narrow it.
+func (s componentSpec) scopeHelp() string {
+	if s.zonal {
+		return "--zone lists one zone instead of all of them."
+	}
+	return "--region or --global lists one scope instead of all of them."
+}
+
+// argHelp says what the <name> of get and delete takes.
+func (s componentSpec) argHelp() string {
+	which := "--region or --global says which one when several scopes"
+	if s.zonal {
+		which = "--zone says which one when several zones"
+	}
+	return app.HelpFill("<name> is the name of the " + s.noun + "; " + which +
+		" have that name. On a terminal, leave it out to choose the " + s.noun + " from a list.")
+}
+
+// example is the two examples of get and delete: the plain form, then
+// the form the comment describes, with the flags it takes.
+func (s componentSpec) example(verb, comment, flags string) string {
+	line := "  polyctl gcp compute " + s.use + " " + verb + " " + s.sample
+	return line + "\n\n  # " + comment + "\n" + line + " " + flags
 }
 
 func newComponentCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
-	cmd := &cobra.Command{Use: spec.use, Short: spec.short}
+	cmd := &cobra.Command{
+		Use:   spec.use,
+		Short: "Inspect and delete the " + spec.plural + " of load balancers",
+		Long: help(docComponents,
+			app.HelpFill("Inspect and delete "+spec.plural+", for troubleshooting and clean-up. "+spec.about),
+			`"load-balancer get" shows every part of a load balancer in its chain, and
+"load-balancer delete" removes them in the right order.`),
+	}
 	cmd.AddCommand(componentListCmd(rt, spec), componentGetCmd(rt, spec), componentDeleteCmd(rt, spec))
 	return cmd
 }
 
 // queryFlags registers the scope flags of a kind and returns the reader of
 // the query.
-func queryFlags(cmd *cobra.Command, spec componentSpec, what string) func() (componentQuery, error) {
+func queryFlags(cmd *cobra.Command, spec componentSpec, list bool) func() (componentQuery, error) {
 	if spec.zonal {
 		var zone string
-		cmd.Flags().StringVar(&zone, "zone", "", "zone of the "+what)
+		usage := "zone of the " + spec.noun
+		if list {
+			usage = "only the " + spec.plural + " of this zone"
+		}
+		cmd.Flags().StringVar(&zone, "zone", "", usage)
 		return func() (componentQuery, error) { return componentQuery{zone: strings.TrimSpace(zone), all: true}, nil }
 	}
 	var sf scopeFlags
-	sf.register(cmd, what)
+	if list {
+		sf.registerList(cmd, spec.plural)
+	} else {
+		sf.register(cmd, spec.noun)
+	}
 	return func() (componentQuery, error) {
 		region, all, err := sf.resolve(false)
 		return componentQuery{region: region, all: all}, err
@@ -300,8 +361,12 @@ func componentListCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the " + spec.plural + " of the enabled projects",
-		Long: "List the " + spec.plural + " of the enabled projects, read live in every scope (" + scopeHelp(spec) + `
-narrows it). No match is exit code 0 with an empty list and a note.`,
+		Long: help(docComponents,
+			app.HelpFill("List the "+spec.plural+" of every enabled project. "+readLiveHelp),
+			spec.scopeHelp()),
+		Example: "  polyctl gcp compute " + spec.use + " list\n\n" +
+			"  # one scope, as JSON\n" +
+			"  polyctl gcp compute " + spec.use + " list " + spec.scope() + " -o json",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -360,44 +425,28 @@ narrows it). No match is exit code 0 with an empty list and a note.`,
 			})
 		},
 	}
-	query = queryFlags(cmd, spec, string(spec.kind)+" (default: every scope)")
+	query = queryFlags(cmd, spec, true)
 	return cmd
 }
 
+// deleteHelp is the first paragraph of the help of delete: what it
+// deletes, and what stops it.
 func deleteHelp(spec componentSpec) string {
-	h := "Delete a " + string(spec.kind) + " (found like get finds it). "
-	if spec.usedBy != "" {
-		h += "A " + string(spec.kind) + " that " + spec.usedBy + ` still uses cannot be
-deleted: exit code 1, naming the user (delete it first; load-balancer delete
-removes a whole load balancer in order). `
-	} else {
-		h += "An ephemeral IP goes with it; a static address stays reserved. "
+	if spec.usedBy == "" {
+		return app.HelpFill("Delete " + spec.a() + ". An IP address that is not static goes with it; a static address stays reserved.")
 	}
-	return h + `The component is shown first, then a
-confirmation is asked (default no; --yes skips it, and the non-interactive
-flow needs --yes). The operation is waited for (--timeout, 10m). --dry-run
-reports what would be deleted. On a terminal, without <name> the ` + spec.plural + `
-of the selected accounts are offered, and several of one name are a pick.`
-}
-
-func scopeHelp(spec componentSpec) string {
-	if spec.zonal {
-		return "--zone"
-	}
-	return "--region or --global"
+	return app.HelpFill("Delete " + spec.a() + ". One that " + spec.usedBy + " still uses is refused: delete that first, or run \"load-balancer delete\", which removes a whole load balancer in the right order.")
 }
 
 func componentGetCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 	var query func() (componentQuery, error)
 	cmd := &cobra.Command{
 		Use:   "get <name>",
-		Short: "Show a " + string(spec.kind),
-		Long: "Show a " + string(spec.kind) + `, read live. Every selected GCP account is searched for
-the name (` + scopeHelp(spec) + ` narrows the search). Several matches are exit code 5,
-naming the flags that choose (a terminal lets you choose), none is exit
-code 4. On a terminal, without <name> the ` + spec.plural + ` of
-the selected accounts are offered.`,
-		Example: spec.example,
+		Short: "Show one " + spec.noun,
+		Long: help(docComponents,
+			app.HelpFill("Show one "+spec.noun+". "+spec.about+" "+readLiveHelp),
+			spec.argHelp()),
+		Example: spec.example("get", "the one of that name in one scope, as JSON", spec.scope()+" -o json"),
 		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -414,7 +463,7 @@ the selected accounts are offered.`,
 			return rt.Render(withProject(v, l.c.project), func() output.Grid { return g })
 		},
 	}
-	query = queryFlags(cmd, spec, string(spec.kind))
+	query = queryFlags(cmd, spec, false)
 	return cmd
 }
 
@@ -423,9 +472,13 @@ func componentDeleteCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 	var timeout time.Duration
 	cmd := &cobra.Command{
 		Use:   "delete <name>",
-		Short: "Delete a " + string(spec.kind) + " nothing uses (asks first)",
-		Long:  deleteHelp(spec),
-		Args:  app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Delete " + spec.a(),
+		Long: help(docComponents,
+			deleteHelp(spec),
+			spec.argHelp(),
+			confirmHelp(indented("The "+spec.noun+" is shown, and you confirm the deletion."))),
+		Example: spec.example("delete", "in a script: no question", "--yes"),
+		Args:    app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			q, err := query()
@@ -479,19 +532,19 @@ func componentDeleteCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
-	query = queryFlags(cmd, spec, string(spec.kind))
-	cmd.Flags().DurationVar(&timeout, "timeout", app.DefaultWaitTimeout, "upper bound of the wait for the deletion (a Go duration such as 90s or 10m)")
+	query = queryFlags(cmd, spec, false)
+	cmd.Flags().DurationVar(&timeout, "timeout", app.DefaultWaitTimeout, "upper bound of the wait for the deletion, as a duration such as 90s or 10m")
 	return cmd
 }
 
 // ---------------------------------------------------------------- kinds
 
 func newBackendServiceCmd(rt *app.Runtime) *cobra.Command {
-	return newComponentCmd(rt, componentSpec{kind: kindBackendService, use: "backend-service", plural: "backend services",
-		short:   "Backend services of load balancers (regional and global)",
+	return newComponentCmd(rt, componentSpec{kind: kindBackendService, use: "backend-service", noun: "backend service", plural: "backend services",
+		about:   "A backend service says which instance groups a load balancer sends traffic to, and which health check judges them.",
+		sample:  "bs-web-1",
 		usedBy:  "a URL map, a target proxy or a forwarding rule",
 		headers: []string{"NAME", "SCOPE", "REGION", "PROTOCOL", "SCHEME", "PORT-NAME", "HEALTH-CHECKS", "BACKENDS"},
-		example: "  polyctl gcp compute backend-service get bs-web-1 --region <region>",
 		row: func(x component) (any, []string) {
 			v := backendViewOf(x.obj.(*compute.BackendService))
 			var groups []string
@@ -515,10 +568,10 @@ func newBackendServiceCmd(rt *app.Runtime) *cobra.Command {
 }
 
 func newForwardingRuleCmd(rt *app.Runtime) *cobra.Command {
-	return newComponentCmd(rt, componentSpec{kind: kindRule, use: "forwarding-rule", plural: "forwarding rules",
-		short:   "Forwarding rules of load balancers (regional and global)",
+	return newComponentCmd(rt, componentSpec{kind: kindRule, use: "forwarding-rule", noun: "forwarding rule", plural: "forwarding rules",
+		about:   "A forwarding rule is the front end of a load balancer: its IP address and port.",
+		sample:  "fr-web-1",
 		headers: []string{"NAME", "SCOPE", "REGION", "IP", "PORT", "PROTOCOL", "SCHEME", "TARGET"},
-		example: "  polyctl gcp compute forwarding-rule get fr-web-1",
 		row: func(x component) (any, []string) {
 			v := ruleRowOf(x.obj.(*compute.ForwardingRule))
 			target := v.Target
@@ -537,11 +590,11 @@ func newForwardingRuleCmd(rt *app.Runtime) *cobra.Command {
 }
 
 func newHealthCheckCmd(rt *app.Runtime) *cobra.Command {
-	return newComponentCmd(rt, componentSpec{kind: kindHealthCheck, use: "health-check", plural: "health checks",
-		short:   "Health checks of load balancers (regional and global)",
+	return newComponentCmd(rt, componentSpec{kind: kindHealthCheck, use: "health-check", noun: "health check", plural: "health checks",
+		about:   "A health check probes the instances behind a backend service, to tell which ones may get traffic.",
+		sample:  "check-80",
 		usedBy:  "a backend service",
 		headers: []string{"NAME", "SCOPE", "REGION", "TYPE", "PORT", "INTERVAL", "TIMEOUT"},
-		example: "  polyctl gcp compute health-check get check-80 --region <region>",
 		row: func(x component) (any, []string) {
 			v := healthCheckRowOf(x.obj.(*compute.HealthCheck))
 			return v, []string{v.Name, v.Scope, dash(v.Region), v.Type, dash(v.Port), strconv.FormatInt(v.Interval, 10) + "s", strconv.FormatInt(v.Timeout, 10) + "s"}
@@ -556,11 +609,11 @@ func newHealthCheckCmd(rt *app.Runtime) *cobra.Command {
 }
 
 func newInstanceGroupCmd(rt *app.Runtime) *cobra.Command {
-	return newComponentCmd(rt, componentSpec{kind: kindInstanceGroup, use: "instance-group", plural: "instance groups", zonal: true,
-		short:   "Unmanaged instance groups (zonal) behind load balancers",
+	return newComponentCmd(rt, componentSpec{kind: kindInstanceGroup, use: "instance-group", noun: "instance group", plural: "instance groups", zonal: true,
+		about:   "An unmanaged instance group holds the instances of one zone that a backend service sends traffic to.",
+		sample:  "ig-web-1",
 		usedBy:  "a backend service",
 		headers: []string{"NAME", "ZONE", "SIZE", "NAMED-PORTS", "NETWORK"},
-		example: "  polyctl gcp compute instance-group get ig-web-1 --zone <zone>",
 		row: func(x component) (any, []string) {
 			v := groupRowOf(x.obj.(*compute.InstanceGroup))
 			return v, []string{v.Name, v.Zone, strconv.FormatInt(v.Size, 10), dash(strings.Join(v.NamedPorts, ",")), dash(v.Network)}

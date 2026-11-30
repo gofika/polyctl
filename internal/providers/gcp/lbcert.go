@@ -345,50 +345,32 @@ func lbCertSetCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "set <lb>",
-		Short: "Put the certificate of a domain on the HTTPS proxies of a load balancer, renewing it first when needed",
-		Long: `Put the certificate of --domain on the target HTTPS proxies of a load balancer.
-<lb> is a forwarding rule name or the load balancer name (its URL map); the
-inventory and the URL maps of the selected GCP accounts tell which project and
-scope hold it (several are a pick on a terminal and exit code 5 otherwise:
-pass --profile, --project, --region or --global; none is exit code 4).
+		Short: "Put the certificate of a domain on a load balancer",
+		Long: help(docLBCert,
+			`Put the certificate of --domain on the HTTPS proxies of a load balancer.`,
+			`Where the certificate comes from:
+  - the certificate store of "polyctl cert", by default. It is issued
+    or renewed first when it has --days days left or fewer.
+  - --cert-file and --key-file, when you pass them. They must cover
+    --domain.`,
+			`What it changes:
+  - The certificate is uploaded as {slug}-cert-{YYYYMMDD}.
+  - On every HTTPS proxy it replaces the certificates of that domain;
+    those of other domains stay. The replaced ones are deleted, unless
+    you pass --keep-old.
+  - A regional load balancer that serves HTTP only gets an HTTPS proxy
+    and a forwarding rule for port 443, on the IP of port 80. --new-ip
+    gives port 443 a new IP instead.`,
+			lbArgHelp("<lb>"),
+			`In scripts:
+  <lb> and --domain are required (exit code 2 without them).`),
+		Example: `  # the certificate of the store, renewed when due; show the plan first
+  polyctl gcp compute load-balancer cert set lb-web-1 --domain example.com \
+    --dry-run
 
-The certificate is --cert-file and --key-file (checked as for ssl-certificate
-create, and it must cover --domain; exit code 2 otherwise), or by default the
-certificate of the local store (polyctl cert ensure), issued or renewed first
-when it has --days days left or fewer (default cert.renew_days, 30). A domain
-whose DNS account polyctl does not hold cannot be issued: exit code 1, pass
-the files instead.
-
-Every HTTPS proxy that uses the URL map is switched as in ssl-certificate
-update: a new certificate {slug}-cert-{YYYYMMDD} (naming.gcp_ssl_certificate,
--2, -3... when needed) is created in the scope of the load balancer, the
-certificates of the domain on the proxy are replaced by it (other domains
-stay), and the replaced ones are deleted unless --keep-old (one still used
-elsewhere is skipped). A proxy that already holds the same leaf is unchanged.
-
-A regional load balancer with only an HTTP proxy is upgraded: an HTTPS proxy
-(the HTTP proxy name with gcp_proxy_prefix followed by https-, proxy-web-1 ->
-proxy-https-web-1) on the same URL map, and a :443 forwarding rule (fr-web-1
--> fr-https-web-1) on the IP of the :80 rule, whose ephemeral IP is reserved
-as the static address <lb>-ip first, so that both ports keep one IP (for
-an internal load balancer an internal SHARED_LOADBALANCER_VIP address in the
-:80 rule's subnetwork; an internal address of another purpose already
-holding the IP is exit code 1 before anything is written); --new-ip gives the :443 rule a new ephemeral IP instead (DNS then has to
-change). The :80 rule's labels are copied. A global load balancer without an
-HTTPS proxy is exit code 1. A regional load balancer whose HTTPS proxy has no
-:443 rule gets one the same way.
-
-The certificate and proxy operations are always waited for; --no-wait
-returns once a new :443 forwarding rule was requested (--timeout bounds each
-wait, 10m). --dry-run checks the store without issuing anything and reads
-everything, reporting what would be done.
-
-On a terminal, without <lb> the HTTP(S) load balancers of the selected
-accounts are offered (a global one only with an HTTPS proxy), and without
---domain the domains of the certificates on its HTTPS proxies and of the
-local store, or another domain, typed.`,
-		Example: `  polyctl gcp compute load-balancer cert set lb-web-1 --domain example.com --dry-run
-  polyctl gcp compute load-balancer cert set lb-web-1 --domain www.example.com --cert-file fullchain.pem --key-file privkey.pem`,
+  # a certificate from files
+  polyctl gcp compute load-balancer cert set lb-web-1 \
+    --domain www.example.com --cert-file fullchain.pem --key-file privkey.pem`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -474,13 +456,13 @@ local store, or another domain, typed.`,
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&o.domain, "domain", "", "domain of the certificate (example.com, *.example.com); required")
-	cmd.Flags().StringVar(&certFile, "cert-file", "", "PEM chain, leaf first, instead of the local store; @- reads stdin")
-	cmd.Flags().StringVar(&keyFile, "key-file", "", "unencrypted PEM private key (with --cert-file); @- reads stdin")
-	cmd.Flags().IntVar(&days, "days", 30, "renew the certificate of the local store when it has this many whole days left or fewer (default: cert.renew_days)")
-	cmd.Flags().BoolVar(&o.newIP, "new-ip", false, "give a new :443 forwarding rule a new ephemeral IP instead of the IP of the :80 rule")
-	cmd.Flags().BoolVar(&o.keepOld, "keep-old", false, "keep the replaced certificates")
-	sf.register(cmd, "load balancer (to choose among load balancers of one name)")
+	cmd.Flags().StringVar(&o.domain, "domain", "", "domain of the certificate, such as example.com or *.example.com")
+	cmd.Flags().StringVar(&certFile, "cert-file", "", "PEM file of the chain, leaf first, instead of the certificate store; @- reads stdin")
+	cmd.Flags().StringVar(&keyFile, "key-file", "", "PEM file of the unencrypted private key, with --cert-file; @- reads stdin")
+	cmd.Flags().IntVar(&days, "days", 30, "days left at which a certificate of the store is renewed first; config: cert.renew_days")
+	cmd.Flags().BoolVar(&o.newIP, "new-ip", false, "give port 443 of an HTTP-only load balancer a new IP instead of the IP of port 80")
+	cmd.Flags().BoolVar(&o.keepOld, "keep-old", false, "keep the certificates this one replaces")
+	sf.register(cmd, "load balancer")
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
 }

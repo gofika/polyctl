@@ -21,8 +21,27 @@ import (
 )
 
 func newLoadBalancerCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{Use: "load-balancer", Short: "Load balancers: a forwarding rule and the chain behind it"}
-	certCmd := &cobra.Command{Use: "cert", Short: "Certificates of the target HTTPS proxies of a load balancer"}
+	cmd := &cobra.Command{
+		Use:   "load-balancer",
+		Short: "Build, inspect and delete load balancers and set their certificates",
+		Long: help(docLoadBalancers,
+			`Manage load balancers. In Compute Engine a load balancer is a chain: a
+forwarding rule, a target proxy, a URL map, a backend service, and the
+instance groups and health checks behind it.`,
+			`Start here:
+  polyctl gcp compute load-balancer list               list them
+  polyctl gcp compute load-balancer get <name>         show the whole chain
+  polyctl gcp compute load-balancer ensure <instance>  build one`,
+			lbNameHelp,
+			`The parts have commands of their own, next to load-balancer:
+backend-service, forwarding-rule, health-check and instance-group.`),
+	}
+	certCmd := &cobra.Command{
+		Use:   "cert",
+		Short: "Set the certificate of a load balancer",
+		Long: help(docLBCert,
+			`Manage the certificates on the HTTPS proxies of a load balancer.`),
+	}
 	certCmd.AddCommand(lbCertSetCmd(rt))
 	cmd.AddCommand(lbEnsureCmd(rt), lbListCmd(rt), lbGetCmd(rt), lbDeleteCmd(rt), certCmd)
 	return cmd
@@ -51,58 +70,43 @@ func lbEnsureCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "ensure <instance>",
-		Short: "Build or complete a regional external load balancer in front of an instance",
-		Long: `Build, or complete, a regional external load balancer (EXTERNAL_MANAGED,
-premium tier) in front of an existing instance. <instance> is the instance
-(name or id; the inventory tells its project and zone, and --zone, --region
-and --profile that disagree with it are noted and the instance's own values
-used); the load balancer goes into the instance's region and network.
+		Short: "Build or complete a load balancer in front of an instance",
+		Long: help(docLBEnsure,
+			`Build a regional external load balancer in front of an instance, or
+complete one. What is there already is left alone: you can run it again
+at any time.`,
+			`<instance> is the name or the id of the instance. The load balancer goes
+to its project, region and network.`,
+			`What it needs:
+  --protocol         http, https or tcp
+  --port             for tcp; http uses 80 and https 443
+  --ssl-certificate  for https: a regional certificate of that region
+  a proxy-only subnetwork of the network in the region`,
+			`What it creates, when it is missing:
+  - the firewall rule for health checks, and its tag on the instance
+  - a TCP health check, and an instance group with the instance in it
+  - a backend service and, for http and https, a URL map
+  - a target proxy and the forwarding rule, on a temporary IP or on
+    the static address --address
+The load balancer is named lb-<instance>; --name gives another name.`,
+			`On a terminal:
+  A missing instance, protocol, port or certificate is asked for.`,
+			`In scripts:
+  The instance and --protocol are required, with what the protocol
+  needs (exit code 2 without them).`,
+			`The command waits for each step, then up to --health-timeout for a
+healthy backend. For ports 80 and 443, run it once with http and once
+with https: the two share the backend.`),
+		Example: `  # show the plan, change nothing
+  polyctl gcp compute load-balancer ensure web-1 --protocol http --dry-run
 
-Components, each read first: created when missing, completed in place where
-that is safe, otherwise compared (a difference polyctl cannot change in
-place is exit code 1, and nothing is ever deleted or rolled back):
-  - the health check firewall rule allow-lb-health-check-{network} and the
-    network tag lb-health-check on the instance (as firewall ensure --preset
-    lb-health-check does; a missing permission is skipped with a warning);
-  - the regional TCP health check check-{port} (--health-check-name), shared
-    by load balancers of the region;
-  - the zonal instance group ig-{instance} with the named port of the backend
-    (http:80 for HTTP(S) on port 80, else port-{port}:{port}; other named
-    ports are kept) and the instance as member. An instance already in an
-    instance group a backend service uses keeps that group: an instance may
-    belong to one such group only;
-  - the backend service bs-{instance} (tcp: bs-tcp-{instance}); a backend
-    service without the instance group gets it added;
-  - http and https: the URL map lb-{instance} and the target proxy
-    proxy-{instance} (https: proxy-https-{instance} with --ssl-certificate,
-    an existing regional certificate); tcp: the target TCP proxy
-    proxy-tcp-{instance};
-  - the forwarding rule fr-{instance} (https: fr-https-, tcp: fr-tcp-) on
-    --port, on the static address --address (reserved when missing) or an
-    ephemeral IP, labelled polyctl-lb={lb-name}.
---name names the load balancer (default lb-{instance}, tcp lb-tcp-{instance};
-naming.gcp_*_prefix change the prefixes) and the other components follow it.
-A proxy-only subnetwork (purpose REGIONAL_MANAGED_PROXY, role ACTIVE) of the
-network in the region must exist: none is exit code 1 before anything is
-written. Run ensure twice, with http and https, for both ports: they share
-the URL map, backend service and instance group.
+  # HTTPS, with a certificate of the region
+  polyctl gcp compute load-balancer ensure web-1 --protocol https \
+    --ssl-certificate web-example-com-cert-20261117
 
-Every operation is waited for (--timeout bounds each one, 10m), since each
-component needs the previous one. Then http and https wait up to
---health-timeout (3m) for a HEALTHY backend; running out of time is a
-warning with a checklist, not an error. --no-wait skips that wait.
---dry-run runs every read and reports what would be created.
-
-On a terminal, what is missing is asked: the instance, from the running
-instances of the selected accounts; the protocol (http preselected); the
-port of a tcp load balancer, checked as it is typed; for https the
-certificate, from the unexpired certificates of the instance's region, or
-"Create a new certificate..." (from polyctl's certificate store or files,
-its name proposed from naming.gcp_ssl_certificate), created as the first
-step of the plan.`,
-		Example: `  polyctl gcp compute load-balancer ensure web-1 --protocol http --dry-run
-  polyctl gcp compute load-balancer ensure web-1 --protocol https --ssl-certificate web-example-com-cert-20261117
-  polyctl gcp compute load-balancer ensure db-1 --protocol tcp --port 3306 --address lb-tcp-db-1-ip -o json`,
+  # TCP on a static address
+  polyctl gcp compute load-balancer ensure db-1 --protocol tcp --port 3306 \
+    --address lb-tcp-db-1-ip`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -241,18 +245,18 @@ step of the plan.`,
 		},
 	}
 	fl := cmd.Flags()
-	fl.StringVar(&protocol, "protocol", "", "front end protocol: http, https or tcp (required)")
-	fl.Int64Var(&port, "port", 0, "port of the forwarding rule (default 80 for http, 443 for https; required for tcp)")
-	fl.Int64Var(&backendPort, "backend-port", 0, "port the instance serves on, which names the named port (default 80 for http and https, --port for tcp)")
-	fl.StringVar(&name, "name", "", "load balancer name (default lb-{instance}, tcp lb-tcp-{instance}); the other components follow it")
-	fl.Int64Var(&checkPort, "health-check-port", 0, "port the TCP health check probes (default: the backend port)")
-	fl.StringVar(&checkName, "health-check-name", "", "regional health check name (default check-{health-check-port})")
-	fl.StringVar(&sslCert, "ssl-certificate", "", "existing regional SSL certificate of the HTTPS proxy (required for https)")
-	fl.StringVar(&backendProtocol, "backend-protocol", "", "with --protocol https: http (default, TLS ends at the load balancer) or https")
-	fl.StringVar(&address, "address", "", "regional static external address of the forwarding rule, reserved when missing (recommended name: {lb-name}-ip; default: an ephemeral IP)")
-	fl.StringVar(&zone, "zone", "", "zone of the instance; only an instance in this zone is used (default: from the inventory)")
-	fl.StringVar(&region, "region", "", "region of the instance (only checked: the instance's region is used)")
-	fl.DurationVar(&healthTimeout, "health-timeout", defaultHealthTimeout, "how long http and https wait for a HEALTHY backend")
+	fl.StringVar(&protocol, "protocol", "", "protocol of the front end: http|https|tcp")
+	fl.Int64Var(&port, "port", 0, "port of the front end (default: 80 for http, 443 for https; tcp needs it)")
+	fl.Int64Var(&backendPort, "backend-port", 0, "port the instance serves on (default: 80 for http and https, --port for tcp)")
+	fl.StringVar(&name, "name", "", "name of the load balancer, which its parts follow (default: lb-{instance})")
+	fl.Int64Var(&checkPort, "health-check-port", 0, "port the health check probes (default: the backend port)")
+	fl.StringVar(&checkName, "health-check-name", "", "name of the health check (default: check-{port})")
+	fl.StringVar(&sslCert, "ssl-certificate", "", "regional SSL certificate of the HTTPS proxy; https needs it")
+	fl.StringVar(&backendProtocol, "backend-protocol", "", "with https: protocol to the instance, http|https (default: http, TLS ends here)")
+	fl.StringVar(&address, "address", "", "static address of the front end, reserved when missing (default: a temporary IP)")
+	fl.StringVar(&zone, "zone", "", instanceZoneFlag)
+	fl.StringVar(&region, "region", "", "region you expect the instance in; a different one is noted and not used")
+	fl.DurationVar(&healthTimeout, "health-timeout", defaultHealthTimeout, "how long http and https wait for a healthy backend, as a duration such as 3m")
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
 }
@@ -301,16 +305,19 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 	var sf scopeFlags
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the load balancers of the enabled projects, one row per forwarding rule",
-		Long: `List the load balancers of the enabled projects, read live: one row per forwarding rule,
-named after its load balancer (the polyctl-lb label of the rule, else the URL
-map of its target proxy, else the rule's own name), with the protocol, IP,
-port, backend services and the health of their instances (HEALTHY, 1/2
-HEALTHY, UNHEALTHY, "no status yet" for a backend that just joined, "-" when
-it cannot be read). Every scope by default; --region or --global narrows it.
-No load balancer is exit code 0 with an empty list and a note.`,
-		Example: "  polyctl gcp compute load-balancer list -o json",
-		Args:    cobra.NoArgs,
+		Short: "List the load balancers of the enabled projects",
+		Long: help(docLBInspect,
+			`List the load balancers of every enabled project, one row per forwarding
+rule, with the protocol, IP, port, backend services and their health.`,
+			`HEALTH is HEALTHY, UNHEALTHY or a count such as 1/2 HEALTHY: the
+instances of the backend services that pass their health check.`,
+			`--region or --global lists one scope instead of all of them.`,
+			readLiveHelp),
+		Example: `  polyctl gcp compute load-balancer list
+
+  # the load balancers of one region, as JSON
+  polyctl gcp compute load-balancer list --region us-central1 -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			region, all, err := sf.resolve(false)
@@ -374,7 +381,7 @@ No load balancer is exit code 0 with an empty list and a note.`,
 			})
 		},
 	}
-	sf.register(cmd, "load balancer (default: every scope)")
+	sf.registerList(cmd, "load balancers")
 	return cmd
 }
 
@@ -762,19 +769,18 @@ func lbGetCmd(rt *app.Runtime) *cobra.Command {
 	var sf scopeFlags
 	cmd := &cobra.Command{
 		Use:   "get <name>",
-		Short: "Show a load balancer with its whole chain of components",
-		Long: `Show a load balancer: its forwarding rules, target proxies, URL map, backend
-services (with the health of their instances), health checks and instance
-groups with their named ports and members. <name> is the load balancer name
-(the polyctl-lb label of its forwarding rules, else the URL map name, else
-the forwarding rule name) or the name of one of its forwarding rules; the
-inventory tells which account holds it (synced once when unknown), then
-everything is read live. Several matches, a regional and a global load
-balancer of one name included, are exit code 5 (pass --profile, --project,
---region or --global; a terminal lets you choose); none is exit code 4. On a terminal, without <name> the load balancers of
-the selected accounts are offered.`,
-		Example: "  polyctl gcp compute load-balancer get lb-web-1 -o json",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+		Short: "Show a load balancer with every part of its chain",
+		Long: help(docLBInspect,
+			`Show a load balancer with every part of its chain: forwarding rules,
+target proxies, URL map, backend services with the health of their
+instances, health checks, and instance groups with their members.`,
+			lbArgHelp("<name>"),
+			readLiveHelp),
+		Example: `  polyctl gcp compute load-balancer get lb-web-1
+
+  # the regional one of two with that name, as JSON
+  polyctl gcp compute load-balancer get lb-web-1 --region us-central1 -o json`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			region, all, err := sf.resolve(false)
@@ -789,7 +795,7 @@ the selected accounts are offered.`,
 			return rt.Render(d, func() output.Grid { return lbDetailGrid(d) })
 		},
 	}
-	sf.register(cmd, "load balancer (to choose among load balancers of one name)")
+	sf.register(cmd, "load balancer")
 	return cmd
 }
 
@@ -911,21 +917,26 @@ func lbDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var timeout time.Duration
 	cmd := &cobra.Command{
 		Use:   "delete <name>",
-		Short: "Delete a load balancer: its forwarding rules, proxies, URL map and backend services (asks first)",
-		Long: `Delete a load balancer (found like get finds it): its forwarding rules, then
-the target proxies, URL map and backend services that only those forwarding
-rules reach, in that order, waiting for each operation (--timeout, 10m). A
-component something else still uses is kept and reported skipped. Instance
-groups, health checks, firewall rules and static addresses are never deleted:
-other load balancers may share them (delete them with their own commands).
-An ephemeral IP goes with its forwarding rule.
+		Short: "Delete a load balancer and the parts only it uses",
+		Long: help(docLBInspect,
+			`Delete a load balancer: its forwarding rules, then the target proxies,
+URL map and backend services that only they use. An IP address that is
+not static goes with its forwarding rule.`,
+			`What stays:
+  - a part that something else still uses, reported as skipped
+  - instance groups, health checks, firewall rules and static
+    addresses, which other load balancers may share: delete them with
+    their own commands`,
+			lbArgHelp("<name>"),
+			confirmHelp("  The parts are shown, and you confirm the deletion.")),
+		Example: `  polyctl gcp compute load-balancer delete lb-web-1
 
-The components are shown first, then a confirmation is asked (default no;
---yes skips it, and the non-interactive flow needs --yes). --dry-run reports
-what would be deleted. On a terminal, without <name> the load balancers of
-the selected accounts are offered.`,
-		Example: "  polyctl gcp compute load-balancer delete lb-web-1 --yes",
-		Args:    app.ArgsOrInteractive(rt, 1, nil),
+  # in a script: no question
+  polyctl gcp compute load-balancer delete lb-web-1 --yes
+
+  # show what would be deleted, and delete nothing
+  polyctl gcp compute load-balancer delete lb-web-1 --dry-run`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if timeout <= 0 {
@@ -997,7 +1008,7 @@ the selected accounts are offered.`,
 			return err
 		},
 	}
-	sf.register(cmd, "load balancer (to choose among load balancers of one name)")
-	cmd.Flags().DurationVar(&timeout, "timeout", app.DefaultWaitTimeout, "upper bound of the wait for each deletion (a Go duration such as 90s or 10m)")
+	sf.register(cmd, "load balancer")
+	cmd.Flags().DurationVar(&timeout, "timeout", app.DefaultWaitTimeout, deleteTimeoutFlag)
 	return cmd
 }
