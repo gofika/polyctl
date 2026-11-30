@@ -241,12 +241,6 @@ var helpStyleTodo = map[string]bool{
 	"polyctl completion powershell": true,
 	"polyctl completion zsh":        true,
 
-	// domain
-	"polyctl domain info":     true,
-	"polyctl domain ns check": true,
-	"polyctl domain ns get":   true,
-	"polyctl domain which":    true,
-
 	// find
 	"polyctl find": true,
 

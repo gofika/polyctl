@@ -19,10 +19,27 @@ import (
 func newDomainCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "domain",
-		Short: "Platform-neutral domain management (auto-routed by domain)",
+		Short: "Inspect domains and set their nameservers on any platform",
+		Long: `Look up the domains of your accounts and manage their nameservers at
+the registrar. polyctl finds the account that holds a domain in the
+local inventory; --profile and --platform choose when several do.
+
+Start here:
+  polyctl domain list                  list the domains and zones you have
+  polyctl domain info example.com      show its registration and DNS zone
+  polyctl domain ns check example.com  check that its delegation is right
+
+Details: docs/commands.md#domains`,
 	}
 	addRouteFlags(rt, cmd)
-	ns := &cobra.Command{Use: "ns", Short: "Manage nameservers at the registrar and check the delegation"}
+	ns := &cobra.Command{
+		Use:   "ns",
+		Short: "Read, set and check the nameservers of a domain",
+		Long: `Read and set the nameservers of a domain at its registrar, and check
+that the delegation points at the zone that should serve it.
+
+Details: docs/commands.md#domains`,
+	}
 	ns.AddCommand(newDomainNSSetCmd(rt), newDomainNSGetCmd(rt), newDomainNSCheckCmd(rt))
 	cmd.AddCommand(newDomainInfoCmd(rt), ns, newDomainWhichCmd(rt), newDomainIndexCmd(rt), newDomainListCmd(rt))
 	return cmd
@@ -76,8 +93,20 @@ func loadDomain(cmd *cobra.Command, rt *app.Runtime, t *app.Target) (*platform.D
 
 func newDomainInfoCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
-		Use:               "info <domain>",
-		Short:             "Show registrar details and the DNS zone of a domain",
+		Use:   "info <domain>",
+		Short: "Show the registration and the DNS zone of a domain",
+		Long: `Show what the registrar knows about <domain> (status, expiry,
+auto-renewal, lock, privacy, nameservers) and the DNS zone that serves
+it, with the nameservers of the zone.
+
+A part that none of your accounts holds is left out, with a note on
+stderr: a domain registered elsewhere shows its zone only.
+
+Details: docs/commands.md#domains`,
+		Example: `  polyctl domain info example.com
+
+  # read the registration from the registrar again
+  polyctl domain info example.com --refresh`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeDomains(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -175,8 +204,14 @@ func newDomainInfoCmd(rt *app.Runtime) *cobra.Command {
 
 func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
-		Use:               "get <domain>",
-		Short:             "Show the nameservers set at the registrar",
+		Use:   "get <domain>",
+		Short: "Show the nameservers set at the registrar",
+		Long: `Show the nameservers of <domain> as they are set at its registrar.
+To compare them with the DNS zone and with what resolvers return, use
+"polyctl domain ns check".
+
+Details: docs/commands.md#domains`,
+		Example:           `  polyctl domain ns get example.com`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeDomains(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -206,10 +241,22 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 
 func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:               "set <domain> <nameserver>...",
-		Short:             "Set the nameservers at the registrar",
-		Long:              "Replace the nameservers of <domain> at its registrar with the ones given.\n" + app.NameserverHelp,
-		Example:           "  polyctl domain ns set example.com ns1.example.net ns2.example.net",
+		Use:   "set <domain> <nameserver>...",
+		Short: "Set the nameservers of a domain at its registrar",
+		Long: "Replace the nameservers of <domain> at its registrar with the ones given.\n" + app.NameserverHelp + `
+
+The change is made at once, without a question: --dry-run shows it
+first.
+
+On a terminal:
+  Leave out the nameservers to choose those of a DNS zone of the domain
+  in your accounts, or to type them.
+
+Details: docs/commands.md#domains`,
+		Example: `  polyctl domain ns set example.com ns1.example.net ns2.example.net
+
+  # show the change and make none
+  polyctl domain ns set example.com ns1.example.net,ns2.example.net --dry-run`,
 		Args:              app.NameserverArgsOrInteractive(rt),
 		ValidArgsFunction: completeDomains(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -308,10 +355,19 @@ func reindexZonesAfterNSChange(ctx context.Context, rt *app.Runtime, t *app.Targ
 func newDomainWhichCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "which <domain>",
-		Short: "Show which accounts own a domain (registrar and DNS zone)",
-		Long: "Show every account that owns a domain, as a registrar or as a DNS zone.\n" +
-			"--profile and --platform narrow the list to the owners in that profile and\n" +
-			"on that platform, as on domain list; without them every owner is shown.",
+		Short: "Show which accounts hold a domain, as registrar or as DNS zone",
+		Long: `Show every account that holds <domain> or a parent of it, as a
+registered domain or as a DNS zone. Use it when a command goes to an
+account you did not expect, or says that the owner is ambiguous.
+
+--profile and --platform narrow the list to their accounts. A domain
+that no account holds is exit code 4.
+
+Details: docs/commands.md#domains`,
+		Example: `  polyctl domain which www.example.com
+
+  # only the owners on one platform
+  polyctl domain which example.com --platform cloudflare`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeDomains(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -409,10 +465,20 @@ func newDomainWhichCmd(rt *app.Runtime) *cobra.Command {
 func newDomainIndexCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "index",
-		Short: "Scan every domain-capable account and rebuild the domain index",
-		Long: "Fetch zones and registered domains from every domain-capable account (or\n" +
-			"those selected with --profile / --platform) and rebuild the domain index.\n" +
-			"When there is no such account nothing is indexed, which is not an error.",
+		Short: "Rebuild the index of the domains and zones each account holds",
+		Long: `Fetch the registered domains and the DNS zones of your accounts and
+store which account holds which. The dns, domain and cert commands find
+the account of a domain in this list, the domain index.
+
+polyctl builds the index by itself the first time a domain is looked
+up. Run this command when domains or zones were added, moved or removed
+since. --profile and --platform narrow the accounts that are asked.
+
+Details: docs/commands.md#domains`,
+		Example: `  polyctl domain index
+
+  # only the accounts of one profile
+  polyctl domain index --profile acme`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if rt.Flags.Offline {
@@ -453,8 +519,20 @@ func newDomainIndexCmd(rt *app.Runtime) *cobra.Command {
 func newDomainListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List every indexed domain and zone across all accounts",
-		Args:  cobra.NoArgs,
+		Short: "List the domains and zones of every account",
+		Long: `List the registered domains and the DNS zones in the domain index:
+the name, its kind (domain or zone), the platform, the profile and the
+id of the resource.
+
+The list is the index as it stands; --refresh fetches it from the
+platforms first. --profile and --platform narrow the list.
+
+Details: docs/commands.md#domains`,
+		Example: `  polyctl domain list
+
+  # fetch from the platforms first, and show one platform only
+  polyctl domain list --refresh --platform cloudflare`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			only, err := rt.RoutePlatform()
 			if err != nil {
@@ -531,20 +609,33 @@ func newDomainNSCheckCmd(rt *app.Runtime) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "check <domain>",
-		Short: "Compare the nameservers at the registrar, in the hosted zone and as resolvers see them",
-		Long: "Compare three sets of nameservers of a domain: the ones set at its registrar, the\n" +
-			"ones its hosted DNS zone was assigned (every zone of the domain in every\n" +
-			"selected account is listed), and the ones public resolvers return now. A name\n" +
-			"below a registered domain is checked as that registered domain. The status is\n" +
-			"ok, partial, mismatch, no-zone, no-live or unknown; it is a report, so the exit\n" +
-			"code is 0 whatever the status (read status from -o json in scripts). The\n" +
-			"exception: when every requested side (registrar, zone, live lookup) failed,\n" +
-			"the report is still printed and the exit code is 1, or 3 when a side failed\n" +
-			"for credentials or permissions.",
-		Example: "  polyctl domain ns check example.com\n" +
-			"  polyctl domain ns check www.example.com -o json\n" +
-			"  polyctl domain ns check example.com --resolver 223.5.5.5,114.114.114.114\n" +
-			"  polyctl domain ns check example.com --no-registrar",
+		Short: "Check the delegation: registrar, hosted zone and live nameservers",
+		Long: `Compare three sets of nameservers of <domain>, to tell who serves it
+and whether the delegation is in place:
+
+  registrar  the ones set at its registrar
+  zone       the ones its hosted DNS zone was assigned
+  live       the ones public resolvers return now
+
+The status is ok, partial, mismatch, no-zone, no-live or unknown. A
+name below a registered domain is checked as that domain.
+
+In scripts:
+  The exit code is 0 whatever the status: read "status" from -o json.
+  It is 1 only when every side failed, or 3 when a side failed for
+  credentials or permissions.
+
+Details: docs/commands.md#domain-ns-check`,
+		Example: `  polyctl domain ns check example.com
+
+  # in a script: read "status" from the JSON
+  polyctl domain ns check www.example.com -o json
+
+  # ask other resolvers
+  polyctl domain ns check example.com --resolver 223.5.5.5,114.114.114.114
+
+  # registered elsewhere: compare the zone and the live nameservers only
+  polyctl domain ns check example.com --no-registrar`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeDomains(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -591,8 +682,8 @@ func newDomainNSCheckCmd(rt *app.Runtime) *cobra.Command {
 			return res.Failed
 		},
 	}
-	cmd.Flags().StringSliceVar(&resolvers, "resolver", nil, "recursive resolvers to ask, in order: IP or IP:port, comma-separated or repeated (default 1.1.1.1,1.0.0.1,8.8.8.8,8.8.4.4, or dns.resolvers)")
-	cmd.Flags().DurationVar(&timeout, "timeout", platform.DefaultNSTimeout, "timeout of one DNS query (or dns.timeout)")
+	cmd.Flags().StringSliceVar(&resolvers, "resolver", nil, "resolvers to ask, in order: <ip> or <ip:port>, comma-separated; else dns.resolvers")
+	cmd.Flags().DurationVar(&timeout, "timeout", platform.DefaultNSTimeout, "timeout of one DNS query, such as 3s; without it dns.timeout applies")
 	cmd.Flags().BoolVar(&noRegistrar, "no-registrar", false, "skip the registrar side")
 	cmd.Flags().BoolVar(&noZone, "no-zone", false, "skip the hosted zone side")
 	return cmd
