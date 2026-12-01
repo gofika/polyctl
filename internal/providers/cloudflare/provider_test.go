@@ -309,6 +309,9 @@ func (f *fakeCF) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		case parts[1] == "purge_cache":
 			f.ok(w, map[string]any{"id": zoneID})
+		case parts[1] == "rulesets":
+			// The fake grants no rule permission.
+			f.fail(w, 403, 10000, "Authentication error")
 		case parts[1] == "settings" && len(parts) == 3:
 			val := "full"
 			if parts[2] == "development_mode" {

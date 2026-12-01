@@ -219,6 +219,14 @@ func TestCLIBrowserLogin(t *testing.T) {
 	_, stdout, stderr = e.run(false, "-v", "auth", "list", "-o", "yaml")
 	e.noSecrets("auth list", stdout, stderr)
 
+	// No scope of the client covers the rules: the refusal says that the
+	// browser login is the reason, and what to log in with.
+	code, _, stderr = e.run(false, "cloudflare", "cache", "rule", "list", "example.com", "--profile", "work")
+	if code != cli.ExitAuth || !strings.Contains(stderr, "a browser login does not cover the cache rules: log cloudflare/work in with an API token that has the Cache Rules edit permission") {
+		t.Errorf("cache rule list with a browser login: exit %d, %q", code, stderr)
+	}
+	e.noSecrets("cache rule list", stderr)
+
 	// An expired access token is renewed by the next command, and stored.
 	sec[cloudflare.SecretExpiry] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	if err := creds.NewFile(e.dir).Set("work/cloudflare", sec); err != nil {
