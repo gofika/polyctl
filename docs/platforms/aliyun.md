@@ -257,7 +257,7 @@ Key pairs are regional: a key used in several regions is imported in each. ECS a
 
 Always read live. Names: up to 128 characters, not starting with `vpc-` / `vsw-`, `http://` or `https://`.
 
-- `vpc list` shows `NAME`, `ID`, `CIDR`, `STATUS`, `DEFAULT`. The default VPC is hidden unless `--all`. `vpc get` adds its vSwitches.
+- `vpc list` shows `NAME`, `ID`, `CIDR`, `STATUS`. The default VPC is hidden unless `--all`, which adds the `DEFAULT` column. `vpc get` adds its vSwitches.
 - `vpc create <name>` uses `--cidr` (default `172.16.0.0/12`; cannot be changed later). An existing name is exit code 1. `--wait` returns once the VPC is `Available` (about 3 seconds). On a terminal a missing name is asked for, with the `naming.aliyun_vpc` name proposed when it is free.
 - `vpc ensure [<name>]` (default `naming.aliyun_vpc`, `{region}-vpc`) creates the VPC if missing, waits until it is `Available` (`--timeout`, default 60s) and ensures a vSwitch in each of `--zones`. An existing VPC is used as it is (its CIDR is not compared; a `Pending` one is waited for, since it refuses vSwitches). With `--no-wait`, vSwitches of a VPC that is not ready yet are `skipped`.
 - `vswitch list` shows `NAME`, `ID`, `VPC`, `ZONE`, `CIDR`, `STATUS`, `AVAILABLE IPS`.

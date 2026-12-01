@@ -292,8 +292,11 @@ func sgDetailGrid(d sgDetail) output.Grid {
 	return g
 }
 
-func sgListGrid(sgs []securityGroup) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "ID", "VPC", "RULES", "DESCRIPTION"}, Empty: "no security groups"}
+// sgListGrid is the table of security-group list. said names the context
+// columns whose value the title says already (--vpc).
+func sgListGrid(sgs []securityGroup, said ...string) output.Grid {
+	g := output.Grid{Headers: []string{"NAME", "ID", "VPC", "RULES", "DESCRIPTION"}, Empty: "no security groups",
+		Context: []string{"VPC"}, Said: said, Optional: []string{"NAME", "DESCRIPTION"}}
 	for _, sg := range sgs {
 		g.Rows = append(g.Rows, []string{sg.Name, sg.ID, sg.VPC, strconv.Itoa(sg.RuleCount), sg.Description})
 	}
@@ -361,15 +364,16 @@ RULES counts the rules of both directions.`,
 				return strings.Compare(a.ID, b.ID)
 			})
 			where := "aliyun/" + prof + "/" + region
+			var said []string
 			if vpc != "" {
 				where += " (" + vpc + ")"
+				said = []string{"VPC"}
 			}
+			title := fmt.Sprintf("%d security group(s) in %s%s", len(sgs), where, cacheNote(cached))
 			if len(sgs) == 0 {
-				rt.Infof("no security groups in %s%s", where, cacheNote(cached))
-			} else {
-				rt.Infof("%d security group(s) in %s%s", len(sgs), where, cacheNote(cached))
+				title = fmt.Sprintf("no security groups in %s%s", where, cacheNote(cached))
 			}
-			return rt.Render(sgs, func() output.Grid { return sgListGrid(sgs) })
+			return rt.RenderTitled(title, sgs, func() output.Grid { return sgListGrid(sgs, said...) })
 		},
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "only the groups of this VPC, by its id")

@@ -398,10 +398,19 @@ func netReadScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScop
 
 // ---------------------------------------------------------------- vpc
 
-func vpcGrid(vpcs []vpcInfo) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "ID", "CIDR", "STATUS", "DEFAULT"}, Empty: "no VPCs"}
+// vpcGrid is the table of vpc list. DEFAULT is a column only when the
+// default VPC is listed (--all): without it no row is the default one.
+func vpcGrid(vpcs []vpcInfo, all bool) output.Grid {
+	g := output.Grid{Headers: []string{"NAME", "ID", "CIDR", "STATUS"}, Empty: "no VPCs", Optional: []string{"NAME"}}
+	if all {
+		g.Headers = append(g.Headers, "DEFAULT")
+	}
 	for _, v := range vpcs {
-		g.Rows = append(g.Rows, []string{orDash(v.Name), v.ID, v.CIDR, v.Status, strconv.FormatBool(v.IsDefault)})
+		row := []string{orDash(v.Name), v.ID, v.CIDR, v.Status}
+		if all {
+			row = append(row, strconv.FormatBool(v.IsDefault))
+		}
+		g.Rows = append(g.Rows, row)
 	}
 	return g
 }
@@ -439,7 +448,7 @@ pass --all.`),
 			} else {
 				rt.Infof("%d VPC(s) in %s", len(vpcs), s.where())
 			}
-			return rt.Render(vpcs, func() output.Grid { return vpcGrid(vpcs) })
+			return rt.Render(vpcs, func() output.Grid { return vpcGrid(vpcs, all) })
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "include the default VPC")
@@ -732,8 +741,11 @@ skipped: run the command again.`),
 
 // ------------------------------------------------------------- vswitch
 
-func vswGrid(list []vSwitch) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "ID", "VPC", "ZONE", "CIDR", "STATUS", "AVAILABLE IPS"}, Empty: "no vSwitches"}
+// vswGrid is the table of vswitch list. said names the context columns
+// whose value the title says already (--vpc).
+func vswGrid(list []vSwitch, said ...string) output.Grid {
+	g := output.Grid{Headers: []string{"NAME", "ID", "VPC", "ZONE", "CIDR", "STATUS", "AVAILABLE IPS"}, Empty: "no vSwitches",
+		Context: []string{"VPC", "ZONE"}, Said: said, Optional: []string{"NAME"}}
 	for _, v := range list {
 		g.Rows = append(g.Rows, []string{orDash(v.Name), v.ID, v.VPC, v.Zone, v.CIDR, v.Status, strconv.FormatInt(v.AvailableIPs, 10)})
 	}
@@ -761,12 +773,14 @@ their VPC, zone, CIDR block and free addresses.`,
 				return err
 			}
 			vpcID, where := "", s.where()
+			var said []string
 			if vpcRef != "" {
 				v, err := resolveVPC(ctx, s, vpcRef)
 				if err != nil {
 					return err
 				}
 				vpcID, where = v.ID, where+" ("+v.ID+")"
+				said = []string{"VPC"}
 			}
 			list, err := s.c.listVSwitches(ctx, s.region, vpcID, "", "")
 			if err != nil {
@@ -775,12 +789,11 @@ their VPC, zone, CIDR block and free addresses.`,
 			if list == nil {
 				list = []vSwitch{}
 			}
+			title := fmt.Sprintf("%d vSwitch(es) in %s", len(list), where)
 			if len(list) == 0 {
-				rt.Infof("no vSwitches in %s", where)
-			} else {
-				rt.Infof("%d vSwitch(es) in %s", len(list), where)
+				title = "no vSwitches in " + where
 			}
-			return rt.Render(list, func() output.Grid { return vswGrid(list) })
+			return rt.RenderTitled(title, list, func() output.Grid { return vswGrid(list, said...) })
 		},
 	}
 	cmd.Flags().StringVar(&vpcRef, "vpc", "", "only the vSwitches of this VPC, <name|id>")
