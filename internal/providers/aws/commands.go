@@ -183,7 +183,7 @@ type zoneResult struct {
 }
 
 func zoneGrid(zones []platform.Zone) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "RECORDS", "NAMESERVERS"}, Empty: "no hosted zones"}
+	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "RECORDS", "NAMESERVERS"}, Empty: "no hosted zones", Optional: []string{"NAMESERVERS"}}
 	for _, z := range zones {
 		g.Rows = append(g.Rows, []string{z.ID, z.Name, z.Status, output.Str(z.Extra["record_count"]), strings.Join(z.Nameservers, ",")})
 	}
@@ -203,7 +203,7 @@ type recordResult struct {
 }
 
 func recordGrid(recs []platform.Record) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "SET", "ID"}, Empty: "no records"}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "SET", "ID"}, Empty: "no records", Optional: []string{"SET"}}
 	for _, r := range recs {
 		content := r.Value
 		if r.Priority != nil {
@@ -768,7 +768,8 @@ type domainResult struct {
 }
 
 func domainGrid(domains []platform.Domain) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "EXPIRES", "AUTO_RENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no registered domains"}
+	g := output.Grid{Headers: []string{"NAME", "EXPIRES", "AUTO_RENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no registered domains",
+		Optional: []string{"EXPIRES", "AUTO_RENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}
 	for _, d := range domains {
 		g.Rows = append(g.Rows, []string{d.Name, d.ExpiresAt, output.Str(d.AutoRenew), output.Str(d.Locked), output.Str(d.Privacy), strings.Join(d.Nameservers, ",")})
 	}
@@ -1046,7 +1047,8 @@ type instanceResult struct {
 }
 
 func instanceGrid(instances []instanceInfo) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "NAME", "STATE", "TYPE", "AZ", "PRIVATE_IP", "PUBLIC_IP"}, Empty: "no instances"}
+	g := output.Grid{Headers: []string{"ID", "NAME", "STATE", "TYPE", "AZ", "PRIVATE_IP", "PUBLIC_IP"}, Empty: "no instances",
+		Context: []string{"AZ"}, Optional: []string{"NAME", "PRIVATE_IP", "PUBLIC_IP"}}
 	for _, i := range instances {
 		g.Rows = append(g.Rows, []string{i.ID, i.Name, i.State, i.Type, i.AZ, i.PrivateIP, i.PublicIP})
 	}
@@ -1168,10 +1170,11 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				}
 				res.Instances = append(res.Instances, i)
 			}
+			title := ""
 			if cached {
-				rt.Infof("%d instance(s) via aws/%s (local inventory)", len(res.Instances), profName)
+				title = fmt.Sprintf("%d instance(s) via aws/%s (local inventory)", len(res.Instances), profName)
 			}
-			return rt.Render(res, func() output.Grid { return instanceGrid(res.Instances) })
+			return rt.RenderTitled(title, res, func() output.Grid { return instanceGrid(res.Instances) })
 		},
 	}
 	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)

@@ -34,7 +34,8 @@ are read from AWS each time.`,
 }
 
 func snapshotListGrid(rows []snapshotInfo) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "VOLUME", "SIZE", "STATE", "PROGRESS", "STARTED", "DESCRIPTION", "NAME"}, Empty: "no snapshots"}
+	g := output.Grid{Headers: []string{"ID", "VOLUME", "SIZE", "STATE", "PROGRESS", "STARTED", "DESCRIPTION", "NAME"}, Empty: "no snapshots",
+		Optional: []string{"VOLUME", "PROGRESS", "STARTED", "DESCRIPTION", "NAME"}}
 	for _, r := range rows {
 		g.Rows = append(g.Rows, []string{r.ID, dashIfEmpty(r.VolumeID), strconv.Itoa(int(r.Size)), r.State, dashIfEmpty(r.Progress),
 			dashIfEmpty(r.StartTime), dashIfEmpty(r.Description), dashIfEmpty(r.Name)})

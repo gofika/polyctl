@@ -365,7 +365,8 @@ func sgDetailGrid(d sgDetail) output.Grid {
 }
 
 func sgListGrid(sgs []platform.SecurityGroup) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "NAME", "VPC", "RULES", "DESCRIPTION"}, Empty: "no security groups"}
+	g := output.Grid{Headers: []string{"ID", "NAME", "VPC", "RULES", "DESCRIPTION"}, Empty: "no security groups",
+		Context: []string{"VPC"}, Optional: []string{"DESCRIPTION"}}
 	for _, sg := range sgs {
 		g.Rows = append(g.Rows, []string{sg.ID, sg.Name, sg.VPC, fmt.Sprint(len(sg.Ingress)), sg.Description})
 	}
@@ -399,7 +400,7 @@ number of ingress rules of each.`,
 			ctx := cmd.Context()
 			filter := platform.SecurityGroupFilter{VPC: vpc, Name: name}
 			var sgs []platform.SecurityGroup
-			var where string
+			var where, title string
 			switch {
 			case instance != "":
 				l, err := resolveInstance(ctx, rt, instance, region, false)
@@ -456,7 +457,7 @@ number of ingress rules of each.`,
 					return strings.Compare(a.ID, b.ID)
 				})
 				if cached {
-					rt.Infof("%d security group(s) via %s (local inventory)", len(sgs), where)
+					title = fmt.Sprintf("%d security group(s) via %s (local inventory)", len(sgs), where)
 				}
 			}
 			if sgs == nil {
@@ -465,7 +466,7 @@ number of ingress rules of each.`,
 			if len(sgs) == 0 {
 				rt.Infof("no security groups via %s", where)
 			}
-			return rt.Render(sgs, func() output.Grid { return sgListGrid(sgs) })
+			return rt.RenderTitled(title, sgs, func() output.Grid { return sgListGrid(sgs) })
 		},
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "only the groups of this VPC")

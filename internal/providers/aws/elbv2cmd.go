@@ -457,7 +457,7 @@ type lbRow struct {
 }
 
 func lbListGrid(rows []lbRow) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "SCHEME", "STATE", "VPC", "DNS"}, Empty: "no load balancers"}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "SCHEME", "STATE", "VPC", "DNS"}, Empty: "no load balancers", Context: []string{"VPC"}, Optional: []string{"DNS"}}
 	for _, r := range rows {
 		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Scheme, r.State, r.VPC, r.DNSName})
 	}
@@ -497,7 +497,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				}
 			}
 			var rows []lbRow
-			var where string
+			var where, title string
 			if region != "" {
 				if rt.Flags.Offline {
 					return app.ErrOffline
@@ -550,7 +550,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					rows = append(rows, lbRow{Name: l.Name, ARN: l.ARN, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VpcID, DNSName: l.DNSName, Region: l.Region})
 				}
 				if cached {
-					rt.Infof("load balancers via %s (local inventory)", where)
+					title = fmt.Sprintf("load balancers via %s (local inventory)", where)
 				}
 			}
 			kept := rows[:0]
@@ -569,9 +569,13 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 			slices.SortFunc(rows, func(a, b lbRow) int { return strings.Compare(a.Name+"|"+a.ARN, b.Name+"|"+b.ARN) })
 			if len(rows) == 0 {
 				rows = []lbRow{}
+				if title != "" {
+					rt.Infof("%s", title)
+					title = ""
+				}
 				rt.Infof("no load balancers via %s", where)
 			}
-			return rt.Render(rows, func() output.Grid { return lbListGrid(rows) })
+			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGrid(rows) })
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only load balancers of this type: network|application")
