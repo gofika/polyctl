@@ -1402,7 +1402,10 @@ type methodFake struct {
 
 func (*methodFake) LoginOptions() []string { return []string{"method"} }
 
-func (*methodFake) LoginMethods(existing map[string]string) (string, []prompt.Option, string) {
+func (*methodFake) LoginMethods(existing, given map[string]string) (string, []prompt.Option, string) {
+	if given["method"] != "" {
+		return "", nil, ""
+	}
 	def := "web"
 	if existing != nil {
 		def = "key"

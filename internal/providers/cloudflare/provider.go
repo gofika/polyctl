@@ -115,7 +115,7 @@ func (*provider) LoginSummary() string { return "approval in the browser, or API
 func (*provider) LoginHelp() string {
 	return `Methods:
   oauth  Approve polyctl in the browser, for a whole account. On a terminal
-         only, where it is the default. It covers zones, DNS records,
+         only, where it is preselected. It covers zones, DNS records,
          cache purge and zone settings; r2, the rule commands and zone
          create / delete need an API token.
   token  An API token you create in the dashboard (the default in
@@ -133,9 +133,9 @@ the default account and the disabled accounts, and the method unless a
 token or --set method is given.
 
 On a terminal:
-  The login opens the browser for the approval; with --set method=token it
-  asks for an API token. When the login sees several accounts, it asks for
-  the default account.
+  The login asks how to log in: in the browser (preselected at a first
+  login) or with an API token. --set method answers the question. When
+  the login sees several accounts, it asks for the default account.
 
 In scripts:
   Pass the token in ` + tokenEnv + ` or with --set token=-; an account
@@ -149,7 +149,7 @@ Environment:
 
 // LoginExample is the Example of `auth login cloudflare --help`.
 func (*provider) LoginExample() string {
-	return `  # on a terminal: approve polyctl in the browser
+	return `  # on a terminal: choose the browser or an API token
   polyctl auth login cloudflare
 
   # on a terminal: log in with an API token, which the login asks for
@@ -261,10 +261,15 @@ func (*provider) OwnerCells(kind platform.ResourceType, id, parentID string, dat
 
 var _ platform.LoginMethodChooser = (*provider)(nil)
 
-// LoginMethods are the two ways to log in, for a flow that cannot take
-// --set method (the menu of auth manage): the browser is the choice of a
-// first login, and an account that is logged in again keeps its method.
-func (*provider) LoginMethods(existing map[string]string) (key string, opts []prompt.Option, def string) {
+// LoginMethods are the two ways to log in, asked for on a terminal: the
+// browser is the choice of a first login, and an account that is logged in
+// again keeps its method. Nothing is asked when --set method or --set token
+// decides, or when CLOUDFLARE_API_TOKEN is set: the login then asks its own
+// question, which lists the same methods beside that token.
+func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
+	if strings.TrimSpace(given["method"]) != "" || given["token"] != "" || strings.TrimSpace(os.Getenv(tokenEnv)) != "" {
+		return "", nil, ""
+	}
 	def = methodOAuth
 	if existing != nil && !isOAuthMethod(existing[metaMethod]) {
 		def = methodToken

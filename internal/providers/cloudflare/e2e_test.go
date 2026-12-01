@@ -20,11 +20,16 @@ import (
 	"github.com/gofika/polyctl/internal/providers/cloudflare"
 )
 
-// terminal is a Picker that is never asked anything: its presence is what
-// makes a run interactive, as a terminal on stdin and stderr would.
+// terminal is a Picker whose presence is what makes a run interactive, as a
+// terminal on stdin and stderr would. It presses Enter at the question for
+// the login method, which takes the preselected one, and is asked nothing
+// else.
 type terminal struct{ t *testing.T }
 
-func (p terminal) Select(title string, _ []prompt.Option, _ string) (string, error) {
+func (p terminal) Select(title string, _ []prompt.Option, def string) (string, error) {
+	if title == "How do you want to log in?" {
+		return def, nil
+	}
 	p.t.Errorf("unexpected question %q", title)
 	return "", prompt.ErrAborted
 }

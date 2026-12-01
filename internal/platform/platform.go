@@ -188,13 +188,15 @@ type LoginInput struct {
 }
 
 // LoginMethodChooser is implemented by providers whose login has several
-// methods and takes none of them from a question of its own: a flow that
-// cannot be given --set (the menu of auth manage) asks with LoginMethods
-// and passes the answer as the option key. existing is the metadata of the
-// account that is logged in again, nil at a first login; def is the method
-// the login takes for it without the option.
+// methods and takes none of them from a question of its own: on a terminal
+// every login (auth login and the menu of auth manage) asks with
+// LoginMethods and passes the answer as the option key. existing is the
+// metadata of the account that is logged in again, nil at a first login;
+// given are the options of the login; def is the method the login takes
+// without the answer. An empty key means there is nothing to ask: the
+// options decide the method, or the provider asks a question of its own.
 type LoginMethodChooser interface {
-	LoginMethods(existing map[string]string) (key string, opts []prompt.Option, def string)
+	LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string)
 }
 
 // IO returns the prompts of the login flow: the shared reader when there is
