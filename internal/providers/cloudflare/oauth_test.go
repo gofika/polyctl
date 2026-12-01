@@ -403,8 +403,8 @@ func TestOAuthLogin(t *testing.T) {
 	if ex, _ := e.as.counts(); ex != 1 {
 		t.Errorf("%d code exchanges, want 1", ex)
 	}
-	if !strings.Contains(stderr, "not published yet") {
-		t.Errorf("the login does not say the client is private: %q", stderr)
+	if strings.Contains(stderr, "not published") || strings.Contains(stderr, "note:") {
+		t.Errorf("the login of a public client prints a note: %q", stderr)
 	}
 }
 
@@ -594,15 +594,14 @@ func TestOAuthLoginExchangeOddAnswers(t *testing.T) {
 	}
 }
 
-// Which method a login uses, for both values of the switch that says the
-// OAuth client is public, in both flows.
+// Which method a login uses, in both flows: on a terminal the browser
+// unless something says otherwise, in scripts an API token only.
 func TestLoginMethodMatrix(t *testing.T) {
 	oauthAcct := map[string]string{metaMethod: "oauth"}
 	tokenAcct := map[string]string{metaMethod: "api_token"}
 	legacyAcct := map[string]string{metaAccountID: "acc1"} // stored by 0.1.x: no method
 	cases := []struct {
 		name        string
-		public      bool
 		interactive bool
 		opts        map[string]string
 		env         string
@@ -611,28 +610,21 @@ func TestLoginMethodMatrix(t *testing.T) {
 		wantToken   string
 		wantErr     []string
 	}{
-		// The client is private (today): exactly the token login of before.
-		{name: "private, interactive", interactive: true, want: methodToken},
-		{name: "private, non-interactive", wantErr: []string{"--set token=-", tokenEnv}},
-		{name: "private, token option", opts: map[string]string{"token": "t"}, want: methodToken, wantToken: "t"},
-		{name: "private, token from env", env: "e", want: methodEnv, wantToken: "e"},
-		{name: "private, interactive, token from env", interactive: true, env: "e", want: methodEnv, wantToken: "e"},
-		{name: "private, explicit oauth", interactive: true, opts: map[string]string{"method": "oauth"}, want: methodOAuth},
-		{name: "private, explicit oauth, non-interactive", opts: map[string]string{"method": "oauth"}, wantErr: []string{"interactive flow only", "--set token=-", tokenEnv}},
-		{name: "private, explicit token", interactive: true, opts: map[string]string{"method": "token"}, want: methodToken},
-		{name: "private, explicit token, non-interactive", opts: map[string]string{"method": "token"}, wantErr: []string{"--set token=-"}},
-		// Once public: the browser is the interactive default only.
-		{name: "public, interactive", public: true, interactive: true, want: methodOAuth},
-		{name: "public, non-interactive", public: true, wantErr: []string{"--set token=-", tokenEnv}},
-		{name: "public, interactive, token option", public: true, interactive: true, opts: map[string]string{"token": "t"}, want: methodToken, wantToken: "t"},
-		{name: "public, interactive, token from env", public: true, interactive: true, env: "e", want: methodEnv, wantToken: "e"},
-		{name: "public, non-interactive, token from env", public: true, env: "e", want: methodEnv, wantToken: "e"},
-		{name: "public, explicit token", public: true, interactive: true, opts: map[string]string{"method": "token"}, want: methodToken},
+		{name: "token option", opts: map[string]string{"token": "t"}, want: methodToken, wantToken: "t"},
+		{name: "explicit oauth", interactive: true, opts: map[string]string{"method": "oauth"}, want: methodOAuth},
+		{name: "explicit oauth, non-interactive", opts: map[string]string{"method": "oauth"}, wantErr: []string{"interactive flow only", "--set token=-", tokenEnv}},
+		{name: "explicit token, non-interactive", opts: map[string]string{"method": "token"}, wantErr: []string{"--set token=-"}},
+		// The browser is the default on a terminal only.
+		{name: "interactive", interactive: true, want: methodOAuth},
+		{name: "non-interactive", wantErr: []string{"--set token=-", tokenEnv}},
+		{name: "interactive, token option", interactive: true, opts: map[string]string{"token": "t"}, want: methodToken, wantToken: "t"},
+		{name: "interactive, token from env", interactive: true, env: "e", want: methodEnv, wantToken: "e"},
+		{name: "non-interactive, token from env", env: "e", want: methodEnv, wantToken: "e"},
+		{name: "explicit token", interactive: true, opts: map[string]string{"method": "token"}, want: methodToken},
 		// The token of the environment is decided on by askEnvToken, in
 		// both flows, unless the command line decides.
 		{name: "explicit token with env token", interactive: true, opts: map[string]string{"method": "token"}, env: "e", want: methodEnv, wantToken: "e"},
 		{name: "again: oauth, env token", interactive: true, existing: oauthAcct, env: "e", want: methodEnv, wantToken: "e"},
-		{name: "public, explicit oauth, non-interactive", public: true, opts: map[string]string{"method": "oauth"}, wantErr: []string{"interactive flow only"}},
 		// The option wins over the environment; a token given with it is a
 		// contradiction.
 		{name: "explicit oauth with env token", interactive: true, opts: map[string]string{"method": "oauth"}, env: "e", want: methodOAuth},
@@ -647,16 +639,13 @@ func TestLoginMethodMatrix(t *testing.T) {
 		{name: "again: oauth, non-interactive", existing: oauthAcct, wantErr: []string{"authorized in a browser", "--set token=-"}},
 		{name: "again: oauth, token given", existing: oauthAcct, opts: map[string]string{"token": "t"}, want: methodToken, wantToken: "t"},
 		{name: "again: oauth, explicit token", interactive: true, existing: oauthAcct, opts: map[string]string{"method": "token"}, want: methodToken},
-		{name: "again: token stays token when public", public: true, interactive: true, existing: tokenAcct, want: methodToken},
-		{name: "again: 0.1.x account stays token when public", public: true, interactive: true, existing: legacyAcct, want: methodToken},
+		{name: "again: token stays token", interactive: true, existing: tokenAcct, want: methodToken},
+		{name: "again: 0.1.x account stays token", interactive: true, existing: legacyAcct, want: methodToken},
 		{name: "again: token to oauth on request", interactive: true, existing: tokenAcct, opts: map[string]string{"method": "oauth"}, want: methodOAuth},
-		{name: "again: token, non-interactive", public: true, existing: tokenAcct, wantErr: []string{"--set token=-"}},
+		{name: "again: token, non-interactive", existing: tokenAcct, wantErr: []string{"--set token=-"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			old := oauthClientPublic
-			oauthClientPublic = tc.public
-			t.Cleanup(func() { oauthClientPublic = old })
 			t.Setenv(tokenEnv, tc.env)
 			in := platform.LoginInput{Interactive: tc.interactive, Options: tc.opts, Existing: tc.existing,
 				Stdin: refusingReader{t}, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
@@ -679,15 +668,35 @@ func TestLoginMethodMatrix(t *testing.T) {
 	}
 }
 
-// The switch is off as shipped: only members of the publisher's account
-// could approve.
-func TestOAuthClientIsNotPublicYet(t *testing.T) {
-	if oauthClientPublic {
-		t.Skip("the OAuth client is public")
-	}
+// The login help presents the browser as the default on a terminal and
+// says what it does not cover.
+func TestLoginHelpPresentsBrowserLogin(t *testing.T) {
 	p := &provider{}
-	if h := strings.Join(strings.Fields(p.LoginHelp()), " "); !strings.Contains(h, "Not open to everybody yet: polyctl's OAuth client is not published") {
-		t.Errorf("the login help does not say that method=oauth is limited: %q", p.LoginHelp())
+	h := strings.Join(strings.Fields(p.LoginHelp()), " ")
+	for _, want := range []string{
+		"oauth Approve polyctl in the browser, for a whole account (the default on a terminal). On a terminal only. It does not cover R2: the r2 commands need an API token.",
+		"token An API token you create in the dashboard (the default in scripts).",
+		"method=oauth|token how to log in",
+		"On a terminal: The login opens the browser for the approval; with --set method=token it asks for an API token.",
+		"In scripts: Pass the token in " + tokenEnv + " or with --set token=-.",
+	} {
+		if !strings.Contains(h, want) {
+			t.Errorf("the login help does not say %q:\n%s", want, p.LoginHelp())
+		}
+	}
+	for _, old := range []string{"not published", "publisher", "Not open to everybody"} {
+		if strings.Contains(h, old) {
+			t.Errorf("the login help describes an unpublished client (%q):\n%s", old, p.LoginHelp())
+		}
+	}
+	if strings.Index(h, " oauth Approve") > strings.Index(h, " token An API token") {
+		t.Errorf("the default method is not listed first:\n%s", p.LoginHelp())
+	}
+	if s := p.LoginSummary(); s != "approval in the browser, or API token" {
+		t.Errorf("login summary = %q", s)
+	}
+	if ex := p.LoginExample(); !strings.HasPrefix(ex, "  # on a terminal: approve polyctl in the browser\n  polyctl auth login cloudflare\n") || !strings.Contains(ex, "polyctl auth login cloudflare --set method=token\n") {
+		t.Errorf("login example:\n%s", ex)
 	}
 	if !reflect.DeepEqual(p.LoginOptions(), []string{"method", "token", "account_id", "disabled_accounts"}) {
 		t.Errorf("login options = %v", p.LoginOptions())
@@ -698,42 +707,56 @@ func TestOAuthClientIsNotPublicYet(t *testing.T) {
 // listens, opens or is printed.
 func TestOAuthLoginNonInteractiveRefused(t *testing.T) {
 	e := newOAuthEnv(t)
-	for _, public := range []bool{false, true} {
-		old := oauthClientPublic
-		oauthClientPublic = public
-		var stderr bytes.Buffer
-		opened := 0
-		_, err := e.p.Login(context.Background(), platform.LoginInput{
-			Options: map[string]string{"method": "oauth"},
-			Stdin:   refusingReader{t}, Stdout: &bytes.Buffer{}, Stderr: &stderr,
-			OpenBrowser: func(string) error { opened++; return nil },
-		})
-		oauthClientPublic = old
-		if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set token=-") {
-			t.Errorf("public=%v: err = %v, want a usage error naming the token", public, err)
-		}
-		if opened != 0 || stderr.Len() != 0 {
-			t.Errorf("public=%v: browser opened %d time(s), stderr %q", public, opened, stderr.String())
-		}
+	var stderr bytes.Buffer
+	opened := 0
+	_, err := e.p.Login(context.Background(), platform.LoginInput{
+		Options: map[string]string{"method": "oauth"},
+		Stdin:   refusingReader{t}, Stdout: &bytes.Buffer{}, Stderr: &stderr,
+		OpenBrowser: func(string) error { opened++; return nil },
+	})
+	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set token=-") {
+		t.Errorf("err = %v, want a usage error naming the token", err)
+	}
+	if opened != 0 || stderr.Len() != 0 {
+		t.Errorf("browser opened %d time(s), stderr %q", opened, stderr.String())
 	}
 	if ex, _ := e.as.counts(); ex != 0 || len(e.cf.requests) != 0 {
 		t.Errorf("the refused login used the network")
 	}
 }
 
-// Once the client is public the interactive login goes to the browser by
-// itself, and an API token still works when one is given.
-func TestOAuthLoginIsInteractiveDefaultWhenPublic(t *testing.T) {
+// A first login in scripts is given no method: it takes a token and nothing
+// else, and without one it is a usage error before anything listens, opens
+// or is printed.
+func TestLoginInScriptsNeverUsesTheBrowser(t *testing.T) {
 	e := newOAuthEnv(t)
-	old := oauthClientPublic
-	oauthClientPublic = true
-	t.Cleanup(func() { oauthClientPublic = old })
+	var stderr bytes.Buffer
+	opened := 0
+	_, err := e.p.Login(context.Background(), platform.LoginInput{
+		Stdin: refusingReader{t}, Stdout: &bytes.Buffer{}, Stderr: &stderr,
+		OpenBrowser: func(string) error { opened++; return nil },
+	})
+	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "cloudflare login needs an API token") || !strings.Contains(err.Error(), "--set token=-") {
+		t.Errorf("err = %v, want a usage error naming the token", err)
+	}
+	if opened != 0 || stderr.Len() != 0 {
+		t.Errorf("browser opened %d time(s), stderr %q", opened, stderr.String())
+	}
+	if ex, _ := e.as.counts(); ex != 0 || len(e.cf.requests) != 0 {
+		t.Errorf("the refused login used the network")
+	}
+}
+
+// On a terminal a first login goes to the browser by itself: no method is
+// given and none is asked for.
+func TestOAuthLoginIsInteractiveDefault(t *testing.T) {
+	e := newOAuthEnv(t)
 	res, stderr, err := e.login(t, context.Background(), map[string]string{}, nil, e.browser(t, nil))
 	if err != nil || res.Metadata[metaMethod] != "oauth" {
 		t.Fatalf("login: %v %+v", err, res)
 	}
-	if strings.Contains(stderr, "not published yet") {
-		t.Errorf("a public client is described as private: %q", stderr)
+	if strings.Contains(stderr, "not published") || strings.Contains(stderr, "API token") {
+		t.Errorf("stderr: %q", stderr)
 	}
 }
 

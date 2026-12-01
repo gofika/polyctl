@@ -22,15 +22,10 @@ import (
 	"github.com/gofika/polyctl/internal/prompt"
 )
 
-// oauthClientPublic says whether everybody can authorize polyctl's OAuth
-// client. Flip it to true once the client is published in the Cloudflare
-// dashboard: the interactive `auth login cloudflare` then uses the browser
-// by default. While it is false only members of the publisher's account can
-// approve, so the browser is used only on --set method=oauth.
-var oauthClientPublic = false
-
 // oauthClientID identifies polyctl at Cloudflare. It is a public identifier:
-// the client has no secret and authenticates each login with PKCE.
+// the client has no secret and authenticates each login with PKCE. The
+// client is public at Cloudflare: every Cloudflare user can approve it, so
+// the interactive `auth login cloudflare` uses the browser by default.
 const oauthClientID = "4fca7aad480603e808aabf9b2acfe87a"
 
 // oauthCallbackPath is the path of the registered loopback redirect URIs
@@ -362,9 +357,6 @@ func authorize(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (oau
 	authURL := oauthEP.Auth + "?" + q.Encode()
 
 	fmt.Fprintln(pio.Err, "Cloudflare authorizes polyctl in the browser: choose the account and approve the access there.")
-	if !oauthClientPublic {
-		fmt.Fprintln(pio.Err, "note: polyctl's OAuth client is not published yet, so only members of its publisher's Cloudflare account can approve; everybody else logs in with an API token (--set method=token)")
-	}
 	fmt.Fprintln(pio.Err, "Open this URL in a browser on this machine:")
 	fmt.Fprintln(pio.Err)
 	fmt.Fprintln(pio.Err, "    "+authURL)

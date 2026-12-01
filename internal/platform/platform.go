@@ -311,8 +311,8 @@ type Provider interface {
 	ID() ID
 	DisplayName() string
 	// LoginSummary names the ways to log in, in a few words, for the table
-	// of platforms in `auth login --help`: "API token, or approval in the
-	// browser".
+	// of platforms in `auth login --help`: "approval in the browser, or API
+	// token".
 	LoginSummary() string
 	// LoginHelp describes the login of the platform, shown by `auth login
 	// <platform> --help` under a first line that says what the command

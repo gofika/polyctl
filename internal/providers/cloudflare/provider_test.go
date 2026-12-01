@@ -868,6 +868,7 @@ func TestLoginReadsTokenFromEnv(t *testing.T) {
 	}
 }
 
+// On a terminal --set method=token asks for the API token.
 func TestLoginPromptsAndVerifies(t *testing.T) {
 	_, srv := newFake(t)
 	p := &provider{baseURL: srv.URL}
@@ -875,7 +876,7 @@ func TestLoginPromptsAndVerifies(t *testing.T) {
 	opened := ""
 	in := platform.LoginInput{
 		ProfileName: "cf",
-		Options:     map[string]string{"account_id": "acc1"},
+		Options:     map[string]string{"method": "token", "account_id": "acc1"},
 		Interactive: true,
 		Stdin:       strings.NewReader("good-token\n"),
 		Stdout:      &bytes.Buffer{},
