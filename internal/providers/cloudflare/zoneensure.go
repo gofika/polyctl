@@ -56,15 +56,15 @@ type zoneEnsure struct {
 	only   bool
 	domain string
 	create bool // zone create: an existing zone is an error
-	// foundation: try to switch Foundation DNS on for a new zone (and, when
-	// foundationSet, converge an existing zone to it).
+	// foundation: try to switch a new zone to advanced nameservers
+	// (Foundation DNS), and, when foundationSet, an existing zone too.
 	foundation    bool
 	foundationSet bool
 	items         []presetItem
 
 	z       *apiZone
 	created bool // the zone was created by this run
-	nsMoved bool // its nameservers changed (Foundation DNS switched on)
+	nsMoved bool // its nameservers changed (advanced nameservers switched on)
 	wrote   bool
 }
 
@@ -105,7 +105,7 @@ func (e *zoneEnsure) find(ctx context.Context) ([]apiZone, error) {
 func (e *zoneEnsure) elsewhere() bool { return !e.only && e.account != e.c.api.accountID }
 
 // run observes the zone, then creates it when it is missing (with
-// Foundation DNS) and converges the settings, printing the report.
+// advanced nameservers) and converges the settings, printing the report.
 func (e *zoneEnsure) run(ctx context.Context, event string) error {
 	zs, err := e.find(ctx)
 	if err != nil {
@@ -180,7 +180,7 @@ func (e *zoneEnsure) run(ctx context.Context, event string) error {
 	return err
 }
 
-// zoneSteps are the steps of the zone itself and of its Foundation DNS.
+// zoneSteps are the steps of the zone itself and of its nameservers type.
 func (e *zoneEnsure) zoneSteps() []platform.Step {
 	if e.z != nil {
 		steps := []platform.Step{{Resource: e.resource(""), Action: platform.Unchanged, ID: e.z.ID,
@@ -234,52 +234,62 @@ func (e *zoneEnsure) createZone(ctx context.Context) (platform.Change, error) {
 	return platform.Change{ID: z.ID, Detail: fmt.Sprintf("id=%s status=%s", z.ID, z.Status)}, nil
 }
 
-// foundationNew switches Foundation DNS on for the zone just created. An
-// account that cannot use it keeps the default nameservers: that is
+// foundationNew switches the zone just created to advanced nameservers. An
+// account that cannot use them keeps the standard nameservers: that is
 // reported as skipped, not a failure.
 func (e *zoneEnsure) foundationNew(ctx context.Context) (platform.Change, error) {
 	if !e.created {
 		return platform.Change{Action: platform.Skipped, Detail: "the zone existed already"}, nil
 	}
-	if on, _ := e.z.Meta["foundation_dns"].(bool); on || usesFoundationDNS(e.z.NameServers) {
+	if usesFoundationDNS(e.z.NameServers) {
 		// The account switches it on for new zones by itself.
 		return platform.Change{Action: platform.Unchanged, Detail: "enabled"}, nil
+	}
+	if c, done, err := e.foundationState(ctx); done || err != nil {
+		if err == nil && c.Action == "" {
+			c.Action = platform.Unchanged
+		}
+		return c, err
 	}
 	return e.enableFoundation(ctx)
 }
 
-// foundationExisting converges an existing zone to Foundation DNS on (only
-// when --foundation-dns was given).
+// foundationExisting converges an existing zone to advanced nameservers
+// (only when --foundation-dns was given).
 func (e *zoneEnsure) foundationExisting() platform.Step {
 	return platform.Step{
 		Resource: e.resource("foundation-dns"),
 		Action:   platform.Updated,
 		Desc:     "false -> true",
-		Check: func(ctx context.Context) (platform.Change, bool, error) {
-			s, err := e.c.api.getFoundationDNS(ctx, e.z.ID)
-			if foundationUnsupported(err) {
-				return platform.Change{Action: platform.Skipped, Detail: "account does not support foundation dns: " + err.Error()}, true, nil
-			}
-			if err != nil {
-				return platform.Change{}, false, err
-			}
-			if on, _ := s.Value.(bool); on {
-				return platform.Change{Detail: "enabled"}, true, nil
-			}
-			return platform.Change{}, false, nil
-		},
-		Apply: e.enableFoundation,
+		Check:    e.foundationState,
+		Apply:    e.enableFoundation,
 	}
+}
+
+// foundationState reads the nameservers type of the zone and reports
+// whether there is nothing to switch: the zone has advanced nameservers
+// already, or it has custom ones, which are left alone.
+func (e *zoneEnsure) foundationState(ctx context.Context) (platform.Change, bool, error) {
+	s, err := e.c.api.getFoundationDNS(ctx, e.z.ID)
+	if foundationUnsupported(err) {
+		return platform.Change{Action: platform.Skipped, Detail: noAdvancedNS}, true, nil
+	}
+	if err != nil {
+		return platform.Change{}, false, err
+	}
+	if on, _ := s.Value.(bool); on {
+		return platform.Change{Detail: "enabled"}, true, nil
+	}
+	if customNS(s.NSType) {
+		return platform.Change{Action: platform.Skipped, Detail: "the zone uses custom nameservers (" + s.NSType + ")"}, true, nil
+	}
+	return platform.Change{}, false, nil
 }
 
 func (e *zoneEnsure) enableFoundation(ctx context.Context) (platform.Change, error) {
 	_, err := e.c.api.setFoundationDNS(ctx, e.z.ID, true)
 	if foundationUnsupported(err) {
-		msg := err.Error()
-		if ae := apiError(err); ae != nil && len(ae.Errors) > 0 {
-			msg = ae.Errors[0].Message
-		}
-		return platform.Change{Action: platform.Skipped, Detail: "account does not support foundation dns: " + msg}, nil
+		return platform.Change{Action: platform.Skipped, Detail: noAdvancedNS}, nil
 	}
 	if err != nil {
 		return platform.Change{}, err
@@ -391,9 +401,10 @@ func newZoneCreateCmd(rt *app.Runtime) *cobra.Command {
 Cloudflare account: the default account of the login, or the one
 --account names.`,
 			zonePendingHelp,
-			`Foundation DNS, Cloudflare's advanced nameservers, is switched on for
-the new zone when the account can use it. --foundation-dns=false
-skips that.`,
+			`The new zone is switched to Cloudflare's advanced nameservers, part
+of Foundation DNS, when the account can use them; an account that
+cannot keeps the standard ones, reported as skipped.
+--foundation-dns=false does not try.`,
 			`A zone that exists already is an error: "zone ensure" reuses it.`),
 		Example: `  polyctl cloudflare zone create example.com
 
@@ -420,7 +431,7 @@ skips that.`,
 			return e.run(cmd.Context(), "cloudflare.zone.create")
 		},
 	}
-	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch Foundation DNS on for the new zone; --foundation-dns=false skips it")
+	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch the new zone to advanced nameservers (Foundation DNS); =false skips it")
 	return cmd
 }
 
@@ -455,8 +466,8 @@ for an origin without HTTPS. A setting the plan of the zone cannot
 change is reported as skipped.`,
 			`Without --account, the zone is looked for in every enabled account,
 and a missing one is created in the default account. A new zone gets
-Foundation DNS when the account can use it; --foundation-dns switches
-it on for an existing zone too.`,
+advanced nameservers (Foundation DNS) when the account can use them;
+--foundation-dns switches an existing zone that has standard ones too.`,
 			zonePendingHelp),
 		Example: `  # create the zone if it is missing, and nothing else
   polyctl cloudflare zone ensure example.com
@@ -506,6 +517,6 @@ it on for an existing zone too.`,
 	}
 	cmd.Flags().StringVar(&preset, "preset", "", "apply the settings of a preset: optimized")
 	cmd.Flags().StringVar(&ssl, "ssl", "", "SSL mode to set: flexible|strict")
-	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch Foundation DNS on for a new zone; pass it to switch it on for an existing zone too")
+	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch a new zone to advanced nameservers; pass it to switch an existing zone too")
 	return cmd
 }

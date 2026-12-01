@@ -39,10 +39,13 @@ func TestFoundationUnsupported(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{cfErr(400, 1003, "Foundation DNS is not available"), true},
+		{cfErr(400, 1003, "Advanced Nameservers are not available to this account or zone. Contact support for more information."), true},
 		{cfErr(403, 1003, "x"), true},
-		{cfErr(403, 10000, "Authentication error"), true},
+		{cfErr(200, 1003, "x"), true},
+		// A missing permission is not an account without the feature.
+		{cfErr(403, 10000, "Authentication error"), false},
 		{cfErr(400, 1001, "Request body is invalid."), false},
+		{cfErr(400, 1034, "foundation_dns is no longer supported. Use nameservers.type to configure Advanced Nameservers."), false},
 		{cfErr(500, 10001, "internal"), false},
 		// A zone that does not exist is not an account without the feature.
 		{cfErr(403, 9109, "Invalid zone identifier"), false},

@@ -842,6 +842,9 @@ type zoneSetting struct {
 	Editable      bool   `json:"editable"`
 	ModifiedOn    string `json:"modified_on,omitempty"`
 	TimeRemaining int    `json:"time_remaining,omitempty"`
+	// NSType is the nameservers type of the zone; set for foundation_dns
+	// only, which is read from the DNS settings.
+	NSType string `json:"-"`
 }
 
 func (a *api) getSetting(ctx context.Context, zoneID, name string) (*zoneSetting, error) {

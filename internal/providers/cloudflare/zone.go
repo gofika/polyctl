@@ -29,7 +29,7 @@ const (
 	codeUndefinedSetting = 1003 // GET of a zone setting that does not exist (HTTP 400)
 	codeUnknownSetting   = 1006 // PATCH of a zone setting that does not exist (HTTP 400)
 	codeSettingNotOnPlan = 1015 // "Not allowed to edit zone setting" on the zone's plan (HTTP 400)
-	codeNoFoundationDNS  = 1003 // on dns_settings: the account cannot use Foundation DNS (not verified)
+	codeNoAdvancedNS     = 1003 // on dns_settings: "Advanced Nameservers are not available to this account or zone"
 	codeZoneIDUnknown    = 9109 // a well-formed id of a zone that never existed (HTTP 403); also "Invalid access token"
 )
 
@@ -190,9 +190,37 @@ func normalizeArgo(s *zoneSetting) *zoneSetting {
 	return s
 }
 
-// dnsSettings is the part of /zones/{id}/dns_settings polyctl reads.
+// The values of nameservers.type in /zones/{id}/dns_settings that Cloudflare
+// manages. The others (custom.account, custom.tenant, custom.zone) name
+// nameservers the account set up itself.
+const (
+	nsTypeStandard = "cloudflare.standard"
+	nsTypeAdvanced = "cloudflare.advanced" // advanced nameservers, part of Foundation DNS
+)
+
+// dnsSettings is the part of /zones/{id}/dns_settings polyctl reads. The
+// endpoint took a boolean foundation_dns once; it answers HTTP 400 code 1034
+// to it now.
 type dnsSettings struct {
-	FoundationDNS bool `json:"foundation_dns"`
+	Nameservers struct {
+		Type string `json:"type"`
+	} `json:"nameservers"`
+}
+
+// setting is the nameservers type as the setting foundation_dns: true when
+// the zone uses advanced nameservers.
+func (d dnsSettings) setting() *zoneSetting {
+	t := d.Nameservers.Type
+	if t == "" {
+		t = nsTypeStandard
+	}
+	return &zoneSetting{ID: settingFoundationDNS, Value: t == nsTypeAdvanced, Editable: true, NSType: t}
+}
+
+// customNS reports whether a nameservers type is not one of the two
+// Cloudflare manages; polyctl does not replace such nameservers.
+func customNS(nsType string) bool {
+	return nsType != "" && nsType != nsTypeStandard && nsType != nsTypeAdvanced
 }
 
 func (a *api) getFoundationDNS(ctx context.Context, zoneID string) (*zoneSetting, error) {
@@ -200,37 +228,44 @@ func (a *api) getFoundationDNS(ctx context.Context, zoneID string) (*zoneSetting
 	if _, err := a.do(ctx, http.MethodGet, "/zones/"+url.PathEscape(zoneID)+"/dns_settings", nil, nil, &d); err != nil {
 		return nil, err
 	}
-	return &zoneSetting{ID: settingFoundationDNS, Value: d.FoundationDNS, Editable: true}, nil
+	return d.setting(), nil
 }
 
+// setFoundationDNS switches the zone to advanced nameservers (on) or back to
+// the standard ones. The nameservers assigned to the zone are read from the
+// zone afterwards, not from this answer.
 func (a *api) setFoundationDNS(ctx context.Context, zoneID string, on bool) (*zoneSetting, error) {
+	nsType := nsTypeStandard
+	if on {
+		nsType = nsTypeAdvanced
+	}
+	body := map[string]any{"nameservers": map[string]string{"type": nsType}}
 	var d dnsSettings
-	if _, err := a.do(ctx, http.MethodPatch, "/zones/"+url.PathEscape(zoneID)+"/dns_settings", nil, map[string]bool{"foundation_dns": on}, &d); err != nil {
+	if _, err := a.do(ctx, http.MethodPatch, "/zones/"+url.PathEscape(zoneID)+"/dns_settings", nil, body, &d); err != nil {
 		return nil, err
 	}
-	return &zoneSetting{ID: settingFoundationDNS, Value: d.FoundationDNS, Editable: true}, nil
+	if d.Nameservers.Type == "" {
+		d.Nameservers.Type = nsType
+	}
+	return d.setting(), nil
 }
 
 // foundationUnsupported reports whether a dns_settings request failed
-// because the account cannot use Foundation DNS: code 1003 with HTTP 400 or
-// 403, or any HTTP 403 (no permission for the feature). Any other failure
-// (a malformed request answers HTTP 400 code 1001) is a real error. The
-// answer of an account without the feature has not been observed.
+// because the account or the zone cannot use advanced nameservers: code
+// 1003, "Advanced Nameservers are not available to this account or zone",
+// whatever the HTTP status. Any other failure (a missing permission, a
+// malformed request) is a real error.
 func foundationUnsupported(err error) bool {
 	e := apiError(err)
 	if e == nil || zoneGone(err) {
-		// A zone that does not exist (HTTP 403 code 9109 "Invalid zone
-		// identifier") is not an account without the feature.
 		return false
 	}
-	switch e.Status {
-	case http.StatusForbidden:
-		return true
-	case http.StatusBadRequest, 0:
-		return e.HasCode(codeNoFoundationDNS)
-	}
-	return false
+	return e.HasCode(codeNoAdvancedNS)
 }
+
+// noAdvancedNS is the reason shown for an account or zone without the
+// feature.
+const noAdvancedNS = "advanced nameservers are not available to this account or zone"
 
 // readSetting reads one setting by the name `zone setting` accepts.
 func (a *api) readSetting(ctx context.Context, zoneID, name string) (*zoneSetting, error) {
@@ -306,7 +341,8 @@ var errBadSettingValue = errors.New("invalid setting value")
 
 // settingValue converts the value given on the command line into the shape
 // the setting's endpoint takes. Booleans are written on/off (true/false are
-// accepted and converted); Foundation DNS takes a JSON boolean. When the
+// accepted and converted); foundation_dns is a boolean here, written as a
+// nameservers type. When the
 // current value is a number or an object, a value that reads as one is sent
 // as one; anything else is sent as the string given, for the API to judge.
 func settingValue(name, given string, current any) (any, error) {
