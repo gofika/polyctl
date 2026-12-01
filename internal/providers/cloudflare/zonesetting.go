@@ -187,6 +187,9 @@ value already is reported as unchanged, and nothing is written.`,
 nameservers, part of Foundation DNS, and false back to the standard
 ones. The command waits for the new nameservers, up to --timeout,
 and prints them: set them at your registrar.`,
+			`An account or zone that cannot use advanced nameservers refuses true
+(exit code 7). So does a zone with custom nameservers: polyctl does
+not replace them.`,
 			`On a terminal, leave out <value>, or <setting> too, to be asked for
 them, and <zone> to choose the zone from a list.`),
 		Example: `  polyctl cloudflare zone setting set example.com always_use_https on
