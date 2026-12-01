@@ -320,7 +320,7 @@ example.org  b02...
 
 - This holds for the columns that say where a row comes from: its kind or type, platform, profile, account, project, region. When the rows differ, the column is shown (`KIND`, `PLATFORM` and `PROFILE` in the list above, for an index of several accounts).
 - A column that is empty on every row is left out too.
-- A column that describes the row itself (name, id, status, value, dates) is always shown, also when every row agrees.
+- A column that describes the row itself (name, id, status, value, dates) is always shown, also when every row agrees. So are the columns that are the answer of a command: the platform and profile in `find`, `domain which` and `auth list`.
 - So the columns of a table depend on its rows: read `-o json` or `-o yaml` in scripts, never a table.
 
 JSON and YAML contain the full result, every field on every row, including routing:

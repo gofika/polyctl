@@ -97,7 +97,6 @@ Details: docs/commands.md#finding-resources-by-ip-or-dns-name`,
 func findGrid(res *app.FindResult, detail, wide bool) output.Grid {
 	g := output.Grid{
 		Headers:  []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "REGION/ZONE", "INTERNAL", "EXTERNAL", "STATE", "NETWORK"},
-		Context:  []string{output.HeaderPlatform, output.HeaderProfile, "TYPE", "REGION/ZONE"},
 		Optional: []string{"INTERNAL", "EXTERNAL", "STATE", "NETWORK", "SUBNET", "CIDR", "GATEWAY", "URL"},
 	}
 	if detail {
