@@ -418,24 +418,25 @@ func sshKeyListCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 			title := output.Count(len(rows), "key", "keys") + " of instance " + s.inst.label()
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				// USER and SOURCE say where a key is kept: with one user
-				// and one place they go into the heading.
-				g := output.Grid{Headers: []string{"USER", "TYPE", "FINGERPRINT", "COMMENT", "SOURCE"},
-					Context: []string{"USER", "SOURCE"}, Optional: []string{"COMMENT"}}
+				// and one place they go into the heading. MARKS is the
+				// state of the key itself, and stays with it.
+				g := output.Grid{Headers: []string{"USER", "TYPE", "FINGERPRINT", "COMMENT", "SOURCE", "MARKS"},
+					Context: []string{"USER", "SOURCE"}, Optional: []string{"COMMENT", "MARKS"}}
 				for _, r := range rows {
-					src := r.Source
+					var marks []string
 					if r.InUse {
-						src += " (in use)"
+						marks = append(marks, "in use")
 					}
 					if r.ReadOnly {
-						src += " (read-only)"
+						marks = append(marks, "read-only")
 					}
 					if r.Ignored {
-						src += " (ignored)"
+						marks = append(marks, "ignored")
 					}
 					if r.Restricted {
-						src += " (restricted)"
+						marks = append(marks, "restricted")
 					}
-					g.Rows = append(g.Rows, []string{r.User, r.Type, r.Fingerprint, r.Comment, src})
+					g.Rows = append(g.Rows, []string{r.User, r.Type, r.Fingerprint, r.Comment, r.Source, strings.Join(marks, ", ")})
 				}
 				return g
 			})
