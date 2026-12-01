@@ -466,8 +466,8 @@ for an origin without HTTPS. A setting the plan of the zone cannot
 change is reported as skipped.`,
 			`Without --account, the zone is looked for in every enabled account,
 and a missing one is created in the default account. A new zone gets
-advanced nameservers (Foundation DNS) when the account can use them;
---foundation-dns switches an existing zone that has standard ones too.`,
+advanced nameservers (Foundation DNS), and so does an existing one
+with --foundation-dns. A zone that cannot use them is reported as skipped.`,
 			zonePendingHelp),
 		Example: `  # create the zone if it is missing, and nothing else
   polyctl cloudflare zone ensure example.com
