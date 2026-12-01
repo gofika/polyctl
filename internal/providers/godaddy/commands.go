@@ -95,7 +95,8 @@ type domainResult struct {
 }
 
 func domainGrid(domains []platform.Domain) output.Grid {
-	g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains"}
+	g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains",
+		Optional: []string{"AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}
 	for _, d := range domains {
 		g.Rows = append(g.Rows, []string{d.Name, d.Status, shortDate(d.ExpiresAt), output.Str(d.AutoRenew), output.Str(d.Locked), output.Str(d.Privacy), strings.Join(d.Nameservers, ",")})
 	}
@@ -524,7 +525,7 @@ definitive, and the price with the period it is for.`,
 				results = append(results, *a)
 			}
 			return rt.Render(results, func() output.Grid {
-				g := output.Grid{Headers: []string{"DOMAIN", "AVAILABLE", "DEFINITIVE", "PRICE", "PERIOD"}}
+				g := output.Grid{Headers: []string{"DOMAIN", "AVAILABLE", "DEFINITIVE", "PRICE", "PERIOD"}, Optional: []string{"PRICE", "PERIOD"}}
 				for _, a := range results {
 					price := ""
 					if a.Price > 0 {

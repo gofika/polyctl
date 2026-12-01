@@ -169,7 +169,8 @@ func cacheNote(cached bool) string {
 }
 
 func domainGrid(domains []platform.Domain) output.Grid {
-	g := output.Grid{Headers: []string{"DOMAIN", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains"}
+	g := output.Grid{Headers: []string{"DOMAIN", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains",
+		Optional: []string{"AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}
 	for _, d := range domains {
 		g.Rows = append(g.Rows, []string{d.Name, d.ExpiresAt, output.Str(d.AutoRenew), output.Str(d.Locked), output.Str(d.Privacy), strings.Join(d.Nameservers, ",")})
 	}
@@ -546,7 +547,8 @@ name, and what the purchase and the renewal cost.`,
 				return err
 			}
 			return rt.Render(availabilityResult{Profile: p.Name, Results: results}, func() output.Grid {
-				g := output.Grid{Headers: []string{"DOMAIN", "PURCHASABLE", "PREMIUM", "PRICE", "RENEWAL", "TYPE"}, Empty: "no results"}
+				g := output.Grid{Headers: []string{"DOMAIN", "PURCHASABLE", "PREMIUM", "PRICE", "RENEWAL", "TYPE"}, Empty: "no results",
+					Optional: []string{"PRICE", "RENEWAL", "TYPE"}}
 				for _, r := range results {
 					price, renewal := "", ""
 					if r.Purchasable {
