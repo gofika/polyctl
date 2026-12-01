@@ -160,7 +160,7 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 | Scope | Used for |
 | --- | --- |
 | `zone.read` | listing and finding zones (every command) |
-| `dns.read`, `dns.write` | DNS records |
+| `dns.read`, `dns.write` | DNS records; the advanced nameservers of a zone (`--foundation-dns`, `zone setting foundation_dns`) |
 | `offline_access` | the refresh token |
 | `cache.purge` | `cloudflare cache purge` |
 | `zone-settings.read`, `zone-settings.write` | `cloudflare dev-mode`, `ssl-mode`, `zone setting`, and the settings `zone ensure` applies |
@@ -170,7 +170,6 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 | `cache-settings.read`, `cache-settings.write` | `cloudflare cache rule list` / `set` |
 | `dynamic-redirect.read`, `dynamic-redirect.write` | `cloudflare redirect rule list` / `set` |
 | `workers-r2.read`, `workers-r2.write` | `cloudflare r2`: listing buckets and domains / binding and removing a domain |
-| `zone-dns-settings.write` | Foundation DNS: `zone create` and `zone ensure` switch it on, `zone setting set <zone> foundation_dns` |
 
 - A login made with a polyctl that asked for fewer scopes holds only those: log in again to approve the others. `cloudflare whoami` shows the scopes a login holds.
 - Cloudflare does not document which requests a scope covers. A request it refuses although the login holds the scope is reported as such, with the API token permission that covers it.
