@@ -154,10 +154,13 @@ every time.`,
 				}
 			}
 			slices.SortFunc(kept, func(a, b platform.LBTargetGroup) int { return strings.Compare(a.Name, b.Name) })
+			title := ""
 			if len(kept) == 0 {
 				rt.Infof("no target groups in %s", s.where())
+			} else {
+				title = listTitle(len(kept), "target group", "target groups", s.where(), false)
 			}
-			return rt.Render(kept, func() output.Grid { return tgListGrid(kept) })
+			return rt.RenderTitled(title, kept, func() output.Grid { return tgListGrid(kept) })
 		},
 	}
 	cmd.Flags().StringVar(&lbRef, "lb", "", "only the target groups of this load balancer, <name|arn|dns-name>")

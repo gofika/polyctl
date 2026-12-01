@@ -724,15 +724,13 @@ Give several key algorithms or states separated by commas.`),
 			})
 			// The region is a column of the table, or in its heading when
 			// every certificate shares it: the title names the profile only.
-			title := ""
-			switch {
-			case cached && len(rows) > 0:
-				title = fmt.Sprintf("certificates via aws/%s (local inventory)", profile)
-			case cached:
-				rt.Infof("certificates via %s (local inventory)", where)
-			}
+			title := listTitle(len(rows), "certificate", "certificates", "aws/"+profile, cached)
 			if len(rows) == 0 {
+				if cached {
+					rt.Infof("certificates via %s (local inventory)", where)
+				}
 				rt.Infof("no certificates via %s", where)
+				title = ""
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid { return acmListGrid(rows) })
 		},

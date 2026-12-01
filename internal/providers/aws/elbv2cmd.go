@@ -497,7 +497,8 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				}
 			}
 			var rows []lbRow
-			var where, title string
+			var where string
+			cached := false
 			if region != "" {
 				if rt.Flags.Offline {
 					return app.ErrOffline
@@ -521,7 +522,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				}
 				set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResLoadBalancer}
 				listRegion := ""
-				invRows, cached, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
+				invRows, fromInventory, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
 					c, _, err := openClient(ctx, rt)
 					if err != nil {
 						return nil, err
@@ -549,9 +550,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					}
 					rows = append(rows, lbRow{Name: l.Name, ARN: l.ARN, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VpcID, DNSName: l.DNSName, Region: l.Region})
 				}
-				if cached {
-					title = fmt.Sprintf("load balancers via %s (local inventory)", where)
-				}
+				cached = fromInventory
 			}
 			kept := rows[:0]
 			for _, r := range rows {
@@ -567,13 +566,14 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			rows = kept
 			slices.SortFunc(rows, func(a, b lbRow) int { return strings.Compare(a.Name+"|"+a.ARN, b.Name+"|"+b.ARN) })
+			title := listTitle(len(rows), "load balancer", "load balancers", where, cached)
 			if len(rows) == 0 {
 				rows = []lbRow{}
-				if title != "" {
-					rt.Infof("%s", title)
-					title = ""
+				if cached {
+					rt.Infof("load balancers via %s (local inventory)", where)
 				}
 				rt.Infof("no load balancers via %s", where)
+				title = ""
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGrid(rows) })
 		},
