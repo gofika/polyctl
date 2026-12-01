@@ -37,7 +37,7 @@ func resolveRulesZone(ctx context.Context, rt *app.Runtime, arg string) (*zoneSc
 // not exist, the same answer as for a token without the permission, so the
 // zone is read to tell them apart: a zone that is gone is not found (exit
 // code 4) and leaves the inventory; otherwise the token lacks the
-// permission (exit code 3).
+// permission, or the browser login the scope (exit code 3).
 func (s *zoneScope) rulesError(ctx context.Context, rt *app.Runtime, ph *rulesetPhase, rules []Rule, err error) error {
 	e := apiError(err)
 	if e == nil {
@@ -51,12 +51,11 @@ func (s *zoneScope) rulesError(ctx context.Context, rt *app.Runtime, ph *ruleset
 			_, gerr := s.c.api.getZone(ctx, s.z.ID)
 			if ge := apiError(gerr); zoneGone(gerr) || ge != nil && ge.Status == 404 {
 				dropZone(ctx, rt, s.profile, s.z.ID)
-				return fmt.Errorf("%w: zone %s not found (id %s; removed from the local inventory): %v", platform.ErrNotFound, s.name(), s.z.ID, err)
+				return fmt.Errorf("%w: zone %s not found (id %s; removed from the local inventory): %v", platform.ErrNotFound, s.name(), s.z.ID, e)
 			}
 		}
 		if s.c.api.oauth != nil {
-			return fmt.Errorf("a browser login does not cover the %ss: log cloudflare/%s in with an API token that has the %s permission: %w",
-				ph.Noun, s.profile, ph.Permission, err)
+			return refusedBrowserLogin(err, s.profile, fmt.Sprintf("the %ss of zone %s", ph.Noun, s.name()), ph.Permission)
 		}
 		return fmt.Errorf("the token of cloudflare/%s may not read or write the %ss of zone %s (it needs the %s permission): %w",
 			s.profile, ph.Noun, s.name(), ph.Permission, err)

@@ -38,7 +38,9 @@ profile. --profile narrows them to one profile, --account to one
 account.`,
 			`A bucket name that several accounts hold is asked about on a
 terminal. In scripts it is exit code 5: pass --account or --profile.`,
-			`The r2 commands need an API token: a browser login does not cover R2.`),
+			`A browser login needs the workers-r2.read scope to list, and
+workers-r2.write to bind or remove a domain. An API token needs the R2
+read/write permission.`),
 	}
 	addAccountFlag(rt, cmd)
 	cmd.PersistentFlags().StringVar(&jur, "jurisdiction", "", "work on the buckets of this R2 jurisdiction: eu|fedramp")
@@ -188,6 +190,8 @@ func skipReason(err error) string {
 	switch {
 	case errors.Is(err, platform.ErrNotSupported):
 		return "R2 is not enabled"
+	case missingScope(err) != "":
+		return "the browser login lacks the " + missingScope(err) + " scope"
 	case errors.Is(err, platform.ErrUnauthorized), errors.Is(err, platform.ErrForbidden):
 		return "no R2 permission or rejected credentials"
 	}
@@ -414,7 +418,7 @@ func r2Err(err error, a *r2Acct, bucket string) error {
 	case errors.Is(err, platform.ErrNotSupported):
 		return fmt.Errorf("R2 is not enabled on %s: %w", a.where(), err)
 	case errors.Is(err, platform.ErrUnauthorized) && a.client.api.oauth != nil:
-		return fmt.Errorf("a browser login does not cover R2: log cloudflare/%s in with an API token that has R2 permission: %w", a.profile, err)
+		return refusedBrowserLogin(err, a.profile, "R2 on account "+a.account, "R2 read/write")
 	case errors.Is(err, platform.ErrUnauthorized):
 		return fmt.Errorf("the credentials of cloudflare/%s cannot use R2 on account %s (an API token needs R2 read/write permission, and a binding also DNS edit on the zone): %w", a.profile, a.account, err)
 	}

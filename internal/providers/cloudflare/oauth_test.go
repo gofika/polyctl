@@ -1452,11 +1452,23 @@ func TestScopeFor(t *testing.T) {
 		{"GET", "/user", scopeUserRead},
 		{"GET", "/user/tokens/verify", scopeUserRead},
 		{"GET", "/something/else", ""},
-		// What no scope of the client covers is not blamed on one.
-		{"POST", "/zones", ""},
-		{"DELETE", "/zones/z1", ""},
-		{"GET", "/zones/z1/rulesets/phases/http_request_cache_settings/entrypoint", ""},
-		{"GET", "/accounts/acc1/r2/buckets", ""},
+		{"POST", "/zones", scopeZoneWrite},
+		{"DELETE", "/zones/z1", scopeZoneWrite},
+		{"GET", "/zones/z1/rulesets/phases/http_request_cache_settings/entrypoint", scopeCacheRulesRead},
+		{"PUT", "/zones/z1/rulesets/phases/http_request_cache_settings/entrypoint", scopeCacheRulesWrite},
+		{"GET", "/zones/z1/rulesets/phases/http_request_dynamic_redirect/entrypoint", scopeRedirectsRead},
+		{"PUT", "/zones/z1/rulesets/phases/http_request_dynamic_redirect/entrypoint", scopeRedirectsWrite},
+		{"GET", "/accounts/acc1/r2/buckets", scopeR2Read},
+		{"GET", "/accounts/acc1/r2/buckets/b1/domains/custom", scopeR2Read},
+		{"POST", "/accounts/acc1/r2/buckets/b1/domains/custom", scopeR2Write},
+		{"PUT", "/accounts/acc1/r2/buckets/b1/domains/custom/cdn.example.com", scopeR2Write},
+		{"DELETE", "/accounts/acc1/r2/buckets/b1/domains/custom/cdn.example.com", scopeR2Write},
+		// What no scope of the client plausibly covers is not blamed on one.
+		{"GET", "/zones/z1/rulesets/phases/http_request_firewall_custom/entrypoint", ""},
+		{"GET", "/zones/z1/rulesets", ""},
+		{"PUT", "/zones/z1/subscription", ""},
+		{"PATCH", "/zones/z1/argo/smart_routing", ""},
+		{"PATCH", "/zones/z1/dns_settings", ""},
 	}
 	for _, c := range cases {
 		if got := scopeFor(c.method, c.path); got != c.want {
@@ -1489,6 +1501,48 @@ func TestScopeFor(t *testing.T) {
 	}
 }
 
+// The scopes the login asks for are those the OAuth client of polyctl
+// declares at Cloudflare: its "scopes" (required) and its "optional_scopes".
+// Cloudflare refuses a login that asks for a scope the client does not
+// declare, and a scope the client declares and the login does not ask for is
+// never granted, so a change of either list is a change of both.
+func TestOAuthScopesMatchTheClient(t *testing.T) {
+	required := []string{"zone.read", "dns.read", "dns.write", "offline_access"}
+	optional := []string{
+		"cache.purge", "zone-settings.read", "zone-settings.write", "account-settings.read", "user-details.read",
+		"zone.write", "cache-settings.read", "cache-settings.write", "dynamic-redirect.read", "dynamic-redirect.write",
+		"workers-r2.read", "workers-r2.write",
+	}
+	if !reflect.DeepEqual(OAuthRequiredScopes, required) {
+		t.Errorf("required scopes = %v, the client declares %v", OAuthRequiredScopes, required)
+	}
+	if !reflect.DeepEqual(OAuthOptionalScopes, optional) {
+		t.Errorf("optional scopes = %v, the client declares %v", OAuthOptionalScopes, optional)
+	}
+	if n := len(OAuthRequiredScopes) + len(OAuthOptionalScopes); n != 16 {
+		t.Errorf("the login asks for %d scopes, the client declares 16", n)
+	}
+}
+
+// An account left out of an R2 listing for a scope the login lacks is
+// noted with that scope, not as a missing token permission.
+func TestR2SkipNotesNameTheMissingScope(t *testing.T) {
+	e := newOAuthEnv(t)
+	st := e.grant(OAuthRequiredScopes, time.Now().Add(time.Hour))
+	c := e.open(t, st.profile(nil))
+	_, err := c.api.listBuckets(context.Background(), "acc1", "")
+	const want = "the browser login lacks the workers-r2.read scope"
+	if got := r2UnusableWhy(err); got != want {
+		t.Errorf("r2UnusableWhy = %q, want %q", got, want)
+	}
+	if got := skipReason(err); got != want {
+		t.Errorf("skipReason = %q, want %q", got, want)
+	}
+	if got := r2UnusableWhy(cfErr(403, 10000, "Authentication error")); got != "no R2 permission" {
+		t.Errorf("r2UnusableWhy of a token = %q", got)
+	}
+}
+
 // A command whose optional scope was declined names the scope and the way
 // to get it.
 func TestOAuthMissingOptionalScope(t *testing.T) {
@@ -1504,6 +1558,13 @@ func TestOAuthMissingOptionalScope(t *testing.T) {
 		scopeZoneSettingsRead:  func() error { _, err := c.api.getSetting(ctx, "zone1", "ssl"); return err },
 		scopeZoneSettingsWrite: func() error { _, err := c.api.setSetting(ctx, "zone1", "development_mode", "on"); return err },
 		scopeAccountRead:       func() error { _, err := c.api.listAccounts(ctx); return err },
+		scopeZoneWrite:         func() error { _, err := c.api.createZone(ctx, "new.example", "acc1"); return err },
+		scopeCacheRulesRead:    func() error { _, err := c.api.getEntrypoint(ctx, "zone1", cacheRules.Phase); return err },
+		scopeCacheRulesWrite:   func() error { _, err := c.api.putEntrypoint(ctx, "zone1", cacheRules.Phase, nil); return err },
+		scopeRedirectsRead:     func() error { _, err := c.api.getEntrypoint(ctx, "zone1", redirectRules.Phase); return err },
+		scopeRedirectsWrite:    func() error { _, err := c.api.putEntrypoint(ctx, "zone1", redirectRules.Phase, nil); return err },
+		scopeR2Read:            func() error { _, err := c.api.listBuckets(ctx, "acc1", ""); return err },
+		scopeR2Write:           func() error { return c.api.removeCustomDomain(ctx, "acc1", "b1", "cdn.example.com") },
 	}
 	for scope, call := range checks {
 		err := call()

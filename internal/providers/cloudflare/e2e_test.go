@@ -219,10 +219,11 @@ func TestCLIBrowserLogin(t *testing.T) {
 	_, stdout, stderr = e.run(false, "-v", "auth", "list", "-o", "yaml")
 	e.noSecrets("auth list", stdout, stderr)
 
-	// No scope of the client covers the rules: the refusal says that the
-	// browser login is the reason, and what to log in with.
+	// The login holds the scope of the cache rules and the API (the fake
+	// grants no rule permission) refuses them all the same: the refusal
+	// says so, and names the API token permission that covers them.
 	code, _, stderr = e.run(false, "cloudflare", "cache", "rule", "list", "example.com", "--profile", "work")
-	if code != cli.ExitAuth || !strings.Contains(stderr, "a browser login does not cover the cache rules: log cloudflare/work in with an API token that has the Cache Rules edit permission") {
+	if code != cli.ExitAuth || !strings.Contains(stderr, `the browser login of cloudflare/work holds the "cache-settings.read" scope, and Cloudflare still refused the cache rules of zone example.com; an API token with the Cache Rules edit permission works (polyctl auth login cloudflare --profile work --set method=token)`) {
 		t.Errorf("cache rule list with a browser login: exit %d, %q", code, stderr)
 	}
 	e.noSecrets("cache rule list", stderr)
@@ -280,6 +281,30 @@ func TestCLIBrowserLogin(t *testing.T) {
 		t.Errorf("purge without the scope: exit %d, %q", code, stderr)
 	}
 	e.noSecrets("cache purge", stdout, stderr)
+
+	// So do the rule, the R2 and the zone commands: a login that holds the
+	// required scopes only, as one made before polyctl asked for theirs.
+	for _, c := range []struct {
+		scope string
+		args  []string
+		also  string
+	}{
+		{"cache-settings.read", []string{"cloudflare", "cache", "rule", "list", "example.com"}, "an API token with the Cache Rules edit permission works as well"},
+		{"dynamic-redirect.read", []string{"cloudflare", "redirect", "rule", "list", "example.com"}, "an API token with the Single Redirects (Dynamic URL Redirects) edit permission works as well"},
+		{"workers-r2.read", []string{"cloudflare", "r2", "domain", "list", "assets"}, "an API token with the R2 read/write permission works as well"},
+		{"zone.write", []string{"cloudflare", "zone", "create", "new.example", "--yes"}, ""},
+	} {
+		code, stdout, stderr = e.run(false, append(c.args, "--profile", "limited")...)
+		for _, want := range []string{`"` + c.scope + `" scope was not granted to this login`, "polyctl auth login cloudflare --profile limited", c.also} {
+			if code != cli.ExitAuth || !strings.Contains(stderr, want) {
+				t.Errorf("%v without the %s scope: exit %d, stderr lacks %q: %q", c.args, c.scope, code, want, stderr)
+			}
+		}
+		if strings.Contains(stderr, "does not cover") {
+			t.Errorf("%v: the refusal blames the browser login as such: %q", c.args, stderr)
+		}
+		e.noSecrets(strings.Join(c.args, " "), stdout, stderr)
+	}
 
 	// Logging in again keeps the method: no --set method needed, and the
 	// non-interactive flow says why it cannot.
