@@ -166,7 +166,7 @@ func resolveZone(ctx context.Context, rt *app.Runtime, arg string) (*platform.Zo
 		return nil, err
 	}
 	cfg, _ := rt.Config()
-	_ = db.Replace(ctx, inventory.Set{Platform: platform.AWS, Profile: prof.Name, Type: platform.ResZone}, zoneResources(zones), cfg.TTLFor(platform.ResZone))
+	_ = db.Replace(ctx, inventory.Set{Platform: platform.AWS, Profile: prof.Name, Type: platform.ResZone}, c.inAccount(ctx, zoneResources(zones)), cfg.TTLFor(platform.ResZone))
 	if z, found, err := pickZone(rt, zones, arg); found {
 		return z, err
 	}
@@ -293,7 +293,7 @@ records and nameservers.`,
 				if err != nil {
 					return nil, err
 				}
-				return zoneResources(zones), nil
+				return c.inAccount(ctx, zoneResources(zones)), nil
 			})
 			if err != nil {
 				return err
@@ -892,7 +892,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				if err != nil {
 					return nil, err
 				}
-				return app.DomainResources(domains), nil
+				return c.inAccount(ctx, app.DomainResources(domains)), nil
 			})
 			if err != nil {
 				return err

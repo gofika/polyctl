@@ -95,6 +95,14 @@ func (*provider) RecordTypes() []string {
 
 var _ platform.RecordTyper = (*provider)(nil)
 
+var _ platform.OwnerAccounter = (*provider)(nil)
+
+// OwnerAccount is the name.com username of the login: an account is its
+// user, and holds every domain and zone the login lists.
+func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, _ string, _ []byte) string {
+	return meta[metaUsername]
+}
+
 func (*provider) ResourceTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResDomain, platform.ResZone, platform.ResDNSRecord}
 }

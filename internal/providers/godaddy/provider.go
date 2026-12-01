@@ -108,6 +108,23 @@ func (*provider) RecordTypes() []string {
 
 var _ platform.RecordTyper = (*provider)(nil)
 
+var _ platform.OwnerAccounter = (*provider)(nil)
+
+// OwnerAccount names the GoDaddy account of the login by its credential,
+// "token 1a2b3c4d" or "key abcd1234": the API does not say which customer
+// a credential belongs to, and the fingerprint of the token or the start
+// of the key is what tells two logins apart (auth status shows the same).
+func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, _ string, _ []byte) string {
+	prefix := meta[metaKeyPref]
+	if prefix == "" {
+		return ""
+	}
+	if storedMethod(meta[metaMethod]) == methodAPIKey {
+		return "key " + prefix
+	}
+	return "token " + prefix
+}
+
 func (*provider) ResourceTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResDomain, platform.ResZone, platform.ResDNSRecord}
 }

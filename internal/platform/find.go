@@ -338,6 +338,18 @@ type OwnerCellDescriber interface {
 	OwnerCells(kind ResourceType, id, parentID string, data []byte) []string
 }
 
+// OwnerAccounter is implemented by providers that can name, without a
+// request, the account of the platform that holds a zone or a registered
+// domain of a login: the Cloudflare account of a zone (its name, else its
+// id), the Google Cloud project, the AWS or Alibaba Cloud account id, the
+// name.com username, the GoDaddy credential. It reads the metadata of the
+// login and the resource as the inventory stores it (its id, its parent
+// and its data), and returns "" when neither says it: a row stored before
+// the platform recorded the account names none until its next sync.
+type OwnerAccounter interface {
+	OwnerAccount(meta map[string]string, kind ResourceType, id, parentID string, data []byte) string
+}
+
 // CoverageChanger is implemented by providers whose account covers a set
 // of inventory trees that its metadata decides (the projects of a Google
 // Cloud account, or the accounts of a Cloudflare login, that are not

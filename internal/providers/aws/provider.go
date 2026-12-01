@@ -142,6 +142,18 @@ func (*provider) RecordTypes() []string {
 
 var _ platform.RecordTyper = (*provider)(nil)
 
+var _ platform.OwnerAccounter = (*provider)(nil)
+
+// OwnerAccount is the id of the AWS account that holds a hosted zone or a
+// registered domain: the parent of the row, which a sync sets from sts
+// GetCallerIdentity, else the account of an SSO login.
+func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, parentID string, _ []byte) string {
+	if parentID != "" {
+		return parentID
+	}
+	return meta[metaAccountID]
+}
+
 func (*provider) ResourceTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResZone, platform.ResDNSRecord, platform.ResDomain, platform.ResInstance, platform.ResKeyPair, platform.ResSecurityGroup,
 		platform.ResLoadBalancer, platform.ResEIP, platform.ResDBInstance, platform.ResCertificate, platform.ResVolume}

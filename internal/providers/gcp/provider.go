@@ -121,6 +121,21 @@ func (*provider) RecordTypes() []string {
 }
 
 var _ platform.RecordTyper = (*provider)(nil)
+
+var _ platform.OwnerAccounter = (*provider)(nil)
+
+// OwnerAccount is the project of a managed zone: the first part of its id,
+// which is also the parent of its row.
+func (*provider) OwnerAccount(_ map[string]string, kind platform.ResourceType, id, parentID string, _ []byte) string {
+	if kind != platform.ResZone {
+		return ""
+	}
+	if project, _ := splitZoneID(id); project != "" {
+		return project
+	}
+	return parentID
+}
+
 var _ platform.OwnerHinter = (*provider)(nil)
 
 // OwnerHint says how to choose among several managed zones of one account

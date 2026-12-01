@@ -23,7 +23,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 
 | Permission | Used by |
 | --- | --- |
-| `sts:GetCallerIdentity` | `aws whoami` |
+| `sts:GetCallerIdentity` | `aws whoami`; the `ACCOUNT` of `polyctl domain list`, read once when hosted zones or registered domains are synced (a failure leaves it `-` and fails nothing) |
 | `ssm:GetParameter`, `ssm:GetParametersByPath` | picking the default Amazon Linux / Windows image of `ec2 instance create` (without them polyctl falls back to searching the Amazon images) |
 | `iam:CreateServiceLinkedRole` | creating the first load balancer of an account |
 | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:ListCertificates`, `acm:ImportCertificate` | the `acm certificate` commands |
