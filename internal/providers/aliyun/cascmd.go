@@ -179,7 +179,8 @@ start and end date (UTC) and the days left.`,
 				rt.Infof("%d certificate(s) via aliyun/%s%s", len(views), prof, cacheNote(cached))
 			}
 			return rt.Render(views, func() output.Grid {
-				g := output.Grid{Headers: []string{"ID", "NAME", "COMMON_NAME", "START", "END", "DAYS"}, Empty: "no certificates"}
+				g := output.Grid{Headers: []string{"ID", "NAME", "COMMON_NAME", "START", "END", "DAYS"}, Empty: "no certificates",
+					Optional: []string{"NAME", "COMMON_NAME", "START", "END"}}
 				for _, v := range views {
 					g.Rows = append(g.Rows, []string{v.ID, v.Name, v.CommonName, dashIfEmpty(v.StartDate), dashIfEmpty(v.EndDate), strconv.Itoa(v.DaysToExpire)})
 				}

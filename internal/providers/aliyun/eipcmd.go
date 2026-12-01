@@ -200,7 +200,8 @@ func checkEIPRef(ref string) error {
 }
 
 func eipGrid(eips []eipAddress) output.Grid {
-	g := output.Grid{Headers: []string{"ALLOCATION_ID", "IP", "STATUS", "BOUND_TO", "NAME / DESC", "BANDWIDTH", "ISP"}, Empty: "no EIPs"}
+	g := output.Grid{Headers: []string{"ALLOCATION_ID", "IP", "STATUS", "BOUND_TO", "NAME / DESC", "BANDWIDTH", "ISP"}, Empty: "no EIPs",
+		Optional: []string{"BOUND_TO", "NAME / DESC", "BANDWIDTH", "ISP"}}
 	for _, e := range eips {
 		label := e.Name
 		if label == "" {

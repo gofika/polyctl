@@ -68,7 +68,7 @@ func keyPairImportErr(name, region string, err error) error {
 }
 
 func keyPairGrid(kps []keyPairInfo) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "FINGERPRINT", "CREATED"}, Empty: "no key pairs"}
+	g := output.Grid{Headers: []string{"NAME", "FINGERPRINT", "CREATED"}, Empty: "no key pairs", Optional: []string{"FINGERPRINT", "CREATED"}}
 	for _, k := range kps {
 		g.Rows = append(g.Rows, []string{k.Name, k.Fingerprint, k.Created})
 	}

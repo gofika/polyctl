@@ -170,7 +170,8 @@ record count and nameservers.`,
 			}
 			rt.Infof("%d domain(s) via aliyun/%s%s", len(zones), name, cacheNote(cached))
 			return rt.Render(zoneList{Profile: name, Cached: cached, Zones: zones}, func() output.Grid {
-				g := output.Grid{Headers: []string{"DOMAIN", "VERSION", "RECORDS", "NAMESERVERS"}, Empty: "no domains"}
+				g := output.Grid{Headers: []string{"DOMAIN", "VERSION", "RECORDS", "NAMESERVERS"}, Empty: "no domains",
+					Optional: []string{"VERSION", "RECORDS", "NAMESERVERS"}}
 				for _, z := range zones {
 					g.Rows = append(g.Rows, []string{z.Name, z.Status, output.Str(z.Extra["record_count"]), strings.Join(z.Nameservers, ",")})
 				}
@@ -181,7 +182,8 @@ record count and nameservers.`,
 }
 
 func recordGrid(recs []platform.Record) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "LINE", "STATUS", "ID"}, Empty: "no records"}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "LINE", "STATUS", "ID"}, Empty: "no records",
+		Context: []string{"LINE"}, Optional: []string{"STATUS"}}
 	for _, r := range recs {
 		content := r.Value
 		if r.Priority != nil {
@@ -261,8 +263,8 @@ status and id of each.`,
 				}
 				return recs[i].Type < recs[j].Type
 			})
-			rt.Infof("%d record(s) in %s via aliyun/%s%s", len(recs), zone, prof, cacheNote(cached))
-			return rt.Render(recordList{Profile: prof, Zone: zone, Cached: cached, Records: recs}, func() output.Grid {
+			title := fmt.Sprintf("%d record(s) in %s via aliyun/%s%s", len(recs), zone, prof, cacheNote(cached))
+			return rt.RenderTitled(title, recordList{Profile: prof, Zone: zone, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs)
 			})
 		},
@@ -345,8 +347,8 @@ are kept.`,
 				return err
 			}
 			upsertRecord(rt, cmd.Context(), p.Name, zone, *out)
-			rt.Infof("created %s %s -> %s (id %s) via aliyun/%s", out.Name, out.Type, out.Value, out.ID, p.Name)
-			return rt.Render(recordList{Profile: p.Name, Zone: zone, Records: []platform.Record{*out}}, func() output.Grid {
+			title := fmt.Sprintf("created %s %s -> %s (id %s) via aliyun/%s", out.Name, out.Type, out.Value, out.ID, p.Name)
+			return rt.RenderTitled(title, recordList{Profile: p.Name, Zone: zone, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out})
 			})
 		},
@@ -497,8 +499,8 @@ line the record you mean is on, and --line moves it to another line.`,
 				return err
 			}
 			upsertRecord(rt, cmd.Context(), p.Name, zone, *out)
-			rt.Infof("updated %s %s -> %s (id %s) via aliyun/%s", out.Name, out.Type, out.Value, out.ID, p.Name)
-			return rt.Render(recordList{Profile: p.Name, Zone: zone, Records: []platform.Record{*out}}, func() output.Grid {
+			title := fmt.Sprintf("updated %s %s -> %s (id %s) via aliyun/%s", out.Name, out.Type, out.Value, out.ID, p.Name)
+			return rt.RenderTitled(title, recordList{Profile: p.Name, Zone: zone, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out})
 			})
 		},
@@ -709,7 +711,8 @@ their status, expiry date and nameservers.`,
 			}
 			rt.Infof("%d domain(s) via aliyun/%s%s", len(domains), prof, cacheNote(cached))
 			return rt.Render(domainList{Profile: prof, Cached: cached, Domains: domains}, func() output.Grid {
-				g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "NAMESERVERS"}, Empty: "no domains"}
+				g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "NAMESERVERS"}, Empty: "no domains",
+					Optional: []string{"EXPIRES", "NAMESERVERS"}}
 				for _, d := range domains {
 					g.Rows = append(g.Rows, []string{d.Name, d.Status, d.ExpiresAt, strings.Join(d.Nameservers, ",")})
 				}
@@ -887,7 +890,8 @@ type instanceList struct {
 }
 
 func instanceGrid(list []Instance) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "TYPE", "ZONE", "PRIVATE IP", "PUBLIC IP"}, Empty: "no instances"}
+	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "TYPE", "ZONE", "PRIVATE IP", "PUBLIC IP"}, Empty: "no instances",
+		Context: []string{"ZONE"}, Optional: []string{"NAME", "PRIVATE IP", "PUBLIC IP"}}
 	for _, in := range list {
 		g.Rows = append(g.Rows, []string{in.ID, in.Name, in.Status, in.Type, in.Zone, in.PrivateIP, in.PublicIP})
 	}
@@ -969,8 +973,8 @@ every state.`,
 				}
 				list = append(list, in)
 			}
-			rt.Infof("%d instance(s) in %s via aliyun/%s%s", len(list), region, prof, cacheNote(cached))
-			return rt.Render(instanceList{Profile: prof, Region: region, Cached: cached, Instances: list}, func() output.Grid {
+			title := fmt.Sprintf("%d instance(s) in %s via aliyun/%s%s", len(list), region, prof, cacheNote(cached))
+			return rt.RenderTitled(title, instanceList{Profile: prof, Region: region, Cached: cached, Instances: list}, func() output.Grid {
 				return instanceGrid(list)
 			})
 		},
