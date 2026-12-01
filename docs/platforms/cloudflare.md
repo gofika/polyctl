@@ -55,7 +55,7 @@ cloudflare r2 domain ensure <bucket> <domain> [--zone <zone>] [--disabled] [--mi
 
 ## Login and permissions
 
-Log in with `polyctl auth login cloudflare` (an API token, or `--set method=oauth` for browser approval; details in [Accounts](../accounts.md)). Token permissions by command:
+Log in with `polyctl auth login cloudflare`: on a terminal it opens the browser for you to approve polyctl, and `--set method=token` takes an API token; non-interactively it takes an API token only (details in [Accounts](../accounts.md#cloudflare)). Token permissions by command:
 
 | Commands | Permission |
 |---|---|
