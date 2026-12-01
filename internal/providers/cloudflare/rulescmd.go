@@ -54,6 +54,10 @@ func (s *zoneScope) rulesError(ctx context.Context, rt *app.Runtime, ph *ruleset
 				return fmt.Errorf("%w: zone %s not found (id %s; removed from the local inventory): %v", platform.ErrNotFound, s.name(), s.z.ID, err)
 			}
 		}
+		if s.c.api.oauth != nil {
+			return fmt.Errorf("a browser login does not cover the %ss: log cloudflare/%s in with an API token that has the %s permission: %w",
+				ph.Noun, s.profile, ph.Permission, err)
+		}
 		return fmt.Errorf("the token of cloudflare/%s may not read or write the %ss of zone %s (it needs the %s permission): %w",
 			s.profile, ph.Noun, s.name(), ph.Permission, err)
 	}
