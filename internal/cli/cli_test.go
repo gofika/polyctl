@@ -571,8 +571,8 @@ func TestDomainWhichAndListOffline(t *testing.T) {
 	if stderr != "1 owner of www.example.com\n" {
 		t.Errorf("which heading = %q", stderr)
 	}
-	if lines := strings.Split(stdout, "\n"); len(lines) != 3 || strings.Join(strings.Fields(lines[0]), "|") != "DOMAIN|KIND|PLATFORM|PROFILE|ACCOUNT|RESOURCE|ID|INDEXED" ||
-		strings.Join(strings.Fields(lines[1])[:6], "|") != "example.com|zone|cloudflare|a|acct-a|z1" {
+	if lines := strings.Split(stdout, "\n"); len(lines) != 3 || strings.Join(strings.Fields(lines[0]), "|") != "DOMAIN|KIND|PROFILE|PLATFORM|ACCOUNT|RESOURCE|ID|INDEXED" ||
+		strings.Join(strings.Fields(lines[1])[:6], "|") != "example.com|zone|a|cloudflare|acct-a|z1" {
 		t.Errorf("which = %q", stdout)
 	}
 	_, _, err = run(t, cfgPath, "domain", "which", "nothere.org", "--offline")
@@ -978,11 +978,11 @@ func TestDomainListSaysWhereADomainIs(t *testing.T) {
 	// domain which answers the same question with the same column.
 	stdout, stderr, err = run(t, cfgPath, "domain", "which", "www.example.net", "--offline")
 	lines := strings.Split(stdout, "\n")
-	if err != nil || len(lines) != 3 || strings.Join(strings.Fields(lines[0]), "|") != "DOMAIN|KIND|PLATFORM|PROFILE|ACCOUNT|RESOURCE|ID|INDEXED" ||
-		strings.Join(strings.Fields(lines[1])[:6], "|") != "example.net|zone|cloudflare|a|Beta|z2" || stderr != "1 owner of www.example.net\n" {
+	if err != nil || len(lines) != 3 || strings.Join(strings.Fields(lines[0]), "|") != "DOMAIN|KIND|PROFILE|PLATFORM|ACCOUNT|RESOURCE|ID|INDEXED" ||
+		strings.Join(strings.Fields(lines[1])[:6], "|") != "example.net|zone|a|cloudflare|Beta|z2" || stderr != "1 owner of www.example.net\n" {
 		t.Errorf("domain which = %q, %q, %v", stdout, stderr, err)
 	}
-	if stdout, _, err = run(t, cfgPath, "domain", "which", "example.org", "--offline"); err != nil || strings.Join(strings.Fields(stdout)[8:14], "|") != "example.org|zone|cloudflare|a|-|z3" {
+	if stdout, _, err = run(t, cfgPath, "domain", "which", "example.org", "--offline"); err != nil || strings.Join(strings.Fields(stdout)[8:14], "|") != "example.org|zone|a|cloudflare|-|z3" {
 		t.Errorf("domain which of an entry without account = %q, %v", stdout, err)
 	}
 	if stdout, _, err = run(t, cfgPath, "domain", "which", "example.org", "--offline", "-o", "json"); err != nil || !strings.Contains(stdout, `"account": ""`) {

@@ -352,7 +352,7 @@ func newDomainWhichCmd(rt *app.Runtime) *cobra.Command {
 registered domain or as a DNS zone. Use it when a command goes to an
 account you did not expect, or says that the owner is ambiguous.
 
-Each owner is shown with its kind, platform and profile, and with the
+Each owner is shown with its kind, profile and platform, and with the
 account of the platform that holds it, as "polyctl domain list" does.
 
 --profile and --platform narrow the list to their accounts. A domain
@@ -454,9 +454,9 @@ Details: docs/commands.md#domains`,
 				// The kind, platform, profile and account of an owner are
 				// the answer: they are columns of the table whatever the
 				// rows share.
-				g := output.Grid{Headers: []string{"DOMAIN", "KIND", "PLATFORM", "PROFILE", "ACCOUNT", "RESOURCE ID", "INDEXED"}}
+				g := output.Grid{Headers: []string{"DOMAIN", "KIND", output.HeaderProfile, output.HeaderPlatform, "ACCOUNT", "RESOURCE ID", "INDEXED"}}
 				for _, e := range entries {
-					g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), string(e.Platform), e.Profile, entryAccount(e), e.ResourceID, e.UpdatedAt.Format("2006-01-02 15:04")})
+					g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), e.Profile, string(e.Platform), entryAccount(e), e.ResourceID, e.UpdatedAt.Format("2006-01-02 15:04")})
 				}
 				return g
 			})
