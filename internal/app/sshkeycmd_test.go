@@ -403,6 +403,11 @@ func TestSSHKeyEscapesComments(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := r.h.stdout.String()
+	// The keys differ in comment and mark, and share the user.
+	if head := strings.Join(strings.Fields(strings.SplitN(out, "\n", 2)[0]), " "); head != "TYPE FINGERPRINT COMMENT SOURCE" ||
+		!strings.Contains(out, "authorized_keys (in use)") || !strings.Contains(r.h.stderr.String(), "2 keys of instance web-1 (i-1), user ec2-user\n") {
+		t.Errorf("list %q / %q", out, r.h.stderr.String())
+	}
 	if strings.ContainsAny(out, "\x1b\x07\b") || !strings.Contains(out, `x\x1b]52;c;aGk=\x07\x1b[2K\x08renamed`) {
 		t.Errorf("list %q", out)
 	}
@@ -599,7 +604,10 @@ func TestSSHKeyMetadataStore(t *testing.T) {
 	if err := r.runSpec(sc, "list", "web-1"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(r.h.stdout.String(), "project metadata (read-only)") || !strings.Contains(r.h.stderr.String(), "project keys are blocked") {
+	// One key: its user and where it is kept are said once, in the heading.
+	if !strings.HasPrefix(r.h.stdout.String(), "TYPE     FINGERPRINT\ned25519  SHA256:") ||
+		!strings.Contains(r.h.stderr.String(), "1 key of instance web-1 (i-1), user bob, source project metadata (read-only)\n") ||
+		!strings.Contains(r.h.stderr.String(), "project keys are blocked") {
 		t.Errorf("list %q / %q", r.h.stdout.String(), r.h.stderr.String())
 	}
 	if err := r.runSpec(sc, "add", "web-1", "--ssh-key", nk.line("a@b")); !errors.Is(err, platform.ErrNotSupported) {
