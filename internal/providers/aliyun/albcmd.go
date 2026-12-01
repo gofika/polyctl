@@ -521,8 +521,11 @@ func dropLB(ctx context.Context, rt *app.Runtime, profile, id string) {
 
 // -------------------------------------------------------- load balancer
 
-func albLBGrid(rows []albLoadBalancer) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "VPC", "REGION", "DNS_NAME"}, Empty: "no load balancers"}
+// albLBGrid is the table of load-balancer list. said names the context
+// columns whose value the title says already (--region).
+func albLBGrid(rows []albLoadBalancer, said ...string) output.Grid {
+	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "VPC", "REGION", "DNS_NAME"}, Empty: "no load balancers",
+		Context: []string{"VPC", "REGION"}, Said: said, Optional: []string{"NAME", "DNS_NAME"}}
 	for _, l := range rows {
 		g.Rows = append(g.Rows, []string{l.ID, orDash(l.Name), orDash(l.Status), orDash(l.VpcID), l.Region, orDash(l.DNSName)})
 	}
@@ -577,15 +580,16 @@ the text.`),
 				out = append(out, l)
 			}
 			where := "aliyun/" + prof
+			var said []string
 			if region != "" {
 				where += "/" + region
+				said = []string{"REGION"}
 			}
+			title := fmt.Sprintf("%d load balancer(s) in %s%s", len(out), where, cacheNote(cached))
 			if len(out) == 0 {
-				rt.Infof("no load balancers in %s%s", where, cacheNote(cached))
-			} else {
-				rt.Infof("%d load balancer(s) in %s%s", len(out), where, cacheNote(cached))
+				title = fmt.Sprintf("no load balancers in %s%s", where, cacheNote(cached))
 			}
-			return rt.Render(out, func() output.Grid { return albLBGrid(out) })
+			return rt.RenderTitled(title, out, func() output.Grid { return albLBGrid(out, said...) })
 		},
 	}
 	cmd.Flags().StringVar(&region, "region", "", "only the load balancers of this region (default: every region)")
@@ -1098,7 +1102,7 @@ func parseListenerSpec(flag, v string) (string, int, error) {
 }
 
 func albListenerGrid(ls []albListener) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "PROTOCOL", "PORT", "STATUS", "SERVER_GROUPS"}, Empty: "no listeners"}
+	g := output.Grid{Headers: []string{"ID", "PROTOCOL", "PORT", "STATUS", "SERVER_GROUPS"}, Empty: "no listeners", Optional: []string{"SERVER_GROUPS"}}
 	for _, l := range ls {
 		g.Rows = append(g.Rows, []string{l.ID, l.Protocol, strconv.Itoa(l.Port), orDash(l.Status), orDash(strings.Join(l.ServerGroups, ","))})
 	}
@@ -1625,7 +1629,8 @@ func albListenerDeleteCmd(rt *app.Runtime) *cobra.Command {
 // --------------------------------------------------------- server group
 
 func albSGGrid(gs []albServerGroup) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "ID", "PROTOCOL", "VPC", "STATUS", "SERVERS"}, Empty: "no server groups"}
+	g := output.Grid{Headers: []string{"NAME", "ID", "PROTOCOL", "VPC", "STATUS", "SERVERS"}, Empty: "no server groups",
+		Context: []string{"VPC"}, Optional: []string{"NAME"}}
 	for _, x := range gs {
 		g.Rows = append(g.Rows, []string{orDash(x.Name), x.ID, x.Protocol, orDash(x.VpcID), orDash(x.Status), strconv.Itoa(x.ServerCount)})
 	}
@@ -1663,12 +1668,11 @@ with their protocol, VPC, status and number of servers.`,
 			if gs == nil {
 				gs = []albServerGroup{}
 			}
+			title := fmt.Sprintf("%d server group(s) in %s", len(gs), sc.where())
 			if len(gs) == 0 {
-				rt.Infof("no server groups in %s", sc.where())
-			} else {
-				rt.Infof("%d server group(s) in %s", len(gs), sc.where())
+				title = "no server groups in " + sc.where()
 			}
-			return rt.Render(gs, func() output.Grid { return albSGGrid(gs) })
+			return rt.RenderTitled(title, gs, func() output.Grid { return albSGGrid(gs) })
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "only the server groups of this exact name")
@@ -2297,7 +2301,8 @@ group.`,
 // ------------------------------------------------------------------ acl
 
 func albACLGrid(list []albACL) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "ID", "STATUS", "RESOURCE_GROUP"}, Empty: "no ACLs"}
+	g := output.Grid{Headers: []string{"NAME", "ID", "STATUS", "RESOURCE_GROUP"}, Empty: "no ACLs",
+		Context: []string{"RESOURCE_GROUP"}, Optional: []string{"NAME"}}
 	for _, x := range list {
 		g.Rows = append(g.Rows, []string{orDash(x.Name), x.ID, orDash(x.Status), orDash(x.ResourceGroupID)})
 	}
@@ -2335,12 +2340,11 @@ status and resource group.`,
 			if list == nil {
 				list = []albACL{}
 			}
+			title := fmt.Sprintf("%d ACL(s) in %s", len(list), sc.where())
 			if len(list) == 0 {
-				rt.Infof("no ACLs in %s", sc.where())
-			} else {
-				rt.Infof("%d ACL(s) in %s", len(list), sc.where())
+				title = "no ACLs in " + sc.where()
 			}
-			return rt.Render(list, func() output.Grid { return albACLGrid(list) })
+			return rt.RenderTitled(title, list, func() output.Grid { return albACLGrid(list) })
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "only the ACLs of this exact name")
