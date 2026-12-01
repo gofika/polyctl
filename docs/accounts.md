@@ -125,7 +125,7 @@ It is refused, with nothing changed, when an account's secret cannot be moved: i
 | --- | --- |
 | View account details | Profile, platform, credential store, whether credentials are present, created/updated times, all metadata, cached resource counts. Nothing is fetched. |
 | Switch current profile | `auth use` from a list. |
-| Add an account (log in) | Pick a platform, then a profile or "New profile...", then the `auth login` flow. |
+| Add an account (log in) | Pick a platform, then a profile or "New profile...", then the `auth login` flow. The menu takes no `--set`: for Cloudflare it asks `How do you want to log in?` first (`Approve polyctl in the browser` or `Enter an API token`; the method the login would take is preselected). |
 | Verify credentials | Tick accounts (Ctrl-A ticks all), get the `auth status` table. |
 | Rename a profile | `auth rename` from a list. |
 | Remove accounts or profiles | Tick accounts across profiles, review, confirm (default No), choose whether to keep the cached inventory (default No). With `auth manage --yes` both questions are skipped and the inventory is removed. |
@@ -145,15 +145,15 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 
 | `method` | Flow |
 | --- | --- |
-| `oauth` (default on a terminal) | Approve polyctl in the browser (OAuth with PKCE): choose the account and approve; polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). Does not cover R2. |
+| `oauth` (default on a terminal) | Approve polyctl in the browser (OAuth with PKCE): choose the account and approve; polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). When `--set method` was not given, the login names `--set method=token` before it waits. Does not cover R2, the rule commands or zone create / delete. |
 | `token` (default non-interactively) | API token. On a terminal (`--set method=token`) polyctl opens <https://dash.cloudflare.com/profile/api-tokens> and asks for the token. |
 
 **API token permissions:** required `Zone:Read` and `DNS:Edit` (the "Edit zone DNS" template is a good start). Optional: `Account:Read` (list accounts), `Zone:Edit` (cache purge, development mode, SSL mode, `cloudflare zone` create/delete/configure), R2 read and write (`cloudflare r2`), Cache Rules and Single Redirects (`cloudflare cache rule` / `redirect rule`), `User:Read` (show your email).
 
 **Token or browser:**
 
-- Browser: one approval, covers a whole account (cannot be limited to zones). Required scopes `zone.read`, `dns.read`, `dns.write`, `offline_access`; optional `cache.purge`, `zone-settings.read`, `zone-settings.write`, `account-settings.read`, `user-details.read` (a command that needs a declined scope says so; log in again to grant it). No scope covers R2: the `cloudflare r2` commands need an API token. polyctl refreshes the access token itself and revokes it on `auth logout`. If the refresh token is refused, the command exits with code 3: log in again. `--offline` never refreshes. Accounts whose admin disabled third-party OAuth apps are not offered: use a token.
-- Token: for scripts, CI, R2 and least privilege (can be limited to zones and exact permissions). You create and delete it in the dashboard; `auth logout` only forgets it.
+- Browser: one approval, covers a whole account (cannot be limited to zones). Required scopes `zone.read`, `dns.read`, `dns.write`, `offline_access`; optional `cache.purge`, `zone-settings.read`, `zone-settings.write`, `account-settings.read`, `user-details.read` (a command that needs a declined scope says so; log in again to grant it). No scope covers R2, cache and redirect rules, or creating and deleting zones: `cloudflare r2`, `cache rule`, `redirect rule`, `zone create` and `zone delete` need an API token. polyctl refreshes the access token itself and revokes it on `auth logout`. If the refresh token is refused, the command exits with code 3: log in again. `--offline` never refreshes. Accounts whose admin disabled third-party OAuth apps are not offered: use a token.
+- Token: for scripts, CI, R2, rules, creating and deleting zones, and least privilege (can be limited to zones and exact permissions). You create and delete it in the dashboard; `auth logout` only forgets it.
 
 Which method a login takes without `--set method`:
 
