@@ -182,7 +182,7 @@ A login without a default account (its credentials could not list accounts) need
 **`zone delete <zone>`** deletes a zone (name or id) with all of its DNS records.
 
 - It asks for confirmation, showing the plan, status and number of DNS records (`--yes` in the non-interactive flow; see [Confirmations](../interactive.md#confirmations)). A name found in several accounts is asked about on a terminal and exit code 5 in the non-interactive flow: pass `--account`, `--profile` or the zone id.
-- An Enterprise zone must be moved to the Free plan first. polyctl does that only with `--downgrade-enterprise` (changes billing); otherwise it stops with exit code 1. A token without billing permission is exit code 3 and nothing is deleted. If the downgrade succeeds and the deletion fails, the zone stays on Free: run the command again.
+- An Enterprise zone must be moved to the Free plan first. polyctl does that only with `--downgrade-enterprise` (changes billing); otherwise it stops with exit code 1. Credentials that may not change the plan are exit code 3 and nothing is deleted (an API token needs the billing permission; polyctl ties no scope of a browser login to it). If the downgrade succeeds and the deletion fails, the zone stays on Free: run the command again.
 - `--dry-run` reports `zone/<domain>  would delete  plan=free records=12` (plus `zone/<domain>/subscription  would update  enterprise -> free`).
 
 A zone the inventory remembers but Cloudflare no longer has is dropped from the inventory and looked up again by name (not found: exit code 4). A zone the inventory does not know triggers one sync of the Cloudflare accounts, and a zone name is looked up only after the zone sets that are due were synced (their TTL passed, or the disabled accounts of the login changed), so that a zone of that name in an account that was enabled again is seen.
@@ -282,7 +282,7 @@ rules:
 - `--dry-run` reads the rules, reports what would change and asks nothing.
 - Report rows per rule: `zone/<zone>/cache-rule/<description>` (or `redirect-rule/...`) with `unchanged`, `created` (`position 2`), `updated` (`edge_ttl.default 3600 -> 2678400`, `expression`, `enabled true -> false`, `position 3 -> 1`) or `deleted`; a last row `zone/<zone>/cache-rules  updated  PUT entrypoint (4 rules)` stands for the write.
 
-Errors: a missing zone is exit code 4 (and leaves the inventory); a token without the phase's Rulesets permission is exit code 3; more rules than the plan allows is exit code 7 (Free: 10 cache rules); an invalid expression or parameter is exit code 1 with the API's message.
+Errors: a missing zone is exit code 4 (and leaves the inventory); credentials that may not read or write the rules are exit code 3 (an API token without the permission of the phase, a browser login without its scope: see [Login and permissions](#login-and-permissions)); more rules than the plan allows is exit code 7 (Free: 10 cache rules); an invalid expression or parameter is exit code 1 with the API's message.
 
 ## R2 custom domains
 
