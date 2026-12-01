@@ -168,24 +168,25 @@ The rules for every table a command prints with `-o table`. A table shows what d
 3. **Blank columns.** A column that can be blank (`""` or `-`) on every row is declared in `Grid.Optional`, and leaves the table when it is.
 4. **Repeats.** A column that only repeats another column or the heading is removed.
 
-Columns that describe the object (name, id, status, value, size, dates) are declared in neither list: "all 11 are active" is information. A column the user must type into a later command (a name, an id) is never declared, and neither is a context column that names the row itself (`PROFILE` and `PLATFORM` in `auth list`) or that is the answer of the command (`KIND`, `PLATFORM` and `PROFILE` in `domain which`, every column of `find`): the answer stays in the table, on stdout. A cell holds one thing: a state of the object (`in use`, `read-only`) is a column of its own and is not appended to a context column, or it would fold with it.
+Columns that describe the object (name, id, status, value, size, dates) are declared in neither list: "all 11 are active" is information. A column the user must type into a later command (a name, an id) is never declared, and neither is a context column that names the row itself (`PROFILE` and `PLATFORM` in `auth list`) or that is the answer of the command (`KIND`, `PLATFORM`, `PROFILE` and `ACCOUNT` in `domain which`, `PROFILE`, `PLATFORM` and `ACCOUNT` in `domain list`, every column of `find`): the answer stays in the table, on stdout. A cell holds one thing: a state of the object (`in use`, `read-only`) is a column of its own and is not appended to a context column, or it would fold with it.
 
 The mechanism is `Grid.Fold` in `internal/output`. No command removes a column by hand or compares rows itself:
 
 ```go
-title := output.Count(len(entries), "entry", "entries") + " in the domain index"
-return rt.RenderTitled(title, entries, func() output.Grid {
-	g := output.Grid{Headers: []string{"DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID", "NOTE"},
-		Context: []string{"KIND", output.HeaderPlatform, output.HeaderProfile}, Optional: []string{"NOTE"}}
-	for _, e := range entries {
-		g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), string(e.Platform), e.Profile, e.ResourceID, ""})
+title := output.Count(len(reports), "resource set", "resource sets") + " synced"
+return rt.RenderTitled(title, reports, func() output.Grid {
+	g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "COUNT", "STATUS", "NOTE"},
+		Context: []string{output.HeaderPlatform, output.HeaderProfile}, Optional: []string{"NOTE"}}
+	for _, r := range reports {
+		g.Rows = append(g.Rows, []string{string(r.Platform), r.Profile, string(r.Type), fmt.Sprint(r.Count), status(r), ""})
 	}
 	return g
 })
 ```
 
 - **A context column under another.** `Grid.Under` says that one context column is a part of another (`{"ACCOUNT": "PROFILE"}`: the account of a profile). When each value of the outer column has one value of the inner one, the inner column only repeats it (rule 4) and leaves the table.
-- **Heading line.** `<title>, <header> <value>, ..., via <platform>/<profile>`, on stderr: `11 entries in the domain index, kind zone, via cloudflare/default`. A folded column is named by its header in lower case and plain words (`region cn-hangzhou`, `resource group rg-1` for `RESOURCE_GROUP`). `PLATFORM` and `PROFILE` read `via <platform>/<profile>`, or `via <platform>` / `profile <profile>` when only one of them folds. A title that already says "via ..." or "in <region>" must not also declare those columns: that is rule 1. A title that says the value on some runs only (`3 networks in project p1`, but `in projects p1, p2` when several are listed) declares the column and names it in `Grid.Said` on the runs that say it: the column folds without a second word in the heading.
+- **Heading line.** `<title>, <header> <value>, ..., via <platform>/<profile>`, on stderr: `2 resource sets synced, via cloudflare/default`, `3 zones via cloudflare/acme, account Acme`. A folded column is named by its header in lower case and plain words (`region cn-hangzhou`, `resource group rg-1` for `RESOURCE_GROUP`). `PLATFORM` and `PROFILE` read `via <platform>/<profile>`, or `via <platform>` / `profile <profile>` when only one of them folds. A title that already says "via ..." or "in <region>" must not also declare those columns: that is rule 1. A title that says the value on some runs only (`3 networks in project p1`, but `in projects p1, p2` when several are listed) declares the column and names it in `Grid.Said` on the runs that say it: the column folds without a second word in the heading.
+- **A column that only tells rows apart.** A context column whose shared value answers nothing the reader asks is named in `Grid.Said` on every run: it is a column when its rows differ and leaves without a word when they agree. `KIND` in `domain list` is one: `zone` on every row says nothing, but a registered domain and the DNS zone of the same name in one account are two rows that only the kind tells apart.
 - **Title.** What the rows are and how many, then the account they were read from: `output.Count(n, "zone", "zones") + " via cloudflare/" + profile`, never `%d zone(s)`. A list has the same title whether the platform or the local inventory answered; the inventory adds ` (local inventory)`. The title is printed in every format; pass `""` for a result without rows when the `Empty` text of the grid says it.
 - **No title, nothing folded into words.** Folded values alone (`az us-east-1a`) do not say what they are about. `rt.Render` is `rt.RenderTitled` without a title: the context columns of such a table stay in it (blank ones still leave), and no heading line is printed. A table that declares `Context` is rendered with `rt.RenderTitled`.
 - **No rows.** Nothing folds: the `Empty` text, or the full header line.

@@ -310,17 +310,17 @@ Precedence: `--output` > `POLYCTL_OUTPUT` > `output:` > `table`.
 Tables show the most useful columns. A column that would say the same on every row is left out, and its value is said once in a heading line above the table, on stderr:
 
 ```text
-$ polyctl domain list
-3 entries in the domain index, kind zone, via cloudflare/acme
-DOMAIN       RESOURCE ID
-example.com  9a1...
-example.net  4c7...
-example.org  b02...
+$ polyctl cloudflare zone list
+3 zones via cloudflare/acme, account Acme
+NAME         STATUS  PLAN  NAMESERVERS             ID
+example.com  active  Free  ada.ns...,bob.ns...     9a1...
+example.net  active  Free  ada.ns...,bob.ns...     4c7...
+example.org  active  Pro   carl.ns...,dana.ns...   b02...
 ```
 
-- This holds for the columns that say where a row comes from: its kind or type, platform, profile, account, project, region. When the rows differ, the column is shown (`KIND`, `PLATFORM` and `PROFILE` in the list above, for an index of several accounts).
+- This holds for the columns that say where a row comes from: its kind or type, platform, profile, account, project, region. When the rows differ, the column is shown (`ACCOUNT` in the list above, for a login that works on several accounts).
 - A column that is empty on every row is left out too.
-- A column that describes the row itself (name, id, status, value, dates) is always shown, also when every row agrees. So are the columns that are the answer of a command: the platform and profile in `find`, `domain which` and `auth list`.
+- A column that describes the row itself (name, id, status, value, dates) is always shown, also when every row agrees. So are the columns that are the answer of a command: the platform and profile in `find`, `domain which` and `auth list`, and the profile, platform and account in `domain list`, which is read to see where a domain is.
 - So the columns of a table depend on its rows: read `-o json` or `-o yaml` in scripts, never a table.
 
 JSON and YAML contain the full result, every field on every row, including routing:

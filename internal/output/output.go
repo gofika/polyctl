@@ -62,9 +62,11 @@ type Grid struct {
 	// one and leaves the table.
 	Under map[string]string
 	// Said names, by header, the context columns whose shared value the
-	// title of the table already says ("3 networks in project p1"): such
-	// a column leaves the table like any other, and the heading does not
-	// say the value again.
+	// heading need not say: the title of the table says it already ("3
+	// networks in project p1"), or it answers nothing the reader asks and
+	// the column is only there to tell rows apart (KIND in domain list).
+	// Such a column leaves the table like any other, without a word in
+	// the heading.
 	Said []string
 }
 
@@ -89,7 +91,7 @@ func blank(s string) bool { return s == "" || s == "-" }
 // Fold returns the grid to print and the folded context values in words
 // ("" for none), which Heading puts after the title of the table:
 //
-//	11 entries in the domain index, kind zone, via cloudflare/default
+//	2 resource sets synced, via cloudflare/default
 //
 // Context columns that have one value on every row and Optional columns
 // that are blank on every row are taken out. A folded column is named by
@@ -97,7 +99,7 @@ func blank(s string) bool { return s == "" || s == "-" }
 // RESOURCE_GROUP), except PLATFORM and PROFILE, which read "via
 // <platform>/<profile>" ("via <platform>" or "profile <profile>" when only
 // one of them folds). A context column that is blank on every row, or
-// whose value the title says already (Said), leaves without a word. A grid
+// that is named in Said, leaves without a word. A grid
 // without rows is returned as it is, and the last column never leaves.
 func (g Grid) Fold() (Grid, string) {
 	if len(g.Rows) == 0 {
