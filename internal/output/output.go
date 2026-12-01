@@ -55,6 +55,12 @@ type Grid struct {
 	// Optional names, by header, the columns that leave the table when
 	// they are blank ("" or "-") on every row.
 	Optional []string
+	// Under names, by header, the context column a context column is a
+	// part of (the account of a profile, the zone of a region). When
+	// each value of the outer column has one value of the inner one on
+	// the rows of this output, the inner column only repeats the outer
+	// one and leaves the table.
+	Under map[string]string
 }
 
 // Headers of the two context columns that the heading joins into
@@ -123,6 +129,8 @@ func (g Grid) Fold() (Grid, string) {
 			default:
 				parts = append(parts, strings.ToLower(h)+" "+first)
 			}
+		case contains(g.Context, h) && g.repeats(i):
+			drop[i] = true
 		}
 		if drop[i] {
 			left--
@@ -146,6 +154,31 @@ func (g Grid) Fold() (Grid, string) {
 		out.Rows[i] = keep(r, drop)
 	}
 	return out, strings.Join(parts, ", ")
+}
+
+// repeats reports whether column i is under another column (see Under)
+// and has one value for each value of that column.
+func (g Grid) repeats(i int) bool {
+	outer := -1
+	for j, h := range g.Headers {
+		if name, ok := g.Under[g.Headers[i]]; ok && h == name {
+			outer = j
+		}
+	}
+	if outer < 0 {
+		return false
+	}
+	seen := map[string]string{}
+	for _, r := range g.Rows {
+		if i >= len(r) || outer >= len(r) {
+			return false
+		}
+		if v, ok := seen[r[outer]]; ok && v != r[i] {
+			return false
+		}
+		seen[r[outer]] = r[i]
+	}
+	return true
 }
 
 func contains(list []string, s string) bool {
