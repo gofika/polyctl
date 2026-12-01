@@ -140,6 +140,33 @@ func TestFold(t *testing.T) {
 	}
 }
 
+// A context column under another one (the account of a profile) leaves the
+// table when it only repeats that column, and stays when one value of the
+// outer column has several of it.
+func TestFoldUnder(t *testing.T) {
+	grid := func(rows ...[]string) output.Grid {
+		return output.Grid{Headers: []string{"PROFILE", "ACCOUNT", "BUCKET"}, Rows: rows,
+			Context: []string{"PROFILE", "ACCOUNT"}, Under: map[string]string{"ACCOUNT": "PROFILE"}}
+	}
+	cases := []struct {
+		name    string
+		in      output.Grid
+		headers []string
+		folded  string
+	}{
+		{"one account for each profile", grid([]string{"acme", "acc1", "a"}, []string{"beta", "acc2", "b"}, []string{"acme", "acc1", "c"}), []string{"PROFILE", "BUCKET"}, ""},
+		{"a profile of two accounts", grid([]string{"acme", "acc1", "a"}, []string{"acme", "acc2", "b"}, []string{"beta", "acc3", "c"}), []string{"PROFILE", "ACCOUNT", "BUCKET"}, ""},
+		{"one profile, two accounts", grid([]string{"acme", "acc1", "a"}, []string{"acme", "acc2", "b"}), []string{"ACCOUNT", "BUCKET"}, "profile acme"},
+		{"one profile, one account", grid([]string{"acme", "acc1", "a"}, []string{"acme", "acc1", "b"}), []string{"BUCKET"}, "account acc1, profile acme"},
+	}
+	for _, c := range cases {
+		got, folded := c.in.Fold()
+		if !reflect.DeepEqual(got.Headers, c.headers) || folded != c.folded {
+			t.Errorf("%s: headers %v, folded %q; want %v, %q", c.name, got.Headers, folded, c.headers, c.folded)
+		}
+	}
+}
+
 func TestHeadingAndCount(t *testing.T) {
 	for _, c := range []struct{ title, folded, want string }{
 		{"2 zones", "via aws/default", "2 zones, via aws/default"},

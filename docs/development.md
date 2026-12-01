@@ -184,6 +184,7 @@ return rt.RenderTitled(title, entries, func() output.Grid {
 })
 ```
 
+- **A context column under another.** `Grid.Under` says that one context column is a part of another (`{"ACCOUNT": "PROFILE"}`: the account of a profile). When each value of the outer column has one value of the inner one, the inner column only repeats it (rule 4) and leaves the table.
 - **Heading line.** `<title>, <header> <value>, ..., via <platform>/<profile>`, on stderr: `11 entries in the domain index, kind zone, via cloudflare/default`. A folded column is named by its header in lower case (`region cn-hangzhou`). `PLATFORM` and `PROFILE` read `via <platform>/<profile>`, or `via <platform>` / `profile <profile>` when only one of them folds. A title that already says "via ..." or "in <region>" must not also declare those columns: that is rule 1.
 - **Title.** What the rows are and how many: `output.Count(n, "zone", "zones")`. `rt.Render` is `rt.RenderTitled` without a title: the heading is then the folded values alone, and no line when nothing folds. The title is printed in every format; pass `""` for a result without rows when the `Empty` text of the grid says it.
 - **No rows.** Nothing folds: the `Empty` text, or the full header line.
