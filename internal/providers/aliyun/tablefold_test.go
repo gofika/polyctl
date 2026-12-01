@@ -69,7 +69,7 @@ func TestTablesFold(t *testing.T) {
 		{ID: "acl-1", Name: "office-allow", Status: "Available", ResourceGroupID: "rg-1"},
 		{ID: "acl-2", Name: "deny", Status: "Available", ResourceGroupID: "rg-1"},
 	}).Fold()
-	check(t, "ACLs of one resource group", g.Headers, folded, []string{"NAME", "ID", "STATUS"}, "resource_group rg-1")
+	check(t, "ACLs of one resource group", g.Headers, folded, []string{"NAME", "ID", "STATUS"}, "resource group rg-1")
 
 	sgs := []securityGroup{{ID: "sg-1", Name: "web", VPC: "vpc-1", RuleCount: 2}, {ID: "sg-2", Name: "db", VPC: "vpc-1", RuleCount: 1}}
 	g, folded = sgListGrid(sgs).Fold()

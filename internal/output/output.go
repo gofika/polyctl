@@ -93,7 +93,8 @@ func blank(s string) bool { return s == "" || s == "-" }
 //
 // Context columns that have one value on every row and Optional columns
 // that are blank on every row are taken out. A folded column is named by
-// its header in lower case, except PLATFORM and PROFILE, which read "via
+// its header in lower case and plain words ("resource group rg-1" for
+// RESOURCE_GROUP), except PLATFORM and PROFILE, which read "via
 // <platform>/<profile>" ("via <platform>" or "profile <profile>" when only
 // one of them folds). A context column that is blank on every row, or
 // whose value the title says already (Said), leaves without a word. A grid
@@ -133,7 +134,7 @@ func (g Grid) Fold() (Grid, string) {
 			case h == HeaderProfile:
 				prof = first
 			default:
-				parts = append(parts, strings.ToLower(h)+" "+first)
+				parts = append(parts, strings.ToLower(strings.ReplaceAll(h, "_", " "))+" "+first)
 			}
 		case contains(g.Context, h) && g.repeats(i):
 			drop[i] = true
