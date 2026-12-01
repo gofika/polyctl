@@ -228,6 +228,34 @@ func TestCLIBrowserLogin(t *testing.T) {
 	}
 	e.noSecrets("cache rule list", stderr)
 
+	// So does a refusal to create or to delete a zone: what the zone.write
+	// scope covers is not documented.
+	e.x.ForbidZoneWrites(true)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"cloudflare", "zone", "create", "new.example", "--yes"}, `Cloudflare still refused the creation of zone new.example; an API token with the account-level Zone:Edit permission works (polyctl auth login cloudflare --profile work --set method=token)`},
+		{[]string{"cloudflare", "zone", "ensure", "new.example", "--yes"}, `Cloudflare still refused the creation of zone new.example; an API token with the account-level Zone:Edit permission works`},
+		{[]string{"cloudflare", "zone", "delete", "example.com", "--yes"}, `Cloudflare still refused the deletion of zone example.com; an API token with the Zone:Edit permission works (polyctl auth login cloudflare --profile work --set method=token)`},
+	} {
+		code, stdout, stderr = e.run(false, append(c.args, "--profile", "work")...)
+		if want := `the browser login of cloudflare/work holds the "zone.write" scope, and ` + c.want; code != cli.ExitAuth || !strings.Contains(stderr, want) {
+			t.Errorf("%v refused to a login that holds zone.write: exit %d, stderr lacks %q: %q", c.args, code, want, stderr)
+		}
+		e.noSecrets(strings.Join(c.args, " "), stdout, stderr)
+	}
+	// The plan of an Enterprise zone: no scope is tied to it, and the
+	// refusal does not blame a token the login does not have.
+	e.x.SetPlan("enterprise")
+	code, stdout, stderr = e.run(false, "cloudflare", "zone", "delete", "example.com", "--downgrade-enterprise", "--yes", "--profile", "work")
+	if want := "the browser login of cloudflare/work may not downgrade it"; code != cli.ExitAuth || !strings.Contains(stderr, want) || !strings.Contains(stderr, "an API token with the billing permission") || strings.Contains(stderr, "this token") {
+		t.Errorf("downgrade refused to a browser login: exit %d, %q", code, stderr)
+	}
+	e.noSecrets("zone delete --downgrade-enterprise", stdout, stderr)
+	e.x.SetPlan("free")
+	e.x.ForbidZoneWrites(false)
+
 	// An expired access token is renewed by the next command, and stored.
 	sec[cloudflare.SecretExpiry] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	if err := creds.NewFile(e.dir).Set("work/cloudflare", sec); err != nil {
@@ -292,7 +320,9 @@ func TestCLIBrowserLogin(t *testing.T) {
 		{"cache-settings.read", []string{"cloudflare", "cache", "rule", "list", "example.com"}, "an API token with the Cache Rules edit permission works as well"},
 		{"dynamic-redirect.read", []string{"cloudflare", "redirect", "rule", "list", "example.com"}, "an API token with the Single Redirects (Dynamic URL Redirects) edit permission works as well"},
 		{"workers-r2.read", []string{"cloudflare", "r2", "domain", "list", "assets"}, "an API token with the R2 read/write permission works as well"},
-		{"zone.write", []string{"cloudflare", "zone", "create", "new.example", "--yes"}, ""},
+		{"zone.write", []string{"cloudflare", "zone", "create", "new.example", "--yes"}, "an API token with the account-level Zone:Edit permission works as well"},
+		{"zone.write", []string{"cloudflare", "zone", "ensure", "new.example", "--yes"}, "an API token with the account-level Zone:Edit permission works as well"},
+		{"zone.write", []string{"cloudflare", "zone", "delete", "example.com", "--yes"}, "an API token with the Zone:Edit permission works as well"},
 	} {
 		code, stdout, stderr = e.run(false, append(c.args, "--profile", "limited")...)
 		for _, want := range []string{`"` + c.scope + `" scope was not granted to this login`, "polyctl auth login cloudflare --profile limited", c.also} {

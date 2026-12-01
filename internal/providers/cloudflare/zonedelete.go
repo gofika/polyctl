@@ -80,6 +80,9 @@ changes the billing of the zone; without it the command stops.`),
 			if enterprise {
 				if err := s.c.api.downgradeToFree(ctx, id); err != nil {
 					if errors.Is(err, platform.ErrUnauthorized) {
+						if s.c.api.oauth != nil {
+							return fmt.Errorf("zone %s is on the enterprise plan; the browser login of cloudflare/%s may not downgrade it (polyctl knows no scope that covers the plan of a zone). Downgrade the zone to Free in the dashboard, or use an API token with the billing permission (polyctl auth login cloudflare --profile %s --set method=token), then rerun 'zone delete': %w", name, s.profile, s.profile, err)
+						}
 						return fmt.Errorf("zone %s is on the enterprise plan; this token has no billing permission to downgrade it. Downgrade the zone to Free in the dashboard, then rerun 'zone delete': %w", name, err)
 					}
 					return s.gone(ctx, rt, err)
@@ -90,6 +93,9 @@ changes the billing of the zone; without it the command stops.`),
 				if zoneGone(err) {
 					dropZone(ctx, rt, s.profile, id)
 					return fmt.Errorf("%w: zone %s (id %s) is already deleted (removed from the local inventory)", platform.ErrNotFound, name, id)
+				}
+				if s.c.api.oauth != nil && errors.Is(err, platform.ErrUnauthorized) {
+					err = refusedBrowserLogin(err, s.profile, "the deletion of zone "+name, "Zone:Edit")
 				}
 				if enterprise {
 					return fmt.Errorf("zone %s was downgraded to Free but could not be deleted; run 'zone delete' again: %w", name, err)
