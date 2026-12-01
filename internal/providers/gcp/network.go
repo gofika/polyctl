@@ -152,7 +152,8 @@ func sortSubnets(list []subnetView) {
 }
 
 func subnetGrid(list []subnetView) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "PROJECT", "REGION", "NETWORK", "RANGE", "SECONDARY-RANGES", "PURPOSE", "ROLE"}, Empty: "no subnetworks"}
+	g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, headerNetwork, "RANGE", "SECONDARY-RANGES", "PURPOSE", "ROLE"}, Empty: "no subnetworks",
+		Context: []string{headerProject, headerRegion, headerNetwork}, Optional: []string{"SECONDARY-RANGES", "PURPOSE", "ROLE"}}
 	for _, s := range list {
 		var sec []string
 		for _, r := range s.SecondaryRanges {
@@ -355,13 +356,15 @@ mode, MTU and number of subnetworks.`,
 				}
 				return rows[i].Name < rows[j].Name
 			})
+			title, said := "", []string(nil)
 			if len(rows) == 0 {
 				rt.Infof("note: no VPC networks in %s (gcp/%s)", c.projectsLabel(cmd.Context()), profile)
 			} else {
-				rt.Infof("%d network(s) in %s via gcp/%s", len(rows), c.projectsLabel(cmd.Context()), profile)
+				title, said = c.listTitle(cmd.Context(), fmt.Sprintf("%d network(s)", len(rows)), profile)
 			}
-			return rt.Render(rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"NAME", "PROJECT", "MODE", "ROUTING", "MTU", "SUBNETS"}, Empty: "no networks"}
+			return rt.RenderTitled(title, rows, func() output.Grid {
+				g := output.Grid{Headers: []string{"NAME", headerProject, "MODE", "ROUTING", "MTU", "SUBNETS"}, Empty: "no networks",
+					Context: []string{headerProject}, Said: said, Optional: []string{"ROUTING"}}
 				for _, n := range rows {
 					g.Rows = append(g.Rows, []string{n.Name, n.Project, n.Mode, n.RoutingMode, mtuLabel(n.MTU), strconv.Itoa(len(n.Subnetworks))})
 				}
@@ -505,12 +508,17 @@ ranges, purpose and role.`,
 			if rows == nil {
 				rows = []subnetView{}
 			}
+			title, said := "", []string(nil)
 			if len(rows) == 0 {
 				rt.Infof("note: no matching subnetworks in %s (gcp/%s)", c.projectsLabel(ctx), profile)
 			} else {
-				rt.Infof("%d subnetwork(s) in %s via gcp/%s", len(rows), c.projectsLabel(ctx), profile)
+				title, said = c.listTitle(ctx, fmt.Sprintf("%d subnetwork(s)", len(rows)), profile)
 			}
-			return rt.Render(rows, func() output.Grid { return subnetGrid(rows) })
+			return rt.RenderTitled(title, rows, func() output.Grid {
+				g := subnetGrid(rows)
+				g.Said = said
+				return g
+			})
 		},
 	}
 	cmd.Flags().StringVar(&network, "network", "", "only the subnetworks of this VPC network (exact name)")

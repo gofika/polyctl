@@ -264,19 +264,27 @@ left.`,
 			if !all {
 				where = (certScope{region: region}).label() + " certificates of " + where
 			}
+			title, said := "", []string(nil)
 			switch {
 			case len(rows) == 0 && filter:
 				rt.Infof("note: no certificate expires within %d days in %s (gcp/%s)", expiring, where, profile)
 			case len(rows) == 0:
 				rt.Infof("note: no SSL certificates in %s (gcp/%s)", where, profile)
 			default:
-				rt.Infof("%d certificate(s) in %s via gcp/%s", len(rows), where, profile)
-				if orphans > 0 {
-					rt.Infof("* %d self-managed certificate(s) no target HTTPS proxy uses", orphans)
+				title, said = c.listTitle(ctx, fmt.Sprintf("%d certificate(s)", len(rows)), profile)
+				if !all {
+					// The title names the scope of --region / --global.
+					title = fmt.Sprintf("%d certificate(s) in %s via gcp/%s", len(rows), where, profile)
+					said = append(said, headerRegion)
 				}
 			}
-			return rt.Render(rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"NAME", "PROJECT", "SCOPE", "REGION", "TYPE", "DOMAINS", "EXPIRES", "DAYS", "USED-BY"}, Empty: "no SSL certificates"}
+			if orphans > 0 {
+				// The legend of the * mark follows the table.
+				defer rt.Infof("* %d self-managed certificate(s) no target HTTPS proxy uses", orphans)
+			}
+			return rt.RenderTitled(title, rows, func() output.Grid {
+				g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, "TYPE", "DOMAINS", "EXPIRES", "DAYS", "USED-BY"}, Empty: "no SSL certificates",
+					Context: []string{headerProject, headerRegion}, Said: said, Optional: []string{"DOMAINS", "EXPIRES", "DAYS", "USED-BY"}}
 				for _, v := range rows {
 					name := v.Name
 					if v.Type == certSelfManaged && len(v.UsedBy) == 0 {
@@ -289,7 +297,7 @@ left.`,
 					if v.ExpireTime != "" {
 						expires = v.ExpireTime
 					}
-					g.Rows = append(g.Rows, []string{name, v.Project, v.Scope, dash(v.Region), v.Type, strings.Join(v.Domains, ","), expires, days, dash(strings.Join(v.UsedBy, ","))})
+					g.Rows = append(g.Rows, []string{name, v.Project, regionCell(v.Region), v.Type, strings.Join(v.Domains, ","), expires, days, dash(strings.Join(v.UsedBy, ","))})
 				}
 				return g
 			})

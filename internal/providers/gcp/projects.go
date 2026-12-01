@@ -476,3 +476,32 @@ func (c *client) projectsLabel(ctx context.Context) string {
 	}
 	return "projects " + projectNames(projects)
 }
+
+// listTitle is the title of a list over the enabled projects, "3
+// network(s) in projects p1, p2 via gcp/lab" for the counted rows "3
+// network(s)", and the context columns of its table that the title says
+// already (output.Grid.Said): PROJECT when the list covers one project,
+// which the title names.
+func (c *client) listTitle(ctx context.Context, counted, profile string) (title string, said []string) {
+	where := c.projectsLabel(ctx)
+	if strings.HasPrefix(where, "project ") {
+		said = []string{headerProject}
+	}
+	return fmt.Sprintf("%s in %s via gcp/%s", counted, where, profile), said
+}
+
+// Headers of the context columns the lists of this platform share.
+const (
+	headerProject = "PROJECT"
+	headerRegion  = "REGION"
+	headerZone    = "ZONE"
+	headerNetwork = "NETWORK"
+)
+
+// regionCell is the REGION cell of a resource that is regional or global.
+func regionCell(region string) string {
+	if region == "" {
+		return "global"
+	}
+	return region
+}
