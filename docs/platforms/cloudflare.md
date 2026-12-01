@@ -68,7 +68,7 @@ Log in with `polyctl auth login cloudflare`: on a terminal it opens the browser 
 | `cache rule` / `redirect rule` | Cache Rules / Single Redirects (Dynamic URL Redirects) |
 | `r2` | R2 read and write; `r2 domain attach` / `ensure` also DNS edit on the domain's zone |
 
-A browser login (`method=oauth`) does not cover R2: the `r2` commands need an API token.
+A browser login (`method=oauth`) covers the first row, `account list`, `whoami`, `cache purge`, `dev-mode`, `ssl-mode` and `zone setting`. `r2`, `cache rule`, `redirect rule`, `zone create` and `zone delete` need an API token, and so does `zone ensure` when it has to create the zone.
 
 ## Accounts
 
