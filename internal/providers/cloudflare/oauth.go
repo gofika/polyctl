@@ -65,6 +65,7 @@ const (
 	scopeRedirectsWrite    = "dynamic-redirect.write"
 	scopeR2Read            = "workers-r2.read"
 	scopeR2Write           = "workers-r2.write"
+	scopeDNSSettingsWrite  = "zone-dns-settings.write"
 )
 
 // OAuthRequiredScopes is what every browser login asks for and cannot be
@@ -89,14 +90,16 @@ var OAuthRequiredScopes = []string{scopeZoneRead, scopeDNSRead, scopeDNSWrite, s
 //	dynamic-redirect.write  PUT   the same path                  cloudflare redirect rule set
 //	workers-r2.read         GET   /accounts/{id}/r2/...          cloudflare r2 bucket list, r2 domain list
 //	workers-r2.write        POST, PUT, DELETE /accounts/{id}/r2/...  cloudflare r2 domain ensure / delete
+//	zone-dns-settings.write PATCH /zones/{id}/dns_settings       Foundation DNS (zone create / ensure, zone setting foundation_dns)
 //
-// The last seven are mapped by the name of the scope: Cloudflare does not
+// Reading the DNS settings needs none of the optional scopes. The last
+// eight are mapped by the name of the scope: Cloudflare does not
 // document which requests a scope covers. A request that is refused although
 // its scope was granted is reported as such (see refusedBrowserLogin).
 var OAuthOptionalScopes = []string{
 	scopeCachePurge, scopeZoneSettingsRead, scopeZoneSettingsWrite, scopeAccountRead, scopeUserRead,
 	scopeZoneWrite, scopeCacheRulesRead, scopeCacheRulesWrite, scopeRedirectsRead, scopeRedirectsWrite,
-	scopeR2Read, scopeR2Write,
+	scopeR2Read, scopeR2Write, scopeDNSSettingsWrite,
 }
 
 // scopeFor names the scope a request of the v4 API needs, or "" when the
@@ -130,6 +133,9 @@ func scopeFor(method, path string) string {
 			return scopeCachePurge
 		case "settings":
 			return pick(scopeZoneSettingsRead, scopeZoneSettingsWrite)
+		case "dns_settings":
+			// Reading them is covered by the scopes every login holds.
+			return pick("", scopeDNSSettingsWrite)
 		case "rulesets":
 			// /zones/{id}/rulesets/phases/{phase}/entrypoint
 			if len(parts) >= 5 && parts[3] == "phases" {
@@ -141,8 +147,8 @@ func scopeFor(method, path string) string {
 				}
 			}
 		}
-		// The plan of a zone (subscription), Argo Smart Routing and the DNS
-		// settings have no scope among those of the client.
+		// The plan of a zone (subscription) and Argo Smart Routing have no
+		// scope among those Cloudflare offers.
 	}
 	return ""
 }

@@ -170,10 +170,11 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 | `cache-settings.read`, `cache-settings.write` | `cloudflare cache rule list` / `set` |
 | `dynamic-redirect.read`, `dynamic-redirect.write` | `cloudflare redirect rule list` / `set` |
 | `workers-r2.read`, `workers-r2.write` | `cloudflare r2`: listing buckets and domains / binding and removing a domain |
+| `zone-dns-settings.write` | Foundation DNS: `zone create` and `zone ensure` switch it on, `zone setting set <zone> foundation_dns` |
 
 - A login made with a polyctl that asked for fewer scopes holds only those: log in again to approve the others. `cloudflare whoami` shows the scopes a login holds.
 - Cloudflare does not document which requests a scope covers. A request it refuses although the login holds the scope is reported as such, with the API token permission that covers it.
-- polyctl ties no scope to the plan of a zone (`zone delete --downgrade-enterprise`), Argo Smart Routing or Foundation DNS (`zone setting argo_smart_routing` / `foundation_dns`): when Cloudflare refuses one of them to a browser login, use an API token.
+- Cloudflare offers no scope for the plan of a zone (`zone delete --downgrade-enterprise`) or Argo Smart Routing (`zone setting argo_smart_routing`): when Cloudflare refuses one of them to a browser login, use an API token.
 
 Which method a login takes without `--set method`:
 

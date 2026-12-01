@@ -1468,7 +1468,8 @@ func TestScopeFor(t *testing.T) {
 		{"GET", "/zones/z1/rulesets", ""},
 		{"PUT", "/zones/z1/subscription", ""},
 		{"PATCH", "/zones/z1/argo/smart_routing", ""},
-		{"PATCH", "/zones/z1/dns_settings", ""},
+		{"PATCH", "/zones/z1/dns_settings", scopeDNSSettingsWrite},
+		{"GET", "/zones/z1/dns_settings", ""},
 	}
 	for _, c := range cases {
 		if got := scopeFor(c.method, c.path); got != c.want {
@@ -1511,7 +1512,7 @@ func TestOAuthScopesMatchTheClient(t *testing.T) {
 	optional := []string{
 		"cache.purge", "zone-settings.read", "zone-settings.write", "account-settings.read", "user-details.read",
 		"zone.write", "cache-settings.read", "cache-settings.write", "dynamic-redirect.read", "dynamic-redirect.write",
-		"workers-r2.read", "workers-r2.write",
+		"workers-r2.read", "workers-r2.write", "zone-dns-settings.write",
 	}
 	if !reflect.DeepEqual(OAuthRequiredScopes, required) {
 		t.Errorf("required scopes = %v, the client declares %v", OAuthRequiredScopes, required)
@@ -1519,8 +1520,8 @@ func TestOAuthScopesMatchTheClient(t *testing.T) {
 	if !reflect.DeepEqual(OAuthOptionalScopes, optional) {
 		t.Errorf("optional scopes = %v, the client declares %v", OAuthOptionalScopes, optional)
 	}
-	if n := len(OAuthRequiredScopes) + len(OAuthOptionalScopes); n != 16 {
-		t.Errorf("the login asks for %d scopes, the client declares 16", n)
+	if n := len(OAuthRequiredScopes) + len(OAuthOptionalScopes); n != 17 {
+		t.Errorf("the login asks for %d scopes, the client declares 17", n)
 	}
 }
 
