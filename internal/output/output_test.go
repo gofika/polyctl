@@ -184,7 +184,7 @@ func TestRenderTable(t *testing.T) {
 
 func TestRenderGridEmpty(t *testing.T) {
 	var buf bytes.Buffer
-	if err := output.RenderGrid(&buf, output.Grid{Headers: []string{"A"}, Empty: "nothing here"}); err != nil {
+	if err := output.RenderGrid(&buf, "", output.Grid{Headers: []string{"A"}, Empty: "nothing here"}); err != nil {
 		t.Fatal(err)
 	}
 	if buf.String() != "nothing here\n" {
@@ -192,7 +192,7 @@ func TestRenderGridEmpty(t *testing.T) {
 	}
 
 	buf.Reset()
-	if err := output.RenderGrid(&buf, output.Grid{}); err != nil {
+	if err := output.RenderGrid(&buf, "", output.Grid{}); err != nil {
 		t.Fatal(err)
 	}
 	if buf.String() != "" {
@@ -200,7 +200,7 @@ func TestRenderGridEmpty(t *testing.T) {
 	}
 
 	buf.Reset()
-	if err := output.RenderGrid(&buf, output.Grid{Headers: []string{"A", "B"}}); err != nil {
+	if err := output.RenderGrid(&buf, "", output.Grid{Headers: []string{"A", "B"}}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.TrimSpace(buf.String()) != "A  B" {
@@ -218,7 +218,7 @@ func TestKV(t *testing.T) {
 		t.Errorf("KV must not add headers: %v", g.Headers)
 	}
 	var buf bytes.Buffer
-	if err := output.RenderGrid(&buf, g); err != nil {
+	if err := output.RenderGrid(&buf, "", g); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(buf.String(), "DOMAIN  example.com\n") {

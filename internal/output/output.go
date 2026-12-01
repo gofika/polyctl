@@ -96,8 +96,8 @@ func blank(s string) bool { return s == "" || s == "-" }
 // its header in lower case, except PLATFORM and PROFILE, which read "via
 // <platform>/<profile>" ("via <platform>" or "profile <profile>" when only
 // one of them folds). A context column that is blank on every row, or
-// whose value the title says already (Said), leaves without a word. A grid without rows is returned as it is, and the last
-// column never leaves.
+// whose value the title says already (Said), leaves without a word. A grid
+// without rows is returned as it is, and the last column never leaves.
 func (g Grid) Fold() (Grid, string) {
 	if len(g.Rows) == 0 {
 		return g, ""
@@ -207,6 +207,16 @@ func keep(r []string, drop []bool) []string {
 	return out
 }
 
+// untitled is the grid of a table that has no title: its context columns
+// stay in the table when they say something, as a heading line of folded
+// values alone ("az us-east-1a") would not say what it is about. They
+// still leave when they are blank on every row.
+func (g Grid) untitled() Grid {
+	g.Optional = append(append([]string(nil), g.Optional...), g.Context...)
+	g.Context = nil
+	return g
+}
+
 // Heading is the heading line of a table: its title, then what Fold took
 // out of it. Either may be "".
 func Heading(title, folded string) string {
@@ -222,14 +232,20 @@ func Heading(title, folded string) string {
 //
 // The heading line goes to head, which is not where the result goes
 // (stderr): title in every format, followed in a table by the context
-// values folded out of it. Nothing is written for an empty heading.
+// values folded out of it. Nothing is written for an empty title, and the
+// table then keeps its context columns: folded values need the title to
+// say what they are about.
 func Render(w, head io.Writer, f Format, title string, value any, grid func() Grid) error {
 	value = nonNilSlice(value)
 	var g Grid
 	heading := title
 	if f != JSON && f != YAML {
+		g = grid()
+		if title == "" {
+			g = g.untitled()
+		}
 		var folded string
-		g, folded = grid().Fold()
+		g, folded = g.Fold()
 		heading = Heading(title, folded)
 	}
 	if heading != "" {
@@ -409,13 +425,19 @@ func fillSlices(v reflect.Value, depth int) (reflect.Value, bool) {
 	return v, false
 }
 
-// RenderGrid folds a grid (see Grid.Fold) and prints to w what was folded
-// out of it, as a heading line, and the table: for a table that is shown
-// beside a question, on stderr. Results go through Render.
-func RenderGrid(w io.Writer, g Grid) error {
-	g, heading := g.Fold()
-	if heading != "" {
-		if _, err := fmt.Fprintln(w, Clean(heading)); err != nil {
+// RenderGrid folds a grid (see Grid.Fold) and prints it to w: for a table
+// that is shown beside a question, on stderr. Results go through Render.
+// title says what the rows are ("2 records"); it is printed, followed by
+// the folded values, only when something was folded ("2 records, line
+// default"), as the text around the table says the rest. Without a title
+// the context columns stay in the table.
+func RenderGrid(w io.Writer, title string, g Grid) error {
+	if title == "" {
+		g = g.untitled()
+	}
+	g, folded := g.Fold()
+	if folded != "" {
+		if _, err := fmt.Fprintln(w, Clean(Heading(title, folded))); err != nil {
 			return err
 		}
 	}

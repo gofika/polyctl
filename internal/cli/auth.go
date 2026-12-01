@@ -615,9 +615,24 @@ Details: docs/accounts.md#auth-list`,
 				return err
 			}
 			rows := profileRows(cfg)
-			return rt.Render(rows, func() output.Grid { return profileGrid(rows) })
+			return rt.RenderTitled(accountsTitle(rows), rows, func() output.Grid { return profileGrid(rows) })
 		},
 	}
+}
+
+// accountsTitle is the title of the table of `auth list`: how many
+// accounts it lists, "" when there is none.
+func accountsTitle(rows []profileRow) string {
+	n := 0
+	for _, r := range rows {
+		if r.Platform != "" {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return output.Count(n, "account", "accounts")
 }
 
 // profileGrid is the table of `auth list`.
