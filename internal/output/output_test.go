@@ -3,6 +3,7 @@ package output_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -40,7 +41,7 @@ type item struct {
 func TestRenderJSON(t *testing.T) {
 	var buf bytes.Buffer
 	gridCalled := false
-	err := output.Render(&buf, output.JSON, []item{{"a", 1}, {"b", 2}}, func() output.Grid {
+	err := output.Render(&buf, io.Discard, output.JSON, "", []item{{"a", 1}, {"b", 2}}, func() output.Grid {
 		gridCalled = true
 		return output.Grid{}
 	})
@@ -86,7 +87,7 @@ func TestRenderJSONNestedNilSlices(t *testing.T) {
 	when := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	v := &nested{Ptr: &nested{}, Meta: map[string]any{"nameservers": []string(nil), "n": 1}, When: when}
 	var buf bytes.Buffer
-	if err := output.Render(&buf, output.JSON, v, nil); err != nil {
+	if err := output.Render(&buf, io.Discard, output.JSON, "", v, nil); err != nil {
 		t.Fatal(err)
 	}
 	var got map[string]any
@@ -118,14 +119,14 @@ func TestRenderJSONNestedNilSlices(t *testing.T) {
 	}
 	// An empty value at the top level, as before.
 	buf.Reset()
-	if err := output.Render(&buf, output.JSON, []item(nil), nil); err != nil || strings.TrimSpace(buf.String()) != "[]" {
+	if err := output.Render(&buf, io.Discard, output.JSON, "", []item(nil), nil); err != nil || strings.TrimSpace(buf.String()) != "[]" {
 		t.Errorf("top level = %q, %v", buf.String(), err)
 	}
 }
 
 func TestRenderYAML(t *testing.T) {
 	var buf bytes.Buffer
-	err := output.Render(&buf, output.YAML, item{"a", 1}, func() output.Grid {
+	err := output.Render(&buf, io.Discard, output.YAML, "", item{"a", 1}, func() output.Grid {
 		t.Error("grid builder must not be called for yaml")
 		return output.Grid{}
 	})
@@ -146,7 +147,7 @@ func TestRenderYAML(t *testing.T) {
 
 func TestRenderTable(t *testing.T) {
 	var buf bytes.Buffer
-	err := output.Render(&buf, output.Table, nil, func() output.Grid {
+	err := output.Render(&buf, io.Discard, output.Table, "", nil, func() output.Grid {
 		return output.Grid{
 			Headers: []string{"NAME", "TYPE"},
 			Rows: [][]string{

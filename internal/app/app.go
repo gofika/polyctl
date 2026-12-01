@@ -180,9 +180,20 @@ func (rt *Runtime) Close() error {
 // Format is the resolved output format.
 func (rt *Runtime) Format() output.Format { return rt.format }
 
-// Render prints value in the resolved output format.
+// Render prints value in the resolved output format: the table of grid,
+// folded as output.Grid.Fold says, or the value itself in json and yaml.
+// What a table folds is said in a heading line on stderr.
 func (rt *Runtime) Render(value any, grid func() output.Grid) error {
-	return output.Render(rt.Stdout, rt.format, value, grid)
+	return rt.RenderTitled("", value, grid)
+}
+
+// RenderTitled is Render under a heading line on stderr that starts with
+// title: what the rows are and how many ("11 zones", see output.Count).
+// The title is printed in every format; a table adds what it folded:
+// "11 zones, via cloudflare/default". An empty title prints no line of its
+// own.
+func (rt *Runtime) RenderTitled(title string, value any, grid func() output.Grid) error {
+	return output.Render(rt.Stdout, rt.Stderr, rt.format, title, value, grid)
 }
 
 // Verbosef prints to stderr when --verbose is set.
