@@ -21,6 +21,10 @@ func TestInstanceListFilters(t *testing.T) {
 	if err := h.run("ec2", "instance", "list", "--state", "running", "--type", "c6a.large,c6a.xlarge", "--name", "web-0"); err != nil {
 		t.Fatal(err)
 	}
+	// A list the platform answered has the heading of a cached one.
+	if got := h.stderr.String(); got != "1 instance via aws/lab/ap-east-1\n" {
+		t.Errorf("heading of a live list = %q", got)
+	}
 	var res instanceResult
 	h.jsonOut(&res)
 	if len(res.Instances) != 1 || res.Instances[0].Name != "web-01" || res.Region != "ap-east-1" {

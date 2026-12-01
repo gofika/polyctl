@@ -51,6 +51,10 @@ func TestRDSList(t *testing.T) {
 	if err := h.run("rds", "instance", "list"); err != nil {
 		t.Fatalf("list: %v\n%s", err, h.stderr.String())
 	}
+	// The platform answered: the heading names the profile all the same.
+	if got := h.stderr.String(); got != "3 RDS instances via aws/lab\n" {
+		t.Errorf("heading of a live list = %q", got)
+	}
 	var rows []dbView
 	h.jsonOut(&rows)
 	if got := viewIDs(rows); got != "db-a@ap-east-1,db-b@ap-east-1,web@ap-east-1" {

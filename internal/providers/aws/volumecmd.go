@@ -591,10 +591,13 @@ inventory.`,
 			for _, v := range infos {
 				rows = append(rows, volumeRowOf(profile, v, names))
 			}
+			title := ""
 			if len(rows) == 0 {
 				rt.Infof("no matching volumes in %s via aws/%s", region, profile)
+			} else {
+				title = listTitle(len(rows), "volume", "volumes", regionWhere(profile, region), false)
 			}
-			return rt.Render(rows, func() output.Grid { return volumeListGrid(rows) })
+			return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGrid(rows) })
 		},
 	}
 	cmd.Flags().StringVar(&instance, "instance", "", "only the volumes attached to this instance, <name|id>")
@@ -637,13 +640,10 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 		rows = append(rows, volumeRowOf(profile, h.v, nil))
 	}
 	slices.SortFunc(rows, func(a, b volumeRow) int { return strings.Compare(a.ID, b.ID) })
-	where := "aws/" + profile
-	if region != "" {
-		where += "/" + region
-	}
-	title := fmt.Sprintf("volumes via %s (local inventory)", where)
+	where := regionWhere(profile, region)
+	title := listTitle(len(rows), "volume", "volumes", where, true)
 	if len(rows) == 0 {
-		rt.Infof("%s", title)
+		rt.Infof("volumes via %s (local inventory)", where)
 		rt.Infof("no matching volumes via %s", where)
 		title = ""
 	}

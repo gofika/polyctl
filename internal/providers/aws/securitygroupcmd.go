@@ -400,7 +400,8 @@ number of ingress rules of each.`,
 			ctx := cmd.Context()
 			filter := platform.SecurityGroupFilter{VPC: vpc, Name: name}
 			var sgs []platform.SecurityGroup
-			var where, title string
+			var where string
+			cached := false
 			switch {
 			case instance != "":
 				l, err := resolveInstance(ctx, rt, instance, region, false)
@@ -433,7 +434,7 @@ number of ingress rules of each.`,
 				}
 				where = "aws/" + profName
 				set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResSecurityGroup}
-				rows, cached, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
+				rows, fromInventory, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
 					c, _, err := openClient(ctx, rt)
 					if err != nil {
 						return nil, err
@@ -456,15 +457,18 @@ number of ingress rules of each.`,
 					}
 					return strings.Compare(a.ID, b.ID)
 				})
-				if cached {
-					title = fmt.Sprintf("%d security group(s) via %s (local inventory)", len(sgs), where)
-				}
+				cached = fromInventory
 			}
 			if sgs == nil {
 				sgs = []platform.SecurityGroup{}
 			}
+			title := listTitle(len(sgs), "security group", "security groups", where, cached)
 			if len(sgs) == 0 {
+				if cached {
+					rt.Infof("security groups via %s (local inventory)", where)
+				}
 				rt.Infof("no security groups via %s", where)
+				title = ""
 			}
 			return rt.RenderTitled(title, sgs, func() output.Grid { return sgListGrid(sgs) })
 		},

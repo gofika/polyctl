@@ -566,15 +566,13 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			slices.SortFunc(out, func(a, b dbView) int { return strings.Compare(a.ID+"|"+a.Region, b.ID+"|"+b.Region) })
 			// The region is a column of the table, or in its heading when
 			// every instance shares it: the title names the profile only.
-			title := ""
-			switch {
-			case cached && len(out) > 0:
-				title = fmt.Sprintf("RDS instances via aws/%s (local inventory)", profile)
-			case cached:
-				rt.Infof("RDS instances via %s (local inventory)", where)
-			}
+			title := listTitle(len(out), "RDS instance", "RDS instances", "aws/"+profile, cached)
 			if len(out) == 0 {
+				if cached {
+					rt.Infof("RDS instances via %s (local inventory)", where)
+				}
 				rt.Infof("no RDS instances via %s", where)
+				title = ""
 			}
 			return rt.RenderTitled(title, out, func() output.Grid { return dbListGrid(out) })
 		},

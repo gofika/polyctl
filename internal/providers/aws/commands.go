@@ -1046,6 +1046,27 @@ type instanceResult struct {
 	Instances []instanceInfo `json:"instances" yaml:"instances"`
 }
 
+// listTitle is the title of a list table, "3 volumes via
+// aws/acme/us-east-1": what the rows are, how many, and the account (and
+// region) they were read from, with "(local inventory)" when the inventory
+// answered.
+func listTitle(n int, one, many, where string, cached bool) string {
+	title := output.Count(n, one, many) + " via " + where
+	if cached {
+		title += " (local inventory)"
+	}
+	return title
+}
+
+// regionWhere is "aws/<profile>/<region>", or "aws/<profile>" when the
+// region is not known.
+func regionWhere(profile, region string) string {
+	if region == "" {
+		return "aws/" + profile
+	}
+	return "aws/" + profile + "/" + region
+}
+
 func instanceGrid(instances []instanceInfo) output.Grid {
 	g := output.Grid{Headers: []string{"ID", "NAME", "STATE", "TYPE", "AZ", "PRIVATE_IP", "PUBLIC_IP"}, Empty: "no instances",
 		Context: []string{"AZ"}, Optional: []string{"NAME", "PRIVATE_IP", "PUBLIC_IP"}}
@@ -1134,10 +1155,13 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				if res.Instances, err = c.listInstancesFiltered(cmd.Context(), res.Region, filters); err != nil {
 					return err
 				}
+				title := ""
 				if len(res.Instances) == 0 {
 					rt.Infof("no matching instances in %s via aws/%s", res.Region, profName)
+				} else {
+					title = listTitle(len(res.Instances), "instance", "instances", regionWhere(profName, res.Region), false)
 				}
-				return rt.Render(res, func() output.Grid { return instanceGrid(res.Instances) })
+				return rt.RenderTitled(title, res, func() output.Grid { return instanceGrid(res.Instances) })
 			}
 			set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResInstance}
 			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
@@ -1170,9 +1194,11 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				}
 				res.Instances = append(res.Instances, i)
 			}
+			// The same title whether the inventory or the platform answered;
+			// an empty answer of the platform is the Empty text alone.
 			title := ""
-			if cached {
-				title = fmt.Sprintf("%d instance(s) via aws/%s (local inventory)", len(res.Instances), profName)
+			if cached || len(res.Instances) > 0 {
+				title = listTitle(len(res.Instances), "instance", "instances", regionWhere(profName, res.Region), cached)
 			}
 			return rt.RenderTitled(title, res, func() output.Grid { return instanceGrid(res.Instances) })
 		},
