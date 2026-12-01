@@ -366,6 +366,10 @@ func authorize(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (oau
 			fmt.Fprintln(pio.Err, "could not open a browser; open the URL above manually")
 		}
 	}
+	if strings.TrimSpace(in.Opt(metaMethod, "")) == "" {
+		// The browser was not asked for: say what the other way is.
+		fmt.Fprintf(pio.Err, "To log in with an API token instead: polyctl auth login %s --set %s=%s\n", platform.Cloudflare, metaMethod, methodToken)
+	}
 	fmt.Fprintf(pio.Err, "Waiting up to %s for the approval (Ctrl-C to cancel)...\n", oauthWait)
 
 	code, err := lb.Wait(ctx, oauthWait)

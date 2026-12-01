@@ -256,6 +256,22 @@ func (*provider) OwnerCells(kind platform.ResourceType, id, parentID string, dat
 	return c.factCells()
 }
 
+var _ platform.LoginMethodChooser = (*provider)(nil)
+
+// LoginMethods are the two ways to log in, for a flow that cannot take
+// --set method (the menu of auth manage): the browser is the choice of a
+// first login, and an account that is logged in again keeps its method.
+func (*provider) LoginMethods(existing map[string]string) (key string, opts []prompt.Option, def string) {
+	def = methodOAuth
+	if existing != nil && !isOAuthMethod(existing[metaMethod]) {
+		def = methodToken
+	}
+	return metaMethod, []prompt.Option{
+		{Label: "Approve polyctl in the browser", Value: methodOAuth},
+		{Label: "Enter an API token", Value: methodToken},
+	}, def
+}
+
 // isOAuthMethod reads the method metadata of a stored account.
 func isOAuthMethod(stored string) bool {
 	return strings.EqualFold(strings.TrimSpace(stored), methodOAuth)

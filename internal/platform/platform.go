@@ -187,6 +187,16 @@ type LoginInput struct {
 	NoBrowser bool
 }
 
+// LoginMethodChooser is implemented by providers whose login has several
+// methods and takes none of them from a question of its own: a flow that
+// cannot be given --set (the menu of auth manage) asks with LoginMethods
+// and passes the answer as the option key. existing is the metadata of the
+// account that is logged in again, nil at a first login; def is the method
+// the login takes for it without the option.
+type LoginMethodChooser interface {
+	LoginMethods(existing map[string]string) (key string, opts []prompt.Option, def string)
+}
+
 // IO returns the prompts of the login flow: the shared reader when there is
 // one, in the flow of in.Interactive, ending with ctx.
 func (in LoginInput) IO(ctx context.Context) *prompt.IO {
