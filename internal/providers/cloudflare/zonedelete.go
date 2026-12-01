@@ -54,7 +54,7 @@ changes the billing of the zone; without it the command stops.`),
 			if records < 0 {
 				count = "unknown"
 			}
-			enterprise := plan == planEnterprise
+			enterprise := enterprisePlan(plan)
 			if enterprise && !downgrade {
 				return fmt.Errorf("zone %s is on the enterprise plan, which has to be moved to Free before the zone can be deleted: downgrade it to Free in the dashboard and run 'zone delete' again, or pass --downgrade-enterprise to let polyctl do it (this changes the zone's billing)", name)
 			}
