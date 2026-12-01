@@ -270,6 +270,38 @@ func TestUnscopedSyncMarksEveryScopeFresh(t *testing.T) {
 	}
 }
 
+// A single row refreshed without a parent keeps the parent a sync stored
+// (the account that holds a zone); one given with a parent moves.
+func TestUpsertKeepsTheStoredParent(t *testing.T) {
+	db, _ := openDB(t)
+	s := set("a", platform.ResZone)
+	z := zoneRes("z1", "example.com")
+	z.ParentID = "acc1"
+	if err := db.Replace(ctx, s, []platform.Resource{z}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Upsert(ctx, s, zoneRes("z1", "example.com"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if rows := mustList(t, db, inventory.Query{Profile: "a"}); len(rows) != 1 || rows[0].ParentID != "acc1" {
+		t.Fatalf("after an Upsert without parent = %+v", rows)
+	}
+	z.ParentID = "acc2"
+	if err := db.Upsert(ctx, s, z, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if rows := mustList(t, db, inventory.Query{Profile: "a"}); len(rows) != 1 || rows[0].ParentID != "acc2" {
+		t.Fatalf("after an Upsert with another parent = %+v", rows)
+	}
+	// A new row without a parent has none.
+	if err := db.Upsert(ctx, s, zoneRes("z2", "example.net"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if rows := mustList(t, db, inventory.Query{Profile: "a", Name: "example.net"}); len(rows) != 1 || rows[0].ParentID != "" {
+		t.Fatalf("a new row = %+v", rows)
+	}
+}
+
 func TestUpsertAndDelete(t *testing.T) {
 	db, _ := openDB(t)
 	s := set("a", platform.ResZone)
