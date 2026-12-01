@@ -148,7 +148,7 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 | `oauth` (preselected on a terminal) | Approve polyctl in the browser (OAuth with PKCE): choose the account and approve; polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). What it covers is a matter of the scopes you approve (below). |
 | `token` (default non-interactively) | API token. On a terminal polyctl opens <https://dash.cloudflare.com/profile/api-tokens> and asks for the token. |
 
-**API token permissions:** required `Zone:Read` and `DNS:Edit` (the "Edit zone DNS" template is a good start). Optional: `Account:Read` (list accounts), `Zone:Edit` (cache purge, development mode, SSL mode, `cloudflare zone` create/delete/configure), R2 read and write (`cloudflare r2`), Cache Rules and Single Redirects (`cloudflare cache rule` / `redirect rule`), `User:Read` (show your email).
+**API token permissions:** required `Zone:Read` and `DNS:Edit` (the "Edit zone DNS" template is a good start; `DNS:Edit` also covers the advanced nameservers of `--foundation-dns` and `zone setting foundation_dns`). Optional: `Account:Read` (list accounts), `Zone:Edit` (cache purge, development mode, SSL mode, `cloudflare zone` create/delete/configure), R2 read and write (`cloudflare r2`), Cache Rules and Single Redirects (`cloudflare cache rule` / `redirect rule`), `User:Read` (show your email).
 
 **Token or browser:**
 

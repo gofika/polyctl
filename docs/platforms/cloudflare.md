@@ -60,6 +60,7 @@ Log in with `polyctl auth login cloudflare`: on a terminal it opens the browser 
 | Commands | Permission |
 |---|---|
 | everything | `Zone:Read`, `DNS:Edit` |
+| `zone create` / `ensure` switching to advanced nameservers (`--foundation-dns`), `zone setting` on `foundation_dns` | DNS edit (the `DNS:Edit` above) |
 | `account list`; `account use` / `enable` / `disable` and `--account` to check an account or look its name up; R2 in other accounts than the default | `Account:Read` (without it `account list` fails with exit code 3, and `use` / `disable` / `--account` take an account id unchecked) |
 | `whoami` showing your email | `User:Read` |
 | `cache purge`, `dev-mode`, `ssl-mode`, `zone create` / `ensure` / `delete` | `Zone:Edit` (at the account level to create a zone) |
@@ -164,7 +165,7 @@ A login without a default account (its credentials could not list accounts) need
 
 - `<domain>` is a registered domain such as `example.com`. Something plainly not a domain (no dot, a URL, an IP address, spaces) is a usage error (exit code 2).
 - The new zone stays `pending` until you set its nameservers at the registrar; polyctl does not wait and never changes the registrar itself. The nameservers are printed under `Nameservers (set these at your registrar):`, with the matching `polyctl domain ns set` command on stderr.
-- Foundation DNS is switched on by default (`--foundation-dns=false` skips it). An account that cannot use it is reported `skipped`; any other refusal fails the command (the zone stays created).
+- The zone is switched to Cloudflare's advanced nameservers, part of Foundation DNS, by default (`--foundation-dns=false` skips it): `nameservers.type` of its DNS settings becomes `cloudflare.advanced`, and the nameservers printed are the advanced ones. An account or zone that cannot use them (Cloudflare's code 1003) keeps the standard nameservers and the row `zone/<domain>/foundation-dns` is `skipped` (exit code 0); so is a zone that came with custom nameservers (`custom.*`). Any other refusal fails the command (the zone stays created).
 - A zone that already exists is exit code 1 (use `ensure`). Without `--account` it is looked for in every enabled account and the error names the account that holds it; with `--account` in that account alone. A zone Cloudflare refuses because an account the login does not cover (a disabled one, or one its credentials do not see) holds the domain (code 1061, `already exists`) is exit code 1 as well: pass `--account` or `--profile` for that account.
 - A zone created with `--account` in a disabled account is not stored in the inventory (a note names `polyctl cloudflare account enable`).
 
@@ -173,7 +174,7 @@ A login without a default account (its credentials could not list accounts) need
 - `--preset optimized` converges, reading first and writing only what differs, in this order: `0rtt` on, `early_hints` on, `rum` on; on Enterprise zones only, `response_buffering` on, `ipv6` off and Argo Smart Routing on (elsewhere `skipped`, since Argo is billed); `always_use_https` on, `automatic_https_rewrites` on; last `ssl`.
 - `ssl` is `--ssl` (`flexible` or `strict`), else `defaults.cloudflare.ssl`, else `strict`. `strict` replaces `flexible` (`flexible -> strict`), so pass `--ssl flexible` for an origin without HTTPS. `off` and `full` are set with `cloudflare ssl-mode`. `--ssl` without `--preset` sets the SSL mode only.
 - A setting the plan cannot change is `skipped`.
-- `--foundation-dns` applies to a new zone by default; an existing zone is switched on only when the flag is given explicitly, and never switched off.
+- `--foundation-dns` (advanced nameservers, as for `create`) applies to a new zone by default; an existing zone is switched to them only when the flag is given explicitly, and never switched back. An account or zone that cannot use them, and a zone with custom nameservers (`custom.*`, named in the row), are `skipped`.
 - It does not wait (no `--wait`); a new zone stays `pending`. A failure stops where it is without undoing anything; running it again continues.
 - Report rows: `zone/<domain>`, `zone/<domain>/foundation-dns`, `zone/<domain>/setting/<id>` (`from -> to`; JSON `attrs.from` / `attrs.to`). JSON: `{"target": {"platform", "profile", "account_id"}, "dry_run", "zone": {"id", "name", "status", "plan", "name_servers", "original_name_servers"}, "changes"}`.
 - `--dry-run` for a zone that does not exist yet shows its id and current values as `(pending)` and the Enterprise-only settings as `skipped` (`plan unknown until created`).
@@ -196,11 +197,12 @@ polyctl cf zone setting set example.com always_use_https on
 polyctl cf zone setting set example.com argo_smart_routing on
 ```
 
-- `list` columns: `SETTING`, `VALUE`, `EDITABLE`, `MODIFIED_ON` (JSON `[{"id", "value", "editable", "modified_on", "zone"}]`). `rum`, `argo_smart_routing` and `foundation_dns` are not listed; read them with `get`.
+- `list` columns: `SETTING`, `VALUE`, `EDITABLE`, `MODIFIED_ON` (JSON `[{"id", "value", "editable", "modified_on", "zone"}]`; `get` of `foundation_dns` adds `"nameservers_type"`). `rum`, `argo_smart_routing` and `foundation_dns` are not listed; read them with `get`.
 - Settings are named by their Cloudflare id (`ssl`, `always_use_https`, `0rtt`, `min_tls_version`, ...), plus `argo_smart_routing` (on / off) and `foundation_dns` (true / false).
 - `set` reads first and reports `unchanged` without writing, else `updated  from -> to`. Booleans take `on` / `off` (`true` / `false` are written as on / off); other values are sent as given (number or JSON object when the setting holds one).
 - An unknown setting is exit code 4; one the plan cannot change is exit code 7; an invalid value is exit code 1 with the API's message.
-- Setting `foundation_dns` changes the zone's nameservers: `set` waits up to `--timeout` (default `1m`) for the new ones and prints them with the `polyctl domain ns set` command to run.
+- `foundation_dns` is the nameservers type of the zone's DNS settings: `true` when it is `cloudflare.advanced` (advanced nameservers, part of Foundation DNS), `false` otherwise. `set ... true` writes `cloudflare.advanced`, `false` writes `cloudflare.standard`. The zone's nameservers change: `set` waits up to `--timeout` (default `1m`) for the new ones and prints them with the `polyctl domain ns set` command to run.
+- An account or zone that cannot use advanced nameservers refuses `set ... true` with exit code 7. A zone with custom nameservers (`custom.account`, `custom.tenant`, `custom.zone`) reads `false`, with the type in a note and in `nameservers_type`; `set ... true` is refused there with exit code 7 and nothing is written (`false` is `unchanged`): polyctl does not replace custom nameservers.
 
 ## DNS records
 
