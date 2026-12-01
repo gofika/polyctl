@@ -159,6 +159,42 @@ POLYCTL_HELP_LINT="polyctl dns" go test ./internal/cli -run 'TestHelpStyle$' -v
 go test ./internal/cli -run 'TestHelpStyle$'
 ```
 
+## Writing tables
+
+The rules for every table a command prints with `-o table`. A table shows what differs between its rows; what they share is said once.
+
+1. **Constant columns.** A column that has the same value on every row whatever the command is given (the platform in a `polyctl aws` list, the zone in the records of one zone) is not a column. Say it in the title.
+2. **Context columns.** A column that says where a row comes from and not what it is (kind or type, platform, profile, account, project, region, zone) is declared in `Grid.Context`. When every row of the output has the same value, the column leaves the table and the value goes into the heading line. When the rows differ, it is shown.
+3. **Blank columns.** A column that can be blank (`""` or `-`) on every row is declared in `Grid.Optional`, and leaves the table when it is.
+4. **Repeats.** A column that only repeats another column or the heading is removed.
+
+Columns that describe the object (name, id, status, value, size, dates) are declared in neither list: "all 11 are active" is information. A column the user must type into a later command (a name, an id) is never declared, and neither is a context column that names the row itself (`PROFILE` and `PLATFORM` in `auth list`).
+
+The mechanism is `Grid.Fold` in `internal/output`. No command removes a column by hand or compares rows itself:
+
+```go
+title := output.Count(len(entries), "entry", "entries") + " in the domain index"
+return rt.RenderTitled(title, entries, func() output.Grid {
+	g := output.Grid{Headers: []string{"DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID", "NOTE"},
+		Context: []string{"KIND", output.HeaderPlatform, output.HeaderProfile}, Optional: []string{"NOTE"}}
+	for _, e := range entries {
+		g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), string(e.Platform), e.Profile, e.ResourceID, ""})
+	}
+	return g
+})
+```
+
+- **Heading line.** `<title>, <header> <value>, ..., via <platform>/<profile>`, on stderr: `11 entries in the domain index, kind zone, via cloudflare/default`. A folded column is named by its header in lower case (`region cn-hangzhou`). `PLATFORM` and `PROFILE` read `via <platform>/<profile>`, or `via <platform>` / `profile <profile>` when only one of them folds. A title that already says "via ..." or "in <region>" must not also declare those columns: that is rule 1.
+- **Title.** What the rows are and how many: `output.Count(n, "zone", "zones")`. `rt.Render` is `rt.RenderTitled` without a title: the heading is then the folded values alone, and no line when nothing folds. The title is printed in every format; pass `""` for a result without rows when the `Empty` text of the grid says it.
+- **No rows.** Nothing folds: the `Empty` text, or the full header line.
+- **One row.** Its context folds like any other.
+- **Tables beside a question** (a list shown on stderr before a confirmation or a menu) go through `output.RenderGrid`, which prints the folded values as a line above the table on the same writer.
+- **json and yaml are untouched.** Every field stays on every row, and the grid function is not called. Single-object views (`output.KV`) have no headers and are never folded.
+- **Help and docs** do not repeat the rule: `docs/configuration.md#output-formats` says once that a shared column moves to the heading. A text that lists the columns of a table lists all of them.
+- **Tests** that pin a table pin the folded output and the heading on stderr; `internal/output/fold_test.go` covers the mechanism.
+
+To find every table of an area: `rg -n 'output\.Grid\{|Headers' internal/providers/<platform> -g '!*_test.go'`.
+
 ## Local CI
 
 Run before every push:
