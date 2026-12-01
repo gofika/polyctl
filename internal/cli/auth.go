@@ -303,7 +303,12 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 		}
 	}
 	if acct != nil {
-		existing = acct.Metadata
+		// Never nil for a stored account: a provider tells a first login
+		// from a later one by it, and the metadata may have been removed
+		// from the config by hand.
+		if existing = acct.Metadata; existing == nil {
+			existing = map[string]string{}
+		}
 		rt.Infof("re-authenticating the %s account of profile %q", id, name)
 	}
 	res, err := prov.Login(ctx, rt.LoginInput(name, opts, existing))

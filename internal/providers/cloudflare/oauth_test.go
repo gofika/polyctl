@@ -640,6 +640,8 @@ func TestLoginMethodMatrix(t *testing.T) {
 		{name: "again: oauth, token given", existing: oauthAcct, opts: map[string]string{"token": "t"}, want: methodToken, wantToken: "t"},
 		{name: "again: oauth, explicit token", interactive: true, existing: oauthAcct, opts: map[string]string{"method": "token"}, want: methodToken},
 		{name: "again: token stays token", interactive: true, existing: tokenAcct, want: methodToken},
+		// An account whose metadata was removed from the config by hand.
+		{name: "again: no metadata stays token", interactive: true, existing: map[string]string{}, want: methodToken},
 		{name: "again: 0.1.x account stays token", interactive: true, existing: legacyAcct, want: methodToken},
 		{name: "again: token to oauth on request", interactive: true, existing: tokenAcct, opts: map[string]string{"method": "oauth"}, want: methodOAuth},
 		{name: "again: token, non-interactive", existing: tokenAcct, wantErr: []string{"--set token=-"}},
