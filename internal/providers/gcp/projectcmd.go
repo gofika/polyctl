@@ -133,7 +133,8 @@ network.`),
 
 // projectGrid is the table of project list: * marks the default project.
 func projectGrid(rows []projectRow) output.Grid {
-	g := output.Grid{Headers: []string{"PROJECT_ID", "NAME", "NUMBER", "STATE", "ENABLED"}, Empty: "no projects"}
+	g := output.Grid{Headers: []string{"PROJECT_ID", "NAME", "NUMBER", "STATE", "ENABLED"}, Empty: "no projects",
+		Optional: []string{"NAME", "NUMBER", "STATE"}}
 	for _, r := range rows {
 		marker, enabled, number := "", "no", ""
 		if r.Default {

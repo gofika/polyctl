@@ -272,9 +272,11 @@ type componentSpec struct {
 	// usedBy names what a delete in use waits for ("the URL map or proxy").
 	usedBy string
 	// rows renders the list; detail renders get.
-	headers []string
-	row     func(component) (any, []string)
-	detail  func(ctx context.Context, l *located) (any, output.Grid)
+	// optional names the headers that may be blank on every row.
+	headers  []string
+	optional []string
+	row      func(component) (any, []string)
+	detail   func(ctx context.Context, l *located) (any, output.Grid)
 }
 
 // a is the noun with its article: "a backend service", "an instance
@@ -414,14 +416,16 @@ func componentListCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 				values = append(values, p.values...)
 				cells = append(cells, p.cells...)
 			}
+			title, said := "", []string(nil)
 			if len(values) == 0 {
 				rt.Infof("note: no %s in %s (gcp/%s)", spec.plural, c.projectsLabel(ctx), profile)
 			} else {
-				rt.Infof("%d %s in %s via gcp/%s", len(values), spec.plural, c.projectsLabel(ctx), profile)
+				title, said = c.listTitle(ctx, output.Count(len(values), spec.noun, spec.plural), profile)
 			}
-			headers := append([]string{spec.headers[0], "PROJECT"}, spec.headers[1:]...)
-			return rt.Render(values, func() output.Grid {
-				return output.Grid{Headers: headers, Rows: cells, Empty: "no " + spec.plural}
+			headers := append([]string{spec.headers[0], headerProject}, spec.headers[1:]...)
+			return rt.RenderTitled(title, values, func() output.Grid {
+				return output.Grid{Headers: headers, Rows: cells, Empty: "no " + spec.plural,
+					Context: []string{headerProject, headerRegion, headerZone, headerNetwork}, Said: said, Optional: spec.optional}
 			})
 		},
 	}
@@ -544,14 +548,14 @@ func newBackendServiceCmd(rt *app.Runtime) *cobra.Command {
 		about:   "A backend service says which instance groups a load balancer sends traffic to, and which health check judges them.",
 		sample:  "bs-web-1",
 		usedBy:  "a URL map, a target proxy or a forwarding rule",
-		headers: []string{"NAME", "SCOPE", "REGION", "PROTOCOL", "SCHEME", "PORT-NAME", "HEALTH-CHECKS", "BACKENDS"},
+		headers: []string{"NAME", headerRegion, "PROTOCOL", "SCHEME", "PORT-NAME", "HEALTH-CHECKS", "BACKENDS"}, optional: []string{"PORT-NAME", "HEALTH-CHECKS", "BACKENDS"},
 		row: func(x component) (any, []string) {
 			v := backendViewOf(x.obj.(*compute.BackendService))
 			var groups []string
 			for _, b := range v.Backends {
 				groups = append(groups, b.Group)
 			}
-			return v, []string{v.Name, v.Scope, dash(v.Region), v.Protocol, v.Scheme, dash(v.PortName), dash(strings.Join(v.HealthChecks, ",")), dash(strings.Join(groups, ","))}
+			return v, []string{v.Name, regionCell(v.Region), v.Protocol, v.Scheme, dash(v.PortName), dash(strings.Join(v.HealthChecks, ",")), dash(strings.Join(groups, ","))}
 		},
 		detail: func(ctx context.Context, l *located) (any, output.Grid) {
 			bs := l.obj.(*compute.BackendService)
@@ -571,14 +575,14 @@ func newForwardingRuleCmd(rt *app.Runtime) *cobra.Command {
 	return newComponentCmd(rt, componentSpec{kind: kindRule, use: "forwarding-rule", noun: "forwarding rule", plural: "forwarding rules",
 		about:   "A forwarding rule is the front end of a load balancer: its IP address and port.",
 		sample:  "fr-web-1",
-		headers: []string{"NAME", "SCOPE", "REGION", "IP", "PORT", "PROTOCOL", "SCHEME", "TARGET"},
+		headers: []string{"NAME", headerRegion, "IP", "PORT", "PROTOCOL", "SCHEME", "TARGET"}, optional: []string{"TARGET"},
 		row: func(x component) (any, []string) {
 			v := ruleRowOf(x.obj.(*compute.ForwardingRule))
 			target := v.Target
 			if target == "" {
 				target = v.Backend
 			}
-			return v, []string{v.Name, v.Scope, dash(v.Region), v.IPAddress, v.Port, v.IPProtocol, v.Scheme, dash(target)}
+			return v, []string{v.Name, regionCell(v.Region), v.IPAddress, v.Port, v.IPProtocol, v.Scheme, dash(target)}
 		},
 		detail: func(_ context.Context, l *located) (any, output.Grid) {
 			v := ruleRowOf(l.obj.(*compute.ForwardingRule))
@@ -594,10 +598,10 @@ func newHealthCheckCmd(rt *app.Runtime) *cobra.Command {
 		about:   "A health check probes the instances behind a backend service, to tell which ones may get traffic.",
 		sample:  "check-80",
 		usedBy:  "a backend service",
-		headers: []string{"NAME", "SCOPE", "REGION", "TYPE", "PORT", "INTERVAL", "TIMEOUT"},
+		headers: []string{"NAME", headerRegion, "TYPE", "PORT", "INTERVAL", "TIMEOUT"}, optional: []string{"PORT"},
 		row: func(x component) (any, []string) {
 			v := healthCheckRowOf(x.obj.(*compute.HealthCheck))
-			return v, []string{v.Name, v.Scope, dash(v.Region), v.Type, dash(v.Port), strconv.FormatInt(v.Interval, 10) + "s", strconv.FormatInt(v.Timeout, 10) + "s"}
+			return v, []string{v.Name, regionCell(v.Region), v.Type, dash(v.Port), strconv.FormatInt(v.Interval, 10) + "s", strconv.FormatInt(v.Timeout, 10) + "s"}
 		},
 		detail: func(_ context.Context, l *located) (any, output.Grid) {
 			v := healthCheckRowOf(l.obj.(*compute.HealthCheck))
@@ -613,7 +617,7 @@ func newInstanceGroupCmd(rt *app.Runtime) *cobra.Command {
 		about:   "An unmanaged instance group holds the instances of one zone that a backend service sends traffic to.",
 		sample:  "ig-web-1",
 		usedBy:  "a backend service",
-		headers: []string{"NAME", "ZONE", "SIZE", "NAMED-PORTS", "NETWORK"},
+		headers: []string{"NAME", headerZone, "SIZE", "NAMED-PORTS", headerNetwork}, optional: []string{"NAMED-PORTS"},
 		row: func(x component) (any, []string) {
 			v := groupRowOf(x.obj.(*compute.InstanceGroup))
 			return v, []string{v.Name, v.Zone, strconv.FormatInt(v.Size, 10), dash(strings.Join(v.NamedPorts, ",")), dash(v.Network)}

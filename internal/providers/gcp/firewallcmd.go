@@ -119,16 +119,18 @@ in each project: the rule with the lower number wins.`,
 				rows = append(rows, v)
 			}
 			where := c.projectsLabel(cmd.Context())
+			title, said := "", []string(nil)
 			switch {
 			case len(rows) > 0:
-				rt.Infof("%d firewall rule(s) in %s via gcp/%s", len(rows), where, profile)
+				title, said = c.listTitle(cmd.Context(), fmt.Sprintf("%d firewall rule(s)", len(rows)), profile)
 			case network != "":
 				rt.Infof("note: no firewall rules on network %s in %s (gcp/%s)", network, where, profile)
 			default:
 				rt.Infof("note: no firewall rules in %s (gcp/%s)", where, profile)
 			}
-			return rt.Render(rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"NAME", "PROJECT", "NETWORK", "DIR", "PRI", "ALLOW", "SOURCES", "TARGET-TAGS"}, Empty: "no firewall rules"}
+			return rt.RenderTitled(title, rows, func() output.Grid {
+				g := output.Grid{Headers: []string{"NAME", headerProject, headerNetwork, "DIR", "PRI", "ALLOW", "SOURCES", "TARGET-TAGS"}, Empty: "no firewall rules",
+					Context: []string{headerProject, headerNetwork}, Said: said, Optional: []string{"TARGET-TAGS"}}
 				for _, r := range list {
 					fw := r.fw
 					name := fw.Name

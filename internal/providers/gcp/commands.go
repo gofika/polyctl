@@ -335,7 +335,8 @@ type zoneResult struct {
 }
 
 func zoneGrid(zones []platform.Zone) output.Grid {
-	g := output.Grid{Headers: []string{"ZONE", "PROJECT", "DNS_NAME", "VISIBILITY", "NAMESERVERS", "DESCRIPTION"}, Empty: "no managed zones"}
+	g := output.Grid{Headers: []string{"ZONE", headerProject, "DNS_NAME", "VISIBILITY", "NAMESERVERS", "DESCRIPTION"}, Empty: "no managed zones",
+		Context: []string{headerProject}, Optional: []string{"NAMESERVERS", "DESCRIPTION"}}
 	for _, z := range zones {
 		project, name := splitZoneID(z.ID)
 		g.Rows = append(g.Rows, []string{name, project, z.Name, z.Status, strings.Join(z.Nameservers, ","), output.Str(z.Extra["description"])})
@@ -365,8 +366,8 @@ DNS name, visibility and nameservers.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("%d managed zone(s) via gcp/%s%s", len(zones), profile, cacheNote(cached))
-			return rt.Render(zoneResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
+			title := fmt.Sprintf("%d managed zone(s) via gcp/%s%s", len(zones), profile, cacheNote(cached))
+			return rt.RenderTitled(title, zoneResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
 		},
 	}
 }
@@ -1089,9 +1090,10 @@ zone and status, with their machine type and addresses.`,
 				}
 				return list[i].Name < list[j].Name
 			})
-			rt.Infof("%d instance(s) via gcp/%s%s", len(list), profile, cacheNote(cached))
-			return rt.Render(instanceResult{Profile: profile, Cached: cached, Instances: list}, func() output.Grid {
-				g := output.Grid{Headers: []string{"NAME", "PROJECT", "ZONE", "MACHINE_TYPE", "STATUS", "INTERNAL_IP", "EXTERNAL_IP", "ID"}, Empty: "no instances"}
+			title := fmt.Sprintf("%d instance(s) via gcp/%s%s", len(list), profile, cacheNote(cached))
+			return rt.RenderTitled(title, instanceResult{Profile: profile, Cached: cached, Instances: list}, func() output.Grid {
+				g := output.Grid{Headers: []string{"NAME", headerProject, headerZone, "MACHINE_TYPE", "STATUS", "INTERNAL_IP", "EXTERNAL_IP", "ID"}, Empty: "no instances",
+					Context: []string{headerProject, headerZone}, Optional: []string{"INTERNAL_IP", "EXTERNAL_IP"}}
 				for _, in := range list {
 					g.Rows = append(g.Rows, []string{in.Name, in.Project, in.Zone, in.MachineType, in.Status, in.InternalIP, in.ExternalIP, in.ID})
 				}

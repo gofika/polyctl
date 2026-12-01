@@ -372,15 +372,17 @@ instances of the backend services that pass their health check.`,
 				}
 				return rows[i].Port < rows[j].Port
 			})
+			title, said := "", []string(nil)
 			if len(rows) == 0 {
 				rt.Infof("note: no load balancers in %s (gcp/%s)", c.projectsLabel(ctx), profile)
 			} else {
-				rt.Infof("%d forwarding rule(s) in %s via gcp/%s", len(rows), c.projectsLabel(ctx), profile)
+				title, said = c.listTitle(ctx, fmt.Sprintf("%d forwarding rule(s)", len(rows)), profile)
 			}
-			return rt.Render(rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"NAME", "PROJECT", "SCOPE", "REGION", "PROTOCOL", "IP", "PORT", "BACKEND", "HEALTH"}, Empty: "no load balancers"}
+			return rt.RenderTitled(title, rows, func() output.Grid {
+				g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, "PROTOCOL", "IP", "PORT", "BACKEND", "HEALTH"}, Empty: "no load balancers",
+					Context: []string{headerProject, headerRegion}, Said: said, Optional: []string{"BACKEND"}}
 				for _, r := range rows {
-					g.Rows = append(g.Rows, []string{r.Name, r.Project, r.Scope, dash(r.Region), r.Protocol, r.IPAddress, r.Port, dash(strings.Join(r.Backends, ",")), r.Health})
+					g.Rows = append(g.Rows, []string{r.Name, r.Project, regionCell(r.Region), r.Protocol, r.IPAddress, r.Port, dash(strings.Join(r.Backends, ",")), r.Health})
 				}
 				return g
 			})
