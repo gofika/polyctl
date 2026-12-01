@@ -445,9 +445,10 @@ func endpointCell(v dbView) string {
 }
 
 func dbListGrid(rows []dbView) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "PROFILE", "REGION", "CLASS", "STATUS", "ENGINE", "VERSION", "STORAGE", "ENDPOINT"}, Empty: "no RDS instances"}
+	g := output.Grid{Headers: []string{"ID", "REGION", "CLASS", "STATUS", "ENGINE", "VERSION", "STORAGE", "ENDPOINT"}, Empty: "no RDS instances",
+		Context: []string{"REGION"}, Optional: []string{"VERSION", "ENDPOINT"}}
 	for _, v := range rows {
-		g.Rows = append(g.Rows, []string{v.ID, v.Profile, v.Region, v.Class, v.Status, v.Engine, dashIfEmpty(v.EngineVersion),
+		g.Rows = append(g.Rows, []string{v.ID, v.Region, v.Class, v.Status, v.Engine, dashIfEmpty(v.EngineVersion),
 			fmt.Sprintf("%dGB", v.AllocatedStorageGB), endpointCell(v)})
 	}
 	return g
@@ -563,13 +564,19 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 				out = append(out, dbViewOf(profile, d))
 			}
 			slices.SortFunc(out, func(a, b dbView) int { return strings.Compare(a.ID+"|"+a.Region, b.ID+"|"+b.Region) })
-			if cached {
+			// The region is a column of the table, or in its heading when
+			// every instance shares it: the title names the profile only.
+			title := ""
+			switch {
+			case cached && len(out) > 0:
+				title = fmt.Sprintf("RDS instances via aws/%s (local inventory)", profile)
+			case cached:
 				rt.Infof("RDS instances via %s (local inventory)", where)
 			}
 			if len(out) == 0 {
 				rt.Infof("no RDS instances via %s", where)
 			}
-			return rt.Render(out, func() output.Grid { return dbListGrid(out) })
+			return rt.RenderTitled(title, out, func() output.Grid { return dbListGrid(out) })
 		},
 	}
 	cmd.Flags().StringVar(&state, "state", "", "only instances in this RDS status, such as available or stopped")

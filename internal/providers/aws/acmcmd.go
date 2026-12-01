@@ -228,7 +228,8 @@ func acmRowOf(profile string, c platform.Certificate) acmRow {
 }
 
 func acmListGrid(rows []acmRow) output.Grid {
-	g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "TYPE", "KEY", "EXPIRES", "REGION", "ARN"}, Empty: "no certificates"}
+	g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "TYPE", "KEY", "EXPIRES", "REGION", "ARN"}, Empty: "no certificates",
+		Context: []string{"REGION"}, Optional: []string{"KEY", "EXPIRES"}}
 	for _, r := range rows {
 		g.Rows = append(g.Rows, []string{r.Domain, r.Status, r.Type, r.KeyAlgorithm, timeStr(r.NotAfter), r.Region, r.ARN})
 	}
@@ -721,13 +722,19 @@ Give several key algorithms or states separated by commas.`),
 			slices.SortFunc(rows, func(a, b acmRow) int {
 				return strings.Compare(a.Domain+"|"+a.Region+"|"+a.ARN, b.Domain+"|"+b.Region+"|"+b.ARN)
 			})
-			if cached {
+			// The region is a column of the table, or in its heading when
+			// every certificate shares it: the title names the profile only.
+			title := ""
+			switch {
+			case cached && len(rows) > 0:
+				title = fmt.Sprintf("certificates via aws/%s (local inventory)", profile)
+			case cached:
 				rt.Infof("certificates via %s (local inventory)", where)
 			}
 			if len(rows) == 0 {
 				rt.Infof("no certificates via %s", where)
 			}
-			return rt.Render(rows, func() output.Grid { return acmListGrid(rows) })
+			return rt.RenderTitled(title, rows, func() output.Grid { return acmListGrid(rows) })
 		},
 	}
 	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "only these key algorithms, "+certKeyTypeHint)
