@@ -1431,6 +1431,11 @@ func TestScopeFor(t *testing.T) {
 		{"GET", "/user", scopeUserRead},
 		{"GET", "/user/tokens/verify", scopeUserRead},
 		{"GET", "/something/else", ""},
+		// What no scope of the client covers is not blamed on one.
+		{"POST", "/zones", ""},
+		{"DELETE", "/zones/z1", ""},
+		{"GET", "/zones/z1/rulesets/phases/http_request_cache_settings/entrypoint", ""},
+		{"GET", "/accounts/acc1/r2/buckets", ""},
 	}
 	for _, c := range cases {
 		if got := scopeFor(c.method, c.path); got != c.want {
