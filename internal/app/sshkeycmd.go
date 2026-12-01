@@ -415,8 +415,12 @@ func sshKeyListCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 			for _, e := range entries {
 				rows = append(rows, s.row(e))
 			}
-			return rt.Render(rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"USER", "TYPE", "FINGERPRINT", "COMMENT", "SOURCE"}}
+			title := output.Count(len(rows), "key", "keys") + " of instance " + s.inst.label()
+			return rt.RenderTitled(title, rows, func() output.Grid {
+				// USER and SOURCE say where a key is kept: with one user
+				// and one place they go into the heading.
+				g := output.Grid{Headers: []string{"USER", "TYPE", "FINGERPRINT", "COMMENT", "SOURCE"},
+					Context: []string{"USER", "SOURCE"}, Optional: []string{"COMMENT"}}
 				for _, r := range rows {
 					src := r.Source
 					if r.InUse {
