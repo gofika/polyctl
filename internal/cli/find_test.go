@@ -228,12 +228,20 @@ func TestFindFromInventoryOnly(t *testing.T) {
 	}
 
 	// Several platforms, a public address; the table lists them all.
-	stdout, _, err = run(t, cfgPath, "find", "203.0.113.10")
+	stdout, stderr, err = run(t, cfgPath, "find", "203.0.113.10")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout, "REGION/ZONE") || !strings.Contains(stdout, "name-fr-1") || !strings.Contains(stdout, "name-i-1") || strings.Contains(stdout, "URL") {
+	if !strings.Contains(stdout, "name-fr-1") || !strings.Contains(stdout, "name-i-1") || strings.Contains(stdout, "URL") {
 		t.Errorf("table = %q", stdout)
+	}
+	// What differs between the matches is a column; the region and the
+	// profile they share are said once, above the table.
+	if h := strings.Fields(strings.SplitN(stdout, "\n", 2)[0]); strings.Join(h, "|") != "PLATFORM|TYPE|NAME|INTERNAL|EXTERNAL|STATE|NETWORK" {
+		t.Errorf("headers = %q", h)
+	}
+	if !strings.HasPrefix(stderr, "region/zone r1, profile acme\n") {
+		t.Errorf("heading = %q", stderr)
 	}
 	stdout, _, _ = run(t, cfgPath, "find", "203.0.113.10", "-v")
 	if !strings.Contains(stdout, "https://console.example/gcp/load_balancer/fr-1") {

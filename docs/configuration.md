@@ -307,7 +307,23 @@ POLYCTL_OUTPUT=json polyctl auth list
 
 Precedence: `--output` > `POLYCTL_OUTPUT` > `output:` > `table`.
 
-Tables show the most useful columns. JSON and YAML contain the full result, including routing:
+Tables show the most useful columns. A column that would say the same on every row is left out, and its value is said once in a heading line above the table, on stderr:
+
+```text
+$ polyctl domain list
+3 entries in the domain index, kind zone, via cloudflare/acme
+DOMAIN       RESOURCE ID
+example.com  9a1...
+example.net  4c7...
+example.org  b02...
+```
+
+- This holds for the columns that say where a row comes from: its kind or type, platform, profile, account, project, region. When the rows differ, the column is shown (`KIND`, `PLATFORM` and `PROFILE` in the list above, for an index of several accounts).
+- A column that is empty on every row is left out too.
+- A column that describes the row itself (name, id, status, value, dates) is always shown, also when every row agrees.
+- So the columns of a table depend on its rows: read `-o json` or `-o yaml` in scripts, never a table.
+
+JSON and YAML contain the full result, every field on every row, including routing:
 
 ```json
 {

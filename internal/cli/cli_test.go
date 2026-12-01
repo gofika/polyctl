@@ -562,24 +562,40 @@ func TestDomainWhichAndListOffline(t *testing.T) {
 	dir, cfgPath := setup(t, true)
 	seed(t, dir, []platform.Zone{{ID: "z1", Name: "example.com"}}, nil)
 
-	stdout, _, err := run(t, cfgPath, "domain", "which", "www.example.com", "--offline")
+	// One owner: its kind, platform and profile are said once, in the
+	// heading on stderr, and the table keeps what is its own.
+	stdout, stderr, err := run(t, cfgPath, "domain", "which", "www.example.com", "--offline")
 	if err != nil {
 		t.Fatalf("domain which: %v", err)
 	}
-	if !strings.Contains(stdout, "example.com") || !strings.Contains(stdout, "zone") || !strings.Contains(stdout, "cloudflare") {
+	if stderr != "1 owner of www.example.com, kind zone, via cloudflare/a\n" {
+		t.Errorf("which heading = %q", stderr)
+	}
+	if lines := strings.Split(stdout, "\n"); len(lines) != 3 || strings.Join(strings.Fields(lines[0]), "|") != "DOMAIN|RESOURCE|ID|INDEXED" ||
+		!strings.HasPrefix(lines[1], "example.com  z1 ") {
 		t.Errorf("which = %q", stdout)
 	}
 	_, _, err = run(t, cfgPath, "domain", "which", "nothere.org", "--offline")
 	if !errors.Is(err, app.ErrDomainUnknown) {
 		t.Errorf("which unknown = %v", err)
 	}
-	stdout, _, err = run(t, cfgPath, "domain", "list", "-o", "json")
+	// json keeps every field; the heading has the title only.
+	stdout, stderr, err = run(t, cfgPath, "domain", "list", "-o", "json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var entries []inventory.IndexEntry
-	if err := json.Unmarshal([]byte(stdout), &entries); err != nil || len(entries) != 1 || entries[0].Domain != "example.com" {
+	if err := json.Unmarshal([]byte(stdout), &entries); err != nil || len(entries) != 1 || entries[0].Domain != "example.com" ||
+		entries[0].Type != platform.ResZone || entries[0].Platform != platform.Cloudflare || entries[0].Profile != "a" {
 		t.Errorf("domain list = %+v, %v", entries, err)
+	}
+	if stderr != "1 entry in the domain index\n" {
+		t.Errorf("domain list -o json heading = %q", stderr)
+	}
+	stdout, stderr, err = run(t, cfgPath, "domain", "list")
+	if err != nil || stdout != "DOMAIN       RESOURCE ID\nexample.com  z1\n" ||
+		stderr != "1 entry in the domain index, kind zone, via cloudflare/a\n" {
+		t.Errorf("domain list = %q, %q, %v", stdout, stderr, err)
 	}
 	if _, _, err := run(t, cfgPath, "domain", "index", "--offline"); !errors.Is(err, app.ErrOffline) {
 		t.Errorf("domain index --offline = %v", err)
@@ -616,9 +632,11 @@ func TestSyncCommand(t *testing.T) {
 	if _, _, err := run(t, cfgPath, "sync", "--platform", "aws"); !errors.Is(err, errNothingToDo) || ExitCodeFor(err) != ExitOK {
 		t.Errorf("sync with no matching account = %v (exit %d)", err, ExitCodeFor(err))
 	}
-	stdout, _, err = run(t, cfgPath, "inventory", "stats")
-	if err != nil || !strings.Contains(stdout, "cloudflare") {
-		t.Errorf("inventory stats = %q, %v", stdout, err)
+	// One account: it is named in the heading, not on every row.
+	stdout, stderr, err := run(t, cfgPath, "inventory", "stats")
+	if err != nil || !strings.HasPrefix(stdout, "TYPE ") || strings.Contains(stdout, "cloudflare") ||
+		stderr != "3 resource sets in the inventory, via cloudflare/a\n" {
+		t.Errorf("inventory stats = %q, %q, %v", stdout, stderr, err)
 	}
 }
 
@@ -897,5 +915,36 @@ func TestDomainCommandsIgnoreRowsOfRemovedAccounts(t *testing.T) {
 	stdout, _, err = run(t, cfgPath, "__complete", "domain", "which", "")
 	if err != nil || strings.Contains(stdout, "gone.com") || !strings.Contains(stdout, "example.com") {
 		t.Errorf("completion = %q, %v", stdout, err)
+	}
+}
+
+// A column that differs between the rows of a list is shown; what every row
+// shares is in the heading.
+func TestDomainListShowsWhatDiffers(t *testing.T) {
+	dir, cfgPath := setupMulti(t)
+	seed(t, dir, []platform.Zone{{ID: "z1", Name: "example.com"}}, nil)
+	db := openInventory(t, dir)
+	err := db.Replace(context.Background(), inventory.Set{Platform: fakePlatform2, Profile: "b", Type: platform.ResDomain},
+		app.DomainResources([]platform.Domain{{Name: "example.org"}}), time.Hour)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, err := run(t, cfgPath, "domain", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	if len(lines) != 3 || strings.Join(strings.Fields(lines[0]), "|") != "DOMAIN|KIND|PLATFORM|PROFILE|RESOURCE|ID" {
+		t.Errorf("domain list = %q", stdout)
+	}
+	if stderr != "2 entries in the domain index\n" {
+		t.Errorf("heading = %q", stderr)
+	}
+	// Narrowed to one account, its columns fold again.
+	stdout, stderr, err = run(t, cfgPath, "domain", "list", "--profile", "b")
+	if err != nil || !strings.HasPrefix(stdout, "DOMAIN ") || strings.Contains(stdout, "PROFILE") ||
+		stderr != "1 entry in the domain index, kind domain, via "+string(fakePlatform2)+"/b\n" {
+		t.Errorf("domain list --profile b = %q, %q, %v", stdout, stderr, err)
 	}
 }

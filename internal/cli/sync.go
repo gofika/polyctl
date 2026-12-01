@@ -129,8 +129,8 @@ func noSyncAccount(profile string, platforms []string) error {
 // renderSyncReports prints the reports and returns firstErr, or an error
 // when any report failed, so a partially failed sync never exits 0.
 func renderSyncReports(rt *app.Runtime, reports []app.SyncReport, firstErr error) error {
-	err := rt.Render(reports, func() output.Grid {
-		g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "COUNT", "STATUS"}}
+	err := rt.RenderTitled(setsTitle(len(reports), "synced"), reports, func() output.Grid {
+		g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "COUNT", "STATUS"}, Context: accountContext}
 		for _, r := range reports {
 			st := "ok"
 			if r.Error != "" {
@@ -155,6 +155,20 @@ func renderSyncReports(rt *app.Runtime, reports []app.SyncReport, firstErr error
 		firstErr = fmt.Errorf("%d resource set(s) failed to sync", failed)
 	}
 	return firstErr
+}
+
+// accountContext are the context columns of a table with one row per
+// account, or per resource of an account.
+var accountContext = []string{output.HeaderPlatform, output.HeaderProfile}
+
+// setsTitle is the title of a table of resource sets (the resources of one
+// type of one account): "3 resource sets synced". A table without rows has
+// no title: its header or its Empty text says it.
+func setsTitle(n int, what string) string {
+	if n == 0 {
+		return ""
+	}
+	return output.Count(n, "resource set", "resource sets") + " " + what
 }
 
 func newInventoryCmd(rt *app.Runtime) *cobra.Command {
@@ -186,8 +200,9 @@ Details: docs/configuration.md#caching`,
 			if err != nil {
 				return err
 			}
-			return rt.Render(stats, func() output.Grid {
-				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "COUNT", "SYNCED", "EXPIRES"}, Empty: "inventory is empty; run `polyctl sync`"}
+			return rt.RenderTitled(setsTitle(len(stats), "in the inventory"), stats, func() output.Grid {
+				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "COUNT", "SYNCED", "EXPIRES"}, Context: accountContext,
+					Empty: "inventory is empty; run `polyctl sync`"}
 				for _, s := range stats {
 					g.Rows = append(g.Rows, []string{string(s.Platform), s.Profile, string(s.Type), fmt.Sprint(s.Count), s.SyncedAt.Format("2006-01-02 15:04"), s.ExpiresAt.Format("2006-01-02 15:04")})
 				}
@@ -247,8 +262,13 @@ Details: docs/configuration.md#caching`,
 					rows = append(rows, r)
 				}
 			}
-			return rt.Render(rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "ID", "UPDATED"}, Empty: "no cached resources"}
+			title := ""
+			if len(rows) > 0 {
+				title = output.Count(len(rows), "resource", "resources") + " in the inventory"
+			}
+			return rt.RenderTitled(title, rows, func() output.Grid {
+				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "ID", "UPDATED"}, Empty: "no cached resources",
+					Context: append([]string{"TYPE"}, accountContext...), Optional: []string{"NAME"}}
 				for _, r := range rows {
 					g.Rows = append(g.Rows, []string{string(r.Platform), r.Profile, string(r.Type), r.Name, r.ID, r.UpdatedAt.Format("2006-01-02 15:04")})
 				}
