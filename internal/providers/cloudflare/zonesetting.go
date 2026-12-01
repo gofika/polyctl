@@ -16,7 +16,7 @@ import (
 )
 
 // defaultFoundationTimeout bounds the wait for the nameservers of a zone to
-// follow a Foundation DNS switch.
+// follow a switch of foundation_dns.
 const defaultFoundationTimeout = time.Minute
 
 // foundationPollInterval is the pause between two reads of the nameservers.
@@ -29,12 +29,29 @@ type settingRow struct {
 	Editable   bool   `json:"editable" yaml:"editable"`
 	ModifiedOn string `json:"modified_on" yaml:"modified_on"`
 	Zone       string `json:"zone" yaml:"zone"`
+	// NameserversType is set for foundation_dns only: the nameservers.type
+	// of the zone's DNS settings, such as cloudflare.advanced.
+	NameserversType string `json:"nameservers_type,omitempty" yaml:"nameservers_type,omitempty"`
+}
+
+// noAdvancedNSError is the failure of `zone setting` on foundation_dns for
+// an account or zone without advanced nameservers.
+func noAdvancedNSError(s *zoneScope, err error) error {
+	return fmt.Errorf("%w: zone %s: %s (they are part of Foundation DNS): %v", platform.ErrNotSupported, s.name(), noAdvancedNS, err)
+}
+
+// noteCustomNS tells that foundation_dns is false because the zone has
+// nameservers of a custom type, not the standard ones.
+func noteCustomNS(rt *app.Runtime, s *zoneScope, cur *zoneSetting) {
+	if cur != nil && cur.ID == settingFoundationDNS && customNS(cur.NSType) {
+		rt.Infof("note: zone %s uses custom nameservers (nameservers.type=%s), neither the standard nor the advanced ones of Cloudflare", s.name(), cur.NSType)
+	}
 }
 
 func settingRows(zone string, settings []zoneSetting) []settingRow {
 	out := make([]settingRow, 0, len(settings))
 	for _, s := range settings {
-		out = append(out, settingRow{ID: s.ID, Value: s.Value, Editable: s.Editable, ModifiedOn: s.ModifiedOn, Zone: zone})
+		out = append(out, settingRow{ID: s.ID, Value: s.Value, Editable: s.Editable, ModifiedOn: s.ModifiedOn, Zone: zone, NameserversType: s.NSType})
 	}
 	return out
 }
@@ -68,7 +85,8 @@ func newZoneSettingCmd(rt *app.Runtime) *cobra.Command {
 Cloudflare id, such as ssl, always_use_https, min_tls_version or http3;
 the list command shows the ids a zone has.`,
 			`Two more names work with the get and set commands: argo_smart_routing
-(Argo Smart Routing) and foundation_dns (Foundation DNS).`),
+(Argo Smart Routing) and foundation_dns, which is true when the zone
+uses Cloudflare's advanced nameservers, part of Foundation DNS.`),
 	}
 	cmd.AddCommand(newZoneSettingGetCmd(rt), newZoneSettingSetCmd(rt), newZoneSettingListCmd(rt))
 	return cmd
@@ -141,11 +159,12 @@ the zone, and <zone> to choose the zone from a list.`),
 			}
 			cur, err := s.c.api.readSetting(ctx, s.z.ID, name)
 			if foundationUnsupported(err) && name == settingFoundationDNS {
-				return fmt.Errorf("%w: the account of zone %s cannot use Foundation DNS: %v", platform.ErrNotSupported, s.name(), err)
+				return noAdvancedNSError(s, err)
 			}
 			if err != nil {
 				return s.gone(ctx, rt, err)
 			}
+			noteCustomNS(rt, s, cur)
 			row := settingRows(s.name(), []zoneSetting{*cur})[0]
 			return rt.Render(row, func() output.Grid { return settingGrid([]settingRow{row}) })
 		},
@@ -164,9 +183,10 @@ value already is reported as unchanged, and nothing is written.`,
     too).
   - Any other value is sent to Cloudflare as you give it: a word, a
     number, or a JSON object for a setting that holds one.`,
-			`Switching foundation_dns changes the nameservers of the zone. The
-command waits for the new ones, up to --timeout, and prints them: set
-them at your registrar.`,
+			`foundation_dns true switches the zone to Cloudflare's advanced
+nameservers, part of Foundation DNS, and false back to the standard
+ones. The command waits for the new nameservers, up to --timeout,
+and prints them: set them at your registrar.`,
 			`On a terminal, leave out <value>, or <setting> too, to be asked for
 them, and <zone> to choose the zone from a list.`),
 		Example: `  polyctl cloudflare zone setting set example.com always_use_https on
@@ -212,7 +232,7 @@ them, and <zone> to choose the zone from a list.`),
 			}
 			cur, err := s.c.api.readSetting(ctx, s.z.ID, name)
 			if foundationUnsupported(err) && name == settingFoundationDNS {
-				return fmt.Errorf("%w: the account of zone %s cannot use Foundation DNS: %v", platform.ErrNotSupported, s.name(), err)
+				return noAdvancedNSError(s, err)
 			}
 			if err != nil {
 				return s.gone(ctx, rt, err)
@@ -230,6 +250,15 @@ them, and <zone> to choose the zone from a list.`),
 			}
 			from, to := settingText(cur.Value), settingText(value)
 			res := "zone/" + s.name() + "/setting/" + name
+			if name == settingFoundationDNS && customNS(cur.NSType) {
+				if from != to {
+					// Custom nameservers are not replaced: polyctl could
+					// not put them back.
+					return fmt.Errorf("%w: zone %s uses custom nameservers (nameservers.type=%s), which polyctl does not replace: switch the zone to Cloudflare's nameservers in the dashboard first",
+						platform.ErrNotSupported, s.name(), cur.NSType)
+				}
+				noteCustomNS(rt, s, cur)
+			}
 			if from == to {
 				return rt.RenderReport(platform.Report{Target: s.target(), DryRun: rt.DryRun(),
 					Changes: []platform.Change{{Resource: res, Action: platform.Unchanged, Detail: to}}})
@@ -240,7 +269,7 @@ them, and <zone> to choose the zone from a list.`),
 			}
 			out, err := s.c.api.writeSetting(ctx, s.z.ID, name, value, s.plan())
 			if foundationUnsupported(err) && name == settingFoundationDNS {
-				return fmt.Errorf("%w: the account of zone %s cannot use Foundation DNS: %v", platform.ErrNotSupported, s.name(), err)
+				return noAdvancedNSError(s, err)
 			}
 			if err != nil {
 				return s.gone(ctx, rt, err)
@@ -264,12 +293,13 @@ them, and <zone> to choose the zone from a list.`),
 }
 
 // waitFoundationNS waits until the nameservers of the zone follow the
-// Foundation DNS switch (on: *.foundationdns.*; off: the default ones),
+// switch of the nameservers type (advanced: *.foundationdns.*; standard:
+// the default ones),
 // then stores the zone and prints the nameservers to set at the registrar.
 func waitFoundationNS(ctx context.Context, rt *app.Runtime, s *zoneScope, on bool, timeout time.Duration) error {
-	want := "Foundation DNS nameservers"
+	want := "advanced nameservers"
 	if !on {
-		want = "default nameservers"
+		want = "standard nameservers"
 	}
 	err := platform.WaitUntil(ctx, platform.WaitOptions{Resource: "zone/" + s.name(), Want: "served by " + want, Timeout: timeout, Interval: foundationPollInterval},
 		func(ctx context.Context) (platform.WaitState, string, error) {

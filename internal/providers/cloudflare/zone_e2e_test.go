@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,7 +33,7 @@ type zfSetting struct {
 type zfZone struct {
 	id, name, status, account, plan string
 	ns                              []string
-	foundation                      bool
+	nsType                          string // nameservers.type of the DNS settings
 	deleted                         bool
 	settings                        map[string]*zfSetting
 	rum, argo                       string
@@ -44,7 +45,10 @@ type zfZone struct {
 // HTTP 400 code 1001 "Invalid zone identifier", an id that never existed
 // HTTP 403 code 9109, a second zone of a name HTTP 400 code 1061, an unknown
 // setting 400 / 1003 (GET) and 400 / 1006 (PATCH), a setting the plan cannot
-// change 400 / 1015, and rum is missing from the bulk settings listing.
+// change 400 / 1015, and rum is missing from the bulk settings listing. The
+// DNS settings carry nameservers.type; the boolean foundation_dns they took
+// once answers 400 / 1034, an unknown type 400 / 1002, and
+// cloudflare.advanced on an account without the feature code 1003.
 type zoneFake struct {
 	t        *testing.T
 	mu       sync.Mutex
@@ -55,8 +59,10 @@ type zoneFake struct {
 	nextID   int
 
 	// knobs
-	foundationDefault map[string]bool // account -> new zones get Foundation DNS at once
+	foundationDefault map[string]bool // account -> new zones get advanced nameservers at once
 	foundationErr     [2]int          // status, code of PATCH dns_settings
+	noAdvancedNS      bool            // the accounts cannot use advanced nameservers (code 1003)
+	customDefault     string          // the nameservers type new zones get instead of cloudflare.standard
 	subscriptionErr   [2]int          // status, code of PUT subscription
 	ignoreAccount     bool            // GET /zones ignores the account (shows every account's zones)
 	throttle          map[string]int  // "METHOD path" -> number of 429 answers to give first
@@ -97,7 +103,7 @@ func defaultSettings(plan string) map[string]*zfSetting {
 func (f *zoneFake) addZone(name, account, plan, status string) *zfZone {
 	f.nextID++
 	z := &zfZone{id: fmt.Sprintf("%032x", f.nextID), name: name, status: status, account: account, plan: plan,
-		ns: []string{"ada.ns.cloudflare.com", "bob.ns.cloudflare.com"}, settings: defaultSettings(plan), rum: "off", argo: "off"}
+		ns: []string{"ada.ns.cloudflare.com", "bob.ns.cloudflare.com"}, nsType: "cloudflare.standard", settings: defaultSettings(plan), rum: "off", argo: "off"}
 	f.zones = append(f.zones, z)
 	return z
 }
@@ -122,9 +128,6 @@ func (f *zoneFake) zoneNamed(name string) *zfZone {
 
 func (f *zoneFake) zoneJSON(z *zfZone) map[string]any {
 	meta := map[string]any{}
-	if z.foundation {
-		meta["foundation_dns"] = true
-	}
 	return map[string]any{"id": z.id, "name": z.name, "status": z.status, "type": "full", "paused": false,
 		"name_servers": z.ns, "original_name_servers": nil, "meta": meta,
 		"plan":    map[string]any{"name": strings.ToUpper(z.plan[:1]) + z.plan[1:] + " Website", "legacy_id": z.plan},
@@ -132,7 +135,10 @@ func (f *zoneFake) zoneJSON(z *zfZone) map[string]any {
 }
 
 func (f *zoneFake) setFoundation(z *zfZone, on bool) {
-	z.foundation = on
+	z.nsType = "cloudflare.standard"
+	if on {
+		z.nsType = "cloudflare.advanced"
+	}
 	if on {
 		z.ns = []string{"a.foundationdns.com", "b.foundationdns.net", "c.foundationdns.org"}
 	} else {
@@ -268,6 +274,9 @@ func (f *zoneFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.foundationDefault[z.account] {
 			f.setFoundation(z, true)
 		}
+		if f.customDefault != "" {
+			z.nsType = f.customDefault
+		}
 		f.ok(w, f.zoneJSON(z), nil)
 	case parts[0] == "zones" && len(parts) >= 3 && parts[2] == "rulesets":
 		f.serveRules(w, r, parts[1], parts[3:], acc, b)
@@ -316,21 +325,30 @@ func (f *zoneFake) serveZone(w http.ResponseWriter, r *http.Request, z *zfZone, 
 	case sub == "dns_settings":
 		if r.Method == http.MethodPatch {
 			if f.foundationErr[0] != 0 {
-				msg := "Foundation DNS is not available for this account"
-				if f.foundationErr[1] == 1001 {
-					msg = "Request body is invalid."
-				}
-				f.fail(w, f.foundationErr[0], f.foundationErr[1], msg)
+				f.fail(w, f.foundationErr[0], f.foundationErr[1], "Request body is invalid.")
 				return
 			}
-			on, ok := in["foundation_dns"].(bool)
-			if !ok {
+			if _, old := in["foundation_dns"]; old {
+				f.fail(w, http.StatusBadRequest, 1034, "foundation_dns is no longer supported. Use nameservers.type to configure Advanced Nameservers.")
+				return
+			}
+			ns, _ := in["nameservers"].(map[string]any)
+			nsType, ok := ns["type"].(string)
+			switch {
+			case !ok:
 				f.fail(w, http.StatusBadRequest, 1001, "Request body is invalid.")
 				return
+			case nsType != "cloudflare.standard" && nsType != "cloudflare.advanced":
+				f.fail(w, http.StatusBadRequest, 1002, "Nameserver type is invalid.")
+				return
+			case nsType == "cloudflare.advanced" && f.noAdvancedNS:
+				f.fail(w, http.StatusBadRequest, 1003, "Advanced Nameservers are not available to this account or zone. Contact support for more information.")
+				return
 			}
-			f.setFoundation(z, on)
+			f.setFoundation(z, nsType == "cloudflare.advanced")
 		}
-		f.ok(w, map[string]any{"foundation_dns": z.foundation, "multi_provider": false, "nameservers": map[string]any{"type": "cloudflare.standard"}}, nil)
+		f.ok(w, map[string]any{"nameservers": map[string]any{"type": z.nsType}, "multi_provider": false, "secondary_overrides": false,
+			"ns_ttl": 86400, "zone_mode": "standard", "flatten_all_cnames": false}, nil)
 	case sub == "argo/smart_routing":
 		if r.Method == http.MethodPatch {
 			z.argo = fmt.Sprint(in["value"])
@@ -509,13 +527,16 @@ func TestZoneEnsureCreatesAndConverges(t *testing.T) {
 	if z == nil {
 		t.Fatalf("no zone created: %v", e.f.reqs())
 	}
+	if ns, _ := e.f.body("PATCH /zones/" + z.id + "/dns_settings")["nameservers"].(map[string]any); ns["type"] != "cloudflare.advanced" {
+		t.Errorf("dns_settings body = %v", e.f.body("PATCH /zones/"+z.id+"/dns_settings"))
+	}
 	if body := e.f.body("POST /zones"); body["name"] != "example.org" || body["type"] != "full" || body["account"].(map[string]any)["id"] != "acc1" {
 		t.Errorf("create body = %v", body)
 	}
 	reqs := e.f.reqs()
-	post, fdns, get, settings := indexOf(reqs, "POST /zones"), indexOf(reqs, "PATCH /zones/"+z.id+"/dns_settings"),
-		indexOf(reqs, "GET /zones/"+z.id), indexOf(reqs, "GET /zones/"+z.id+"/settings")
-	if !(post >= 0 && post < fdns && fdns < get && get < settings) {
+	post, read, fdns, get, settings := indexOf(reqs, "POST /zones"), indexOf(reqs, "GET /zones/"+z.id+"/dns_settings"), indexOf(reqs, "PATCH /zones/"+z.id+"/dns_settings"),
+		slices.Index(reqs, "GET /zones/"+z.id), indexOf(reqs, "GET /zones/"+z.id+"/settings")
+	if !(post >= 0 && post < read && read < fdns && fdns < get && get < settings) {
 		t.Errorf("request order: %v", reqs)
 	}
 	wantWrites := []string{
@@ -688,16 +709,36 @@ func TestZoneEnsureEnterprise(t *testing.T) {
 
 func TestZoneFoundationDNS(t *testing.T) {
 	e := newZoneEnv(t)
-	// An account that cannot use Foundation DNS: skipped, the zone is created.
-	e.f.foundationErr = [2]int{400, 1003}
+	// An account that cannot use advanced nameservers: skipped, the zone is
+	// created and the command succeeds.
+	e.f.noAdvancedNS = true
 	code, stdout, stderr := e.run("cloudflare", "zone", "create", "example.org", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
-	m := changeMap(e.report(stdout).Changes)
-	if !strings.HasPrefix(m["zone/example.org/foundation-dns"], "skipped account does not support foundation dns") || !strings.HasPrefix(m["zone/example.org"], "created") {
+	rep := e.report(stdout)
+	m := changeMap(rep.Changes)
+	if m["zone/example.org/foundation-dns"] != "skipped advanced nameservers are not available to this account or zone" || !strings.HasPrefix(m["zone/example.org"], "created") {
 		t.Errorf("changes = %v", m)
 	}
+	if len(rep.Zone.NameServers) != 2 || rep.Zone.NameServers[0] != "ada.ns.cloudflare.com" {
+		t.Errorf("nameservers = %v, want the standard ones", rep.Zone.NameServers)
+	}
+	// The same in the table: the row is skipped, the nameservers are shown.
+	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.co")
+	if code != cli.ExitOK || !strings.Contains(stdout, "skipped") || !strings.Contains(stdout, "ada.ns.cloudflare.com") {
+		t.Errorf("table: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	// zone ensure of a missing zone, and of an existing one with the flag.
+	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "example.io", "-o", "json")
+	if code != cli.ExitOK || !strings.HasPrefix(changeMap(e.report(stdout).Changes)["zone/example.io/foundation-dns"], "skipped advanced nameservers") {
+		t.Errorf("ensure: exit %d, %s, %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "example.io", "--foundation-dns", "-o", "json")
+	if code != cli.ExitOK || !strings.HasPrefix(changeMap(e.report(stdout).Changes)["zone/example.io/foundation-dns"], "skipped advanced nameservers") {
+		t.Errorf("ensure --foundation-dns: exit %d, %s, %s", code, stdout, stderr)
+	}
+	e.f.noAdvancedNS = false
 	// Any other refusal is a failure, after the zone was created.
 	e.f.foundationErr = [2]int{400, 1001}
 	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.net", "-o", "json")
@@ -707,11 +748,16 @@ func TestZoneFoundationDNS(t *testing.T) {
 	if m := changeMap(e.report(stdout).Changes); !strings.HasPrefix(m["zone/example.net/foundation-dns"], "failed") {
 		t.Errorf("changes = %v", m)
 	}
+	// So is a missing permission: it is not an account without the feature.
+	e.f.foundationErr = [2]int{403, 10000}
+	if code, _, stderr := e.run("cloudflare", "zone", "create", "example.biz", "-o", "json"); code == cli.ExitOK || e.f.zoneNamed("example.biz") == nil {
+		t.Errorf("403: exit %d: %s", code, stderr)
+	}
 	// --foundation-dns=false does not try.
 	e.f.foundationErr = [2]int{}
 	e.f.reset()
-	if code, _, stderr := e.run("cloudflare", "zone", "create", "example.info", "--foundation-dns=false"); code != cli.ExitOK || strings.Contains(strings.Join(e.f.writes(), ","), "dns_settings") {
-		t.Errorf("exit %d, writes %v, %s", code, e.f.writes(), stderr)
+	if code, _, stderr := e.run("cloudflare", "zone", "create", "example.info", "--foundation-dns=false"); code != cli.ExitOK || strings.Contains(strings.Join(e.f.reqs(), ","), "dns_settings") {
+		t.Errorf("exit %d, requests %v, %s", code, e.f.reqs(), stderr)
 	}
 	// An account that switches it on for new zones by itself: no PATCH.
 	e.f.foundationDefault["acc1"] = true
@@ -720,17 +766,58 @@ func TestZoneFoundationDNS(t *testing.T) {
 	if code != cli.ExitOK || strings.Contains(strings.Join(e.f.writes(), ","), "dns_settings") || changeMap(e.report(stdout).Changes)["zone/example.dev/foundation-dns"] != "unchanged enabled" {
 		t.Errorf("exit %d, writes %v, %s", code, e.f.writes(), stdout)
 	}
+	e.f.foundationDefault["acc1"] = false
+	// An account with the feature: the row is created, the advanced
+	// nameservers are the ones shown.
+	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.app")
+	if code != cli.ExitOK || !strings.Contains(stdout, "zone/example.app/foundation-dns") || !strings.Contains(stdout, "a.foundationdns.com") || strings.Contains(stdout, "ada.ns.cloudflare.com") {
+		t.Errorf("with the feature: exit %d\n%s\n%s", code, stdout, stderr)
+	}
 	// An existing zone with --foundation-dns: switched on.
 	z := e.f.addZone("example.com", "acc1", "free", "active")
 	e.f.reset()
 	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "example.com", "--foundation-dns", "-o", "json")
-	if code != cli.ExitOK || !z.foundation || changeMap(e.report(stdout).Changes)["zone/example.com/foundation-dns"] != "updated enabled" {
+	if code != cli.ExitOK || z.nsType != "cloudflare.advanced" || changeMap(e.report(stdout).Changes)["zone/example.com/foundation-dns"] != "updated enabled" {
 		t.Errorf("exit %d, %s", code, stdout)
 	}
 	e.f.reset()
 	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "example.com", "--foundation-dns", "-o", "json")
 	if code != cli.ExitOK || len(e.f.writes()) != 0 || changeMap(e.report(stdout).Changes)["zone/example.com/foundation-dns"] != "unchanged enabled" {
 		t.Errorf("second run: exit %d, %v, %s", code, e.f.writes(), stdout)
+	}
+}
+
+// A zone with custom nameservers is never switched: zone ensure skips it,
+// zone setting shows false with the type and refuses to replace them.
+func TestZoneCustomNameservers(t *testing.T) {
+	e := newZoneEnv(t)
+	z := e.f.addZone("example.com", "acc1", "business", "active")
+	z.nsType = "custom.zone"
+	z.ns = []string{"ns1.example.com", "ns2.example.com"}
+	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "example.com", "--foundation-dns", "-o", "json")
+	if code != cli.ExitOK || len(e.f.writes()) != 0 || changeMap(e.report(stdout).Changes)["zone/example.com/foundation-dns"] != "skipped the zone uses custom nameservers (custom.zone)" {
+		t.Errorf("ensure: exit %d, %v, %s, %s", code, e.f.writes(), stdout, stderr)
+	}
+	code, stdout, stderr = e.run("cloudflare", "zone", "setting", "get", "example.com", "foundation_dns", "-o", "json")
+	if code != cli.ExitOK || !strings.Contains(stdout, `"value": false`) || !strings.Contains(stdout, `"nameservers_type": "custom.zone"`) || !strings.Contains(stderr, "custom.zone") {
+		t.Errorf("get: exit %d, %s, %s", code, stdout, stderr)
+	}
+	e.f.reset()
+	code, _, stderr = e.run("cloudflare", "zone", "setting", "set", "example.com", "foundation_dns", "true")
+	if code != cli.ExitNotSupported || len(e.f.writes()) != 0 || !strings.Contains(stderr, "custom nameservers (nameservers.type=custom.zone)") {
+		t.Errorf("set true: exit %d, %v, %s", code, e.f.writes(), stderr)
+	}
+	code, stdout, stderr = e.run("cloudflare", "zone", "setting", "set", "example.com", "foundation_dns", "false")
+	if code != cli.ExitOK || len(e.f.writes()) != 0 || !strings.Contains(stdout, "unchanged") || !strings.Contains(stderr, "custom.zone") || z.nsType != "custom.zone" {
+		t.Errorf("set false: exit %d, %v, %s, %s", code, e.f.writes(), stdout, stderr)
+	}
+	// A new zone the account gives custom nameservers is left alone too.
+	e.f.customDefault = "custom.account"
+	e.f.reset()
+	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.org", "-o", "json")
+	if code != cli.ExitOK || strings.Contains(strings.Join(e.f.writes(), ","), "dns_settings") ||
+		changeMap(e.report(stdout).Changes)["zone/example.org/foundation-dns"] != "skipped the zone uses custom nameservers (custom.account)" {
+		t.Errorf("create: exit %d, %v, %s, %s", code, e.f.writes(), stdout, stderr)
 	}
 }
 
@@ -851,12 +938,35 @@ func TestZoneSettingCommands(t *testing.T) {
 	}
 	e.f.reset()
 	code, _, stderr = e.run("cloudflare", "zone", "setting", "set", "example.com", "foundation_dns", "on")
-	if code != cli.ExitOK || !z.foundation || e.f.body("PATCH /zones/" + z.id + "/dns_settings")["foundation_dns"] != true || !strings.Contains(stderr, "a.foundationdns.com") {
+	if ns, _ := e.f.body("PATCH /zones/" + z.id + "/dns_settings")["nameservers"].(map[string]any); code != cli.ExitOK || z.nsType != "cloudflare.advanced" ||
+		ns["type"] != "cloudflare.advanced" || !strings.Contains(stderr, "a.foundationdns.com") {
 		t.Errorf("foundation: exit %d, %v, %s", code, e.f.writes(), stderr)
 	}
 	if code, stdout, _ := e.run("cloudflare", "zone", "setting", "get", "example.com", "foundation_dns"); code != cli.ExitOK || !strings.Contains(stdout, "true") {
 		t.Errorf("foundation get: %s", stdout)
 	}
+	if code, stdout, _ := e.run("cloudflare", "zone", "setting", "get", "example.com", "foundation_dns", "-o", "json"); code != cli.ExitOK ||
+		!strings.Contains(stdout, `"value": true`) || !strings.Contains(stdout, `"nameservers_type": "cloudflare.advanced"`) {
+		t.Errorf("foundation get json: %s", stdout)
+	}
+	// Set again: unchanged, nothing written. Then back to the standard ones.
+	e.f.reset()
+	if code, stdout, _ := e.run("cloudflare", "zone", "setting", "set", "example.com", "foundation_dns", "true"); code != cli.ExitOK || len(e.f.writes()) != 0 || !strings.Contains(stdout, "unchanged") {
+		t.Errorf("foundation again: exit %d, %v, %s", code, e.f.writes(), stdout)
+	}
+	code, _, stderr = e.run("cloudflare", "zone", "setting", "set", "example.com", "foundation_dns", "off")
+	if ns, _ := e.f.body("PATCH /zones/" + z.id + "/dns_settings")["nameservers"].(map[string]any); code != cli.ExitOK || z.nsType != "cloudflare.standard" ||
+		ns["type"] != "cloudflare.standard" || !strings.Contains(stderr, "ada.ns.cloudflare.com") {
+		t.Errorf("foundation off: exit %d, %v, %s", code, e.f.writes(), stderr)
+	}
+	// An account without advanced nameservers: asked for explicitly, it is
+	// an error (7) that says so.
+	e.f.noAdvancedNS = true
+	code, _, stderr = e.run("cloudflare", "zone", "setting", "set", "example.com", "foundation_dns", "true")
+	if code != cli.ExitNotSupported || z.nsType != "cloudflare.standard" || !strings.Contains(stderr, "advanced nameservers are not available to this account or zone") {
+		t.Errorf("foundation unavailable: exit %d, %s", code, stderr)
+	}
+	e.f.noAdvancedNS = false
 
 	// Errors: unknown setting (4), not on the plan (7), invalid value (1),
 	// an answer of success:false with HTTP 200 (1).
