@@ -2,13 +2,20 @@
 package browser
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
+	"testing"
 )
 
-// Open launches the default browser for url.
+// Open launches the default browser for url. A test binary never launches
+// one: there Open fails, and a test that needs a browser passes its own
+// opener to the login.
 func Open(url string) error {
+	if testing.Testing() {
+		return errors.New("open browser: not available in a test")
+	}
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
