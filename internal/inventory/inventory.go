@@ -501,6 +501,9 @@ func (d *DB) replace(ctx context.Context, s Set, resources []platform.Resource, 
 }
 
 // Upsert inserts or updates a single resource without touching sync state.
+// A resource given without a parent keeps the parent of the row it
+// replaces: the refresh of one zone or domain through the platform-neutral
+// services does not know the account a sync stored as its parent.
 func (d *DB) Upsert(ctx context.Context, s Set, r platform.Resource, ttl time.Duration) error {
 	now := d.now()
 	b, err := json.Marshal(r.Data)
@@ -513,8 +516,17 @@ func (d *DB) Upsert(ctx context.Context, s Set, r platform.Resource, ttl time.Du
 		return err
 	}
 	defer tx.Rollback()
+	parent := r.ParentID
+	if parent == "" {
+		switch err := tx.QueryRowContext(ctx, `SELECT parent_id FROM resources WHERE platform=? AND profile=? AND resource_type=? AND resource_id=?`,
+			string(s.Platform), s.Profile, string(r.Type), r.ID).Scan(&parent); {
+		case err == nil, errors.Is(err, sql.ErrNoRows):
+		default:
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO resources (platform, profile, resource_type, resource_id, name, parent_id, domain, data, updated_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		string(s.Platform), s.Profile, string(r.Type), r.ID, r.Name, r.ParentID, dom, string(b), now.Unix(), now.Add(ttl).Unix()); err != nil {
+		string(s.Platform), s.Profile, string(r.Type), r.ID, r.Name, parent, dom, string(b), now.Unix(), now.Add(ttl).Unix()); err != nil {
 		return err
 	}
 	if dom != "" && r.Type != platform.ResDNSRecord {
