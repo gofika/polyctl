@@ -551,9 +551,13 @@ and where each of them is: the profile, the platform, the account of
 the platform that holds it, and the id of the resource.
 
 ACCOUNT is the Cloudflare account, the Google Cloud project, the AWS or
-Alibaba Cloud account id, the name.com username or the GoDaddy
-credential. It is "-" when the index does not know it yet. KIND (domain
-or zone) is a column when the list holds both kinds.
+Alibaba Cloud account id, the name.com username, or for GoDaddy the
+credential of the login ("token 1a2b3c4d" or "key abcd1234").
+
+ACCOUNT is "-" for an entry stored before polyctl recorded the account:
+run "polyctl domain index" or pass --refresh to read it.
+
+KIND (domain or zone) is a column when the list holds both kinds.
 
 The list is the index as it stands; --refresh fetches it from the
 platforms first. --profile and --platform narrow the list.
