@@ -65,7 +65,7 @@ func settingRows(zone string, settings []zoneSetting) []settingRow {
 }
 
 func settingGrid(rows []settingRow) output.Grid {
-	g := output.Grid{Headers: []string{"SETTING", "VALUE", "EDITABLE", "MODIFIED_ON"}, Empty: "no settings"}
+	g := output.Grid{Headers: []string{"SETTING", "VALUE", "EDITABLE", "MODIFIED_ON"}, Empty: "no settings", Optional: []string{"MODIFIED_ON"}}
 	for _, r := range rows {
 		mod := r.ModifiedOn
 		if mod == "" {

@@ -348,8 +348,8 @@ func TestZoneListSeveralAccounts(t *testing.T) {
 			t.Errorf("the list of two accounts lacks %q:\n%s", want, stdout)
 		}
 	}
-	// One account: the list is what it always was.
-	if code, stdout, stderr = e.run("cloudflare", "zone", "list", "--profile", "acme"); code != cli.ExitOK || strings.Contains(stdout, "ACCOUNT") {
+	// One account: the heading names it and the table has no column for it.
+	if code, stdout, stderr = e.run("cloudflare", "zone", "list", "--profile", "acme"); code != cli.ExitOK || !strings.HasPrefix(stdout, "NAME ") || strings.Contains(stdout, "ACCOUNT") || !strings.Contains(stderr, " via cloudflare/acme, account Acme\n") {
 		t.Errorf("list of one account: exit %d, %s%s", code, stdout, stderr)
 	}
 	// "beta" is a name the cached zones of the login carry: no request.
@@ -895,13 +895,15 @@ func TestR2BucketListSeveralAccounts(t *testing.T) {
 	e.loginBoth("acc1")
 
 	code, stdout, stderr := e.run("cloudflare", "r2", "bucket", "list", "--profile", "both")
-	if code != cli.ExitOK || !strings.Contains(stdout, "ACCOUNT") || !strings.Contains(stderr, "4 bucket(s) in 2 account(s)") {
+	// The profile every row shares is in the heading, the accounts are a
+	// column.
+	if code != cli.ExitOK || !strings.HasPrefix(stdout, "ACCOUNT  BUCKET") || !strings.Contains(stderr, "4 bucket(s) in 2 account(s), profile both\n") {
 		t.Fatalf("bucket list: exit %d, %s%s", code, stdout, stderr)
 	}
-	for _, want := range [][]string{{"both", "acc1", "assets"}, {"both", "acc2", "assets"}, {"both", "acc1", "logs"}, {"both", "acc2", "media"}} {
+	for _, want := range [][]string{{"acc1", "assets"}, {"acc2", "assets"}, {"acc1", "logs"}, {"acc2", "media"}} {
 		found := false
 		for _, line := range strings.Split(stdout, "\n") {
-			found = found || reflect.DeepEqual(strings.Fields(line)[:min(3, len(strings.Fields(line)))], want)
+			found = found || reflect.DeepEqual(strings.Fields(line)[:min(2, len(strings.Fields(line)))], want)
 		}
 		if !found {
 			t.Errorf("no line %v in %s", want, stdout)
@@ -914,7 +916,7 @@ func TestR2BucketListSeveralAccounts(t *testing.T) {
 	// reads each bucket in its own account.
 	e.f.reset()
 	code, stdout, stderr = e.run("cloudflare", "r2", "bucket", "list", "--profile", "both", "--account", "acc2")
-	if code != cli.ExitOK || strings.Contains(stdout, "ACCOUNT") || strings.Contains(stdout, "logs") || !strings.Contains(stdout, "media") || len(e.f.requests) != 0 {
+	if code != cli.ExitOK || !strings.HasPrefix(stdout, "BUCKET  CREATED\n") || !strings.Contains(stderr, ", account acc2, profile both\n") || strings.Contains(stdout, "logs") || !strings.Contains(stdout, "media") || len(e.f.requests) != 0 {
 		t.Errorf("--account acc2: exit %d, %s%s, requests %v", code, stdout, stderr, e.f.requests)
 	}
 	code, stdout, stderr = e.run("cloudflare", "r2", "bucket", "list", "--profile", "both", "--account", "Beta", "--wide", "-o", "json")
@@ -925,7 +927,7 @@ func TestR2BucketListSeveralAccounts(t *testing.T) {
 	// A profile of one account says nothing of accounts; an account one
 	// profile listed is not listed again by another.
 	code, stdout, stderr = e.run("cloudflare", "r2", "bucket", "list")
-	if code != cli.ExitOK || strings.Contains(stdout, "ACCOUNT") || strings.Contains(stdout, "both") || !strings.Contains(stderr, "4 bucket(s) (local inventory)") {
+	if code != cli.ExitOK || !strings.HasPrefix(stdout, "PROFILE  BUCKET  CREATED\n") || strings.Contains(stdout, "both") || !strings.Contains(stderr, "4 bucket(s) (local inventory)\n") {
 		t.Errorf("every profile: exit %d, %s%s", code, stdout, stderr)
 	}
 	// Another jurisdiction is read live in every enabled account.

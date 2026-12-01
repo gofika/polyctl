@@ -365,3 +365,13 @@ func newZoneDomain(ctx context.Context, rt *app.Runtime, args []string) (string,
 		return nil
 	})
 }
+
+// severalAccounts reports whether zones are of more than one account.
+func severalAccounts(zones []platform.Zone) bool {
+	for _, z := range zones[min(1, len(zones)):] {
+		if zoneAccount(z) != zoneAccount(zones[0]) {
+			return true
+		}
+	}
+	return false
+}

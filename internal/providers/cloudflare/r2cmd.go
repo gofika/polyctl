@@ -517,7 +517,8 @@ func (v r2DomainView) minTLSLabel() string {
 }
 
 func domainGrid(views []r2DomainView) output.Grid {
-	g := output.Grid{Headers: []string{"DOMAIN", "ENABLED", "ZONE", "MIN_TLS", "OWNERSHIP", "SSL"}, Empty: "no custom domains"}
+	g := output.Grid{Headers: []string{"DOMAIN", "ENABLED", "ZONE", "MIN_TLS", "OWNERSHIP", "SSL"}, Empty: "no custom domains",
+		Context: []string{"ZONE"}, Optional: []string{"MIN_TLS", "OWNERSHIP", "SSL"}}
 	for _, v := range views {
 		g.Rows = append(g.Rows, []string{v.Domain, fmt.Sprint(v.Enabled), v.zoneLabel(), v.minTLSLabel(), dash(v.Status.Ownership), dash(v.Status.SSL)})
 	}
@@ -642,41 +643,27 @@ jurisdiction. An account without R2 is skipped.`),
 				}
 				return rows[i].AccountID < rows[j].AccountID
 			})
-			// A profile that lists the buckets of several accounts has
-			// each bucket say which account it is of.
-			several := false
-			first := map[string]string{}
-			for _, r := range rows {
-				if acc, ok := first[r.Profile]; ok && acc != r.AccountID {
-					several = true
-				} else if !ok {
-					first[r.Profile] = r.AccountID
-				}
-			}
 			note := ""
 			if cachedSets > 0 {
 				note = " (local inventory)"
 			}
+			title := fmt.Sprintf("%d bucket(s)%s", len(rows), note)
 			if counted {
-				rt.Infof("%d bucket(s) in %d account(s)%s", len(rows), read, note)
-			} else {
-				rt.Infof("%d bucket(s)%s", len(rows), note)
+				title = fmt.Sprintf("%d bucket(s) in %d account(s)%s", len(rows), read, note)
 			}
-			return rt.Render(rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"PROFILE"}, Empty: "no buckets"}
-				if several {
-					g.Headers = append(g.Headers, "ACCOUNT")
-				}
-				g.Headers = append(g.Headers, "BUCKET", "CREATED")
+			// The profile and the account of a bucket are columns when
+			// the buckets are of several, and in the heading otherwise;
+			// the account says nothing when each profile lists one.
+			return rt.RenderTitled(title, rows, func() output.Grid {
+				g := output.Grid{Headers: []string{output.HeaderProfile, "ACCOUNT", "BUCKET", "CREATED"}, Empty: "no buckets",
+					Context:  []string{output.HeaderProfile, "ACCOUNT", "LOCATION", "JURISDICTION"},
+					Optional: []string{"STORAGE_CLASS"},
+					Under:    map[string]string{"ACCOUNT": output.HeaderProfile}}
 				if wide {
 					g.Headers = append(g.Headers, "LOCATION", "STORAGE_CLASS", "JURISDICTION")
 				}
 				for _, r := range rows {
-					line := []string{r.Profile}
-					if several {
-						line = append(line, r.AccountID)
-					}
-					line = append(line, r.Name, r.CreationDate)
+					line := []string{r.Profile, r.AccountID, r.Name, r.CreationDate}
 					if wide {
 						line = append(line, dash(r.Location), dash(r.StorageClass), dash(r.Jurisdiction))
 					}
@@ -834,7 +821,11 @@ zone, its minimum TLS version and the status of its certificate.`,
 				views = append(views, viewOf(d, names))
 			}
 			sort.SliceStable(views, func(i, j int) bool { return views[i].Domain < views[j].Domain })
-			return rt.Render(r2DomainListResult{Bucket: bucket, Profile: a.profile, AccountID: a.account, Domains: views}, func() output.Grid { return domainGrid(views) })
+			title := ""
+			if len(views) > 0 {
+				title = output.Count(len(views), "custom domain", "custom domains") + " of bucket " + bucket
+			}
+			return rt.RenderTitled(title, r2DomainListResult{Bucket: bucket, Profile: a.profile, AccountID: a.account, Domains: views}, func() output.Grid { return domainGrid(views) })
 		},
 	}
 }

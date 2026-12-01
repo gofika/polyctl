@@ -278,7 +278,8 @@ func rulesGrid(ph *rulesetPhase, rules []Rule, wide bool) output.Grid {
 }
 
 func cacheGrid(rules []Rule, wide bool) output.Grid {
-	g := output.Grid{Headers: []string{"#", "ENABLED", "DESCRIPTION", "EXPRESSION", "CACHE", "EDGE_TTL", "BROWSER_TTL"}, Empty: "no cache rules"}
+	g := output.Grid{Headers: []string{"#", "ENABLED", "DESCRIPTION", "EXPRESSION", "CACHE", "EDGE_TTL", "BROWSER_TTL"}, Empty: "no cache rules",
+		Optional: []string{"CACHE", "EDGE_TTL", "BROWSER_TTL", "STATUS_TTL", "REF"}}
 	if wide {
 		g.Headers = append(g.Headers, "STATUS_TTL", "REF")
 	}
@@ -299,7 +300,8 @@ func cacheGrid(rules []Rule, wide bool) output.Grid {
 }
 
 func redirectGrid(rules []Rule, wide bool) output.Grid {
-	g := output.Grid{Headers: []string{"#", "ENABLED", "DESCRIPTION", "EXPRESSION", "STATUS", "TARGET", "KEEP_QUERY"}, Empty: "no redirect rules"}
+	g := output.Grid{Headers: []string{"#", "ENABLED", "DESCRIPTION", "EXPRESSION", "STATUS", "TARGET", "KEEP_QUERY"}, Empty: "no redirect rules",
+		Optional: []string{"STATUS", "TARGET", "KEEP_QUERY", "REF"}}
 	if wide {
 		g.Headers = append(g.Headers, "REF")
 	}
