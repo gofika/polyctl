@@ -218,8 +218,20 @@ All take `--profile` and `--platform`.
 
   After a change, `ns set` re-indexes the zones of the registrar account (when the registrar also hosts DNS), so a GoDaddy or name.com zone that stops serving the domain no longer takes its routing. When that zone is gone, a note on stderr says so; the zones of other accounts are not re-indexed, so run `polyctl domain index` if the account now serving the domain was never indexed. A failed re-index is a warning; the nameserver change stands.
 
-- **`domain which`** lists every index entry for the domain and its parents: kind (`zone` or `domain`), platform, profile, resource id, index time. Use it when routing surprises you. With `--profile` / `--platform` the list is narrowed; no owner under the selection is exit code 4. Like routing, it first indexes the sets that were marked due (rule 5 below), or with `--refresh` every selected account (rule 4). When the index holds no entry, it indexes the accounts as routing does (rule 6 below), and never asks which owner: every owner is listed.
-- **`domain index`** rebuilds the domain index from every domain-capable account (narrowed by `--profile` / `--platform`). **`domain list`** prints the index as it stands, a set marked due included (rule 5 below does not apply: nothing is looked up); `--refresh` re-indexes first. An account that fails to sync during `--refresh` is a warning, the index is still printed as it stands, and the exit code is then 1, or 3 when every failure is a credential or permission one (as for `domain index`). An unknown `--profile` is exit code 4. A selection with no domain-capable account is not an error: empty output, a `nothing to do: ...` note, exit code 0.
+- **`domain which`** lists every index entry for the domain and its parents: kind (`zone` or `domain`), platform, profile, account (as in `domain list`), resource id, index time. Use it when routing surprises you. With `--profile` / `--platform` the list is narrowed; no owner under the selection is exit code 4. Like routing, it first indexes the sets that were marked due (rule 5 below), or with `--refresh` every selected account (rule 4). When the index holds no entry, it indexes the accounts as routing does (rule 6 below), and never asks which owner: every owner is listed.
+- **`ACCOUNT`** (`account` in json and yaml) is the account of the platform that holds the entry, read from the local inventory and the login, never from the platform:
+
+  | Platform | `ACCOUNT` |
+  | --- | --- |
+  | Cloudflare | the account the zone is in: its name, or its id when the name is not known |
+  | Google Cloud | the project of the managed zone |
+  | AWS | the account id |
+  | Alibaba Cloud | the account id |
+  | name.com | the username of the login |
+  | GoDaddy | the credential of the login, `token <fingerprint>` or `key <start of the key>`: the API does not name the customer |
+
+  It is `-` (`""` in json and yaml) when nothing stored says it: an AWS zone or domain indexed by an earlier version with access keys or a shared profile (an SSO login knows its account), until `domain index`, `sync` or `--refresh` reads the account again, or a login that stored no account. A missing account is never an error and is never fetched by `domain list` or `domain which` themselves.
+- **`domain index`** rebuilds the domain index from every domain-capable account (narrowed by `--profile` / `--platform`). **`domain list`** prints the index as it stands, a set marked due included (rule 5 below does not apply: nothing is looked up); `--refresh` re-indexes first. Its columns say where each domain is: `DOMAIN`, `PROFILE`, `PLATFORM`, `ACCOUNT`, `RESOURCE ID`, and `KIND` (`zone` or `domain`) when the list holds both kinds. They are shown whatever the rows share. An account that fails to sync during `--refresh` is a warning, the index is still printed as it stands, and the exit code is then 1, or 3 when every failure is a credential or permission one (as for `domain index`). An unknown `--profile` is exit code 4. A selection with no domain-capable account is not an error: empty output, a `nothing to do: ...` note, exit code 0.
 
 ### domain ns check
 
