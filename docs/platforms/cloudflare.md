@@ -68,7 +68,7 @@ Log in with `polyctl auth login cloudflare`: on a terminal it opens the browser 
 | `cache rule` / `redirect rule` | Cache Rules / Single Redirects (Dynamic URL Redirects) |
 | `r2` | R2 read and write; `r2 domain attach` / `ensure` also DNS edit on the domain's zone |
 
-A browser login (`method=oauth`) covers the first row, `account list`, `whoami`, `cache purge`, `dev-mode`, `ssl-mode` and `zone setting`. `r2`, `cache rule`, `redirect rule`, `zone create` and `zone delete` need an API token, and so does `zone ensure` when it has to create the zone.
+A browser login (`method=oauth`) covers these commands through scopes instead; the scopes other than those of the first row can be declined on the approval page ([the list](../accounts.md#cloudflare)). A command whose scope the login does not hold names it and exits with code 3: run `polyctl auth login cloudflare` again and approve it, or use an API token with the permission of the table. polyctl ties no scope to `zone delete --downgrade-enterprise` or to the settings `argo_smart_routing` and `foundation_dns`: when a browser login is refused there, use an API token.
 
 ## Accounts
 
