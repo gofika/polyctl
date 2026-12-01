@@ -115,9 +115,9 @@ func (*provider) LoginSummary() string { return "approval in the browser, or API
 func (*provider) LoginHelp() string {
 	return `Methods:
   oauth  Approve polyctl in the browser, for a whole account. On a terminal
-         only, where it is preselected. It covers zones, DNS records,
-         cache purge and zone settings; r2, the rule commands and zone
-         create / delete need an API token.
+         only, where it is preselected. It always covers zones and DNS
+         records. Cache purge, zone settings, zone create / delete, the
+         rule commands and r2 each need a scope you may decline.
   token  An API token you create in the dashboard (the default in
          scripts).
 
