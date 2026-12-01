@@ -114,9 +114,10 @@ func (*provider) LoginSummary() string { return "approval in the browser, or API
 
 func (*provider) LoginHelp() string {
 	return `Methods:
-  oauth  Approve polyctl in the browser, for a whole account (the default
-         on a terminal). On a terminal only. It does not cover R2: the r2
-         commands need an API token.
+  oauth  Approve polyctl in the browser, for a whole account. On a terminal
+         only, where it is the default. It covers zones, DNS records,
+         cache purge and zone settings; r2, the rule commands and zone
+         create / delete need an API token.
   token  An API token you create in the dashboard (the default in
          scripts).
 
@@ -128,7 +129,8 @@ Options (--set key=value):
                            sync, list and lookup; empty disables none
 
 The login works on every account its credentials see. A later login keeps
-the method, the default account and the disabled accounts.
+the default account and the disabled accounts, and the method unless a
+token or --set method is given.
 
 On a terminal:
   The login opens the browser for the approval; with --set method=token it
@@ -136,8 +138,9 @@ On a terminal:
   the default account.
 
 In scripts:
-  Pass the token in ` + tokenEnv + ` or with --set token=-. A first
-  login whose token sees several accounts needs --set account_id=<id>.
+  Pass the token in ` + tokenEnv + ` or with --set token=-; an account
+  that was approved in the browser changes to that token. A first login
+  whose token sees several accounts needs --set account_id=<id>.
 
 Environment:
   ` + tokenEnv + `  the API token; on a terminal you are asked before
