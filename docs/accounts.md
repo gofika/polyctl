@@ -145,27 +145,32 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 
 | `method` | Flow |
 | --- | --- |
-| `token` (default) | API token. polyctl opens <https://dash.cloudflare.com/profile/api-tokens> and asks for the token. |
-| `oauth` | Approve in the browser (OAuth with PKCE); polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). |
+| `oauth` (default on a terminal) | Approve polyctl in the browser (OAuth with PKCE): choose the account and approve; polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). Does not cover R2. |
+| `token` (default non-interactively) | API token. On a terminal (`--set method=token`) polyctl opens <https://dash.cloudflare.com/profile/api-tokens> and asks for the token. |
 
 **API token permissions:** required `Zone:Read` and `DNS:Edit` (the "Edit zone DNS" template is a good start). Optional: `Account:Read` (list accounts), `Zone:Edit` (cache purge, development mode, SSL mode, `cloudflare zone` create/delete/configure), R2 read and write (`cloudflare r2`), Cache Rules and Single Redirects (`cloudflare cache rule` / `redirect rule`), `User:Read` (show your email).
 
 **Token or browser:**
 
-- Browser: one approval, covers a whole account (cannot be limited to zones). Required scopes `zone.read`, `dns.read`, `dns.write`, `offline_access`; optional `cache.purge`, `zone-settings.read`, `zone-settings.write`, `account-settings.read`, `user-details.read` (a command that needs a declined scope says so; log in again to grant it). polyctl refreshes the access token itself and revokes it on `auth logout`. If the refresh token is refused, the command exits with code 3: log in again. `--offline` never refreshes. Accounts whose admin disabled third-party OAuth apps are not offered: use a token.
-- Token: for scripts, CI and least privilege (can be limited to zones and exact permissions). You create and delete it in the dashboard; `auth logout` only forgets it.
+- Browser: one approval, covers a whole account (cannot be limited to zones). Required scopes `zone.read`, `dns.read`, `dns.write`, `offline_access`; optional `cache.purge`, `zone-settings.read`, `zone-settings.write`, `account-settings.read`, `user-details.read` (a command that needs a declined scope says so; log in again to grant it). No scope covers R2: the `cloudflare r2` commands need an API token. polyctl refreshes the access token itself and revokes it on `auth logout`. If the refresh token is refused, the command exits with code 3: log in again. `--offline` never refreshes. Accounts whose admin disabled third-party OAuth apps are not offered: use a token.
+- Token: for scripts, CI, R2 and least privilege (can be limited to zones and exact permissions). You create and delete it in the dashboard; `auth logout` only forgets it.
 
-> The browser login is not available to everybody yet: polyctl's OAuth client is not published, so `method=oauth` only works for members of the publisher's Cloudflare account. Everyone else should use an API token.
+Which method a login takes without `--set method`:
 
-Without `--set method`, a token given with `--set token` selects `token`, and a re-login keeps the stored method. `method=oauth` with `--set token` is a usage error; `CLOUDFLARE_API_TOKEN` is ignored (with a note) for `method=oauth`.
+- A token given with `--set token` selects `token`.
+- Else, with `CLOUDFLARE_API_TOKEN` set: that token non-interactively, a question on a terminal (below).
+- Else a re-login keeps the stored method. To change it, pass `--set method=token` or `--set method=oauth`.
+- Else, on a terminal, the browser login; no question is asked about the method. Non-interactively a login without a token is a usage error (exit code 2).
+
+An account authorized in the browser is logged in again on a terminal only: non-interactively it is a usage error, unless a token is given, which changes the account to that token. `method=oauth` with `--set token` is a usage error; `CLOUDFLARE_API_TOKEN` is ignored (with a note) for `method=oauth`.
 
 **Token from the environment:** the non-interactive flow uses `CLOUDFLARE_API_TOKEN` when `--set token` is not given (a note on stderr names the variable). On a terminal the variable is never used without asking, at a first login and a re-login alike: unless `--set token` or `--set method=oauth` decides, polyctl verifies the token and asks with one list:
 
 - `Use the API token from CLOUDFLARE_API_TOKEN`. The question above the list says what the token belongs to, `CLOUDFLARE_API_TOKEN is set (accounts Acme, Beta)`: the accounts the token sees (up to three names), else the email of its user, else its id. A token Cloudflare refuses reads `..., but the API token is not valid: <Cloudflare's message>`, and one that could not be checked `..., but the API token could not be verified: <reason>` (see [auth login](#auth-login)).
-- `Log in with the browser`, where the browser login is offered: once polyctl's OAuth client is public (not with `--set method=token`), or for an account authorized in a browser.
+- `Log in with the browser` (not with `--set method=token`).
 - `Enter another API token`.
 
-The way the login takes without the variable is preselected (the browser where it is the default, else entering a token), so Enter never logs in to the token's account. Choosing the variable's token reuses its verification.
+The way the login takes without the variable is preselected, so Enter never logs in to the token's account: the browser at a first login and for an account authorized in the browser, entering a token for an account that logged in with one or with `--set method=token`. Choosing the variable's token reuses its verification.
 
 A login works on every account its credentials see ([Enabled, disabled and default](#enabled-disabled-and-default)). It chooses the default account only, where new zones are created. Credentials that see one account use it and nothing is asked.
 
@@ -182,8 +187,8 @@ A login works on every account its credentials see ([Enabled, disabled and defau
 **Non-interactive:** export `CLOUDFLARE_API_TOKEN`, or `--set token=-` with the token on stdin (`--set token` wins). A token piped without `--set token=-` is ignored.
 
 ```sh
-polyctl auth login cloudflare
-polyctl auth login cloudflare --set method=oauth
+polyctl auth login cloudflare                                                  # on a terminal: browser login
+polyctl auth login cloudflare --set method=token                               # on a terminal: asks for an API token
 CLOUDFLARE_API_TOKEN=... polyctl auth login cloudflare --profile acme --set account_id=<id>                    # the default account, when the token sees several
 CLOUDFLARE_API_TOKEN=... polyctl auth login cloudflare --profile acme --set account_id=<id> --set disabled_accounts=<id>,<id>   # and accounts kept out of every sync
 echo "$TOKEN" | polyctl auth login cloudflare --profile acme --set token=-

@@ -80,8 +80,9 @@ The usage error always names what is missing. The table covers accounts, the pla
 | `auth logout [platform]` | the accounts to remove, "Remove N entries?" and "Keep cached inventory?" (`--yes` skips both questions) | `--profile <name>`; `--keep-inventory` keeps the cache |
 | `auth manage` | everything, in a menu | not available: use `auth list`, `use`, `login`, `status`, `rename`, `logout --profile` |
 | any platform command, several profiles hold the platform and none is current | the profile (once per run) | `--profile <name>` |
-| `auth login cloudflare` | with `CLOUDFLARE_API_TOKEN` set, whether to use that token (the accounts it sees shown, or that it is not valid or could not be verified), log in with the browser (where offered) or enter another, the way taken without the variable preselected; else the API token; at a first login whose token sees several accounts, the default account (one list, one choice; every account the token sees is enabled, so no list is ticked) | `CLOUDFLARE_API_TOKEN` or `--set token=-`; `--set account_id=<id>` (the default account) when several accounts are visible and no login stored one; `--set disabled_accounts=<id>,<id>,...` to keep accounts out |
-| `auth login cloudflare --set method=oauth` | browser approval (`--no-browser` prints the URL), up to 5 minutes, then the default account as above (`--set account_id` answers it) | not available: use `CLOUDFLARE_API_TOKEN` / `--set token=-` |
+| `auth login cloudflare` | with `CLOUDFLARE_API_TOKEN` set, whether to use that token (the accounts it sees shown, or that it is not valid or could not be verified), log in with the browser or enter another, the way taken without the variable preselected; else browser approval (`--no-browser` prints the URL), up to 5 minutes; at a first login that sees several accounts, the default account (one list, one choice; every account the login sees is enabled, so no list is ticked); a re-login of a token account asks for the API token | `CLOUDFLARE_API_TOKEN` or `--set token=-`; `--set account_id=<id>` (the default account) when several accounts are visible and no login stored one; `--set disabled_accounts=<id>,<id>,...` to keep accounts out |
+| `auth login cloudflare --set method=token` | the API token, then the default account as above (`--set account_id` answers it) | `CLOUDFLARE_API_TOKEN` or `--set token=-`, as above |
+| `auth login cloudflare --set method=oauth` | browser approval, then the default account as above | not available: use `CLOUDFLARE_API_TOKEN` / `--set token=-` |
 | `auth login namecom` | username and API token | `--set username=<user> --set token=-` |
 | `auth login godaddy` | the Personal Access Token (or key and secret with `--set method=api_key`) | `--set token=-`, or `--set api_key=<key> --set api_secret=-` |
 | `auth login aws` | the method | `--set method=sso\|keys\|profile` |
@@ -142,7 +143,7 @@ These logins need a person in a browser but nothing typed into polyctl, so they 
 - `auth login aws --set method=sso` prints the verification URL and code and waits until the code expires (10 minutes when AWS names no lifetime). If several accounts or roles are accessible and `--set account_id` / `--set role_name` are missing, it fails listing them: pass both in scripts.
 - `auth login gcp --set method=oauth` prints the consent URL and waits up to 5 minutes (on a terminal, until Ctrl-C).
 
-`auth login cloudflare --set method=oauth` is interactive only.
+The browser login of Cloudflare (`auth login cloudflare` on a terminal, `--set method=oauth`) is interactive only.
 
 ### Confirmations
 
