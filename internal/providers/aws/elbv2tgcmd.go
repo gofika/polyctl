@@ -73,7 +73,7 @@ func parseGroupTargets(flag string, specs []string, targetType string, port int3
 }
 
 func tgListGrid(tgs []platform.LBTargetGroup) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "PROTOCOL", "PORT", "TARGET TYPE", "VPC", "LOAD BALANCERS"}, Empty: "no target groups"}
+	g := output.Grid{Headers: []string{"NAME", "PROTOCOL", "PORT", "TARGET TYPE", "VPC", "LOAD BALANCERS"}, Empty: "no target groups", Context: []string{"VPC"}}
 	for _, tg := range tgs {
 		var lbs []string
 		for _, lb := range tg.LoadBalancers {

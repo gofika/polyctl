@@ -392,7 +392,8 @@ func intOrDash(n int32) string {
 }
 
 func volumeListGrid(rows []volumeRow) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "NAME", "SIZE", "TYPE", "IOPS", "THROUGHPUT", "STATE", "AZ", "INSTANCE", "DEVICE"}, Empty: "no volumes"}
+	g := output.Grid{Headers: []string{"ID", "NAME", "SIZE", "TYPE", "IOPS", "THROUGHPUT", "STATE", "AZ", "INSTANCE", "DEVICE"}, Empty: "no volumes",
+		Context: []string{"AZ"}, Optional: []string{"NAME", "IOPS", "THROUGHPUT", "INSTANCE", "DEVICE"}}
 	for _, r := range rows {
 		inst := r.InstanceName
 		if inst == "" {
@@ -640,11 +641,13 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 	if region != "" {
 		where += "/" + region
 	}
-	rt.Infof("volumes via %s (local inventory)", where)
+	title := fmt.Sprintf("volumes via %s (local inventory)", where)
 	if len(rows) == 0 {
+		rt.Infof("%s", title)
 		rt.Infof("no matching volumes via %s", where)
+		title = ""
 	}
-	return rt.Render(rows, func() output.Grid { return volumeListGrid(rows) })
+	return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGrid(rows) })
 }
 
 // ----------------------------------------------------------------- get
