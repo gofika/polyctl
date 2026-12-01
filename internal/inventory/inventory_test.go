@@ -302,6 +302,47 @@ func TestUpsertKeepsTheStoredParent(t *testing.T) {
 	}
 }
 
+// A full sync whose rows have no parent (the account could not be read
+// this time) keeps the parent an earlier sync stored; a row given with a
+// parent moves, a new row has none, and a row that left the set is gone.
+func TestReplaceKeepsTheStoredParent(t *testing.T) {
+	db, _ := openDB(t)
+	s := set("a", platform.ResZone)
+	z1, z2 := zoneRes("z1", "example.com"), zoneRes("z2", "example.net")
+	z1.ParentID, z2.ParentID = "acc1", "acc1"
+	if err := db.Replace(ctx, s, []platform.Resource{z1, z2}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	parents := func() map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		for _, r := range mustList(t, db, inventory.Query{Profile: "a"}) {
+			out[r.ID] = r.ParentID
+		}
+		return out
+	}
+	if err := db.Replace(ctx, s, []platform.Resource{zoneRes("z1", "example.com"), zoneRes("z3", "example.org")}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if got := parents(); len(got) != 2 || got["z1"] != "acc1" || got["z3"] != "" {
+		t.Fatalf("after a Replace without parents = %v", got)
+	}
+	z1.ParentID = "acc2"
+	if err := db.Replace(ctx, s, []platform.Resource{z1}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if got := parents(); len(got) != 1 || got["z1"] != "acc2" {
+		t.Fatalf("after a Replace with another parent = %v", got)
+	}
+	// A partial sync that keeps other parents follows the same rule.
+	if err := db.ReplaceKeeping(ctx, s, []platform.Resource{zoneRes("z1", "example.com")}, time.Hour, []string{"other"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := parents(); len(got) != 1 || got["z1"] != "acc2" {
+		t.Fatalf("after a ReplaceKeeping without parents = %v", got)
+	}
+}
+
 func TestUpsertAndDelete(t *testing.T) {
 	db, _ := openDB(t)
 	s := set("a", platform.ResZone)

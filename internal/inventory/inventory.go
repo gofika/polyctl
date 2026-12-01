@@ -267,6 +267,8 @@ func (d *DB) GetState(ctx context.Context, s Set) (*State, error) {
 // Replace atomically replaces the contents of a set with resources, records
 // the sync time, and rebuilds the domain index and the IP index for the set. For an
 // unscoped dns_record set it also clears every per-zone scope of the profile.
+// A resource of an unscoped set given without a parent keeps the parent of
+// the stored row of the same id, as Upsert does.
 func (d *DB) Replace(ctx context.Context, s Set, resources []platform.Resource, ttl time.Duration) error {
 	return d.ReplaceKeeping(ctx, s, resources, ttl, nil)
 }
@@ -358,6 +360,26 @@ func (d *DB) replace(ctx context.Context, s Set, resources []platform.Resource, 
 		return err
 	}
 	defer tx.Rollback()
+
+	// A row of an unscoped set given without a parent keeps the parent of
+	// the stored row it replaces, as Upsert does: a sync that could not
+	// read the account of its zones (AWS, when sts did not answer) does
+	// not lose the account an earlier sync stored.
+	oldParents := map[string]string{}
+	if s.Scope == "" {
+		orphan := false
+		for _, r := range resources {
+			if r.ParentID == "" && r.Type == s.Type {
+				orphan = true
+				break
+			}
+		}
+		if orphan {
+			if oldParents, err = storedParents(ctx, tx, s); err != nil {
+				return err
+			}
+		}
+	}
 
 	kept := len(keep)+len(trees) > 0
 	// markedDue: the set was marked due (Expire) before this sync.
@@ -453,7 +475,11 @@ func (d *DB) replace(ctx context.Context, s Set, resources []platform.Resource, 
 				return err
 			}
 		}
-		if _, err := ins.ExecContext(ctx, string(s.Platform), s.Profile, string(r.Type), r.ID, r.Name, r.ParentID, dom, string(b), now.Unix(), exp.Unix()); err != nil {
+		parent := r.ParentID
+		if parent == "" && r.Type == s.Type {
+			parent = oldParents[r.ID]
+		}
+		if _, err := ins.ExecContext(ctx, string(s.Platform), s.Profile, string(r.Type), r.ID, r.Name, parent, dom, string(b), now.Unix(), exp.Unix()); err != nil {
 			return err
 		}
 		if dom != "" && r.Type != platform.ResDNSRecord {
@@ -498,6 +524,26 @@ func (d *DB) replace(ctx context.Context, s Set, resources []platform.Resource, 
 		}
 	}
 	return tx.Commit()
+}
+
+// storedParents reads the parent of every stored row of a set that has one,
+// by resource id.
+func storedParents(ctx context.Context, tx *sql.Tx, s Set) (map[string]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT resource_id, parent_id FROM resources WHERE platform=? AND profile=? AND resource_type=? AND parent_id<>''`,
+		string(s.Platform), s.Profile, string(s.Type))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, parent string
+		if err := rows.Scan(&id, &parent); err != nil {
+			return nil, err
+		}
+		out[id] = parent
+	}
+	return out, rows.Err()
 }
 
 // Upsert inserts or updates a single resource without touching sync state.

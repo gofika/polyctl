@@ -152,7 +152,13 @@ func (e *r2Env) unparent(profile, account string) {
 			}
 			res = append(res, pr)
 		}
-		if err := db.Replace(ctx, inventory.Set{Platform: platform.Cloudflare, Profile: profile, Type: typ}, res, time.Hour); err != nil {
+		// The set is emptied first: a row stored without a parent would
+		// keep the parent of the row it replaces.
+		set := inventory.Set{Platform: platform.Cloudflare, Profile: profile, Type: typ}
+		if err := db.Replace(ctx, set, nil, time.Hour); err != nil {
+			e.t.Fatal(err)
+		}
+		if err := db.Replace(ctx, set, res, time.Hour); err != nil {
 			e.t.Fatal(err)
 		}
 	}
