@@ -643,7 +643,7 @@ func TestLoginHelpNamesTheAccountRule(t *testing.T) {
 	h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " ")
 	for _, want := range []string{"The login works on every account its credentials see",
 		"A first login whose token sees several accounts needs --set account_id=<id>",
-		"A later login keeps the method, the default account and the disabled accounts",
+		"A later login keeps the default account and the disabled accounts, and the method unless a token or --set method is given",
 		"disabled_accounts=<ids>", "empty disables none"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("the login help lacks %q: %s", want, h)
