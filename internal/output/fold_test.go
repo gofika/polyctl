@@ -239,3 +239,20 @@ func TestRenderHeading(t *testing.T) {
 		t.Errorf("RenderGrid = %q", out.String())
 	}
 }
+
+// A context column whose value the title says already folds without a
+// second word in the heading; when its rows differ it stays.
+func TestFoldSaid(t *testing.T) {
+	grid := func(rows ...[]string) output.Grid {
+		return output.Grid{Headers: []string{"NAME", "PROJECT", "REGION"}, Rows: rows,
+			Context: []string{"PROJECT", "REGION"}, Said: []string{"PROJECT"}}
+	}
+	g, folded := grid([]string{"a", "p1", "r1"}, []string{"b", "p1", "r1"}).Fold()
+	if !reflect.DeepEqual(g.Headers, []string{"NAME"}) || folded != "region r1" {
+		t.Errorf("uniform: headers %v, folded %q", g.Headers, folded)
+	}
+	g, folded = grid([]string{"a", "p1", "r1"}, []string{"b", "p2", "r1"}).Fold()
+	if !reflect.DeepEqual(g.Headers, []string{"NAME", "PROJECT"}) || folded != "region r1" {
+		t.Errorf("differing: headers %v, folded %q", g.Headers, folded)
+	}
+}

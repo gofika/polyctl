@@ -61,6 +61,11 @@ type Grid struct {
 	// the rows of this output, the inner column only repeats the outer
 	// one and leaves the table.
 	Under map[string]string
+	// Said names, by header, the context columns whose shared value the
+	// title of the table already says ("3 networks in project p1"): such
+	// a column leaves the table like any other, and the heading does not
+	// say the value again.
+	Said []string
 }
 
 // Headers of the two context columns that the heading joins into
@@ -90,8 +95,8 @@ func blank(s string) bool { return s == "" || s == "-" }
 // that are blank on every row are taken out. A folded column is named by
 // its header in lower case, except PLATFORM and PROFILE, which read "via
 // <platform>/<profile>" ("via <platform>" or "profile <profile>" when only
-// one of them folds). A context column that is blank on every row leaves
-// without a word. A grid without rows is returned as it is, and the last
+// one of them folds). A context column that is blank on every row, or
+// whose value the title says already (Said), leaves without a word. A grid without rows is returned as it is, and the last
 // column never leaves.
 func (g Grid) Fold() (Grid, string) {
 	if len(g.Rows) == 0 {
@@ -121,10 +126,11 @@ func (g Grid) Fold() (Grid, string) {
 			drop[i] = true
 		case uniform && contains(g.Context, h):
 			drop[i] = true
-			switch h {
-			case HeaderPlatform:
+			switch {
+			case contains(g.Said, h):
+			case h == HeaderPlatform:
 				plat = first
-			case HeaderProfile:
+			case h == HeaderProfile:
 				prof = first
 			default:
 				parts = append(parts, strings.ToLower(h)+" "+first)
