@@ -562,17 +562,17 @@ func TestDomainWhichAndListOffline(t *testing.T) {
 	dir, cfgPath := setup(t, true)
 	seed(t, dir, []platform.Zone{{ID: "z1", Name: "example.com"}}, nil)
 
-	// One owner: its kind, platform and profile are said once, in the
-	// heading on stderr, and the table keeps what is its own.
+	// One owner: its kind, platform and profile are the answer, and stay
+	// in the table on stdout; the heading has the title only.
 	stdout, stderr, err := run(t, cfgPath, "domain", "which", "www.example.com", "--offline")
 	if err != nil {
 		t.Fatalf("domain which: %v", err)
 	}
-	if stderr != "1 owner of www.example.com, kind zone, via cloudflare/a\n" {
+	if stderr != "1 owner of www.example.com\n" {
 		t.Errorf("which heading = %q", stderr)
 	}
-	if lines := strings.Split(stdout, "\n"); len(lines) != 3 || strings.Join(strings.Fields(lines[0]), "|") != "DOMAIN|RESOURCE|ID|INDEXED" ||
-		!strings.HasPrefix(lines[1], "example.com  z1 ") {
+	if lines := strings.Split(stdout, "\n"); len(lines) != 3 || strings.Join(strings.Fields(lines[0]), "|") != "DOMAIN|KIND|PLATFORM|PROFILE|RESOURCE|ID|INDEXED" ||
+		strings.Join(strings.Fields(lines[1])[:5], "|") != "example.com|zone|cloudflare|a|z1" {
 		t.Errorf("which = %q", stdout)
 	}
 	_, _, err = run(t, cfgPath, "domain", "which", "nothere.org", "--offline")

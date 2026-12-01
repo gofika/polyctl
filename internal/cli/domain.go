@@ -445,7 +445,9 @@ Details: docs/commands.md#domains`,
 			}
 			title := output.Count(len(entries), "owner", "owners") + " of " + args[0]
 			return rt.RenderTitled(title, entries, func() output.Grid {
-				g := indexGrid("DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID", "INDEXED")
+				// The kind, platform and profile of an owner are the answer:
+				// they are columns of the table whatever the rows share.
+				g := output.Grid{Headers: []string{"DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID", "INDEXED"}}
 				for _, e := range entries {
 					g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), string(e.Platform), e.Profile, e.ResourceID, e.UpdatedAt.Format("2006-01-02 15:04")})
 				}
@@ -455,8 +457,8 @@ Details: docs/commands.md#domains`,
 	}
 }
 
-// indexGrid is the table of index entries, of domain list and domain which:
-// the kind, platform and profile of an entry say where it comes from.
+// indexGrid is the table of index entries, of domain list: the kind,
+// platform and profile of an entry say where it comes from.
 func indexGrid(headers ...string) output.Grid {
 	return output.Grid{Headers: headers, Context: []string{"KIND", output.HeaderPlatform, output.HeaderProfile}}
 }
@@ -521,7 +523,7 @@ func newDomainListCmd(rt *app.Runtime) *cobra.Command {
 		Short: "List the domains and zones of every account",
 		Long: `List the registered domains and the DNS zones in the domain index:
 the name, its kind (domain or zone), the platform, the profile and the
-id of the resource. What every row shares is said once, above the table.
+id of the resource.
 
 The list is the index as it stands; --refresh fetches it from the
 platforms first. --profile and --platform narrow the list.

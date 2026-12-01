@@ -235,13 +235,14 @@ func TestFindFromInventoryOnly(t *testing.T) {
 	if !strings.Contains(stdout, "name-fr-1") || !strings.Contains(stdout, "name-i-1") || strings.Contains(stdout, "URL") {
 		t.Errorf("table = %q", stdout)
 	}
-	// What differs between the matches is a column; the region and the
-	// profile they share are said once, above the table.
-	if h := strings.Fields(strings.SplitN(stdout, "\n", 2)[0]); strings.Join(h, "|") != "PLATFORM|TYPE|NAME|INTERNAL|EXTERNAL|STATE|NETWORK" {
+	// Where a match is (platform, profile, type, region) is the answer:
+	// those columns stay in the table also when every match shares them,
+	// and nothing is said above it.
+	if h := strings.Fields(strings.SplitN(stdout, "\n", 2)[0]); strings.Join(h, "|") != "PLATFORM|PROFILE|TYPE|NAME|REGION/ZONE|INTERNAL|EXTERNAL|STATE|NETWORK" {
 		t.Errorf("headers = %q", h)
 	}
-	if !strings.HasPrefix(stderr, "region/zone r1, profile acme\n") {
-		t.Errorf("heading = %q", stderr)
+	if !strings.HasPrefix(stderr, "matched ") {
+		t.Errorf("stderr = %q", stderr)
 	}
 	stdout, _, _ = run(t, cfgPath, "find", "203.0.113.10", "-v")
 	if !strings.Contains(stdout, "https://console.example/gcp/load_balancer/fr-1") {
