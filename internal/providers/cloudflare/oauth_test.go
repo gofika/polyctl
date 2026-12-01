@@ -670,17 +670,63 @@ func TestLoginMethodMatrix(t *testing.T) {
 	}
 }
 
+// A browser login that was not asked for with --set method says how to log
+// in with an API token; one that was asked for does not.
+func TestOAuthLoginNamesTheTokenLogin(t *testing.T) {
+	const hint = "To log in with an API token instead: polyctl auth login cloudflare --set method=token\n"
+	e := newOAuthEnv(t)
+	_, stderr, err := e.login(t, context.Background(), map[string]string{}, nil, e.browser(t, nil))
+	if err != nil {
+		t.Fatalf("login: %v\n%s", err, stderr)
+	}
+	if strings.Count(stderr, hint) != 1 || strings.Index(stderr, hint) > strings.Index(stderr, "Waiting up to") {
+		t.Errorf("the default browser login does not name the token login before it waits:\n%s", stderr)
+	}
+	if _, stderr, err = e.login(t, context.Background(), nil, nil, e.browser(t, nil)); err != nil || strings.Contains(stderr, "method=token") {
+		t.Errorf("--set method=oauth: %v\n%s", err, stderr)
+	}
+}
+
+// The menu of auth manage asks for the method with LoginMethods: the
+// browser at a first login, and the method of the account after that.
+func TestLoginMethods(t *testing.T) {
+	p := &provider{}
+	for _, c := range []struct {
+		name     string
+		existing map[string]string
+		want     string
+	}{
+		{"first login", nil, methodOAuth},
+		{"oauth account", map[string]string{metaMethod: "oauth"}, methodOAuth},
+		{"token account", map[string]string{metaMethod: "token"}, methodToken},
+		{"0.1.x account", map[string]string{metaMethod: "api_token"}, methodToken},
+		{"no metadata", map[string]string{}, methodToken},
+	} {
+		key, opts, def := p.LoginMethods(c.existing)
+		if key != metaMethod || len(opts) != 2 || opts[0].Value != methodOAuth || opts[1].Value != methodToken || def != c.want {
+			t.Errorf("%s: key %q, options %v, default %q (want %q)", c.name, key, opts, def, c.want)
+		}
+		// The default is what the login takes without the option.
+		in := platform.LoginInput{Interactive: true, Existing: c.existing, Stdin: refusingReader{t}, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
+		t.Setenv(tokenEnv, "")
+		if m, _, err := loginMethod(in, in.IO(context.Background())); err != nil || m != def {
+			t.Errorf("%s: the login takes %q (%v), the question preselects %q", c.name, m, err, def)
+		}
+	}
+}
+
 // The login help presents the browser as the default on a terminal and
 // says what it does not cover.
 func TestLoginHelpPresentsBrowserLogin(t *testing.T) {
 	p := &provider{}
 	h := strings.Join(strings.Fields(p.LoginHelp()), " ")
 	for _, want := range []string{
-		"oauth Approve polyctl in the browser, for a whole account (the default on a terminal). On a terminal only. It does not cover R2: the r2 commands need an API token.",
+		"oauth Approve polyctl in the browser, for a whole account. On a terminal only, where it is the default. It covers zones, DNS records, cache purge and zone settings; r2, the rule commands and zone create / delete need an API token.",
 		"token An API token you create in the dashboard (the default in scripts).",
 		"method=oauth|token how to log in",
 		"On a terminal: The login opens the browser for the approval; with --set method=token it asks for an API token.",
-		"In scripts: Pass the token in " + tokenEnv + " or with --set token=-.",
+		"A later login keeps the default account and the disabled accounts, and the method unless a token or --set method is given.",
+		"In scripts: Pass the token in " + tokenEnv + " or with --set token=-; an account that was approved in the browser changes to that token.",
 	} {
 		if !strings.Contains(h, want) {
 			t.Errorf("the login help does not say %q:\n%s", want, p.LoginHelp())
@@ -757,7 +803,8 @@ func TestOAuthLoginIsInteractiveDefault(t *testing.T) {
 	if err != nil || res.Metadata[metaMethod] != "oauth" {
 		t.Fatalf("login: %v %+v", err, res)
 	}
-	if strings.Contains(stderr, "not published") || strings.Contains(stderr, "API token") {
+	// The API token is named once, by the line that says how to use one.
+	if strings.Contains(stderr, "not published") || strings.Count(stderr, "API token") != 1 {
 		t.Errorf("stderr: %q", stderr)
 	}
 }

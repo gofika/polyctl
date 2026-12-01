@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -1388,5 +1389,75 @@ func TestProfileAndAccountLabelsKeepTheirCells(t *testing.T) {
 	}
 	if got := accountLabel(cfg, config.AccountRef{Profile: "a", Platform: "godaddy"}); got != "a / godaddy  account=acct-a" {
 		t.Errorf("account line of a message = %q", got)
+	}
+}
+
+// methodFake is a fake provider whose login has two methods and asks for
+// neither: the menu asks, as it takes no --set.
+type methodFake struct {
+	*fakeProvider
+	mu   sync.Mutex
+	seen []platform.LoginInput
+}
+
+func (*methodFake) LoginOptions() []string { return []string{"method"} }
+
+func (*methodFake) LoginMethods(existing map[string]string) (string, []prompt.Option, string) {
+	def := "web"
+	if existing != nil {
+		def = "key"
+	}
+	return "method", []prompt.Option{{Label: "In the browser", Value: "web"}, {Label: "With a key", Value: "key"}}, def
+}
+
+func (p *methodFake) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
+	p.mu.Lock()
+	p.seen = append(p.seen, in)
+	p.mu.Unlock()
+	return p.fakeProvider.Login(ctx, in)
+}
+
+// "Add an account" of the menu asks for the login method of a provider that
+// has several and passes the answer as its option. An account that is
+// logged in again is not a first login to the provider, whether or not it
+// has metadata.
+func TestAuthManageLoginAsksForTheMethod(t *testing.T) {
+	_, cfgPath := setup(t, false)
+	mf := &methodFake{fakeProvider: &fakeProvider{id: platform.NameCom, name: "Fake Methods"}}
+	t.Cleanup(platform.Override(mf))
+	const title = "How do you want to log in?"
+
+	stdout, stderr, err, p := runPick(t, cfgPath, []any{
+		actLogin, string(platform.NameCom), keepDefault{}, "key",
+		actLogin, string(platform.NameCom), config.DefaultProfile, "key",
+		actLogin, p1, config.DefaultProfile,
+		actQuit,
+	}, "auth", "manage")
+	if err != nil || stdout != "" || strings.Contains(stderr, "error:") {
+		t.Fatalf("auth manage: %v (stdout %q, stderr %q)", err, stdout, stderr)
+	}
+	var qs []asked
+	for _, a := range p.Asked {
+		if a.Title == title {
+			qs = append(qs, a)
+		}
+	}
+	// The provider without methods is not asked about.
+	if len(qs) != 2 || len(mf.seen) != 2 {
+		t.Fatalf("%d method question(s), %d login(s); want 2 and 2 (prompts %v)", len(qs), len(mf.seen), p.Titles())
+	}
+	if a := qs[0]; a.Kind != "select" || a.Default != "web" || values(a.Options) != "web key" {
+		t.Errorf("method question of a first login = %+v", a)
+	}
+	if in := mf.seen[0]; in.Options["method"] != "key" || in.Existing != nil {
+		t.Errorf("first login: options %v, existing %v", in.Options, in.Existing)
+	}
+	// The stored account has no metadata: it is logged in again all the
+	// same, with the method such an account keeps preselected.
+	if a := qs[1]; a.Default != "key" {
+		t.Errorf("method question of a later login preselects %q", a.Default)
+	}
+	if in := mf.seen[1]; in.Options["method"] != "key" || in.Existing == nil {
+		t.Errorf("later login: options %v, existing nil: %v", in.Options, in.Existing == nil)
 	}
 }
