@@ -51,6 +51,9 @@ type rulesetPhase struct {
 	Permission string
 	// About says, in the help, what the rules of the phase do.
 	About string
+	// ReadScope and WriteScope are the scopes a browser login needs to
+	// list and to set the rules.
+	ReadScope, WriteScope string
 }
 
 var (
@@ -59,12 +62,14 @@ var (
 		Noun: "cache rule", Res: "cache-rule", Service: "cache",
 		Permission: "Cache Rules edit",
 		About:      "Cache rules say what Cloudflare caches of the zone, and for how long.",
+		ReadScope:  scopeCacheRulesRead, WriteScope: scopeCacheRulesWrite,
 	}
 	redirectRules = &rulesetPhase{
 		Phase: "http_request_dynamic_redirect", Action: "redirect",
 		Noun: "redirect rule", Res: "redirect-rule", Service: "redirect",
 		Permission: "Single Redirects (Dynamic URL Redirects) edit",
 		About:      "Redirect rules (Single Redirects) send matching requests to another URL.",
+		ReadScope:  scopeRedirectsRead, WriteScope: scopeRedirectsWrite,
 	}
 )
 

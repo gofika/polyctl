@@ -84,7 +84,8 @@ func newRuleCmd(rt *app.Runtime, ph *rulesetPhase) *cobra.Command {
 		Short: "List and set the " + ph.Noun + "s of a zone",
 		Long: help("cache-and-redirect-rules", app.HelpFill("List the "+ph.Noun+"s of a zone, and set them from a file. "+ph.About),
 			`To change the rules, save them with "rule list -o yaml", edit the
-file, and write it back with "rule set --file".`),
+file, and write it back with "rule set --file".`,
+			app.HelpFill("A browser login needs the "+ph.ReadScope+" scope to list, and "+ph.WriteScope+" to set. An API token needs the "+ph.Permission+" permission.")),
 	}
 	cmd.AddCommand(newRuleListCmd(rt, ph), newRuleSetCmd(rt, ph))
 	return cmd

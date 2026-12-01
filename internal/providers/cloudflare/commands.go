@@ -306,7 +306,10 @@ and traffic Cloudflare handles.`,
 			`Start here:
   polyctl cloudflare zone list                 list your zones
   polyctl cloudflare zone ensure <domain>      create a zone if it is missing
-  polyctl cloudflare zone setting list <zone>  list the settings of a zone`),
+  polyctl cloudflare zone setting list <zone>  list the settings of a zone`,
+			`A browser login needs the zone.write scope to create or delete a zone.
+An API token needs the Zone:Edit permission, at the account level to
+create one.`),
 	}
 	cmd.AddCommand(
 		&cobra.Command{
