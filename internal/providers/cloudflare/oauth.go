@@ -93,6 +93,10 @@ func scopeFor(method, path string) string {
 		return scopeUserRead
 	case "zones":
 		if len(parts) < 3 {
+			if !read {
+				// Creating and deleting a zone is not among the scopes.
+				return ""
+			}
 			return scopeZoneRead
 		}
 		switch parts[2] {
