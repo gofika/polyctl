@@ -76,7 +76,8 @@ var recordHelp = app.RecordArgsHelp("zone")
 // recordTypesPointer says where the record types and their value forms are.
 const recordTypesPointer = `Record types and the form of their values: "polyctl dns --help".`
 
-// recordGrid renders records of platform p; Cloudflare gets a PROXIED column.
+// recordGrid renders records of platform p; Cloudflare gets a PROXIED
+// column, which leaves the table when no record has a proxy setting.
 func recordGrid(recs []platform.Record, p platform.ID) output.Grid {
 	showProxied := p == platform.Cloudflare
 	headers := []string{"NAME", "TYPE", "VALUE", "TTL"}
@@ -84,7 +85,7 @@ func recordGrid(recs []platform.Record, p platform.ID) output.Grid {
 		headers = append(headers, "PROXIED")
 	}
 	headers = append(headers, "ID")
-	g := output.Grid{Headers: headers, Empty: "no records"}
+	g := output.Grid{Headers: headers, Empty: "no records", Optional: []string{"PROXIED"}}
 	for _, r := range recs {
 		value := r.Value
 		if r.Priority != nil {
