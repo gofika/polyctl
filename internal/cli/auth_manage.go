@@ -819,23 +819,8 @@ func manageLogin(ctx context.Context, rt *app.Runtime) error {
 			return usageErr("%v", err)
 		}
 	}
-	// The menu takes no --set: a provider that has several login methods
-	// and does not ask for one is asked for here.
-	opts := map[string]string{}
-	if mc, ok := prov.(platform.LoginMethodChooser); ok {
-		var existing map[string]string
-		if prof := cfg.Profiles[name]; prof != nil && prof.Platforms[id] != nil {
-			if existing = prof.Platforms[id].Metadata; existing == nil {
-				existing = map[string]string{}
-			}
-		}
-		key, methods, def := mc.LoginMethods(existing)
-		if opts[key], err = rt.Pick().Select("How do you want to log in?", methods, def); err != nil {
-			return err
-		}
-	}
 	// The profile was chosen explicitly, like with --profile.
-	return loginAccount(ctx, rt, prov, name, true, opts)
+	return loginAccount(ctx, rt, prov, name, true, map[string]string{})
 }
 
 // manageVerify checks the credentials of the chosen accounts, or of all of

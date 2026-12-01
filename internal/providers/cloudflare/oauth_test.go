@@ -687,7 +687,7 @@ func TestOAuthLoginNamesTheTokenLogin(t *testing.T) {
 	}
 }
 
-// The menu of auth manage asks for the method with LoginMethods: the
+// A login on a terminal asks for the method with LoginMethods: the
 // browser at a first login, and the method of the account after that.
 func TestLoginMethods(t *testing.T) {
 	p := &provider{}
@@ -702,7 +702,8 @@ func TestLoginMethods(t *testing.T) {
 		{"0.1.x account", map[string]string{metaMethod: "api_token"}, methodToken},
 		{"no metadata", map[string]string{}, methodToken},
 	} {
-		key, opts, def := p.LoginMethods(c.existing)
+		t.Setenv(tokenEnv, "")
+		key, opts, def := p.LoginMethods(c.existing, nil)
 		if key != metaMethod || len(opts) != 2 || opts[0].Value != methodOAuth || opts[1].Value != methodToken || def != c.want {
 			t.Errorf("%s: key %q, options %v, default %q (want %q)", c.name, key, opts, def, c.want)
 		}
@@ -715,16 +716,36 @@ func TestLoginMethods(t *testing.T) {
 	}
 }
 
+// Nothing is asked when the options decide the method, or when the token
+// of the environment makes the login ask its own question.
+func TestLoginMethodsNothingToAsk(t *testing.T) {
+	p := &provider{}
+	for _, c := range []struct {
+		name  string
+		given map[string]string
+		env   string
+	}{
+		{"--set method", map[string]string{"method": "token"}, ""},
+		{"--set token", map[string]string{"token": "t"}, ""},
+		{"token in the environment", nil, "e"},
+	} {
+		t.Setenv(tokenEnv, c.env)
+		if key, opts, _ := p.LoginMethods(nil, c.given); key != "" || len(opts) != 0 {
+			t.Errorf("%s: asks for %q with %v", c.name, key, opts)
+		}
+	}
+}
+
 // The login help presents the browser as the default on a terminal and
 // says what it does not cover.
 func TestLoginHelpPresentsBrowserLogin(t *testing.T) {
 	p := &provider{}
 	h := strings.Join(strings.Fields(p.LoginHelp()), " ")
 	for _, want := range []string{
-		"oauth Approve polyctl in the browser, for a whole account. On a terminal only, where it is the default. It covers zones, DNS records, cache purge and zone settings; r2, the rule commands and zone create / delete need an API token.",
+		"oauth Approve polyctl in the browser, for a whole account. On a terminal only, where it is preselected. It covers zones, DNS records, cache purge and zone settings; r2, the rule commands and zone create / delete need an API token.",
 		"token An API token you create in the dashboard (the default in scripts).",
 		"method=oauth|token how to log in",
-		"On a terminal: The login opens the browser for the approval; with --set method=token it asks for an API token.",
+		"On a terminal: The login asks how to log in: in the browser (preselected at a first login) or with an API token. --set method answers the question.",
 		"A later login keeps the default account and the disabled accounts, and the method unless a token or --set method is given.",
 		"In scripts: Pass the token in " + tokenEnv + " or with --set token=-; an account that was approved in the browser changes to that token.",
 	} {
@@ -743,7 +764,7 @@ func TestLoginHelpPresentsBrowserLogin(t *testing.T) {
 	if s := p.LoginSummary(); s != "approval in the browser, or API token" {
 		t.Errorf("login summary = %q", s)
 	}
-	if ex := p.LoginExample(); !strings.HasPrefix(ex, "  # on a terminal: approve polyctl in the browser\n  polyctl auth login cloudflare\n") || !strings.Contains(ex, "polyctl auth login cloudflare --set method=token\n") {
+	if ex := p.LoginExample(); !strings.HasPrefix(ex, "  # on a terminal: choose the browser or an API token\n  polyctl auth login cloudflare\n") || !strings.Contains(ex, "polyctl auth login cloudflare --set method=token\n") {
 		t.Errorf("login example:\n%s", ex)
 	}
 	if !reflect.DeepEqual(p.LoginOptions(), []string{"method", "token", "account_id", "disabled_accounts"}) {

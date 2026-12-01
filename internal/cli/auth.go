@@ -311,6 +311,22 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 		}
 		rt.Infof("re-authenticating the %s account of profile %q", id, name)
 	}
+	// On a terminal a provider with several login methods, which asks for
+	// none itself, is asked for here unless the options decide.
+	if mc, ok := prov.(platform.LoginMethodChooser); ok && rt.Interactive() {
+		if key, methods, def := mc.LoginMethods(existing, opts); key != "" {
+			chosen, err := rt.Pick().Select("How do you want to log in?", methods, def)
+			if err != nil {
+				return err
+			}
+			given := opts
+			opts = make(map[string]string, len(given)+1)
+			for k, v := range given {
+				opts[k] = v
+			}
+			opts[key] = chosen
+		}
+	}
 	res, err := prov.Login(ctx, rt.LoginInput(name, opts, existing))
 	if err != nil {
 		return err

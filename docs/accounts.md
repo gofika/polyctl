@@ -125,7 +125,7 @@ It is refused, with nothing changed, when an account's secret cannot be moved: i
 | --- | --- |
 | View account details | Profile, platform, credential store, whether credentials are present, created/updated times, all metadata, cached resource counts. Nothing is fetched. |
 | Switch current profile | `auth use` from a list. |
-| Add an account (log in) | Pick a platform, then a profile or "New profile...", then the `auth login` flow. The menu takes no `--set`: for Cloudflare it asks `How do you want to log in?` first (`Approve polyctl in the browser` or `Enter an API token`; the method the login would take is preselected). |
+| Add an account (log in) | Pick a platform, then a profile or "New profile...", then the `auth login` flow. The menu takes no `--set`; the login asks what it needs, for Cloudflare the method first, as `auth login cloudflare` does. |
 | Verify credentials | Tick accounts (Ctrl-A ticks all), get the `auth status` table. |
 | Rename a profile | `auth rename` from a list. |
 | Remove accounts or profiles | Tick accounts across profiles, review, confirm (default No), choose whether to keep the cached inventory (default No). With `auth manage --yes` both questions are skipped and the inventory is removed. |
@@ -145,8 +145,8 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 
 | `method` | Flow |
 | --- | --- |
-| `oauth` (default on a terminal) | Approve polyctl in the browser (OAuth with PKCE): choose the account and approve; polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). When `--set method` was not given, the login names `--set method=token` before it waits. Does not cover R2, the rule commands or zone create / delete. |
-| `token` (default non-interactively) | API token. On a terminal (`--set method=token`) polyctl opens <https://dash.cloudflare.com/profile/api-tokens> and asks for the token. |
+| `oauth` (preselected on a terminal) | Approve polyctl in the browser (OAuth with PKCE): choose the account and approve; polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). Does not cover R2, the rule commands or zone create / delete. |
+| `token` (default non-interactively) | API token. On a terminal polyctl opens <https://dash.cloudflare.com/profile/api-tokens> and asks for the token. |
 
 **API token permissions:** required `Zone:Read` and `DNS:Edit` (the "Edit zone DNS" template is a good start). Optional: `Account:Read` (list accounts), `Zone:Edit` (cache purge, development mode, SSL mode, `cloudflare zone` create/delete/configure), R2 read and write (`cloudflare r2`), Cache Rules and Single Redirects (`cloudflare cache rule` / `redirect rule`), `User:Read` (show your email).
 
@@ -159,8 +159,8 @@ Which method a login takes without `--set method`:
 
 - A token given with `--set token` selects `token`.
 - Else, with `CLOUDFLARE_API_TOKEN` set: that token non-interactively, a question on a terminal (below).
-- Else a re-login keeps the stored method. To change it, pass `--set method=token` or `--set method=oauth`.
-- Else, on a terminal, the browser login; no question is asked about the method. Non-interactively a login without a token is a usage error (exit code 2).
+- Else, on a terminal, polyctl asks `How do you want to log in?` with `Approve polyctl in the browser` and `Enter an API token`. The browser is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
+- Else, non-interactively, a login without a token is a usage error (exit code 2).
 
 An account authorized in the browser is logged in again on a terminal only: non-interactively it is a usage error, unless a token is given, which changes the account to that token. `method=oauth` with `--set token` is a usage error; `CLOUDFLARE_API_TOKEN` is ignored (with a note) for `method=oauth`.
 
