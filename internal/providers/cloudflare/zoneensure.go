@@ -221,6 +221,9 @@ func (e *zoneEnsure) createZone(ctx context.Context) (platform.Change, error) {
 		return platform.Change{}, fmt.Errorf("zone %s already exists, in this account or in another one the login does not work on (Cloudflare holds an active domain in one account only): pass --account or --profile to target the account that holds it: %w", e.domain, err)
 	}
 	if err != nil {
+		if e.c.api.oauth != nil && errors.Is(err, platform.ErrUnauthorized) {
+			err = refusedBrowserLogin(err, e.profile, "the creation of zone "+e.domain, "account-level Zone:Edit")
+		}
 		return platform.Change{}, err
 	}
 	e.z, e.created, e.wrote = z, true, true

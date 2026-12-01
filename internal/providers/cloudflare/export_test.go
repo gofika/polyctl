@@ -54,6 +54,21 @@ func (x *E2E) Revoked() []string {
 	return append([]string(nil), x.env.as.revoked...)
 }
 
+// ForbidZoneWrites makes the API refuse to create or delete a zone and to
+// change its plan, also to a login that holds every scope.
+func (x *E2E) ForbidZoneWrites(on bool) {
+	x.env.cf.mu.Lock()
+	defer x.env.cf.mu.Unlock()
+	x.env.cf.forbidZoneWrites = on
+}
+
+// SetPlan puts the zone of the fake API on the plan of this legacy id.
+func (x *E2E) SetPlan(legacyID string) {
+	x.env.cf.mu.Lock()
+	defer x.env.cf.mu.Unlock()
+	x.env.cf.zones[0]["plan"] = map[string]any{"name": legacyID, "legacy_id": legacyID}
+}
+
 // FailRevocation makes the revocation endpoint answer with status.
 func (x *E2E) FailRevocation(status int) {
 	x.env.as.mu.Lock()

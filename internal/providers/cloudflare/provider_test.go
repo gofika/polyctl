@@ -57,6 +57,9 @@ type fakeCF struct {
 	// forbidAccounts answers 403 to the account listing, as for a token
 	// without Account:Read.
 	forbidAccounts bool
+	// forbidZoneWrites answers 403 to the creation and the deletion of a
+	// zone and to a change of its plan, whatever the credentials hold.
+	forbidZoneWrites bool
 }
 
 func newFake(t *testing.T) (*fakeCF, *httptest.Server) {
@@ -176,6 +179,12 @@ func (f *fakeCF) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.lastBody = body
 	p := r.URL.Path
+	if f.forbidZoneWrites && r.Method != http.MethodGet {
+		if parts := strings.Split(strings.Trim(p, "/"), "/"); parts[0] == "zones" && (len(parts) < 3 || parts[2] == "subscription") {
+			f.fail(w, 403, 10000, "Authentication error")
+			return
+		}
+	}
 	switch {
 	case f.accountOwned != "" && (p == "/user/tokens/verify" || p == "/user"):
 		f.fail(w, 401, 1000, "Invalid API Token")
