@@ -145,15 +145,35 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 
 | `method` | Flow |
 | --- | --- |
-| `oauth` (preselected on a terminal) | Approve polyctl in the browser (OAuth with PKCE): choose the account and approve; polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). Does not cover R2, the rule commands or zone create / delete. |
+| `oauth` (preselected on a terminal) | Approve polyctl in the browser (OAuth with PKCE): choose the account and approve; polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). What it covers is a matter of the scopes you approve (below). |
 | `token` (default non-interactively) | API token. On a terminal polyctl opens <https://dash.cloudflare.com/profile/api-tokens> and asks for the token. |
 
 **API token permissions:** required `Zone:Read` and `DNS:Edit` (the "Edit zone DNS" template is a good start). Optional: `Account:Read` (list accounts), `Zone:Edit` (cache purge, development mode, SSL mode, `cloudflare zone` create/delete/configure), R2 read and write (`cloudflare r2`), Cache Rules and Single Redirects (`cloudflare cache rule` / `redirect rule`), `User:Read` (show your email).
 
 **Token or browser:**
 
-- Browser: one approval, covers a whole account (cannot be limited to zones). Required scopes `zone.read`, `dns.read`, `dns.write`, `offline_access`; optional `cache.purge`, `zone-settings.read`, `zone-settings.write`, `account-settings.read`, `user-details.read` (a command that needs a declined scope says so; log in again to grant it). No scope covers R2, cache and redirect rules, or creating and deleting zones: `cloudflare r2`, `cache rule`, `redirect rule`, `zone create` and `zone delete` need an API token. polyctl refreshes the access token itself and revokes it on `auth logout`. If the refresh token is refused, the command exits with code 3: log in again. `--offline` never refreshes. Accounts whose admin disabled third-party OAuth apps are not offered: use a token.
-- Token: for scripts, CI, R2, rules, creating and deleting zones, and least privilege (can be limited to zones and exact permissions). You create and delete it in the dashboard; `auth logout` only forgets it.
+- Browser: one approval, covers a whole account (cannot be limited to zones). It asks for the scopes of the table below; a command that needs a scope the login does not hold says which (exit code 3): log in again and approve it. polyctl refreshes the access token itself and revokes it on `auth logout`. If the refresh token is refused, the command exits with code 3: log in again. `--offline` never refreshes. Accounts whose admin disabled third-party OAuth apps are not offered: use a token.
+- Token: for scripts, CI and least privilege (can be limited to zones and exact permissions). You create and delete it in the dashboard; `auth logout` only forgets it.
+
+**Scopes of the browser login.** The first four are required; the others can be declined on the approval page.
+
+| Scope | Used for |
+| --- | --- |
+| `zone.read` | listing and finding zones (every command) |
+| `dns.read`, `dns.write` | DNS records |
+| `offline_access` | the refresh token |
+| `cache.purge` | `cloudflare cache purge` |
+| `zone-settings.read`, `zone-settings.write` | `cloudflare dev-mode`, `ssl-mode`, `zone setting`, and the settings `zone ensure` applies |
+| `account-settings.read` | `cloudflare account list`, the account choice at the login, account names |
+| `user-details.read` | your e-mail in `whoami` and `auth list` |
+| `zone.write` | `cloudflare zone create` / `delete`, and `zone ensure` when it creates the zone |
+| `cache-settings.read`, `cache-settings.write` | `cloudflare cache rule list` / `set` |
+| `dynamic-redirect.read`, `dynamic-redirect.write` | `cloudflare redirect rule list` / `set` |
+| `workers-r2.read`, `workers-r2.write` | `cloudflare r2`: listing buckets and domains / binding and removing a domain |
+
+- A login made with a polyctl that asked for fewer scopes holds only those: log in again to approve the others. `cloudflare whoami` shows the scopes a login holds.
+- Cloudflare does not document which requests a scope covers. A request it refuses although the login holds the scope is reported as such, with the API token permission that covers it.
+- polyctl ties no scope to the plan of a zone (`zone delete --downgrade-enterprise`), Argo Smart Routing or Foundation DNS (`zone setting argo_smart_routing` / `foundation_dns`): when Cloudflare refuses one of them to a browser login, use an API token.
 
 Which method a login takes without `--set method`:
 
