@@ -121,6 +121,14 @@ func (*provider) RecordTypes() []string {
 
 var _ platform.RecordTyper = (*provider)(nil)
 
+var _ platform.OwnerAccounter = (*provider)(nil)
+
+// OwnerAccount is the id of the Alibaba Cloud account of the login, which
+// holds every zone and domain it lists.
+func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, _ string, _ []byte) string {
+	return meta[metaAccountID]
+}
+
 func (*provider) ResourceTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResZone, platform.ResDNSRecord, platform.ResDomain, platform.ResInstance, platform.ResSecurityGroup, platform.ResKeyPair, platform.ResEIP, platform.ResLoadBalancer, platform.ResCertificate}
 }

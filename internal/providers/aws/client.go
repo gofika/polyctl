@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -109,6 +110,11 @@ type client struct {
 	rdsFor func(region string) rdsAPI
 	acmFor func(region string) acmAPI
 	icFor  func(region string) ec2icAPI
+
+	// account is the id of the account the credentials belong to, read
+	// once by ownerAccount.
+	accountOnce sync.Once
+	account     string
 }
 
 var (
@@ -161,7 +167,7 @@ func (c *client) Sync(ctx context.Context, rt platform.ResourceType) ([]platform
 		if err != nil {
 			return nil, err
 		}
-		return zoneResources(zones), nil
+		return c.inAccount(ctx, zoneResources(zones)), nil
 	case platform.ResDNSRecord:
 		zones, err := c.ListZones(ctx)
 		if err != nil {
@@ -187,7 +193,7 @@ func (c *client) Sync(ctx context.Context, rt platform.ResourceType) ([]platform
 			}
 			return nil, err
 		}
-		return app.DomainResources(domains), nil
+		return c.inAccount(ctx, app.DomainResources(domains)), nil
 	case platform.ResInstance:
 		return c.inEveryRegion(ctx, c.listInstances)
 	case platform.ResLoadBalancer:
@@ -219,6 +225,38 @@ func zoneResources(zones []platform.Zone) []platform.Resource {
 		}
 	}
 	return out
+}
+
+// ownerAccount is the id of the AWS account the credentials belong to, as
+// sts GetCallerIdentity says it (a call no policy can deny), asked once.
+// It is "" when the call failed: the account is something to show, never
+// a reason to fail a sync.
+func (c *client) ownerAccount(ctx context.Context) string {
+	c.accountOnce.Do(func() {
+		if c.sts == nil {
+			return
+		}
+		if out, err := c.sts.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{}); err == nil {
+			c.account = awssdk.ToString(out.Account)
+		}
+	})
+	return c.account
+}
+
+// inAccount makes the account of the credentials the parent of the zone
+// and domain rows of a sync, which is where the lists of the domain index
+// read the account of an entry (provider.OwnerAccount).
+func (c *client) inAccount(ctx context.Context, res []platform.Resource) []platform.Resource {
+	if len(res) == 0 {
+		return res
+	}
+	account := c.ownerAccount(ctx)
+	for i := range res {
+		if res[i].ParentID == "" {
+			res[i].ParentID = account
+		}
+	}
+	return res
 }
 
 // apiError is the subset of smithy.APIError the error mapping needs; using

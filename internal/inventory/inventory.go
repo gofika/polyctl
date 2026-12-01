@@ -628,9 +628,14 @@ func (d *DB) Get(ctx context.Context, s Set, resourceType platform.ResourceType,
 
 // IndexEntry is a row of domain_index.
 type IndexEntry struct {
-	Domain     string                `json:"domain" yaml:"domain"`
-	Platform   platform.ID           `json:"platform" yaml:"platform"`
-	Profile    string                `json:"profile" yaml:"profile"`
+	Domain   string      `json:"domain" yaml:"domain"`
+	Platform platform.ID `json:"platform" yaml:"platform"`
+	Profile  string      `json:"profile" yaml:"profile"`
+	// Account names the account of the platform that holds the entry. It
+	// is not a column of the index: the lists that show it fill it from
+	// the stored resource and the login (app.Runtime.EntryAccounts), and
+	// it is "" everywhere else and when nothing says it.
+	Account    string                `json:"account" yaml:"account"`
 	Type       platform.ResourceType `json:"resource_type" yaml:"resource_type"`
 	ResourceID string                `json:"resource_id" yaml:"resource_id"`
 	UpdatedAt  time.Time             `json:"updated_at" yaml:"updated_at"`

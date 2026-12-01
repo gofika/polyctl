@@ -517,6 +517,65 @@ func (rt *Runtime) ConfiguredEntries(entries []inventory.IndexEntry) ([]inventor
 	return out, nil
 }
 
+// EntryAccounts returns entries with the account of the platform that
+// holds each of them (IndexEntry.Account), for the lists that show where a
+// domain is. Nothing is requested: the provider reads it from the metadata
+// of the login and from the stored zone or domain (platform.OwnerAccounter).
+// An entry stays without an account when its platform cannot name one or
+// its row was stored before the platform recorded it.
+func (rt *Runtime) EntryAccounts(ctx context.Context, entries []inventory.IndexEntry) ([]inventory.IndexEntry, error) {
+	if len(entries) == 0 {
+		return entries, nil
+	}
+	cfg, err := rt.Config()
+	if err != nil {
+		return nil, err
+	}
+	db, err := rt.DB()
+	if err != nil {
+		return nil, err
+	}
+	type key struct {
+		platform platform.ID
+		profile  string
+		kind     platform.ResourceType
+		id       string
+	}
+	rows := map[key]inventory.Resource{}
+	kinds := map[platform.ResourceType]bool{}
+	for _, e := range entries {
+		kinds[e.Type] = true
+	}
+	for kind := range kinds {
+		rs, err := db.List(ctx, inventory.Query{Type: kind})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rs {
+			rows[key{r.Platform, r.Profile, r.Type, r.ID}] = r
+		}
+	}
+	out := make([]inventory.IndexEntry, len(entries))
+	for i, e := range entries {
+		out[i] = e
+		prov, err := platform.Get(e.Platform)
+		if err != nil {
+			continue
+		}
+		namer, ok := prov.(platform.OwnerAccounter)
+		if !ok {
+			continue
+		}
+		var meta map[string]string
+		if a, err := cfg.Account(e.Profile, e.Platform); err == nil {
+			meta = a.Metadata
+		}
+		r := rows[key{e.Platform, e.Profile, e.Type, e.ResourceID}]
+		out[i].Account = strings.TrimSpace(namer.OwnerAccount(meta, e.Type, e.ResourceID, r.ParentID, r.Data))
+	}
+	return out, nil
+}
+
 // indexCandidates returns the accounts able to hold kind, restricted to
 // --profile and --platform when they are set.
 func (rt *Runtime) indexCandidates(ctx context.Context, kind platform.ResourceType) ([]config.AccountRef, error) {

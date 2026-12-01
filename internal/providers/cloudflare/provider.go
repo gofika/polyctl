@@ -242,6 +242,25 @@ func (*provider) DescribeOwner(kind platform.ResourceType, id, parentID string, 
 	return strings.TrimPrefix(c.String(), "cloudflare/ ")
 }
 
+var _ platform.OwnerAccounter = (*provider)(nil)
+
+// OwnerAccount is the Cloudflare account a cached zone is in: its name,
+// as zone list shows it, or its id when the row has no name. The id is
+// also the parent of the row.
+func (*provider) OwnerAccount(_ map[string]string, kind platform.ResourceType, id, parentID string, data []byte) string {
+	if kind != platform.ResZone {
+		return ""
+	}
+	z := rowZone(inventory.Resource{ID: id, ParentID: parentID, Data: data})
+	if name := zoneAccountName(z); name != "" {
+		return name
+	}
+	if account := zoneAccount(z); account != "" {
+		return account
+	}
+	return parentID
+}
+
 var _ platform.OwnerCellDescriber = (*provider)(nil)
 
 // OwnerCells gives the same facts as the cells of an option, in the order

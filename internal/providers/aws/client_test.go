@@ -69,11 +69,13 @@ func TestMapErr(t *testing.T) {
 }
 
 type fakeSTS struct {
-	out *sts.GetCallerIdentityOutput
-	err error
+	out   *sts.GetCallerIdentityOutput
+	err   error
+	calls int
 }
 
 func (f *fakeSTS) GetCallerIdentity(context.Context, *sts.GetCallerIdentityInput, ...func(*sts.Options)) (*sts.GetCallerIdentityOutput, error) {
+	f.calls++
 	return f.out, f.err
 }
 
