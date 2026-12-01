@@ -352,6 +352,9 @@ func newDomainWhichCmd(rt *app.Runtime) *cobra.Command {
 registered domain or as a DNS zone. Use it when a command goes to an
 account you did not expect, or says that the owner is ambiguous.
 
+Each owner is shown with its kind, platform and profile, and with the
+account of the platform that holds it, as "polyctl domain list" does.
+
 --profile and --platform narrow the list to their accounts. A domain
 that no account holds is exit code 4.
 
@@ -443,13 +446,17 @@ Details: docs/commands.md#domains`,
 				}
 				return fmt.Errorf("%w: %q", app.ErrDomainUnknown, args[0])
 			}
+			if entries, err = rt.EntryAccounts(cmd.Context(), entries); err != nil {
+				return err
+			}
 			title := output.Count(len(entries), "owner", "owners") + " of " + args[0]
 			return rt.RenderTitled(title, entries, func() output.Grid {
-				// The kind, platform and profile of an owner are the answer:
-				// they are columns of the table whatever the rows share.
-				g := output.Grid{Headers: []string{"DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID", "INDEXED"}}
+				// The kind, platform, profile and account of an owner are
+				// the answer: they are columns of the table whatever the
+				// rows share.
+				g := output.Grid{Headers: []string{"DOMAIN", "KIND", "PLATFORM", "PROFILE", "ACCOUNT", "RESOURCE ID", "INDEXED"}}
 				for _, e := range entries {
-					g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), string(e.Platform), e.Profile, e.ResourceID, e.UpdatedAt.Format("2006-01-02 15:04")})
+					g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), string(e.Platform), e.Profile, entryAccount(e), e.ResourceID, e.UpdatedAt.Format("2006-01-02 15:04")})
 				}
 				return g
 			})
@@ -457,10 +464,28 @@ Details: docs/commands.md#domains`,
 	}
 }
 
-// indexGrid is the table of index entries, of domain list: the kind,
-// platform and profile of an entry say where it comes from.
-func indexGrid(headers ...string) output.Grid {
-	return output.Grid{Headers: headers, Context: []string{"KIND", output.HeaderPlatform, output.HeaderProfile}}
+// entryAccount is the ACCOUNT cell of an index entry: "-" when nothing
+// stored says which account holds it (a row cached before the platform
+// recorded the account, until its next sync).
+func entryAccount(e inventory.IndexEntry) string {
+	if e.Account == "" {
+		return "-"
+	}
+	return e.Account
+}
+
+// indexGrid is the table of domain list. Where a domain is (profile,
+// platform, account) is what the list is read for, so those columns stay
+// whatever the rows share. KIND is there to tell a registered domain from
+// the DNS zone of the same name: it is shown when the list holds both
+// kinds, and leaves without a word in the heading when it holds one.
+func indexGrid(entries []inventory.IndexEntry) output.Grid {
+	g := output.Grid{Headers: []string{"DOMAIN", "KIND", output.HeaderProfile, output.HeaderPlatform, "ACCOUNT", "RESOURCE ID"},
+		Context: []string{"KIND"}, Said: []string{"KIND"}}
+	for _, e := range entries {
+		g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), e.Profile, string(e.Platform), entryAccount(e), e.ResourceID})
+	}
+	return g
 }
 
 func newDomainIndexCmd(rt *app.Runtime) *cobra.Command {
@@ -521,9 +546,14 @@ func newDomainListCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the domains and zones of every account",
-		Long: `List the registered domains and the DNS zones in the domain index:
-the name, its kind (domain or zone), the platform, the profile and the
-id of the resource.
+		Long: `List the registered domains and the DNS zones in the domain index,
+and where each of them is: the profile, the platform, the account of
+the platform that holds it, and the id of the resource.
+
+ACCOUNT is the Cloudflare account, the Google Cloud project, the AWS or
+Alibaba Cloud account id, the name.com username or the GoDaddy
+credential. It is "-" when the index does not know it yet. KIND (domain
+or zone) is a column when the list holds both kinds.
 
 The list is the index as it stands; --refresh fetches it from the
 platforms first. --profile and --platform narrow the list.
@@ -593,12 +623,12 @@ Details: docs/commands.md#domains`,
 			if len(entries) > 0 {
 				title = output.Count(len(entries), "entry", "entries") + " in the domain index"
 			}
+			if entries, err = rt.EntryAccounts(cmd.Context(), entries); err != nil {
+				return err
+			}
 			if err := rt.RenderTitled(title, entries, func() output.Grid {
-				g := indexGrid("DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID")
+				g := indexGrid(entries)
 				g.Empty = empty
-				for _, e := range entries {
-					g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), string(e.Platform), e.Profile, e.ResourceID})
-				}
 				return g
 			}); err != nil {
 				return err

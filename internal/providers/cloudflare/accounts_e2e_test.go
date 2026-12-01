@@ -352,6 +352,20 @@ func TestZoneListSeveralAccounts(t *testing.T) {
 	if code, stdout, stderr = e.run("cloudflare", "zone", "list", "--profile", "acme"); code != cli.ExitOK || !strings.HasPrefix(stdout, "NAME ") || strings.Contains(stdout, "ACCOUNT") || !strings.Contains(stderr, " via cloudflare/acme, account Acme\n") {
 		t.Errorf("list of one account: exit %d, %s%s", code, stdout, stderr)
 	}
+	// The domain index says the same of each zone, from what is stored.
+	e.f.reset()
+	code, stdout, stderr = e.run("domain", "list", "--profile", "both")
+	if code != cli.ExitOK || e.f.count("") != 0 {
+		t.Fatalf("domain list: exit %d, %d requests, %s", code, e.f.count(""), stderr)
+	}
+	fields := map[string]string{}
+	for _, l := range strings.Split(strings.TrimSpace(stdout), "\n") {
+		f := strings.Fields(l)
+		fields[f[0]] = strings.Join(f[1:len(f)-1], "|")
+	}
+	if fields["DOMAIN"] != "PROFILE|PLATFORM|ACCOUNT|RESOURCE" || fields["example.com"] != "both|cloudflare|Acme" || fields["example.net"] != "both|cloudflare|Beta" {
+		t.Errorf("domain list:\n%s%s", stdout, stderr)
+	}
 	// "beta" is a name the cached zones of the login carry: no request.
 	for _, ref := range []string{"acc2", "beta"} {
 		e.f.reset()

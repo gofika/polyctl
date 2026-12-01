@@ -167,6 +167,16 @@ func (p *fakeProvider) Login(ctx context.Context, in platform.LoginInput) (*plat
 	return res, nil
 }
 
+// OwnerAccount names the account of a zone or domain as a platform with
+// several accounts per login does (the parent of the stored row), else as
+// a platform with one account per login does (the metadata of the login).
+func (*fakeProvider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, parentID string, _ []byte) string {
+	if parentID != "" {
+		return parentID
+	}
+	return meta["account"]
+}
+
 func (p *fakeProvider) Open(ctx context.Context, prof platform.Profile) (platform.Client, error) {
 	if prof.Secret["token"] == "" {
 		return nil, fmt.Errorf("%w: missing token", platform.ErrUnauthorized)
