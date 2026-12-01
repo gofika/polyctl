@@ -35,18 +35,169 @@ func ParseFormat(s string) (Format, error) {
 	return "", fmt.Errorf("unknown output format %q (expected table, json or yaml)", s)
 }
 
-// Grid is a tabular view of a result.
+// Grid is a tabular view of a result: a list of objects, one per row.
+//
+// A table shows what differs between its rows. The command declares which
+// of its columns are context and which may be empty; Fold takes out the
+// ones that say nothing in this output and returns the words that say the
+// folded values once, for the heading line above the table. See "Writing
+// tables" in docs/development.md.
 type Grid struct {
 	Headers []string
 	Rows    [][]string
 	// Empty is printed instead of the grid when there are no rows.
 	Empty string
+	// Context names, by header, the columns that say where a row comes
+	// from and not what it is: its kind, platform, profile, account,
+	// project, region, zone. A context column whose value is the same on
+	// every row leaves the table, and the heading says the value once.
+	Context []string
+	// Optional names, by header, the columns that leave the table when
+	// they are blank ("" or "-") on every row.
+	Optional []string
 }
 
-// Render writes value in the requested format. For Table, grid() is called
-// to build the rows; for json/yaml the value itself is encoded.
-func Render(w io.Writer, f Format, value any, grid func() Grid) error {
+// Headers of the two context columns that the heading joins into
+// "via <platform>/<profile>".
+const (
+	HeaderPlatform = "PLATFORM"
+	HeaderProfile  = "PROFILE"
+)
+
+// Count is "1 zone" or "3 zones": the start of the title of a table.
+func Count(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// blank reports whether a cell says nothing.
+func blank(s string) bool { return s == "" || s == "-" }
+
+// Fold returns the grid to print and the folded context values in words
+// ("" for none), which Heading puts after the title of the table:
+//
+//	11 entries in the domain index, kind zone, via cloudflare/default
+//
+// Context columns that have one value on every row and Optional columns
+// that are blank on every row are taken out. A folded column is named by
+// its header in lower case, except PLATFORM and PROFILE, which read "via
+// <platform>/<profile>" ("via <platform>" or "profile <profile>" when only
+// one of them folds). A context column that is blank on every row leaves
+// without a word. A grid without rows is returned as it is, and the last
+// column never leaves.
+func (g Grid) Fold() (Grid, string) {
+	if len(g.Rows) == 0 {
+		return g, ""
+	}
+	cell := func(r []string, i int) string {
+		if i < len(r) {
+			return r[i]
+		}
+		return ""
+	}
+	drop := make([]bool, len(g.Headers))
+	var parts []string
+	var plat, prof string
+	left := len(g.Headers)
+	for i, h := range g.Headers {
+		first := cell(g.Rows[0], i)
+		uniform, empty := true, true
+		for _, r := range g.Rows {
+			c := cell(r, i)
+			uniform = uniform && c == first
+			empty = empty && blank(c)
+		}
+		switch {
+		case left == 1:
+		case empty && (contains(g.Optional, h) || contains(g.Context, h)):
+			drop[i] = true
+		case uniform && contains(g.Context, h):
+			drop[i] = true
+			switch h {
+			case HeaderPlatform:
+				plat = first
+			case HeaderProfile:
+				prof = first
+			default:
+				parts = append(parts, strings.ToLower(h)+" "+first)
+			}
+		}
+		if drop[i] {
+			left--
+		}
+	}
+	switch {
+	case plat != "" && prof != "":
+		parts = append(parts, "via "+plat+"/"+prof)
+	case plat != "":
+		parts = append(parts, "via "+plat)
+	case prof != "":
+		parts = append(parts, "profile "+prof)
+	}
+	if left == len(g.Headers) {
+		return g, strings.Join(parts, ", ")
+	}
+	out := g
+	out.Headers = keep(g.Headers, drop)
+	out.Rows = make([][]string, len(g.Rows))
+	for i, r := range g.Rows {
+		out.Rows[i] = keep(r, drop)
+	}
+	return out, strings.Join(parts, ", ")
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// keep returns the cells of r whose column is not dropped.
+func keep(r []string, drop []bool) []string {
+	out := make([]string, 0, len(r))
+	for i, c := range r {
+		if i >= len(drop) || !drop[i] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Heading is the heading line of a table: its title, then what Fold took
+// out of it. Either may be "".
+func Heading(title, folded string) string {
+	if title == "" || folded == "" {
+		return title + folded
+	}
+	return title + ", " + folded
+}
+
+// Render writes value in the requested format to w. For Table, grid() is
+// called to build the rows, which are folded (see Grid.Fold); for json/yaml
+// the value itself is encoded, with every field, and grid is not called.
+//
+// The heading line goes to head, which is not where the result goes
+// (stderr): title in every format, followed in a table by the context
+// values folded out of it. Nothing is written for an empty heading.
+func Render(w, head io.Writer, f Format, title string, value any, grid func() Grid) error {
 	value = nonNilSlice(value)
+	var g Grid
+	heading := title
+	if f != JSON && f != YAML {
+		var folded string
+		g, folded = grid().Fold()
+		heading = Heading(title, folded)
+	}
+	if heading != "" {
+		if _, err := fmt.Fprintln(head, Clean(heading)); err != nil {
+			return err
+		}
+	}
 	switch f {
 	case JSON:
 		enc := json.NewEncoder(w)
@@ -58,7 +209,7 @@ func Render(w io.Writer, f Format, value any, grid func() Grid) error {
 		defer enc.Close()
 		return enc.Encode(value)
 	default:
-		return RenderGrid(w, grid())
+		return renderRows(w, g)
 	}
 }
 
@@ -219,9 +370,22 @@ func fillSlices(v reflect.Value, depth int) (reflect.Value, bool) {
 	return v, false
 }
 
-// RenderGrid prints a grid with aligned columns; control characters of the
-// cells are escaped (see Clean).
+// RenderGrid folds a grid (see Grid.Fold) and prints to w what was folded
+// out of it, as a heading line, and the table: for a table that is shown
+// beside a question, on stderr. Results go through Render.
 func RenderGrid(w io.Writer, g Grid) error {
+	g, heading := g.Fold()
+	if heading != "" {
+		if _, err := fmt.Fprintln(w, Clean(heading)); err != nil {
+			return err
+		}
+	}
+	return renderRows(w, g)
+}
+
+// renderRows prints a grid with aligned columns; control characters of the
+// cells are escaped (see Clean).
+func renderRows(w io.Writer, g Grid) error {
 	if len(g.Rows) == 0 {
 		if g.Empty != "" {
 			_, err := fmt.Fprintln(w, Clean(g.Empty))
