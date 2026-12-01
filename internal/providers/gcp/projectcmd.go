@@ -125,7 +125,7 @@ network.`),
 					rt.Infof("note: disabled project %s is not visible to the credentials (to forget it: polyctl gcp project enable %s)", r.ProjectID, r.ProjectID)
 				}
 			}
-			rt.Infof("%d project(s) via gcp/%s, %d enabled, %d disabled", len(rows), prof.Name, enabled, len(rows)-enabled)
+			rt.Infof("%s via gcp/%s, %d enabled, %d disabled", output.Count(len(rows), "project", "projects"), prof.Name, enabled, len(rows)-enabled)
 			return rt.Render(rows, func() output.Grid { return projectGrid(rows) })
 		},
 	}

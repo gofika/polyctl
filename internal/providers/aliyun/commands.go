@@ -168,7 +168,7 @@ record count and nameservers.`,
 				}
 				zones = append(zones, z)
 			}
-			rt.Infof("%d domain(s) via aliyun/%s%s", len(zones), name, cacheNote(cached))
+			rt.Infof("%s via aliyun/%s%s", output.Count(len(zones), "domain", "domains"), name, cacheNote(cached))
 			return rt.Render(zoneList{Profile: name, Cached: cached, Zones: zones}, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "VERSION", "RECORDS", "NAMESERVERS"}, Empty: "no domains",
 					Optional: []string{"VERSION", "RECORDS", "NAMESERVERS"}}
@@ -263,7 +263,7 @@ status and id of each.`,
 				}
 				return recs[i].Type < recs[j].Type
 			})
-			title := fmt.Sprintf("%d record(s) in %s via aliyun/%s%s", len(recs), zone, prof, cacheNote(cached))
+			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(recs), "record", "records"), zone, prof, cacheNote(cached))
 			return rt.RenderTitled(title, recordList{Profile: prof, Zone: zone, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs)
 			})
@@ -709,7 +709,7 @@ their status, expiry date and nameservers.`,
 				}
 				domains = append(domains, d)
 			}
-			rt.Infof("%d domain(s) via aliyun/%s%s", len(domains), prof, cacheNote(cached))
+			rt.Infof("%s via aliyun/%s%s", output.Count(len(domains), "domain", "domains"), prof, cacheNote(cached))
 			return rt.Render(domainList{Profile: prof, Cached: cached, Domains: domains}, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "NAMESERVERS"}, Empty: "no domains",
 					Optional: []string{"EXPIRES", "NAMESERVERS"}}
@@ -973,7 +973,7 @@ every state.`,
 				}
 				list = append(list, in)
 			}
-			title := fmt.Sprintf("%d instance(s) in %s via aliyun/%s%s", len(list), region, prof, cacheNote(cached))
+			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(list), "instance", "instances"), region, prof, cacheNote(cached))
 			return rt.RenderTitled(title, instanceList{Profile: prof, Region: region, Cached: cached, Instances: list}, func() output.Grid {
 				return instanceGrid(list)
 			})

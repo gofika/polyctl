@@ -307,7 +307,7 @@ records and nameservers.`,
 				res.Zones = append(res.Zones, z)
 			}
 			if cached {
-				rt.Infof("%d hosted zone(s) via aws/%s (local inventory)", len(res.Zones), profName)
+				rt.Infof("%s via aws/%s (local inventory)", output.Count(len(res.Zones), "hosted zone", "hosted zones"), profName)
 			}
 			return rt.Render(res, func() output.Grid { return zoneGrid(res.Zones) })
 		},
@@ -906,7 +906,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				res.Domains = append(res.Domains, d)
 			}
 			if cached {
-				rt.Infof("%d registered domain(s) via aws/%s (local inventory)", len(res.Domains), profName)
+				rt.Infof("%s via aws/%s (local inventory)", output.Count(len(res.Domains), "registered domain", "registered domains"), profName)
 			}
 			return rt.Render(res, func() output.Grid { return domainGrid(res.Domains) })
 		},

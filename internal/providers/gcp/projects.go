@@ -478,8 +478,8 @@ func (c *client) projectsLabel(ctx context.Context) string {
 }
 
 // listTitle is the title of a list over the enabled projects, "3
-// network(s) in projects p1, p2 via gcp/lab" for the counted rows "3
-// network(s)", and the context columns of its table that the title says
+// networks in projects p1, p2 via gcp/lab" for the counted rows "3
+// networks" (output.Count), and the context columns of its table that the title says
 // already (output.Grid.Said): PROJECT when the list covers one project,
 // which the title names.
 func (c *client) listTitle(ctx context.Context, counted, profile string) (title string, said []string) {

@@ -270,7 +270,7 @@ same; --bound keeps the others.`),
 			if len(eips) == 0 {
 				rt.Infof("no EIPs in %s%s", where, cacheNote(cached))
 			} else {
-				rt.Infof("%d EIP(s) in %s%s", len(eips), where, cacheNote(cached))
+				rt.Infof("%s in %s%s", output.Count(len(eips), "EIP", "EIPs"), where, cacheNote(cached))
 			}
 			return rt.Render(eips, func() output.Grid { return eipGrid(eips) })
 		},

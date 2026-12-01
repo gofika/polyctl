@@ -47,6 +47,18 @@ func TestTablesFold(t *testing.T) {
 		t.Errorf("subnetworks of one region: folded %q", folded)
 	}
 
+	// Load balancers whose health was not read have no HEALTH column.
+	g, _ = lbListGrid([]lbRow{
+		{Name: "fr-a", Project: "p1", Region: "us-central1", Protocol: "TCP", IPAddress: "34.1.2.3", Port: "80", Backends: []string{"bs-a"}, Health: "-"},
+		{Name: "fr-b", Project: "p1", Protocol: "TCP", IPAddress: "34.1.2.4", Port: "443", Backends: []string{"bs-b"}, Health: "-"},
+	}, []string{headerProject}).Fold()
+	headers(t, "load balancers without health", g.Headers, []string{"NAME", "REGION", "PROTOCOL", "IP", "PORT", "BACKEND"})
+	g, _ = lbListGrid([]lbRow{
+		{Name: "fr-a", Project: "p1", Region: "us-central1", Protocol: "TCP", IPAddress: "34.1.2.3", Port: "80", Backends: []string{"bs-a"}, Health: "1/1 healthy"},
+		{Name: "fr-b", Project: "p1", Region: "us-central1", Protocol: "TCP", IPAddress: "34.1.2.4", Port: "443", Health: "-"},
+	}, []string{headerProject}).Fold()
+	headers(t, "load balancers with health", g.Headers, []string{"NAME", "PROTOCOL", "IP", "PORT", "BACKEND", "HEALTH"})
+
 	// The default project and a disabled one the credentials do not list
 	// have no name, number or state.
 	g, _ = projectGrid([]projectRow{{ProjectID: "p1", Enabled: true, Default: true}}).Fold()
@@ -67,7 +79,7 @@ func TestListsFoldWhatRowsShare(t *testing.T) {
 	if got := strings.Fields(strings.SplitN(h.stdout.String(), "\n", 2)[0]); !reflect.DeepEqual(got, []string{"NAME", "DIR", "PRI", "ALLOW", "SOURCES"}) {
 		t.Errorf("firewall list headers = %v\n%s", got, h.stdout.String())
 	}
-	if got, want := h.stderr.String(), "2 firewall rule(s) in project proj via gcp/lab, network default\n"; got != want {
+	if got, want := h.stderr.String(), "2 firewall rules in project proj via gcp/lab, network default\n"; got != want {
 		t.Errorf("firewall list heading = %q, want %q", got, want)
 	}
 

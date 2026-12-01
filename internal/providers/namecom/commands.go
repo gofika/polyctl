@@ -305,7 +305,7 @@ date, automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				domains = append(domains, d)
 			}
 			sort.Slice(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
-			rt.Infof("%d domain(s) via namecom/%s%s", len(domains), profile, cacheNote(cached))
+			rt.Infof("%s via namecom/%s%s", output.Count(len(domains), "domain", "domains"), profile, cacheNote(cached))
 			return rt.Render(domainListResult{Profile: profile, Cached: cached, Domains: domains}, func() output.Grid {
 				return domainGrid(domains)
 			})

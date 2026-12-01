@@ -446,7 +446,7 @@ pass --all.`),
 			if len(vpcs) == 0 {
 				rt.Infof("no VPCs in %s", s.where())
 			} else {
-				rt.Infof("%d VPC(s) in %s", len(vpcs), s.where())
+				rt.Infof("%s in %s", output.Count(len(vpcs), "VPC", "VPCs"), s.where())
 			}
 			return rt.Render(vpcs, func() output.Grid { return vpcGrid(vpcs, all) })
 		},
@@ -789,7 +789,7 @@ their VPC, zone, CIDR block and free addresses.`,
 			if list == nil {
 				list = []vSwitch{}
 			}
-			title := fmt.Sprintf("%d vSwitch(es) in %s", len(list), where)
+			title := fmt.Sprintf("%s in %s", output.Count(len(list), "vSwitch", "vSwitches"), where)
 			if len(list) == 0 {
 				title = "no vSwitches in " + where
 			}

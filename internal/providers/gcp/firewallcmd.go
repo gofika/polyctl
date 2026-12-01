@@ -122,7 +122,7 @@ in each project: the rule with the lower number wins.`,
 			title, said := "", []string(nil)
 			switch {
 			case len(rows) > 0:
-				title, said = c.listTitle(cmd.Context(), fmt.Sprintf("%d firewall rule(s)", len(rows)), profile)
+				title, said = c.listTitle(cmd.Context(), output.Count(len(rows), "firewall rule", "firewall rules"), profile)
 			case network != "":
 				rt.Infof("note: no firewall rules on network %s in %s (gcp/%s)", network, where, profile)
 			default:

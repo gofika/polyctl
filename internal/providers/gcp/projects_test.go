@@ -851,7 +851,7 @@ func TestProjectListMarksEnabled(t *testing.T) {
 	if out := h.stdout.String(); !strings.Contains(out, `"enabled": true`) || !strings.Contains(out, `"selected": true`) {
 		t.Errorf("JSON = %s", out)
 	}
-	wantErr := "note: disabled project p2 is not visible to the credentials (to forget it: polyctl gcp project enable p2)\n4 project(s) via gcp/lab, 2 enabled, 2 disabled\n"
+	wantErr := "note: disabled project p2 is not visible to the credentials (to forget it: polyctl gcp project enable p2)\n4 projects via gcp/lab, 2 enabled, 2 disabled\n"
 	if h.stderr.String() != wantErr {
 		t.Errorf("stderr = %q\nwant     %q", h.stderr.String(), wantErr)
 	}

@@ -130,7 +130,7 @@ their fingerprint and creation time.`,
 			if len(kps) == 0 {
 				rt.Infof("no key pairs in %s via aliyun/%s%s", region, prof, cacheNote(cached))
 			} else {
-				rt.Infof("%d key pair(s) in %s via aliyun/%s%s", len(kps), region, prof, cacheNote(cached))
+				rt.Infof("%s in %s via aliyun/%s%s", output.Count(len(kps), "key pair", "key pairs"), region, prof, cacheNote(cached))
 			}
 			return rt.Render(kps, func() output.Grid { return keyPairGrid(kps) })
 		},

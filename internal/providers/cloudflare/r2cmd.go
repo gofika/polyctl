@@ -647,9 +647,9 @@ jurisdiction. An account without R2 is skipped.`),
 			if cachedSets > 0 {
 				note = " (local inventory)"
 			}
-			title := fmt.Sprintf("%d bucket(s)%s", len(rows), note)
+			title := output.Count(len(rows), "bucket", "buckets") + note
 			if counted {
-				title = fmt.Sprintf("%d bucket(s) in %d account(s)%s", len(rows), read, note)
+				title = fmt.Sprintf("%s in %s%s", output.Count(len(rows), "bucket", "buckets"), output.Count(read, "account", "accounts"), note)
 			}
 			// The profile and the account of a bucket are columns when
 			// the buckets are of several, and in the heading otherwise;

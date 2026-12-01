@@ -366,7 +366,7 @@ DNS name, visibility and nameservers.`,
 			if err != nil {
 				return err
 			}
-			title := fmt.Sprintf("%d managed zone(s) via gcp/%s%s", len(zones), profile, cacheNote(cached))
+			title := fmt.Sprintf("%s via gcp/%s%s", output.Count(len(zones), "managed zone", "managed zones"), profile, cacheNote(cached))
 			return rt.RenderTitled(title, zoneResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
 		},
 	}
@@ -1090,7 +1090,7 @@ zone and status, with their machine type and addresses.`,
 				}
 				return list[i].Name < list[j].Name
 			})
-			title := fmt.Sprintf("%d instance(s) via gcp/%s%s", len(list), profile, cacheNote(cached))
+			title := fmt.Sprintf("%s via gcp/%s%s", output.Count(len(list), "instance", "instances"), profile, cacheNote(cached))
 			return rt.RenderTitled(title, instanceResult{Profile: profile, Cached: cached, Instances: list}, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAME", headerProject, headerZone, "MACHINE_TYPE", "STATUS", "INTERNAL_IP", "EXTERNAL_IP", "ID"}, Empty: "no instances",
 					Context: []string{headerProject, headerZone}, Optional: []string{"INTERNAL_IP", "EXTERNAL_IP"}}

@@ -585,7 +585,7 @@ the text.`),
 				where += "/" + region
 				said = []string{"REGION"}
 			}
-			title := fmt.Sprintf("%d load balancer(s) in %s%s", len(out), where, cacheNote(cached))
+			title := fmt.Sprintf("%s in %s%s", output.Count(len(out), "load balancer", "load balancers"), where, cacheNote(cached))
 			if len(out) == 0 {
 				title = fmt.Sprintf("no load balancers in %s%s", where, cacheNote(cached))
 			}
@@ -1668,7 +1668,7 @@ with their protocol, VPC, status and number of servers.`,
 			if gs == nil {
 				gs = []albServerGroup{}
 			}
-			title := fmt.Sprintf("%d server group(s) in %s", len(gs), sc.where())
+			title := fmt.Sprintf("%s in %s", output.Count(len(gs), "server group", "server groups"), sc.where())
 			if len(gs) == 0 {
 				title = "no server groups in " + sc.where()
 			}
@@ -2340,7 +2340,7 @@ status and resource group.`,
 			if list == nil {
 				list = []albACL{}
 			}
-			title := fmt.Sprintf("%d ACL(s) in %s", len(list), sc.where())
+			title := fmt.Sprintf("%s in %s", output.Count(len(list), "ACL", "ACLs"), sc.where())
 			if len(list) == 0 {
 				title = "no ACLs in " + sc.where()
 			}
