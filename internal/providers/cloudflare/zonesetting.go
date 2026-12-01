@@ -35,9 +35,17 @@ type settingRow struct {
 }
 
 // noAdvancedNSError is the failure of `zone setting` on foundation_dns for
-// an account or zone without advanced nameservers.
+// an Enterprise zone whose account or zone has no advanced nameservers.
 func noAdvancedNSError(s *zoneScope, err error) error {
 	return fmt.Errorf("%w: zone %s: %s (they are part of Foundation DNS): %v", platform.ErrNotSupported, s.name(), noAdvancedNS, err)
+}
+
+// needsEnterpriseError is the failure of `zone setting set <zone>
+// foundation_dns true` on a zone that is not on the Enterprise plan. It is
+// returned before anything is written.
+func needsEnterpriseError(s *zoneScope) error {
+	return fmt.Errorf("%w: zone %s is on plan %s: advanced nameservers need the Enterprise plan with Foundation DNS",
+		platform.ErrNotSupported, s.name(), planLabel(s.plan()))
 }
 
 // noteCustomNS tells that foundation_dns is false because the zone has
@@ -86,7 +94,8 @@ Cloudflare id, such as ssl, always_use_https, min_tls_version or http3;
 the list command shows the ids a zone has.`,
 			`Two more names work with the get and set commands: argo_smart_routing
 (Argo Smart Routing) and foundation_dns, which is true when the zone
-uses Cloudflare's advanced nameservers, part of Foundation DNS.`),
+uses Cloudflare's advanced nameservers, part of Foundation DNS. Only a
+zone on the Enterprise plan can be switched to them.`),
 	}
 	cmd.AddCommand(newZoneSettingGetCmd(rt), newZoneSettingSetCmd(rt), newZoneSettingListCmd(rt))
 	return cmd
@@ -187,9 +196,10 @@ value already is reported as unchanged, and nothing is written.`,
 nameservers, part of Foundation DNS, and false back to the standard
 ones. The command waits for the new nameservers, up to --timeout,
 and prints them: set them at your registrar.`,
-			`An account or zone that cannot use advanced nameservers refuses true
-(exit code 7). So does a zone with custom nameservers: polyctl does
-not replace them.`,
+			`Only an Enterprise zone is switched. On any other plan true is
+refused before anything is written (exit code 7), and false is
+unchanged. An Enterprise zone without Foundation DNS refuses true
+too, and so does a zone with custom nameservers.`,
 			`On a terminal, leave out <value>, or <setting> too, to be asked for
 them, and <zone> to choose the zone from a list.`),
 		Example: `  polyctl cloudflare zone setting set example.com always_use_https on
@@ -261,6 +271,11 @@ them, and <zone> to choose the zone from a list.`),
 						platform.ErrNotSupported, s.name(), cur.NSType)
 				}
 				noteCustomNS(rt, s, cur)
+			}
+			if name == settingFoundationDNS && to == "true" && from != to && !enterprisePlan(s.plan()) {
+				// Cloudflare refuses the switch on such a zone: it is not
+				// asked.
+				return needsEnterpriseError(s)
 			}
 			if from == to {
 				return rt.RenderReport(platform.Report{Target: s.target(), DryRun: rt.DryRun(),

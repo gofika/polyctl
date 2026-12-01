@@ -22,6 +22,31 @@ const extraPlanID = "plan_legacy_id"
 // planEnterprise is the legacy id of the Enterprise plan.
 const planEnterprise = "enterprise"
 
+// enterprisePlan reports whether plan, the legacy id of a zone's plan, is
+// the Enterprise plan. It is the one test behind everything polyctl does
+// on Enterprise zones only: the Enterprise items of the presets, the
+// advanced nameservers (Foundation DNS) and the downgrade before a delete.
+// A plan the API did not name is not Enterprise.
+func enterprisePlan(plan string) bool { return plan == planEnterprise }
+
+// enterpriseOnly is the reason of a row skipped on a zone that is not on
+// the Enterprise plan.
+func enterpriseOnly(plan string) string {
+	return fmt.Sprintf("enterprise only (plan=%s)", planLabel(plan))
+}
+
+// enterpriseOnlyNewZone is the reason of the same row in a dry run of a
+// zone that does not exist yet.
+const enterpriseOnlyNewZone = "enterprise only (plan unknown until created)"
+
+// planLabel is a plan as it is printed: "unknown" when the API named none.
+func planLabel(plan string) string {
+	if plan == "" {
+		return "unknown"
+	}
+	return plan
+}
+
 // Cloudflare error codes of the zone endpoints, as observed on the API.
 const (
 	codeInvalidZoneID    = 1001 // a zone that was deleted (HTTP 400); also "Request body is invalid."
@@ -263,8 +288,9 @@ func foundationUnsupported(err error) bool {
 	return e.HasCode(codeNoAdvancedNS)
 }
 
-// noAdvancedNS is the reason shown for an account or zone without the
-// feature.
+// noAdvancedNS is the reason shown for an Enterprise zone whose account or
+// zone has no Foundation DNS. A zone on another plan is never asked: see
+// enterprisePlan.
 const noAdvancedNS = "advanced nameservers are not available to this account or zone"
 
 // readSetting reads one setting by the name `zone setting` accepts.
@@ -306,10 +332,7 @@ func settingError(err error, name, plan string) error {
 	case e.HasCode(codeUndefinedSetting, codeUnknownSetting):
 		return fmt.Errorf("%w: setting %s (see `polyctl cloudflare zone setting list <zone>`): %v", platform.ErrNotFound, name, err)
 	case e.HasCode(codeSettingNotOnPlan):
-		if plan == "" {
-			plan = "unknown"
-		}
-		return fmt.Errorf("%w: setting %s is not supported on plan %s: %v", platform.ErrNotSupported, name, plan, err)
+		return fmt.Errorf("%w: setting %s is not supported on plan %s: %v", platform.ErrNotSupported, name, planLabel(plan), err)
 	}
 	return err
 }

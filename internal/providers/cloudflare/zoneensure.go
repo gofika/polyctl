@@ -56,8 +56,9 @@ type zoneEnsure struct {
 	only   bool
 	domain string
 	create bool // zone create: an existing zone is an error
-	// foundation: try to switch a new zone to advanced nameservers
-	// (Foundation DNS), and, when foundationSet, an existing zone too.
+	// foundation: switch a new zone to advanced nameservers (Foundation
+	// DNS), and, when foundationSet, an existing zone too. Only a zone on
+	// the Enterprise plan is asked; any other is skipped without a request.
 	foundation    bool
 	foundationSet bool
 	items         []presetItem
@@ -185,7 +186,11 @@ func (e *zoneEnsure) zoneSteps() []platform.Step {
 	if e.z != nil {
 		steps := []platform.Step{{Resource: e.resource(""), Action: platform.Unchanged, ID: e.z.ID,
 			Desc: fmt.Sprintf("id=%s status=%s", e.z.ID, e.z.Status)}}
-		if e.foundationSet && e.foundation {
+		switch {
+		case !e.foundationSet || !e.foundation:
+		case !enterprisePlan(e.z.Plan.LegacyID):
+			steps = append(steps, platform.Step{Resource: e.resource("foundation-dns"), Action: platform.Skipped, Desc: enterpriseOnly(e.z.Plan.LegacyID)})
+		default:
 			steps = append(steps, e.foundationExisting())
 		}
 		return steps
@@ -196,7 +201,13 @@ func (e *zoneEnsure) zoneSteps() []platform.Step {
 		Desc:     fmt.Sprintf("account=%s type=full", e.account),
 		Apply:    e.createZone,
 	}}
-	if e.foundation {
+	switch {
+	case !e.foundation:
+	case e.rt.DryRun():
+		// The plan is the one Cloudflare gives the zone when it is created:
+		// as for the Enterprise items of a preset, nothing is planned.
+		steps = append(steps, platform.Step{Resource: e.resource("foundation-dns"), Action: platform.Skipped, Desc: enterpriseOnlyNewZone})
+	default:
 		steps = append(steps, platform.Step{
 			Resource: e.resource("foundation-dns"),
 			Action:   platform.Created,
@@ -234,9 +245,10 @@ func (e *zoneEnsure) createZone(ctx context.Context) (platform.Change, error) {
 	return platform.Change{ID: z.ID, Detail: fmt.Sprintf("id=%s status=%s", z.ID, z.Status)}, nil
 }
 
-// foundationNew switches the zone just created to advanced nameservers. An
-// account that cannot use them keeps the standard nameservers: that is
-// reported as skipped, not a failure.
+// foundationNew switches the zone just created to advanced nameservers,
+// when Cloudflare created it on the Enterprise plan. A zone on another
+// plan, and an Enterprise one without Foundation DNS, keep the standard
+// nameservers: that is reported as skipped, not a failure.
 func (e *zoneEnsure) foundationNew(ctx context.Context) (platform.Change, error) {
 	if !e.created {
 		return platform.Change{Action: platform.Skipped, Detail: "the zone existed already"}, nil
@@ -244,6 +256,9 @@ func (e *zoneEnsure) foundationNew(ctx context.Context) (platform.Change, error)
 	if usesFoundationDNS(e.z.NameServers) {
 		// The account switches it on for new zones by itself.
 		return platform.Change{Action: platform.Unchanged, Detail: "enabled"}, nil
+	}
+	if plan := e.z.Plan.LegacyID; !enterprisePlan(plan) {
+		return platform.Change{Action: platform.Skipped, Detail: enterpriseOnly(plan)}, nil
 	}
 	if c, done, err := e.foundationState(ctx); done || err != nil {
 		if err == nil && c.Action == "" {
@@ -254,8 +269,8 @@ func (e *zoneEnsure) foundationNew(ctx context.Context) (platform.Change, error)
 	return e.enableFoundation(ctx)
 }
 
-// foundationExisting converges an existing zone to advanced nameservers
-// (only when --foundation-dns was given).
+// foundationExisting converges an existing Enterprise zone to advanced
+// nameservers (only when --foundation-dns was given).
 func (e *zoneEnsure) foundationExisting() platform.Step {
 	return platform.Step{
 		Resource: e.resource("foundation-dns"),
@@ -313,7 +328,7 @@ func (e *zoneEnsure) settings(ctx context.Context) ([]platform.Change, error) {
 		// A dry run of a zone that does not exist: nothing can be read.
 		for _, it := range e.items {
 			if it.enterprise {
-				plan.Add(platform.Step{Resource: e.resource("setting/" + it.id), Action: platform.Skipped, Desc: "enterprise only (plan unknown until created)"})
+				plan.Add(platform.Step{Resource: e.resource("setting/" + it.id), Action: platform.Skipped, Desc: enterpriseOnlyNewZone})
 				continue
 			}
 			plan.Add(platform.Step{Resource: e.resource("setting/" + it.id), Action: platform.Updated, Desc: platform.Pending + " -> " + it.want})
@@ -332,7 +347,7 @@ func (e *zoneEnsure) settings(ctx context.Context) ([]platform.Change, error) {
 // rum and Argo have to be read one by one) and returns a step per item.
 func (e *zoneEnsure) settingSteps(ctx context.Context) ([]platform.Step, error) {
 	zoneID, plan := e.z.ID, e.z.Plan.LegacyID
-	enterprise := plan == planEnterprise
+	enterprise := enterprisePlan(plan)
 	listed, err := e.c.api.listSettings(ctx, zoneID)
 	if err != nil {
 		return nil, err
@@ -346,10 +361,7 @@ func (e *zoneEnsure) settingSteps(ctx context.Context) ([]platform.Step, error) 
 		it := it
 		res := e.resource("setting/" + it.id)
 		if it.enterprise && !enterprise {
-			if plan == "" {
-				plan = "unknown"
-			}
-			steps = append(steps, platform.Step{Resource: res, Action: platform.Skipped, Desc: fmt.Sprintf("enterprise only (plan=%s)", plan)})
+			steps = append(steps, platform.Step{Resource: res, Action: platform.Skipped, Desc: enterpriseOnly(plan)})
 			continue
 		}
 		cur := current[it.id]
@@ -377,7 +389,7 @@ func (e *zoneEnsure) settingSteps(ctx context.Context) ([]platform.Step, error) 
 				Apply: func(ctx context.Context) (platform.Change, error) {
 					_, err := e.c.api.writeSetting(ctx, zoneID, it.id, it.want, plan)
 					if errors.Is(err, platform.ErrNotSupported) {
-						return platform.Change{Action: platform.Skipped, Detail: fmt.Sprintf("not supported on plan %s", plan)}, nil
+						return platform.Change{Action: platform.Skipped, Detail: fmt.Sprintf("not supported on plan %s", planLabel(plan))}, nil
 					}
 					if err != nil {
 						return platform.Change{}, err
@@ -401,9 +413,9 @@ func newZoneCreateCmd(rt *app.Runtime) *cobra.Command {
 Cloudflare account: the default account of the login, or the one
 --account names.`,
 			zonePendingHelp,
-			`The new zone is switched to Cloudflare's advanced nameservers, part
-of Foundation DNS, when the account can use them; an account that
-cannot keeps the standard ones, reported as skipped.
+			`A new zone on the Enterprise plan is switched to Cloudflare's advanced
+nameservers, part of Foundation DNS. On any other plan, or without
+Foundation DNS, it keeps the standard ones, reported as skipped.
 --foundation-dns=false does not try.`,
 			`A zone that exists already is an error: "zone ensure" reuses it.`),
 		Example: `  polyctl cloudflare zone create example.com
@@ -431,7 +443,7 @@ cannot keeps the standard ones, reported as skipped.
 			return e.run(cmd.Context(), "cloudflare.zone.create")
 		},
 	}
-	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch the new zone to advanced nameservers (Foundation DNS); =false skips it")
+	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch the new zone to advanced nameservers (Enterprise only); =false skips it")
 	return cmd
 }
 
@@ -465,9 +477,9 @@ can be run again and again.`,
 for an origin without HTTPS. A setting the plan of the zone cannot
 change is reported as skipped.`,
 			`Without --account, the zone is looked for in every enabled account,
-and a missing one is created in the default account. A new zone gets
-advanced nameservers (Foundation DNS), and so does an existing one
-with --foundation-dns. A zone that cannot use them is reported as skipped.`,
+and a missing one is created in the default account. A new Enterprise
+zone gets advanced nameservers (Foundation DNS), an existing one with
+--foundation-dns; on any other plan the switch is reported as skipped.`,
 			zonePendingHelp),
 		Example: `  # create the zone if it is missing, and nothing else
   polyctl cloudflare zone ensure example.com
@@ -517,6 +529,6 @@ with --foundation-dns. A zone that cannot use them is reported as skipped.`,
 	}
 	cmd.Flags().StringVar(&preset, "preset", "", "apply the settings of a preset: optimized")
 	cmd.Flags().StringVar(&ssl, "ssl", "", "SSL mode to set: flexible|strict")
-	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch a new zone to advanced nameservers; pass it to switch an existing zone too")
+	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "advanced nameservers for a new Enterprise zone; pass it to switch an existing one too")
 	return cmd
 }
