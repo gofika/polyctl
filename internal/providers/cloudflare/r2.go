@@ -277,6 +277,9 @@ func r2UnusableWhy(err error) string {
 	if errors.Is(err, platform.ErrNotSupported) {
 		return "R2 is not enabled"
 	}
+	if scope := missingScope(err); scope != "" {
+		return "the browser login lacks the " + scope + " scope"
+	}
 	return "no R2 permission"
 }
 
@@ -416,7 +419,7 @@ func (c *Client) Unbind(ctx context.Context, zone platform.Zone, rec platform.Re
 		return true, nil
 	}
 	if errors.Is(err, platform.ErrUnauthorized) || errors.Is(err, platform.ErrForbidden) {
-		return false, fmt.Errorf("R2 unbind failed: the API token of cloudflare/%s has no R2 permission (%w); %s", c.profile.Name, err, errR2Managed)
+		return false, fmt.Errorf("R2 unbind failed: the credentials of cloudflare/%s have no R2 permission (%w); %s", c.profile.Name, err, errR2Managed)
 	}
 	if errors.Is(err, platform.ErrNotSupported) {
 		return false, fmt.Errorf("R2 unbind failed: R2 is not enabled on the account of cloudflare/%s (%w); %s", c.profile.Name, err, errR2Managed)

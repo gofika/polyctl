@@ -58,6 +58,13 @@ const (
 	scopeZoneSettingsWrite = "zone-settings.write"
 	scopeAccountRead       = "account-settings.read"
 	scopeUserRead          = "user-details.read"
+	scopeZoneWrite         = "zone.write"
+	scopeCacheRulesRead    = "cache-settings.read"
+	scopeCacheRulesWrite   = "cache-settings.write"
+	scopeRedirectsRead     = "dynamic-redirect.read"
+	scopeRedirectsWrite    = "dynamic-redirect.write"
+	scopeR2Read            = "workers-r2.read"
+	scopeR2Write           = "workers-r2.write"
 )
 
 // OAuthRequiredScopes is what every browser login asks for and cannot be
@@ -70,49 +77,72 @@ var OAuthRequiredScopes = []string{scopeZoneRead, scopeDNSRead, scopeDNSWrite, s
 // command that needs a declined one says so (see scopeFor). The OAuth client
 // must declare the same list as its "optional_scopes".
 //
-//	cache.purge            POST  /zones/{id}/purge_cache        cloudflare cache purge
-//	zone-settings.read     GET   /zones/{id}/settings/{name}    cloudflare dev-mode / ssl-mode (show)
-//	zone-settings.write    PATCH /zones/{id}/settings/{name}    cloudflare dev-mode / ssl-mode (set)
-//	account-settings.read  GET   /accounts                      cloudflare account list, account choice at login
-//	user-details.read      GET   /user                          the e-mail shown by whoami and auth list
-var OAuthOptionalScopes = []string{scopeCachePurge, scopeZoneSettingsRead, scopeZoneSettingsWrite, scopeAccountRead, scopeUserRead}
+//	cache.purge             POST  /zones/{id}/purge_cache        cloudflare cache purge
+//	zone-settings.read      GET   /zones/{id}/settings/{name}    cloudflare dev-mode / ssl-mode (show)
+//	zone-settings.write     PATCH /zones/{id}/settings/{name}    cloudflare dev-mode / ssl-mode (set)
+//	account-settings.read   GET   /accounts                      cloudflare account list, account choice at login
+//	user-details.read       GET   /user                          the e-mail shown by whoami and auth list
+//	zone.write              POST  /zones, DELETE /zones/{id}     cloudflare zone create / delete
+//	cache-settings.read     GET   /zones/{id}/rulesets/phases/http_request_cache_settings/entrypoint    cloudflare cache rule list
+//	cache-settings.write    PUT   the same path                  cloudflare cache rule set
+//	dynamic-redirect.read   GET   /zones/{id}/rulesets/phases/http_request_dynamic_redirect/entrypoint  cloudflare redirect rule list
+//	dynamic-redirect.write  PUT   the same path                  cloudflare redirect rule set
+//	workers-r2.read         GET   /accounts/{id}/r2/...          cloudflare r2 bucket list, r2 domain list
+//	workers-r2.write        POST, PUT, DELETE /accounts/{id}/r2/...  cloudflare r2 domain ensure / delete
+//
+// The last seven are mapped by the name of the scope: Cloudflare does not
+// document which requests a scope covers. A request that is refused although
+// its scope was granted is reported as such (see refusedBrowserLogin).
+var OAuthOptionalScopes = []string{
+	scopeCachePurge, scopeZoneSettingsRead, scopeZoneSettingsWrite, scopeAccountRead, scopeUserRead,
+	scopeZoneWrite, scopeCacheRulesRead, scopeCacheRulesWrite, scopeRedirectsRead, scopeRedirectsWrite,
+	scopeR2Read, scopeR2Write,
+}
 
 // scopeFor names the scope a request of the v4 API needs, or "" when the
 // request is not one polyctl maps.
 func scopeFor(method, path string) string {
 	read := method == http.MethodGet || method == http.MethodHead
+	pick := func(r, w string) string {
+		if read {
+			return r
+		}
+		return w
+	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch parts[0] {
 	case "accounts":
 		if len(parts) >= 3 && parts[2] == "r2" {
-			// R2 is not among the scopes of polyctl's OAuth client.
-			return ""
+			return pick(scopeR2Read, scopeR2Write)
 		}
 		return scopeAccountRead
 	case "user":
 		return scopeUserRead
 	case "zones":
 		if len(parts) < 3 {
-			if !read {
-				// Creating and deleting a zone is not among the scopes.
-				return ""
-			}
-			return scopeZoneRead
+			// Creating, deleting and changing a zone itself.
+			return pick(scopeZoneRead, scopeZoneWrite)
 		}
 		switch parts[2] {
 		case "dns_records":
-			if read {
-				return scopeDNSRead
-			}
-			return scopeDNSWrite
+			return pick(scopeDNSRead, scopeDNSWrite)
 		case "purge_cache":
 			return scopeCachePurge
 		case "settings":
-			if read {
-				return scopeZoneSettingsRead
+			return pick(scopeZoneSettingsRead, scopeZoneSettingsWrite)
+		case "rulesets":
+			// /zones/{id}/rulesets/phases/{phase}/entrypoint
+			if len(parts) >= 5 && parts[3] == "phases" {
+				switch parts[4] {
+				case cacheRules.Phase:
+					return pick(scopeCacheRulesRead, scopeCacheRulesWrite)
+				case redirectRules.Phase:
+					return pick(scopeRedirectsRead, scopeRedirectsWrite)
+				}
 			}
-			return scopeZoneSettingsWrite
 		}
+		// The plan of a zone (subscription), Argo Smart Routing and the DNS
+		// settings have no scope among those of the client.
 	}
 	return ""
 }
@@ -600,6 +630,8 @@ func (s *oauthSession) mayHave(scope string) bool {
 type scopeError struct {
 	err error
 	msg string
+	// scope is the scope the request needs.
+	scope string
 }
 
 func (e *scopeError) Error() string { return e.err.Error() + ": " + e.msg }
@@ -620,11 +652,44 @@ func (s *oauthSession) explain(method, path string, err error) error {
 	switch {
 	case len(tok.Scopes) == 0:
 		// Cloudflare did not say what was granted.
-		return &scopeError{err: err, msg: fmt.Sprintf("this needs the %q scope; if it was declined at the login, run `%s` again and approve it", scope, s.loginAgain())}
+		return &scopeError{err: err, scope: scope, msg: fmt.Sprintf("this needs the %q scope; if it was declined at the login, run `%s` again and approve it", scope, s.loginAgain())}
 	case !tok.has(scope):
-		return &scopeError{err: err, msg: fmt.Sprintf("the %q scope was not granted to this login; run `%s` again and approve it", scope, s.loginAgain())}
+		return &scopeError{err: err, scope: scope, msg: fmt.Sprintf("the %q scope was not granted to this login; run `%s` again and approve it", scope, s.loginAgain())}
 	}
 	return err
+}
+
+// missingScope is the scope err says the login lacks (see explain), "" for
+// another error.
+func missingScope(err error) string {
+	var se *scopeError
+	if errors.As(err, &se) {
+		return se.scope
+	}
+	return ""
+}
+
+// refusedBrowserLogin words the refusal of a request of a browser login of
+// profile. what names what was refused ("the cache rules of zone
+// example.com"), permission the API token permission that covers it.
+//
+// A refusal explained by a scope the login lacks keeps that explanation and
+// gains the permission. One that is not is of a login that holds the scope:
+// Cloudflare does not document what a scope covers, so the message says what
+// is known and names the way that works.
+func refusedBrowserLogin(err error, profile, what, permission string) error {
+	if missingScope(err) != "" {
+		return fmt.Errorf("%w (an API token with the %s permission works as well)", err, permission)
+	}
+	held := fmt.Sprintf("the browser login of cloudflare/%s was refused %s", profile, what)
+	var ce *Error
+	if errors.As(err, &ce) {
+		if scope := scopeFor(ce.Method, ce.Path); scope != "" {
+			held = fmt.Sprintf("the browser login of cloudflare/%s holds the %q scope, and Cloudflare still refused %s", profile, scope, what)
+		}
+	}
+	return fmt.Errorf("%s; an API token with the %s permission works (polyctl auth login cloudflare --profile %s --set method=token): %w",
+		held, permission, profile, err)
 }
 
 // userinfo is what the OpenID userinfo endpoint may report. Its fields are
