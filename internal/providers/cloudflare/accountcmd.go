@@ -87,7 +87,7 @@ func accountRows(accounts []account, def, defName string, disabled []string) []a
 
 // accountGrid is the table of account list: * marks the default account.
 func accountGrid(rows []accountRow) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "ID", "ENABLED"}, Empty: "no accounts"}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "ID", "ENABLED"}, Empty: "no accounts", Context: []string{"TYPE"}}
 	for _, r := range rows {
 		name, enabled := r.Name, "no"
 		if r.Default {
@@ -141,8 +141,8 @@ browser login the account-settings.read scope.`),
 					rt.Infof("note: disabled account %s is not visible to the credentials (to forget it: polyctl cloudflare account enable %s)", r.ID, r.ID)
 				}
 			}
-			rt.Infof("%d account(s) via cloudflare/%s, %d enabled, %d disabled", len(rows), s.profile, enabled, len(rows)-enabled)
-			return rt.Render(accountListResult{Profile: s.profile, Accounts: rows}, func() output.Grid { return accountGrid(rows) })
+			title := fmt.Sprintf("%d account(s) via cloudflare/%s, %d enabled, %d disabled", len(rows), s.profile, enabled, len(rows)-enabled)
+			return rt.RenderTitled(title, accountListResult{Profile: s.profile, Accounts: rows}, func() output.Grid { return accountGrid(rows) })
 		},
 	}
 }

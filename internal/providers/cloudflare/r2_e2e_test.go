@@ -598,9 +598,11 @@ func TestR2BucketList(t *testing.T) {
 
 	// --profile lists one account; --wide reads each bucket.
 	e.f.pageSize = 1000
-	code, stdout, _ = e.run("cloudflare", "r2", "bucket", "list", "--profile", "beta", "--wide")
-	if code != cli.ExitOK || !strings.Contains(stdout, "LOCATION") || !strings.Contains(stdout, "media") || !strings.Contains(stdout, "APAC") || strings.Contains(stdout, "assets") {
-		t.Errorf("beta --wide: exit %d, %q", code, stdout)
+	// What its one bucket shares (account, location, jurisdiction,
+	// profile) is in the heading.
+	code, stdout, stderr = e.run("cloudflare", "r2", "bucket", "list", "--profile", "beta", "--wide")
+	if code != cli.ExitOK || !strings.HasPrefix(stdout, "BUCKET  CREATED               STORAGE_CLASS\nmedia ") || !strings.Contains(stderr, ", account acc2, location APAC, jurisdiction default, profile beta\n") || strings.Contains(stdout, "assets") {
+		t.Errorf("beta --wide: exit %d, %q, %q", code, stdout, stderr)
 	}
 
 	// The listing is kept in the inventory: a second one sends no
@@ -687,10 +689,12 @@ func TestR2DomainRouting(t *testing.T) {
 	if code != cli.ExitOK || !strings.Contains(stderr, "bucket assets via cloudflare/beta (local inventory)") || listed {
 		t.Errorf("routed by the inventory: exit %d, %s, requests %v", code, stderr, e.f.requests)
 	}
-	// Table: MIN_TLS is "-" when never set.
-	code, stdout, _ = e.run("cloudflare", "r2", "domain", "list", "assets")
-	if code != cli.ExitOK || !strings.Contains(stdout, "MIN_TLS") || !strings.Contains(stdout, "example.net") || !strings.Contains(stdout, " - ") {
-		t.Errorf("table: %q", stdout)
+	// Table: MIN_TLS, never set, is no column, and the zone the domains
+	// share is in the heading.
+	code, stdout, stderr = e.run("cloudflare", "r2", "domain", "list", "assets")
+	if code != cli.ExitOK || stdout != "DOMAIN           ENABLED  OWNERSHIP  SSL\ncdn.example.net  true     pending    initializing\n" ||
+		!strings.Contains(stderr, "1 custom domain of bucket assets, zone example.net\n") {
+		t.Errorf("table: %q, %q", stdout, stderr)
 	}
 
 	// acme without R2 is skipped, beta still found.

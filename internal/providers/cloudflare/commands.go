@@ -233,32 +233,15 @@ type recordsResult struct {
 	Records []platform.Record `json:"records" yaml:"records"`
 }
 
-// zoneGrid lists zones; those of several accounts are listed with the
-// account of each.
+// zoneGrid lists zones. The account of a zone is context: it is a column
+// when the zones are of several accounts, and in the heading otherwise.
 func zoneGrid(zones []platform.Zone) output.Grid {
-	several := severalAccounts(zones)
-	g := output.Grid{Headers: []string{"NAME", "STATUS", "PLAN", "NAMESERVERS", "ID"}, Empty: "no zones"}
-	if several {
-		g.Headers = []string{"NAME", "ACCOUNT", "STATUS", "PLAN", "NAMESERVERS", "ID"}
-	}
+	g := output.Grid{Headers: []string{"NAME", "ACCOUNT", "STATUS", "PLAN", "NAMESERVERS", "ID"}, Empty: "no zones",
+		Context: []string{"ACCOUNT"}, Optional: []string{"PLAN", "NAMESERVERS"}}
 	for _, z := range zones {
-		row := []string{z.Name}
-		if several {
-			row = append(row, nonEmpty(zoneAccountName(z), zoneAccount(z)))
-		}
-		g.Rows = append(g.Rows, append(row, z.Status, output.Str(z.Extra["plan"]), strings.Join(z.Nameservers, ","), z.ID))
+		g.Rows = append(g.Rows, []string{z.Name, nonEmpty(zoneAccountName(z), zoneAccount(z)), z.Status, output.Str(z.Extra["plan"]), strings.Join(z.Nameservers, ","), z.ID})
 	}
 	return g
-}
-
-// severalAccounts reports whether zones are of more than one account.
-func severalAccounts(zones []platform.Zone) bool {
-	for _, z := range zones[min(1, len(zones)):] {
-		if zoneAccount(z) != zoneAccount(zones[0]) {
-			return true
-		}
-	}
-	return false
 }
 
 func zoneKV(z *platform.Zone) output.Grid {
@@ -275,7 +258,7 @@ func zoneKV(z *platform.Zone) output.Grid {
 }
 
 func recordGrid(recs []platform.Record) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "PROXIED", "ID"}, Empty: "no records"}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "PROXIED", "ID"}, Empty: "no records", Optional: []string{"PROXIED"}}
 	for _, r := range recs {
 		content := r.Value
 		if r.Priority != nil {
@@ -316,8 +299,7 @@ create one.`),
 			Use:   "list",
 			Short: "List the zones of your Cloudflare accounts",
 			Long: help("zones", `List the zones of the profile's Cloudflare login: those of every enabled
-account, or of the one --account names. Zones of several accounts are
-listed with their account.`,
+account, or of the one --account names, with the account of each.`,
 				app.InventoryHelp("zones", "Cloudflare")),
 			Example: `  polyctl cloudflare zone list
 
@@ -331,8 +313,8 @@ listed with their account.`,
 				}
 				profile := sc.profile
 				sort.SliceStable(zones, func(i, j int) bool { return zones[i].Name < zones[j].Name })
-				rt.Infof("%d zone(s) via cloudflare/%s%s", len(zones), profile, cacheNote(cached))
-				return rt.Render(zoneListResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
+				title := fmt.Sprintf("%d zone(s) via cloudflare/%s%s", len(zones), profile, cacheNote(cached))
+				return rt.RenderTitled(title, zoneListResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
 			},
 		},
 		&cobra.Command{
