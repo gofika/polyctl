@@ -299,7 +299,7 @@ func TestAuthListRowsPerAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stdout, _, err := run(t, cfgPath, "auth", "list")
+	stdout, stderr, err := run(t, cfgPath, "auth", "list")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,10 +307,14 @@ func TestAuthListRowsPerAccount(t *testing.T) {
 	if len(lines) != 4 || !strings.Contains(lines[0], "PROFILE") || !strings.Contains(lines[0], "PLATFORM") {
 		t.Fatalf("table = %q", stdout)
 	}
+	// Every account keeps its secrets in the same store: said once.
+	if stderr != "store file\n" || strings.Contains(lines[0], "STORE") {
+		t.Errorf("heading = %q, headers %q", stderr, lines[0])
+	}
 	want := [][]string{
-		{"*", "a", string(fakePlatform), "file", "account=acct-a"},
-		{"*", "a", string(fakePlatform2), "file", "account=acct-a2"},
-		{"b", string(fakePlatform2), "file", "account=acct-b"},
+		{"*", "a", string(fakePlatform), "account=acct-a"},
+		{"*", "a", string(fakePlatform2), "account=acct-a2"},
+		{"b", string(fakePlatform2), "account=acct-b"},
 	}
 	for i, w := range want {
 		if got := strings.Fields(lines[i+1]); strings.Join(got, "|") != strings.Join(w, "|") {

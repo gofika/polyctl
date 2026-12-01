@@ -443,8 +443,9 @@ Details: docs/commands.md#domains`,
 				}
 				return fmt.Errorf("%w: %q", app.ErrDomainUnknown, args[0])
 			}
-			return rt.Render(entries, func() output.Grid {
-				g := output.Grid{Headers: []string{"DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID", "INDEXED"}}
+			title := output.Count(len(entries), "owner", "owners") + " of " + args[0]
+			return rt.RenderTitled(title, entries, func() output.Grid {
+				g := indexGrid("DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID", "INDEXED")
 				for _, e := range entries {
 					g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), string(e.Platform), e.Profile, e.ResourceID, e.UpdatedAt.Format("2006-01-02 15:04")})
 				}
@@ -452,6 +453,12 @@ Details: docs/commands.md#domains`,
 			})
 		},
 	}
+}
+
+// indexGrid is the table of index entries, of domain list and domain which:
+// the kind, platform and profile of an entry say where it comes from.
+func indexGrid(headers ...string) output.Grid {
+	return output.Grid{Headers: headers, Context: []string{"KIND", output.HeaderPlatform, output.HeaderProfile}}
 }
 
 func newDomainIndexCmd(rt *app.Runtime) *cobra.Command {
@@ -514,7 +521,7 @@ func newDomainListCmd(rt *app.Runtime) *cobra.Command {
 		Short: "List the domains and zones of every account",
 		Long: `List the registered domains and the DNS zones in the domain index:
 the name, its kind (domain or zone), the platform, the profile and the
-id of the resource.
+id of the resource. What every row shares is said once, above the table.
 
 The list is the index as it stands; --refresh fetches it from the
 platforms first. --profile and --platform narrow the list.
@@ -579,8 +586,14 @@ Details: docs/commands.md#domains`,
 				}
 				entries = f
 			}
-			if err := rt.Render(entries, func() output.Grid {
-				g := output.Grid{Headers: []string{"DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID"}, Empty: empty}
+			// An empty index is said by the table alone, as before.
+			title := ""
+			if len(entries) > 0 {
+				title = output.Count(len(entries), "entry", "entries") + " in the domain index"
+			}
+			if err := rt.RenderTitled(title, entries, func() output.Grid {
+				g := indexGrid("DOMAIN", "KIND", "PLATFORM", "PROFILE", "RESOURCE ID")
+				g.Empty = empty
 				for _, e := range entries {
 					g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), string(e.Platform), e.Profile, e.ResourceID})
 				}

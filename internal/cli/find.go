@@ -95,7 +95,11 @@ Details: docs/commands.md#finding-resources-by-ip-or-dns-name`,
 // findGrid is the table of find: one row per match, with the console link
 // (and the subnet details of --detail) when wide.
 func findGrid(res *app.FindResult, detail, wide bool) output.Grid {
-	g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "REGION/ZONE", "INTERNAL", "EXTERNAL", "STATE", "NETWORK"}}
+	g := output.Grid{
+		Headers:  []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "REGION/ZONE", "INTERNAL", "EXTERNAL", "STATE", "NETWORK"},
+		Context:  []string{output.HeaderPlatform, output.HeaderProfile, "TYPE", "REGION/ZONE"},
+		Optional: []string{"INTERNAL", "EXTERNAL", "STATE", "NETWORK", "SUBNET", "CIDR", "GATEWAY", "URL"},
+	}
 	if detail {
 		g.Headers = append(g.Headers, "SUBNET", "CIDR", "GATEWAY")
 	}

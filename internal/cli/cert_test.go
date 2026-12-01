@@ -171,9 +171,11 @@ func TestCertEnsureIssuesAndGetShowsIt(t *testing.T) {
 		t.Errorf("privkey = %q, %q, %v", out, stderr, err)
 	}
 	// The inventory knows the certificate.
-	out, _, err = run(t, cfgPath, "inventory", "list", "--type", "certificate")
-	if err != nil || !strings.Contains(out, "local") || !strings.Contains(out, "example.com") {
-		t.Errorf("inventory = %q, %v", out, err)
+	// One row: its type, platform and profile are said in the heading.
+	out, stderr, err = run(t, cfgPath, "inventory", "list", "--type", "certificate")
+	if err != nil || !strings.HasPrefix(out, "NAME ") || !strings.Contains(out, "example.com") ||
+		stderr != "1 resource in the inventory, type certificate, via local\n" {
+		t.Errorf("inventory = %q, %q, %v", out, stderr, err)
 	}
 }
 

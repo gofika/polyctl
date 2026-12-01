@@ -24,7 +24,7 @@ func (t Target) ReportTarget() platform.Target {
 // ChangeGrid is the table of a change report: RESOURCE, ACTION, DETAIL. The
 // detail column falls back to the resource id.
 func ChangeGrid(changes []platform.Change) output.Grid {
-	g := output.Grid{Headers: []string{"RESOURCE", "ACTION", "DETAIL"}}
+	g := output.Grid{Headers: []string{"RESOURCE", "ACTION", "DETAIL"}, Optional: []string{"DETAIL"}}
 	for _, c := range changes {
 		detail := c.Detail
 		if detail == "" {
