@@ -110,26 +110,18 @@ func (p *provider) base() string {
 
 func (*provider) ID() platform.ID      { return platform.Cloudflare }
 func (*provider) DisplayName() string  { return "Cloudflare" }
-func (*provider) LoginSummary() string { return "API token, or approval in the browser" }
+func (*provider) LoginSummary() string { return "approval in the browser, or API token" }
 
 func (*provider) LoginHelp() string {
-	methods := `Methods:
-  token  An API token you create in the dashboard (the default).
-  oauth  Approve polyctl in the browser, for a whole account. On a terminal
-         only. Not open to everybody yet: polyctl's OAuth client is not
-         published, so it works only for members of its publisher's
-         Cloudflare account.`
-	if oauthClientPublic {
-		methods = `Methods:
+	return `Methods:
   oauth  Approve polyctl in the browser, for a whole account (the default
-         on a terminal). On a terminal only.
+         on a terminal). On a terminal only. It does not cover R2: the r2
+         commands need an API token.
   token  An API token you create in the dashboard (the default in
-         scripts).`
-	}
-	return methods + `
+         scripts).
 
 Options (--set key=value):
-  method=token|oauth       how to log in
+  method=oauth|token       how to log in
   token=-                  read the API token from stdin
   account_id=<id>          the default account, where new zones are created
   disabled_accounts=<ids>  accounts (comma-separated) to keep out of every
@@ -139,8 +131,9 @@ The login works on every account its credentials see. A later login keeps
 the method, the default account and the disabled accounts.
 
 On a terminal:
-  The login asks for the token and, when the token sees several accounts,
-  for the default account.
+  The login opens the browser for the approval; with --set method=token it
+  asks for an API token. When the login sees several accounts, it asks for
+  the default account.
 
 In scripts:
   Pass the token in ` + tokenEnv + ` or with --set token=-. A first
@@ -153,8 +146,11 @@ Environment:
 
 // LoginExample is the Example of `auth login cloudflare --help`.
 func (*provider) LoginExample() string {
-	return `  # on a terminal: the login asks for the token
+	return `  # on a terminal: approve polyctl in the browser
   polyctl auth login cloudflare
+
+  # on a terminal: log in with an API token, which the login asks for
+  polyctl auth login cloudflare --set method=token
 
   # in a script: the token on stdin
   echo "$TOKEN" | polyctl auth login cloudflare --set token=-
@@ -282,9 +278,9 @@ func isOAuth(p platform.Profile) bool {
 // --set token selects the API-token method; then CLOUDFLARE_API_TOKEN,
 // returned as methodEnv for askEnvToken to decide on; then an account that
 // is logged in again keeps its method; then the interactive flow uses the
-// browser once polyctl's OAuth client is public, and everything else an
-// API token. The browser needs a person, so it is never chosen, and is
-// refused when asked for, in the non-interactive flow.
+// browser, and the non-interactive flow an API token. The browser needs a
+// person, so it is never chosen, and is refused when asked for, in the
+// non-interactive flow.
 func loginMethod(in platform.LoginInput, pio *prompt.IO) (method, token string, err error) {
 	method = strings.ToLower(strings.TrimSpace(in.Opt(metaMethod, "")))
 	optToken := strings.TrimSpace(in.Opt("token", ""))
@@ -326,7 +322,7 @@ const methodEnv = "\x00env"
 // methodWithoutToken is the method of a login that was given no token:
 // method ("" or token) as given with --set method, then the method of the
 // account that is logged in again, then the browser in the interactive
-// flow once polyctl's OAuth client is public, else an API token.
+// flow, else an API token.
 func methodWithoutToken(in platform.LoginInput, method string) (string, error) {
 	if method == "" {
 		switch {
@@ -335,7 +331,7 @@ func methodWithoutToken(in platform.LoginInput, method string) (string, error) {
 			if isOAuthMethod(in.Existing[metaMethod]) {
 				method = methodOAuth
 			}
-		case oauthClientPublic && in.Interactive:
+		case in.Interactive:
 			method = methodOAuth
 		}
 		if method == methodOAuth {
@@ -368,7 +364,7 @@ func (p *provider) askEnvToken(ctx context.Context, in platform.LoginInput, io *
 		}
 	}
 	var others []prompt.Option
-	if given == "" && (def == methodOAuth || oauthClientPublic) {
+	if given == "" {
 		others = append(others, prompt.Option{Label: "Log in with the browser", Value: methodOAuth})
 	}
 	others = append(others, prompt.Option{Label: "Enter another API token", Value: methodToken})
