@@ -50,7 +50,7 @@ func (e *ensureReplace) decide(o platform.OccupiedName) (bool, error) {
 		return false, o.Ambiguous()
 	}
 	e.rt.Infof("%s holds %d records of other types than %s:", o.FQDN, len(o.Others), strings.Join(o.Types, ", "))
-	_ = output.RenderGrid(e.rt.Stderr, recordGrid(o.Others, e.t.Platform))
+	_ = output.RenderGrid(e.rt.Stderr, "", recordGrid(o.Others, e.t.Platform))
 	opts := []prompt.Option{{Label: fmt.Sprintf("Replace them: delete the %d records, then write %s", len(o.Others), o.What()), Value: replaceThem}}
 	if o.CanKeep() {
 		opts = append(opts, prompt.Option{Label: fmt.Sprintf("Keep them and add %s beside them, as dns add does", o.What()), Value: keepThem})

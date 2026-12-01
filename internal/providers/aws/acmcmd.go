@@ -339,7 +339,7 @@ func renderValidationBlock(rt *app.Runtime, views []acmValidationView) error {
 		return nil
 	}
 	fmt.Fprintln(rt.Stdout, "\n# validation records")
-	return output.RenderGrid(rt.Stdout, validationGrid(views))
+	return output.RenderGrid(rt.Stdout, "", validationGrid(views))
 }
 
 // noteDNSEnsure prints the `dns ensure` commands that write the validation

@@ -625,7 +625,7 @@ func runManage(ctx context.Context, rt *app.Runtime) error {
 			}
 		}
 		fmt.Fprintln(rt.Stderr)
-		if err := output.RenderGrid(rt.Stderr, profileGrid(profileRows(cfg))); err != nil {
+		if err := output.RenderGrid(rt.Stderr, accountsTitle(profileRows(cfg)), profileGrid(profileRows(cfg))); err != nil {
 			return err
 		}
 		fmt.Fprintln(rt.Stderr)
@@ -770,7 +770,7 @@ func manageDetails(ctx context.Context, rt *app.Runtime) error {
 		pairs = append(pairs, "Cached resources", "none (never synced)")
 	}
 	fmt.Fprintln(rt.Stderr)
-	return output.RenderGrid(rt.Stderr, output.KV(pairs...))
+	return output.RenderGrid(rt.Stderr, "", output.KV(pairs...))
 }
 
 func manageUse(ctx context.Context, rt *app.Runtime) error {
@@ -849,7 +849,7 @@ func manageVerify(ctx context.Context, rt *app.Runtime) error {
 		return err
 	}
 	fmt.Fprintln(rt.Stderr)
-	return output.RenderGrid(rt.Stderr, statusGrid(rows))
+	return output.RenderGrid(rt.Stderr, "", statusGrid(rows))
 }
 
 func manageRename(ctx context.Context, rt *app.Runtime) error {

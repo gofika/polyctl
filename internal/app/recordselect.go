@@ -180,7 +180,7 @@ func (rt *Runtime) ConfirmRecordDelete(ctx context.Context, d RecordDelete) erro
 	if rt.Flags.Yes {
 		return nil
 	}
-	_ = output.RenderGrid(rt.Stderr, d.Records)
+	_ = output.RenderGrid(rt.Stderr, output.Count(len(d.Records.Rows), "record", "records"), d.Records)
 	hint := ""
 	if d.Exact != "" && len(d.Records.Rows) > 1 {
 		hint = "to delete one of them only, " + d.Exact
@@ -497,7 +497,7 @@ func (s RecordSelect) list(rt *Runtime, zone, of string, recs []platform.Record)
 // show lists the candidates of an ambiguous selection on stderr.
 func (s RecordSelect) show(rt *Runtime, recs []platform.Record) {
 	if s.Grid != nil {
-		_ = output.RenderGrid(rt.Stderr, s.Grid(recs))
+		_ = output.RenderGrid(rt.Stderr, output.Count(len(recs), "record", "records"), s.Grid(recs))
 		return
 	}
 	for _, r := range recs {

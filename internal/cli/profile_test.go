@@ -308,7 +308,7 @@ func TestAuthListRowsPerAccount(t *testing.T) {
 		t.Fatalf("table = %q", stdout)
 	}
 	// Every account keeps its secrets in the same store: said once.
-	if stderr != "store file\n" || strings.Contains(lines[0], "STORE") {
+	if stderr != "3 accounts, store file\n" || strings.Contains(lines[0], "STORE") {
 		t.Errorf("heading = %q, headers %q", stderr, lines[0])
 	}
 	want := [][]string{

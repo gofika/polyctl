@@ -229,14 +229,51 @@ func TestRenderHeading(t *testing.T) {
 		t.Errorf("empty: heading %q, output %q", head.String(), out.String())
 	}
 
-	// RenderGrid puts the folded values above the table, on the one writer.
+	// No title: folded values alone would not say what they are about, so
+	// the context column stays in the table, unless it is blank.
 	out.Reset()
+	head.Reset()
 	rows = []row{{"example.com", "aws"}}
-	if err := output.RenderGrid(&out, grid()); err != nil {
+	if err := output.Render(&out, &head, output.Table, "", rows, grid); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "via aws\nDOMAIN\nexample.com\n" {
+	if head.String() != "" || out.String() != "DOMAIN       PLATFORM\nexample.com  aws\n" {
+		t.Errorf("untitled: heading %q, output %q", head.String(), out.String())
+	}
+	out.Reset()
+	head.Reset()
+	rows = []row{{"example.com", ""}}
+	if err := output.Render(&out, &head, output.Table, "", rows, grid); err != nil {
+		t.Fatal(err)
+	}
+	if head.String() != "" || out.String() != "DOMAIN\nexample.com\n" {
+		t.Errorf("untitled, blank context: heading %q, output %q", head.String(), out.String())
+	}
+
+	// RenderGrid puts the title and the folded values above the table, on
+	// the one writer; the title is not printed when nothing folds.
+	out.Reset()
+	rows = []row{{"example.com", "aws"}}
+	if err := output.RenderGrid(&out, "1 entry", grid()); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "1 entry, via aws\nDOMAIN\nexample.com\n" {
 		t.Errorf("RenderGrid = %q", out.String())
+	}
+	out.Reset()
+	if err := output.RenderGrid(&out, "", grid()); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "DOMAIN       PLATFORM\nexample.com  aws\n" {
+		t.Errorf("RenderGrid without a title = %q", out.String())
+	}
+	out.Reset()
+	rows = []row{{"example.com", "aws"}, {"example.org", "gcp"}}
+	if err := output.RenderGrid(&out, "2 entries", grid()); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "DOMAIN       PLATFORM\nexample.com  aws\nexample.org  gcp\n" {
+		t.Errorf("RenderGrid, nothing folded = %q", out.String())
 	}
 }
 
