@@ -737,12 +737,12 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 }
 
 // The login help presents the browser as the default on a terminal and
-// says what it does not cover.
+// says what it covers.
 func TestLoginHelpPresentsBrowserLogin(t *testing.T) {
 	p := &provider{}
 	h := strings.Join(strings.Fields(p.LoginHelp()), " ")
 	for _, want := range []string{
-		"oauth Approve polyctl in the browser, for a whole account. On a terminal only, where it is preselected. It covers zones, DNS records, cache purge and zone settings; r2, the rule commands and zone create / delete need an API token.",
+		"oauth Approve polyctl in the browser, for a whole account. On a terminal only, where it is preselected. It always covers zones and DNS records. Cache purge, zone settings, zone create / delete, the rule commands and r2 each need a scope you may decline.",
 		"token An API token you create in the dashboard (the default in scripts).",
 		"method=oauth|token how to log in",
 		"On a terminal: The login asks how to log in: in the browser (preselected at a first login) or with an API token. --set method answers the question.",

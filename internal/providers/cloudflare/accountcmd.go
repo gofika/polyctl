@@ -109,7 +109,8 @@ func newAccountListCmd(rt *app.Runtime) *cobra.Command {
 column ENABLED says whether an account is enabled, and "*" marks the
 default account.`,
 			`The list is read from Cloudflare, so it needs the network, and
-credentials that may list accounts: an API token needs Account:Read.`),
+credentials that may list accounts: an API token needs Account:Read, a
+browser login the account-settings.read scope.`),
 		Example: `  polyctl cloudflare account list
 
   # the accounts of the profile acme, as JSON
