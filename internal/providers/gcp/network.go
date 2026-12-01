@@ -360,7 +360,7 @@ mode, MTU and number of subnetworks.`,
 			if len(rows) == 0 {
 				rt.Infof("note: no VPC networks in %s (gcp/%s)", c.projectsLabel(cmd.Context()), profile)
 			} else {
-				title, said = c.listTitle(cmd.Context(), fmt.Sprintf("%d network(s)", len(rows)), profile)
+				title, said = c.listTitle(cmd.Context(), output.Count(len(rows), "network", "networks"), profile)
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAME", headerProject, "MODE", "ROUTING", "MTU", "SUBNETS"}, Empty: "no networks",
@@ -512,7 +512,7 @@ ranges, purpose and role.`,
 			if len(rows) == 0 {
 				rt.Infof("note: no matching subnetworks in %s (gcp/%s)", c.projectsLabel(ctx), profile)
 			} else {
-				title, said = c.listTitle(ctx, fmt.Sprintf("%d subnetwork(s)", len(rows)), profile)
+				title, said = c.listTitle(ctx, output.Count(len(rows), "subnetwork", "subnetworks"), profile)
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				g := subnetGrid(rows)

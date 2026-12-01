@@ -313,7 +313,7 @@ account, or of the one --account names, with the account of each.`,
 				}
 				profile := sc.profile
 				sort.SliceStable(zones, func(i, j int) bool { return zones[i].Name < zones[j].Name })
-				title := fmt.Sprintf("%d zone(s) via cloudflare/%s%s", len(zones), profile, cacheNote(cached))
+				title := fmt.Sprintf("%s via cloudflare/%s%s", output.Count(len(zones), "zone", "zones"), profile, cacheNote(cached))
 				return rt.RenderTitled(title, zoneListResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
 			},
 		},

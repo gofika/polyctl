@@ -271,10 +271,10 @@ left.`,
 			case len(rows) == 0:
 				rt.Infof("note: no SSL certificates in %s (gcp/%s)", where, profile)
 			default:
-				title, said = c.listTitle(ctx, fmt.Sprintf("%d certificate(s)", len(rows)), profile)
+				title, said = c.listTitle(ctx, output.Count(len(rows), "certificate", "certificates"), profile)
 				if !all {
 					// The title names the scope of --region / --global.
-					title = fmt.Sprintf("%d certificate(s) in %s via gcp/%s", len(rows), where, profile)
+					title = fmt.Sprintf("%s in %s via gcp/%s", output.Count(len(rows), "certificate", "certificates"), where, profile)
 					said = append(said, headerRegion)
 				}
 			}

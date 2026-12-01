@@ -376,20 +376,24 @@ instances of the backend services that pass their health check.`,
 			if len(rows) == 0 {
 				rt.Infof("note: no load balancers in %s (gcp/%s)", c.projectsLabel(ctx), profile)
 			} else {
-				title, said = c.listTitle(ctx, fmt.Sprintf("%d forwarding rule(s)", len(rows)), profile)
+				title, said = c.listTitle(ctx, output.Count(len(rows), "forwarding rule", "forwarding rules"), profile)
 			}
-			return rt.RenderTitled(title, rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, "PROTOCOL", "IP", "PORT", "BACKEND", "HEALTH"}, Empty: "no load balancers",
-					Context: []string{headerProject, headerRegion}, Said: said, Optional: []string{"BACKEND"}}
-				for _, r := range rows {
-					g.Rows = append(g.Rows, []string{r.Name, r.Project, regionCell(r.Region), r.Protocol, r.IPAddress, r.Port, dash(strings.Join(r.Backends, ",")), r.Health})
-				}
-				return g
-			})
+			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGrid(rows, said) })
 		},
 	}
 	sf.registerList(cmd, "load balancers")
 	return cmd
+}
+
+// lbListGrid is the table of load-balancer list. The health of a backend
+// is "-" when it was not read, on every row when none was.
+func lbListGrid(rows []lbRow, said []string) output.Grid {
+	g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, "PROTOCOL", "IP", "PORT", "BACKEND", "HEALTH"}, Empty: "no load balancers",
+		Context: []string{headerProject, headerRegion}, Said: said, Optional: []string{"BACKEND", "HEALTH"}}
+	for _, r := range rows {
+		g.Rows = append(g.Rows, []string{r.Name, r.Project, regionCell(r.Region), r.Protocol, r.IPAddress, r.Port, dash(strings.Join(r.Backends, ",")), r.Health})
+	}
+	return g
 }
 
 // ---------------------------------------------------------------- routing

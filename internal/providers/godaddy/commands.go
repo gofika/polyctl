@@ -180,7 +180,7 @@ nameservers.`,
 				domains = append(domains, d)
 			}
 			sort.Slice(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
-			rt.Infof("%d domain(s) via godaddy/%s%s", len(domains), name, cacheNote(cached))
+			rt.Infof("%s via godaddy/%s%s", output.Count(len(domains), "domain", "domains"), name, cacheNote(cached))
 			return rt.Render(domainResult{Profile: name, Cached: cached, Domains: domains}, func() output.Grid { return domainGrid(domains) })
 		},
 	}

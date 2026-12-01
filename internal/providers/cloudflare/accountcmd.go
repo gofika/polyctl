@@ -141,7 +141,7 @@ browser login the account-settings.read scope.`),
 					rt.Infof("note: disabled account %s is not visible to the credentials (to forget it: polyctl cloudflare account enable %s)", r.ID, r.ID)
 				}
 			}
-			title := fmt.Sprintf("%d account(s) via cloudflare/%s, %d enabled, %d disabled", len(rows), s.profile, enabled, len(rows)-enabled)
+			title := fmt.Sprintf("%s via cloudflare/%s, %d enabled, %d disabled", output.Count(len(rows), "account", "accounts"), s.profile, enabled, len(rows)-enabled)
 			return rt.RenderTitled(title, accountListResult{Profile: s.profile, Accounts: rows}, func() output.Grid { return accountGrid(rows) })
 		},
 	}

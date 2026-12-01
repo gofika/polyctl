@@ -864,23 +864,23 @@ func TestR2BucketListCountsAccountsWithoutABucket(t *testing.T) {
 		}
 		return stderr
 	}
-	if got := list(); !strings.Contains(got, "1 bucket(s) in 2 account(s)") || e.f.count("GET /accounts/acc2/r2/buckets?") != 1 {
+	if got := list(); !strings.Contains(got, "1 bucket in 2 accounts") || e.f.count("GET /accounts/acc2/r2/buckets?") != 1 {
 		t.Errorf("first listing: %s, requests %v", got, e.f.requests)
 	}
 	e.f.reset()
-	if got := list(); !strings.Contains(got, "1 bucket(s) (local inventory)") || strings.Contains(got, "account(s)") || len(e.f.requests) != 0 {
+	if got := list(); !strings.Contains(got, "1 bucket (local inventory)") || strings.Contains(got, " in ") || len(e.f.requests) != 0 {
 		t.Errorf("cached listing: %s, requests %v", got, e.f.requests)
 	}
-	if got := list("--account", "acc2"); !strings.Contains(got, "0 bucket(s) in 1 account(s)") {
+	if got := list("--account", "acc2"); !strings.Contains(got, "0 buckets in 1 account") {
 		t.Errorf("--account: %s", got)
 	}
-	if got := list("--jurisdiction", "eu"); !strings.Contains(got, "in 2 account(s)") {
+	if got := list("--jurisdiction", "eu"); !strings.Contains(got, "in 2 accounts") {
 		t.Errorf("--jurisdiction: %s", got)
 	}
 	// A login without a default account and without a bucket.
 	e.f.accounts["acc1"].buckets = nil
 	e.unbind("both")
-	if got := list("--refresh"); !strings.Contains(got, "0 bucket(s) in 2 account(s)") {
+	if got := list("--refresh"); !strings.Contains(got, "0 buckets in 2 accounts") {
 		t.Errorf("no default account, no bucket: %s", got)
 	}
 }
@@ -897,7 +897,7 @@ func TestR2BucketListSeveralAccounts(t *testing.T) {
 	code, stdout, stderr := e.run("cloudflare", "r2", "bucket", "list", "--profile", "both")
 	// The profile every row shares is in the heading, the accounts are a
 	// column.
-	if code != cli.ExitOK || !strings.HasPrefix(stdout, "ACCOUNT  BUCKET") || !strings.Contains(stderr, "4 bucket(s) in 2 account(s), profile both\n") {
+	if code != cli.ExitOK || !strings.HasPrefix(stdout, "ACCOUNT  BUCKET") || !strings.Contains(stderr, "4 buckets in 2 accounts, profile both\n") {
 		t.Fatalf("bucket list: exit %d, %s%s", code, stdout, stderr)
 	}
 	for _, want := range [][]string{{"acc1", "assets"}, {"acc2", "assets"}, {"acc1", "logs"}, {"acc2", "media"}} {
@@ -927,7 +927,7 @@ func TestR2BucketListSeveralAccounts(t *testing.T) {
 	// A profile of one account says nothing of accounts; an account one
 	// profile listed is not listed again by another.
 	code, stdout, stderr = e.run("cloudflare", "r2", "bucket", "list")
-	if code != cli.ExitOK || !strings.HasPrefix(stdout, "PROFILE  BUCKET  CREATED\n") || strings.Contains(stdout, "both") || !strings.Contains(stderr, "4 bucket(s) (local inventory)\n") {
+	if code != cli.ExitOK || !strings.HasPrefix(stdout, "PROFILE  BUCKET  CREATED\n") || strings.Contains(stdout, "both") || !strings.Contains(stderr, "4 buckets (local inventory)\n") {
 		t.Errorf("every profile: exit %d, %s%s", code, stdout, stderr)
 	}
 	// Another jurisdiction is read live in every enabled account.
@@ -1318,7 +1318,7 @@ func TestAccountListMarksEnabled(t *testing.T) {
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows = %+v", rows)
 	}
-	if !strings.Contains(stderr, "2 account(s) via cloudflare/both, 2 enabled, 0 disabled") {
+	if !strings.Contains(stderr, "2 accounts via cloudflare/both, 2 enabled, 0 disabled") {
 		t.Errorf("stderr = %q", stderr)
 	}
 	code, stdout, _ := e.run("cloudflare", "account", "list", "--profile", "both")
@@ -1344,7 +1344,7 @@ func TestAccountListMarksEnabled(t *testing.T) {
 	if !reflect.DeepEqual(rows, []row{{"acc1", "Acme", "standard", true, true}, {"acc2", "Beta", "standard", false, false}}) {
 		t.Errorf("one disabled: %+v", rows)
 	}
-	if !strings.Contains(stderr, "2 account(s) via cloudflare/both, 1 enabled, 1 disabled") {
+	if !strings.Contains(stderr, "2 accounts via cloudflare/both, 1 enabled, 1 disabled") {
 		t.Errorf("one disabled: stderr %q", stderr)
 	}
 	_, stdout, _ = e.run("cloudflare", "account", "list", "--profile", "both")
@@ -1366,7 +1366,7 @@ func TestAccountListMarksEnabled(t *testing.T) {
 		t.Errorf("unseen account: %+v", rows)
 	}
 	if !strings.Contains(stderr, "note: disabled account acc9 is not visible to the credentials (to forget it: polyctl cloudflare account enable acc9)") ||
-		!strings.Contains(stderr, "3 account(s) via cloudflare/both, 2 enabled, 1 disabled") {
+		!strings.Contains(stderr, "3 accounts via cloudflare/both, 2 enabled, 1 disabled") {
 		t.Errorf("unseen account: stderr %q", stderr)
 	}
 	if code, _, stderr := e.run("cloudflare", "account", "enable", "acc9", "--profile", "both"); code != cli.ExitOK || e.stored("both") != "acc1|Acme|" {
@@ -1985,13 +1985,13 @@ func TestR2AccountALoginCannotUseIsReadThroughAnother(t *testing.T) {
 		if code != cli.ExitOK || !strings.Contains(stdout, `"name": "assets"`) || !strings.Contains(stdout, `"name": "media"`) {
 			t.Errorf("%s: bucket list: exit %d, %s%s", run, code, stdout, stderr)
 		}
-		if run == "synced" && !strings.Contains(stderr, "2 bucket(s) in 2 account(s)") {
+		if run == "synced" && !strings.Contains(stderr, "2 buckets in 2 accounts") {
 			t.Errorf("%s: status line: %s", run, stderr)
 		}
 	}
 	// The login alone lists the one account that answered.
 	code, stdout, stderr := e.run("--refresh", "cloudflare", "r2", "bucket", "list", "--profile", "aaa")
-	if code != cli.ExitOK || !strings.Contains(stdout, "assets") || strings.Contains(stdout, "media") || !strings.Contains(stderr, "1 bucket(s) in 1 account(s)") {
+	if code != cli.ExitOK || !strings.Contains(stdout, "assets") || strings.Contains(stdout, "media") || !strings.Contains(stderr, "1 bucket in 1 account") {
 		t.Errorf("bucket list --profile aaa: exit %d, %s%s", code, stdout, stderr)
 	}
 }

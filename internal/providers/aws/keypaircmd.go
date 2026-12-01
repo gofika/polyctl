@@ -98,7 +98,7 @@ fingerprint and the creation time of each.`,
 				}
 				sortKeyPairs(kps)
 				if cached {
-					rt.Infof("%d key pair(s) via aws/%s (local inventory)", len(kps), profName)
+					rt.Infof("%s via aws/%s (local inventory)", output.Count(len(kps), "key pair", "key pairs"), profName)
 				}
 			}
 			if len(kps) == 0 {
