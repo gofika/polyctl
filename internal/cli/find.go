@@ -101,13 +101,18 @@ Details: docs/commands.md#finding-resources-by-ip-dns-name-or-resource-name`,
 	return cmd
 }
 
-// findMatchCell is the MATCH cell of a match: the field that matched, and
-// that a name matched in part.
+// findMatchCell is the MATCH cell of a match: the field that matched, the
+// name that matched when the NAME cell does not show it, and that a name
+// matched in part.
 func findMatchCell(m platform.FindMatch) string {
-	if m.Match == platform.MatchPartial {
-		return m.MatchedField + " (partial)"
+	cell := m.MatchedField
+	if m.MatchedName != "" {
+		cell += " " + m.MatchedName
 	}
-	return m.MatchedField
+	if m.Match == platform.MatchPartial {
+		cell += " (partial)"
+	}
+	return cell
 }
 
 // findGrid is the table of find: one row per match, with what matched for

@@ -73,6 +73,17 @@ type fakeIPData struct {
 	External []string `json:"external"`
 	Network  string   `json:"network"`
 	Holders  []string `json:"holders,omitempty"`
+	// Label is a name the fake lists the resource under that is not the
+	// name of its row.
+	Label string `json:"label,omitempty"`
+}
+
+func (p *ipFake) MatchNames(t platform.ResourceType, data []byte) []string {
+	var d fakeIPData
+	if t != platform.ResEIP && t != platform.ResLoadBalancer || json.Unmarshal(data, &d) != nil || d.Label == "" {
+		return nil
+	}
+	return []string{d.Label}
 }
 
 func (p *ipFake) DescribeMatch(meta map[string]string, m *platform.FindMatch) error {
@@ -648,6 +659,82 @@ func TestFindNameAndDNS(t *testing.T) {
 	}
 	if _, _, err := run(t, cfgPath, "find", "abc.rds", "-o", "json"); ExitCodeFor(err) != ExitNotFound {
 		t.Errorf("part of a DNS name: %v", err)
+	}
+}
+
+// labeledRes is a fake resource listed under a name that is not the name
+// of its row.
+func labeledRes(rt platform.ResourceType, id, name, label string, external ...string) platform.Resource {
+	r := namedRes(rt, id, name, nil)
+	d := r.Data.(fakeIPData)
+	d.External, d.Label = external, label
+	r.Data = d
+	return r
+}
+
+// A resource is found by a name its list command shows that its row is
+// not named by, and the match says which name that was.
+func TestFindByOtherName(t *testing.T) {
+	dir, cfgPath := setupFind(t)
+	seedFind(t, dir, platform.AWS, "acme", 0,
+		labeledRes(platform.ResEIP, "eip-abc123", "47.1.2.3", "nat-egress", "47.1.2.3"),
+		labeledRes(platform.ResEIP, "eip-def456", "47.1.2.4", ""),
+		// The label of an instance is not a name the fake lists.
+		labeledRes(platform.ResInstance, "i-1", "bastion", "nat-egress"))
+	seedFind(t, dir, platform.GCP, "acme", 0,
+		labeledRes(platform.ResLoadBalancer, "123456", "fr-https-443", "shop-frontend"),
+		labeledRes(platform.ResLoadBalancer, "123457", "shop", "shop"))
+	type row struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		MatchedName string `json:"matched_name"`
+	}
+	for _, tc := range []struct{ query, want, name, matched string }{
+		{"NAT-egress", "eip-abc123=name/exact", "47.1.2.3", "nat-egress"},
+		{"nat", "eip-abc123=name/partial", "47.1.2.3", "nat-egress"},
+		{"eip-abc123", "eip-abc123=id/exact", "47.1.2.3", ""},
+		{"shop-frontend", "123456=name/exact", "fr-https-443", "shop-frontend"},
+		{"fr-https-443", "123456=name/exact", "fr-https-443", ""},
+		{"shop", "123457=name/exact 123456=name/partial", "shop", ""},
+	} {
+		stdout, _, err := run(t, cfgPath, "find", tc.query, "-o", "json")
+		r := decodeFind(t, stdout)
+		if err != nil || matchIDs(r) != tc.want {
+			t.Errorf("%s = %s, %v; want %s", tc.query, matchIDs(r), err, tc.want)
+			continue
+		}
+		var out struct {
+			Matches []row `json:"matches"`
+		}
+		if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+			t.Fatal(err)
+		}
+		if m := out.Matches[0]; m.Name != tc.name || m.MatchedName != tc.matched {
+			t.Errorf("%s: name %q, matched_name %q; want %q, %q", tc.query, m.Name, m.MatchedName, tc.name, tc.matched)
+		}
+	}
+	// The address of an EIP still matches whole only.
+	if _, _, err := run(t, cfgPath, "find", "47.1"); ExitCodeFor(err) != ExitNotFound {
+		t.Errorf("part of an address: %v", err)
+	}
+	// The table shows the name that matched next to what matched.
+	stdout, _, err := run(t, cfgPath, "find", "shop-front")
+	if err != nil || !strings.Contains(stdout, "fr-https-443  name shop-frontend (partial)  ") {
+		t.Errorf("table = %q, %v", stdout, err)
+	}
+	stdout, _, _ = run(t, cfgPath, "find", "nat-egress")
+	if !strings.Contains(stdout, "47.1.2.3  name nat-egress  ") {
+		t.Errorf("table = %q", stdout)
+	}
+}
+
+// The dot a DNS name may end with does not keep a name from matching.
+func TestFindNameTrailingDot(t *testing.T) {
+	dir, cfgPath := setupFind(t)
+	seedNames(t, dir)
+	stdout, _, err := run(t, cfgPath, "find", "bastion.", "-o", "json")
+	if r := decodeFind(t, stdout); err != nil || matchIDs(r) != "5566778899=name/exact" {
+		t.Errorf("bastion. = %s, %v", matchIDs(r), err)
 	}
 }
 

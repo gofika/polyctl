@@ -97,6 +97,45 @@ func TestMatchResourceName(t *testing.T) {
 	}
 }
 
+func TestFindQueryMatchResource(t *testing.T) {
+	for _, tc := range []struct {
+		query, id, name string
+		more            []string
+		field, how      string
+		matched         string
+	}{
+		{query: "web-1", id: "i-1", name: "Web-1", field: MatchedName, how: MatchExact},
+		// The dot a DNS name may end with is not a part of a name.
+		{query: "web-1.", id: "i-1", name: "web-1", field: MatchedName, how: MatchExact},
+		{query: "web.", id: "i-1", name: "prod-web-1", field: MatchedName, how: MatchPartial},
+		{query: "i-1.", id: "i-1", name: "web", field: MatchedID, how: MatchExact},
+		// A name that ends with the dot matches as it is.
+		{query: "web-1.", id: "i-1", name: "web-1.", field: MatchedName, how: MatchExact},
+		// A query that cannot be a DNS name keeps its dot.
+		{query: "prod api.", id: "i-1", name: "prod api"},
+		// The other names a row is listed under.
+		{query: "nat-egress", id: "eip-1", name: "47.1.2.3", more: []string{"NAT-egress"}, field: MatchedName, how: MatchExact, matched: "NAT-egress"},
+		{query: "nat", id: "eip-1", name: "47.1.2.3", more: []string{"nat-egress"}, field: MatchedName, how: MatchPartial, matched: "nat-egress"},
+		{query: "47.1", id: "eip-1", name: "47.1.2.3", more: []string{"nat-egress"}},
+		{query: "eip-1", id: "eip-1", name: "47.1.2.3", more: []string{"nat-egress"}, field: MatchedID, how: MatchExact},
+		// An exact match wins over a partial one, the name of the row over
+		// the other names.
+		{query: "shop", id: "1", name: "fr-shop-443", more: []string{"shop"}, field: MatchedName, how: MatchExact, matched: "shop"},
+		{query: "shop", id: "1", name: "fr-shop-443", more: []string{"shop-frontend"}, field: MatchedName, how: MatchPartial},
+		{query: "shop", id: "1", name: "shop", more: []string{"shop"}, field: MatchedName, how: MatchExact},
+		{query: "shop", id: "1", name: "fr-1", more: []string{"", "other"}},
+	} {
+		q, err := ParseFindQuery(tc.query)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.query, err)
+		}
+		field, how, matched, ok := q.MatchResource(tc.id, tc.name, tc.more...)
+		if field != tc.field || how != tc.how || matched != tc.matched || ok != (tc.field != "") {
+			t.Errorf("%q on %q/%q %v = %q, %q, %q, %v; want %q, %q, %q", tc.query, tc.id, tc.name, tc.more, field, how, matched, ok, tc.field, tc.how, tc.matched)
+		}
+	}
+}
+
 func TestIPAddrAndSet(t *testing.T) {
 	for in, want := range map[string]string{
 		"10.0.0.1":            "10.0.0.1",

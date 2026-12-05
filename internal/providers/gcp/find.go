@@ -390,6 +390,19 @@ func (*provider) FindTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResInstance, platform.ResLoadBalancer, platform.ResEIP}
 }
 
+// MatchNames gives find the load balancer of a forwarding rule: its row
+// is named by the rule, and `lb list` shows the load balancer.
+func (*provider) MatchNames(t platform.ResourceType, data []byte) []string {
+	if t != platform.ResLoadBalancer {
+		return nil
+	}
+	var f ForwardingRule
+	if json.Unmarshal(data, &f) != nil || f.LoadBalancer == "" || f.LoadBalancer == f.Name {
+		return nil
+	}
+	return []string{f.LoadBalancer}
+}
+
 // matchedIface returns the interface of an instance holding the matched
 // address, else the first one.
 func matchedIface(i Instance, m *platform.FindMatch) *NetIface {

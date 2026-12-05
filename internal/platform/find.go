@@ -272,6 +272,39 @@ func MatchResourceName(query, id, name string) (field, how string, ok bool) {
 	return MatchedName, MatchPartial, true
 }
 
+// MatchResource compares the query with an inventory row: its id, its name
+// and the other names the row is listed under (MatchNamer), each as
+// MatchResourceName does. An exact match wins over a partial one, the name
+// of the row over the other names. matched is the name that matched when
+// it is not the name of the row, else "". A query that can be a DNS name
+// and ends with a dot is compared without the dot as well, as it is with
+// the DNS names.
+func (q FindQuery) MatchResource(id, name string, more ...string) (field, how, matched string, ok bool) {
+	queries := []string{q.Name}
+	if t := strings.TrimSuffix(q.Name, "."); q.Kind == FindDNS && t != q.Name {
+		queries = append(queries, t)
+	}
+	for i, n := range append([]string{name}, more...) {
+		for _, query := range queries {
+			f, h, hit := MatchResourceName(query, id, n)
+			if !hit {
+				continue
+			}
+			other := ""
+			if i > 0 && f == MatchedName {
+				other = strings.TrimSpace(n)
+			}
+			if h == MatchExact {
+				return f, h, other, true
+			}
+			if !ok {
+				field, how, matched, ok = f, h, other, true
+			}
+		}
+	}
+	return field, how, matched, ok
+}
+
 // Fields a find match names in matched_field.
 const (
 	MatchedInternalIP = "internal_ip"
@@ -312,7 +345,11 @@ type FindMatch struct {
 	MatchedField string `json:"matched_field" yaml:"matched_field"`
 	// Match says how a match by name or id compares with the query:
 	// MatchExact or MatchPartial. Empty for a match by address or DNS name.
-	Match       string   `json:"match,omitempty" yaml:"match,omitempty"`
+	Match string `json:"match,omitempty" yaml:"match,omitempty"`
+	// MatchedName is the name that matched when it is not Name: a name the
+	// list command of the resource shows that its inventory row is not
+	// named by (MatchNamer).
+	MatchedName string   `json:"matched_name,omitempty" yaml:"matched_name,omitempty"`
 	InternalIPs []string `json:"internal_ips" yaml:"internal_ips"`
 	ExternalIPs []string `json:"external_ips" yaml:"external_ips"`
 	DNSNames    []string `json:"dns_names,omitempty" yaml:"dns_names,omitempty"`
@@ -391,6 +428,16 @@ type IPSource interface {
 // stored data m.Data, without the network. meta is the account's metadata.
 type MatchDescriber interface {
 	DescribeMatch(meta map[string]string, m *FindMatch) error
+}
+
+// MatchNamer is implemented by IPSource providers whose list commands show
+// a name that is not the name of the inventory row (the name of an Alibaba
+// Cloud EIP, whose row is named by its address; the load balancer of a
+// Google Cloud forwarding rule, whose row is named by the rule). It
+// returns those names from the stored data of a row, for find to compare
+// with a query as it does the name of the row; none for the other types.
+type MatchNamer interface {
+	MatchNames(t ResourceType, data []byte) []string
 }
 
 // ConsoleLinker is implemented by providers that know the web console page

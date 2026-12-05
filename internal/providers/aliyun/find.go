@@ -392,6 +392,19 @@ func (*provider) FindTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResInstance, platform.ResLoadBalancer, platform.ResEIP}
 }
 
+// MatchNames gives find the name of an EIP: its row is named by its
+// address, and `eip list` shows the name.
+func (*provider) MatchNames(t platform.ResourceType, data []byte) []string {
+	if t != platform.ResEIP {
+		return nil
+	}
+	var e eipAddress
+	if json.Unmarshal(data, &e) != nil || e.Name == "" {
+		return nil
+	}
+	return []string{e.Name}
+}
+
 // matchedIface returns the interface of an instance holding the matched
 // address, else the primary one.
 func (in Instance) matchedIface(m *platform.FindMatch) *netIface {

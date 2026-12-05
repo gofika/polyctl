@@ -255,3 +255,35 @@ func TestFindAliyunSyncWithoutNetworkInterfaces(t *testing.T) {
 		t.Errorf("rows = %v, want i-hk2 only (i-hk1 and i-sh1 are gone)", ids)
 	}
 }
+
+// An EIP is named by its address in the inventory; find gets the name
+// `eip list` shows from MatchNames.
+func TestMatchNamesEIP(t *testing.T) {
+	r := eipAddress{AllocationID: "eip-abc123", IP: "47.1.2.3", Name: "nat-egress"}.resource()
+	data, err := json.Marshal(r.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &provider{}
+	names := p.MatchNames(platform.ResEIP, data)
+	if r.Name != "47.1.2.3" || len(names) != 1 || names[0] != "nat-egress" {
+		t.Fatalf("row name %q, names %v", r.Name, names)
+	}
+	for query, want := range map[string]string{"NAT-egress": "name/exact/nat-egress", "nat": "name/partial/nat-egress", "eip-abc123": "id/exact/", "47.1": "//"} {
+		q, err := platform.ParseFindQuery(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		field, how, matched, _ := q.MatchResource(r.ID, r.Name, names...)
+		if got := field + "/" + how + "/" + matched; got != want {
+			t.Errorf("%s = %s, want %s", query, got, want)
+		}
+	}
+	unnamed, _ := json.Marshal(eipAddress{AllocationID: "eip-1", IP: "47.1.2.4", Description: "spare"})
+	if n := p.MatchNames(platform.ResEIP, unnamed); len(n) != 0 {
+		t.Errorf("EIP without a name: %v", n)
+	}
+	if n := p.MatchNames(platform.ResInstance, data); len(n) != 0 {
+		t.Errorf("instance: %v", n)
+	}
+}
