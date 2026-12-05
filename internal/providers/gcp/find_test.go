@@ -190,3 +190,40 @@ func TestFindSyncAndSearch(t *testing.T) {
 		t.Errorf("failed detail = %+v %+v", res.Matches, res.Errors)
 	}
 }
+
+// A forwarding rule is named by itself in the inventory; find gets the
+// load balancer `lb list` shows from MatchNames.
+func TestMatchNamesLoadBalancer(t *testing.T) {
+	r := ForwardingRule{ID: "123456", Name: "fr-https-443", LoadBalancer: "shop-frontend"}.resource()
+	data, err := json.Marshal(r.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &provider{}
+	names := p.MatchNames(platform.ResLoadBalancer, data)
+	if r.Name != "fr-https-443" || len(names) != 1 || names[0] != "shop-frontend" {
+		t.Fatalf("row name %q, names %v", r.Name, names)
+	}
+	for query, want := range map[string]string{"Shop-Frontend": "name/exact/shop-frontend", "shop": "name/partial/shop-frontend",
+		"fr-https-443": "name/exact/", "https": "name/partial/", "123456": "id/exact/", "1234": "//"} {
+		q, err := platform.ParseFindQuery(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		field, how, matched, _ := q.MatchResource(r.ID, r.Name, names...)
+		if got := field + "/" + how + "/" + matched; got != want {
+			t.Errorf("%s = %s, want %s", query, got, want)
+		}
+	}
+	// A rule that is its own load balancer, or a row of an older version,
+	// has no other name; nor has another type.
+	for _, f := range []ForwardingRule{{ID: "1", Name: "fr-1", LoadBalancer: "fr-1"}, {ID: "2", Name: "fr-2"}} {
+		b, _ := json.Marshal(f)
+		if n := p.MatchNames(platform.ResLoadBalancer, b); len(n) != 0 {
+			t.Errorf("%s: %v", f.Name, n)
+		}
+	}
+	if n := p.MatchNames(platform.ResInstance, data); len(n) != 0 {
+		t.Errorf("instance: %v", n)
+	}
+}

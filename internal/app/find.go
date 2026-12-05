@@ -376,24 +376,33 @@ func (rt *Runtime) findLookup(ctx context.Context, cfg *config.Config, db *inven
 
 // findByName adds the resources of the accounts whose id or name matches
 // the query (platform.MatchResourceName) and that the index lookup did not
-// already find (seen). It is the one place a name is matched: every
-// provider stores the name its list commands show in the name of the row.
+// already find (seen). It is the one place a name is matched: a provider
+// stores the name its list commands show in the name of the row, and gives
+// the names it shows that are not (platform.MatchNamer).
 func (rt *Runtime) findByName(ctx context.Context, cfg *config.Config, db *inventory.DB, q platform.FindQuery, accounts []findAccount, seen map[matchKey]bool, res *FindResult) error {
 	for _, a := range accounts {
+		var namer platform.MatchNamer
+		if prov, err := platform.Get(a.ref.Platform); err == nil {
+			namer, _ = prov.(platform.MatchNamer)
+		}
 		for _, t := range a.types {
 			rows, err := db.List(ctx, inventory.Query{Platform: a.ref.Platform, Profile: a.ref.Profile, Type: t})
 			if err != nil {
 				return err
 			}
 			for _, r := range rows {
-				field, how, ok := platform.MatchResourceName(q.Name, r.ID, r.Name)
+				var more []string
+				if namer != nil {
+					more = namer.MatchNames(r.Type, r.Data)
+				}
+				field, how, matched, ok := q.MatchResource(r.ID, r.Name, more...)
 				k := matchKey{r.Platform, r.Profile, r.Type, r.ID}
 				if !ok || seen[k] {
 					continue
 				}
 				seen[k] = true
 				m := platform.FindMatch{Platform: r.Platform, Profile: r.Profile, Type: r.Type, ID: r.ID, Name: r.Name,
-					MatchedField: field, Match: how, Data: r.Data}
+					MatchedField: field, Match: how, MatchedName: matched, Data: r.Data}
 				rt.describeMatch(cfg, &m)
 				res.Matches = append(res.Matches, m)
 			}
