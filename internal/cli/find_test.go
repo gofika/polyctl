@@ -426,8 +426,10 @@ func TestFindUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{"find"},
 		{"find", "a", "b"},
-		{"find", "not a host"},
-		{"find", "https://example.com/"},
+		{"find", ""},
+		{"find", "  "},
+		{"find", "tab\there"},
+		{"find", strings.Repeat("a", 257)},
 		{"find", "10.0.0.1", "--refresh", "--offline"},
 		{"find", "10.0.0.1", "--detail", "--offline"},
 		{"find", "10.0.0.1", "--platform", "nope"},
@@ -500,5 +502,235 @@ func TestFindRefreshKeepsFailedRegion(t *testing.T) {
 	}
 	if stdout, _, err := run(t, cfgPath, "find", "10.0.0.1", "-o", "json"); err != nil || len(decodeFind(t, stdout).Matches) != 1 {
 		t.Errorf("synced region: %s, %v", stdout, err)
+	}
+}
+
+// namedRes is a fake resource with a name of its own.
+func namedRes(rt platform.ResourceType, id, name string, internal []string, dns ...string) platform.Resource {
+	r := fakeIPRes(rt, id, internal, nil, dns...)
+	r.Name = name
+	return r
+}
+
+// seedNames stores named resources on three accounts of two platforms.
+func seedNames(t *testing.T, dir string) {
+	t.Helper()
+	seedFind(t, dir, platform.AWS, "acme", 0,
+		namedRes(platform.ResInstance, "i-0aaa", "Web-1", []string{"10.0.0.1"}),
+		namedRes(platform.ResInstance, "i-0bbb", "prod-web-10", []string{"10.0.0.2"}),
+		namedRes(platform.ResInstance, "i-0ccc", "Prod API (blue)", []string{"10.0.0.3"}),
+		namedRes(platform.ResInstance, "i-0ddd", "", []string{"10.0.0.4"}),
+		namedRes(platform.ResLoadBalancer, "arn:aws:elb:lb/web-1", "web-1", nil, "web-1.elb.example.com"),
+		namedRes(platform.ResEIP, "eipalloc-1", "203.0.113.10", nil),
+		namedRes(platform.ResDBInstance, "r1/orders", "orders", nil, "orders.abc.rds.example.com"))
+	seedFind(t, dir, platform.AWS, "lab", 0,
+		namedRes(platform.ResInstance, "i-0eee", "web-1", []string{"10.1.0.1"}))
+	seedFind(t, dir, platform.GCP, "acme", 0,
+		namedRes(platform.ResInstance, "4455667788", "web-1", []string{"10.2.0.1"}),
+		namedRes(platform.ResEIP, "9900112233", "web-1-ip", []string{"10.2.0.9"}),
+		// A host name of the instance that is the name of another one.
+		namedRes(platform.ResInstance, "5566778899", "bastion", []string{"10.2.0.2"}, "orders"))
+}
+
+func matchIDs(r findJSON) string {
+	ids := make([]string, 0, len(r.Matches))
+	for _, m := range r.Matches {
+		ids = append(ids, m.ID+"="+m.MatchedField+"/"+m.Match)
+	}
+	return strings.Join(ids, " ")
+}
+
+func TestFindByName(t *testing.T) {
+	dir, cfgPath := setupFind(t)
+	seedNames(t, dir)
+
+	// A name that is also a DNS label: every resource of that name on every
+	// platform and profile, exact matches before the names that contain it.
+	stdout, stderr, err := run(t, cfgPath, "find", "web-1", "-o", "json")
+	if err != nil {
+		t.Fatalf("find: %v (%s)", err, stderr)
+	}
+	r := decodeFind(t, stdout)
+	want := "i-0aaa=name/exact arn:aws:elb:lb/web-1=name/exact i-0eee=name/exact 4455667788=name/exact " +
+		"i-0bbb=name/partial 9900112233=name/partial"
+	if r.Kind != "dns" || r.Query != "web-1" || matchIDs(r) != want {
+		t.Errorf("web-1: kind %s, query %q, matches %s", r.Kind, r.Query, matchIDs(r))
+	}
+	if m := r.Matches[0]; m.Name != "Web-1" || m.Network != "net-i-0aaa" || len(m.InternalIPs) != 1 ||
+		m.URL != "https://console.example/aws/instance/i-0aaa?account=111" {
+		t.Errorf("match 0 = %+v", m)
+	}
+	if !strings.Contains(stderr, "matched 6 resource(s) (local inventory, synced") {
+		t.Errorf("stderr = %q", stderr)
+	}
+
+	// Mixed case, and --platform / --profile narrow it.
+	stdout, _, err = run(t, cfgPath, "find", "WEB-1", "--platform", "gcp", "-o", "json")
+	if r := decodeFind(t, stdout); err != nil || matchIDs(r) != "4455667788=name/exact 9900112233=name/partial" {
+		t.Errorf("WEB-1 on gcp = %s, %v", matchIDs(r), err)
+	}
+	stdout, _, err = run(t, cfgPath, "find", "web-1", "--profile", "lab", "-o", "json")
+	if r := decodeFind(t, stdout); err != nil || matchIDs(r) != "i-0eee=name/exact" {
+		t.Errorf("web-1 in lab = %s, %v", matchIDs(r), err)
+	}
+
+	// A part of a name only.
+	stdout, _, err = run(t, cfgPath, "find", "prod", "-o", "json")
+	if r := decodeFind(t, stdout); err != nil || matchIDs(r) != "i-0ccc=name/partial i-0bbb=name/partial" {
+		t.Errorf("prod = %s, %v", matchIDs(r), err)
+	}
+
+	// A name with characters no DNS name has.
+	stdout, _, err = run(t, cfgPath, "find", " prod api (BLUE) ", "-o", "json")
+	if r := decodeFind(t, stdout); err != nil || r.Kind != "name" || r.Query != "prod api (BLUE)" || matchIDs(r) != "i-0ccc=name/exact" {
+		t.Errorf("name with spaces = %+v, %v", r, err)
+	}
+	stdout, _, err = run(t, cfgPath, "find", "api (", "-o", "json")
+	if r := decodeFind(t, stdout); err != nil || matchIDs(r) != "i-0ccc=name/partial" {
+		t.Errorf("part with spaces = %s, %v", matchIDs(r), err)
+	}
+
+	if calls := ipState.callList(); len(calls) != 0 {
+		t.Errorf("find used the network: %v", calls)
+	}
+}
+
+func TestFindByID(t *testing.T) {
+	dir, cfgPath := setupFind(t)
+	seedNames(t, dir)
+	for query, want := range map[string]string{
+		"i-0aaa":               "i-0aaa=id/exact",
+		"I-0AAA":               "i-0aaa=id/exact",
+		"i-0ddd":               "i-0ddd=id/exact", // an instance without a name
+		"4455667788":           "4455667788=id/exact",
+		"arn:aws:elb:lb/web-1": "arn:aws:elb:lb/web-1=id/exact",
+		"eipalloc-1":           "eipalloc-1=id/exact",
+	} {
+		stdout, _, err := run(t, cfgPath, "find", query, "-o", "json")
+		if r := decodeFind(t, stdout); err != nil || matchIDs(r) != want {
+			t.Errorf("%s = %s, %v; want %s", query, matchIDs(r), err, want)
+		}
+	}
+	// An id never matches in part, nor does an address that stands in for
+	// the name of a resource without one.
+	for _, query := range []string{"i-0a", "i-0", "445566", "eipalloc", "203.0.113", "0aaa"} {
+		stdout, _, err := run(t, cfgPath, "find", query, "-o", "json")
+		if r := decodeFind(t, stdout); ExitCodeFor(err) != ExitNotFound || len(r.Matches) != 0 {
+			t.Errorf("%s = %s, exit %d", query, matchIDs(r), ExitCodeFor(err))
+		}
+	}
+}
+
+// A query that is the DNS name of one resource and the name of another
+// finds both; a resource that holds it both ways is listed once, as the
+// holder of the DNS name.
+func TestFindNameAndDNS(t *testing.T) {
+	dir, cfgPath := setupFind(t)
+	seedNames(t, dir)
+	stdout, _, err := run(t, cfgPath, "find", "Orders", "-o", "json")
+	r := decodeFind(t, stdout)
+	if err != nil || matchIDs(r) != "r1/orders=name/exact 5566778899=dns_name/" {
+		t.Errorf("orders = %s, %v", matchIDs(r), err)
+	}
+	seedFind(t, dir, platform.AWS, "lab", 0, namedRes(platform.ResLoadBalancer, "lb-9", "edge.example.com", nil, "edge.example.com"))
+	stdout, _, err = run(t, cfgPath, "find", "edge.example.com.", "-o", "json")
+	if r := decodeFind(t, stdout); err != nil || matchIDs(r) != "lb-9=dns_name/" {
+		t.Errorf("edge = %s, %v", matchIDs(r), err)
+	}
+	// The whole DNS name still matches as before, and a part of it is not
+	// a part of a name.
+	stdout, _, err = run(t, cfgPath, "find", "orders.abc.rds.example.com", "-o", "json")
+	if r := decodeFind(t, stdout); err != nil || matchIDs(r) != "r1/orders=endpoint/" {
+		t.Errorf("endpoint = %s, %v", matchIDs(r), err)
+	}
+	if _, _, err := run(t, cfgPath, "find", "abc.rds", "-o", "json"); ExitCodeFor(err) != ExitNotFound {
+		t.Errorf("part of a DNS name: %v", err)
+	}
+}
+
+func TestFindByNameTable(t *testing.T) {
+	dir, cfgPath := setupFind(t)
+	seedNames(t, dir)
+	stdout, _, err := run(t, cfgPath, "find", "web-1", "--profile", "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	if h := strings.Join(strings.Fields(lines[0]), "|"); h != "PLATFORM|PROFILE|TYPE|NAME|MATCH|REGION/ZONE|INTERNAL|STATE|NETWORK" {
+		t.Errorf("headers = %q", h)
+	}
+	var got []string
+	for _, l := range lines[1:] {
+		f := strings.Fields(l)
+		i := 4
+		for !strings.HasPrefix(f[i], "r1") {
+			i++
+		}
+		got = append(got, f[0]+" "+f[2]+" "+strings.Join(f[3:i], " "))
+	}
+	want := []string{
+		"aws instance Web-1 name",
+		"aws load_balancer web-1 name",
+		"gcp instance web-1 name",
+		"aws instance prod-web-10 name (partial)",
+		"gcp eip web-1-ip name (partial)",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("rows =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// A match by id shows the name of the resource and says the id matched.
+	stdout, _, _ = run(t, cfgPath, "find", "i-0aaa")
+	if f := strings.Fields(strings.Split(stdout, "\n")[1]); len(f) < 5 || f[3] != "Web-1" || f[4] != "id" {
+		t.Errorf("id row = %q", stdout)
+	}
+	// A match by DNS name says so; a query by address has no MATCH column.
+	stdout, _, _ = run(t, cfgPath, "find", "web-1.elb.example.com")
+	if f := strings.Fields(strings.Split(stdout, "\n")[1]); len(f) < 5 || f[4] != "dns_name" {
+		t.Errorf("dns row = %q", stdout)
+	}
+	stdout, _, _ = run(t, cfgPath, "find", "10.0.0.1")
+	if strings.Contains(stdout, "MATCH") {
+		t.Errorf("address table = %q", stdout)
+	}
+}
+
+func TestFindByNameNoMatch(t *testing.T) {
+	dir, cfgPath := setupFind(t)
+	seedNames(t, dir)
+	stdout, _, err := run(t, cfgPath, "find", "no such box", "-o", "json")
+	if ExitCodeFor(err) != ExitNotFound {
+		t.Fatalf("exit = %d (%v)", ExitCodeFor(err), err)
+	}
+	if r := decodeFind(t, stdout); r.Kind != "name" || len(r.Matches) != 0 || r.Matches == nil || r.Hint != app.FindHintRefresh {
+		t.Errorf("result = %+v", r)
+	}
+	// The command to run again is one a shell reads as one argument.
+	for _, want := range []string{"no resource found for no such box in the local inventory", "polyctl find 'no such box' --refresh"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	stdout, _, err = run(t, cfgPath, "find", "no such box")
+	if ExitCodeFor(err) != ExitNotFound || !strings.HasPrefix(stdout, "PLATFORM") || !strings.Contains(stdout, "MATCH") {
+		t.Errorf("empty table = %q, %v", stdout, err)
+	}
+	// A name of an account that is not selected is not found.
+	if _, _, err := run(t, cfgPath, "find", "bastion", "--platform", "aws"); ExitCodeFor(err) != ExitNotFound {
+		t.Errorf("--platform aws: %v", err)
+	}
+}
+
+// --refresh fetches first, then the name is looked up in what was stored.
+func TestFindByNameRefresh(t *testing.T) {
+	_, cfgPath := setupFind(t)
+	ipState.resources["acme/aws"] = map[platform.ResourceType][]platform.Resource{
+		platform.ResInstance: {namedRes(platform.ResInstance, "i-1", "Batch Runner", []string{"10.0.0.1"})},
+	}
+	if _, _, err := run(t, cfgPath, "find", "batch runner"); ExitCodeFor(err) != ExitNotFound {
+		t.Fatalf("before the sync: %v", err)
+	}
+	stdout, stderr, err := run(t, cfgPath, "find", "batch runner", "--refresh", "-o", "json")
+	if r := decodeFind(t, stdout); err != nil || r.Cached || matchIDs(r) != "i-1=name/exact" {
+		t.Errorf("refresh = %+v, %v (%s)", r, err, stderr)
 	}
 }

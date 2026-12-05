@@ -112,7 +112,8 @@ func (rt *Runtime) findAccounts(only map[platform.ID]bool) ([]findAccount, error
 	return out, nil
 }
 
-// Find looks the query up in the IP index of the inventory. It uses the
+// Find looks the query up in the IP index of the inventory and, unless it
+// is an address, in the names and ids of its rows. It uses the
 // network only with req.Refresh (to sync first) and req.Detail (to look up
 // the subnets of matched instances). The error is for failures of the
 // command itself (configuration, database); what failed per account is in
@@ -272,7 +273,8 @@ type matchKey struct {
 	id       string
 }
 
-// findLookup reads the index and turns the hits into matches.
+// findLookup reads the index and turns the hits into matches; a query that
+// is not an address is then compared with the names and ids of the rows.
 func (rt *Runtime) findLookup(ctx context.Context, cfg *config.Config, db *inventory.DB, q platform.FindQuery, accounts []findAccount, res *FindResult) error {
 	var hits []inventory.IPHit
 	var err error
@@ -345,8 +347,16 @@ func (rt *Runtime) findLookup(ctx context.Context, cfg *config.Config, db *inven
 			res.Matches = append(res.Matches, *r)
 		}
 	}
+	if q.Kind != platform.FindIP {
+		if err := rt.findByName(ctx, cfg, db, q, accounts, seen, res); err != nil {
+			return err
+		}
+	}
 	sort.SliceStable(res.Matches, func(i, j int) bool {
 		a, b := res.Matches[i], res.Matches[j]
+		if pa, pb := a.Match == platform.MatchPartial, b.Match == platform.MatchPartial; pa != pb {
+			return pb // exact matches first
+		}
 		if a.Platform != b.Platform {
 			return a.Platform < b.Platform
 		}
@@ -361,6 +371,34 @@ func (rt *Runtime) findLookup(ctx context.Context, cfg *config.Config, db *inven
 		}
 		return a.ID < b.ID
 	})
+	return nil
+}
+
+// findByName adds the resources of the accounts whose id or name matches
+// the query (platform.MatchResourceName) and that the index lookup did not
+// already find (seen). It is the one place a name is matched: every
+// provider stores the name its list commands show in the name of the row.
+func (rt *Runtime) findByName(ctx context.Context, cfg *config.Config, db *inventory.DB, q platform.FindQuery, accounts []findAccount, seen map[matchKey]bool, res *FindResult) error {
+	for _, a := range accounts {
+		for _, t := range a.types {
+			rows, err := db.List(ctx, inventory.Query{Platform: a.ref.Platform, Profile: a.ref.Profile, Type: t})
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				field, how, ok := platform.MatchResourceName(q.Name, r.ID, r.Name)
+				k := matchKey{r.Platform, r.Profile, r.Type, r.ID}
+				if !ok || seen[k] {
+					continue
+				}
+				seen[k] = true
+				m := platform.FindMatch{Platform: r.Platform, Profile: r.Profile, Type: r.Type, ID: r.ID, Name: r.Name,
+					MatchedField: field, Match: how, Data: r.Data}
+				rt.describeMatch(cfg, &m)
+				res.Matches = append(res.Matches, m)
+			}
+		}
+	}
 	return nil
 }
 

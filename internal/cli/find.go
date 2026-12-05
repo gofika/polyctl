@@ -12,17 +12,23 @@ import (
 	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 func newFindCmd(rt *app.Runtime) *cobra.Command {
 	var platforms []string
 	var detail bool
 	cmd := &cobra.Command{
-		Use:   "find <ip|dns-name>",
-		Short: "Find the cloud resources that hold an IP address or a DNS name",
+		Use:   "find <ip|dns-name|name>",
+		Short: "Find the cloud resources that hold an IP address or a name",
 		Long: `Find the instances, load balancers, public IP addresses and database
-endpoints that hold an IP address or a DNS name, in every account of
-every profile. --profile and --platform narrow the search.
+endpoints that hold an IP address, a DNS name or a resource name, in
+every account of every profile. --profile and --platform narrow it.
+
+A query that is not an address is compared with the DNS names, the
+names and the ids of the resources, without case. A name that only
+contains the query matches in part and is listed after the exact
+matches; the MATCH column says which. An id matches whole.
 
 find reads the local inventory only. It never fetches by itself, even
 when the inventory is old or holds no match: --refresh fetches those
@@ -31,8 +37,11 @@ resources from the selected accounts first.
 Several matches are normal, and all are listed: the same private
 address exists in many networks. No match is exit code 4.
 
-Details: docs/commands.md#finding-resources-by-ip-or-dns-name`,
+Details: docs/commands.md#finding-resources-by-ip-dns-name-or-resource-name`,
 		Example: `  polyctl find 203.0.113.10
+
+  # an instance by its name or a part of it (or by its id)
+  polyctl find web-1
 
   # a private address on two platforms, with the subnet of each match
   polyctl find 10.0.1.100 --platform gcp,aws --detail
@@ -41,7 +50,7 @@ Details: docs/commands.md#finding-resources-by-ip-or-dns-name`,
   polyctl find mydb.abc123.ap-east-1.rds.amazonaws.com -o json
 
   # fetch the resources from the platforms first
-  polyctl find 203.0.113.10 --refresh`,
+  polyctl find "prod api" --refresh`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if rt.Flags.Offline && detail {
@@ -50,7 +59,7 @@ Details: docs/commands.md#finding-resources-by-ip-or-dns-name`,
 			if len(args) == 0 {
 				// An address or a name cannot be listed: asked, and checked
 				// as it is typed.
-				v, err := rt.AskInput("<ip|dns-name>", "IP address or DNS name to find", "", func(s string) error {
+				v, err := rt.AskInput("<ip|dns-name|name>", "IP address, DNS name or resource name to find", "", func(s string) error {
 					_, err := platform.ParseFindQuery(strings.TrimSpace(s))
 					if err != nil {
 						return errors.New(strings.TrimPrefix(err.Error(), platform.ErrInvalidInput.Error()+": "))
@@ -79,7 +88,7 @@ Details: docs/commands.md#finding-resources-by-ip-or-dns-name`,
 				return err
 			}
 			wide := detail || rt.Flags.Verbose
-			if err := rt.Render(res, func() output.Grid { return findGrid(res, detail, wide) }); err != nil {
+			if err := rt.Render(res, func() output.Grid { return findGrid(res, q.Kind != platform.FindIP, detail, wide) }); err != nil {
 				return err
 			}
 			return findOutcome(rt, res)
@@ -92,12 +101,25 @@ Details: docs/commands.md#finding-resources-by-ip-or-dns-name`,
 	return cmd
 }
 
-// findGrid is the table of find: one row per match, with the console link
-// (and the subnet details of --detail) when wide.
-func findGrid(res *app.FindResult, detail, wide bool) output.Grid {
+// findMatchCell is the MATCH cell of a match: the field that matched, and
+// that a name matched in part.
+func findMatchCell(m platform.FindMatch) string {
+	if m.Match == platform.MatchPartial {
+		return m.MatchedField + " (partial)"
+	}
+	return m.MatchedField
+}
+
+// findGrid is the table of find: one row per match, with what matched for
+// a query that is not an address (named), and the console link (and the
+// subnet details of --detail) when wide.
+func findGrid(res *app.FindResult, named, detail, wide bool) output.Grid {
 	g := output.Grid{
 		Headers:  []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "REGION/ZONE", "INTERNAL", "EXTERNAL", "STATE", "NETWORK"},
 		Optional: []string{"INTERNAL", "EXTERNAL", "STATE", "NETWORK", "SUBNET", "CIDR", "GATEWAY", "URL"},
+	}
+	if named {
+		g.Headers = append(g.Headers[:4:4], append([]string{"MATCH"}, g.Headers[4:]...)...)
 	}
 	if detail {
 		g.Headers = append(g.Headers, "SUBNET", "CIDR", "GATEWAY")
@@ -120,8 +142,12 @@ func findGrid(res *app.FindResult, detail, wide bool) output.Grid {
 		if name == "" {
 			name = m.ID
 		}
-		row := []string{string(m.Platform), m.Profile, string(m.Type), name, dash(where),
-			dash(strings.Join(m.InternalIPs, ",")), dash(strings.Join(m.ExternalIPs, ",")), dash(m.State), dash(m.Network)}
+		row := []string{string(m.Platform), m.Profile, string(m.Type), name}
+		if named {
+			row = append(row, findMatchCell(m))
+		}
+		row = append(row, dash(where),
+			dash(strings.Join(m.InternalIPs, ",")), dash(strings.Join(m.ExternalIPs, ",")), dash(m.State), dash(m.Network))
 		if detail {
 			var subnet, cidr, gw string
 			if d := m.Detail; d != nil {
@@ -174,7 +200,7 @@ func findOutcome(rt *app.Runtime, res *app.FindResult) error {
 		return fmt.Errorf("no resource found for %s: every selected account failed to sync (%d error(s) above)", res.Query, len(res.Errors))
 	case res.NeverSynced:
 		return fmt.Errorf("%w: no resource found for %s: the inventory has never been synced (%s); run: polyctl sync (or: polyctl find %s --refresh)",
-			inventory.ErrNeverSynced, res.Query, accounts, res.Query)
+			inventory.ErrNeverSynced, res.Query, accounts, shellquote.Arg(res.Query))
 	case !res.Cached:
 		return fmt.Errorf("%w: no resource found for %s (%s, %s)", platform.ErrNotFound, res.Query, accounts, synced)
 	}
@@ -190,7 +216,7 @@ func (e *findNotFound) Error() string {
 		"The inventory may be stale. To re-sync from the platforms and search again:\n"+
 		"  polyctl find %s --refresh\n"+
 		"  polyctl sync --type %s      # sync only, no search",
-		e.query, e.accounts, e.synced, e.query, findSyncTypes())
+		e.query, e.accounts, e.synced, shellquote.Arg(e.query), findSyncTypes())
 }
 
 func (e *findNotFound) Is(target error) bool { return errors.Is(platform.ErrNotFound, target) }
