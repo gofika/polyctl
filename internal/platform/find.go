@@ -179,7 +179,9 @@ type FindQuery struct {
 // The platforms let a name hold spaces, punctuation and letters of any
 // script (an AWS Name tag, an Alibaba Cloud instance name), so only what
 // no name can be is ErrInvalidInput: an empty string, a control character,
-// more than 256 characters.
+// more than 256 characters, and an address written in a form find does not
+// take (a prefix, an address with a port, a URL), which is a mistyped
+// address and not a name.
 func ParseFindQuery(s string) (FindQuery, error) {
 	raw := s
 	s = strings.TrimSpace(s)
@@ -202,6 +204,15 @@ func ParseFindQuery(s string) (FindQuery, error) {
 	}
 	if name, ok := dnsQuery(s); ok {
 		return FindQuery{Raw: raw, Kind: FindDNS, Value: name, Name: s}, nil
+	}
+	if _, err := netip.ParsePrefix(s); err == nil {
+		return FindQuery{}, fmt.Errorf("%w: %q is a range of addresses: find takes one address", ErrInvalidInput, raw)
+	}
+	if ap, err := netip.ParseAddrPort(s); err == nil {
+		return FindQuery{}, fmt.Errorf("%w: %q is an address with a port: pass the address alone, %s", ErrInvalidInput, raw, ap.Addr().WithZone("").Unmap())
+	}
+	if strings.Contains(s, "://") {
+		return FindQuery{}, fmt.Errorf("%w: %q is a URL: pass its host name or its address alone", ErrInvalidInput, raw)
 	}
 	return FindQuery{Raw: raw, Kind: FindName, Value: s, Name: s}, nil
 }
