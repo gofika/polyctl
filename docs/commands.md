@@ -7,7 +7,7 @@ Platform-neutral commands that take a domain (or an address) and find the accoun
 - [Domains](#domains)
 - [Certificates](#certificates)
 - [Deploying certificates](#deploying-certificates)
-- [Finding resources by IP or DNS name](#finding-resources-by-ip-or-dns-name)
+- [Finding resources by IP, DNS name or resource name](#finding-resources-by-ip-dns-name-or-resource-name)
 - [Routing rules](#routing-rules)
 - [Platform-specific commands](#platform-specific-commands)
 
@@ -368,11 +368,11 @@ polyctl cert deploy example.com --deployer gcp-lb --region asia-east2
 
 **Report rows**: `<deployer>/<profile>/<target>` (for example `aliyun-alb/acme/lb-example(HTTPS:443)`, `gcp-lb/acme/acme-prod/global/proxy-web`, `aws-acm/acme/us-east-1/<arn>`). A `gcp-lb` target starts with its project: the deployer covers every enabled project of the account ([GCP: Projects](platforms/gcp.md#projects)); before 0.4.0 the target had no project part. Each JSON row's `attrs` holds `deployer`, `platform`, `profile`, `region`, `domain`, `old_cert_id`, `old_days_left`, `new_not_after` and `cert_name`.
 
-## Finding resources by IP or DNS name
+## Finding resources by IP, DNS name or resource name
 
 ```text
-polyctl find <ip|dns-name> [--platform <p>[,<p>...]] [--profile <name>] [--detail]
-                           [--refresh | --offline] [-o table|json|yaml]
+polyctl find <ip|dns-name|name> [--platform <p>[,<p>...]] [--profile <name>] [--detail]
+                                [--refresh | --offline] [-o table|json|yaml]
 ```
 
 ```text
@@ -381,12 +381,24 @@ PLATFORM  PROFILE  TYPE           NAME      REGION/ZONE   INTERNAL    EXTERNAL  
 gcp       acme     instance       web-1     asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
 gcp       acme     load_balancer  fr-web-1  asia-east1    -           203.0.113.10  -        -
 matched 2 resource(s) (local inventory, synced 4m ago)
+
+$ polyctl find web-1
+PLATFORM  PROFILE  TYPE           NAME         MATCH           REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
+aws       acme     instance       Web-1        name            us-east-1a    10.0.1.20   -             running  vpc-0a1b2c3d
+gcp       acme     instance       web-1        name            asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
+aws       acme     instance       prod-web-10  name (partial)  us-east-1b    10.0.2.31   -             running  vpc-0a1b2c3d
+gcp       acme     load_balancer  fr-web-1     name (partial)  asia-east1    -           203.0.113.10  -        -
+matched 4 resource(s) (local inventory, synced 4m ago)
 ```
 
-- The argument is an IPv4 / IPv6 address or a DNS name (load balancer, instance public or private name, database endpoint). Anything else is exit code 2.
+- The one argument is an IPv4 / IPv6 address, a DNS name (load balancer, instance public or private name, database endpoint), or the name or id of a resource. You do not say which: an argument that parses as an address is looked up as an address, and any other argument is compared with the DNS names and with the names and ids of the resources. Quote a name with spaces (`polyctl find "prod api"`).
+- **Names and ids** are compared without case. A resource whose name or id equals the query is an exact match; one whose name contains it is a partial match, listed after the exact ones. An id matches whole only (`i-0abc1234def567890`, a GCP numeric id, an ARN), never a part of it. A resource without a name (its NAME is its id, or its address for an elastic IP) matches whole only, too. A DNS name matches whole as well.
+- The name is the one the list commands of the platform show: the `Name` tag on AWS (the DB instance identifier for RDS, the load balancer name for ELBv2), the resource name on GCP, the instance or load balancer name on Alibaba Cloud. Other tags and labels are not searched.
+- The `MATCH` column of a query that is not an address says what matched on each row: `name`, `name (partial)`, `id`, `dns_name` or `endpoint`. A resource that holds the query as a DNS name and as its name is listed once, as `dns_name` (`endpoint` for a database).
+- An empty argument, one with a control character or one longer than 256 characters is exit code 2.
 - Searches `instance`, `load_balancer`, `eip` and `db_instance` of every account on AWS, GCP and Alibaba Cloud. Every address counts: all network interfaces, secondary and alias addresses, IPv6 prefixes, public and elastic addresses, load balancer addresses.
 - **Reads the local inventory only** and never syncs on its own. `--refresh` syncs those four types for the selected accounts first (`find.concurrency` accounts at a time). `--offline` cannot be combined with `--refresh` or `--detail`.
-- Several matches are normal (the same private address exists in many networks): all are listed, exit code 0.
+- Several matches are normal (the same private address exists in many networks, the same name in many accounts): all are listed, exit code 0.
 - `--detail` looks up each matched instance's VPC and subnet on its platform (each within `find.detail_timeout`). The table shows console links with `-v` or `--detail`.
 - Nothing found is exit code 4; the message tells you to run `polyctl find <query> --refresh` or `polyctl sync --type instance,load_balancer,eip,db_instance`. Stale results are shown with a note on stderr.
 - With `--refresh`, an account that cannot be synced is listed in `errors` and the others are still searched. Exit code 1 only when every account fails and nothing matches.
@@ -397,7 +409,12 @@ Platform coverage:
 - **GCP**: instances, forwarding rules (regional and global), reserved addresses, of every enabled project of an account. JSON matches carry `project`, and the console link opens the resource in its own project.
 - **Alibaba Cloud**: ECS instances, ALB load balancers, EIPs. Every region is synced; a failing region is reported and the others are kept.
 
-`-o json` fields: `query`, `kind` (`ip` / `dns`), `cached`, `synced_at`, `matches`, `errors` and, when there is one, `hint`. Each match has `platform`, `profile`, `type`, `id`, `name`, `region`, `zone`, `state`, `matched_field`, `internal_ips`, `external_ips`, `network`, `url` and, where they apply, `project` (GCP), `dns_names`, `subnet`, `note`, `addresses` and `detail`.
+`-o json` fields: `query`, `kind`, `cached`, `synced_at`, `matches`, `errors` and, when there is one, `hint`. `kind` is how the query was read: `ip`, `dns` (it can be a DNS name; names and ids are searched as well) or `name` (it cannot be a DNS name: a space, a colon, a letter outside ASCII). Each match has `platform`, `profile`, `type`, `id`, `name`, `region`, `zone`, `state`, `matched_field`, `internal_ips`, `external_ips`, `network`, `url` and, where they apply, `match`, `project` (GCP), `dns_names`, `subnet`, `note`, `addresses` and `detail`. `matched_field` is `internal_ip`, `external_ip`, `dns_name`, `endpoint`, `name` or `id`; a match by `name` or `id` carries `match`, `exact` or `partial`:
+
+```json
+{"platform": "aws", "profile": "acme", "type": "instance", "id": "i-0abc1234def567890", "name": "prod-web-10",
+ "matched_field": "name", "match": "partial", "region": "us-east-1", "zone": "us-east-1b", "state": "running", "...": "..."}
+```
 
 ## Routing rules
 

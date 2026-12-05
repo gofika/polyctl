@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 )
 
 // IPKind classifies an entry of the IP index of the inventory.
@@ -139,53 +141,124 @@ func (s *IPSet) Values(kind IPKind) []string {
 	return out
 }
 
-// FindKind is what a find query is: an IP address or a DNS name.
+// FindKind is how a find query is read: an IP address, a DNS name or a
+// resource name. A query that can be a DNS name is FindDNS and is matched
+// against resource names and ids as well; FindName is a query that cannot
+// be a DNS name (a space, a colon, a non-ASCII letter) and is matched
+// against names and ids only.
 type FindKind string
 
 const (
-	FindIP  FindKind = "ip"
-	FindDNS FindKind = "dns"
+	FindIP   FindKind = "ip"
+	FindDNS  FindKind = "dns"
+	FindName FindKind = "name"
 )
+
+// maxFindQuery is the longest find query in characters: the longest name
+// a platform lets a resource have (the 256 characters of an AWS Name tag).
+const maxFindQuery = 256
 
 // FindQuery is a parsed `polyctl find` argument.
 type FindQuery struct {
 	// Raw is the argument as given.
 	Raw  string
 	Kind FindKind
-	// Value is the canonical address or the normalized DNS name.
+	// Value is the canonical address, the normalized DNS name, or the name
+	// as given without the spaces around it.
 	Value string
 	// Addr is the address of an IP query.
 	Addr netip.Addr
+	// Name is what resource names and ids are compared with: the argument
+	// without the spaces around it. Empty for an IP query.
+	Name string
 }
 
 // ParseFindQuery parses the argument of find: an IPv4 or IPv6 address
-// (canonicalized), else a DNS name (lower case, without the trailing dot).
-// Anything that is neither, such as an empty string, a string with spaces
-// or a URL, is ErrInvalidInput.
+// (canonicalized), else a DNS name (lower case, without the trailing dot)
+// that is also a resource name or id, else a resource name or id alone.
+// The platforms let a name hold spaces, punctuation and letters of any
+// script (an AWS Name tag, an Alibaba Cloud instance name), so only what
+// no name can be is ErrInvalidInput: an empty string, a control character,
+// more than 256 characters.
 func ParseFindQuery(s string) (FindQuery, error) {
 	raw := s
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return FindQuery{}, fmt.Errorf("%w: the query is empty: pass an IP address or a DNS name", ErrInvalidInput)
+		return FindQuery{}, fmt.Errorf("%w: the query is empty: pass an IP address, a DNS name or a resource name", ErrInvalidInput)
 	}
 	if a, ok := CanonicalAddr(s); ok {
 		return FindQuery{Raw: raw, Kind: FindIP, Value: a.String(), Addr: a}, nil
 	}
+	if !utf8.ValidString(s) {
+		return FindQuery{}, fmt.Errorf("%w: the query is not valid UTF-8", ErrInvalidInput)
+	}
+	if utf8.RuneCountInString(s) > maxFindQuery {
+		return FindQuery{}, fmt.Errorf("%w: the query is longer than %d characters, which no resource name is", ErrInvalidInput, maxFindQuery)
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return FindQuery{}, fmt.Errorf("%w: %q holds a control character, which no resource name does", ErrInvalidInput, raw)
+		}
+	}
+	if name, ok := dnsQuery(s); ok {
+		return FindQuery{Raw: raw, Kind: FindDNS, Value: name, Name: s}, nil
+	}
+	return FindQuery{Raw: raw, Kind: FindName, Value: s, Name: s}, nil
+}
+
+// dnsQuery returns s as a normalized DNS name, or false when it cannot be
+// one.
+func dnsQuery(s string) (string, bool) {
 	name := strings.ToLower(strings.TrimSuffix(s, "."))
 	if name == "" || len(name) > 253 {
-		return FindQuery{}, fmt.Errorf("%w: %q is neither an IP address nor a DNS name", ErrInvalidInput, raw)
+		return "", false
 	}
 	for _, label := range strings.Split(name, ".") {
 		if label == "" || len(label) > 63 {
-			return FindQuery{}, fmt.Errorf("%w: %q is neither an IP address nor a DNS name", ErrInvalidInput, raw)
+			return "", false
 		}
 		for _, r := range label {
 			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
-				return FindQuery{}, fmt.Errorf("%w: %q is neither an IP address nor a DNS name", ErrInvalidInput, raw)
+				return "", false
 			}
 		}
 	}
-	return FindQuery{Raw: raw, Kind: FindDNS, Value: name}, nil
+	return name, true
+}
+
+// How a find match by name or id compares with the query (FindMatch.Match).
+const (
+	MatchExact   = "exact"
+	MatchPartial = "partial"
+)
+
+// MatchResourceName compares a find query with the id and the name of an
+// inventory row, without case. It returns the matched field and how it
+// matched: MatchedID or MatchedName with MatchExact when the id or the
+// name equals the query, MatchedName with MatchPartial when the name
+// contains it. An id never matches in part: a name that only stands in
+// for a resource without one (it is the id, or an IP address) matches
+// whole or not at all.
+func MatchResourceName(query, id, name string) (field, how string, ok bool) {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return "", "", false
+	}
+	lid, lname := strings.ToLower(id), strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case lid == q:
+		return MatchedID, MatchExact, true
+	case lname == "":
+		return "", "", false
+	case lname == q:
+		return MatchedName, MatchExact, true
+	case lname == lid || !strings.Contains(lname, q):
+		return "", "", false
+	}
+	if _, isAddr := CanonicalAddr(lname); isAddr {
+		return "", "", false
+	}
+	return MatchedName, MatchPartial, true
 }
 
 // Fields a find match names in matched_field.
@@ -194,6 +267,8 @@ const (
 	MatchedExternalIP = "external_ip"
 	MatchedDNSName    = "dns_name"
 	MatchedEndpoint   = "endpoint"
+	MatchedName       = "name"
+	MatchedID         = "id"
 )
 
 // MatchedField returns the matched_field of a hit of kind on a resource of
@@ -219,15 +294,18 @@ type FindMatch struct {
 	ID       string       `json:"id" yaml:"id"`
 	Name     string       `json:"name" yaml:"name"`
 	// Project is the Google Cloud project of the resource.
-	Project      string   `json:"project,omitempty" yaml:"project,omitempty"`
-	Region       string   `json:"region" yaml:"region"`
-	Zone         string   `json:"zone,omitempty" yaml:"zone,omitempty"`
-	State        string   `json:"state" yaml:"state"`
-	MatchedField string   `json:"matched_field" yaml:"matched_field"`
-	InternalIPs  []string `json:"internal_ips" yaml:"internal_ips"`
-	ExternalIPs  []string `json:"external_ips" yaml:"external_ips"`
-	DNSNames     []string `json:"dns_names,omitempty" yaml:"dns_names,omitempty"`
-	Network      string   `json:"network" yaml:"network"`
+	Project      string `json:"project,omitempty" yaml:"project,omitempty"`
+	Region       string `json:"region" yaml:"region"`
+	Zone         string `json:"zone,omitempty" yaml:"zone,omitempty"`
+	State        string `json:"state" yaml:"state"`
+	MatchedField string `json:"matched_field" yaml:"matched_field"`
+	// Match says how a match by name or id compares with the query:
+	// MatchExact or MatchPartial. Empty for a match by address or DNS name.
+	Match       string   `json:"match,omitempty" yaml:"match,omitempty"`
+	InternalIPs []string `json:"internal_ips" yaml:"internal_ips"`
+	ExternalIPs []string `json:"external_ips" yaml:"external_ips"`
+	DNSNames    []string `json:"dns_names,omitempty" yaml:"dns_names,omitempty"`
+	Network     string   `json:"network" yaml:"network"`
 	// Subnet is the subnet (or vSwitch) of the matched address, as stored;
 	// --detail looks it up.
 	Subnet string `json:"subnet,omitempty" yaml:"subnet,omitempty"`

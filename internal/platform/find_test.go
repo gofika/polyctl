@@ -12,6 +12,7 @@ func TestParseFindQuery(t *testing.T) {
 	for _, tc := range []struct {
 		in, kind, value string
 		bad             bool
+		name            string
 	}{
 		{in: "203.0.113.10", kind: "ip", value: "203.0.113.10"},
 		{in: " 10.0.1.100 ", kind: "ip", value: "10.0.1.100"},
@@ -20,13 +21,22 @@ func TestParseFindQuery(t *testing.T) {
 		{in: "fe80::1%eth0", kind: "ip", value: "fe80::1"},
 		{in: "MyDB.abc123.ap-east-1.RDS.amazonaws.com.", kind: "dns", value: "mydb.abc123.ap-east-1.rds.amazonaws.com"},
 		{in: "net-lb-1234.elb.us-east-1.amazonaws.com", kind: "dns", value: "net-lb-1234.elb.us-east-1.amazonaws.com"},
+		{in: "Web-1", kind: "dns", value: "web-1", name: "Web-1"},
+		{in: "i-0abc1234def567890", kind: "dns", value: "i-0abc1234def567890"},
+		{in: "db_main", kind: "dns", value: "db_main"},
+		// What cannot be a DNS name can still be a resource name.
+		{in: " prod API ", kind: "name", value: "prod API", name: "prod API"},
+		{in: "team:web/blue@eu", kind: "name", value: "team:web/blue@eu"},
+		{in: "数据库-1", kind: "name", value: "数据库-1"},
+		{in: "example..com", kind: "name", value: "example..com"},
+		{in: "10.0.0.1/24", kind: "name", value: "10.0.0.1/24"},
+		{in: ".", kind: "name", value: "."},
 		{in: "", bad: true},
 		{in: "  ", bad: true},
-		{in: "a b", bad: true},
-		{in: "https://example.com", bad: true},
-		{in: "example..com", bad: true},
-		{in: "10.0.0.1/24", bad: true},
-		{in: ".", bad: true},
+		{in: "a\tb", bad: true},
+		{in: "web\x00", bad: true},
+		{in: "\xff\xfe", bad: true},
+		{in: strings.Repeat("a", 257), bad: true},
 	} {
 		q, err := ParseFindQuery(tc.in)
 		if tc.bad {
@@ -37,6 +47,43 @@ func TestParseFindQuery(t *testing.T) {
 		}
 		if err != nil || string(q.Kind) != tc.kind || q.Value != tc.value {
 			t.Errorf("%q = %+v, %v", tc.in, q, err)
+		}
+		if tc.name != "" && q.Name != tc.name {
+			t.Errorf("%q: name = %q, want %q", tc.in, q.Name, tc.name)
+		}
+		if (q.Kind == FindIP) != (q.Name == "") {
+			t.Errorf("%q: kind %s with name %q", tc.in, q.Kind, q.Name)
+		}
+	}
+	if q, err := ParseFindQuery(strings.Repeat("é", 256)); err != nil || q.Kind != FindName {
+		t.Errorf("256 characters = %+v, %v", q.Kind, err)
+	}
+}
+
+func TestMatchResourceName(t *testing.T) {
+	for _, tc := range []struct {
+		query, id, name string
+		field, how      string
+	}{
+		{query: "web-1", id: "i-0abc", name: "web-1", field: MatchedName, how: MatchExact},
+		{query: "WEB-1", id: "i-0abc", name: "Web-1", field: MatchedName, how: MatchExact},
+		{query: "web", id: "i-0abc", name: "prod-Web-1", field: MatchedName, how: MatchPartial},
+		{query: "prod api", id: "i-0abc", name: "Prod API (blue)", field: MatchedName, how: MatchPartial},
+		{query: "I-0ABC", id: "i-0abc", name: "web-1", field: MatchedID, how: MatchExact},
+		// The id wins over a name that equals it.
+		{query: "i-0abc", id: "i-0abc", name: "i-0abc", field: MatchedID, how: MatchExact},
+		// An id never matches in part, as the name of a resource without
+		// one either: the id or an address standing in for it.
+		{query: "i-0a", id: "i-0abc", name: "web-1"},
+		{query: "i-0a", id: "i-0abc", name: "i-0abc"},
+		{query: "203.0", id: "eipalloc-1", name: "203.0.113.10"},
+		{query: "web", id: "i-0abc", name: ""},
+		{query: "db", id: "i-0abc", name: "web-1"},
+		{query: " ", id: "i-0abc", name: " "},
+	} {
+		field, how, ok := MatchResourceName(tc.query, tc.id, tc.name)
+		if field != tc.field || how != tc.how || ok != (tc.field != "") {
+			t.Errorf("%q on %q/%q = %q, %q, %v; want %q, %q", tc.query, tc.id, tc.name, field, how, ok, tc.field, tc.how)
 		}
 	}
 }
