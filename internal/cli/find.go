@@ -19,23 +19,25 @@ func newFindCmd(rt *app.Runtime) *cobra.Command {
 	var platforms []string
 	var detail bool
 	cmd := &cobra.Command{
-		Use:   "find <ip|dns-name|name>",
+		Use:   "find <ip|dns-name|name|id>",
 		Short: "Find the cloud resources that hold an IP address or a name",
 		Long: `Find the instances, load balancers, public IP addresses and database
-endpoints that hold an IP address, a DNS name or a resource name, in
-every account of every profile. --profile and --platform narrow it.
+endpoints that hold an IP address or a DNS name, or that have a name or
+an id, in every account of every profile. --profile and --platform
+narrow it.
 
-A query that is not an address is compared with the DNS names, the
-names and the ids of the resources, without case. A name that only
-contains the query matches in part and is listed after the exact
-matches; the MATCH column says which. An id matches whole.
+A query that is not an address is compared, without case, with the DNS
+names, the names and the ids of the resources. A resource name that
+only contains the query is a partial match, listed after the exact
+ones; the MATCH column says which. A DNS name or an id matches whole.
 
 find reads the local inventory only. It never fetches by itself, even
 when the inventory is old or holds no match: --refresh fetches those
 resources from the selected accounts first.
 
 Several matches are normal, and all are listed: the same private
-address exists in many networks. No match is exit code 4.
+address exists in many networks, the same name in many accounts. No
+match is exit code 4.
 
 Details: docs/commands.md#finding-resources-by-ip-dns-name-or-resource-name`,
 		Example: `  polyctl find 203.0.113.10
@@ -49,7 +51,7 @@ Details: docs/commands.md#finding-resources-by-ip-dns-name-or-resource-name`,
   # the endpoint of a database, as JSON
   polyctl find mydb.abc123.ap-east-1.rds.amazonaws.com -o json
 
-  # fetch the resources from the platforms first
+  # a name with spaces, after fetching the resources from the platforms
   polyctl find "prod api" --refresh`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -59,7 +61,7 @@ Details: docs/commands.md#finding-resources-by-ip-dns-name-or-resource-name`,
 			if len(args) == 0 {
 				// An address or a name cannot be listed: asked, and checked
 				// as it is typed.
-				v, err := rt.AskInput("<ip|dns-name|name>", "IP address, DNS name or resource name to find", "", func(s string) error {
+				v, err := rt.AskInput("<ip|dns-name|name|id>", "IP address, DNS name, resource name or id to find", "", func(s string) error {
 					_, err := platform.ParseFindQuery(strings.TrimSpace(s))
 					if err != nil {
 						return errors.New(strings.TrimPrefix(err.Error(), platform.ErrInvalidInput.Error()+": "))
