@@ -111,7 +111,7 @@ The usage error always names what is missing. The table covers accounts, the pla
 | `aws route53 record delete` / `gcp dns record delete` with a `<name>` of several types | the record set of the name, after a line that names the types | `<type>` (exit code 5 otherwise, with or without `--yes`) |
 | `domain info` / `which` / `ns check` / `ns get` / `ns set` without `<domain>` | the domain, from the index | `<domain>` |
 | `domain ns set <domain>` without nameservers (also `namecom` / `godaddy` / `aliyun` / `aws route53domains`) | the nameservers of an indexed DNS zone of the domain, or typed | `<nameserver>...` |
-| `find` without a query | the IP address, DNS name or resource name | `<ip\|dns-name\|name>` |
+| `find` without a query | the IP address, DNS name, resource name or id | `<ip\|dns-name\|name\|id>` |
 | `cert ensure` / `cert get` without `<domain>` | the domain or certificate | `<domain>` |
 | `cert deploy` without `<domain>` or `--all` | every due certificate, or one | `<domain>` or `--all` |
 | `cert ensure` / `cert deploy`, first ACME registration | the e-mail address, then agreement to the CA's terms | `--email` (or `cert.email`) and `--agree-tos` (or `cert.agree_tos: true`) |
