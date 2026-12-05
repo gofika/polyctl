@@ -186,7 +186,7 @@ func ParseFindQuery(s string) (FindQuery, error) {
 	raw := s
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return FindQuery{}, fmt.Errorf("%w: the query is empty: pass an IP address, a DNS name or a resource name", ErrInvalidInput)
+		return FindQuery{}, fmt.Errorf("%w: the query is empty: pass an IP address, a DNS name, or the name or id of a resource", ErrInvalidInput)
 	}
 	if a, ok := CanonicalAddr(s); ok {
 		return FindQuery{Raw: raw, Kind: FindIP, Value: a.String(), Addr: a}, nil
