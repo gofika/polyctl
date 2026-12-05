@@ -34,7 +34,7 @@ The help of the commands calls the two flows "on a terminal" (interactive) and "
 - **Create a new one.** Where polyctl can create the resource, the list ends with "Create a new ..." or "Import a new ...". New names are checked as you type; key pairs get no default name.
 - **Defaults are not asked.** Configured defaults (`defaults` in `config.yaml`, the profile's region or project, naming templates) and built-in defaults (disk size, instance type, image, TTL) are used silently.
 - **Ambiguity is a choice.** A name matching several resources, a domain owned by several accounts, or a platform in several profiles (none current) is asked about instead of exit code 5.
-- **Values that cannot be listed** (a record value, an address to find, a new hostname) are typed and checked as typed.
+- **Values that cannot be listed** (a record value, an address or a name to find, a new hostname) are typed and checked as typed.
 - **Nothing to choose.** An empty list is `nothing to do: ...` and exit code 0 for a command acting on an existing resource; for a create it is a usage error (exit code 2) naming the flag.
 - **Leaving** with Esc, Ctrl-C or Ctrl-D prints `cancelled`, changes nothing and exits 0.
 - `--dry-run` still asks for missing input. `--yes` answers confirmations only and never picks anything.
@@ -111,7 +111,7 @@ The usage error always names what is missing. The table covers accounts, the pla
 | `aws route53 record delete` / `gcp dns record delete` with a `<name>` of several types | the record set of the name, after a line that names the types | `<type>` (exit code 5 otherwise, with or without `--yes`) |
 | `domain info` / `which` / `ns check` / `ns get` / `ns set` without `<domain>` | the domain, from the index | `<domain>` |
 | `domain ns set <domain>` without nameservers (also `namecom` / `godaddy` / `aliyun` / `aws route53domains`) | the nameservers of an indexed DNS zone of the domain, or typed | `<nameserver>...` |
-| `find` without a query | the IP address or DNS name | `<ip\|dns-name>` |
+| `find` without a query | the IP address, DNS name or resource name | `<ip\|dns-name\|name>` |
 | `cert ensure` / `cert get` without `<domain>` | the domain or certificate | `<domain>` |
 | `cert deploy` without `<domain>` or `--all` | every due certificate, or one | `<domain>` or `--all` |
 | `cert ensure` / `cert deploy`, first ACME registration | the e-mail address, then agreement to the CA's terms | `--email` (or `cert.email`) and `--agree-tos` (or `cert.agree_tos: true`) |
