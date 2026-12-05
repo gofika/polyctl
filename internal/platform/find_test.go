@@ -29,7 +29,9 @@ func TestParseFindQuery(t *testing.T) {
 		{in: "team:web/blue@eu", kind: "name", value: "team:web/blue@eu"},
 		{in: "数据库-1", kind: "name", value: "数据库-1"},
 		{in: "example..com", kind: "name", value: "example..com"},
-		{in: "10.0.0.1/24", kind: "name", value: "10.0.0.1/24"},
+		{in: "web/24", kind: "name", value: "web/24"},
+		{in: "web:80", kind: "name", value: "web:80"},
+		{in: "arn:aws:elasticloadbalancing:us-east-1:111:loadbalancer/app/web/0a1b", kind: "name", value: "arn:aws:elasticloadbalancing:us-east-1:111:loadbalancer/app/web/0a1b"},
 		{in: ".", kind: "name", value: "."},
 		{in: "", bad: true},
 		{in: "  ", bad: true},
@@ -37,6 +39,13 @@ func TestParseFindQuery(t *testing.T) {
 		{in: "web\x00", bad: true},
 		{in: "\xff\xfe", bad: true},
 		{in: strings.Repeat("a", 257), bad: true},
+		// An address in a form find does not take is not a name.
+		{in: "10.0.0.1/24", bad: true},
+		{in: "10.0.0.0/8", bad: true},
+		{in: "2001:db8::/32", bad: true},
+		{in: "10.0.0.1:80", bad: true},
+		{in: "[2001:db8::1]:443", bad: true},
+		{in: "https://example.com/x", bad: true},
 	} {
 		q, err := ParseFindQuery(tc.in)
 		if tc.bad {
