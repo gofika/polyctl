@@ -371,8 +371,8 @@ polyctl cert deploy example.com --deployer gcp-lb --region asia-east2
 ## Finding resources by IP, DNS name or resource name
 
 ```text
-polyctl find <ip|dns-name|name> [--platform <p>[,<p>...]] [--profile <name>] [--detail]
-                                [--refresh | --offline] [-o table|json|yaml]
+polyctl find <ip|dns-name|name|id> [--platform <p>[,<p>...]] [--profile <name>] [--detail]
+                                   [--refresh | --offline] [-o table|json|yaml]
 ```
 
 ```text
@@ -392,10 +392,10 @@ matched 4 resource(s) (local inventory, synced 4m ago)
 ```
 
 - The one argument is an IPv4 / IPv6 address, a DNS name (load balancer, instance public or private name, database endpoint), or the name or id of a resource. You do not say which: an argument that parses as an address is looked up as an address, and any other argument is compared with the DNS names and with the names and ids of the resources. Quote a name with spaces (`polyctl find "prod api"`).
-- **Names and ids** are compared without case. A resource whose name or id equals the query is an exact match; one whose name contains it is a partial match, listed after the exact ones. An id matches whole only (`i-0abc1234def567890`, a GCP numeric id, an ARN), never a part of it. A resource without a name (its NAME is its id, or its address for an elastic IP) matches whole only, too. A DNS name matches whole as well.
-- The name is the one the list commands of the platform show: the `Name` tag on AWS (the DB instance identifier for RDS, the load balancer name for ELBv2), the resource name on GCP, the instance or load balancer name on Alibaba Cloud. Other tags and labels are not searched.
-- The `MATCH` column of a query that is not an address says what matched on each row: `name`, `name (partial)`, `id`, `dns_name` or `endpoint`. A resource that holds the query as a DNS name and as its name is listed once, as `dns_name` (`endpoint` for a database).
-- An empty argument, one with a control character or one longer than 256 characters is exit code 2.
+- **Names and ids** are compared without case. A resource whose name or id equals the query is an exact match; one whose name contains it is a partial match, listed after the exact ones. An id matches whole only (`i-0abc1234def567890`, a GCP numeric id, an ARN), never a part of it. The id is the `id` field of `-o json`: an RDS instance has `<region>/<identifier>` there, and its identifier is its name, so `polyctl find orders` matches it as `name`. A resource without a name (its NAME is its id, or its address for an elastic IP) matches whole only, too. A DNS name matches whole as well. The dot a DNS name may end with is ignored for a name too: `polyctl find web-1.` finds the instance `web-1`.
+- The name is the one the list commands of the platform show: the `Name` tag on AWS (the DB instance identifier for RDS, the load balancer name for ELBv2), the resource name on GCP, the instance, load balancer or EIP name on Alibaba Cloud. A GCP load balancer is found by the name `polyctl gcp lb list` shows and by the name of its forwarding rule. Other tags, labels and descriptions are not searched.
+- The `MATCH` column of a query that is not an address says what matched on each row: `name`, `name (partial)`, `id`, `dns_name` or `endpoint`. When the name that matched is not the one in `NAME` (an Alibaba Cloud EIP is listed by its address, a GCP load balancer by its forwarding rule), the cell holds it as well, `name shop-frontend (partial)`, and `-o json` has it in `matched_name`. A resource that holds the query as a DNS name and as its name is listed once, as `dns_name` (`endpoint` for a database).
+- An empty argument, one with a control character or one longer than 256 characters is exit code 2. So is an address in a form `find` does not take, which is not read as a name: a range (`10.0.0.0/24`), an address with a port (`10.0.0.1:80`), a URL (`https://example.com/x`). Pass the address or the host name alone.
 - Searches `instance`, `load_balancer`, `eip` and `db_instance` of every account on AWS, GCP and Alibaba Cloud. Every address counts: all network interfaces, secondary and alias addresses, IPv6 prefixes, public and elastic addresses, load balancer addresses.
 - **Reads the local inventory only** and never syncs on its own. `--refresh` syncs those four types for the selected accounts first (`find.concurrency` accounts at a time). `--offline` cannot be combined with `--refresh` or `--detail`.
 - Several matches are normal (the same private address exists in many networks, the same name in many accounts): all are listed, exit code 0.
@@ -409,7 +409,7 @@ Platform coverage:
 - **GCP**: instances, forwarding rules (regional and global), reserved addresses, of every enabled project of an account. JSON matches carry `project`, and the console link opens the resource in its own project.
 - **Alibaba Cloud**: ECS instances, ALB load balancers, EIPs. Every region is synced; a failing region is reported and the others are kept.
 
-`-o json` fields: `query`, `kind`, `cached`, `synced_at`, `matches`, `errors` and, when there is one, `hint`. `kind` is how the query was read: `ip`, `dns` (it can be a DNS name; names and ids are searched as well) or `name` (it cannot be a DNS name: a space, a colon, a letter outside ASCII). Each match has `platform`, `profile`, `type`, `id`, `name`, `region`, `zone`, `state`, `matched_field`, `internal_ips`, `external_ips`, `network`, `url` and, where they apply, `match`, `project` (GCP), `dns_names`, `subnet`, `note`, `addresses` and `detail`. `matched_field` is `internal_ip`, `external_ip`, `dns_name`, `endpoint`, `name` or `id`; a match by `name` or `id` carries `match`, `exact` or `partial`:
+`-o json` fields: `query`, `kind`, `cached`, `synced_at`, `matches`, `errors` and, when there is one, `hint`. `kind` is how the query was read: `ip`, `dns` (it can be a DNS name; names and ids are searched as well) or `name` (it cannot be a DNS name: a space, a colon, a letter outside ASCII). Each match has `platform`, `profile`, `type`, `id`, `name`, `region`, `zone`, `state`, `matched_field`, `internal_ips`, `external_ips`, `network`, `url` and, where they apply, `match`, `matched_name`, `project` (GCP), `dns_names`, `subnet`, `note`, `addresses` and `detail`. `matched_field` is `internal_ip`, `external_ip`, `dns_name`, `endpoint`, `name` or `id`; a match by `name` or `id` carries `match`, `exact` or `partial`, and `matched_name` when the name that matched is not `name`:
 
 ```json
 {"platform": "aws", "profile": "acme", "type": "instance", "id": "i-0abc1234def567890", "name": "prod-web-10",
