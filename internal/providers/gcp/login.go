@@ -184,12 +184,12 @@ var methodOptions = map[string]string{
 
 // impliedMethod is the method that the options leave: the one method that
 // takes the values given. It is empty when they give no such value, or
-// values of several methods.
+// values of several methods. An option given empty is no value.
 func impliedMethod(given map[string]string) string {
 	method := ""
-	for k := range given {
+	for k, v := range given {
 		m := methodOptions[k]
-		if m == "" {
+		if m == "" || strings.TrimSpace(v) == "" {
 			continue
 		}
 		if method != "" && method != m {

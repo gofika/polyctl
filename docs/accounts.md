@@ -269,7 +269,7 @@ Keys: `method`, `region`, `start_url`, `sso_region`, `account_id`, `role_name`, 
 
 Which method a login takes without `--set method`, on a terminal:
 
-- An option only one method takes selects that method: `start_url`, `sso_region`, `account_id` or `role_name` selects `sso`; `access_key_id`, `secret_access_key` or `session_token` selects `keys`; `aws_profile` selects `profile`. It wins over the stored method. Options of two methods select none.
+- An option only one method takes, given a value, selects that method: `start_url`, `sso_region`, `account_id` or `role_name` selects `sso`; `access_key_id`, `secret_access_key` or `session_token` selects `keys`; `aws_profile` selects `profile`. It wins over the stored method. Options of two methods select none.
 - Else polyctl asks `How do you want to log in?` with `Log in with IAM Identity Center in the browser`, `Enter an access key` and `Use a profile of ~/.aws/config`. `sso` is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
 
 **Keys from the environment:** on a terminal `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are never used without asking, at a first login and a re-login alike. Once `method=keys` is chosen (how the method is chosen does not change) and neither key is given with `--set`, polyctl verifies the key and asks `AWS_ACCESS_KEY_ID is set (AKIA..., account 123456789012). How do you want to log in?` (the access key id is not a secret; a key AWS refuses reads `..., but the access key is not valid: <error code>`, see [auth login](#auth-login)), with the options `Use the access key from AWS_ACCESS_KEY_ID` and `Enter another access key`, which is preselected. `AWS_SESSION_TOKEN` goes with the key of the environment only; another key is asked for with its own optional session token. `--set session_token` alone does not decide which key is used.
@@ -303,7 +303,7 @@ Keys: `method`, `project`, `disabled_projects`, `key_file`, `client_id`, `client
 Which method a login uses:
 
 - `--set method=` when given.
-- On a terminal, an option only one method takes selects that method, over the stored one: `key_file` selects `service_account`, `client_id` or `client_secret` selects `oauth`. Options of two methods select none.
+- On a terminal, an option only one method takes, given a value, selects that method, over the stored one: `key_file` selects `service_account`, `client_id` or `client_secret` selects `oauth`. Options of two methods select none.
 - Else, on a terminal, polyctl asks `How do you want to log in?` with `Sign in with your Google account in the browser`, `Use the key file of a service account` and `Use the Application Default Credentials of gcloud`. The browser login with the built-in client is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account (an account without a stored method is an `adc` account). On a machine without Application Default Credentials the last choice reads `Show how to create Application Default Credentials with gcloud` instead: it prints the gcloud command, adds no account and exits with code 0. It is preselected where `adc` would be.
 - Non-interactively, the method of the account when it is logged in again, else `adc`.
 
