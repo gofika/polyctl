@@ -11,39 +11,56 @@ import (
 
 // A login on a terminal asks for the method with LoginMethods: the browser
 // at a first login of a build with the built-in client, the method of the
-// account after that.
+// account after that. Without Application Default Credentials on the
+// machine, adc is replaced by how to create them, preselected for an adc
+// account.
 func TestLoginMethods(t *testing.T) {
+	f := newFake(t)
 	withBuiltinClient(t, testBuiltin)
-	withoutADC(t)
 	p := &provider{}
-	for _, c := range []struct {
-		name     string
-		existing map[string]string
-		want     string
-		own      bool
-	}{
-		{"first login", nil, methodOAuth, false},
-		{"oauth account, built-in client", map[string]string{"method": "oauth", "oauth_client": oauthClientBuiltin}, methodOAuth, false},
-		{"oauth account, own client", map[string]string{"method": "oauth"}, methodOAuth, true},
-		{"service account", map[string]string{"method": "service_account"}, methodServiceAccount, false},
-		{"0.1.x service account", map[string]string{"method": "sa"}, methodServiceAccount, false},
-		{"adc account", map[string]string{"method": "adc"}, methodADC, false},
-		{"no metadata", map[string]string{}, methodADC, false},
-		{"unknown stored method", map[string]string{"method": "saml"}, methodOAuth, false},
-	} {
-		key, opts, def := p.LoginMethods(c.existing, map[string]string{"project": "p1"})
-		if key != "method" || len(opts) != 3 || opts[0].Value != methodOAuth || opts[1].Value != methodServiceAccount || opts[2].Value != methodADC || def != c.want {
-			t.Errorf("%s: key %q, options %v, default %q (want %q)", c.name, key, opts, def, c.want)
-			continue
+	for _, haveADC := range []bool{true, false} {
+		if haveADC {
+			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", writeServiceAccountKey(t, f, "proj"))
+		} else {
+			withoutADC(t)
 		}
-		if own := strings.Contains(opts[0].Label, "of your own"); own != c.own {
-			t.Errorf("%s: browser label %q", c.name, opts[0].Label)
+		adc := methodADC
+		if !haveADC {
+			adc = choiceGcloud
 		}
-	}
-	_, opts, _ := p.LoginMethods(nil, nil)
-	for i, want := range []string{"Sign in with your Google account in the browser", "Use the key file of a service account", "Use the Application Default Credentials of gcloud"} {
-		if opts[i].Label != want {
-			t.Errorf("label %d = %q, want %q", i, opts[i].Label, want)
+		for _, c := range []struct {
+			name     string
+			existing map[string]string
+			want     string
+			own      bool
+		}{
+			{"first login", nil, methodOAuth, false},
+			{"oauth account, built-in client", map[string]string{"method": "oauth", "oauth_client": oauthClientBuiltin}, methodOAuth, false},
+			{"oauth account, own client", map[string]string{"method": "oauth"}, methodOAuth, true},
+			{"service account", map[string]string{"method": "service_account"}, methodServiceAccount, false},
+			{"0.1.x service account", map[string]string{"method": "sa"}, methodServiceAccount, false},
+			{"adc account", map[string]string{"method": "adc"}, adc, false},
+			{"no metadata", map[string]string{}, adc, false},
+			{"unknown stored method", map[string]string{"method": "saml"}, methodOAuth, false},
+		} {
+			key, opts, def := p.LoginMethods(c.existing, map[string]string{"project": "p1"})
+			if key != "method" || len(opts) != 3 || opts[0].Value != methodOAuth || opts[1].Value != methodServiceAccount || opts[2].Value != adc || def != c.want {
+				t.Errorf("adc=%v, %s: key %q, options %v, default %q (want %q)", haveADC, c.name, key, opts, def, c.want)
+				continue
+			}
+			if own := strings.Contains(opts[0].Label, "of your own"); own != c.own {
+				t.Errorf("adc=%v, %s: browser label %q", haveADC, c.name, opts[0].Label)
+			}
+		}
+		_, opts, _ := p.LoginMethods(nil, nil)
+		third := "Use the Application Default Credentials of gcloud"
+		if !haveADC {
+			third = "Show how to create Application Default Credentials with gcloud"
+		}
+		for i, want := range []string{"Sign in with your Google account in the browser", "Use the key file of a service account", third} {
+			if opts[i].Label != want {
+				t.Errorf("adc=%v: label %d = %q, want %q", haveADC, i, opts[i].Label, want)
+			}
 		}
 	}
 }
