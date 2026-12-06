@@ -89,9 +89,9 @@ On a terminal:
   The login asks how to log in, preselecting the method of the account
   at a re-login, else the browser (in a build without the built-in
   client: adc when Application Default Credentials exist, else
-  service_account). --set method, key_file or client_id answers the
-  question. When the login sees several projects, it asks for the default
-  project.
+  service_account). --set method, key_file, client_id or client_secret
+  answers the question. When the login sees several projects, it asks
+  for the default project.
 
 In scripts:
   - service_account needs key_file.
