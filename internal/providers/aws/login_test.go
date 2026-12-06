@@ -151,9 +151,11 @@ func TestLoginKeysSources(t *testing.T) {
 			t.Errorf("interactive keys: the question %q was not asked: %q", label, stderr)
 		}
 	}
-	// Interactive, with the method chosen from the list.
-	if _, stderr, _, err = login(t, true, strings.NewReader("keys\nAKIAASK\nasksecret\n\n"), nil, nil); err != nil || !strings.Contains(stderr, "Method [sso]: ") {
-		t.Errorf("interactive method choice: %v (stderr %q)", err, stderr)
+	// Interactive, with the method left by the options: the login asks no
+	// method of its own, and an access key wins over the stored method.
+	res, stderr, _, err = login(t, true, strings.NewReader("asksecret\n\n"), map[string]string{"access_key_id": "AKIAIMP"}, map[string]string{metaMethod: methodSSO})
+	if err != nil || seen.AccessKeyID != "AKIAIMP" || res.Metadata[metaMethod] != methodKeys || strings.Contains(stderr, "Method") {
+		t.Errorf("method left by the options: %v %+v (stderr %q)", err, res, stderr)
 	}
 }
 
