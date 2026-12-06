@@ -11,6 +11,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 func init() { platform.Register(&provider{}) }
@@ -79,7 +80,9 @@ domain or is on a plan that grants API management access. Paid operations
 need a billing method on file.
 
 On a terminal:
-  The login asks for the token.
+  The login asks how to log in: a Personal Access Token is preselected at
+  a first login, the method of the account at a later one. --set method,
+  token or api_key answers the question. Then it asks for the credential.
 
 In scripts:
   Pass --set token=-, or --set api_key=<key> --set api_secret=-.`
@@ -87,7 +90,7 @@ In scripts:
 
 // LoginExample is the Example of `auth login godaddy --help`.
 func (*provider) LoginExample() string {
-	return `  # on a terminal: the login asks for the token
+	return `  # on a terminal: choose the method and enter the credential
   polyctl auth login godaddy
 
   # in a script: the Personal Access Token on stdin
@@ -252,6 +255,28 @@ func (*provider) Login(ctx context.Context, in platform.LoginInput) (*platform.L
 		Metadata: meta,
 		Label:    label,
 	}, nil
+}
+
+var _ platform.LoginMethodChooser = (*provider)(nil)
+
+// LoginMethods are the two ways to log in, asked for on a terminal: a
+// Personal Access Token is preselected at a first login, and an account
+// that is logged in again has its method preselected, as Login takes it.
+// Nothing is asked when --set method, --set token or the key pair decides.
+func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
+	for _, k := range []string{metaMethod, secretToken, optAPIKey, optAPISecret} {
+		if strings.TrimSpace(given[k]) != "" {
+			return "", nil, ""
+		}
+	}
+	def = methodPAT
+	if storedMethod(existing[metaMethod]) == methodAPIKey {
+		def = methodAPIKey
+	}
+	return metaMethod, []prompt.Option{
+		{Label: "Enter a Personal Access Token", Value: methodPAT},
+		{Label: "Enter an API key and its secret", Value: methodAPIKey},
+	}, def
 }
 
 // Open creates an authenticated client for the profile. Both secret
