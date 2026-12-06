@@ -65,8 +65,8 @@ func (*provider) LoginSummary() string {
 
 func (*provider) LoginHelp() string {
 	return `Methods:
-  oauth            Sign in with your Google account in the browser (the
-                   default on a terminal). gcloud is not needed.
+  oauth            Sign in with your Google account in the browser
+                   (preselected on a terminal). gcloud is not needed.
   service_account  The JSON key file of a service account.
   adc              Application Default Credentials, as "gcloud auth
                    application-default login" writes them (the default in
@@ -86,10 +86,12 @@ The account works on every project its credentials see. A later login
 keeps the method, the default project and the disabled projects.
 
 On a terminal:
-  The login asks how to log in: the browser is preselected at a first
-  login, the method of the account at a later one. --set method, key_file
-  or client_id answers the question. When the login sees several
-  projects, it asks for the default project.
+  The login asks how to log in, preselecting the method of the account
+  at a re-login, else the browser (in a build without the built-in
+  client: adc when Application Default Credentials exist, else
+  service_account). --set method, key_file or client_id answers the
+  question. When the login sees several projects, it asks for the default
+  project.
 
 In scripts:
   - service_account needs key_file.
@@ -101,7 +103,7 @@ In scripts:
 
 // LoginExample is the Example of `auth login gcp --help`.
 func (*provider) LoginExample() string {
-	return `  # on a terminal: sign in with your Google account in the browser
+	return `  # on a terminal: choose the method, the browser preselected
   polyctl auth login gcp
 
   # over SSH: print the URL instead of opening a browser
