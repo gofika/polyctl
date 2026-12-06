@@ -581,8 +581,27 @@ func TestLoginMethodWithoutBuiltinClientAndADC(t *testing.T) {
 		t.Errorf("code exchange with client %q", form.Get("client_id"))
 	}
 
-	// Application Default Credentials: the login says how to create them
-	// with gcloud and fails.
+	// The question offers how to create Application Default Credentials in
+	// place of adc: the login says how with gcloud, adds no account and
+	// fails nothing.
+	if opts[2].Value != choiceGcloud || opts[2].Label != "Show how to create Application Default Credentials with gcloud" {
+		t.Errorf("third choice %+v", opts[2])
+	}
+	for _, installed := range []bool{true, false} {
+		withLookPath(t, installed)
+		in, errBuf = loginInput("\n", map[string]string{"method": choiceGcloud})
+		res, err := p.Login(ctx, in)
+		if res != nil || !errors.Is(err, platform.ErrNothingToDo) || !strings.Contains(err.Error(), "--set method=adc") {
+			t.Errorf("gcloud choice: %v %+v", err, res)
+		}
+		s := errBuf.String()
+		if !strings.Contains(s, "    gcloud auth application-default login") || strings.Contains(s, "not installed") == installed {
+			t.Errorf("gcloud choice, gcloud installed=%v: %q", installed, s)
+		}
+	}
+
+	// --set method=adc is not asked about: without the credentials it says
+	// how to create them with gcloud and fails, as it always did.
 	for _, installed := range []bool{true, false} {
 		withLookPath(t, installed)
 		in, errBuf = loginInput("", map[string]string{"method": "adc"})
@@ -593,6 +612,13 @@ func TestLoginMethodWithoutBuiltinClientAndADC(t *testing.T) {
 		if !strings.Contains(s, "    gcloud auth application-default login") || strings.Contains(s, "not installed") == installed {
 			t.Errorf("gcloud installed=%v: %q", installed, s)
 		}
+	}
+
+	// In scripts the choice is no method.
+	in, _ = loginInput("", map[string]string{"method": choiceGcloud})
+	in.Interactive = false
+	if _, err := p.Login(ctx, in); !errors.Is(err, app.ErrUsage) {
+		t.Errorf("script, method=gcloud: %v", err)
 	}
 }
 
