@@ -2,6 +2,8 @@ package aws
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 // first login, the method of the account after that.
 func TestLoginMethods(t *testing.T) {
 	p := &provider{}
+	sharedConfig(t, "[profile work]\nregion = eu-west-1\n")
 	for _, c := range []struct {
 		name     string
 		existing map[string]string
@@ -35,6 +38,31 @@ func TestLoginMethods(t *testing.T) {
 			t.Errorf("label %d = %q, want %q", i, opts[i].Label, want)
 		}
 	}
+}
+
+// Without a profile in the shared files the profile method is not listed;
+// an account of that method then has sso preselected.
+func TestLoginMethodsWithoutSharedProfile(t *testing.T) {
+	sharedConfig(t, "[sso-session corp]\nsso_region = us-east-1\n")
+	for _, existing := range []map[string]string{nil, {metaMethod: methodProfile}} {
+		_, opts, def := (&provider{}).LoginMethods(existing, nil)
+		if len(opts) != 2 || opts[0].Value != methodSSO || opts[1].Value != methodKeys || def != methodSSO {
+			t.Errorf("%v: options %v, default %q", existing, opts, def)
+		}
+	}
+}
+
+// sharedConfig points the shared AWS files at a config file of the given
+// content and an absent credentials file.
+func sharedConfig(t *testing.T, content string) {
+	t.Helper()
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config")
+	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", config)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "credentials"))
 }
 
 // Nothing is asked when --set method decides, or when the options give

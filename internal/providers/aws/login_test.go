@@ -191,14 +191,17 @@ func TestLoginProfileNonInteractive(t *testing.T) {
 		t.Errorf("--set aws_profile: %v %+v (stderr %q)", err, res, stderr)
 	}
 	// Interactive: the profiles of the shared files are offered (region and
-	// credentials shown, the default preselected), or another one typed.
+	// credentials shown, the default preselected); no name is typed.
 	if res, stderr, _, err = login(t, true, strings.NewReader("2\n"), map[string]string{"method": "profile"}, nil); err != nil || res.Metadata[metaAWSProfile] != "work" ||
-		!strings.Contains(stderr, "work  eu-central-1  keys") || !strings.Contains(stderr, "Another profile...") || !strings.Contains(stderr, "[default  eu-west-1  keys]") {
+		!strings.Contains(stderr, "work  eu-central-1  keys") || strings.Contains(stderr, "Another profile") || !strings.Contains(stderr, "[default  eu-west-1  keys]") {
 		t.Errorf("interactive profile: %v %+v (stderr %q)", err, res, stderr)
 	}
-	// Another profile is typed; one the shared files lack fails to load.
-	if _, stderr, _, err = login(t, true, strings.NewReader("3\nother\n"), map[string]string{"method": "profile"}, nil); err == nil || !strings.Contains(stderr, "AWS profile name") {
-		t.Errorf("another profile: %v (stderr %q)", err, stderr)
+	// Shared files without a profile: an error naming them, nothing asked.
+	empty := filepath.Join(dir, "none")
+	t.Setenv("AWS_CONFIG_FILE", empty)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", empty)
+	if _, _, _, err = login(t, true, refusingReader{t}, map[string]string{"method": "profile"}, nil); !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), empty) {
+		t.Errorf("no shared profile: %v", err)
 	}
 }
 

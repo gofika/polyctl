@@ -209,9 +209,10 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 
 var _ platform.LoginMethodChooser = (*provider)(nil)
 
-// LoginMethods are the three ways to log in, asked for on a terminal: sso
-// is preselected at a first login, and an account that is logged in again
-// has its method preselected. Nothing is asked when --set method decides,
+// LoginMethods are the ways to log in, asked for on a terminal: sso is
+// preselected at a first login, and an account that is logged in again has
+// its method preselected. The profile method is listed only when the
+// shared files hold a profile. Nothing is asked when --set method decides,
 // or when the options give values that only one method takes.
 func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
 	if strings.TrimSpace(given["method"]) != "" || impliedMethod(given) != "" {
@@ -222,11 +223,18 @@ func (*provider) LoginMethods(existing, given map[string]string) (key string, op
 	case methodSSO, methodKeys, methodProfile:
 		def = m
 	}
-	return metaMethod, []prompt.Option{
+	opts = []prompt.Option{
 		{Label: "Log in with IAM Identity Center in the browser", Value: methodSSO},
 		{Label: "Enter an access key", Value: methodKeys},
-		{Label: "Use a profile of ~/.aws/config", Value: methodProfile},
-	}, def
+	}
+	// A profile login can only pick a profile of the shared files: without
+	// one it is not offered.
+	if len(sharedProfiles()) > 0 {
+		opts = append(opts, prompt.Option{Label: "Use a profile of ~/.aws/config", Value: methodProfile})
+	} else if def == methodProfile {
+		def = methodSSO
+	}
+	return metaMethod, opts, def
 }
 
 // methodOptions are the --set keys that only one method takes.
