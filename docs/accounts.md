@@ -125,7 +125,7 @@ It is refused, with nothing changed, when an account's secret cannot be moved: i
 | --- | --- |
 | View account details | Profile, platform, credential store, whether credentials are present, created/updated times, all metadata, cached resource counts. Nothing is fetched. |
 | Switch current profile | `auth use` from a list. |
-| Add an account (log in) | Pick a platform, then a profile or "New profile...", then the `auth login` flow. The menu takes no `--set`; the login asks what it needs, for Cloudflare the method first, as `auth login cloudflare` does. |
+| Add an account (log in) | Pick a platform, then a profile or "New profile...", then the `auth login` flow. The menu takes no `--set`; the login asks what it needs, for Cloudflare, GoDaddy, AWS and GCP the method first, as `auth login <platform>` does. |
 | Verify credentials | Tick accounts (Ctrl-A ticks all), get the `auth status` table. |
 | Rename a profile | `auth rename` from a list. |
 | Remove accounts or profiles | Tick accounts across profiles, review, confirm (default No), choose whether to keep the cached inventory (default No). With `auth manage --yes` both questions are skipped and the inventory is removed. |
@@ -236,6 +236,12 @@ Keys: `method`, `token`, `api_key`, `api_secret`, `env`, `base_url`.
 
 Personal Access Token from <https://developer.godaddy.com/personal-access-token> (`method=pat`, default). The legacy API key + secret (`method=api_key`, selected automatically by `--set api_key` / `api_secret`) still works but is deprecated by GoDaddy for the Domains API. A method that contradicts the credential, or a token together with the key pair, is a usage error.
 
+Which method a login takes without `--set method`:
+
+- A token given with `--set token` selects `pat`; `--set api_key` or `--set api_secret` selects `api_key`.
+- Else, on a terminal, polyctl asks `How do you want to log in?` with `Enter a Personal Access Token` and `Enter an API key and its secret`. The token is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
+- Else, non-interactively, a re-login of an `api_key` account keeps that method and any other login takes `pat`; the credential must be given (below).
+
 `env` is `production` (default) or `ote` (`api.ote-godaddy.com`). `base_url` overrides the API endpoint.
 
 Production API access requires the account to hold at least one domain or be on a plan with API access; paid operations need a billing method. Otherwise requests fail with `403 ACCESS_DENIED` (exit code 3); use an OTE credential for development.
@@ -261,9 +267,14 @@ Keys: `method`, `region`, `start_url`, `sso_region`, `account_id`, `role_name`, 
 
 `region` is the default region for EC2 and other regional services; Route 53 and Route 53 Domains are global.
 
+Which method a login takes without `--set method`, on a terminal:
+
+- An option only one method takes selects that method: `start_url`, `sso_region`, `account_id` or `role_name` selects `sso`; `access_key_id`, `secret_access_key` or `session_token` selects `keys`; `aws_profile` selects `profile`. It wins over the stored method. Options of two methods select none.
+- Else polyctl asks `How do you want to log in?` with `Log in with IAM Identity Center in the browser`, `Enter an access key` and `Use a profile of ~/.aws/config`. `sso` is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
+
 **Keys from the environment:** on a terminal `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are never used without asking, at a first login and a re-login alike. Once `method=keys` is chosen (how the method is chosen does not change) and neither key is given with `--set`, polyctl verifies the key and asks `AWS_ACCESS_KEY_ID is set (AKIA..., account 123456789012). How do you want to log in?` (the access key id is not a secret; a key AWS refuses reads `..., but the access key is not valid: <error code>`, see [auth login](#auth-login)), with the options `Use the access key from AWS_ACCESS_KEY_ID` and `Enter another access key`, which is preselected. `AWS_SESSION_TOKEN` goes with the key of the environment only; another key is asked for with its own optional session token. `--set session_token` alone does not decide which key is used.
 
-**Non-interactive:** `--set method=` is required (a re-login keeps its method).
+**Non-interactive:** `--set method=` is required (a re-login keeps its method); the options above do not select one.
 
 - `sso`: `start_url` required (`sso_region` defaults to `us-east-1`); the URL and code are printed and polyctl waits until the code expires. `account_id` and `role_name` are required when several are accessible.
 - `keys`: `--set` keys or the environment variables; the session token is never asked.
@@ -281,7 +292,7 @@ polyctl auth login aws --profile legacy --set method=profile --set aws_profile=d
 
 Keys: `method`, `project`, `disabled_projects`, `key_file`, `client_id`, `client_secret`, and `projects` (deprecated, no longer used).
 
-`polyctl auth login gcp` on a terminal opens the browser and signs in with your Google account. gcloud is not needed.
+`polyctl auth login gcp` on a terminal asks how to log in, the browser preselected, then signs in with your Google account. gcloud is not needed.
 
 | `method` | Flow |
 | --- | --- |
@@ -292,15 +303,17 @@ Keys: `method`, `project`, `disabled_projects`, `key_file`, `client_id`, `client
 Which method a login uses:
 
 - `--set method=` when given.
-- Else the method of the account when it is logged in again. An account of your own OAuth client keeps to such a client and needs `client_id` and `client_secret` again; to move it to the built-in client, remove it with `polyctl auth logout gcp --profile <name>` and log in again.
-- Else, on a terminal, the browser login with the built-in client; no question is asked about the method.
-- Else (non-interactive) `adc`.
+- On a terminal, an option only one method takes selects that method, over the stored one: `key_file` selects `service_account`, `client_id` or `client_secret` selects `oauth`. Options of two methods select none.
+- Else, on a terminal, polyctl asks `How do you want to log in?` with `Sign in with your Google account in the browser`, `Use the key file of a service account` and `Use the Application Default Credentials of gcloud`. The browser login with the built-in client is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account (an account without a stored method is an `adc` account).
+- Non-interactively, the method of the account when it is logged in again, else `adc`.
+
+An account of your own OAuth client keeps to such a client and needs `client_id` and `client_secret` again; the question then reads `Sign in in the browser with an OAuth client of your own`. To move it to the built-in client, remove it with `polyctl auth logout gcp --profile <name>` and log in again.
 
 The built-in client:
 
 - It is the OAuth client of the Google Cloud SDK's application-default login, so the consent screen names **Google Auth Library** and asks for access to your Google Cloud data and your e-mail address. gcloud itself is not needed. The screen lets you grant each permission separately: tick both, as a login without the Google Cloud permission is refused (exit code 3) and adds no account. Should Google stop accepting it, `method=adc`, `method=service_account` and `method=oauth` with your own client remain available.
 - Its id and secret are part of the program (Google does not treat the secret of a desktop client as confidential) and are never stored: the account records `oauth_client: builtin` in `config.yaml` and its refresh token in the credential store, and takes the client from the polyctl binary in use.
-- A polyctl build without a built-in client behaves as follows instead: on a terminal, `adc` when Application Default Credentials exist, else polyctl asks which way to log in (a service account key file, your own OAuth client, or instructions for creating the credentials with gcloud; the last one adds no account and exits with code 0). `method=oauth` then needs `client_id` and `client_secret`, and an account of the built-in client cannot be used (exit code 3) until you log in again.
+- A polyctl build without a built-in client behaves as follows instead: on a terminal the question offers the browser login with `Sign in in the browser with an OAuth client of your own`, and preselects `adc` when Application Default Credentials exist, else the service account key file. `adc` without the credentials prints how to create them with gcloud and exits with code 3. `method=oauth` then needs `client_id` and `client_secret`, and an account of the built-in client cannot be used (exit code 3) until you log in again.
 
 Projects. One account works on every project its credentials see ([Enabled, disabled and default](#enabled-disabled-and-default)). A login chooses the default project only, where new resources are created. See [GCP: Projects](platforms/gcp.md#projects).
 

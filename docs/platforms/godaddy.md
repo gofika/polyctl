@@ -61,6 +61,7 @@ polyctl auth login godaddy --profile acme-ote --set token=... --set env=ote     
 polyctl auth login godaddy --profile legacy --set api_key=... --set api_secret=-           # legacy key pair (deprecated by GoDaddy)
 ```
 
+- On a terminal, without `--set method`, `token` or the key pair, the login asks whether to enter a Personal Access Token (preselected at a first login) or an API key and its secret; a re-login preselects the method of the account.
 - For production API access GoDaddy requires the account to hold at least one domain or be on a plan that grants API access; paid operations need a billing method on file. Otherwise requests fail with `403 ACCESS_DENIED`, reported as exit code 3: use an OTE credential (`--set env=ote`, `api.ote-godaddy.com`) for development.
 
 More in [Accounts](../accounts.md#godaddy).
