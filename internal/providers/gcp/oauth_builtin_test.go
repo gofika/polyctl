@@ -540,40 +540,39 @@ func TestLoginOAuthChecksProjectOptionsBeforeTheBrowser(t *testing.T) {
 }
 
 // A build without a built-in client, on a terminal, with no method given
-// and no previous login: Application Default Credentials when the machine
-// has them (TestLoginADC), else a question instead of a failure.
-func TestLoginAsksMethodWithoutBuiltinClientAndADC(t *testing.T) {
+// and no previous login: the method question preselects Application Default
+// Credentials when the machine has them (TestLoginADC), else the key file
+// of a service account, and its browser login takes a client of the user.
+func TestLoginMethodWithoutBuiltinClientAndADC(t *testing.T) {
 	f := newFake(t)
 	withFakeEndpoints(t, f)
 	o := newFakeOAuth(t)
 	withoutADC(t)
 	withLookPath(t, true)
+	withBuiltinClient(t, oauthClient{})
 	p := &provider{}
 	ctx := context.Background()
-	const question = "How do you want to log in to Google Cloud?"
 
-	// 1: a service account key file.
+	key, opts, def := p.LoginMethods(nil, nil)
+	if key != "method" || def != methodServiceAccount || len(opts) != 3 || opts[0].Label != "Sign in in the browser with an OAuth client of your own" {
+		t.Errorf("method question: %q %v, default %q", key, opts, def)
+	}
+
+	// Without the answer the login takes the preselected key file, and asks
+	// no method of its own.
 	keyPath := writeServiceAccountKey(t, f, "proj")
-	in, errBuf := loginInput("1\n"+keyPath+"\n", nil)
+	in, errBuf := loginInput(keyPath+"\n", nil)
 	res, err := p.Login(ctx, in)
 	if err != nil || res.Metadata["method"] != methodServiceAccount || res.Secret["service_account_json"] == "" {
-		t.Fatalf("service account choice: %v (stderr %q)", err, errBuf.String())
+		t.Fatalf("default: %v (stderr %q)", err, errBuf.String())
 	}
-	for _, want := range []string{"No Application Default Credentials were found", question, "1) Service account key file", "2) Browser login with an OAuth client of your own", "3) Application Default Credentials"} {
-		if !strings.Contains(errBuf.String(), want) {
-			t.Errorf("stderr lacks %q: %q", want, errBuf.String())
-		}
+	if s := errBuf.String(); strings.Contains(s, "How do you want") || strings.Contains(s, "No Application Default Credentials") {
+		t.Errorf("the login asks a method of its own: %q", s)
 	}
 
-	// The default answer is the service account key.
-	in, _ = loginInput("\n"+keyPath+"\n", nil)
-	if res, err := p.Login(ctx, in); err != nil || res.Metadata["method"] != methodServiceAccount {
-		t.Errorf("default choice: %v", err)
-	}
-
-	// 2: an OAuth client of the user.
+	// The browser: an OAuth client of the user.
 	a := &approval{}
-	in, errBuf = browserLogin("2\nown-id\nown-secret\n", map[string]string{"project": "proj"}, a)
+	in, errBuf = browserLogin("own-id\nown-secret\n", map[string]string{"method": "oauth", "project": "proj"}, a)
 	res, err = p.Login(ctx, in)
 	if err != nil || res.Secret["client_id"] != "own-id" || res.Metadata["method"] != methodOAuth || res.Metadata["oauth_client"] != "" {
 		t.Fatalf("own client choice: %v (stderr %q)", err, errBuf.String())
@@ -582,25 +581,18 @@ func TestLoginAsksMethodWithoutBuiltinClientAndADC(t *testing.T) {
 		t.Errorf("code exchange with client %q", form.Get("client_id"))
 	}
 
-	// 3: how to get the credentials with gcloud. Nothing failed, and no
-	// account was added.
+	// Application Default Credentials: the login says how to create them
+	// with gcloud and fails.
 	for _, installed := range []bool{true, false} {
 		withLookPath(t, installed)
-		in, errBuf = loginInput("3\n", nil)
-		res, err = p.Login(ctx, in)
-		if res != nil || !errors.Is(err, platform.ErrNothingToDo) || !strings.Contains(err.Error(), "--set method=adc") {
-			t.Errorf("gcloud choice: %v %+v", err, res)
+		in, errBuf = loginInput("", map[string]string{"method": "adc"})
+		if _, err := p.Login(ctx, in); !errors.Is(err, platform.ErrUnauthorized) {
+			t.Errorf("adc without credentials: %v", err)
 		}
 		s := errBuf.String()
 		if !strings.Contains(s, "    gcloud auth application-default login") || strings.Contains(s, "not installed") == installed {
 			t.Errorf("gcloud installed=%v: %q", installed, s)
 		}
-	}
-
-	// --set method=adc is not asked about: it fails as it always did.
-	in, errBuf = loginInput("1\n", map[string]string{"method": "adc"})
-	if _, err := p.Login(ctx, in); !errors.Is(err, platform.ErrUnauthorized) || strings.Contains(errBuf.String(), question) {
-		t.Errorf("--set method=adc without credentials: %v / %q", err, errBuf.String())
 	}
 }
 

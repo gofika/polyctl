@@ -49,21 +49,27 @@ var oauthWait = 5 * time.Minute
 // interactive flow asks for what --set did not give. The non-interactive
 // flow (in.Interactive false) asks nothing: a missing value or an open
 // choice is a usage error naming the --set key.
+//
+// On a terminal the method is asked for before Login (LoginMethods). When
+// nothing was asked, the interactive flow takes the method the options
+// leave, else the stored one, else firstMethod, the answer the question
+// preselects. The non-interactive flow takes --set method, else the stored
+// method, else Application Default Credentials.
 func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
 	pio := in.IO(ctx)
 	method := strings.ToLower(strings.TrimSpace(in.Opt("method", "")))
+	if method == "" && in.Interactive {
+		method = impliedMethod(in.Options)
+	}
 	if method == "" && in.Existing != nil {
-		// Kept from the previous login: stored metadata, not input. An
-		// account without the metadata is one of Application Default
-		// Credentials, as Open reads it.
-		if method = storedMethod(in.Existing["method"]); method == "" {
-			method = methodADC
-		}
+		method = existingMethod(in.Existing)
 	}
 	if method == "" {
-		var err error
-		if method, err = defaultMethod(ctx, in, pio); err != nil {
-			return nil, err
+		if in.Interactive {
+			method = firstMethod(ctx)
+		} else {
+			// The non-interactive flow opens no browser.
+			method = methodADC
 		}
 	}
 	switch method {
@@ -75,6 +81,16 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		return loginOAuth(ctx, in, pio)
 	}
 	return nil, app.UsageErrf("unknown gcp login method %q (expected %s, %s or %s)", method, methodADC, methodServiceAccount, methodOAuth)
+}
+
+// existingMethod is the method of a stored account: its metadata, kept
+// from the previous login. An account without the metadata is one of
+// Application Default Credentials, as Open reads it.
+func existingMethod(existing map[string]string) string {
+	if m := storedMethod(existing["method"]); m != "" {
+		return m
+	}
+	return methodADC
 }
 
 // storedMethod reads the method metadata of a stored account. Besides the
@@ -91,43 +107,74 @@ func storedMethod(s string) string {
 	}
 }
 
-// Choices of the question defaultMethod asks. The first two are methods.
-const choiceGcloud = "gcloud"
-
-// defaultMethod is the method of a login that names none and has no
-// previous login to take it from.
-//
-// On a terminal it is the browser login with the built-in OAuth client,
-// which needs nothing installed. A build without that client uses
-// Application Default Credentials when the machine has them and asks which
-// way to log in when it has not, instead of failing. The non-interactive
-// flow asks nothing and opens no browser: it stays with Application
-// Default Credentials.
-func defaultMethod(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (string, error) {
-	if !in.Interactive {
-		return methodADC, nil
-	}
+// firstMethod is the method a first login takes on a terminal when no
+// option decides: the browser login with the built-in OAuth client, which
+// needs nothing installed. A build without that client takes Application
+// Default Credentials when the machine has them, else the key file of a
+// service account.
+func firstMethod(ctx context.Context) string {
 	if builtinClient.set() {
-		return methodOAuth, nil
+		return methodOAuth
 	}
 	if _, err := google.FindDefaultCredentials(ctx, scopeCloudPlatform); err == nil {
-		return methodADC, nil
+		return methodADC
 	}
-	fmt.Fprintln(pio.Err, "No Application Default Credentials were found on this machine.")
-	choice, err := in.Select(pio, "How do you want to log in to Google Cloud?", []prompt.Option{
-		{Label: "Service account key file (JSON)", Value: methodServiceAccount},
-		{Label: "Browser login with an OAuth client of your own", Value: methodOAuth},
-		{Label: "Application Default Credentials: show how to create them with gcloud", Value: choiceGcloud},
-	}, methodServiceAccount)
-	if err != nil {
-		return "", err
+	return methodServiceAccount
+}
+
+var _ platform.LoginMethodChooser = (*provider)(nil)
+
+// LoginMethods are the three ways to log in, asked for on a terminal: the
+// method of firstMethod is preselected at a first login, and an account
+// that is logged in again has its method preselected. Nothing is asked
+// when --set method decides, or when the options give values that only
+// one method takes (key_file, client_id, client_secret).
+func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
+	if strings.TrimSpace(given["method"]) != "" || impliedMethod(given) != "" {
+		return "", nil, ""
 	}
-	if choice != choiceGcloud {
-		return choice, nil
+	browser := "Sign in with your Google account in the browser"
+	if !builtinClient.set() || (existing != nil && storedMethod(existing["method"]) == methodOAuth && existing["oauth_client"] != oauthClientBuiltin) {
+		// loginOAuth asks for the id and the secret of the client.
+		browser = "Sign in in the browser with an OAuth client of your own"
 	}
-	fmt.Fprintln(pio.Err)
-	printADCHowTo(pio)
-	return "", fmt.Errorf("%w: no account was added; create the Application Default Credentials, then run `polyctl auth login gcp --set method=adc`", platform.ErrNothingToDo)
+	opts = []prompt.Option{
+		{Label: browser, Value: methodOAuth},
+		{Label: "Use the key file of a service account", Value: methodServiceAccount},
+		{Label: "Use the Application Default Credentials of gcloud", Value: methodADC},
+	}
+	if existing != nil {
+		switch m := existingMethod(existing); m {
+		case methodOAuth, methodServiceAccount, methodADC:
+			return "method", opts, m
+		}
+	}
+	return "method", opts, firstMethod(context.Background())
+}
+
+// methodOptions are the --set keys that only one method takes.
+var methodOptions = map[string]string{
+	"key_file":      methodServiceAccount,
+	"client_id":     methodOAuth,
+	"client_secret": methodOAuth,
+}
+
+// impliedMethod is the method that the options leave: the one method that
+// takes the values given. It is empty when they give no such value, or
+// values of several methods.
+func impliedMethod(given map[string]string) string {
+	method := ""
+	for k := range given {
+		m := methodOptions[k]
+		if m == "" {
+			continue
+		}
+		if method != "" && method != m {
+			return ""
+		}
+		method = m
+	}
+	return method
 }
 
 // lookPath finds a program on PATH; tests replace it.

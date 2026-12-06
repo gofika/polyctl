@@ -86,7 +86,10 @@ The account works on every project its credentials see. A later login
 keeps the method, the default project and the disabled projects.
 
 On a terminal:
-  The login asks for the default project when it sees several.
+  The login asks how to log in: the browser is preselected at a first
+  login, the method of the account at a later one. --set method, key_file
+  or client_id answers the question. When the login sees several
+  projects, it asks for the default project.
 
 In scripts:
   - service_account needs key_file.
