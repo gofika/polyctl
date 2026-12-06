@@ -2,6 +2,7 @@ package aws
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -115,25 +116,21 @@ func sharedProfiles() []sharedProfile {
 }
 
 // askSharedProfile asks for the AWS profile of a profile login in the
-// interactive flow: the profiles of the shared files (region and kind of
-// credentials shown), def preselected, or "Another profile..." typed;
-// without shared files the name is typed.
+// interactive flow: one of the profiles of the shared files (region and
+// kind of credentials shown), def preselected. Names are never typed: a
+// typed name is easily wrong. Shared files without a profile are an error
+// naming them.
 func askSharedProfile(in platform.LoginInput, io *prompt.IO, def string) (string, error) {
 	profiles := sharedProfiles()
 	if len(profiles) == 0 {
-		return io.Line("AWS profile name (from ~/.aws/config)", def)
+		config, credentials := sharedFiles()
+		return "", fmt.Errorf("%w: no AWS profile in %s or %s: create one with aws configure, or log in with another method", platform.ErrNotFound, config, credentials)
 	}
 	var opts []prompt.Option
 	for _, p := range profiles {
 		opts = append(opts, prompt.Option{Label: prompt.Cells(p.name, p.region, strings.Join(p.kinds, ",")), Value: p.name})
 	}
-	const other = "\x00other"
-	opts = append(opts, prompt.Option{Label: "Another profile...", Value: other})
-	v, err := in.Select(io, "AWS profile (from ~/.aws/config and ~/.aws/credentials)", opts, def)
-	if err != nil || v != other {
-		return v, err
-	}
-	return io.Required("AWS profile name")
+	return in.Select(io, "AWS profile (from ~/.aws/config and ~/.aws/credentials)", opts, def)
 }
 
 // identityCenterRegions are the commercial regions offered for the
