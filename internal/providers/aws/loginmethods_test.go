@@ -48,7 +48,7 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 	}{
 		{map[string]string{"method": "profile"}, ""},
 		{map[string]string{secretAccessKeyID: "AKIA", secretSecretAccessKey: "s"}, methodKeys},
-		{map[string]string{secretSessionToken: ""}, methodKeys},
+		{map[string]string{secretSessionToken: "t"}, methodKeys},
 		{map[string]string{metaStartURL: "https://x.awsapps.com/start"}, methodSSO},
 		{map[string]string{metaAccountID: "111122223333", metaRegion: "us-west-2"}, methodSSO},
 		{map[string]string{metaAWSProfile: "work"}, methodProfile},
@@ -64,6 +64,12 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 	}
 	if key, _, _ := p.LoginMethods(nil, map[string]string{secretAccessKeyID: "AKIA", metaAWSProfile: "work"}); key != metaMethod {
 		t.Errorf("values of two methods do not leave the question")
+	}
+	for _, k := range []string{metaStartURL, secretSessionToken, metaAWSProfile} {
+		given := map[string]string{k: " "}
+		if key, _, _ := p.LoginMethods(map[string]string{metaMethod: methodKeys}, given); key != metaMethod || impliedMethod(given) != "" {
+			t.Errorf("--set %s= empty answers the question", k)
+		}
 	}
 }
 

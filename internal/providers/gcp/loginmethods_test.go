@@ -101,6 +101,12 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 	if key, _, _ := p.LoginMethods(nil, map[string]string{"key_file": "sa.json", "client_id": "id"}); key != "method" {
 		t.Errorf("values of two methods do not leave the question")
 	}
+	for _, k := range []string{"key_file", "client_id", "client_secret"} {
+		given := map[string]string{k: " "}
+		if key, _, _ := p.LoginMethods(nil, given); key != "method" || impliedMethod(given) != "" {
+			t.Errorf("--set %s= empty answers the question", k)
+		}
+	}
 }
 
 // On a terminal the options decide the method the login takes, over the
