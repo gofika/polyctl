@@ -99,7 +99,10 @@ Options (--set key=value):
   aws_profile=<name>       profile: the profile to use
 
 On a terminal:
-  The login asks for the method (sso is preselected) and what it needs.
+  The login asks how to log in: sso is preselected at a first login, the
+  method of the account at a later one. --set method, or an option only
+  one method takes, answers the question. Then it asks what the method
+  needs.
 
 In scripts:
   - A first login needs --set method=<method>.
@@ -171,9 +174,18 @@ const (
 // what --set did not give. The non-interactive flow (in.Interactive false)
 // asks nothing: a missing value or an open choice is a usage error naming
 // the --set key.
+//
+// On a terminal the method is asked for before Login (LoginMethods). When
+// nothing was asked, the interactive flow takes the method the options
+// leave, else the stored one, else sso, the answer the question
+// preselects. The non-interactive flow takes --set method, else the stored
+// method.
 func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
 	io := in.IO(ctx)
 	method := in.Opt("method", "")
+	if method == "" && in.Interactive {
+		method = impliedMethod(in.Options)
+	}
 	if method == "" && in.Existing != nil {
 		method = in.Existing[metaMethod]
 	}
@@ -181,15 +193,7 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		return nil, app.UsageErrf("aws login needs a method: pass --set method=sso, --set method=keys or --set method=profile")
 	}
 	if method == "" {
-		fmt.Fprintln(io.Err, "How do you want to authenticate to AWS?")
-		fmt.Fprintln(io.Err, "  sso     - IAM Identity Center browser login (recommended)")
-		fmt.Fprintln(io.Err, "  keys    - static access key id + secret access key")
-		fmt.Fprintln(io.Err, "  profile - a named profile from ~/.aws/config and ~/.aws/credentials")
-		var err error
-		method, err = in.Select(io, "Method", []prompt.Option{{Label: methodSSO, Value: methodSSO}, {Label: methodKeys, Value: methodKeys}, {Label: methodProfile, Value: methodProfile}}, methodSSO)
-		if err != nil {
-			return nil, err
-		}
+		method = methodSSO
 	}
 	region := in.Opt(metaRegion, existingOr(in.Existing, metaRegion, defaultRegion))
 	switch strings.ToLower(method) {
@@ -201,6 +205,58 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		return loginProfile(ctx, in, io, region)
 	}
 	return nil, fmt.Errorf("unknown login method %q (expected sso, keys or profile)", method)
+}
+
+var _ platform.LoginMethodChooser = (*provider)(nil)
+
+// LoginMethods are the three ways to log in, asked for on a terminal: sso
+// is preselected at a first login, and an account that is logged in again
+// has its method preselected. Nothing is asked when --set method decides,
+// or when the options give values that only one method takes.
+func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
+	if strings.TrimSpace(given["method"]) != "" || impliedMethod(given) != "" {
+		return "", nil, ""
+	}
+	def = methodSSO
+	switch m := strings.ToLower(strings.TrimSpace(existing[metaMethod])); m {
+	case methodSSO, methodKeys, methodProfile:
+		def = m
+	}
+	return metaMethod, []prompt.Option{
+		{Label: "Log in with IAM Identity Center in the browser", Value: methodSSO},
+		{Label: "Enter an access key", Value: methodKeys},
+		{Label: "Use a profile of ~/.aws/config", Value: methodProfile},
+	}, def
+}
+
+// methodOptions are the --set keys that only one method takes.
+var methodOptions = map[string]string{
+	metaStartURL:          methodSSO,
+	metaSSORegion:         methodSSO,
+	metaAccountID:         methodSSO,
+	metaRoleName:          methodSSO,
+	secretAccessKeyID:     methodKeys,
+	secretSecretAccessKey: methodKeys,
+	secretSessionToken:    methodKeys,
+	metaAWSProfile:        methodProfile,
+}
+
+// impliedMethod is the method that the options leave: the one method that
+// takes the values given. It is empty when they give no such value, or
+// values of several methods.
+func impliedMethod(given map[string]string) string {
+	method := ""
+	for k := range given {
+		m := methodOptions[k]
+		if m == "" {
+			continue
+		}
+		if method != "" && method != m {
+			return ""
+		}
+		method = m
+	}
+	return method
 }
 
 func existingOr(m map[string]string, key, def string) string {
