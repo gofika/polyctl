@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
@@ -14,12 +15,12 @@ import (
 // A hosted zone id or a domain name does not say which account holds it.
 // The DNS and registrar calls of a client that covers several accounts
 // find it first (forZone, forDomain): the account a list of this run saw
-// it in, else the account of the home profile, else the other enabled
-// accounts, asked at the same time.
+// it in, else the account of the home profile when it is enabled, else
+// the other enabled accounts, asked at the same time. A disabled account
+// is never asked.
 
 // forZone returns the client of the account that holds hosted zone id.
-// When no account holds it, the client of the home profile is returned,
-// whose answer then says so.
+// When no enabled account holds it, the answer is not found.
 func (c *client) forZone(ctx context.Context, id string) (*client, error) {
 	id = zoneID(id)
 	return c.locate(ctx, "zone", id, func(ctx context.Context, ac *client) (bool, error) {
@@ -61,16 +62,18 @@ func (c *client) locate(ctx context.Context, kind, key string, probe func(ctx co
 		return c.inAccount(ctx, id)
 	}
 	def := c.homeClient().bound()
-	if ok, err := probe(ctx, def); err == nil && ok {
-		c.cov.remember(kind, key, def.ownerAccount(ctx))
-		return def, nil
+	defID := def.ownerAccount(ctx)
+	if !c.cov.isDisabled(defID) {
+		if ok, err := probe(ctx, def); err == nil && ok {
+			c.cov.remember(kind, key, defID)
+			return def, nil
+		}
 	}
 	accounts, err := c.enabledAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var others []string
-	defID := def.ownerAccount(ctx)
 	for _, a := range accounts {
 		if a.id != "" && a.id != defID {
 			others = append(others, a.id)
@@ -92,5 +95,5 @@ func (c *client) locate(ctx context.Context, kind, key string, probe func(ctx co
 			return r.Res[0], nil
 		}
 	}
-	return def, nil
+	return nil, fmt.Errorf("%w: no enabled account of %s holds %s %s", platform.ErrNotFound, c.label(), kind, key)
 }
