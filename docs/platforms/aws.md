@@ -31,7 +31,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 
 ## Common behavior
 
-- **Profile**: `--profile` (must have an AWS account, else exit code 3) > the current profile if it has one > the only profile that has one > an error listing the candidates (exit code 5).
+- **Profile**: `--profile` (must have an AWS account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, other commands ask or exit 5.
 - **Region**: regional commands use the profile's region; `--region` picks another. Commands that take a name or id of an instance, volume, load balancer, certificate or database find the account and region themselves through the inventory (every enabled region is cached), so `--region` is rarely needed there.
 - **Cache**: list commands read the local inventory and honour `--refresh` / `--offline`; writes always go to AWS. Inventory types: `zone`, `dns_record`, `domain`, `instance`, `key_pair`, `security_group`, `load_balancer`, `eip`, `db_instance`, `certificate`, `volume`. Snapshots are not cached.
 - **Waiting**: commands with `--wait` also accept `--no-wait`; `--timeout <duration>` bounds the wait. A wait that runs out of time is exit code 1 with the resource's last status.
@@ -308,7 +308,7 @@ ACM certificates belong to one region of one account. CloudFront uses `us-east-1
 
   - Default `*.<domain>` plus `<domain>` (`--wildcard`, `defaults.aws.acm.wildcard`); `--wildcard=false` requests `<domain>` alone. `--san` adds names (10 per certificate by default).
   - `--key-algorithm` (default `defaults.aws.acm.default_key_algorithm`, built-in `EC_prime256v1`; one of the key types above). It is always sent, since ACM would pick `RSA_2048` otherwise.
-  - The certificate is requested in the account of `--profile` (or the current profile) and in `--region` (or the profile's region). On a terminal a missing `<domain>` is chosen from the domains of the inventory, or typed. `--tag key=value` adds tags to those of `defaults.aws.tags`.
+  - The certificate is requested in the account of `--profile` (or of the only profile with an AWS account) and in `--region` (or the profile's region). On a terminal a missing `<domain>` is chosen from the domains of the inventory, or typed. `--tag key=value` adds tags to those of `defaults.aws.tags`.
   - An existing certificate with the same names and key algorithm (pending or issued) is reused (`unchanged`); it never creates duplicates. A certificate of the domain with other names does not count (a note names it). A failed, revoked or deleted certificate is not reused: a new run requests a new one. Each run sends a fresh idempotency token, so a retry inside the run returns the same certificate.
   - Waits for the validation records (2 second polls, `--timeout 5m`; `--no-wait` reads the certificate once) and prints the `polyctl dns ensure <domain> --record <name>:CNAME:<value>:300:false` command that writes them. **`request` does not write DNS** and does not wait for issuance. Keep the records while the certificate is in use: ACM renews through them. On Cloudflare they must not be proxied. The certificate is kept when the wait fails: read the records later with `certificate get <arn> --validation-records`. With `-o json` the records are in `validation_records`:
 

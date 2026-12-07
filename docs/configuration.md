@@ -45,7 +45,7 @@ All state lives in one directory, `~/.config/polyctl/` by default (created with 
 | `-o, --output <fmt>` | `table` (default), `json` or `yaml`. |
 | `-v, --verbose` | Extra diagnostics on stderr. |
 | `-y, --yes` | Confirm the commands listed in [Confirmations](interactive.md#confirmations), the interactive `auth logout` and the removal in `auth manage`. Required for them in the non-interactive flow (otherwise exit code 2). It confirms, it does not fill in missing arguments. |
-| `--dry-run` | Write commands print a change report (`would create` / `would update` / `would delete`), write nothing and exit 0. Reads still happen; nothing is asked and `--yes` is not needed. Read-only commands ignore it. `auth login`, `auth use`, `auth logout`, `auth rename`, and `auth manage` refuse it (exit code 2). |
+| `--dry-run` | Write commands print a change report (`would create` / `would update` / `would delete`), write nothing and exit 0. Reads still happen; nothing is asked and `--yes` is not needed. Read-only commands ignore it. `auth login`, `auth logout`, `auth rename`, and `auth manage` refuse it (exit code 2). |
 | `--non-interactive` | Never ask, choose or confirm, also on a terminal. Missing arguments and unconfirmed actions are usage errors (exit code 2) naming what to pass. Overrides `POLYCTL_NON_INTERACTIVE`; `--non-interactive=false` keeps a terminal interactive. With `--yes`, destructive actions proceed without a question. See [Interactive use](interactive.md). |
 | `--version` | Print the build version. |
 
@@ -62,7 +62,6 @@ Flags local to some commands:
 ## config.yaml
 
 ```yaml
-current_profile: acme             # default profile of platform commands and `auth login`
 credential_store: auto            # auto (default) | keyring | file
 output: table                     # table | json | yaml
 
@@ -101,7 +100,6 @@ profiles:
 
 | Key | Meaning |
 | --- | --- |
-| `current_profile` | Profile used without `--profile`, if it has an account on the platform. Otherwise polyctl uses the only profile with an account there, or errors listing the candidates. Also where `auth login` adds accounts. Set by `auth use`, and by `auth login` when none is current. A value naming no profile counts as unset. |
 | `credential_store` | `auto` tries the keyring and falls back to the file (with a warning); `keyring` fails without a keyring; `file` always uses `credentials.json`. |
 | `ttl.<type>` | How long a synced set stays fresh. Built-in defaults: `dns_record: 1h`, `zone: 24h`, `domain: 24h`, `instance: 15m`, `security_group: 1h`, `load_balancer: 1h`, `certificate: 24h`, `volume: 1h`, `db_instance: 15m`, `eip: 1h`, `key_pair: 24h`, `r2_bucket: 1h`, `default: 24h` (used for unset types). |
 | `output` | Default output format. |
@@ -376,7 +374,7 @@ These writes print the written object instead of a report when run for real (a r
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Success. Includes: an `ensure` with nothing changed, any `--dry-run`, every `domain ns check` status (it reports, it does not assert; except when every requested side failed, see 1), a prompt left with Esc / Ctrl-C (or Ctrl-D in a login), a declined [confirmation](interactive.md#confirmations) or declined CA terms or e-mail prompt in `cert ensure` / `cert deploy` (`cert deploy` reports the targets of that domain as skipped; a run with other failed targets still exits 1), and nothing to do (no account for `sync` / `domain index`, nothing to pick in `auth use` / `auth logout` / `auth manage`, no certificate target for `cert deploy`). |
+| `0` | Success. Includes: an `ensure` with nothing changed, any `--dry-run`, every `domain ns check` status (it reports, it does not assert; except when every requested side failed, see 1), a prompt left with Esc / Ctrl-C (or Ctrl-D in a login), a declined [confirmation](interactive.md#confirmations) or declined CA terms or e-mail prompt in `cert ensure` / `cert deploy` (`cert deploy` reports the targets of that domain as skipped; a run with other failed targets still exits 1), and nothing to do (no account for `sync` / `domain index`, nothing to pick in `auth rename` / `auth logout` / `auth manage`, no certificate target for `cert deploy`). |
 | `1` | Generic error: API or I/O failure (including a config directory or `config.yaml` that cannot be created or read), `find --refresh` that could sync no account and found nothing, `domain ns check` when every requested side failed (registrar, zone and live lookup; the report is still printed, and the code is 3 when a side failed for credentials or permissions), a domain not found after indexing (the automatic first index, the sets marked due, or `--refresh`) could sync none of the accounts it asked ([routing rule 6](commands.md#routing-rules)), `domain list --refresh` with an account that could not be synced, login not approved in time, `config.yaml` changed during the run, failed certificate issuance or busy certificate lock, failed `cert deploy` target (including a root domain that needs the ACME account registered while `cert deploy` runs non-interactively without `--email` / `--agree-tos` or `cert.email` / `cert.agree_tos`). |
 | `2` | Usage error: bad or unknown flag, command, platform or resource type; missing argument; unknown login option value (`--set env=`, `--set method=`); invalid or taken name for `auth rename`; invalid config (a `config.yaml` that does not parse or holds an invalid value) or `POLYCTL_NON_INTERACTIVE`; `auth login` without `--profile` for a platform only other profiles have. In the non-interactive flow: `auth manage`, any missing argument, a confirmation without `--yes` (also `dns ensure` replacing the record of another type on a name), a login value not passed. `cert ensure` without ACME email or `agree_tos` when registering; `cert deploy` with both a domain and `--all` or neither, an unknown `--deployer`, or a `cert.skip_accounts` entry naming an unknown deployer. |
 | `3` | Authentication: missing credentials, no account on the platform in the profile, rejected token, expired SSO session, `auth status` when every failing account failed for one of these reasons (otherwise 1). Also a permission denial (RAM / IAM, error code kept in the message) or an account the platform refuses to serve until fixed in its console (Alibaba Cloud basic information or real-name verification). `sync` continues with the account's other types. Also `cert deploy` when every failure was one of these, and the indexing failures listed under 1 when every account failed for one of these reasons. |

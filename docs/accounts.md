@@ -20,14 +20,24 @@ How to log in to each platform and organise accounts into profiles.
 A **profile** is a named set of accounts, at most one per platform. It usually stands for one project or customer: the profile `acme` holds acme's Cloudflare, name.com and AWS accounts, so `--profile acme` selects all of them. Two accounts on the same platform (production and test, two AWS organisations) go into two profiles.
 
 ```sh
-polyctl auth login cloudflare --profile acme     # creates acme (current if no profile was)
+polyctl auth login cloudflare --profile acme     # creates acme
 polyctl auth login namecom    --profile acme     # adds a second platform
-polyctl auth use acme                            # later commands default to acme
-polyctl auth login aws                           # added to acme, unless another profile has AWS
+polyctl auth login aws                           # added to acme while it is the only profile
 polyctl auth rename acme acme-prod               # same accounts, secrets and cache
 polyctl auth logout namecom --profile acme-prod  # drop one account
 polyctl auth logout --profile acme-prod          # drop the whole profile
 ```
+
+No profile is the current one. A platform command finds its profile this way:
+
+- `--profile <name>` always names it.
+- With one profile that has an account on the platform, that one, without a question.
+- With several, by kind of command:
+  - A list (`polyctl cloudflare zone list`, `polyctl aws keypair list`, ...) covers each of them: one table per profile, each under a heading that names it; in JSON and YAML one array of `{"profile": ..., "result": ...}`, `result` being what the list prints for one profile. A profile that fails is a warning while another one answers.
+  - A command on something that exists (a domain, a zone, its records) goes to the profile whose local inventory holds it; when several do, it is treated as below.
+  - Anything else (a create, an import, a change to the settings of one login) asks on a terminal, from a list of the profiles. A script gets exit code 5 with the candidates: pass `--profile`.
+
+`config.yaml` files written by earlier versions may hold `current_profile`: it is ignored, and left out the next time the file is saved.
 
 Secrets go to the system keyring, or a 0600 file when no keyring is available; see [Configuration](configuration.md) for credential storage and exit codes.
 
@@ -57,7 +67,6 @@ Because everything visible is enabled, a sync touches every project and account 
 ```text
 polyctl auth login <platform> [--profile <name>] [--set key=value ...] [--no-browser]
 polyctl auth list
-polyctl auth use <profile>
 polyctl auth status [--profile <name>]
 polyctl auth rename <old> <new>
 polyctl auth logout [platform] [--profile <name>] [--keep-inventory]
@@ -70,9 +79,8 @@ Runs the platform's login flow, verifies the credentials, stores the secret and 
 
 `polyctl auth login --help` lists the platforms with their ways to log in. `polyctl auth login <platform> --help` (or `polyctl help auth login <platform>`) shows the login of one platform: its methods, its `--set` options, what a script has to pass and the environment variables it reads. The full rules are in [Login flows per platform](#login-flows-per-platform).
 
-- **Target profile:** `--profile`, else the current profile, else `default` (also when `config.yaml` names a current profile that does not exist; a note says so). A missing profile is created; it becomes current if no profile was. A new name that differs from an existing profile's only in letter case (`Prod` next to `prod`) is a usage error (exit code 2): Windows Credential Manager matches entry names regardless of case, so the two profiles would share one secret. Profiles that already differ only in case keep working where the keyring is case-sensitive; rename one of them before using them on Windows.
+- **Target profile:** `--profile`, else the only profile, else `default` when there is none. With several profiles and no `--profile`, a terminal lists them, with "New profile..." to name a new one; a script gets exit code 5 with the profiles as candidates. A missing profile is created. A new name that differs from an existing profile's only in letter case (`Prod` next to `prod`) is a usage error (exit code 2): Windows Credential Manager matches entry names regardless of case, so the two profiles would share one secret. Profiles that already differ only in case keep working where the keyring is case-sensitive; rename one of them before using them on Windows.
 - Logging in to a platform the profile already has re-authenticates that account; its other accounts are untouched.
-- Without `--profile`, if the target profile has no account on the platform but another profile does, the interactive flow asks whether to re-authenticate there, add a second account, or use a new profile. The non-interactive flow fails with exit code 2 listing those profiles: pass `--profile <name>`.
 - `--set key=value` (repeatable) passes platform options; `--set key=-` reads that value from stdin, one line per key in the order given. Use it for secrets, so they stay out of shell history and the process list. An unknown key is a usage error listing the valid ones.
 - In the interactive flow anything missing is asked. In the non-interactive flow nothing is asked, no browser opens, and a missing value is a usage error (exit code 2) naming the `--set` key. See [Interactive use](interactive.md).
 - **How to log in:** on a terminal, a platform with several ways to log in (AWS, Cloudflare, GCP, GoDaddy, Alibaba Cloud) asks `How do you want to log in?` and lists every way it supports, whatever this machine holds, each with what one login of it covers (one account, or every account or project the credentials see). A way that cannot work here is refused once chosen, with the reason and what to do: an AWS profile login without a profile in `~/.aws`, Application Default Credentials that gcloud has not created, an aliyun CLI profile without an aliyun CLI config. Credentials in the environment (below) add an option and hide none. name.com has one way to log in and asks nothing about it.
@@ -92,11 +100,7 @@ Runs the platform's login flow, verifies the credentials, stores the secret and 
 
 ### auth list
 
-One row per account: profile, platform, current marker (`*`), credential backend (`STORE`), metadata summary. A GCP account shows its home project (the one its login checked the credentials against) and a Cloudflare login its stored account when it has one, each with the number of disabled ones when there are any (`project=acme-prod (2 disabled)`, `account_id=0123456789abcdef0123456789abcdef (1 disabled)`). A Cloudflare login without a stored account shows `2 disabled accounts` when it holds disabled accounts. The enabled ones are not counted: that needs the platform, and `auth list` reads the local configuration only. A profile without accounts shows as `(no accounts)` (in JSON/YAML: `name` and `current` only).
-
-### auth use
-
-Sets `current_profile`. An unknown profile exits with code 4. Interactively, without a name, it asks which profile (with no profiles: `nothing to do`, exit 0). In the non-interactive flow the name is required.
+One row per account: profile, platform, credential backend (`STORE`), metadata summary. A GCP account shows its home project (the one its login checked the credentials against) and a Cloudflare login its stored account when it has one, each with the number of disabled ones when there are any (`project=acme-prod (2 disabled)`, `account_id=0123456789abcdef0123456789abcdef (1 disabled)`). A Cloudflare login without a stored account shows `2 disabled accounts` when it holds disabled accounts. The enabled ones are not counted: that needs the platform, and `auth list` reads the local configuration only. A profile without accounts shows as `(no accounts)` (in JSON/YAML: `name` only).
 
 ### auth status
 
@@ -104,7 +108,7 @@ Verifies the stored credentials of every account (or of `--profile`) against the
 
 ### auth rename
 
-Renames a profile with its accounts, secrets and cached resources; `current_profile` follows. Unknown `<old>`: exit code 4. A `<new>` that exists, differs from another profile's name only in letter case, is empty or contains spaces or slashes: exit code 2. A rename that changes only the letter case (`prod` to `Prod`) is allowed and keeps the secrets, also in a keyring that matches entry names regardless of case. If it fails part way, the profile keeps its old name.
+Renames a profile with its accounts, secrets and cached resources. Unknown `<old>`: exit code 4. A `<new>` that exists, differs from another profile's name only in letter case, is empty or contains spaces or slashes: exit code 2. A rename that changes only the letter case (`prod` to `Prod`) is allowed and keeps the secrets, also in a keyring that matches entry names regardless of case. If it fails part way, the profile keeps its old name.
 
 It is refused, with nothing changed, when an account's secret cannot be moved: its `credential_backend` is not available in this run (e.g. `keyring` while only the file store is in use), or it is still marked `legacy_secret` from 0.1.x and the old backend is unreachable. The message says which backend is needed, or to log in again.
 
@@ -116,7 +120,6 @@ It is refused, with nothing changed, when an account's secret cannot be moved: i
 - Interactively, without `--profile`, it opens a list of accounts to tick, then confirms; `--yes` skips the confirmations (inventory removed unless `--keep-inventory`). Nothing to offer: `nothing to do`, exit 0.
 - A Cloudflare browser login is revoked at Cloudflare first; if that is not possible (offline, unreachable), a note says so and the account is removed anyway.
 - If the account's backend is not available in this run, the account is removed from `config.yaml` with a warning that its secret was left in that backend.
-- Removing the current profile leaves none current until the next `auth use` or `auth login`.
 
 ## Interactive management
 
@@ -125,7 +128,6 @@ It is refused, with nothing changed, when an account's secret cannot be moved: i
 | Menu entry | What it does |
 | --- | --- |
 | View account details | Profile, platform, credential store, whether credentials are present, created/updated times, all metadata, cached resource counts. Nothing is fetched. |
-| Switch current profile | `auth use` from a list. |
 | Add an account (log in) | Pick a platform, then a profile or "New profile...", then the `auth login` flow. The menu takes no `--set`; the login asks what it needs, for Cloudflare, GoDaddy, AWS and GCP the method first, as `auth login <platform>` does. |
 | Verify credentials | Tick accounts (Ctrl-A ticks all), get the `auth status` table. |
 | Rename a profile | `auth rename` from a list. |
@@ -134,7 +136,7 @@ It is refused, with nothing changed, when an account's secret cannot be moved: i
 
 Keys: arrows or `j`/`k` move, space ticks, `/` filters, enter confirms. In yes/no questions `y`/`n` select and enter confirms. Esc or Ctrl-C returns to the menu; at the top level Esc, Ctrl-C or `q` exits with code 0. The menu re-reads `config.yaml` before every action, so changes made by other polyctl commands meanwhile are kept.
 
-`auth use`, `auth login` and `auth logout [platform]` without their argument ask for it the same way on a terminal. Leaving such a prompt prints `cancelled` and exits 0.
+`auth rename`, `auth login` and `auth logout [platform]` without their argument ask for it the same way on a terminal. Leaving such a prompt prints `cancelled` and exits 0.
 
 ## Login flows per platform
 
@@ -376,13 +378,13 @@ In 0.1.x a profile was one account on one platform; now it is a set of accounts,
 
 **Automatic:**
 
-- `config.yaml` is converted: each old profile becomes a profile of the same name with that one platform. Names, `current_profile`, metadata and inventory are kept.
+- `config.yaml` is converted: each old profile becomes a profile of the same name with that one platform. Names, metadata and inventory are kept; `current_profile` is ignored.
 - Secrets move from the bare profile name to `<profile>/<platform>` on the first command that opens the credential store. If the old backend is unreachable, the account stays marked `legacy_secret: true`, keeps working from the old entry, and the move is retried later (`-v` shows errors).
 - Cached DNS records are converted when `inventory.db` is opened.
 
 **What changes for you:**
 
-- `auth login <platform>` targets the current profile (or `default`), not a profile named after the platform. Re-authenticate a converted profile with its old name: `polyctl auth login cloudflare --profile cloudflare`.
+- `auth login <platform>` without `--profile` targets the only profile (with several, it asks or exits 5), not a profile named after the platform. Re-authenticate a converted profile with its old name: `polyctl auth login cloudflare --profile cloudflare`.
 - `auth logout` takes an optional platform: `auth logout <platform> --profile <name>` removes one account.
 - To merge one-platform profiles, log in again under a common `--profile` and remove the old ones. To just rename, use `polyctl auth rename cloudflare acme`.
 - Without a terminal, nothing is read from stdin unless a flag says so. Pass secrets with `--set token=-` and confirmations with `--yes`: `echo "$TOKEN" | polyctl auth login cloudflare --set token=-`; `auth login aws` needs `--set method=`.
