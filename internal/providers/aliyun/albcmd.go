@@ -548,7 +548,7 @@ the text.`),
   # those of one region, as JSON
   polyctl aliyun alb load-balancer list --region cn-hongkong -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			prof, err := rt.ProfileFor(platform.Aliyun)
 			if err != nil {
@@ -590,7 +590,7 @@ the text.`),
 				title = fmt.Sprintf("no load balancers in %s%s", where, cacheNote(cached))
 			}
 			return rt.RenderTitled(title, out, func() output.Grid { return albLBGrid(out, said...) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&region, "region", "", "only the load balancers of this region (default: every region)")
 	cmd.Flags().StringVar(&name, "name", "", "only the load balancers whose name contains this text")
@@ -1651,7 +1651,7 @@ with their protocol, VPC, status and number of servers.`,
   # the groups of one name
   polyctl aliyun alb server-group list --name site-a-http`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			sc, err := openALBScope(ctx, rt, region)
 			if err != nil {
@@ -1673,7 +1673,7 @@ with their protocol, VPC, status and number of servers.`,
 				title = "no server groups in " + sc.where()
 			}
 			return rt.RenderTitled(title, gs, func() output.Grid { return albSGGrid(gs) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&name, "name", "", "only the server groups of this exact name")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
@@ -2323,7 +2323,7 @@ status and resource group.`,
   # the ACLs of one name
   polyctl aliyun alb acl list --name office-allow`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			sc, err := openALBScope(ctx, rt, region)
 			if err != nil {
@@ -2345,7 +2345,7 @@ status and resource group.`,
 				title = "no ACLs in " + sc.where()
 			}
 			return rt.RenderTitled(title, list, func() output.Grid { return albACLGrid(list) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&name, "name", "", "only the ACLs of this exact name")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)

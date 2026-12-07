@@ -280,7 +280,7 @@ date, automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
   # read from name.com again, as JSON
   polyctl namecom domain list --refresh -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.NameCom, func(cmd *cobra.Command, args []string) error {
 			profile, err := rt.ProfileFor(platform.NameCom)
 			if err != nil {
 				return err
@@ -309,7 +309,7 @@ date, automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			return rt.Render(domainListResult{Profile: profile, Cached: cached, Domains: domains}, func() output.Grid {
 				return domainGrid(domains)
 			})
-		},
+		}),
 	}
 }
 

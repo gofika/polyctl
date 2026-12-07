@@ -528,7 +528,7 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
   # those named db-test-..., in every region, as JSON
   polyctl aws rds instance list --name 'db-test-*' --region all -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if name != "" {
 				if _, err := path.Match(name, ""); err != nil {
@@ -622,7 +622,7 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 				}
 				return view.withAccounts(dbListGrid(out), accounts)
 			})
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&state, "state", "", "only instances in this RDS status, such as available or stopped")
 	cmd.Flags().StringVar(&class, "class", "", "only instances of this class, such as db.t3.micro")

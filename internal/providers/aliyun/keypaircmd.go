@@ -99,7 +99,7 @@ their fingerprint and creation time.`,
   # another region, as JSON
   polyctl aliyun ecs key-pair list --region cn-hongkong -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			prof, err := rt.ProfileFor(platform.Aliyun)
 			if err != nil {
 				return err
@@ -133,7 +133,7 @@ their fingerprint and creation time.`,
 				rt.Infof("%s in %s via aliyun/%s%s", output.Count(len(kps), "key pair", "key pairs"), region, prof, cacheNote(cached))
 			}
 			return rt.Render(kps, func() output.Grid { return keyPairGrid(kps) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd

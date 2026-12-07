@@ -326,7 +326,7 @@ mode, MTU and number of subnetworks.`,
   # the networks of one project, as JSON
   polyctl gcp compute network list --project acme-prod -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			c, profile, err := openGCP(cmd.Context(), rt)
 			if err != nil {
 				return err
@@ -370,7 +370,7 @@ mode, MTU and number of subnetworks.`,
 				}
 				return g
 			})
-		},
+		}),
 	}
 }
 
@@ -479,7 +479,7 @@ ranges, purpose and role.`,
   polyctl gcp compute subnet list --network default --region us-central1 \
     --proxy-only`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, profile, err := openGCP(ctx, rt)
 			if err != nil {
@@ -519,7 +519,7 @@ ranges, purpose and role.`,
 				g.Said = said
 				return g
 			})
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&network, "network", "", "only the subnetworks of this VPC network (exact name)")
 	cmd.Flags().StringVar(&region, "region", "", "only the subnetworks of this region")

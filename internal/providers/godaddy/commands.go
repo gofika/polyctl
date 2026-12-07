@@ -148,7 +148,7 @@ nameservers.`,
   # read from GoDaddy again, as JSON
   polyctl godaddy domain list --refresh -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GoDaddy, func(cmd *cobra.Command, args []string) error {
 			name, err := rt.ProfileFor(platform.GoDaddy)
 			if err != nil {
 				return err
@@ -182,7 +182,7 @@ nameservers.`,
 			sort.Slice(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
 			rt.Infof("%s via godaddy/%s%s", output.Count(len(domains), "domain", "domains"), name, cacheNote(cached))
 			return rt.Render(domainResult{Profile: name, Cached: cached, Domains: domains}, func() output.Grid { return domainGrid(domains) })
-		},
+		}),
 	}
 	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only list domains with these statuses, comma-separated: ACTIVE,EXPIRED")
 	app.FlagValue(cmd.Flags(), "status", "statuses")

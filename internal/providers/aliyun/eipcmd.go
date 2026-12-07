@@ -231,7 +231,7 @@ same; --bound keeps the others.`),
   # the EIPs nothing uses, as JSON
   polyctl aliyun eip address list --unused -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if unused && bound {
 				return app.UsageErrf("--unused and --bound are mutually exclusive")
@@ -273,7 +273,7 @@ same; --bound keeps the others.`),
 				rt.Infof("%s in %s%s", output.Count(len(eips), "EIP", "EIPs"), where, cacheNote(cached))
 			}
 			return rt.Render(eips, func() output.Grid { return eipGrid(eips) })
-		},
+		}),
 	}
 	cmd.Flags().BoolVar(&unused, "unused", false, "only the EIPs bound to nothing")
 	cmd.Flags().BoolVar(&bound, "bound", false, "only the EIPs bound to an instance, a network interface or a load balancer")

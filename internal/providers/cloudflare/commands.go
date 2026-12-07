@@ -322,7 +322,7 @@ account, or of the one --account names, with the account of each.`,
   # read from Cloudflare again, as JSON
   polyctl cloudflare zone list --refresh -o json`,
 			Args: cobra.NoArgs,
-			RunE: func(cmd *cobra.Command, args []string) error {
+			RunE: app.ListRunE(rt, platform.Cloudflare, func(cmd *cobra.Command, args []string) error {
 				zones, sc, cached, err := cachedZones(cmd.Context(), rt)
 				if err != nil {
 					return err
@@ -331,7 +331,7 @@ account, or of the one --account names, with the account of each.`,
 				sort.SliceStable(zones, func(i, j int) bool { return zones[i].Name < zones[j].Name })
 				title := fmt.Sprintf("%s via cloudflare/%s%s", output.Count(len(zones), "zone", "zones"), profile, cacheNote(cached))
 				return rt.RenderTitled(title, zoneListResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
-			},
+			}),
 		},
 		&cobra.Command{
 			Use:   "get <zone>",
