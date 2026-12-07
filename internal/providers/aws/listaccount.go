@@ -49,8 +49,8 @@ func (v accountView) regionOf(account string, explicit bool) string {
 		return v.region
 	}
 	for _, a := range v.l.accounts {
-		if a.id == account && a.region != "" {
-			return a.region
+		if a.ID == account && a.Region != "" {
+			return a.Region
 		}
 	}
 	return v.region

@@ -127,8 +127,8 @@ func TestResolveProfilesAndMemo(t *testing.T) {
 		t.Fatalf("first resolve: %d calls, %+v", *calls, got)
 	}
 	accounts, unknown := accountsOf(got)
-	if len(accounts) != 2 || accounts[0].id != "111111111111" || accounts[1].profile != "dev" ||
-		!slices.Equal(accounts[1].profiles, []string{"dev", "dev-admin"}) {
+	if len(accounts) != 2 || accounts[0].ID != "111111111111" || accounts[1].Profile != "dev" ||
+		!slices.Equal(accounts[1].Profiles, []string{"dev", "dev-admin"}) {
 		t.Errorf("accounts = %+v", accounts)
 	}
 	if len(unknown) != 1 || unknown[0].Name != "broken" || !strings.Contains(unknown[0].Error, "expired") {
@@ -183,7 +183,7 @@ func TestResolveKeepsTheLastKnownAccount(t *testing.T) {
 	rs, _ = profileSource{}.reaches(ctx)
 	got := resolveProfiles(ctx, rs, m, true, true)
 	accounts, unknown := accountsOf(got)
-	if len(unknown) != 0 || len(accounts) != 2 || accounts[1].id != "222222222222" {
+	if len(unknown) != 0 || len(accounts) != 2 || accounts[1].ID != "222222222222" {
 		t.Fatalf("accounts = %+v, unknown %+v", accounts, unknown)
 	}
 	if p := got[1]; p.Error == "" {
@@ -199,10 +199,10 @@ func TestAccountsOfPicksTheProfile(t *testing.T) {
 		{Name: "z-main", Account: "111111111111"},
 	}
 	accounts, _ := accountsOf(ps)
-	if accounts[0].id != "111111111111" || accounts[0].profile != "main" || !slices.Equal(accounts[0].profiles, []string{"main", "z-main"}) {
+	if accounts[0].ID != "111111111111" || accounts[0].Profile != "main" || !slices.Equal(accounts[0].Profiles, []string{"main", "z-main"}) {
 		t.Errorf("the first profile by name does not win: %+v", accounts[0])
 	}
-	if accounts[1].profile != "b-admin" || !slices.Equal(accounts[1].profiles, []string{"b-admin", "a-read"}) {
+	if accounts[1].Profile != "b-admin" || !slices.Equal(accounts[1].Profiles, []string{"b-admin", "a-read"}) {
 		t.Errorf("the first profile that worked does not win: %+v", accounts[1])
 	}
 }

@@ -75,8 +75,8 @@ func (c *client) locate(ctx context.Context, kind, key string, probe func(ctx co
 	}
 	var others []string
 	for _, a := range accounts {
-		if a.id != "" && a.id != defID {
-			others = append(others, a.id)
+		if a.ID != "" && a.ID != defID {
+			others = append(others, a.ID)
 		}
 	}
 	results := platform.RunEach(ctx, others, accountConcurrency, func(ctx context.Context, id string) ([]*client, error) {

@@ -76,7 +76,7 @@ func accountRows(ctx context.Context, rt *app.Runtime, c *client) ([]accountRow,
 		if id == "" {
 			return nil, fmt.Errorf("%w: the account of %s is not known (check the login: polyctl aws whoami)", platform.ErrUnauthorized, c.label())
 		}
-		return []accountRow{{AccountID: id, Profile: c.awsProfile, Profiles: profilesOf(awsAccount{profiles: []string{c.awsProfile}}), Region: c.region, Enabled: true}}, nil
+		return []accountRow{{AccountID: id, Profile: c.awsProfile, Profiles: profilesOf(awsAccount{Profiles: []string{c.awsProfile}}), Region: c.region, Enabled: true}}, nil
 	}
 	accounts, unknown, err := c.cov.resolve(ctx, rt.Flags.Refresh, true)
 	if err != nil {
@@ -88,13 +88,13 @@ func accountRows(ctx context.Context, rt *app.Runtime, c *client) ([]accountRow,
 	var rows []accountRow
 	seen := map[string]bool{}
 	for _, a := range accounts {
-		region := a.region
-		if a.profile == c.cov.def && c.region != "" {
+		region := a.Region
+		if a.Profile == c.cov.def && c.region != "" {
 			region = c.region
 		}
-		rows = append(rows, accountRow{AccountID: a.id, Profile: a.profile, Profiles: profilesOf(a), Region: region,
-			Enabled: !c.cov.isDisabled(a.id)})
-		seen[a.id] = true
+		rows = append(rows, accountRow{AccountID: a.ID, Profile: a.Profile, Profiles: profilesOf(a), Region: region,
+			Enabled: !c.cov.isDisabled(a.ID)})
+		seen[a.ID] = true
 	}
 	for _, id := range c.cov.disabled {
 		if !seen[id] {
@@ -150,7 +150,7 @@ for a day; --refresh asks AWS again. The command needs the network.`),
 // first: never nil, for JSON.
 func profilesOf(a awsAccount) []string {
 	out := []string{}
-	for _, p := range a.profiles {
+	for _, p := range a.Profiles {
 		if p != "" {
 			out = append(out, p)
 		}
@@ -302,8 +302,8 @@ func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*accountBo
 	b := &accountBook{rt: rt, profile: profile}
 	if rt.Flags.Offline {
 		for _, a := range l.accounts {
-			b.rows = append(b.rows, accountRow{AccountID: a.id, Profile: a.profile, Profiles: profilesOf(a), Region: a.region,
-				Enabled: !slices.Contains(l.disabled, a.id)})
+			b.rows = append(b.rows, accountRow{AccountID: a.ID, Profile: a.Profile, Profiles: profilesOf(a), Region: a.Region,
+				Enabled: !slices.Contains(l.disabled, a.ID)})
 		}
 	} else {
 		c, err := openLogin(ctx, rt)
