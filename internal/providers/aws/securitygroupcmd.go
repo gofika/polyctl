@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
@@ -55,20 +56,23 @@ type sgScope struct {
 }
 
 func (s *sgScope) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: s.profile, Region: s.region}
+	return platform.Target{Platform: platform.AWS, Profile: s.profile, Account: s.c.ownerAccount(context.Background()), Region: s.region}
 }
 
-func (s *sgScope) where() string { return "aws/" + s.profile + "/" + s.region }
+func (s *sgScope) where() string { return placeOf(s.c, s.profile, s.region) }
 
 // openSGScope opens the account of a command. For an sg- id without
-// --profile and --region, the inventory tells which account (and region)
-// holds the group when exactly one does; otherwise the selected profile
-// and its region (or --region) are used.
+// --region, the inventory tells which account (and region) of the selected
+// logins holds the group when exactly one does, and when none does every
+// enabled account of a login of several accounts is asked live; otherwise
+// the default account of the selected profile (or the account of
+// --account) and its region (or --region) are used: a name is looked up
+// there.
 func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgScope, error) {
 	if rt.Flags.Offline {
 		return nil, app.ErrOffline
 	}
-	if looksLikeGroupID(ref) && region == "" && rt.Flags.Profile == "" {
+	if looksLikeGroupID(ref) && region == "" {
 		if s := sgScopeFromInventory(ctx, rt, ref); s != nil {
 			return s, nil
 		}
@@ -77,22 +81,27 @@ func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgS
 	if err != nil {
 		return nil, err
 	}
+	if looksLikeGroupID(ref) && region == "" && c.multi() {
+		if s := sgScopeLive(ctx, rt, prof.Name, ref); s != nil {
+			return s, nil
+		}
+	}
 	return &sgScope{c: c, profile: prof.Name, region: c.regionOr(region)}, nil
 }
 
 // sgScopeFromInventory returns the account whose cached security groups
-// hold id, when exactly one does (no sync: the profile's account is the
-// fallback).
+// hold id, when exactly one in the scope of the call does (no sync: the
+// profile's default account is the fallback).
 func sgScopeFromInventory(ctx context.Context, rt *app.Runtime, id string) *sgScope {
 	accounts, err := awsAccounts(rt)
-	if err != nil || len(accounts) < 2 {
+	if err != nil {
 		return nil
 	}
 	db, err := rt.DB()
 	if err != nil {
 		return nil
 	}
-	type hit struct{ profile, region string }
+	type hit struct{ profile, account, region string }
 	var hits []hit
 	for _, a := range accounts {
 		rows, err := db.List(ctx, inventory.Query{Platform: platform.AWS, Profile: a.Profile, Type: platform.ResSecurityGroup})
@@ -103,18 +112,47 @@ func sgScopeFromInventory(ctx context.Context, rt *app.Runtime, id string) *sgSc
 			if r.ID == id {
 				var sg platform.SecurityGroup
 				_ = r.Decode(&sg)
-				hits = append(hits, hit{a.Profile, sg.Region})
+				account := rowAccount(r)
+				if keepAccount(ctx, rt, a.Profile, account) {
+					hits = append(hits, hit{a.Profile, account, sg.Region})
+				}
 			}
 		}
 	}
 	if len(hits) != 1 {
 		return nil
 	}
-	c, err := openProfile(ctx, rt, hits[0].profile)
+	sc, err := scopeOf(ctx, rt, hits[0].profile, hits[0].account)
 	if err != nil {
 		return nil
 	}
-	return &sgScope{c: c, profile: hits[0].profile, region: c.regionOr(hits[0].region)}
+	return &sgScope{c: sc.c, profile: hits[0].profile, region: sc.c.regionOr(hits[0].region)}
+}
+
+// sgScopeLive asks every enabled account of the login of profile, in the
+// region of each, for the group id: the account that has it, nil when
+// none (or several) does.
+func sgScopeLive(ctx context.Context, rt *app.Runtime, profile, id string) *sgScope {
+	scopes, err := scopesOf(ctx, rt, []config.AccountRef{{Profile: profile, Platform: platform.AWS}})
+	if err != nil {
+		return nil
+	}
+	var found []*sgScope
+	for _, sc := range scopes {
+		region := sc.c.regionOr("")
+		got, err := sc.c.FindSecurityGroups(ctx, region, id, "")
+		if err != nil {
+			rt.Infof("warning: looking up security group %s in %s: %v", id, sc, err)
+			continue
+		}
+		if len(got) > 0 {
+			found = append(found, &sgScope{c: sc.c, profile: profile, region: region})
+		}
+	}
+	if len(found) != 1 {
+		return nil
+	}
+	return found[0]
 }
 
 // lookupVPC is the VPC a name is looked up in: --vpc, else
@@ -233,7 +271,7 @@ func sgTags(rt *app.Runtime, profile, name string) (map[string]string, error) {
 // storeSG records a group in the inventory, when it belongs to the region
 // the inventory holds (the profile's region).
 func storeSG(ctx context.Context, rt *app.Runtime, s *sgScope, sg platform.SecurityGroup) {
-	if s.region != s.c.region || sg.ID == "" {
+	if s.region != s.c.region || sg.ID == "" || !s.c.cacheable(ctx) {
 		return
 	}
 	db, err := rt.DB()
@@ -241,7 +279,7 @@ func storeSG(ctx context.Context, rt *app.Runtime, s *sgScope, sg platform.Secur
 		return
 	}
 	cfg, _ := rt.Config()
-	_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: s.profile, Type: platform.ResSecurityGroup}, sgResource(sg), cfg.TTLFor(platform.ResSecurityGroup))
+	_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: s.profile, Type: platform.ResSecurityGroup}, s.c.stamp(ctx, []platform.Resource{sgResource(sg)})[0], cfg.TTLFor(platform.ResSecurityGroup))
 }
 
 // refreshSG reads a group again and stores it.

@@ -566,7 +566,7 @@ func (e *lbEnsure) createLB(ctx context.Context, tags map[string]string) (platfo
 		return platform.Change{}, err
 	}
 	e.lb = &lb
-	storeLB(ctx, rt, s.profile, lb, nil)
+	storeLB(ctx, rt, s, lb, nil)
 	detail := fmt.Sprintf("%s %s, %s", lb.Type, lb.Scheme, lb.State)
 	if e.wait && lb.State != "active" {
 		rt.Infof("waiting for load balancer %s to become active (up to %s; usually 2 to 3 minutes)...", e.lbName, e.timeout)
@@ -651,7 +651,7 @@ func (e *lbEnsure) result(ctx context.Context, planErr error) lbEnsureResult {
 			r.IPs = ips
 		}
 	}
-	storeLB(ctx, rt, s.profile, lb, r.IPs)
+	storeLB(ctx, rt, s, lb, r.IPs)
 	return r
 }
 
