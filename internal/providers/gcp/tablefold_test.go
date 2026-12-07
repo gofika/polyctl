@@ -61,7 +61,7 @@ func TestTablesFold(t *testing.T) {
 
 	// The default project and a disabled one the credentials do not list
 	// have no name, number or state.
-	g, _ = projectGrid([]projectRow{{ProjectID: "p1", Enabled: true, Default: true}}).Fold()
+	g, _ = projectGrid([]projectRow{{ProjectID: "p1", Enabled: true}}).Fold()
 	headers(t, "project without details", g.Headers, []string{"PROJECT_ID", "ENABLED"})
 	g, _ = recordGrid([]platform.Record{{ID: "r1", Name: "example.com", Type: "A", Value: "192.0.2.1", TTL: 300}}).Fold()
 	headers(t, "records", g.Headers, []string{"NAME", "TYPE", "VALUE", "TTL", "ID"})

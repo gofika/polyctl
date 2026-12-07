@@ -170,7 +170,7 @@ func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 		id.Extra["region"] = c.region
 	}
 	// A login made with an AWS profile works on more accounts than the
-	// one its default profile answers for: whoami says how many, and which
+	// one its home profile answers for: whoami says how many, and which
 	// ones are disabled.
 	if c.multi() {
 		if id.Extra == nil {

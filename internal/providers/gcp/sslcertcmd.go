@@ -372,6 +372,9 @@ update" replaces one.`),
 			if err != nil {
 				return err
 			}
+			if c, err = newProject(ctx, rt, c, "the new certificate"); err != nil {
+				return err
+			}
 			if all {
 				if region, err = pickCertScope(ctx, rt, c, profile); err != nil {
 					return err

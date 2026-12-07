@@ -561,6 +561,8 @@ missing is written, so the command can be run again and again.`,
 				}
 			} else if c, profile, err = openGCP(ctx, rt); err != nil {
 				return err
+			} else if c, err = newProject(ctx, rt, c, "the firewall rule"); err != nil {
+				return err
 			}
 			network := rf.network
 			if network == "" && located != nil && len(located.inst.NetworkInterfaces) > 0 {
@@ -684,6 +686,16 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 	}
 	c, profile, err := openGCP(ctx, rt)
 	if err != nil {
+		return err
+	}
+	if name != "" {
+		if c, err = ensureProject(ctx, rt, c, profile, "firewall rule", name, func(ctx context.Context, pc *client) (bool, error) {
+			fw, err := pc.findFirewall(ctx, name)
+			return fw != nil, err
+		}); err != nil {
+			return err
+		}
+	} else if c, err = newProject(ctx, rt, c, "the new firewall rule"); err != nil {
 		return err
 	}
 	var have *compute.Firewall

@@ -5,8 +5,11 @@
 // Profile metadata keys (stored in plaintext config.yaml, never sensitive):
 //
 //	method       "adc", "service_account" or "oauth"
-//	project      the default Google Cloud project id: the one a command
-//	             works on when nothing else names a project
+//	project      the home project: the project the login checked the
+//	             credentials against, which opens the client. It is no
+//	             default: a new resource goes to the project --project
+//	             names, else the only enabled one, else the one picked
+//	             on a terminal
 //	disabled_projects
 //	             the projects kept out of every sync, list and lookup,
 //	             comma-separated; absent when none is disabled. Every
@@ -74,7 +77,8 @@ func (*provider) LoginHelp() string {
 
 Options (--set key=value):
   method=<method>          oauth, service_account or adc
-  project=<id>             the default project, where new resources go
+  project=<id>             the project the login checks the credentials
+                           against; needed when they list no project
   disabled_projects=<ids>  projects (comma-separated) to keep out of every
                            sync; empty disables none
   key_file=<path>          service_account: the JSON key file
@@ -82,23 +86,22 @@ Options (--set key=value):
                            "Desktop app"
   client_secret=-          oauth: read the secret of that client from stdin
 
-The account works on every project its credentials see. A later login
-keeps the method, the default project and the disabled projects.
+The account works on every project its credentials see; none is a
+default. A new resource goes to the project --project names, else to the
+only enabled one; with several, a terminal lists them and scripts pass
+--project. A later login keeps the method and the disabled projects.
 
 On a terminal:
   The login asks how to log in, listing every method and what it covers,
   preselecting the method of the account at a re-login, else the browser
   (in a build without the built-in client: adc when Application Default
   Credentials exist, else service_account). --set method, key_file,
-  client_id or client_secret answers the question. When the login sees
-  several projects, it asks for the default project.
+  client_id or client_secret answers the question.
 
 In scripts:
   - service_account needs key_file.
-  - oauth needs project on a first login. It prints the URL and waits up
-    to 5 minutes for you to sign in.
-  - adc and service_account need project only when the credentials see
-    several projects.`
+  - oauth prints the URL and waits up to 5 minutes for you to sign in.
+  - project is needed only when the credentials list no project.`
 }
 
 // LoginExample is the Example of `auth login gcp --help`.
@@ -165,9 +168,9 @@ var _ platform.CoverageChanger = (*provider)(nil)
 
 // CoverageChange compares what an account covers before and after a
 // re-login: the projects disabled by it are dropped from the inventory,
-// and a change of the default project or of the disabled projects makes
-// the cached sets due, as does the first login after every visible
-// project became enabled (the stored selection is gone).
+// and a change of the home project or of the disabled projects makes the
+// cached sets due, as does the first login after every visible project
+// became enabled (the stored selection is gone).
 func (*provider) CoverageChange(before, after map[string]string) (dropped []string, changed bool) {
 	was, is := disabledProjects(before), disabledProjects(after)
 	for _, p := range is {

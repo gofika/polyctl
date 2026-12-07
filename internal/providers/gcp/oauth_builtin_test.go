@@ -474,8 +474,9 @@ func TestLoginBuiltinClientNoBrowser(t *testing.T) {
 	}
 }
 
-// The non-interactive oauth login with a built-in client needs the project
-// only; without one it needs the client as before.
+// The non-interactive oauth login with a built-in client needs nothing more;
+// without one it needs the client as before. No project is required: the
+// credentials list theirs.
 func TestLoginOAuthNonInteractiveRequirements(t *testing.T) {
 	f := newFake(t)
 	withFakeEndpoints(t, f)
@@ -483,17 +484,20 @@ func TestLoginOAuthNonInteractiveRequirements(t *testing.T) {
 
 	in, errBuf := loginInput("", map[string]string{"method": "oauth"})
 	_, err := p.Login(context.Background(), in)
-	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set client_id=<id>") || !strings.Contains(err.Error(), "--set client_secret=-") || !strings.Contains(err.Error(), "--set project=<id>") {
+	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set client_id=<id>") || !strings.Contains(err.Error(), "--set client_secret=-") || strings.Contains(err.Error(), "--set project=<id>") {
 		t.Errorf("without a built-in client: %v", err)
-	}
-	withBuiltinClient(t, testBuiltin)
-	in, errBuf = loginInput("", map[string]string{"method": "oauth"})
-	_, err = p.Login(context.Background(), in)
-	if !errors.Is(err, app.ErrUsage) || strings.Contains(err.Error(), "client_id") || strings.Contains(err.Error(), "client_secret") || !strings.Contains(err.Error(), "--set project=<id>") {
-		t.Errorf("with a built-in client: %v", err)
 	}
 	if errBuf.Len() != 0 {
 		t.Errorf("stderr: %q", errBuf.String())
+	}
+	withBuiltinClient(t, testBuiltin)
+	oldWait := oauthWait
+	oauthWait = 50 * time.Millisecond
+	t.Cleanup(func() { oauthWait = oldWait })
+	in, _ = loginInput("", map[string]string{"method": "oauth"})
+	in.NoBrowser = true
+	if _, err = p.Login(context.Background(), in); !errors.Is(err, platform.ErrLoginCancelled) {
+		t.Errorf("with a built-in client: %v, want the bounded wait for the approval", err)
 	}
 	// Half a client is a client of the user: the other half is missing.
 	in, _ = loginInput("", map[string]string{"method": "oauth", "client_id": "own-id", "project": "proj"})
@@ -503,8 +507,7 @@ func TestLoginOAuthNonInteractiveRequirements(t *testing.T) {
 }
 
 // What --set says of the projects is refused before the browser is asked
-// for anything: an id that cannot be one, and a default project that is
-// named as disabled, also the default a re-login keeps.
+// for anything: an id that cannot be one.
 func TestLoginOAuthChecksProjectOptionsBeforeTheBrowser(t *testing.T) {
 	f := newFake(t)
 	withFakeEndpoints(t, f)
@@ -516,11 +519,9 @@ func TestLoginOAuthChecksProjectOptionsBeforeTheBrowser(t *testing.T) {
 		interact bool
 		want     string
 	}{
-		{opts: map[string]string{"project": "p-one", "disabled_projects": "p-one,p-two"}, want: "--set disabled_projects names p-one, the default project"},
-		{opts: map[string]string{"disabled_projects": "p-one"}, existing: map[string]string{"project": "p-one"}, want: "--set disabled_projects names p-one, the default project"},
 		{opts: map[string]string{"project": "p-one", "disabled_projects": "Not An Id"}, want: "--set disabled_projects=<id>,<id>,..."},
 		{opts: map[string]string{"project": "Not An Id"}, want: "--set project=<id>"},
-		{opts: map[string]string{"project": "p-one", "disabled_projects": "p-one"}, interact: true, want: "--set disabled_projects names p-one, the default project"},
+		{opts: map[string]string{"project": "p-one", "disabled_projects": "Not An Id"}, interact: true, want: "--set disabled_projects=<id>,<id>,..."},
 	} {
 		tc.opts["method"] = "oauth"
 		in, errBuf := loginInput("", tc.opts)

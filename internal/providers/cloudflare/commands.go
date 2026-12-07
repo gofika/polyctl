@@ -33,16 +33,17 @@ Cloudflare's options. "polyctl cf" is a short name for the same.`,
 			`<zone> is a zone name (example.com) or a zone id.`,
 			app.PlatformAccountHelp("Cloudflare login"),
 			`Accounts:
-  A login works on every Cloudflare account its credentials see. Lists
-  and lookups cover all of them, and a new zone goes to the default
-  account. --account <name|id> names one account for a command.`,
+  A login works on every Cloudflare account its credentials see; none
+  is a default. Lists and lookups cover all of them. A new zone goes to
+  the account --account <name|id> names, else to the only enabled one;
+  with several, a terminal lists them and scripts pass --account.`,
 			`A zone or bucket name that several accounts hold is asked about on a
 terminal. In scripts it is exit code 5: pass --account, or the zone id.`),
 	}
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.Cloudflare, `For an API token the output has the id, the status and the expiry of
 the token; for a browser login, the scopes that were granted. It also
-names the default account of the login and its disabled accounts.`),
+names the disabled accounts of the login.`),
 		newR2Cmd(rt), newAccountCmd(rt))
 	// The commands that work on zones take --account.
 	for _, c := range []*cobra.Command{newZoneCmd(rt), newDNSCmd(rt), newCacheCmd(rt), newRedirectCmd(rt), newDevModeCmd(rt), newSSLModeCmd(rt)} {

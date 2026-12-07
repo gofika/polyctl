@@ -240,14 +240,14 @@ func TestLabelAndHelpers(t *testing.T) {
 		lp    loginProjects
 		want  string
 	}{
-		{"", loginProjects{def: "p"}, "project p"},
-		{"a@b", loginProjects{def: "p"}, "a@b (project p)"},
+		{"", loginProjects{home: "p"}, "project p"},
+		{"a@b", loginProjects{home: "p"}, "a@b (project p)"},
 		// Without a list nothing is known about the other projects.
-		{"a@b", loginProjects{def: "p", disabled: []string{"x"}}, "a@b (project p)"},
-		{"a@b", loginProjects{def: "p", listed: true, visible: []string{"p"}}, "a@b (project p)"},
-		{"a@b", loginProjects{def: "p", listed: true, visible: []string{"p", "q", "r"}}, "a@b (default project p; 3 projects enabled)"},
-		{"a@b", loginProjects{def: "p", listed: true, visible: []string{"q", "r", "x"}, disabled: []string{"x", "gone"}}, "a@b (default project p; 3 projects enabled, 2 disabled)"},
-		{"", loginProjects{def: "p", listed: true, visible: []string{"p", "x"}, disabled: []string{"x"}}, "default project p; 1 project enabled, 1 disabled"},
+		{"a@b", loginProjects{home: "p", disabled: []string{"x"}}, "a@b (project p)"},
+		{"a@b", loginProjects{home: "p", listed: true, visible: []string{"p"}}, "a@b (project p)"},
+		{"a@b", loginProjects{home: "p", listed: true, visible: []string{"p", "q", "r"}}, "a@b (3 projects enabled)"},
+		{"a@b", loginProjects{home: "p", listed: true, visible: []string{"q", "r", "x"}, disabled: []string{"x", "gone"}}, "a@b (2 projects enabled, 2 disabled)"},
+		{"", loginProjects{home: "p", listed: true, visible: []string{"p", "x"}, disabled: []string{"x"}}, "1 project enabled, 1 disabled"},
 	} {
 		if got := label(tc.email, tc.lp); got != tc.want {
 			t.Errorf("label(%q, %+v) = %q, want %q", tc.email, tc.lp, got, tc.want)

@@ -175,27 +175,30 @@ func TestLoginOfAnEarlierReleaseCoversEveryAccount(t *testing.T) {
 		t.Errorf("dns list: exit %d, %s%s", code, stdout, stderr)
 	}
 	// Any command that writes the login drops the selection.
-	if code, _, stderr := e.run("cloudflare", "account", "use", "acc2", "--profile", "both"); code != cli.ExitOK {
-		t.Fatalf("use: exit %d, %s", code, stderr)
+	if code, _, stderr := e.run("cloudflare", "account", "disable", "acc2", "--profile", "both"); code != cli.ExitOK {
+		t.Fatalf("disable: exit %d, %s", code, stderr)
 	}
 	if cfg, err = config.Load(filepath.Join(e.dir, "config.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, kept := cfg.Profiles["both"].Platforms[platform.Cloudflare].Metadata["accounts"]; kept || e.stored("both") != "acc2|Beta|" {
-		t.Errorf("the login after account use: %v", cfg.Profiles["both"].Platforms[platform.Cloudflare].Metadata)
+	if _, kept := cfg.Profiles["both"].Platforms[platform.Cloudflare].Metadata["accounts"]; kept || e.stored("both") != "||acc2" {
+		t.Errorf("the login after account disable: %v", cfg.Profiles["both"].Platforms[platform.Cloudflare].Metadata)
 	}
 }
 
 // A token without Account:Read cannot tell which accounts it sees: the
 // zones of every account it sees are synced all the same (their listing
 // needs no account), and R2, which is asked per account, covers the
-// default account alone.
+// account the login stores alone.
 func TestSyncWithoutAccountRead(t *testing.T) {
 	e := newR2Env(t)
 	e.f.accounts["acc1"].buckets = []string{"assets"}
 	e.f.accounts["acc2"].buckets = []string{"media"}
-	e.loginBoth("acc1")
 	e.f.accountsStatus = http.StatusForbidden
+	e.loginBoth("acc1")
+	if e.stored("both") != "acc1||" {
+		t.Fatalf("login: %s", e.stored("both"))
+	}
 	if code, _, stderr := e.run("sync", "--profile", "both", "--platform", "cloudflare"); code != cli.ExitOK {
 		t.Fatalf("sync: exit %d, %s", code, stderr)
 	}
@@ -735,14 +738,15 @@ func (e *zoneEnv) createdIn() string {
 }
 
 // zone create and zone ensure of a login with several accounts: a new zone
-// goes to --account, else to the default account; an existing zone is
-// looked for in every enabled account and reused where it is.
+// goes to --account, else to the account picked on a terminal (exit code 5
+// in scripts); an existing zone is looked for in every enabled account and
+// reused where it is.
 func TestZoneEnsureSeveralAccounts(t *testing.T) {
 	e := newZoneEnv(t)
 	net := e.f.addZone("example.net", "acc2", "free", "active")
 	e.loginBoth("acc1")
 
-	// The zone of the account that is not the default one is reused.
+	// The zone of another account is reused.
 	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "example.net", "--profile", "both", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("ensure: exit %d, %s", code, stderr)
@@ -755,9 +759,14 @@ func TestZoneEnsureSeveralAccounts(t *testing.T) {
 		t.Errorf("create of an existing zone: exit %d, writes %v, %s", code, e.f.writes(), stderr)
 	}
 
-	// A new zone goes to the default account, or to --account (by id or
-	// by name).
-	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.org", "--profile", "both", "--foundation-dns=false", "-o", "json")
+	// A new zone goes to --account (by id or by name); without it, a
+	// script is told to name one and nothing is written.
+	e.f.reset()
+	code, _, stderr = e.run("cloudflare", "zone", "create", "example.org", "--profile", "both", "--foundation-dns=false")
+	if code != cli.ExitAmbiguous || !strings.Contains(stderr, "pass --account <name|id> to choose") || len(e.f.writes()) != 0 {
+		t.Errorf("create without --account: exit %d, writes %v, %s", code, e.f.writes(), stderr)
+	}
+	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.org", "--profile", "both", "--account", "acc1", "--foundation-dns=false", "-o", "json")
 	if code != cli.ExitOK || e.createdIn() != "acc1" || e.report(stdout).Target.AccountID != "acc1" {
 		t.Errorf("create: exit %d, in %q, %s%s", code, e.createdIn(), stdout, stderr)
 	}
@@ -811,8 +820,8 @@ func TestZoneEnsureSeveralAccounts(t *testing.T) {
 	}
 }
 
-// A zone created in a disabled account is not stored, and a login without
-// a default account asks for one or takes --account.
+// A zone created in a disabled account is not stored; without --account a
+// create asks for the account on a terminal, and a script names it.
 func TestZoneCreateInADisabledAccount(t *testing.T) {
 	e := newZoneEnv(t)
 	e.loginBoth("acc1", "acc2")
@@ -827,7 +836,7 @@ func TestZoneCreateInADisabledAccount(t *testing.T) {
 		t.Errorf("zones stored for both: %q", got)
 	}
 
-	// A login without a default account.
+	// A login that stores nothing.
 	cfg, err := config.Load(filepath.Join(e.dir, "config.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -841,7 +850,7 @@ func TestZoneCreateInADisabledAccount(t *testing.T) {
 	}
 	e.f.reset()
 	code, _, stderr = e.run("cloudflare", "zone", "create", "example.dev", "--profile", "both")
-	if code != cli.ExitUsage || !strings.Contains(stderr, `pass --account <id or name>, or name the default account with "polyctl cloudflare account use <id>"`) || len(e.f.writes()) != 0 {
+	if code != cli.ExitAmbiguous || !strings.Contains(stderr, "pass --account <name|id> to choose") || len(e.f.writes()) != 0 {
 		t.Errorf("several accounts and none named: exit %d, writes %v, %s", code, e.f.writes(), stderr)
 	}
 	if strings.Contains(stderr, "--set account_id") || strings.Contains(stderr, "select") {
@@ -849,17 +858,17 @@ func TestZoneCreateInADisabledAccount(t *testing.T) {
 	}
 	p := prompttest.New(t, "acc2")
 	code, _, stderr = e.runPick(p, "cloudflare", "zone", "create", "example.dev", "--profile", "both", "--foundation-dns=false")
-	if code != cli.ExitOK || e.createdIn() != "acc2" || !strings.Contains(stderr, "pass --account acc2, or make it the default account: polyctl cloudflare account use acc2") {
+	if code != cli.ExitOK || e.createdIn() != "acc2" || !strings.Contains(stderr, "note: to skip this question pass --account acc2") {
 		t.Errorf("asked account: exit %d, in %q, %s", code, e.createdIn(), stderr)
 	}
 	p.Done()
 	code, _, stderr = e.run("cloudflare", "zone", "create", "example.app", "--profile", "both", "--account", "acc1", "--foundation-dns=false")
 	if code != cli.ExitOK || e.createdIn() != "acc1" {
-		t.Errorf("--account of a login without a default account: exit %d, in %q, %s", code, e.createdIn(), stderr)
+		t.Errorf("--account: exit %d, in %q, %s", code, e.createdIn(), stderr)
 	}
 	// Such a login covers what its credentials see: the zones are stored.
 	if got := e.zoneRows("both"); got == "" {
-		t.Errorf("the zone of a login without a default account was not stored")
+		t.Errorf("the zone of a login that stores nothing was not stored")
 	}
 }
 
@@ -1229,9 +1238,9 @@ func TestReloginDropsADisabledAccount(t *testing.T) {
 		t.Fatalf("domains: %v", got)
 	}
 
-	// Another default account: nothing is dropped and the sets stay fresh.
-	if code, stderr := login("account_id=acc2"); code != cli.ExitOK || e.stored("both") != "acc2|Beta|" {
-		t.Fatalf("login with another default: exit %d, %s, %s", code, e.stored("both"), stderr)
+	// Another account named: nothing is dropped and the sets stay fresh.
+	if code, stderr := login("account_id=acc2"); code != cli.ExitOK || e.stored("both") != "||" {
+		t.Fatalf("login with another account: exit %d, %s, %s", code, e.stored("both"), stderr)
 	}
 	e.f.reset()
 	if code, stdout, stderr := e.run("cloudflare", "zone", "list", "--profile", "both"); code != cli.ExitOK || !strings.Contains(stdout, "example.net") {
@@ -1241,11 +1250,11 @@ func TestReloginDropsADisabledAccount(t *testing.T) {
 		t.Errorf("a login with the same accounts made the zone set due (%d requests)", n)
 	}
 
-	// The default account cannot be disabled.
-	if code, stderr := login("disabled_accounts=acc2"); code != cli.ExitUsage || !strings.Contains(stderr, "the default account, which is always enabled") {
-		t.Fatalf("the default disabled: exit %d, %s", code, stderr)
+	// Every account cannot be disabled.
+	if code, stderr := login("disabled_accounts=acc1,acc2"); code != cli.ExitUsage || !strings.Contains(stderr, "disables every account the token sees") {
+		t.Fatalf("every account disabled: exit %d, %s", code, stderr)
 	}
-	if code, stderr := login("account_id=acc1", "disabled_accounts=acc2"); code != cli.ExitOK || e.stored("both") != "acc1|Acme|acc2" {
+	if code, stderr := login("disabled_accounts=acc2"); code != cli.ExitOK || e.stored("both") != "||acc2" {
 		t.Fatalf("login that disables acc2: exit %d, %s, %s", code, e.stored("both"), stderr)
 	}
 	if got, want := e.rows("both", platform.ResZone), []string{"zone-a acc1", "zone-couk acc1", "zone-ex acc1", "zone-pend acc1"}; !reflect.DeepEqual(got, want) {
@@ -1260,14 +1269,13 @@ func TestReloginDropsADisabledAccount(t *testing.T) {
 	if got := e.domains("both"); slices.Contains(got, "example.net") || !slices.Contains(got, "example.com") {
 		t.Errorf("domains: %v", got)
 	}
-	// A later login that names nothing keeps the default and the disabled
-	// accounts.
-	if code, stderr := login(); code != cli.ExitOK || e.stored("both") != "acc1|Acme|acc2" {
+	// A later login that names nothing keeps the disabled accounts.
+	if code, stderr := login(); code != cli.ExitOK || e.stored("both") != "||acc2" {
 		t.Fatalf("login that names nothing: exit %d, %s, %s", code, e.stored("both"), stderr)
 	}
 	// One that enables the account again makes the sets due: the next read
 	// asks Cloudflare.
-	if code, stderr := login("disabled_accounts="); code != cli.ExitOK || e.stored("both") != "acc1|Acme|" {
+	if code, stderr := login("disabled_accounts="); code != cli.ExitOK || e.stored("both") != "||" {
 		t.Fatalf("login that disables nothing: exit %d, %s, %s", code, e.stored("both"), stderr)
 	}
 	e.f.reset()
@@ -1299,14 +1307,14 @@ func (e *r2Env) setDisabled(def string, disabled ...string) {
 	}
 }
 
-// account list marks the enabled accounts and the default one, and keeps
-// the envelope and the fields it always had.
+// account list marks the enabled accounts, and keeps the envelope and the
+// fields it always had but default.
 func TestAccountListMarksEnabled(t *testing.T) {
 	e := newR2Env(t)
 	e.loginBoth("acc2")
 	type row struct {
-		ID, Name, Type   string
-		Enabled, Default bool
+		ID, Name, Type string
+		Enabled        bool
 	}
 	list := func(profile string) (rows []row, stderr string) {
 		t.Helper()
@@ -1321,14 +1329,14 @@ func TestAccountListMarksEnabled(t *testing.T) {
 		if err := json.Unmarshal([]byte(stdout), &res); err != nil || res.Profile != profile {
 			t.Fatalf("account list: %v: %s", err, stdout)
 		}
-		if strings.Contains(stdout, "selected") {
-			t.Errorf("account list names a selection: %s", stdout)
+		if strings.Contains(stdout, "selected") || strings.Contains(stdout, "default") {
+			t.Errorf("account list names a selection or a default: %s", stdout)
 		}
 		return res.Accounts, stderr
 	}
 	// Every account the credentials see is enabled.
 	rows, stderr := list("both")
-	want := []row{{"acc1", "Acme", "standard", true, false}, {"acc2", "Beta", "standard", true, true}}
+	want := []row{{"acc1", "Acme", "standard", true}, {"acc2", "Beta", "standard", true}}
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows = %+v", rows)
 	}
@@ -1340,22 +1348,15 @@ func TestAccountListMarksEnabled(t *testing.T) {
 		t.Fatalf("table: exit %d, %s", code, stdout)
 	}
 	for _, line := range strings.Split(stdout, "\n") {
-		switch {
-		case strings.Contains(line, "acc2"):
-			if !strings.Contains(line, "Beta *") || !strings.Contains(line, "yes") {
-				t.Errorf("the default account: %q", line)
-			}
-		case strings.Contains(line, "acc1"):
-			if strings.Contains(line, "*") || !strings.Contains(line, "yes") {
-				t.Errorf("an enabled account: %q", line)
-			}
+		if strings.Contains(line, "acc") && (strings.Contains(line, "*") || !strings.Contains(line, "yes")) {
+			t.Errorf("an enabled account: %q", line)
 		}
 	}
 
 	// A disabled account says so.
 	e.loginBoth("acc1", "acc2")
 	rows, stderr = list("both")
-	if !reflect.DeepEqual(rows, []row{{"acc1", "Acme", "standard", true, true}, {"acc2", "Beta", "standard", false, false}}) {
+	if !reflect.DeepEqual(rows, []row{{"acc1", "Acme", "standard", true}, {"acc2", "Beta", "standard", false}}) {
 		t.Errorf("one disabled: %+v", rows)
 	}
 	if !strings.Contains(stderr, "2 accounts via cloudflare/both, 1 enabled, 1 disabled") {
@@ -1368,7 +1369,7 @@ func TestAccountListMarksEnabled(t *testing.T) {
 		}
 	}
 	// A token that sees one account lists that one.
-	if rows, _ = list("beta"); !reflect.DeepEqual(rows, []row{{"acc2", "Beta", "standard", true, true}}) {
+	if rows, _ = list("beta"); !reflect.DeepEqual(rows, []row{{"acc2", "Beta", "standard", true}}) {
 		t.Errorf("beta: %+v", rows)
 	}
 
@@ -1383,7 +1384,8 @@ func TestAccountListMarksEnabled(t *testing.T) {
 		!strings.Contains(stderr, "3 accounts via cloudflare/both, 2 enabled, 1 disabled") {
 		t.Errorf("unseen account: stderr %q", stderr)
 	}
-	if code, _, stderr := e.run("cloudflare", "account", "enable", "acc9", "--profile", "both"); code != cli.ExitOK || e.stored("both") != "acc1|Acme|" {
+	// The account_id an earlier version stored stays as it is.
+	if code, _, stderr := e.run("cloudflare", "account", "enable", "acc9", "--profile", "both"); code != cli.ExitOK || e.stored("both") != "acc1||" {
 		t.Errorf("enable of an unseen account: exit %d, %s, %s", code, e.stored("both"), stderr)
 	}
 	if code, _, _ := e.run("cloudflare", "account", "list", "--profile", "both", "--offline"); code != cli.ExitOffline {
@@ -1415,11 +1417,11 @@ func (e *r2Env) stored(profile string) string {
 	return m["account_id"] + "|" + m["account_name"] + "|" + m["disabled_accounts"]
 }
 
-// account use, enable and disable change the accounts of a login without a
+// account enable and disable change the accounts of a login without a
 // new login, check what they are given, drop what the inventory holds of
 // an account that is disabled and make the cached sets due when an account
 // is enabled again.
-func TestAccountUseEnableDisable(t *testing.T) {
+func TestAccountEnableDisable(t *testing.T) {
 	e := newR2Env(t)
 	e.loginAll()
 	// The account that stays holds a record and a bucket too: they must
@@ -1455,7 +1457,7 @@ func TestAccountUseEnableDisable(t *testing.T) {
 	}
 	// Everything the credentials see was synced, without a word about it
 	// in the configuration.
-	if got := e.rows("all", platform.ResZone); !slices.Contains(got, "zone-beta acc2") || !slices.Contains(got, "zone-gamma acc3") || e.stored("all") != "acc1|Acme|" {
+	if got := e.rows("all", platform.ResZone); !slices.Contains(got, "zone-beta acc2") || !slices.Contains(got, "zone-gamma acc3") || e.stored("all") != "||" {
 		t.Fatalf("zones: %v, login %s", got, e.stored("all"))
 	}
 	if got, want := e.rows("all", platform.ResDNSRecord), []string{"rec-beta zone-beta", "rec-ex zone-ex"}; !reflect.DeepEqual(got, want) {
@@ -1467,7 +1469,7 @@ func TestAccountUseEnableDisable(t *testing.T) {
 
 	// disable: by name and by id, after the credentials were asked for them.
 	code, out := acct("disable", "beta", "acc3")
-	if code != cli.ExitOK || e.stored("all") != "acc1|Acme|acc2,acc3" || !strings.Contains(out, "disabled acc2, acc3 for cloudflare/all") {
+	if code != cli.ExitOK || e.stored("all") != "||acc2,acc3" || !strings.Contains(out, "disabled acc2, acc3 for cloudflare/all") {
 		t.Fatalf("disable: exit %d, %s, %s", code, e.stored("all"), out)
 	}
 	// What the inventory held of them is gone.
@@ -1496,7 +1498,7 @@ func TestAccountUseEnableDisable(t *testing.T) {
 	if code, out = acct("disable", "acc9"); code != cli.ExitNotFound || !strings.Contains(out, "is not visible to the credentials of cloudflare/all (visible: acc1=Acme, acc2=Beta, acc3=Gamma)") {
 		t.Errorf("disable of an account that is not visible: exit %d, %s", code, out)
 	}
-	if code, out = acct("disable", "acc9", "--offline"); code != cli.ExitOK || !strings.Contains(out, "--offline: access to acc9 was not checked") || e.stored("all") != "acc1|Acme|acc2,acc3,acc9" {
+	if code, out = acct("disable", "acc9", "--offline"); code != cli.ExitOK || !strings.Contains(out, "--offline: access to acc9 was not checked") || e.stored("all") != "||acc2,acc3,acc9" {
 		t.Errorf("disable --offline: exit %d, %s, %s", code, e.stored("all"), out)
 	}
 	if code, out = acct("disable", "No Such Name", "--offline"); code != cli.ExitOffline {
@@ -1504,27 +1506,17 @@ func TestAccountUseEnableDisable(t *testing.T) {
 	}
 	// enable --offline of an id that is not disabled counts as enabled
 	// already, and says that nothing told whether the credentials see it;
-	// the default account and a disabled one need no such note.
+	// a disabled one needs no such note.
 	const unseen = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	if code, out = acct("enable", unseen, "--offline"); code != cli.ExitOK || !strings.Contains(out, "note: --offline: whether the credentials see "+unseen+" was not checked") ||
-		!strings.Contains(out, "already enabled") || e.stored("all") != "acc1|Acme|acc2,acc3,acc9" {
+		!strings.Contains(out, "already enabled") || e.stored("all") != "||acc2,acc3,acc9" {
 		t.Errorf("enable --offline of an unseen id: exit %d, %s, %s", code, e.stored("all"), out)
 	}
-	if code, out = acct("enable", "acc1", "--offline"); code != cli.ExitOK || strings.Contains(out, "was not checked") {
-		t.Errorf("enable --offline of the default account: exit %d, %s", code, out)
+	if code, out = acct("enable", "acc1", "--offline"); code != cli.ExitOK || !strings.Contains(out, "whether the credentials see acc1 was not checked") {
+		t.Errorf("enable --offline of an enabled account: exit %d, %s", code, out)
 	}
-	if code, out = acct("enable", "acc9", "--offline", "--dry-run"); code != cli.ExitOK || strings.Contains(out, "whether the credentials see") || e.stored("all") != "acc1|Acme|acc2,acc3,acc9" {
+	if code, out = acct("enable", "acc9", "--offline", "--dry-run"); code != cli.ExitOK || strings.Contains(out, "whether the credentials see") || e.stored("all") != "||acc2,acc3,acc9" {
 		t.Errorf("enable --offline --dry-run of a disabled account: exit %d, %s, %s", code, e.stored("all"), out)
-	}
-	// --default with nothing to disable is not applied, which a note
-	// says; a --default that names a disabled account offline is refused
-	// without a list of the accounts that stay, which is not known then.
-	if code, out = acct("disable", "acc2", "--default", "acc3"); code != cli.ExitOK || e.stored("all") != "acc1|Acme|acc2,acc3,acc9" ||
-		!strings.Contains(out, "note: --default acc3 was not applied: nothing was disabled (to set the default: polyctl cloudflare account use acc3)") {
-		t.Errorf("disable of a disabled account with --default: exit %d, %s, %s", code, e.stored("all"), out)
-	}
-	if code, out = acct("disable", "acc1", "--default", "acc2", "--offline"); code != cli.ExitUsage || !strings.Contains(out, "--default acc2: not one of the accounts that stay enabled") || strings.Contains(out, "()") {
-		t.Errorf("--default of a disabled account --offline: exit %d, %s", code, out)
 	}
 	for _, sub := range []string{"disable", "remove"} {
 		if code, out = acct(sub); code != cli.ExitUsage || !strings.Contains(out, noAccountsToDisable) {
@@ -1532,12 +1524,12 @@ func TestAccountUseEnableDisable(t *testing.T) {
 		}
 	}
 	// --dry-run is not taken yet.
-	if code, out = acct("disable", "acc1", "--default", "acc2", "--dry-run"); code != cli.ExitUsage || e.stored("all") != "acc1|Acme|acc2,acc3,acc9" {
+	if code, out = acct("disable", "acc1", "--dry-run"); code != cli.ExitUsage || e.stored("all") != "||acc2,acc3,acc9" {
 		t.Errorf("disable --dry-run: exit %d, %s, %s", code, e.stored("all"), out)
 	}
 
 	// enable: by name, as the credentials list it, and by id.
-	if code, out = acct("enable", "beta"); code != cli.ExitOK || e.stored("all") != "acc1|Acme|acc3,acc9" || !strings.Contains(out, "enabled acc2 for cloudflare/all") {
+	if code, out = acct("enable", "beta"); code != cli.ExitOK || e.stored("all") != "||acc3,acc9" || !strings.Contains(out, "enabled acc2 for cloudflare/all") {
 		t.Fatalf("enable: exit %d, %s, %s", code, e.stored("all"), out)
 	}
 	if !due() {
@@ -1551,52 +1543,22 @@ func TestAccountUseEnableDisable(t *testing.T) {
 		t.Errorf("enable again: exit %d, %s", code, out)
 	}
 	// One that is neither disabled nor visible is not found.
-	if code, out = acct("enable", "acc8"); code != cli.ExitNotFound || !strings.Contains(out, "nothing to enable") || !strings.Contains(out, "polyctl cloudflare account use <id>") {
+	if code, out = acct("enable", "acc8"); code != cli.ExitNotFound || !strings.Contains(out, "nothing to enable") || !strings.Contains(out, "--account") {
 		t.Errorf("enable of an account that is not visible: exit %d, %s", code, out)
 	}
 	// A disabled account that is not visible is forgotten.
-	if code, out = acct("enable", "acc9"); code != cli.ExitOK || e.stored("all") != "acc1|Acme|acc3" {
+	if code, out = acct("enable", "acc9"); code != cli.ExitOK || e.stored("all") != "||acc3" {
 		t.Errorf("enable of a disabled account that is not visible: exit %d, %s, %s", code, e.stored("all"), out)
 	}
 	if code, out = acct("enable"); code != cli.ExitUsage {
 		t.Errorf("enable without an account: exit %d, %s", code, out)
 	}
 	// The names the two commands had are kept.
-	if code, out = acct("add", "acc3"); code != cli.ExitOK || e.stored("all") != "acc1|Acme|" || !strings.Contains(out, "enabled acc3 for cloudflare/all") {
+	if code, out = acct("add", "acc3"); code != cli.ExitOK || e.stored("all") != "||" || !strings.Contains(out, "enabled acc3 for cloudflare/all") {
 		t.Errorf("add: exit %d, %s, %s", code, e.stored("all"), out)
 	}
-	if code, out = acct("remove", "acc3"); code != cli.ExitOK || e.stored("all") != "acc1|Acme|acc3" || !strings.Contains(out, "disabled acc3 for cloudflare/all") {
+	if code, out = acct("remove", "acc3"); code != cli.ExitOK || e.stored("all") != "||acc3" || !strings.Contains(out, "disabled acc3 for cloudflare/all") {
 		t.Errorf("remove: exit %d, %s, %s", code, e.stored("all"), out)
-	}
-
-	// use: a disabled account that becomes the default is enabled again.
-	sync()
-	if code, out = acct("use", "Gamma"); code != cli.ExitOK || e.stored("all") != "acc3|Gamma|" || !strings.Contains(out, "account acc3 is now the default account of cloudflare/all") ||
-		!strings.Contains(out, "account acc3 was disabled and is enabled again") {
-		t.Fatalf("use: exit %d, %s, %s", code, e.stored("all"), out)
-	}
-	if !due() {
-		t.Error("use of a disabled account must make the cached sets due")
-	}
-	if code, out = acct("use", "acc3"); code != cli.ExitOK || !strings.Contains(out, "account acc3 is already the default account of cloudflare/all") {
-		t.Errorf("use of the default: exit %d, %s", code, out)
-	}
-	if code, out = acct("use", "acc8"); code != cli.ExitNotFound || !strings.HasPrefix(e.stored("all"), "acc3|") {
-		t.Errorf("use of an account that is not visible: exit %d, %s", code, out)
-	}
-	if code, out = acct("use"); code != cli.ExitUsage {
-		t.Errorf("use without an account: exit %d, %s", code, out)
-	}
-	// Another default among the enabled accounts changes nothing of what
-	// the login covers: nothing is dropped and nothing is due.
-	if code, out = acct("use", "acc1"); code != cli.ExitOK || e.stored("all") != "acc1|Acme|" || strings.Contains(out, "enabled again") {
-		t.Fatalf("use of an enabled account: exit %d, %s, %s", code, e.stored("all"), out)
-	}
-	if due() {
-		t.Error("use of an enabled account must not make the cached sets due")
-	}
-	if got := e.rows("all", platform.ResZone); !slices.Contains(got, "zone-beta acc2") || !slices.Contains(got, "zone-gamma acc3") {
-		t.Errorf("zones after use: %v", got)
 	}
 
 	// current shows the login without a request.
@@ -1616,40 +1578,34 @@ func TestAccountUseEnableDisable(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &cur); code != cli.ExitOK || err != nil {
 		t.Fatalf("current: exit %d, %v, %s%s", code, err, stdout, stderr)
 	}
-	if cur.Profile != "all" || cur.AccountID != "acc1" || cur.AccountName != "Acme" || cur.Method != "api_token" || !reflect.DeepEqual(cur.Disabled, []string{"acc2"}) || strings.Contains(stdout, `"accounts"`) {
+	if cur.Profile != "all" || cur.AccountID != "" || cur.AccountName != "" || cur.Method != "api_token" || !reflect.DeepEqual(cur.Disabled, []string{"acc2", "acc3"}) || strings.Contains(stdout, `"accounts"`) {
 		t.Errorf("current = %+v: %s", cur, stdout)
 	}
 	if e.f.count("") != 0 {
 		t.Errorf("current asked Cloudflare")
 	}
 
-	// The default account needs --default to be disabled.
-	if code, out = acct("disable", "acc1"); code != cli.ExitUsage || !strings.Contains(out, "--default <id>") || !strings.Contains(out, "one of: acc3") {
-		t.Errorf("disable of the default: exit %d, %s", code, out)
-	}
-	for _, def := range []string{"acc1", "acc2"} {
-		if code, out = acct("disable", "acc1", "--default", def); code != cli.ExitUsage || !strings.Contains(out, "not one of the accounts that stay enabled (acc3)") {
-			t.Errorf("--default %s: exit %d, %s", def, code, out)
-		}
-	}
-	if code, out = acct("disable", "acc1", "--default", "Gamma"); code != cli.ExitOK || e.stored("all") != "acc3|Gamma|acc1,acc2" ||
-		!strings.Contains(out, "disabled acc1 for cloudflare/all") || !strings.Contains(out, "account acc3 is now the default account of cloudflare/all") {
-		t.Fatalf("disable with --default: exit %d, %s, %s", code, e.stored("all"), out)
-	}
 	// Disabling every account is refused.
-	if code, out = acct("disable", "acc3"); code != cli.ExitUsage || !strings.Contains(out, "this would disable every account of cloudflare/all") || !strings.Contains(out, "polyctl auth logout cloudflare --profile all") {
+	if code, out = acct("enable", "acc3"); code != cli.ExitOK || e.stored("all") != "||acc2" {
+		t.Fatalf("enable acc3: exit %d, %s, %s", code, e.stored("all"), out)
+	}
+	if code, out = acct("disable", "acc1", "acc3"); code != cli.ExitUsage || !strings.Contains(out, "this would disable every account of cloudflare/all") || !strings.Contains(out, "polyctl auth logout cloudflare --profile all") {
 		t.Errorf("disable of every account: exit %d, %s", code, out)
 	}
 	// Both work offline, by id and by a name the cached zones carry.
 	e.f.reset()
-	if code, out = acct("enable", "acc1", "acc2", "--offline"); code != cli.ExitOK || e.stored("all") != "acc3|Gamma|" {
+	if code, out = acct("disable", "acc1"); code != cli.ExitOK || e.stored("all") != "||acc1,acc2" {
+		t.Fatalf("disable acc1: exit %d, %s, %s", code, e.stored("all"), out)
+	}
+	e.f.reset()
+	if code, out = acct("enable", "acc1", "acc2", "--offline"); code != cli.ExitOK || e.stored("all") != "||" {
 		t.Fatalf("enable --offline: exit %d, %s, %s", code, e.stored("all"), out)
 	}
 	if e.f.count("") != 0 {
 		t.Errorf("enable --offline asked Cloudflare")
 	}
 	sync()
-	if code, out = acct("disable", "acc1", "beta", "--offline"); code != cli.ExitOK || e.stored("all") != "acc3|Gamma|acc1,acc2" {
+	if code, out = acct("disable", "acc1", "beta", "--offline"); code != cli.ExitOK || e.stored("all") != "||acc1,acc2" {
 		t.Fatalf("disable --offline: exit %d, %s, %s", code, e.stored("all"), out)
 	}
 	if e.f.count("") != 0 {
@@ -1713,12 +1669,10 @@ func TestAccountDisableDropsRowsWithoutAParent(t *testing.T) {
 // noAccountsToDisable is the usage error of disable without an account.
 const noAccountsToDisable = `name the accounts to disable, or choose from the list with "polyctl cloudflare account enable"`
 
-// On a terminal use offers the visible accounts when none is named, and
-// enable opens one list of every account with the enabled ones ticked: what
-// is ticked at the end is enabled and the rest disabled. A default account
-// that was unticked is replaced by the answer to a question, by --default
-// or by the only account left. disable never opens the list: without an
-// account it is a usage error that names the list of enable.
+// On a terminal enable opens one list of every account with the enabled
+// ones ticked: what is ticked at the end is enabled and the rest disabled.
+// disable never opens the list: without an account it is a usage error
+// that names the list of enable.
 func TestAccountCommandsPick(t *testing.T) {
 	e := newR2Env(t)
 	e.loginAll()
@@ -1733,80 +1687,47 @@ func TestAccountCommandsPick(t *testing.T) {
 	// Nothing is disabled: every account is ticked, and leaving the list as
 	// it is changes nothing.
 	p, code, stderr := pick("enable", []string{"acc1", "acc2", "acc3"})
-	if code != cli.ExitOK || e.stored("all") != "acc1|Acme|" || !strings.Contains(stderr, "the enabled accounts and the default account of cloudflare/all are unchanged") {
+	if code != cli.ExitOK || e.stored("all") != "||" || !strings.Contains(stderr, "the enabled accounts of cloudflare/all are unchanged") {
 		t.Fatalf("unchanged pick: exit %d, %s, %s", code, e.stored("all"), stderr)
 	}
 	if a := p.Asked[0]; a.Kind != "multi" || a.Title != title || prompttest.Values(a.Options) != "acc1 acc2 acc3" ||
-		prompttest.Labels(a.Options) != "Acme  acc1  default\nBeta  acc2\nGamma  acc3" || !reflect.DeepEqual(a.Preset, []string{"acc1", "acc2", "acc3"}) {
+		prompttest.Labels(a.Options) != "Acme  acc1\nBeta  acc2\nGamma  acc3" || !reflect.DeepEqual(a.Preset, []string{"acc1", "acc2", "acc3"}) {
 		t.Errorf("enable offered %+v", a)
 	}
 	// Unticking disables.
-	if _, code, stderr = pick("enable", []string{"acc1", "acc3"}); code != cli.ExitOK || e.stored("all") != "acc1|Acme|acc2" || !strings.Contains(stderr, "disabled acc2 for cloudflare/all") {
+	if _, code, stderr = pick("enable", []string{"acc1", "acc3"}); code != cli.ExitOK || e.stored("all") != "||acc2" || !strings.Contains(stderr, "disabled acc2 for cloudflare/all") {
 		t.Fatalf("untick in enable: exit %d, %s, %s", code, e.stored("all"), stderr)
 	}
-
-	p = prompttest.New(t, "acc3")
-	if code, _, stderr := e.runPick(p, "cloudflare", "account", "use", "--profile", "all"); code != cli.ExitOK || e.stored("all") != "acc3|Gamma|acc2" {
-		t.Fatalf("use: exit %d, %s, %s", code, e.stored("all"), stderr)
-	}
-	p.Done()
-	if a := p.Asked[0]; a.Title != "Default account" || a.Default != "acc1" || prompttest.Values(a.Options) != "acc1 acc2 acc3" ||
-		!strings.Contains(prompttest.Labels(a.Options), "Acme  acc1  default") || !strings.Contains(prompttest.Labels(a.Options), "Beta  acc2  disabled") ||
-		!strings.HasSuffix(prompttest.Labels(a.Options), "Gamma  acc3") {
-		t.Errorf("use asked %+v", a)
-	}
-
 	// Both directions at once: acc2 is ticked again and acc1 unticked. The
 	// ticks shown are the enabled accounts.
 	p, code, stderr = pick("enable", []string{"acc2", "acc3"})
-	if code != cli.ExitOK || e.stored("all") != "acc3|Gamma|acc1" || !strings.Contains(stderr, "disabled acc1 for cloudflare/all") || !strings.Contains(stderr, "enabled acc2 for cloudflare/all") {
+	if code != cli.ExitOK || e.stored("all") != "||acc1" || !strings.Contains(stderr, "disabled acc1 for cloudflare/all") || !strings.Contains(stderr, "enabled acc2 for cloudflare/all") {
 		t.Fatalf("both directions: exit %d, %s, %s", code, e.stored("all"), stderr)
 	}
-	if a := p.Asked[0]; a.Kind != "multi" || a.Title != title || prompttest.Labels(a.Options) != "Acme  acc1\nBeta  acc2\nGamma  acc3  default" || !reflect.DeepEqual(a.Preset, []string{"acc1", "acc3"}) {
+	if a := p.Asked[0]; a.Kind != "multi" || a.Title != title || prompttest.Labels(a.Options) != "Acme  acc1\nBeta  acc2\nGamma  acc3" || !reflect.DeepEqual(a.Preset, []string{"acc1", "acc3"}) {
 		t.Errorf("both directions offered %+v", a)
 	}
-
-	// The default account unticked: the new one is asked among the ticked.
-	p, code, stderr = pick("enable", []string{"acc1", "acc2"}, "acc2")
-	if code != cli.ExitOK || e.stored("all") != "acc2|Beta|acc3" || !strings.Contains(stderr, "account acc2 is now the default account of cloudflare/all") {
-		t.Fatalf("default unticked: exit %d, %s, %s", code, e.stored("all"), stderr)
-	}
-	if a := p.Asked[1]; a.Title != "New default account" || prompttest.Values(a.Options) != "acc1 acc2" || !strings.Contains(prompttest.Labels(a.Options), "Acme  acc1") {
-		t.Errorf("new default asked %+v", a)
-	}
-	// --default answers it, by id or name; it must be ticked.
-	p = prompttest.New(t, []string{"acc1", "acc3"})
-	if code, _, stderr := e.runPick(p, "cloudflare", "account", "enable", "--profile", "all", "--default", "acc2"); code != cli.ExitUsage ||
-		!strings.Contains(stderr, "--default acc2: not one of the accounts that stay enabled (acc1, acc3)") || e.stored("all") != "acc2|Beta|acc3" {
-		t.Errorf("--default of an unticked account: exit %d, %s, %s", code, e.stored("all"), stderr)
-	}
-	p.Done()
-	p = prompttest.New(t, []string{"acc1", "acc3"})
-	if code, _, stderr := e.runPick(p, "cloudflare", "account", "enable", "--profile", "all", "--default", "Gamma"); code != cli.ExitOK || e.stored("all") != "acc3|Gamma|acc2" {
-		t.Fatalf("--default in the pick: exit %d, %s, %s", code, e.stored("all"), stderr)
-	}
-	p.Done()
-	// With one account left ticked it is taken without a question.
-	if _, code, stderr = pick("enable", []string{"acc1"}); code != cli.ExitOK || e.stored("all") != "acc1|Acme|acc2,acc3" {
+	// With one account left ticked nothing else is asked.
+	if _, code, stderr = pick("enable", []string{"acc1"}); code != cli.ExitOK || e.stored("all") != "||acc2,acc3" {
 		t.Fatalf("one left: exit %d, %s, %s", code, e.stored("all"), stderr)
 	}
 	// Ticking nothing writes nothing.
-	if _, code, stderr = pick("enable", []string{}); code != cli.ExitOK || e.stored("all") != "acc1|Acme|acc2,acc3" {
+	if _, code, stderr = pick("enable", []string{}); code != cli.ExitOK || e.stored("all") != "||acc2,acc3" {
 		t.Errorf("nothing ticked: exit %d, %s, %s", code, e.stored("all"), stderr)
 	}
 
 	// A disabled account the credentials no longer see is offered as such.
-	// Ticking it forgets it, and it is no candidate for the default: with
-	// nothing else ticked every account would be disabled.
+	// Ticking it forgets it; with nothing else ticked every account would
+	// be disabled.
 	e.f.tokens["tok-all"] = "acc1,acc2"
 	p, code, stderr = pick("enable", []string{"acc3"})
-	if code != cli.ExitUsage || !strings.Contains(stderr, "this would disable every account of cloudflare/all") || e.stored("all") != "acc1|Acme|acc2,acc3" {
+	if code != cli.ExitUsage || !strings.Contains(stderr, "this would disable every account of cloudflare/all") || e.stored("all") != "||acc2,acc3" {
 		t.Errorf("only an account that is not visible ticked: exit %d, %s, %s", code, e.stored("all"), stderr)
 	}
-	if a := p.Asked[0]; prompttest.Labels(a.Options) != "Acme  acc1  default\nBeta  acc2\n-  acc3  not visible" || !reflect.DeepEqual(a.Preset, []string{"acc1"}) {
+	if a := p.Asked[0]; prompttest.Labels(a.Options) != "Acme  acc1\nBeta  acc2\n-  acc3  not visible" || !reflect.DeepEqual(a.Preset, []string{"acc1"}) {
 		t.Errorf("list with an account that is not visible: %+v", a)
 	}
-	if _, code, stderr = pick("enable", []string{"acc1", "acc3"}); code != cli.ExitOK || e.stored("all") != "acc1|Acme|acc2" || !strings.Contains(stderr, "enabled acc3 for cloudflare/all") {
+	if _, code, stderr = pick("enable", []string{"acc1", "acc3"}); code != cli.ExitOK || e.stored("all") != "||acc2" || !strings.Contains(stderr, "enabled acc3 for cloudflare/all") {
 		t.Errorf("forget an account that is not visible: exit %d, %s, %s", code, e.stored("all"), stderr)
 	}
 
@@ -1814,10 +1735,10 @@ func TestAccountCommandsPick(t *testing.T) {
 	// without an account they are a usage error on a terminal and away
 	// from one, which says where the list is. Nothing is asked or stored.
 	for _, sub := range []string{"disable", "remove"} {
-		for _, more := range [][]string{nil, {"--default", "acc1"}, {"--offline"}} {
+		for _, more := range [][]string{nil, {"--offline"}} {
 			args := append([]string{"cloudflare", "account", sub, "--profile", "all"}, more...)
 			p = prompttest.New(t)
-			if code, _, stderr := e.runPick(p, args...); code != cli.ExitUsage || !strings.Contains(stderr, noAccountsToDisable) || e.stored("all") != "acc1|Acme|acc2" {
+			if code, _, stderr := e.runPick(p, args...); code != cli.ExitUsage || !strings.Contains(stderr, noAccountsToDisable) || e.stored("all") != "||acc2" {
 				t.Errorf("%s %v without an account on a terminal: exit %d, %s, %s", sub, more, code, e.stored("all"), stderr)
 			}
 			p.Done()
@@ -1849,7 +1770,7 @@ func TestAccountCommandsPick(t *testing.T) {
 	}
 	// A list read off the zones is not complete, but it is a list.
 	e.f.zones = zones
-	if _, code, stderr = pick("enable", []string{"acc1"}); code != cli.ExitOK || !strings.Contains(stderr, "are unchanged") || e.stored("all") != "acc1|Acme|acc2" {
+	if _, code, stderr = pick("enable", []string{"acc1"}); code != cli.ExitOK || !strings.Contains(stderr, "are unchanged") || e.stored("all") != "||acc2" {
 		t.Errorf("pick over the accounts of the zones: exit %d, %s, %s", code, e.stored("all"), stderr)
 	}
 }
@@ -1881,7 +1802,7 @@ func TestAccountEnableDisableDryRun(t *testing.T) {
 		if !rep.DryRun || rep.Target.Platform != platform.Cloudflare || rep.Target.Profile != "all" || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s reported %+v %v, want %v", what, rep.Target, got, want)
 		}
-		if e.stored("all") != "acc1|Acme|acc3" || !reflect.DeepEqual(e.rows("all", platform.ResZone), zones) {
+		if e.stored("all") != "||acc3" || !reflect.DeepEqual(e.rows("all", platform.ResZone), zones) {
 			t.Errorf("%s changed the login: %s, zones %v", what, e.stored("all"), e.rows("all", platform.ResZone))
 		}
 	}
@@ -1891,8 +1812,6 @@ func TestAccountEnableDisableDryRun(t *testing.T) {
 	for _, sub := range []string{"disable", "remove"} {
 		code, stdout, _ := acct(sub, "Beta")
 		check(sub, stdout, code, "account/acc2 would_update disabled")
-		code, stdout, _ = acct(sub, "acc1", "--default", "acc2")
-		check(sub+" of the default", stdout, code, "account/acc1 would_update disabled", "account/acc2 would_update default")
 	}
 	for _, sub := range []string{"enable", "add"} {
 		code, stdout, stderr := acct(sub, "acc3")
@@ -1901,22 +1820,18 @@ func TestAccountEnableDisableDryRun(t *testing.T) {
 			t.Errorf("%s stderr = %q", sub, stderr)
 		}
 	}
-	// Nothing to do stays nothing to do, a usage error a usage error, and
-	// use has nothing to preview.
+	// Nothing to do stays nothing to do, and a usage error a usage error.
 	if code, stdout, stderr := acct("disable", "acc3"); code != cli.ExitOK || stdout != "" || !strings.Contains(stderr, "already disabled") {
 		t.Errorf("dry run of a disabled account: exit %d, %s%s", code, stdout, stderr)
 	}
-	if code, _, stderr := acct("disable", "acc1"); code != cli.ExitUsage || !strings.Contains(stderr, "--default <id>") {
-		t.Errorf("dry run of the default without --default: exit %d, %s", code, stderr)
-	}
-	if code, _, stderr := acct("use", "acc2"); code != cli.ExitUsage || !strings.Contains(stderr, "does not support --dry-run") {
-		t.Errorf("use --dry-run: exit %d, %s", code, stderr)
+	if code, _, stderr := acct("disable", "acc1", "acc2"); code != cli.ExitUsage || !strings.Contains(stderr, "this would disable every account") {
+		t.Errorf("dry run of every account: exit %d, %s", code, stderr)
 	}
 	// The pick reports what its ticks would change, in both directions.
-	p := prompttest.New(t, []string{"acc2", "acc3"}, "acc3")
+	p := prompttest.New(t, []string{"acc2", "acc3"})
 	code, stdout, stderr := e.runPick(p, "cloudflare", "account", "enable", "--profile", "all", "--dry-run", "-o", "json")
 	p.Done()
-	check("pick", stdout, code, "account/acc1 would_update disabled", "account/acc3 would_update enabled", "account/acc3 would_update default")
+	check("pick", stdout, code, "account/acc1 would_update disabled", "account/acc3 would_update enabled")
 	_ = stderr
 	// The cached sets were not made due: the next list asks nothing.
 	e.f.reset()
@@ -1925,20 +1840,19 @@ func TestAccountEnableDisableDryRun(t *testing.T) {
 	}
 	// The table of the report.
 	code, stdout, _ = e.run("cloudflare", "account", "disable", "acc2", "--profile", "all", "--dry-run")
-	if out := strings.Join(strings.Fields(stdout), " "); code != cli.ExitOK || !strings.Contains(out, "RESOURCE ACTION DETAIL account/acc2 would update disabled") || e.stored("all") != "acc1|Acme|acc3" {
+	if out := strings.Join(strings.Fields(stdout), " "); code != cli.ExitOK || !strings.Contains(out, "RESOURCE ACTION DETAIL account/acc2 would update disabled") || e.stored("all") != "||acc3" {
 		t.Errorf("table: exit %d, %q, %s", code, out, e.stored("all"))
 	}
 }
 
 // A login that is not bound to an account works on every account its
-// credentials see. It may disable some of them, and account use gives it a
-// default account without taking anything from what it covers.
-func TestAccountUseOnALoginWithoutAnAccount(t *testing.T) {
+// credentials see, and may disable some of them.
+func TestAccountsOfALoginWithoutAnAccount(t *testing.T) {
 	e := newR2Env(t)
 	e.loginBoth("acc1")
 	e.unbind("both")
 	code, stdout, stderr := e.run("cloudflare", "account", "current", "--profile", "both")
-	if code != cli.ExitOK || !strings.Contains(stdout, "(none: every account the credentials see)") {
+	if code != cli.ExitOK || strings.Contains(stdout, "default") || strings.Contains(stdout, "account ") {
 		t.Errorf("current: exit %d, %s%s", code, stdout, stderr)
 	}
 	// Nothing needs to be enabled.
@@ -1946,7 +1860,7 @@ func TestAccountUseOnALoginWithoutAnAccount(t *testing.T) {
 		!strings.Contains(stderr, "already enabled for cloudflare/both") {
 		t.Errorf("enable: exit %d, %s, %s", code, e.stored("both"), stderr)
 	}
-	// Disabling an account needs no default account.
+	// Disabling an account.
 	if code, _, stderr = e.run("cloudflare", "account", "disable", "Acme", "--profile", "both"); code != cli.ExitOK || e.stored("both") != "||acc1" ||
 		strings.Contains(stderr, "default account of") {
 		t.Errorf("disable: exit %d, %s, %s", code, e.stored("both"), stderr)
@@ -1956,13 +1870,6 @@ func TestAccountUseOnALoginWithoutAnAccount(t *testing.T) {
 	}
 	if code, _, stderr = e.run("cloudflare", "account", "enable", "acc1", "--profile", "both"); code != cli.ExitOK || e.stored("both") != "||" {
 		t.Errorf("enable of the disabled account: exit %d, %s, %s", code, e.stored("both"), stderr)
-	}
-	// A default account: the login still lists the zones of both.
-	if code, _, stderr = e.run("cloudflare", "account", "use", "acc2", "--profile", "both"); code != cli.ExitOK || e.stored("both") != "acc2|Beta|" {
-		t.Errorf("use: exit %d, %s, %s", code, e.stored("both"), stderr)
-	}
-	if code, stdout, stderr = e.run("cloudflare", "zone", "list", "--profile", "both", "-o", "json"); code != cli.ExitOK || !strings.Contains(stdout, "example.net") || !strings.Contains(stdout, "example.com") {
-		t.Errorf("zone list: exit %d, %s%s", code, stdout, stderr)
 	}
 }
 

@@ -57,8 +57,8 @@ func TestDisabledAccounts(t *testing.T) {
 		{"a login bound to one account", map[string]string{metaAccountID: "acc1"}, nil},
 		{"stored order", map[string]string{metaAccountID: "acc1", metaDisabledAccounts: "acc3,acc2"}, []string{"acc3", "acc2"}},
 		{"blanks and repeats", map[string]string{metaAccountID: "acc1", metaDisabledAccounts: " acc2, ,acc2,acc3,"}, []string{"acc2", "acc3"}},
-		{"the default account cannot be disabled", map[string]string{metaAccountID: " acc1 ", metaDisabledAccounts: "acc1,acc2"}, []string{"acc2"}},
-		{"a login without a default account", map[string]string{metaDisabledAccounts: "acc2"}, []string{"acc2"}},
+		{"the stored account may be disabled", map[string]string{metaAccountID: " acc1 ", metaDisabledAccounts: "acc1,acc2"}, []string{"acc1", "acc2"}},
+		{"a login that stores no account", map[string]string{metaDisabledAccounts: "acc2"}, []string{"acc2"}},
 		// The selection of a login made before is not read any more.
 		{"the former selection", map[string]string{metaAccountID: "acc1", legacyAccounts: "acc1,acc2"}, nil},
 	}
@@ -69,34 +69,36 @@ func TestDisabledAccounts(t *testing.T) {
 	}
 }
 
-func TestSetAccounts(t *testing.T) {
+func TestSetDisabled(t *testing.T) {
 	meta := map[string]string{metaMethod: storedToken, metaAccountID: "acc1", metaAccountName: "Acme", legacyAccounts: "acc1,acc2"}
-	setAccounts(meta, account{ID: "acc2", Name: "Beta"}, []string{"acc3", "acc1", "acc3", "acc2"})
-	// Sorted, without repeats and without the default; the former
-	// selection is dropped.
-	if meta[metaAccountID] != "acc2" || meta[metaAccountName] != "Beta" || meta[metaDisabledAccounts] != "acc1,acc3" || meta[metaMethod] != storedToken {
+	setDisabled(meta, []string{"acc3", "acc1", "acc3", "acc2"})
+	// Sorted and without repeats; the stored account is left alone and the
+	// former selection is dropped.
+	if meta[metaAccountID] != "acc1" || meta[metaAccountName] != "Acme" || meta[metaDisabledAccounts] != "acc1,acc2,acc3" || meta[metaMethod] != storedToken {
 		t.Fatalf("several: %v", meta)
 	}
 	if _, ok := meta[legacyAccounts]; ok {
 		t.Fatalf("the former selection was kept: %v", meta)
 	}
-	// Nothing disabled is stored without the key; an unknown name does not
-	// keep the old one.
-	setAccounts(meta, account{ID: "acc1"}, nil)
-	if _, ok := meta[metaDisabledAccounts]; ok || meta[metaAccountID] != "acc1" {
+	// Nothing disabled is stored without the key.
+	setDisabled(meta, nil)
+	if _, ok := meta[metaDisabledAccounts]; ok {
 		t.Fatalf("none disabled: %v", meta)
 	}
-	if _, ok := meta[metaAccountName]; ok {
-		t.Fatalf("the name of another account was kept: %v", meta)
-	}
-	// A login without a default account stores its disabled accounts
-	// alone.
-	setAccounts(meta, account{Name: "ignored"}, []string{"acc9"})
-	if _, ok := meta[metaAccountID]; ok || meta[metaDisabledAccounts] != "acc9" {
-		t.Fatalf("no default: %v", meta)
-	}
-	if _, ok := meta[metaAccountName]; ok {
-		t.Fatalf("a name without an account: %v", meta)
+}
+
+func TestStoredAccount(t *testing.T) {
+	for _, c := range []struct {
+		meta map[string]string
+		want string
+	}{
+		{map[string]string{}, ""},
+		{map[string]string{metaAccountID: " acc1 "}, "acc1"},
+		{map[string]string{metaAccountID: "acc1", metaDisabledAccounts: "acc1"}, ""},
+	} {
+		if got := storedAccount(c.meta); got != c.want {
+			t.Errorf("storedAccount(%v) = %q, want %q", c.meta, got, c.want)
+		}
 	}
 }
 
@@ -495,7 +497,7 @@ func TestEnabledAccounts(t *testing.T) {
 	c := openSelection(t, srv, map[string]string{metaAccountID: "acc2", metaDisabledAccounts: "acc3"})
 	for i := 0; i < 2; i++ {
 		ids, err := c.inAccount("acc1").enabledAccounts(ctx)
-		// The default account first, the others by id, none disabled.
+		// The stored account first, the others by id, none disabled.
 		if err != nil || !reflect.DeepEqual(ids, []string{"acc2", "acc0", "acc1"}) {
 			t.Fatalf("enabled: %v %v", ids, err)
 		}
@@ -508,12 +510,12 @@ func TestEnabledAccounts(t *testing.T) {
 	if ids, err := c.pin("acc3").enabledAccounts(ctx); err != nil || !reflect.DeepEqual(ids, []string{"acc3"}) || len(f.reqs()) != 0 {
 		t.Fatalf("pinned: %v %v", ids, err)
 	}
-	// A login without a default account covers what its credentials list.
+	// A login that stores no account covers what its credentials list.
 	u := openSelection(t, srv, map[string]string{metaDisabledAccounts: "acc0"})
 	if ids, err := u.enabledAccounts(ctx); err != nil || !reflect.DeepEqual(ids, []string{"acc1", "acc2", "acc3"}) {
-		t.Fatalf("no default: %v %v", ids, err)
+		t.Fatalf("nothing stored: %v %v", ids, err)
 	}
-	// Credentials that cannot list accounts work on the default account
+	// Credentials that cannot list accounts work on the stored account
 	// alone; without one that is an error that can be skipped.
 	f.forbidAccounts = true
 	c = openSelection(t, srv, map[string]string{metaAccountID: "acc2"})
@@ -521,17 +523,17 @@ func TestEnabledAccounts(t *testing.T) {
 		t.Fatalf("cannot list: %v %v", ids, err)
 	}
 	_, err := openSelection(t, srv, nil).enabledAccounts(ctx)
-	if !errors.Is(err, platform.ErrUnauthorized) || !strings.Contains(err.Error(), "has no default account and cannot list its accounts") {
-		t.Fatalf("cannot list, no default: %v", err)
+	if !errors.Is(err, platform.ErrUnauthorized) || !strings.Contains(err.Error(), "cannot list its accounts (name one with --account <id>)") {
+		t.Fatalf("cannot list, nothing stored: %v", err)
 	}
-	// Credentials that list none: the default alone.
+	// Credentials that list none: the stored account alone.
 	f.forbidAccounts, f.accounts = false, nil
 	if ids, err := openSelection(t, srv, map[string]string{metaAccountID: "acc2"}).enabledAccounts(ctx); err != nil || !reflect.DeepEqual(ids, []string{"acc2"}) {
 		t.Fatalf("lists none: %v %v", ids, err)
 	}
 }
 
-// whoami reports the default account, and the disabled accounts when the
+// whoami reports the stored account, and the disabled accounts when the
 // login has any.
 func TestVerifyReportsTheDisabledAccounts(t *testing.T) {
 	_, srv := newFake(t)
@@ -636,14 +638,15 @@ func TestZoneHint(t *testing.T) {
 }
 
 // The login help follows "Writing help" and states what a login has to
-// name: only a first login in a script whose token sees several accounts
-// needs the default account; a later one keeps what is stored.
+// name: nothing, since no account is a default; a later one keeps what is
+// stored.
 func TestLoginHelpNamesTheAccountRule(t *testing.T) {
 	helptest.CheckLogin(t, &provider{})
 	h := strings.Join(strings.Fields((&provider{}).LoginHelp()), " ")
 	for _, want := range []string{"The login works on every account its credentials see",
-		"A first login whose token sees several accounts needs --set account_id=<id>",
-		"A later login keeps the default account and the disabled accounts, and the method unless a token or --set method is given",
+		"none is a default",
+		"A new zone goes to the account --account names, else to the only enabled one",
+		"A later login keeps the disabled accounts, and the method unless a token or --set method is given",
 		"disabled_accounts=<ids>", "empty disables none"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("the login help lacks %q: %s", want, h)

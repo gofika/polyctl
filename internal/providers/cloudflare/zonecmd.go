@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
-	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // This file holds what the zone lifecycle commands (create, ensure,
@@ -312,16 +312,11 @@ func (s *zoneScope) gone(ctx context.Context, rt *app.Runtime, err error) error 
 	return fmt.Errorf("%w: zone %s (id %s) no longer exists (removed from the local inventory): %v", platform.ErrNotFound, s.name(), s.z.ID, err)
 }
 
-// openAccount opens the Cloudflare account a new zone goes to: the profile
-// is chosen as for every Cloudflare command, and the account is the one of
-// --account, else the default account of the login. only says the account
-// was named for this call, so an existing zone is looked for in it alone.
-//
-// A login without an account (its credentials could not list accounts when
-// it was made) needs --account while they still cannot (the error of the
-// listing otherwise). When they can by now, the only account they see is
-// used; several are asked for in the interactive flow and a usage error
-// otherwise.
+// openAccount opens the Cloudflare login of zone create / ensure: the
+// profile is chosen as for every Cloudflare command, and account is the
+// account of --account (only: the zone is looked for in it alone), else
+// "": the zone is looked for in every enabled account, and a missing one
+// asks newZoneAccount where it goes.
 func openAccount(ctx context.Context, rt *app.Runtime) (s *session, account string, only bool, err error) {
 	if rt.Flags.Offline {
 		return nil, "", false, app.ErrOffline
@@ -336,34 +331,38 @@ func openAccount(ctx context.Context, rt *app.Runtime) (s *session, account stri
 		}
 		return s, id, true, nil
 	}
-	if id := s.client.api.accountID; id != "" {
-		return s, id, false, nil
-	}
-	accounts, err := s.client.api.listAccounts(ctx)
+	return s, "", false, nil
+}
+
+// newZoneAccount is the account a new zone goes to when --account names none
+// (app.ChoosePlace): the only enabled account of the login, else the one
+// chosen from a list on a terminal; in scripts several are exit code 5.
+// The enabled accounts are those the credentials list but the disabled
+// ones; credentials that cannot list their accounts offer the accounts of
+// their zones and the account the login stores.
+func newZoneAccount(ctx context.Context, rt *app.Runtime, c *Client) (string, error) {
+	accounts, complete, err := visibleAccounts(ctx, c.api)
 	if err != nil {
-		return nil, "", false, fmt.Errorf("profile %s has no default account and its accounts cannot be listed (pass --account <id>): %w", s.profile, err)
+		return "", fmt.Errorf("list the accounts of cloudflare/%s: %w", c.profile.Name, err)
 	}
-	switch len(accounts) {
-	case 0:
-		return nil, "", false, fmt.Errorf("%w: the credentials of profile %s see no account", platform.ErrUnauthorized, s.profile)
-	case 1:
-		return s, accounts[0].ID, true, nil
+	var places []app.Place
+	add := func(id, name string) {
+		if id != "" && c.api.covers(id) && !slices.ContainsFunc(places, func(p app.Place) bool { return p.ID == id }) {
+			places = append(places, app.Place{ID: id, Name: name})
+		}
 	}
-	if !rt.Interactive() {
-		return nil, "", false, app.UsageErrf("the credentials of profile %s see %d accounts (%s): pass --account <id or name>, or name the default account with \"polyctl cloudflare account use <id>\"",
-			s.profile, len(accounts), accountNames(accounts))
-	}
-	// The interactive flow asks, for this run only.
-	var opts []prompt.Option
 	for _, a := range accounts {
-		opts = append(opts, prompt.Option{Label: prompt.Cells(a.Name, a.ID), Value: a.ID})
+		add(a.ID, a.Name)
 	}
-	id, err := rt.Choose(app.Choice{Title: "Cloudflare account of the new zone", Options: opts, Arg: "--account"})
+	if !complete && c.memo != nil {
+		add(c.memo.def, c.profile.Meta(metaAccountName))
+	}
+	p, err := rt.ChoosePlace(app.PlaceChoice{Noun: "account", Login: "cloudflare/" + c.profile.Name, Flag: "--account <name|id>", For: "the new zone",
+		Places: places, Empty: app.UsageErrf("the credentials of cloudflare/%s cannot list their accounts, and no enabled account holds a zone: pass --account <id>", c.profile.Name)})
 	if err != nil {
-		return nil, "", false, err
+		return "", err
 	}
-	rt.Infof("note: to skip this question pass --account %s, or make it the default account: polyctl cloudflare account use %s", id, id)
-	return s, id, true, nil
+	return p.ID, nil
 }
 
 // --- output ------------------------------------------------------------------

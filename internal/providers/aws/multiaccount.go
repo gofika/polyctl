@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
+	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // accountConcurrency bounds the accounts read at the same time.
@@ -32,10 +35,10 @@ func (c *client) label() string {
 }
 
 // enabledAccounts are the accounts the syncs, lists and lookups of the
-// login cover, the default account first and the others by id: every
-// account a profile of the shared files reaches but the disabled ones. For
-// a login of one account (sso, keys) it is that account. The profiles whose
-// account is not known are left out, with a note once per run.
+// login cover, by id: every account a profile of the shared files reaches
+// but the disabled ones. For a login of one account (sso, keys) it is that
+// account. The profiles whose account is not known are left out, with a
+// note once per run.
 func (c *client) enabledAccounts(ctx context.Context) ([]awsAccount, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -52,15 +55,16 @@ func (c *client) enabledAccounts(ctx context.Context) ([]awsAccount, error) {
 	}
 	var out []awsAccount
 	for _, a := range all {
-		if a.profile == c.cov.def || !c.cov.isDisabled(a.id) {
+		if !c.cov.isDisabled(a.id) {
 			out = append(out, a)
 		}
 	}
-	if !slices.ContainsFunc(out, func(a awsAccount) bool { return a.profile == c.cov.def }) {
-		// The default profile was never checked: its account is the one
-		// its credentials say, asked here.
-		if id := c.ownerAccount(ctx); id != "" && !slices.ContainsFunc(out, func(a awsAccount) bool { return a.id == id }) {
-			out = append([]awsAccount{{id: id, profile: c.cov.def, profiles: []string{c.cov.def}, region: c.region}}, out...)
+	if !slices.ContainsFunc(all, func(a awsAccount) bool { return slices.Contains(a.profiles, c.cov.def) }) {
+		// The home profile was never checked: its account is the one its
+		// credentials say, asked here.
+		if id := c.ownerAccount(ctx); id != "" && !c.cov.isDisabled(id) && !slices.ContainsFunc(out, func(a awsAccount) bool { return a.id == id }) {
+			out = append(out, awsAccount{id: id, profile: c.cov.def, profiles: []string{c.cov.def}, region: c.region})
+			sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
 		}
 	}
 	return out, nil
@@ -75,8 +79,8 @@ func (c *client) sweep(ctx context.Context) ([]awsAccount, error) {
 	return c.enabledAccounts(ctx)
 }
 
-// defaultClient is the client of the default account of the login.
-func (c *client) defaultClient() *client {
+// homeClient is the client of the home profile of the login.
+func (c *client) homeClient() *client {
 	if c.cov != nil && c.cov.defClient != nil {
 		return c.cov.defClient
 	}
@@ -84,10 +88,11 @@ func (c *client) defaultClient() *client {
 }
 
 // inAccount returns the client of account id of the login, bound to it:
-// its lists and lookups read that account alone. The default account is
-// worked in with the credentials of the default profile; another account
-// with those of the profile used for it (accountsOf), or, when they are
-// refused, of the next profile that reaches it. An id the login does not
+// its lists and lookups read that account alone. An account is worked in
+// with the credentials of the profile used for it (accountsOf), or, when
+// they are refused, of the next profile that reaches it; an account no
+// checked profile is known to reach but the home profile does, with those
+// of the home profile. An id the login does not
 // reach is not found. A client bound to account id already (the one of
 // --account, which may use another profile of the account) is returned as
 // it is.
@@ -114,11 +119,11 @@ func (c *client) inAccount(ctx context.Context, id string) (*client, error) {
 		return nil, err
 	}
 	a, ok := cov.account(id)
-	def := c.defaultClient()
+	home := c.homeClient()
 	var out *client
 	switch {
-	case ok && a.profile == cov.def, !ok && def.ownerAccount(ctx) == id:
-		cp := *def
+	case ok && a.profile == cov.def, !ok && home.ownerAccount(ctx) == id:
+		cp := *home
 		cp.account, cp.pinned = id, true
 		out = &cp
 	case !ok:
@@ -299,4 +304,83 @@ func accountNames(ids []string) string {
 		return fmt.Sprintf("%d accounts", len(ids))
 	}
 	return strings.Join(ids, ", ")
+}
+
+// newAccount moves c to the account something new is created in (what:
+// "the new instance"), app.ChoosePlace: c as it is when it is bound to one
+// account (--account, or a login of one account), else the only enabled
+// account of the login, else the one chosen from a list on a terminal;
+// several in scripts are exit code 5. An account is named by the AWS
+// profile used for it.
+func newAccount(ctx context.Context, rt *app.Runtime, c *client, what string) (*client, error) {
+	if !c.multi() {
+		return c, nil
+	}
+	accounts, err := c.enabledAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	places := make([]app.Place, 0, len(accounts))
+	for _, a := range accounts {
+		places = append(places, app.Place{ID: a.id, Name: a.profile})
+	}
+	p, err := rt.ChoosePlace(app.PlaceChoice{Noun: "account", Login: c.label(), Flag: "--account <aws-profile|account-id>", For: what, Places: places,
+		Empty: fmt.Errorf("%w: no AWS profile of %s reaches an enabled account", platform.ErrUnauthorized, c.label())})
+	if err != nil {
+		return nil, err
+	}
+	return c.inAccount(ctx, p.ID)
+}
+
+// findAccount moves c to the enabled account that holds what (a kind:
+// "key pair") named ref, which exists tells: c as it is when it is bound
+// to one account, the account itself when the login has one enabled, else
+// every enabled account is asked, several at a time. One holder is used,
+// several are ambiguous (a pick on a terminal, exit code 5 in scripts,
+// naming --account), none is not found (exit code 4).
+func findAccount(ctx context.Context, rt *app.Runtime, c *client, what, ref string, exists func(ctx context.Context, ac *client) (bool, error)) (*client, error) {
+	if !c.multi() {
+		return c, nil
+	}
+	accounts, err := c.enabledAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(accounts) == 1 {
+		return c.inAccount(ctx, accounts[0].id)
+	}
+	found, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]*client, error) {
+		if ok, err := exists(ctx, ac); err != nil || !ok {
+			return nil, err
+		}
+		return []*client{ac}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	switch len(found) {
+	case 0:
+		return nil, fmt.Errorf("%w: %s %q in the enabled accounts of %s (%s)", platform.ErrNotFound, what, ref, c.label(), accountNames(accountIDs(accounts)))
+	case 1:
+		return found[0], nil
+	}
+	cands := make([]string, 0, len(found))
+	for _, f := range found {
+		cands = append(cands, c.label()+" account "+f.awsProfile+" ("+f.ownerAccount(ctx)+")")
+	}
+	amb := &app.AmbiguousError{What: fmt.Sprintf("%s %q", what, ref), Candidates: cands, Hint: "pass --account <aws-profile|account-id> to choose"}
+	return app.OneOf(rt, amb, found, func(f *client) string {
+		return prompt.Cells(ref, "account "+f.awsProfile, f.ownerAccount(ctx), c.label())
+	})
+}
+
+// ensureAccount moves c to the account of an ensure: the enabled account
+// that holds what named ref (findAccount), else, for something that does
+// not exist yet, the account a create goes to (newAccount).
+func ensureAccount(ctx context.Context, rt *app.Runtime, c *client, what, ref string, exists func(ctx context.Context, ac *client) (bool, error)) (*client, error) {
+	ac, err := findAccount(ctx, rt, c, what, ref, exists)
+	if errors.Is(err, platform.ErrNotFound) && c.multi() {
+		return newAccount(ctx, rt, c, "the new "+what)
+	}
+	return ac, err
 }

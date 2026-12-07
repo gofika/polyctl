@@ -951,6 +951,9 @@ tag; a name that a volume of the region already has is refused.`,
 				if c, err = openProfile(ctx, rt, profile); err != nil {
 					return err
 				}
+				if c, err = newAccount(ctx, rt, c, "the new volume"); err != nil {
+					return err
+				}
 			}
 			target := platform.Target{Platform: platform.AWS, Profile: profile, Region: region}
 			sizeSet := cmd.Flags().Changed("size")

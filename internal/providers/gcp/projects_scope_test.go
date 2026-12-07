@@ -112,11 +112,11 @@ func TestCoverageChange(t *testing.T) {
 	}{
 		{"nothing changes", meta("a", "x"), meta("a", "x"), nil, false},
 		{"the same projects in another order", meta("a", "x,y"), meta("a", "y, x"), nil, false},
-		{"another default", meta("a", ""), meta("b", ""), nil, true},
+		{"another home project", meta("a", ""), meta("b", ""), nil, true},
 		{"a project disabled", meta("a", "x"), meta("a", "x,y"), []string{"y"}, true},
 		{"a project enabled again", meta("a", "x,y"), meta("a", "x"), nil, true},
 		{"one disabled and one enabled", meta("a", "x"), meta("a", "y"), []string{"y"}, true},
-		{"the default named as disabled is not", meta("a", ""), meta("a", "a"), nil, false},
+		{"the home project disabled", meta("a", ""), meta("a", "a"), []string{"a"}, true},
 		{"a login that held a selection", legacy("a", "a,b"), meta("a", ""), nil, true},
 		{"a login that held a selection, one disabled", legacy("a", "a,b"), meta("a", "c"), []string{"c"}, true},
 	} {
@@ -209,10 +209,10 @@ func TestClientCoverageAccessors(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pc := range []*client{c, c.inProject("p2"), c.inProject("elsewhere")} {
-		if got, err := pc.enabledProjects(ctx); err != nil || strings.Join(got, ",") != "proj,p2" {
+		if got, err := pc.enabledProjects(ctx); err != nil || strings.Join(got, ",") != "p2,proj" {
 			t.Errorf("enabledProjects of the client in %s = %v, %v", pc.project, got, err)
 		}
-		if got, err := pc.sweep(ctx); err != nil || strings.Join(got, ",") != "proj,p2" {
+		if got, err := pc.sweep(ctx); err != nil || strings.Join(got, ",") != "p2,proj" {
 			t.Errorf("sweep of the client in %s = %v, %v", pc.project, got, err)
 		}
 	}
@@ -220,7 +220,7 @@ func TestClientCoverageAccessors(t *testing.T) {
 	if got, err := pinned.sweep(ctx); err != nil || strings.Join(got, ",") != "elsewhere" {
 		t.Errorf("sweep of the pinned client = %v, %v", got, err)
 	}
-	if got, err := pinned.enabledProjects(ctx); err != nil || strings.Join(got, ",") != "proj,p2" {
+	if got, err := pinned.enabledProjects(ctx); err != nil || strings.Join(got, ",") != "p2,proj" {
 		t.Errorf("enabledProjects of the pinned client = %v, %v", got, err)
 	}
 	for project, want := range map[string]bool{"proj": true, "p2": true, "elsewhere": false} {
@@ -254,7 +254,7 @@ func TestScopesShareTheClientOfTheirAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(scopes) != 2 || scopes[0].project != "proj" || scopes[1].project != "p2" || scopes[0].c == nil || scopes[0].c != scopes[1].c {
+	if len(scopes) != 2 || scopes[0].project != "p2" || scopes[1].project != "proj" || scopes[0].c == nil || scopes[0].c != scopes[1].c {
 		t.Fatalf("scopes = %+v", scopes)
 	}
 	for _, sc := range scopes {
@@ -286,8 +286,8 @@ func TestProjectsLabelAbbreviates(t *testing.T) {
 		names    string
 	}{
 		{[]string{"proj"}, "project proj", "proj"},
-		{[]string{"proj", "p2"}, "projects proj, p2", "proj, p2"},
-		{[]string{"proj", "p2", "p3"}, "projects proj, p2, p3", "proj, p2, p3"},
+		{[]string{"proj", "p2"}, "projects p2, proj", "proj, p2"},
+		{[]string{"proj", "p2", "p3"}, "projects p2, p3, proj", "proj, p2, p3"},
 		{[]string{"proj", "p2", "p3", "p4"}, "4 projects", "4 projects"},
 	} {
 		h.enableProjects("proj", tc.selected...)

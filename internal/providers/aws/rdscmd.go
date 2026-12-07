@@ -955,6 +955,9 @@ the wait runs out of time, the instance is kept.`),
 			if err != nil {
 				return err
 			}
+			if c, err = newAccount(ctx, rt, c, "the new database"); err != nil {
+				return err
+			}
 			region = c.regionOr(region)
 			if err := askDBCreate(ctx, rt, c, region, &id, &size, &az, settings, maxSize); err != nil {
 				return err

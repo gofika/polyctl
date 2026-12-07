@@ -73,8 +73,11 @@ const storedToken = "api_token"
 // Metadata keys (stored in plaintext config.yaml, never sensitive):
 //
 //	method        "api_token" or "oauth"
-//	account_id    the id of the default account (absent when the accounts cannot be listed)
-//	account_name  the display name of the default account
+//	account_id    the account of credentials that see one account, or the
+//	              one account known to credentials that cannot list theirs
+//	              (earlier versions: the default account of any login). It
+//	              is no default: a create asks for its account
+//	account_name  the display name of that account
 //	disabled_accounts
 //	              the ids of the accounts kept out of every sync, list and
 //	              lookup, separated by commas (see accounts.go); every other
@@ -124,25 +127,26 @@ func (*provider) LoginHelp() string {
 Options (--set key=value):
   method=oauth|token       how to log in
   token=-                  read the API token from stdin
-  account_id=<id>          the default account, where new zones are created
+  account_id=<id>          an account the credentials reach; stored only when
+                           they see one account or cannot list theirs
   disabled_accounts=<ids>  accounts (comma-separated) to keep out of every
                            sync, list and lookup; empty disables none
 
-The login works on every account its credentials see. A later login keeps
-the default account and the disabled accounts, and the method unless a
-token or --set method is given.
+The login works on every account its credentials see; none is a default.
+A new zone goes to the account --account names, else to the only enabled
+one; with several, a terminal lists them and scripts pass --account. A
+later login keeps the disabled accounts, and the method unless a token or
+--set method is given.
 
 On a terminal:
   The login asks how to log in, listing every method and what it covers:
   in the browser (preselected at a first login) or with an API token,
   and the token of ` + tokenEnv + ` when it is set. --set method
-  answers the question. When the login sees several accounts, it asks
-  for the default account.
+  answers the question.
 
 In scripts:
   Pass the token in ` + tokenEnv + ` or with --set token=-; an account
-  that was approved in the browser changes to that token. A first login
-  whose token sees several accounts needs --set account_id=<id>.
+  that was approved in the browser changes to that token.
 
 Environment:
   ` + tokenEnv + `  the API token; on a terminal you are asked before
@@ -160,7 +164,7 @@ func (*provider) LoginExample() string {
   # in a script: the token on stdin
   echo "$TOKEN" | polyctl auth login cloudflare --set token=-
 
-  # a token that sees several accounts: name the default one
+  # a token that cannot list its accounts: name the account it reaches
   echo "$TOKEN" | polyctl auth login cloudflare --set token=- \
     --set account_id=023e105f4ecef8ad9ca31a8372d0c353`
 }
@@ -187,8 +191,7 @@ var _ platform.CoverageChanger = (*provider)(nil)
 // the inventory (their zones, the records of those, their R2 buckets), and
 // the cached sets are made due when the disabled accounts changed, or when
 // the login held a selection before (it covers every account its
-// credentials see now). A login that only changes its default account
-// covers what it covered.
+// credentials see now).
 func (*provider) CoverageChange(before, after map[string]string) (dropped []string, changed bool) {
 	was, is := disabledAccounts(before), disabledAccounts(after)
 	for _, a := range is {
@@ -594,9 +597,19 @@ func (p *provider) loginToken(ctx context.Context, in platform.LoginInput, io *p
 	if accErr != nil {
 		fmt.Fprintf(io.Err, "note: the token cannot list accounts (%v); zones will be listed across all accounts it can see\n", accErr)
 	}
-	chosen, err := chooseDefault(in, io, accounts, accErr == nil, accErr == nil, "token", true)
+	chosen, err := chooseAccounts(in, io, accounts, accErr == nil, accErr == nil, "token")
 	if err != nil {
 		return nil, err
+	}
+	if tok.AccountID != "" && chosen.stored.ID == "" {
+		// An account-owned token belongs to one account for good: it is
+		// stored, and the token is verified there.
+		chosen.stored = account{ID: tok.AccountID}
+		for _, a := range accounts {
+			if a.ID == tok.AccountID {
+				chosen.stored = a
+			}
+		}
 	}
 	chosen.store(meta)
 
@@ -654,9 +667,7 @@ func (p *provider) loginOAuth(ctx context.Context, in platform.LoginInput, io *p
 	if accErr != nil {
 		fmt.Fprintf(io.Err, "note: the accounts of this authorization cannot be listed (%v); zones will be listed across all accounts it covers\n", accErr)
 	}
-	// The default account of the previous login is a preference here: the
-	// person may have approved another one in the browser.
-	chosen, err := chooseDefault(in, io, accounts, accErr == nil, complete, "authorization", false)
+	chosen, err := chooseAccounts(in, io, accounts, accErr == nil, complete, "authorization")
 	if err != nil {
 		return nil, err
 	}
@@ -690,14 +701,12 @@ func (p *provider) loginOAuth(ctx context.Context, in platform.LoginInput, io *p
 }
 
 // loginLabel is the short description shown after a login: the e-mail,
-// else the default account. The default account is named next to the
-// e-mail, with the number of disabled accounts, when the login works on
-// more than it: the credentials list several accounts, or some are
-// disabled.
+// else the account the login stores. The stored account is named next to
+// the e-mail, with the number of disabled accounts, when there are some.
 func loginLabel(meta map[string]string, l *loginChoice, fallback string) string {
-	acct := l.def.Name
+	acct := l.stored.Name
 	if acct == "" {
-		acct = l.def.ID
+		acct = l.stored.ID
 	}
 	d := len(l.disabled)
 	note := ""
@@ -707,8 +716,6 @@ func loginLabel(meta map[string]string, l *loginChoice, fallback string) string 
 	switch e := meta[metaEmail]; {
 	case e != "" && acct != "" && d > 0:
 		return fmt.Sprintf("%s (account %s; %s)", e, acct, note)
-	case e != "" && acct != "" && l.visible > 1:
-		return fmt.Sprintf("%s (account %s)", e, acct)
 	case e != "" && d > 0:
 		return fmt.Sprintf("%s (%s)", e, note)
 	case e != "":
@@ -721,29 +728,33 @@ func loginLabel(meta map[string]string, l *loginChoice, fallback string) string 
 	return fallback
 }
 
-// loginChoice is what a login settles about its accounts: the default
-// one (without an id for a login that is not bound to an account) and the
-// disabled ones. Every other account the credentials see is enabled.
+// loginChoice is what a login settles about its accounts: the disabled
+// ones, and, for credentials that see one account or cannot list theirs,
+// the one account it stores (see accounts.go). Every other account the
+// credentials see is enabled; none is a default.
 type loginChoice struct {
-	def      account
+	stored   account
 	disabled []string
-	// visible is the number of accounts the credentials list, 0 when the
-	// list could not be read or was read off the zones.
-	visible int
 }
 
 // store writes the accounts into the metadata of the login.
-func (l *loginChoice) store(meta map[string]string) { setAccounts(meta, l.def, l.disabled) }
+func (l *loginChoice) store(meta map[string]string) {
+	setDisabled(meta, l.disabled)
+	if l.stored.ID != "" {
+		meta[metaAccountID] = l.stored.ID
+		if l.stored.Name != "" {
+			meta[metaAccountName] = l.stored.Name
+		}
+	}
+}
 
-// optDisabledAccounts is the disabled accounts of a login whose default
-// account is def: the list of --set disabled_accounts=a,b (given empty,
-// nothing is disabled any more), else the one stored before, without def.
-// The default account is always enabled, so naming it in the option is a
-// usage error.
-func optDisabledAccounts(in platform.LoginInput, def string) ([]string, error) {
+// optDisabledAccounts is the disabled accounts of a login: the list of
+// --set disabled_accounts=a,b (given empty, nothing is disabled any more),
+// else the one stored before.
+func optDisabledAccounts(in platform.LoginInput) ([]string, error) {
 	v, given := in.Options[metaDisabledAccounts]
 	if !given {
-		return disabledAccounts(map[string]string{metaAccountID: def, metaDisabledAccounts: in.Existing[metaDisabledAccounts]}), nil
+		return disabledAccounts(in.Existing), nil
 	}
 	list := splitAccounts(v)
 	for _, id := range list {
@@ -751,50 +762,42 @@ func optDisabledAccounts(in platform.LoginInput, def string) ([]string, error) {
 			return nil, app.UsageErrf("%v (--set disabled_accounts=<id>,<id>,...)", err)
 		}
 	}
-	if def != "" && slices.Contains(list, def) {
-		return nil, app.UsageErrf("--set disabled_accounts names %s, the default account, which is always enabled (pass --set account_id=<id> to make another one the default)", def)
-	}
 	return list, nil
 }
 
 // checkAccountOptions reports what is wrong with --set account_id and
 // disabled_accounts as far as the options alone tell, without a request:
-// an id that cannot be one, and a default account that is named as
-// disabled. chooseDefault checks again with the default it arrives at.
+// an id that cannot be one.
 func checkAccountOptions(in platform.LoginInput) error {
-	def := strings.TrimSpace(in.Opt(metaAccountID, ""))
-	if def != "" {
-		if err := checkAccountID(def); err != nil {
+	if id := strings.TrimSpace(in.Opt(metaAccountID, "")); id != "" {
+		if err := checkAccountID(id); err != nil {
 			return app.UsageErrf("%v (--set account_id=<id>)", err)
 		}
 	}
-	_, err := optDisabledAccounts(in, def)
+	_, err := optDisabledAccounts(in)
 	return err
 }
 
-// chooseDefault resolves the default account of a login, the one new zones
-// are created in, among the accounts its credentials see. Nothing else is
-// chosen at a login: every account the credentials see is enabled, and the
-// disabled ones are kept (optDisabledAccounts).
+// chooseAccounts settles the accounts of a login among those its
+// credentials see. Nothing is asked: every account the credentials see is
+// enabled, the disabled ones are kept (optDisabledAccounts), and no
+// account is a default (a create asks for its account).
 //
-//   - --set account_id=X names it; it must be one the credentials see, when
-//     they can list their accounts.
-//   - A later login keeps the default stored before, which is said, when it
-//     is still visible or there is nothing to check it against. One that is
-//     no longer visible is an error with strictExisting (an API token); a
-//     browser login says so and goes on as a first login, since the person
-//     may have approved another account.
-//   - A first login uses the only visible account. Of several, the
-//     interactive flow asks which one is the default and the
-//     non-interactive flow is a usage error.
-//   - Credentials that see no account (they cannot list them, and see no
-//     zone) make a login that is not bound to an account.
+//   - --set account_id=X names an account the credentials reach: it must
+//     be one they see when they can list their accounts. It is stored only
+//     for credentials that see one account, or that cannot list their
+//     accounts (complete false), as the one account they are known to
+//     reach.
+//   - Without it, a later login of such credentials keeps the account the
+//     previous one stored, and credentials that see one account store it.
+//     Credentials that list several accounts store none.
+//   - Disabling every account the credentials list is a usage error.
 //
 // listed says the list could be read at all (a token without Account:Read
 // cannot; that is tolerated), complete that it is the list of the accounts
 // and was not read off the zones, which shows the accounts with a zone
 // only. what names the credential in messages.
-func chooseDefault(in platform.LoginInput, pio *prompt.IO, accounts []account, listed, complete bool, what string, strictExisting bool) (*loginChoice, error) {
+func chooseAccounts(in platform.LoginInput, pio *prompt.IO, accounts []account, listed, complete bool, what string) (*loginChoice, error) {
 	find := func(id string) *account {
 		for i := range accounts {
 			if accounts[i].ID == id {
@@ -804,38 +807,11 @@ func chooseDefault(in platform.LoginInput, pio *prompt.IO, accounts []account, l
 		return nil
 	}
 	visible := listed && len(accounts) > 0
-	// named is the account of an id: as the credentials list it, else with
-	// the name the previous login stored for it.
-	named := func(id string) account {
-		if a := find(id); a != nil {
-			return *a
-		}
-		name := ""
-		if in.Existing != nil && strings.TrimSpace(in.Existing[metaAccountID]) == id {
-			name = in.Existing[metaAccountName]
-		}
-		return account{ID: id, Name: name}
+	disabled, err := optDisabledAccounts(in)
+	if err != nil {
+		return nil, err
 	}
-	done := func(def account) (*loginChoice, error) {
-		disabled, err := optDisabledAccounts(in, def.ID)
-		if err != nil {
-			return nil, err
-		}
-		l := &loginChoice{def: def, disabled: disabled}
-		if visible && complete {
-			l.visible = len(accounts)
-			enabled := 0
-			for _, a := range accounts {
-				if a.ID == def.ID || !slices.Contains(disabled, a.ID) {
-					enabled++
-				}
-			}
-			if enabled > 1 {
-				fmt.Fprintf(pio.Err, "%d accounts are enabled (everything the %s sees); choose which ones stay enabled with polyctl cloudflare account enable\n", enabled, what)
-			}
-		}
-		return l, nil
-	}
+	l := &loginChoice{disabled: disabled}
 	if id := strings.TrimSpace(in.Opt(metaAccountID, "")); id != "" {
 		if err := checkAccountID(id); err != nil {
 			return nil, app.UsageErrf("%v (--set account_id=<id>)", err)
@@ -843,37 +819,39 @@ func chooseDefault(in platform.LoginInput, pio *prompt.IO, accounts []account, l
 		if visible && find(id) == nil {
 			return nil, fmt.Errorf("account %q is not visible to this %s (visible: %s)", id, what, accountNames(accounts))
 		}
-		return done(named(id))
-	}
-	if prev := strings.TrimSpace(in.Existing[metaAccountID]); prev != "" {
-		switch {
-		case find(prev) != nil || !visible:
-			if len(accounts) > 1 {
-				fmt.Fprintf(pio.Err, "default account %s kept (change it with polyctl cloudflare account use)\n", prev)
+		if complete && len(accounts) > 1 {
+			fmt.Fprintf(pio.Err, "note: --set account_id is not stored: the %s lists its accounts, and a create asks for its account (--account names it)\n", what)
+		} else {
+			l.stored = account{ID: id}
+			if a := find(id); a != nil {
+				l.stored = *a
 			}
-			return done(named(prev))
-		case strictExisting:
-			return nil, fmt.Errorf("account %q is not visible to this %s (visible: %s)", prev, what, accountNames(accounts))
 		}
-		fmt.Fprintf(pio.Err, "note: the default account of the previous login (%s) is not covered by this %s\n", prev, what)
+	} else if prev := strings.TrimSpace(in.Existing[metaAccountID]); prev != "" && !complete {
+		l.stored = account{ID: prev, Name: in.Existing[metaAccountName]}
+		if a := find(prev); a != nil {
+			l.stored = *a
+		}
+	} else if visible && len(accounts) == 1 {
+		// Credentials that see one account: it is stored, so that the
+		// commands that need an account (r2) know it without asking.
+		l.stored = accounts[0]
 	}
-	switch {
-	case len(accounts) == 0:
-		return done(account{})
-	case len(accounts) == 1:
-		return done(accounts[0])
-	case !in.Interactive:
-		return nil, app.UsageErrf("the %s sees %d accounts; pass --set account_id=<id> to choose the default of: %s", what, len(accounts), accountNames(accounts))
+	if visible && complete {
+		enabled := 0
+		for _, a := range accounts {
+			if !slices.Contains(disabled, a.ID) {
+				enabled++
+			}
+		}
+		switch {
+		case enabled == 0:
+			return nil, app.UsageErrf("--set disabled_accounts disables every account the %s sees; a login needs one", what)
+		case enabled > 1:
+			fmt.Fprintf(pio.Err, "%d accounts are enabled (everything the %s sees); choose which ones stay enabled with polyctl cloudflare account enable\n", enabled, what)
+		}
 	}
-	opts := make([]prompt.Option, 0, len(accounts))
-	for _, acc := range accounts {
-		opts = append(opts, prompt.Option{Label: prompt.Cells(acc.Name, acc.ID), Value: acc.ID})
-	}
-	def, err := in.Select(pio, "Default account (new zones are created there; every account is synced unless disabled)", opts, "")
-	if err != nil {
-		return nil, err
-	}
-	return done(named(def))
+	return l, nil
 }
 
 func accountNames(accounts []account) string {
@@ -911,12 +889,12 @@ func (a *api) accountsOfZones(ctx context.Context) ([]account, error) {
 	return out, nil
 }
 
-// Open returns a client bound to the profile's credentials, its default
-// account and its disabled accounts. Nothing is requested here: an expired
+// Open returns a client bound to the profile's credentials, the account
+// it stores and its disabled accounts. Nothing is requested here: an expired
 // access token of a browser login is renewed by the first request that
 // needs it.
 func (p *provider) Open(ctx context.Context, prof platform.Profile) (platform.Client, error) {
-	def := strings.TrimSpace(prof.Metadata[metaAccountID])
+	def := storedAccount(prof.Metadata)
 	disabled := disabledAccounts(prof.Metadata)
 	if isOAuth(prof) {
 		sess := newOAuthSession(prof)
@@ -980,8 +958,8 @@ func (c *Client) Verify(ctx context.Context) (*platform.Identity, error) {
 	return id, nil
 }
 
-// identifyAccounts adds the name of the default account and the disabled
-// accounts of the login, when it has any, to an identity.
+// identifyAccounts adds the name of the account the login stores and the
+// disabled accounts of the login, when it has any, to an identity.
 func (c *Client) identifyAccounts(id *platform.Identity) {
 	if n := c.profile.Meta(metaAccountName); n != "" {
 		id.Extra["account_name"] = n

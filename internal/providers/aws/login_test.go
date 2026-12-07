@@ -159,9 +159,10 @@ func TestLoginKeysSources(t *testing.T) {
 	}
 }
 
-// The profile method never asks for the profile name without a terminal: it
-// takes the default of the question.
-func TestLoginProfileNonInteractive(t *testing.T) {
+// The profile method asks nothing, on a terminal or not: the profile it
+// checks the credentials with is the one stored before, else "default",
+// else the first by name. No account is a default.
+func TestLoginProfileAsksNothing(t *testing.T) {
 	stubVerify(t)
 	dir := t.TempDir()
 	cfgFile, credFile := filepath.Join(dir, "config"), filepath.Join(dir, "credentials")
@@ -180,7 +181,7 @@ func TestLoginProfileNonInteractive(t *testing.T) {
 	if err != nil || res.Metadata[metaAWSProfile] != "default" {
 		t.Fatalf("default profile: %v %+v", err, res)
 	}
-	if !strings.Contains(stderr, `using AWS profile "default"`) || strings.Contains(stderr, "AWS profile name") {
+	if strings.Contains(stderr, "AWS profile name") || strings.Contains(stderr, "default") || !strings.Contains(stderr, "every AWS account the 2 profiles") {
 		t.Errorf("default profile: stderr %q", stderr)
 	}
 	// A re-authentication keeps its profile; --set wins and says nothing.
@@ -201,19 +202,19 @@ func TestLoginProfileNonInteractive(t *testing.T) {
 	if _, _, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile", metaDisabledAccounts: "lab"}, nil); !errors.Is(err, app.ErrUsage) {
 		t.Errorf("disabled_accounts=lab = %v, want a usage error", err)
 	}
-	// A re-login whose default reaches a disabled account enables it again;
-	// naming the default's account in --set is a usage error.
+	// The account of the home profile is disabled like any other: a
+	// re-login keeps it disabled, and --set may disable it while other
+	// profiles may reach other accounts.
 	if res, stderr, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile"}, map[string]string{metaAWSProfile: "work", metaDisabledAccounts: "111122223333,222222222222"}); err != nil ||
-		res.Metadata[metaDisabledAccounts] != "222222222222" || !strings.Contains(stderr, "enabled again") {
-		t.Errorf("re-login with the default disabled: %v %+v (stderr %q)", err, res, stderr)
+		res.Metadata[metaDisabledAccounts] != "111122223333,222222222222" || strings.Contains(stderr, "enabled again") {
+		t.Errorf("re-login with the home account disabled: %v %+v (stderr %q)", err, res, stderr)
 	}
-	if _, _, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile", metaDisabledAccounts: "111122223333"}, nil); !errors.Is(err, app.ErrUsage) {
-		t.Errorf("--set disabled_accounts with the default's account = %v, want a usage error", err)
+	if res, _, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile", metaDisabledAccounts: "111122223333"}, nil); err != nil || res.Metadata[metaDisabledAccounts] != "111122223333" {
+		t.Errorf("--set disabled_accounts with the home account: %v %+v", err, res)
 	}
-	// Interactive: the profiles of the shared files are offered (region and
-	// credentials shown, the default preselected); no name is typed.
-	if res, stderr, _, err = login(t, true, strings.NewReader("2\n"), map[string]string{"method": "profile"}, nil); err != nil || res.Metadata[metaAWSProfile] != "work" ||
-		!strings.Contains(stderr, "work  eu-central-1  keys") || strings.Contains(stderr, "Another profile") || !strings.Contains(stderr, "[default  eu-west-1  keys]") {
+	// Interactive: nothing is asked either.
+	if res, stderr, _, err = login(t, true, refusingReader{t}, map[string]string{"method": "profile"}, nil); err != nil || res.Metadata[metaAWSProfile] != "default" ||
+		strings.Contains(stderr, "eu-central-1") {
 		t.Errorf("interactive profile: %v %+v (stderr %q)", err, res, stderr)
 	}
 	// Shared files without a profile: an error naming them, nothing asked.

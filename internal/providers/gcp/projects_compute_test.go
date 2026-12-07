@@ -195,7 +195,7 @@ func TestFirewallAcrossProjects(t *testing.T) {
 	for _, r := range rows {
 		got += r.Project + "/" + r.Name + " "
 	}
-	if got != "p2/allow-ssh p2/only-p2 proj/allow-ssh " || !strings.Contains(h.stderr.String(), "projects proj, p2") {
+	if got != "p2/allow-ssh p2/only-p2 proj/allow-ssh " || !strings.Contains(h.stderr.String(), "projects p2, proj") {
 		t.Errorf("list = %s / %s", got, h.stderr.String())
 	}
 	if err := h.run("compute", "firewall", "list", "--project", "proj"); err != nil {
@@ -222,7 +222,7 @@ func TestFirewallAcrossProjects(t *testing.T) {
 	if h.jsonOut(&v); v.Project != "p2" {
 		t.Errorf("get --project p2 = %+v", v)
 	}
-	if err := h.run("compute", "firewall", "get", "nosuch"); exitClass(err) != "notfound" || !has(err, "proj, p2") {
+	if err := h.run("compute", "firewall", "get", "nosuch"); exitClass(err) != "notfound" || !has(err, "p2, proj") {
 		t.Errorf("missing rule = %v", err)
 	}
 	if err := h.run("compute", "firewall", "delete", "allow-ssh", "--yes"); exitClass(err) != "ambiguous" {
@@ -262,7 +262,8 @@ func TestFirewallAcrossProjects(t *testing.T) {
 	}
 	h.nonInteractive()
 
-	// A create goes to the default project unless --project names one.
+	// A create goes to the project --project names: with two enabled
+	// projects a script without it gets exit code 5 naming the flag.
 	h.gce.mu.Lock()
 	net := *h.gce.networks["proj/default"]
 	h.gce.networks["p2/default"] = &net
@@ -272,8 +273,11 @@ func TestFirewallAcrossProjects(t *testing.T) {
 		defer h.gce.mu.Unlock()
 		return h.gce.firewalls[key] != nil
 	}
-	if err := h.run("compute", "firewall", "create", "new-a", "--network", "default", "--allow", "tcp:80", "--source-range", "10.0.0.0/8"); err != nil || !created("proj/new-a") || created("p2/new-a") {
-		t.Errorf("create = %v (proj %v, p2 %v)", err, created("proj/new-a"), created("p2/new-a"))
+	if err := h.run("compute", "firewall", "create", "new-a", "--network", "default", "--allow", "tcp:80", "--source-range", "10.0.0.0/8"); exitClass(err) != "ambiguous" || !has(err, "--project <id>", "p2", "proj") || created("proj/new-a") || created("p2/new-a") {
+		t.Errorf("create without --project = %v (proj %v, p2 %v)", err, created("proj/new-a"), created("p2/new-a"))
+	}
+	if err := h.run("compute", "firewall", "create", "new-a", "--network", "default", "--allow", "tcp:80", "--source-range", "10.0.0.0/8", "--project", "proj"); err != nil || !created("proj/new-a") || created("p2/new-a") {
+		t.Errorf("create --project proj = %v (proj %v, p2 %v)", err, created("proj/new-a"), created("p2/new-a"))
 	}
 	if err := h.run("compute", "firewall", "create", "new-b", "--network", "default", "--allow", "tcp:80", "--source-range", "10.0.0.0/8", "--project", "p2"); err != nil || !created("p2/new-b") || created("proj/new-b") {
 		t.Errorf("create --project p2 = %v (proj %v, p2 %v)", err, created("proj/new-b"), created("p2/new-b"))
@@ -308,7 +312,7 @@ func TestSSLCertificateAcrossProjects(t *testing.T) {
 	for _, r := range rows {
 		got += r.Project + "/" + r.Name + " "
 	}
-	if got != "proj/web p2/web p2/regional " && got != "proj/web p2/regional p2/web " {
+	if got != "p2/web p2/regional proj/web " && got != "p2/regional p2/web proj/web " {
 		t.Errorf("list = %s", got)
 	}
 	err := h.run("compute", "ssl-certificate", "delete", "web", "--global", "--yes")

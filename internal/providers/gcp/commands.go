@@ -36,14 +36,16 @@ load balancers.`,
 			`Projects:
   One account works on every project its credentials see, unless you
   disabled it with "gcp project disable". Lists and lookups cover every
-  enabled project; a create goes to the default project. --project <id>
-  on a dns or compute command names the project of that one call.`),
+  enabled project. No project is a default: a create goes to the
+  project --project <id> names, else to the only enabled one; with
+  several, a terminal lists them and scripts pass --project (exit code
+  5 without it).`),
 	}
 	dns, compute := newDNSCmd(rt), newComputeCmd(rt)
 	noteSameName(dns, sameZoneHelp)
 	noteSameName(compute, sameNameHelp)
 	cmd.AddCommand(
-		app.WhoamiCommand(rt, platform.GCP, "On Google Cloud it shows the default project, the disabled projects, the\nsigned-in account and the login method."),
+		app.WhoamiCommand(rt, platform.GCP, "On Google Cloud it shows the project the login checks the credentials\nagainst, the disabled projects, the signed-in account and the login method."),
 		newProjectCmd(rt), dns, compute)
 	return cmd
 }
@@ -517,17 +519,17 @@ func cachedRecords(ctx context.Context, rt *app.Runtime, profile string, z *zone
 }
 
 // zoneCached reports whether the inventory holds the records of the zone:
-// a zone of the default project, or of another project that is not
-// disabled and that the syncs of the account cover. The zone row tells
+// a zone of the home project, or of another project that is not disabled
+// and that the syncs of the account cover. The zone row tells
 // that without the network; only for a zone the inventory does not know
 // yet is the account asked for its projects: c, its opened client, when
 // the caller has one.
 func zoneCached(ctx context.Context, rt *app.Runtime, c *client, profile string, z *zoneRef) bool {
-	def, disabled, err := accountMeta(rt, profile)
+	home, disabled, err := accountMeta(rt, profile)
 	if err != nil || slices.Contains(disabled, z.Project) {
 		return false
 	}
-	if z.Project == def {
+	if z.Project == home {
 		return true
 	}
 	if db, err := rt.DB(); err == nil {
@@ -887,7 +889,7 @@ nothing.`),
 				return err
 			}
 			// A record id with a bare managed zone name (--id) is of the
-			// project of the zone, not of the default project.
+			// project of the zone, not of the home project.
 			c = c.inProject(z.Project)
 			var what string
 			switch {
@@ -956,9 +958,9 @@ them, SSL certificates and load balancers.`,
   polyctl gcp compute instance list           list the instances
   polyctl gcp compute instance create <name>  create an instance
   polyctl gcp compute load-balancer list      list the load balancers`,
-			`Lists and lookups cover every enabled project of your account, and a
-create goes to the default project. --project <id> names the project of
-one call instead.`),
+			`Lists and lookups cover every enabled project of your account. A create
+goes to the project --project <id> names, else to the only enabled one;
+with several, a terminal lists them and scripts pass --project.`),
 	}
 	instance := &cobra.Command{
 		Use:   "instance",
@@ -1035,7 +1037,7 @@ func cachedInstances(ctx context.Context, rt *app.Runtime, profile string) ([]In
 	if err != nil {
 		return nil, cached, err
 	}
-	def := defaultProject(rt, profile)
+	def := homeProject(rt, profile)
 	out := make([]Instance, 0, len(rows))
 	for _, r := range rows {
 		in, err := decode(r.ID, r.Decode)

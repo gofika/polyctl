@@ -57,8 +57,8 @@ func TestSecurityGroupIDIsFoundInItsAccount(t *testing.T) {
 	if s.target().Account != acctProd || s.region != "eu-west-1" {
 		t.Errorf("scope = %+v (account %s)", s, s.target().Account)
 	}
-	// A name is looked up in the default account.
-	if s, err = openSGScope(context.Background(), h.rt, "api", ""); err != nil || s.target().Account != acctMain {
+	// A name is looked up in every enabled account: only prod holds it.
+	if s, err = openSGScope(context.Background(), h.rt, "api", ""); err != nil || s.target().Account != acctProd {
 		t.Errorf("name scope = %+v, %v", s, err)
 	}
 }

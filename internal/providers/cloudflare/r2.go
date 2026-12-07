@@ -216,9 +216,9 @@ func hasCode(err error, code int) bool {
 func (c *Client) SetPeers(peers func(ctx context.Context) ([]platform.Peer, error)) { c.peers = peers }
 
 // r2Account returns the one account an R2 request goes to when nothing
-// names it: the account the client is bound to (the default account of
-// the login, or the one of --account), or the only account the
-// credentials see.
+// names it: the account the client is bound to (the one of --account, or
+// the account stored by a login whose credentials cannot list theirs), or
+// the only account the credentials see.
 func (c *Client) r2Account(ctx context.Context) (string, error) {
 	if c.api.accountID != "" {
 		return c.api.accountID, nil
@@ -228,7 +228,7 @@ func (c *Client) r2Account(ctx context.Context) (string, error) {
 	}
 	accounts, err := c.api.listAccounts(ctx)
 	if err != nil {
-		return "", fmt.Errorf("cloudflare profile %q has no default account and cannot list its accounts: %w", c.profile.Name, err)
+		return "", fmt.Errorf("cloudflare profile %q names no account and cannot list its accounts: %w", c.profile.Name, err)
 	}
 	switch len(accounts) {
 	case 0:
@@ -237,7 +237,7 @@ func (c *Client) r2Account(ctx context.Context) (string, error) {
 		c.r2AccountID = accounts[0].ID
 		return c.r2AccountID, nil
 	}
-	return "", fmt.Errorf("%w: cloudflare profile %q sees %d accounts (%s): pass --account <id or name>, or name the default account with \"polyctl cloudflare account use <id>\"",
+	return "", fmt.Errorf("%w: cloudflare profile %q sees %d accounts (%s): pass --account <name|id>",
 		platform.ErrAmbiguous, c.profile.Name, len(accounts), accountNames(accounts))
 }
 

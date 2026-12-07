@@ -85,7 +85,8 @@ func TestLoginEnvTokenChosen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Secret[secretToken] != "good-token" || res.Metadata[metaAccountID] != "acc1" {
+	// The token lists two accounts: --set account_id is checked, not stored.
+	if res.Secret[secretToken] != "good-token" || res.Metadata[metaAccountID] != "" {
 		t.Errorf("result: %v %v", res.Secret, res.Metadata)
 	}
 	if n := f.count("GET /user/tokens/verify"); n != 1 {

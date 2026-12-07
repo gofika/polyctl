@@ -36,6 +36,14 @@ func openTG(ctx context.Context, rt *app.Runtime, ref, region string) (*lbScope,
 	if err != nil {
 		return nil, nil, err
 	}
+	if !isELBARN(ref, "targetgroup") && strings.TrimSpace(ref) != "" && s.c.multi() {
+		if err := s.findAccount(ctx, rt, region, "target group", ref, func(ctx context.Context, ac *client, region string) (bool, error) {
+			tg, err := ac.FindTargetGroup(ctx, region, ref)
+			return tg != nil, err
+		}); err != nil {
+			return nil, nil, err
+		}
+	}
 	tg, err := resolveTG(ctx, s, ref)
 	return s, tg, err
 }
@@ -143,7 +151,17 @@ every time.`,
 					return err
 				}
 			}
-			tgs, err := s.c.ListTargetGroups(ctx, s.region, lbID)
+			// Without --lb, every enabled account is asked, each in its
+			// region (or --region).
+			var tgs []platform.LBTargetGroup
+			var err error
+			if lbID != "" {
+				tgs, err = s.c.ListTargetGroups(ctx, s.region, lbID)
+			} else {
+				tgs, err = sweepAccounts(ctx, s.c, func(ctx context.Context, ac *client) ([]platform.LBTargetGroup, error) {
+					return ac.ListTargetGroups(ctx, ac.regionOr(region), "")
+				})
+			}
 			if err != nil {
 				return err
 			}
@@ -154,13 +172,27 @@ every time.`,
 				}
 			}
 			slices.SortFunc(kept, func(a, b platform.LBTargetGroup) int { return strings.Compare(a.Name, b.Name) })
+			where := s.where()
+			view := accountView{}
+			if lbID == "" && s.c.multi() {
+				where = regionWhere(s.profile, s.region)
+				view = viewOf(ctx, rt, s.profile, s.region)
+			}
 			title := ""
 			if len(kept) == 0 {
-				rt.Infof("no target groups in %s", s.where())
+				rt.Infof("no target groups in %s", where)
 			} else {
-				title = listTitle(len(kept), "target group", "target groups", s.where(), false)
+				title = listTitle(len(kept), "target group", "target groups", where, false)
 			}
-			return rt.RenderTitled(title, kept, func() output.Grid { return tgListGrid(kept) })
+			return rt.RenderTitled(title, kept, func() output.Grid {
+				accounts := make([]string, len(kept))
+				for i, tg := range kept {
+					if a, ok := parseELBARN(tg.ID); ok {
+						accounts[i] = a.Account
+					}
+				}
+				return view.withAccounts(tgListGrid(kept), accounts)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&lbRef, "lb", "", "only the target groups of this load balancer, <name|arn|dns-name>")
@@ -312,6 +344,9 @@ In scripts:
 			}
 			s, err := openELBScope(ctx, rt, region, "")
 			if err != nil {
+				return err
+			}
+			if err := s.newAccount(ctx, rt, region, "the new target group"); err != nil {
 				return err
 			}
 			// The interactive flow asks a missing name (checked as typed),

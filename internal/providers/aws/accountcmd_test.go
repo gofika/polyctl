@@ -1,7 +1,6 @@
 package aws
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -30,7 +29,7 @@ func TestAccountCommands(t *testing.T) {
 	}
 	var rows []accountRow
 	h.jsonOut(&rows)
-	if len(rows) != 2 || rows[0].AccountID != acctMain || !rows[0].Default || rows[1].Profile != "prod" || !rows[1].Enabled {
+	if len(rows) != 2 || rows[0].AccountID != acctMain || !rows[0].Enabled || rows[1].Profile != "prod" || !rows[1].Enabled {
 		t.Fatalf("list = %+v", rows)
 	}
 
@@ -40,9 +39,9 @@ func TestAccountCommands(t *testing.T) {
 	if m := h.labMeta(); m[metaDisabledAccounts] != acctProd {
 		t.Errorf("after disable: %v", m)
 	}
-	// The default account is not disabled without a successor.
+	// The last enabled account is not disabled.
 	if err := h.run("account", "disable", "default"); !errors.Is(err, app.ErrUsage) {
-		t.Errorf("disable the default = %v, want a usage error", err)
+		t.Errorf("disable of the last enabled account = %v, want a usage error", err)
 	}
 	if err := h.run("account", "enable", acctProd); err != nil {
 		t.Fatal(err)
@@ -50,14 +49,25 @@ func TestAccountCommands(t *testing.T) {
 	if m := h.labMeta(); m[metaDisabledAccounts] != "" {
 		t.Errorf("after enable: %v", m)
 	}
-	if err := h.run("account", "use", "prod"); err != nil {
+	// The account of the home profile is disabled like any other, and the
+	// home profile stays.
+	if err := h.run("account", "disable", "default"); err != nil {
 		t.Fatal(err)
 	}
-	if m := h.labMeta(); m[metaAWSProfile] != "prod" {
-		t.Errorf("after use: %v", m)
+	if m := h.labMeta(); m[metaDisabledAccounts] != acctMain || m[metaAWSProfile] != "default" {
+		t.Errorf("after disable of the home account: %v", m)
 	}
-	if err := h.run("account", "use", "nope"); !errors.Is(err, platform.ErrNotFound) {
-		t.Errorf("use nope = %v, want not found", err)
+	if err := h.run("account", "enable", "nope"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("enable nope = %v, want not found", err)
+	}
+	root := accountCmd(h.rt)
+	if c, _, err := root.Find([]string{"use"}); err == nil && c.Name() == "use" {
+		t.Error("account use is gone: no account is a default")
+	}
+	for _, sub := range []string{"enable", "disable"} {
+		if c, _, err := root.Find([]string{sub}); err != nil || c.Flags().Lookup("default") != nil {
+			t.Errorf("account %s: %v, or it still has --default", sub, err)
+		}
 	}
 }
 
@@ -71,26 +81,21 @@ func TestAccountWritesNeedAProfileLogin(t *testing.T) {
 	}
 }
 
-func TestDefaultAccountIsNotDisabledUnknown(t *testing.T) {
+func TestAccountDisableOffline(t *testing.T) {
 	h := newMultiHarness(t, app.Flags{})
 	h.rt.Flags.Profile, h.rt.Flags.Offline = "lab", true
 	defer func() { h.rt.Flags.Profile, h.rt.Flags.Offline = "", false }()
-	// Nothing was asked of AWS yet: the default account is not known.
-	if err := h.run("account", "disable", acctMain); !errors.Is(err, app.ErrOffline) {
-		t.Errorf("offline disable with the default account unknown = %v, want offline", err)
+	// Nothing was asked of AWS yet: an account id is taken as it is.
+	if err := h.run("account", "disable", acctMain); err != nil {
+		t.Errorf("offline disable = %v", err)
 	}
-	if m := h.labMeta(); m[metaDisabledAccounts] != "" || m[metaAWSProfile] != "default" {
-		t.Errorf("metadata changed: %v", m)
+	if m := h.labMeta(); m[metaDisabledAccounts] != acctMain || m[metaAWSProfile] != "default" {
+		t.Errorf("metadata: %v", m)
 	}
-	// Online the default account is asked: disabling it needs a successor.
+	// Online every account cannot be disabled.
 	h.rt.Flags.Offline = false
-	if err := h.run("account", "disable", acctMain); !errors.Is(err, app.ErrUsage) {
-		t.Errorf("disable the default = %v, want a usage error", err)
-	}
-	// A default no profile is known to reach is not stored.
-	b := &accountBook{rt: h.rt, profile: "lab", def: acctMain}
-	if err := b.Save(context.Background(), "333333333333", nil); !errors.Is(err, platform.ErrNotFound) {
-		t.Errorf("Save of an unknown default = %v, want not found", err)
+	if err := h.run("account", "disable", acctProd); !errors.Is(err, app.ErrUsage) {
+		t.Errorf("disable of every account = %v, want a usage error", err)
 	}
 }
 
@@ -109,17 +114,5 @@ func TestAccountListProfiles(t *testing.T) {
 	g := accountGrid(rows)
 	if g.Headers[2] != "OTHER_PROFILES" || g.Rows[0][2] != "" || g.Rows[1][2] != "prod-admin" {
 		t.Errorf("grid = %v %v", g.Headers, g.Rows)
-	}
-}
-
-func TestAccountDefaultFlagTakesAProfile(t *testing.T) {
-	h := newMultiHarness(t, app.Flags{}, "prod-admin=KEY"+acctProd+"@eu-west-1")
-	h.rt.Flags.Profile = "lab"
-	defer func() { h.rt.Flags.Profile = "" }()
-	if err := h.run("account", "disable", "default", "--default", "prod-admin"); err != nil {
-		t.Fatal(err)
-	}
-	if m := h.labMeta(); m[metaAWSProfile] != "prod-admin" || m[metaDisabledAccounts] != acctMain {
-		t.Errorf("after disable --default prod-admin: %v", m)
 	}
 }

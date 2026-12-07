@@ -1,12 +1,14 @@
 package aws
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
@@ -106,6 +108,9 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 					return err
 				}
 			}
+			// Without a volume, every enabled account of the login is
+			// asked, each in its region (or --region).
+			regionFlag := region
 			if c == nil {
 				var err error
 				if profile, err = rt.ProfileFor(platform.AWS); err != nil {
@@ -116,10 +121,28 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 				}
 				region = c.regionOr(region)
 			}
-			snaps, err := c.listSnapshots(ctx, region, f)
+			var mu sync.Mutex
+			regionOf := map[string]string{}
+			snaps, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]ec2types.Snapshot, error) {
+				r := region
+				if c.multi() {
+					r = ac.regionOr(regionFlag)
+				}
+				got, err := ac.listSnapshots(ctx, r, f)
+				mu.Lock()
+				defer mu.Unlock()
+				for i := range got {
+					if got[i].OwnerId == nil {
+						got[i].OwnerId = awssdk.String(ac.ownerAccount(ctx))
+					}
+					regionOf[awssdk.ToString(got[i].SnapshotId)] = r
+				}
+				return got, err
+			})
 			if err != nil {
 				return err
 			}
+			sortSnapshots(snaps)
 			if latest {
 				if s := latestCompleted(snaps); s != nil {
 					snaps = []ec2types.Snapshot{*s}
@@ -127,16 +150,19 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 					snaps = nil
 				}
 			}
+			view := viewOf(ctx, rt, profile, region)
 			rows := []snapshotInfo{}
+			accounts := []string{}
 			for _, s := range snaps {
-				r := snapshotFrom(region, s)
+				r := snapshotFrom(regionOf[awssdk.ToString(s.SnapshotId)], s)
 				r.Profile = profile
 				rows = append(rows, r)
+				accounts = append(accounts, awssdk.ToString(s.OwnerId))
 			}
 			if len(rows) == 0 {
 				rt.Infof("no matching snapshots in %s via aws/%s", region, profile)
 			}
-			return rt.Render(rows, func() output.Grid { return snapshotListGrid(rows) })
+			return rt.Render(rows, func() output.Grid { return view.withAccounts(snapshotListGrid(rows), accounts) })
 		},
 	}
 	cmd.Flags().StringVar(&volume, "volume", "", "only the snapshots of this volume, <vol-id|name>")

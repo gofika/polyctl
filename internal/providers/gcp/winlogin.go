@@ -484,7 +484,7 @@ func storedInstanceProject(rt *app.Runtime) func(ctx context.Context, profile, i
 			return ""
 		}
 		if in.Project == "" {
-			in.Project = defaultProject(rt, profile)
+			in.Project = homeProject(rt, profile)
 		}
 		return in.Project
 	}

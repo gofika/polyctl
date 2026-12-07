@@ -43,7 +43,8 @@ func parentOf(account, region string) string {
 
 // locationOf splits an inventory parent into its account and region. A
 // parent stored before the rows carried their account is a region alone:
-// its account is "", which the callers read as the default account.
+// its account is "", which the callers read as the account of the home
+// profile.
 func locationOf(parent string) (account, region string) {
 	if i := strings.Index(parent, "/"); i >= 0 {
 		return parent[:i], parent[i+1:]

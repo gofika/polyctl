@@ -24,8 +24,8 @@ type accountView struct {
 }
 
 // viewOf returns the account view of a profile's login. region is the
-// region the list shows of the default account (the --region of the call,
-// or the profile's).
+// region the list shows of the account of the home profile (the --region of
+// the call, or the profile's).
 func viewOf(ctx context.Context, rt *app.Runtime, profile, region string) accountView {
 	l, err := loginOf(ctx, rt, profile)
 	return accountView{rt: rt, l: l, known: err == nil, region: region}
@@ -42,10 +42,10 @@ func (v accountView) keep(account string) bool { return !v.known || v.l.keeps(v.
 func (v accountView) cell(account string) string { return v.l.cell(account) }
 
 // regionOf is the region a list without --region shows of account: the
-// region of the profile used for it, the list's region for the default
-// account or when it is not known.
+// region of the profile used for it, the list's region for the account of
+// the home profile or when it is not known.
 func (v accountView) regionOf(account string, explicit bool) string {
-	if explicit || !v.multi() || account == "" || account == v.l.defAccount {
+	if explicit || !v.multi() || account == "" || account == v.l.homeAccount {
 		return v.region
 	}
 	for _, a := range v.l.accounts {

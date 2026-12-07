@@ -18,15 +18,21 @@ import (
 // A GCP account works on every project its credentials see: all of them
 // are enabled unless the user disabled them, the ones created later
 // included. Only the disabled ones are stored, as the metadata
-// "disabled_projects" (comma-separated), next to the default project,
-// "project", which is always enabled. The enabled projects are what the
-// credentials list now, minus the disabled ones (enabledProjects).
+// "disabled_projects" (comma-separated). The enabled projects are what the
+// credentials list now, minus the disabled ones (enabledProjects). No
+// project is a default: a create asks for its project (newProject).
+//
+// The metadata "project" is the home project of the account: the one the
+// login checked the credentials against, which the client of the account
+// is bound to before a command moves it, and the one project of
+// credentials that cannot list projects. polyctl 0.x called it the
+// default project. It is enabled or disabled like any other.
 
-// metaProject and metaDisabledProjects are the metadata keys of the
-// default project and of the disabled projects. legacyProjects is the key
-// that held the selected projects before every visible project was
-// enabled: it is not read any more and is dropped when the metadata of
-// the account is written.
+// metaProject and metaDisabledProjects are the metadata keys of the home
+// project and of the disabled projects. legacyProjects is the key that
+// held the selected projects before every visible project was enabled: it
+// is not read any more and is dropped when the metadata of the account is
+// written.
 const (
 	metaProject          = "project"
 	metaDisabledProjects = "disabled_projects"
@@ -46,26 +52,17 @@ func splitProjects(s string) []string {
 }
 
 // disabledProjects returns the disabled projects of an account from its
-// metadata. The default project is never one of them, whatever a
-// config.yaml edited by hand says.
+// metadata.
 func disabledProjects(meta map[string]string) []string {
-	def := strings.TrimSpace(meta[metaProject])
-	var out []string
-	for _, p := range splitProjects(meta[metaDisabledProjects]) {
-		if p != def {
-			out = append(out, p)
-		}
-	}
-	return out
+	return splitProjects(meta[metaDisabledProjects])
 }
 
-// setProjects writes the default project and the disabled projects into
-// meta: the list sorted and without the default, the key absent when
-// nothing is disabled. The key of the former selection is dropped.
-func setProjects(meta map[string]string, def string, disabled []string) {
-	meta[metaProject] = def
+// setDisabled writes the disabled projects into meta: the list sorted, the
+// key absent when nothing is disabled. The key of the former selection is
+// dropped; the home project is left as it is.
+func setDisabled(meta map[string]string, disabled []string) {
 	delete(meta, legacyProjects)
-	list := disabledProjects(map[string]string{metaProject: def, metaDisabledProjects: strings.Join(disabled, ",")})
+	list := splitProjects(strings.Join(disabled, ","))
 	if len(list) == 0 {
 		delete(meta, metaDisabledProjects)
 		return
@@ -106,7 +103,7 @@ func (c *client) pin(project string) *client {
 // visibleProjects lists the active projects the credentials see, once per
 // opened account. canList is false for credentials that may not list
 // projects (a 403: no permission, or the Resource Manager API is not
-// enabled for the caller): such an account works on its default project
+// enabled for the caller): such an account works on its home project
 // alone. Any other failure is returned and asked again by the next call.
 func (c *client) visibleProjects(ctx context.Context) (projects []*cloudresourcemanager.Project, canList bool, err error) {
 	cov := c.cov
@@ -136,11 +133,11 @@ func (c *client) visibleProjects(ctx context.Context) (projects []*cloudresource
 }
 
 // enabledProjects are the projects of the account that syncs, lists and
-// lookups cover, the default project first and the others sorted by id:
-// every active project the credentials see but the disabled ones. With
-// credentials that cannot list projects, or see none, it is the default
-// project alone. It asks the network once per opened account, hence the
-// error.
+// lookups cover, sorted by id: every active project the credentials see
+// but the disabled ones. With credentials that cannot list projects, or
+// see none, it is the home project alone, unless it is disabled. It asks
+// the network once per opened account, hence the error. An account whose
+// projects are all disabled is an error.
 func (c *client) enabledProjects(ctx context.Context) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -148,20 +145,27 @@ func (c *client) enabledProjects(ctx context.Context) ([]string, error) {
 	if c.cov == nil {
 		return []string{c.project}, nil
 	}
-	def := c.cov.def
-	if def == "" {
-		def = c.project
+	home := c.cov.def
+	if home == "" {
+		home = c.project
 	}
 	visible, _, err := c.visibleProjects(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []string{def}
+	var out []string
 	for _, p := range visible {
-		if p.ProjectId != def && !slices.Contains(c.cov.disabled, p.ProjectId) {
+		if !slices.Contains(c.cov.disabled, p.ProjectId) && !slices.Contains(out, p.ProjectId) {
 			out = append(out, p.ProjectId)
 		}
 	}
+	if len(visible) == 0 && !slices.Contains(c.cov.disabled, home) {
+		out = append(out, home)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: every project of %s is disabled (polyctl gcp project enable%s)", platform.ErrNotFound, c.accountLabel(), profileFlag(c.accountLabel()))
+	}
+	sort.Strings(out)
 	return out, nil
 }
 
@@ -188,15 +192,14 @@ func (c *client) covers(ctx context.Context, project string) (bool, error) {
 // cacheable reports whether what was read of the client's project may be
 // written to the inventory: only a project the syncs cover, since the
 // next sync would not refresh the rows of another. A disabled project is
-// not covered, and the default project and one the inventory holds rows
-// of (markHeld) are, without asking; when it cannot be told of another,
-// nothing is written.
+// not covered, and one the inventory holds rows of (markHeld) is, without
+// asking; when it cannot be told of another, nothing is written.
 func (c *client) cacheable(ctx context.Context) bool {
 	if c.cov != nil {
 		switch {
 		case slices.Contains(c.cov.disabled, c.project):
 			return false
-		case c.project == c.cov.def, c.isHeld():
+		case c.isHeld():
 			return true
 		}
 	}

@@ -720,7 +720,7 @@ func portRangeCovers(pr string, port int) bool {
 type SSLCertificate struct {
 	Name string `json:"name" yaml:"name"`
 	// Project is the project of the certificate (empty in rows stored
-	// before an account could hold several: the default project).
+	// before an account could hold several: the home project).
 	Project           string   `json:"project,omitempty" yaml:"project,omitempty"`
 	Scope             string   `json:"scope" yaml:"scope"`
 	Region            string   `json:"region,omitempty" yaml:"region,omitempty"`

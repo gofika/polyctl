@@ -31,12 +31,12 @@ func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) {
 type loginInfo struct {
 	profile string
 	method  string
-	// def is the default profile of a profile login, defAccount its account
-	// when known.
-	def, defAccount string
-	disabled        []string
-	// accounts are the accounts the memo knows (a profile login), the
-	// default first.
+	// home is the home profile of a profile login (see accounts.go),
+	// homeAccount its account when known, and the account of an sso or
+	// keys login. A row stored before rows carried their account is of it.
+	home, homeAccount string
+	disabled          []string
+	// accounts are the accounts the memo knows (a profile login), by id.
 	accounts []awsAccount
 }
 
@@ -56,9 +56,9 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 	l := loginInfo{profile: profile, method: a.Metadata[metaMethod]}
 	switch l.method {
 	case methodProfile:
-		l.def = a.Metadata[metaAWSProfile]
-		if l.def == "" {
-			l.def = "default"
+		l.home = a.Metadata[metaAWSProfile]
+		if l.home == "" {
+			l.home = "default"
 		}
 		l.disabled = disabledAccounts(a.Metadata)
 		memo := readAccountsMemo(ctx, rt.Memo(platform.AWS, profile))
@@ -66,18 +66,13 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 		for _, p := range memo {
 			ps = append(ps, p)
 		}
-		l.accounts, _ = accountsOf(ps, l.def)
-		for _, acc := range l.accounts {
-			if acc.profile == l.def {
-				l.defAccount = acc.id
-			}
+		l.accounts, _ = accountsOf(ps)
+		if p, ok := memo[l.home]; ok {
+			l.homeAccount = p.Account
 		}
-		// The default account is never disabled, even when the list names
-		// it (a hand edit).
-		l.disabled = slices.DeleteFunc(l.disabled, func(id string) bool { return id == l.defAccount })
 	default:
 		// sso, and keys whose account was recorded.
-		l.defAccount = a.Metadata[metaAccountID]
+		l.homeAccount = a.Metadata[metaAccountID]
 	}
 	return l, nil
 }
@@ -98,7 +93,7 @@ func (l loginInfo) reaches(id string) bool {
 	if id == "" {
 		return false
 	}
-	if id == l.defAccount {
+	if id == l.homeAccount {
 		return true
 	}
 	return slices.ContainsFunc(l.accounts, func(a awsAccount) bool { return a.id == id })
@@ -107,7 +102,7 @@ func (l loginInfo) reaches(id string) bool {
 // cell names an account in a table: the profile used for it, else its id.
 func (l loginInfo) cell(account string) string {
 	if account == "" {
-		account = l.defAccount
+		account = l.homeAccount
 	}
 	for _, a := range l.accounts {
 		if a.id == account {
@@ -132,7 +127,7 @@ func (l loginInfo) pinnedID(rt *app.Runtime) string {
 }
 
 // keepAccount reports whether a cached row of account ("" for a row stored
-// before rows carried it: the default account) is in the scope of the
+// before rows carried it: the account of the home profile) is in the scope of the
 // call: the account of --account with it, any account that is not disabled
 // without it. A row of a disabled account is out of scope: the account may
 // have been disabled while the set that holds the row is still fresh. It
@@ -147,10 +142,10 @@ func keepAccount(ctx context.Context, rt *app.Runtime, profile, account string) 
 
 func (l loginInfo) keeps(rt *app.Runtime, account string) bool {
 	if account == "" {
-		account = l.defAccount
+		account = l.homeAccount
 	}
 	if pin := l.pinnedID(rt); pin != "" {
-		return account == pin || (account == "" && pin == l.defAccount)
+		return account == pin || (account == "" && pin == l.homeAccount)
 	}
 	return account == "" || !slices.Contains(l.disabled, account)
 }
@@ -256,7 +251,7 @@ func scopesOf(ctx context.Context, rt *app.Runtime, logins []config.AccountRef) 
 }
 
 // scopeOf returns the scope of one account of a login: the account a
-// cached row names ("" for the default account).
+// cached row names ("" for the account of the home profile).
 func scopeOf(ctx context.Context, rt *app.Runtime, profile, account string) (scope, error) {
 	c, err := openProfile(ctx, rt, profile)
 	if err != nil {

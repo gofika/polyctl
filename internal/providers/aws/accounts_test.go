@@ -126,7 +126,7 @@ func TestResolveProfilesAndMemo(t *testing.T) {
 	if *calls != 4 || len(got) != 4 {
 		t.Fatalf("first resolve: %d calls, %+v", *calls, got)
 	}
-	accounts, unknown := accountsOf(got, "default")
+	accounts, unknown := accountsOf(got)
 	if len(accounts) != 2 || accounts[0].id != "111111111111" || accounts[1].profile != "dev" ||
 		!slices.Equal(accounts[1].profiles, []string{"dev", "dev-admin"}) {
 		t.Errorf("accounts = %+v", accounts)
@@ -146,7 +146,7 @@ func TestResolveProfilesAndMemo(t *testing.T) {
 	if names := memoNames(ctx, m); !slices.Equal(names, []string{"default", "dev", "lab"}) {
 		t.Errorf("memo holds %v", names)
 	}
-	accounts, _ = accountsOf(got, "default")
+	accounts, _ = accountsOf(got)
 	if len(accounts) != 3 {
 		t.Errorf("accounts = %+v", accounts)
 	}
@@ -182,7 +182,7 @@ func TestResolveKeepsTheLastKnownAccount(t *testing.T) {
 	sharedFilesFor(t, "default=KEY111111111111", "prod=DENIED2")
 	rs, _ = profileSource{}.reaches(ctx)
 	got := resolveProfiles(ctx, rs, m, true, true)
-	accounts, unknown := accountsOf(got, "default")
+	accounts, unknown := accountsOf(got)
 	if len(unknown) != 0 || len(accounts) != 2 || accounts[1].id != "222222222222" {
 		t.Fatalf("accounts = %+v, unknown %+v", accounts, unknown)
 	}
@@ -198,9 +198,9 @@ func TestAccountsOfPicksTheProfile(t *testing.T) {
 		{Name: "main", Account: "111111111111"},
 		{Name: "z-main", Account: "111111111111"},
 	}
-	accounts, _ := accountsOf(ps, "z-main")
-	if accounts[0].id != "111111111111" || accounts[0].profile != "z-main" {
-		t.Errorf("the default profile does not win: %+v", accounts[0])
+	accounts, _ := accountsOf(ps)
+	if accounts[0].id != "111111111111" || accounts[0].profile != "main" || !slices.Equal(accounts[0].profiles, []string{"main", "z-main"}) {
+		t.Errorf("the first profile by name does not win: %+v", accounts[0])
 	}
 	if accounts[1].profile != "b-admin" || !slices.Equal(accounts[1].profiles, []string{"b-admin", "a-read"}) {
 		t.Errorf("the first profile that worked does not win: %+v", accounts[1])

@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -134,6 +135,17 @@ it through them. On Cloudflare they must not be proxied.`),
 			}
 			c, err := openProfile(ctx, rt, profile)
 			if err != nil {
+				return err
+			}
+			// An equivalent certificate is reused in the account that has
+			// one; a new one goes to the account a create goes to.
+			regionFlag := region
+			if c, err = ensureAccount(ctx, rt, c, "certificate", primary, func(ctx context.Context, ac *client) (bool, error) {
+				certs, err := ac.ListCertificates(ctx, platform.CertificateFilter{Region: ac.regionOr(regionFlag), KeyTypes: []string{alg}, Statuses: []string{acmPendingValidation, acmIssued}})
+				return slices.ContainsFunc(certs, func(e platform.Certificate) bool {
+					return e.Type == acmAmazonIssued && strings.EqualFold(e.Domain, primary)
+				}), err
+			}); err != nil {
 				return err
 			}
 			region = c.regionOr(region)
