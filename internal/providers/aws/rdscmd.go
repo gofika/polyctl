@@ -831,8 +831,9 @@ func rdsCreateCmd(rt *app.Runtime) *cobra.Command {
 print its endpoint.`,
 			`What it needs:
   --size      the storage to allocate, in GB
-  --az        the availability zone. Take the zone of the instances
-              that use the database: traffic between zones costs money.
+  --az        the availability zone, which also names the region. Take
+              the zone of the instances that use the database: traffic
+              between zones costs money.
   a password  for the master user, from --password-stdin or from
               --password-env <VAR>; it is never an argument`,
 			`What you get without other flags:
@@ -840,7 +841,7 @@ print its endpoint.`,
   1000 GB, 7 days of backups, the master user admin, no public address.
   defaults.aws.rds in config.yaml changes these defaults.`,
 			`On a terminal:
-  A missing <id>, --size and --az are asked for. Without a password
+  A missing region, <id>, --size and --az are asked for. Without a password
   flag you type the password twice; it is not shown.
 
 In scripts:
@@ -892,6 +893,15 @@ the wait runs out of time, the instance is kept.`),
 			}
 			profile, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
+				return err
+			}
+			if region == "" && az != "" {
+				// The zone names its region (us-east-1a is of us-east-1).
+				if r := strings.TrimRight(az, "abcdefghijklmnopqrstuvwxyz"); validRegionName(r) {
+					region = r
+				}
+			}
+			if region, err = rt.NewRegion(profile, platform.AWS, region); err != nil {
 				return err
 			}
 			settings, err := rdsDefaults(rt, profile)
@@ -958,7 +968,9 @@ the wait runs out of time, the instance is kept.`),
 			if c, err = newAccount(ctx, rt, c, "the new database"); err != nil {
 				return err
 			}
-			region = c.regionOr(region)
+			if region, err = newRegion(ctx, rt, c, profile, region, platform.ResDBInstance, "database"); err != nil {
+				return err
+			}
 			if err := askDBCreate(ctx, rt, c, region, &id, &size, &az, settings, maxSize); err != nil {
 				return err
 			}
@@ -1056,7 +1068,7 @@ the wait runs out of time, the instance is kept.`),
 	f.StringArrayVar(&tags, "tag", nil, "tag key=value (repeatable); it replaces a default tag of the same key")
 	app.FlagValue(f, "tag", "key=value")
 	f.BoolVar(&public, "public", false, "give the instance a public address")
-	f.StringVar(&region, "region", "", "region of the instance, instead of your default region")
+	f.StringVar(&region, "region", "", "region of the database (default: defaults.aws.region, else the region of --az)")
 	app.AddWaitFlags(cmd, &wf, true, rdsCreateTimeout)
 	return cmd
 }
