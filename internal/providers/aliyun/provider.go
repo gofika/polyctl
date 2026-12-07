@@ -86,7 +86,7 @@ func (*provider) LoginHelp() string {
                   (~/.aliyun/config.json); the key is copied
 
 Options (--set key=value):
-  method=access_key|aliyun_profile  how to log in
+  method=<method>           access_key or aliyun_profile
   site=cn|intl              the site of the account: cn is aliyun.com, intl
                             is alibabacloud.com; a later login keeps it
   region=<id>               default region (default ` + DefaultRegion + `)
