@@ -211,6 +211,28 @@ func EnsureAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], w
 	return c, err
 }
 
+// AnyAccountHolds reports whether an account of s holds what exists
+// tells, asking every account, several at a time: the live lookup of one
+// profile in Runtime.ProfileFinding. When none holds it and an account
+// could not be asked, whether it exists is not known: that account's
+// error is returned, so that the profile is not taken for one that does
+// not hold it (and an ensure does not go on to create it).
+func AnyAccountHolds[C any](ctx context.Context, s AccountScope[C], exists func(ctx context.Context, c C) (bool, error)) (bool, error) {
+	found, failed, err := sweepAccounts(ctx, s, func(ctx context.Context, c C) ([]bool, error) {
+		if ok, err := exists(ctx, c); err != nil || !ok {
+			return nil, err
+		}
+		return []bool{true}, nil
+	})
+	switch {
+	case err != nil:
+		return false, err
+	case len(found) > 0:
+		return true, nil
+	}
+	return false, failed
+}
+
 // AccountNames abbreviates a list of accounts for a message: "a, b, c", or
 // "7 accounts" beyond three.
 func AccountNames(ids []string) string {

@@ -51,3 +51,33 @@ func TestEnsureAccountDoesNotCreateWhenAnAccountCannotTell(t *testing.T) {
 		t.Errorf("ensure without an account = %v", err)
 	}
 }
+
+// The live lookup of one profile: an account that holds it answers yes
+// even when another fails; none holding it while one failed is that
+// account's error, not "not held".
+func TestAnyAccountHoldsReportsAFailureWhenNothingIsFound(t *testing.T) {
+	expired := errors.New("sso session expired")
+	s := app.AccountScope[string]{
+		Label:    "aws/p",
+		Open:     func(_ context.Context, id string) (string, error) { return id, nil },
+		Who:      func(c string) (string, string) { return c, c },
+		Accounts: []platform.ReachAccount{{ID: "111"}, {ID: "222"}},
+	}
+	held := map[string]bool{}
+	exists := func(_ context.Context, c string) (bool, error) {
+		if c == "111" {
+			return false, expired
+		}
+		return held[c], nil
+	}
+	if ok, err := app.AnyAccountHolds(context.Background(), s, exists); ok || !errors.Is(err, expired) {
+		t.Errorf("nothing found with 111 failing = %v, %v; want 111's error", ok, err)
+	}
+	held["222"] = true
+	if ok, err := app.AnyAccountHolds(context.Background(), s, exists); !ok || err != nil {
+		t.Errorf("found in 222 with 111 failing = %v, %v", ok, err)
+	}
+	if ok, err := app.AnyAccountHolds(context.Background(), s, func(context.Context, string) (bool, error) { return false, nil }); ok || err != nil {
+		t.Errorf("nowhere = %v, %v", ok, err)
+	}
+}

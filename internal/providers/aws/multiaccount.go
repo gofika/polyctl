@@ -308,7 +308,9 @@ func ensureAccount(ctx context.Context, rt *app.Runtime, c *client, what, ref st
 
 // heldInProfile is the live lookup of app.Runtime.ProfileFinding on AWS:
 // whether an account of the profile ProfileFor gives (its enabled
-// accounts, or the one of --account) has what exists tells.
+// accounts, or the one of --account) has what exists tells. When none has
+// it and an account could not be asked, that account's error is returned
+// (app.AnyAccountHolds).
 func heldInProfile(rt *app.Runtime, exists func(ctx context.Context, ac *client) (bool, error)) func(ctx context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) {
 		c, _, err := openClient(ctx, rt)
@@ -318,13 +320,11 @@ func heldInProfile(rt *app.Runtime, exists func(ctx context.Context, ac *client)
 		if !c.multi() {
 			return exists(ctx, c)
 		}
-		found, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]bool, error) {
-			if ok, err := exists(ctx, ac); err != nil || !ok {
-				return nil, err
-			}
-			return []bool{true}, nil
-		})
-		return len(found) > 0, err
+		accounts, err := c.sweep(ctx)
+		if err != nil {
+			return false, err
+		}
+		return app.AnyAccountHolds(ctx, c.scopeOver(accounts), exists)
 	}
 }
 

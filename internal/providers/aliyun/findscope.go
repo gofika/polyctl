@@ -46,7 +46,9 @@ func found(err error) (bool, error) {
 // heldInProfile is the live lookup of app.Runtime.ProfileFinding on
 // Alibaba Cloud: whether an account of the profile ProfileFor gives (its
 // enabled accounts, or the one of --account) holds what lookup finds in
-// region (each account's own region when "").
+// region (each account's own region when ""). When none holds it and an
+// account could not be asked, that account's error is returned
+// (app.AnyAccountHolds).
 func heldInProfile(rt *app.Runtime, region string, lookup func(ctx context.Context, s *ecsScope) error) func(ctx context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) {
 		c, p, err := openClient(rt, ctx)
@@ -56,14 +58,16 @@ func heldInProfile(rt *app.Runtime, region string, lookup func(ctx context.Conte
 		if !c.multi() {
 			return found(lookup(ctx, accountScope(c, p.Name, region)))
 		}
-		hits, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]bool, error) {
-			ok, err := found(lookup(ctx, accountScope(ac, p.Name, region)))
-			if err != nil || !ok {
-				return nil, err
-			}
-			return []bool{true}, nil
+		accounts, err := c.sweep(ctx)
+		if err != nil {
+			return false, err
+		}
+		if len(accounts) == 0 {
+			return false, c.noAccounts()
+		}
+		return app.AnyAccountHolds(ctx, c.scopeOver(accounts), func(ctx context.Context, ac *client) (bool, error) {
+			return found(lookup(ctx, accountScope(ac, p.Name, region)))
 		})
-		return len(hits) > 0, err
 	}
 }
 
