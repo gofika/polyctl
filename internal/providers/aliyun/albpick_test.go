@@ -251,7 +251,7 @@ func TestALBLoadBalancerCreateAsks(t *testing.T) {
 	net.addEIP("eip-2", "203.0.113.2", "Available", "", "", 0, "BGP")
 	net.addEIP("eip-3", "203.0.113.3", "Available", "", "", 0, "BGP_PRO")
 	net.addEIP("eip-4", "203.0.113.4", "InUse", "i-x", "EcsInstance", 0, "BGP")
-	p := prompttest.New(t, "lb-taken", "lb-web", "vpc-site", "vsw-b", "eip-1", "vsw-c", "eip-2")
+	p := prompttest.New(t, "vpc-site", "lb-taken", "lb-web", "vsw-b", "eip-1", "vsw-c", "eip-2")
 	h.rt.Picker = p
 	if err := h.run("alb", "load-balancer", "create"); err != nil {
 		t.Fatalf("create: %v\n%s", err, h.stderr.String())

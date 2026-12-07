@@ -431,6 +431,24 @@ func openVPC(ctx context.Context, rt *app.Runtime, region, ref string) (*ecsScop
 	return s, v, err
 }
 
+// openVPCOrPick opens the scope of a create in a VPC that exists: the VPC
+// ref names, in the profile and the account that hold it (openVPC), else,
+// on a terminal, the one picked from the Available VPCs of every enabled
+// account of every profile (pickAcross, for the input arg; empty is the
+// error when there is none, nil for a usage error naming arg). What is
+// created goes to the account of the VPC: no account is asked for.
+func openVPCOrPick(ctx context.Context, rt *app.Runtime, region, ref, arg string, empty error) (*ecsScope, vpcInfo, error) {
+	if ref != "" {
+		return openVPC(ctx, rt, region, ref)
+	}
+	s, id, err := pickAcross(ctx, rt, region, availableVPCPick(rt, arg, empty))
+	if err != nil {
+		return nil, vpcInfo{}, err
+	}
+	v, err := resolveVPC(ctx, s, id)
+	return s, v, err
+}
+
 // ---------------------------------------------------------------- vpc
 
 // vpcGrid is the table of vpc list. DEFAULT is a column only when the
@@ -1012,17 +1030,7 @@ A name that a vSwitch of the VPC has in that zone is refused:
 			}
 			// The vSwitch goes to the account of its VPC: the one named,
 			// else the one picked from those of every enabled account.
-			var s *ecsScope
-			var v vpcInfo
-			var err error
-			if vpcRef == "" {
-				var id string
-				if s, id, err = pickAcross(ctx, rt, region, availableVPCPick(rt, "--vpc", nil)); err == nil {
-					v, err = resolveVPC(ctx, s, id)
-				}
-			} else {
-				s, v, err = openVPC(ctx, rt, region, vpcRef)
-			}
+			s, v, err := openVPCOrPick(ctx, rt, region, vpcRef, "--vpc", nil)
 			if err != nil {
 				return err
 			}
