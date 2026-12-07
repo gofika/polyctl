@@ -86,6 +86,36 @@ func openECSScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScop
 	return &ecsScope{c: c, profile: p.Name, region: c.regionOr(region), rt: rt}, nil
 }
 
+// openInstance opens the scope of the instance ref names (an id or a
+// name), in its profile, account and region (the inventory, else a live
+// lookup across every profile and enabled account), and returns it. A
+// --region other than the instance's is a usage error.
+func openInstance(ctx context.Context, rt *app.Runtime, region, ref string) (*ecsScope, *Instance, error) {
+	res, err := resolveRow(ctx, rt, platform.ResInstance, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	var cached Instance
+	_ = res.Decode(&cached)
+	instRegion := cached.Region
+	if instRegion == "" {
+		instRegion = regionOfRow(res)
+	}
+	if region != "" && instRegion != "" && region != instRegion {
+		return nil, nil, app.UsageErrf("--region %s differs from the region of instance %s (%s)", region, ref, instRegion)
+	}
+	c, err := openRow(rt, ctx, res)
+	if err != nil {
+		return nil, nil, err
+	}
+	s := &ecsScope{c: c, profile: res.Profile, region: c.regionOr(instRegion), rt: rt}
+	inst, err := c.describeInstance(ctx, s.region, res.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s, inst, nil
+}
+
 // openSGInDefaultVPC opens the scope of an ensure of the security group
 // name in the VPC polyctl names for the region (naming.aliyun_vpc), and
 // returns the id of that VPC: the profile and the account whose default
@@ -651,25 +681,7 @@ the account that holds it.`,
 			var inst *Instance
 			var vpc string
 			if instance != "" {
-				res, err := resolveRow(ctx, rt, platform.ResInstance, instance)
-				if err != nil {
-					return err
-				}
-				var cachedInst Instance
-				_ = res.Decode(&cachedInst)
-				instRegion := cachedInst.Region
-				if instRegion == "" {
-					instRegion = regionOfRow(res)
-				}
-				if region != "" && instRegion != "" && region != instRegion {
-					return app.UsageErrf("--region %s differs from the region of instance %s (%s)", region, instance, instRegion)
-				}
-				c, err := openRow(rt, ctx, res)
-				if err != nil {
-					return err
-				}
-				s = &ecsScope{c: c, profile: res.Profile, region: c.regionOr(instRegion), rt: rt}
-				if inst, err = c.describeInstance(ctx, s.region, res.ID); err != nil {
+				if s, inst, err = openInstance(ctx, rt, region, instance); err != nil {
 					return err
 				}
 				if inst.VpcID == "" {
