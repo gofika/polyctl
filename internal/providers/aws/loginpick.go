@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -115,22 +116,31 @@ func sharedProfiles() []sharedProfile {
 	return out
 }
 
-// askSharedProfile asks for the AWS profile of a profile login in the
-// interactive flow: one of the profiles of the shared files (region and
-// kind of credentials shown), def preselected. Names are never typed: a
-// typed name is easily wrong. Shared files without a profile are an error
+// homeCandidates are the AWS profiles a profile login tries, in order, for
+// the profile it checks the credentials with and opens its client with:
+// the one stored by an earlier login, then "default", then the others of
+// the shared files by name. Shared files without a profile are an error
 // naming them.
-func askSharedProfile(in platform.LoginInput, io *prompt.IO, def string) (string, error) {
+func homeCandidates(prev string) ([]string, error) {
 	profiles := sharedProfiles()
 	if len(profiles) == 0 {
 		config, credentials := sharedFiles()
-		return "", fmt.Errorf("%w: no AWS profile in %s or %s: create one with `aws configure` (an access key) or `aws configure sso` (IAM Identity Center), or log in with another method", platform.ErrNotFound, config, credentials)
+		return nil, fmt.Errorf("%w: no AWS profile in %s or %s: create one with `aws configure` (an access key) or `aws configure sso` (IAM Identity Center), or log in with another method", platform.ErrNotFound, config, credentials)
 	}
-	var opts []prompt.Option
+	var out []string
+	add := func(name string) {
+		for _, p := range profiles {
+			if p.name == name && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	add(prev)
+	add("default")
 	for _, p := range profiles {
-		opts = append(opts, prompt.Option{Label: prompt.Cells(p.name, p.region, strings.Join(p.kinds, ",")), Value: p.name})
+		add(p.name)
 	}
-	return in.Select(io, "AWS profile (from ~/.aws/config and ~/.aws/credentials)", opts, def)
+	return out, nil
 }
 
 // identityCenterRegions are the commercial regions offered for the

@@ -516,24 +516,24 @@ func metaFact(m map[string]string, k string) string {
 	v := m[k]
 	if v == "" {
 		if k == "account_id" {
-			// A Cloudflare login without a default account (its
-			// credentials could not list their accounts) may still hold
-			// disabled ones.
-			return strings.TrimSpace(noDefaultNote(m["disabled_accounts"]))
+			// A Cloudflare login that stores no account (its credentials
+			// list their accounts) may hold disabled ones.
+			return disabledAccountsNote(m["disabled_accounts"])
 		}
 		return ""
 	}
 	switch k {
 	case "project":
-		// A Google Cloud account names its default project and how many
-		// projects are disabled: every other one its credentials see is
-		// enabled, which only Google Cloud can count.
-		v += disabledNote(m["disabled_projects"], v)
+		// A Google Cloud account names the project it checks its
+		// credentials against and how many projects are disabled: every
+		// other one its credentials see is enabled, which only Google
+		// Cloud can count.
+		v += disabledNote(m["disabled_projects"])
 	case "account_id":
-		// A Cloudflare login names its default account and how many
-		// accounts are disabled, in the same way. The account of another
-		// platform has no such list.
-		v += disabledNote(m["disabled_accounts"], v)
+		// A Cloudflare login whose credentials cannot list their accounts
+		// names its account and how many accounts are disabled, in the
+		// same way. The account of another platform has no such list.
+		v += disabledNote(m["disabled_accounts"])
 	}
 	return k + "=" + v
 }
@@ -562,30 +562,32 @@ func metaCells(m map[string]string) []string {
 	return cells
 }
 
-// disabledNote is " (N disabled)" for the N projects or accounts of the
-// comma-separated list of disabled ones other than def, the default, which
-// is never disabled; "" for none.
-func disabledNote(list, def string) string {
-	if n := countOthers(list, def); n > 0 {
+// disabledNote is " (N disabled)" for the N distinct projects or accounts
+// of a comma-separated list of disabled ones; "" for none.
+func disabledNote(list string) string {
+	if n := countDistinct(list); n > 0 {
 		return fmt.Sprintf(" (%d disabled)", n)
 	}
 	return ""
 }
 
-// noDefaultNote is "no default account (N disabled)" for the N disabled
-// accounts of a Cloudflare login that has no default account; "" for none.
-func noDefaultNote(list string) string {
-	if note := disabledNote(list, ""); note != "" {
-		return "no default account" + note
+// disabledAccountsNote is "N disabled accounts" for the N disabled accounts
+// of a login whose metadata names no account; "" for none.
+func disabledAccountsNote(list string) string {
+	switch n := countDistinct(list); n {
+	case 0:
+		return ""
+	case 1:
+		return "1 disabled account"
+	default:
+		return fmt.Sprintf("%d disabled accounts", n)
 	}
-	return ""
 }
 
-// countOthers counts the distinct ids of a comma-separated list other than
-// def.
-func countOthers(list, def string) int {
+// countDistinct counts the distinct ids of a comma-separated list.
+func countDistinct(list string) int {
 	n := 0
-	seen := map[string]bool{def: true}
+	seen := map[string]bool{}
 	for _, p := range strings.Split(list, ",") {
 		if p = strings.TrimSpace(p); p != "" && !seen[p] {
 			seen[p] = true
@@ -851,16 +853,16 @@ func identitySummary(id *platform.Identity) string {
 	var parts []string
 	if id.Account != "" {
 		// Extra["disabled_projects"] are the disabled projects of a Google
-		// Cloud account, whose Account is the default project;
+		// Cloud account, whose Account is the project it checks against;
 		// Extra["disabled_accounts"] the disabled accounts of a Cloudflare
 		// login, or of an AWS login made with an AWS profile, whose Account
-		// is the default account.
-		note := disabledNote(id.Extra["disabled_projects"], id.Account)
+		// is the account of the credentials.
+		note := disabledNote(id.Extra["disabled_projects"])
 		if note == "" {
-			note = disabledNote(id.Extra["disabled_accounts"], id.Account)
+			note = disabledNote(id.Extra["disabled_accounts"])
 		}
 		parts = append(parts, id.Account+note)
-	} else if note := noDefaultNote(id.Extra["disabled_accounts"]); note != "" {
+	} else if note := disabledAccountsNote(id.Extra["disabled_accounts"]); note != "" {
 		parts = append(parts, note)
 	}
 	if id.User != "" {

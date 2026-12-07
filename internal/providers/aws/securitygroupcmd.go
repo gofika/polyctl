@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/spf13/cobra"
@@ -61,13 +62,13 @@ func (s *sgScope) target() platform.Target {
 
 func (s *sgScope) where() string { return placeOf(s.c, s.profile, s.region) }
 
-// openSGScope opens the account of a command. For an sg- id without
-// --region, the inventory tells which account (and region) of the selected
-// logins holds the group when exactly one does, and when none does every
-// enabled account of a login of several accounts is asked live; otherwise
-// the default account of the selected profile (or the account of
-// --account) and its region (or --region) are used: a name is looked up
-// there.
+// openSGScope opens the account of a command acting on an existing group.
+// For an sg- id without --region, the inventory tells which account (and
+// region) of the selected logins holds the group when exactly one does,
+// and when none does every enabled account of a login of several accounts
+// is asked live. A name is looked for in every enabled account of the
+// login (findAccount), each in its region (or --region); without a ref
+// the account is chosen as for a create. --account names the account.
 func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgScope, error) {
 	if rt.Flags.Offline {
 		return nil, app.ErrOffline
@@ -86,12 +87,53 @@ func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgS
 			return s, nil
 		}
 	}
+	if c.multi() && !looksLikeGroupID(ref) {
+		if ref == "" {
+			c, err = newAccount(ctx, rt, c, "the security group")
+		} else {
+			c, err = findAccount(ctx, rt, c, "security group", ref, sgNamed(ref, region))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &sgScope{c: c, profile: prof.Name, region: c.regionOr(region)}, nil
+}
+
+// sgNamed tells whether the account of a client has a group named name in
+// region (else the region of the account).
+func sgNamed(name, region string) func(ctx context.Context, ac *client) (bool, error) {
+	return func(ctx context.Context, ac *client) (bool, error) {
+		sgs, err := ac.FindSecurityGroups(ctx, ac.regionOr(region), name, "")
+		return len(sgs) > 0, err
+	}
+}
+
+// openSGCreate opens the account a new group goes to (newAccount), or,
+// for an ensure (name given), the enabled account that has the group
+// named name, else the account a new one goes to (ensureAccount).
+func openSGCreate(ctx context.Context, rt *app.Runtime, name, region string, ensure bool) (*sgScope, error) {
+	if rt.Flags.Offline {
+		return nil, app.ErrOffline
+	}
+	c, prof, err := openClient(ctx, rt)
+	if err != nil {
+		return nil, err
+	}
+	if ensure && name != "" {
+		c, err = ensureAccount(ctx, rt, c, "security group", name, sgNamed(name, region))
+	} else {
+		c, err = newAccount(ctx, rt, c, "the new security group")
+	}
+	if err != nil {
+		return nil, err
+	}
 	return &sgScope{c: c, profile: prof.Name, region: c.regionOr(region)}, nil
 }
 
 // sgScopeFromInventory returns the account whose cached security groups
-// hold id, when exactly one in the scope of the call does (no sync: the
-// profile's default account is the fallback).
+// hold id, when exactly one in the scope of the call does (no sync: a live
+// lookup is the fallback).
 func sgScopeFromInventory(ctx context.Context, rt *app.Runtime, id string) *sgScope {
 	accounts, err := awsAccounts(rt)
 	if err != nil {
@@ -464,7 +506,22 @@ number of ingress rules of each.`,
 				}
 				r := c.regionOr(region)
 				where = "aws/" + prof.Name + "/" + r
-				if sgs, err = c.ListSecurityGroups(ctx, r, filter); err != nil {
+				if c.multi() {
+					where = regionWhere(prof.Name, region)
+					view = viewOf(ctx, rt, prof.Name, region)
+				}
+				// Every enabled account is asked, each in --region or in
+				// the region of its profile.
+				var mu sync.Mutex
+				if sgs, err = sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]platform.SecurityGroup, error) {
+					got, err := ac.ListSecurityGroups(ctx, ac.regionOr(region), filter)
+					mu.Lock()
+					defer mu.Unlock()
+					for _, sg := range got {
+						accountOf[sg.ID] = ac.ownerAccount(ctx)
+					}
+					return got, err
+				}); err != nil {
 					return err
 				}
 			default:
@@ -681,7 +738,7 @@ config.yaml.`,
 			if err != nil {
 				return err
 			}
-			s, err := openSGScope(ctx, rt, name, f.region)
+			s, err := openSGCreate(ctx, rt, name, f.region, false)
 			if err != nil {
 				return err
 			}
@@ -776,7 +833,7 @@ in config.yaml. On a terminal, a missing name or VPC is asked for.`,
 					return app.UsageErrf("--vpc %s differs from the VPC of instance %s (%s): a security group can only be attached to instances of its own VPC", vpc, instanceLabel(l.inst), instVPC)
 				}
 				vpc = instVPC
-			} else if s, err = openSGScope(ctx, rt, name, f.region); err != nil {
+			} else if s, err = openSGCreate(ctx, rt, name, f.region, true); err != nil {
 				return err
 			}
 			if vpc == "" {

@@ -203,9 +203,9 @@ func printADCHowTo(pio *prompt.IO) {
 // messages about missing credentials print it.
 func oauthAlternative() string {
 	if builtinClient.set() {
-		return "polyctl auth login gcp --set method=oauth --set project=<id>"
+		return "polyctl auth login gcp --set method=oauth"
 	}
-	return "polyctl auth login gcp --set method=oauth --set client_id=<id> --set client_secret=- --set project=<id>"
+	return "polyctl auth login gcp --set method=oauth --set client_id=<id> --set client_secret=-"
 }
 
 // loginADC uses Application Default Credentials; nothing sensitive is stored.
@@ -225,11 +225,11 @@ func loginADC(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (*pla
 		return nil, fmt.Errorf("%w: application default credentials not found (alternatives: --set method=service_account, --set method=oauth): %v", platform.ErrUnauthorized, err)
 	}
 	email := lookupEmail(ctx, creds.TokenSource)
-	lp, err := chooseDefault(ctx, in, pio, creds.TokenSource, creds.ProjectID, true)
+	lp, err := chooseHome(ctx, in, pio, creds.TokenSource, creds.ProjectID, true)
 	if err != nil {
 		return nil, err
 	}
-	c, err := verifyDefault(ctx, pio, creds.TokenSource, lp, email, methodADC)
+	c, err := verifyHome(ctx, pio, creds.TokenSource, lp, email, methodADC)
 	if err != nil {
 		return nil, err
 	}
@@ -275,14 +275,14 @@ func loginServiceAccount(ctx context.Context, in platform.LoginInput, pio *promp
 	if err != nil {
 		return nil, fmt.Errorf("invalid service account key: %w", err)
 	}
-	// A service account is never asked which project is its default: it
-	// is what --set gives, else the one stored, else the project of the
-	// key.
-	lp, err := chooseDefault(ctx, in, pio, creds.TokenSource, key.ProjectID, false)
+	// The home project of a service account is never chosen from a
+	// list: it is what --set gives, else the one stored, else the project
+	// of the key.
+	lp, err := chooseHome(ctx, in, pio, creds.TokenSource, key.ProjectID, false)
 	if err != nil {
 		return nil, err
 	}
-	c, err := verifyDefault(ctx, pio, creds.TokenSource, lp, key.ClientEmail, methodServiceAccount)
+	c, err := verifyHome(ctx, pio, creds.TokenSource, lp, key.ClientEmail, methodServiceAccount)
 	if err != nil {
 		return nil, err
 	}
@@ -336,9 +336,6 @@ func loginOAuth(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (*p
 		if client.Secret == "" {
 			missing = append(missing, "--set client_secret=- (the secret on stdin)")
 		}
-		if in.Opt("project", "") == "" && in.Opt("projects", "") == "" && in.Existing["project"] == "" {
-			missing = append(missing, "--set project=<id>")
-		}
 		if len(missing) > 0 {
 			hint := ""
 			if ownAccount && builtinClient.set() && (client.ID == "" || client.Secret == "") {
@@ -379,11 +376,11 @@ func loginOAuth(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (*p
 	}
 	ts := cfg.TokenSource(ctx, tok)
 	email := lookupEmail(ctx, ts)
-	lp, err := chooseDefault(ctx, in, pio, ts, "", true)
+	lp, err := chooseHome(ctx, in, pio, ts, "", true)
 	if err != nil {
 		return nil, err
 	}
-	c, err := verifyDefault(ctx, pio, ts, lp, email, methodOAuth)
+	c, err := verifyHome(ctx, pio, ts, lp, email, methodOAuth)
 	if err != nil {
 		return nil, err
 	}
@@ -488,10 +485,11 @@ func lookupEmail(ctx context.Context, ts oauth2.TokenSource) string {
 }
 
 // loginProjects is what a login decides about the projects of the
-// account: the default one and the disabled ones. Every other project the
-// credentials see is enabled, so nothing else is chosen.
+// account: its home project (see projects.go) and the disabled ones.
+// Every other project the credentials see is enabled, and none is a
+// default, so nothing else is chosen.
 type loginProjects struct {
-	def      string
+	home     string
 	disabled []string
 	// listed says that the credentials listed their projects; visible
 	// are the ids of the active ones.
@@ -500,30 +498,40 @@ type loginProjects struct {
 }
 
 // store writes the projects into the metadata of the account.
-func (p loginProjects) store(meta map[string]string) { setProjects(meta, p.def, p.disabled) }
+func (p loginProjects) store(meta map[string]string) {
+	meta[metaProject] = p.home
+	setDisabled(meta, p.disabled)
+}
 
 // enabled counts the projects the account covers, as far as the list
-// tells: the visible ones that are not disabled, and the default.
+// tells: the visible ones that are not disabled, or the home project when
+// the credentials list none.
 func (p loginProjects) enabled() int {
-	n := 1
+	if len(p.visible) == 0 {
+		if slices.Contains(p.disabled, p.home) {
+			return 0
+		}
+		return 1
+	}
+	n := 0
 	for _, v := range p.visible {
-		if v != p.def && !slices.Contains(p.disabled, v) {
+		if !slices.Contains(p.disabled, v) {
 			n++
 		}
 	}
 	return n
 }
 
-// optDefault is the default project --set names, "" when it names none:
-// project=X, or, for the command lines of polyctl 0.4.0, the list
-// projects=a,b,c, which then chose the projects of the account. Every
-// project the credentials see is enabled now, so the list is no longer
-// used, which is said; without project it still names the default: the
-// one stored before when the list holds it, else its first project.
-func optDefault(in platform.LoginInput, pio *prompt.IO) (string, error) {
-	def := strings.TrimSpace(in.Opt(metaProject, ""))
+// optHome is the project --set names, "" when it names none: project=X,
+// or, for the command lines of polyctl 0.4.0, the list projects=a,b,c,
+// which then chose the projects of the account. Every project the
+// credentials see is enabled now, so the list is no longer used, which is
+// said; without project it still names the home project: the one stored
+// before when the list holds it, else its first project.
+func optHome(in platform.LoginInput, pio *prompt.IO) (string, error) {
+	home := strings.TrimSpace(in.Opt(metaProject, ""))
 	list := splitProjects(in.Opt(legacyProjects, ""))
-	for _, p := range append([]string{def}, list...) {
+	for _, p := range append([]string{home}, list...) {
 		if p == "" {
 			continue
 		}
@@ -532,28 +540,26 @@ func optDefault(in platform.LoginInput, pio *prompt.IO) (string, error) {
 		}
 	}
 	if len(list) == 0 {
-		return def, nil
+		return home, nil
 	}
 	fmt.Fprintln(pio.Err, "note: --set projects is no longer used: every project the credentials see is enabled; keep projects out with --set disabled_projects=<id>,... or polyctl gcp project disable <id>...")
-	if def == "" {
+	if home == "" {
 		if prev := strings.TrimSpace(in.Existing[metaProject]); prev != "" && slices.Contains(list, prev) {
-			def = prev
+			home = prev
 		} else {
-			def = list[0]
-			fmt.Fprintf(pio.Err, "using %s as the default project (pass --set project=<id> to choose another)\n", def)
+			home = list[0]
 		}
 	}
-	return def, nil
+	return home, nil
 }
 
-// optDisabled is the disabled projects of a login whose default project
-// is def: the list of --set disabled_projects=a,b (given empty, nothing is
-// disabled any more), else the one stored before, without def. The default
-// project is always enabled, so naming it in the option is a usage error.
-func optDisabled(in platform.LoginInput, def string) ([]string, error) {
+// optDisabled is the disabled projects of a login: the list of --set
+// disabled_projects=a,b (given empty, nothing is disabled any more), else
+// the one stored before.
+func optDisabled(in platform.LoginInput) ([]string, error) {
 	v, given := in.Options[metaDisabledProjects]
 	if !given {
-		return disabledProjects(map[string]string{metaProject: def, metaDisabledProjects: in.Existing[metaDisabledProjects]}), nil
+		return disabledProjects(in.Existing), nil
 	}
 	list := splitProjects(v)
 	for _, p := range list {
@@ -561,67 +567,51 @@ func optDisabled(in platform.LoginInput, def string) ([]string, error) {
 			return nil, app.UsageErrf("%v (--set disabled_projects=<id>,<id>,...)", err)
 		}
 	}
-	if slices.Contains(list, def) {
-		return nil, app.UsageErrf("--set disabled_projects names %s, the default project, which is always enabled (pass --set project=<id> to make another one the default)", def)
-	}
 	return list, nil
 }
 
 // checkProjectOptions reports what is wrong with --set project, projects
-// and disabled_projects as far as the options and the login stored before
-// tell, without a request and without a note: an id that cannot be one,
-// and a default project that is named as disabled. The default is known
-// here when an option names it, and in the non-interactive flow, which
-// keeps the stored one otherwise; chooseDefault checks again with the
-// default it arrives at.
+// and disabled_projects as far as the options tell, without a request and
+// without a note: an id that cannot be one.
 func checkProjectOptions(in platform.LoginInput, pio *prompt.IO) error {
 	quiet := &prompt.IO{In: pio.In, Out: io.Discard, Err: io.Discard}
-	def, err := optDefault(in, quiet)
-	if err != nil {
+	if _, err := optHome(in, quiet); err != nil {
 		return err
 	}
-	if def == "" && !in.Interactive {
-		def = strings.TrimSpace(in.Existing[metaProject])
-	}
-	_, err = optDisabled(in, def)
+	_, err := optDisabled(in)
 	return err
 }
 
-// chooseDefault resolves the default project of the account, the one new
-// resources are created in. Nothing else is chosen at a login: every
-// project the credentials see is enabled, and the disabled ones are kept
-// (optDisabled).
+// chooseHome settles the projects of the account: the disabled ones are
+// kept (optDisabled), every other project the credentials see is enabled,
+// and none is a default (a create asks for its project). What is chosen is
+// the home project, the one the login checks the credentials against;
+// nothing is asked about it when the credentials list projects.
 //
-//   - --set project=X names it (optDefault).
-//   - A re-login keeps the default stored before, which is said, unless
-//     the credentials list projects and it is not among them: then it is
-//     asked again.
-//   - A first login on a terminal uses the only visible project, asks
-//     which of several is the default (hint, the project of the
-//     Application Default Credentials, proposed), and asks for the id
-//     when the credentials list none.
-//   - The non-interactive flow asks nothing: the default stored before or
-//     hint, then the only listed project; several candidates are a usage
-//     error.
-//   - With ask false (a service account) nothing is chosen from a list:
-//     the default stored before, else hint (the project of the key), else
-//     the id is asked for on a terminal.
-func chooseDefault(ctx context.Context, in platform.LoginInput, pio *prompt.IO, ts oauth2.TokenSource, hint string, ask bool) (loginProjects, error) {
+//   - --set project=X names it (optHome).
+//   - Else the one stored before, when the credentials do not list
+//     projects or list it; else hint (the project of the Application
+//     Default Credentials, or of a service account key) when they list
+//     it; else the first project they list.
+//   - Credentials that list no project need its id: hint, the one stored
+//     before, or, on a terminal, the id typed (a usage error in scripts).
+//     With ask false (a service account) the stored project and hint are
+//     taken without the list.
+//   - Disabling every project the credentials list is a usage error.
+func chooseHome(ctx context.Context, in platform.LoginInput, pio *prompt.IO, ts oauth2.TokenSource, hint string, ask bool) (loginProjects, error) {
 	var lp loginProjects
-	var names map[string]string
 	var listErr error
 	if crm, err := cloudresourcemanager.NewService(ctx, clientOptions(ts)...); err != nil {
 		listErr = err
 	} else if projects, err := listProjects(ctx, crm); err != nil {
 		listErr = err
 	} else {
-		lp.listed, names = true, map[string]string{}
+		lp.listed = true
 		for _, p := range projects {
 			lp.visible = append(lp.visible, p.ProjectId)
-			names[p.ProjectId] = p.Name
 		}
 	}
-	def, err := optDefault(in, pio)
+	home, err := optHome(in, pio)
 	if err != nil {
 		return lp, err
 	}
@@ -642,69 +632,42 @@ func chooseDefault(ctx context.Context, in platform.LoginInput, pio *prompt.IO, 
 		}
 		return id, nil
 	}
+	visible := func(p string) bool { return p != "" && slices.Contains(lp.visible, p) }
 	switch {
-	case def != "":
-	case !ask:
-		if def = hint; prev != "" {
-			def = prev
+	case home != "":
+	case !ask || len(lp.visible) == 0:
+		if home = hint; prev != "" {
+			home = prev
 		}
-		if def == "" && !in.Interactive {
+		switch {
+		case home != "":
+		case !in.Interactive && !ask:
 			return lp, app.UsageErrf("the service account key names no project: pass --set project=<id>")
-		}
-		if def == "" {
-			if def, err = typed(); err != nil {
+		case !in.Interactive:
+			return lp, app.UsageErrf("gcp login needs a project: the credentials list none (pass --set project=<id>)")
+		default:
+			if listErr != nil {
+				fmt.Fprintf(pio.Err, "note: could not list projects (%v); enter the project id manually\n", listErr)
+			}
+			if home, err = typed(); err != nil {
 				return lp, err
 			}
 		}
-	case !in.Interactive:
-		if def = hint; prev != "" {
-			def = prev
-		}
-		switch {
-		case def != "":
-			fmt.Fprintf(pio.Err, "using project %s (pass --set project=<id> to choose another)\n", def)
-		case len(lp.visible) == 0:
-			return lp, app.UsageErrf("gcp login needs a project: pass --set project=<id>")
-		case len(lp.visible) == 1:
-			def = lp.visible[0]
-			fmt.Fprintf(pio.Err, "using the only visible project: %s\n", def)
-		default:
-			return lp, app.UsageErrf("several projects are visible: pass --set project=<id> to choose the default of: %s", strings.Join(lp.visible, ", "))
-		}
-	case prev != "" && (len(lp.visible) == 0 || slices.Contains(lp.visible, prev)):
-		def = prev
-		fmt.Fprintf(pio.Err, "default project %s kept (change it with polyctl gcp project use)\n", def)
-	case len(lp.visible) == 0:
-		if listErr != nil {
-			fmt.Fprintf(pio.Err, "note: could not list projects (%v); enter the project id manually\n", listErr)
-		}
-		if def, err = typed(); err != nil {
-			return lp, err
-		}
+	case visible(prev):
+		home = prev
+	case visible(hint):
+		home = hint
 	default:
-		if prev != "" {
-			fmt.Fprintf(pio.Err, "note: the default project %s is not among the projects the credentials list; choose the default again\n", prev)
-		}
-		if len(lp.visible) == 1 {
-			def = lp.visible[0]
-			fmt.Fprintf(pio.Err, "using the only visible project: %s\n", def)
-			break
-		}
-		opts := make([]prompt.Option, 0, len(lp.visible))
-		for _, id := range lp.visible {
-			opts = append(opts, prompt.Option{Label: projectLabel(id, names[id]), Value: id})
-		}
-		preset := ""
-		if slices.Contains(lp.visible, hint) {
-			preset = hint
-		}
-		if def, err = in.Select(pio, "Default project (new resources are created there; every project is synced unless disabled)", opts, preset); err != nil {
-			return lp, err
-		}
+		home = lp.visible[0]
 	}
-	lp.def = def
-	lp.disabled, err = optDisabled(in, def)
-	return lp, err
+	lp.home = home
+	if lp.disabled, err = optDisabled(in); err != nil {
+		return lp, err
+	}
+	if lp.enabled() == 0 && (lp.listed || len(lp.visible) == 0) {
+		return lp, app.UsageErrf("--set disabled_projects disables every project of the account; an account needs one")
+	}
+	return lp, nil
 }
 
 // projectLabel: "my-project  My Project".
@@ -715,12 +678,12 @@ func projectLabel(id, name string) string {
 	return prompt.Cells(id, name)
 }
 
-// verifyDefault checks the credentials against the default project, which
-// must be reachable, and says how many projects the account covers when
-// the credentials list more than that one. The other projects are not
-// probed: every sync skips the ones that hold nothing.
-func verifyDefault(ctx context.Context, pio *prompt.IO, ts oauth2.TokenSource, lp loginProjects, email, method string) (*client, error) {
-	c, err := verifyAccess(ctx, ts, lp.def, email, method)
+// verifyHome checks the credentials against the home project, which must
+// be reachable, and says how many projects the account covers when the
+// credentials list more than that one. The other projects are not probed:
+// every sync skips the ones that hold nothing.
+func verifyHome(ctx context.Context, pio *prompt.IO, ts oauth2.TokenSource, lp loginProjects, email, method string) (*client, error) {
+	c, err := verifyAccess(ctx, ts, lp.home, email, method)
 	if err != nil {
 		return nil, err
 	}
@@ -769,15 +732,15 @@ func (c *client) checkAccess(ctx context.Context) error {
 	return fmt.Errorf("%w: credentials cannot access project %s (Cloud DNS, Compute Engine and Resource Manager all denied): %v", platform.ErrUnauthorized, project, errors.Join(errs...))
 }
 
-// label names the account after a login: "me@example.com (default project
-// p1; 3 projects enabled, 1 disabled)", or "me@example.com (project p1)"
-// when the account covers that project alone and disables none.
+// label names the account after a login: "me@example.com (3 projects
+// enabled, 1 disabled)", or "me@example.com (project p1)" when the account
+// covers that project alone and disables none.
 func label(email string, lp loginProjects) string {
-	project := "project " + lp.def
+	project := "project " + lp.home
 	if n, d := lp.enabled(), len(lp.disabled); lp.listed && (n > 1 || d > 0) {
-		project = fmt.Sprintf("default project %s; %d projects enabled", lp.def, n)
+		project = fmt.Sprintf("%d projects enabled", n)
 		if n == 1 {
-			project = fmt.Sprintf("default project %s; 1 project enabled", lp.def)
+			project = "1 project enabled"
 		}
 		if d > 0 {
 			project += fmt.Sprintf(", %d disabled", d)

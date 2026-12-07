@@ -337,8 +337,10 @@ func firewallCreateCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "create <name>",
 		Short: "Create a VPC firewall rule",
 		Long: help(docFirewall,
-			`Create a VPC firewall rule in the default project, or in --project. A
-name that a rule of the project already has is refused: "firewall
+			`Create a VPC firewall rule in the project --project names, else in the
+only enabled project (several: a list on a terminal, exit code 5 in
+scripts).`,
+			`A name that a rule of the project already has is refused: "firewall
 ensure" adds to an existing rule, "firewall update" changes it.`,
 			ruleHelp,
 			`An ingress rule needs --source-range: pass 0.0.0.0/0 to mean everyone.
@@ -376,6 +378,9 @@ The network is --network, else defaults.gcp.network, else "default".`,
 			}
 			c, profile, err := openGCP(ctx, rt)
 			if err != nil {
+				return err
+			}
+			if c, err = newProject(ctx, rt, c, "the new firewall rule"); err != nil {
 				return err
 			}
 			network, err := ruleNetwork(ctx, rt, c, profile, rf.network)

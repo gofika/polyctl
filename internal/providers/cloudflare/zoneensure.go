@@ -47,9 +47,9 @@ type zoneEnsure struct {
 	rt      *app.Runtime
 	c       *Client
 	profile string
-	// account is where a new zone goes: the account of --account, else the
-	// default account of the login. An existing zone found in another
-	// enabled account moves it there.
+	// account is where the zone is: the account of --account, else the
+	// account of the zone found, else, for a missing zone, the account
+	// zoneAccount tells.
 	account string
 	// only: the account was named for this call; the zone is looked for in
 	// it alone, not in every enabled account.
@@ -100,9 +100,9 @@ func (e *zoneEnsure) find(ctx context.Context) ([]apiZone, error) {
 	return e.c.api.zonesNamed(ctx, e.domain)
 }
 
-// elsewhere reports whether the zone the run found is in another account
-// than the default one of the login, so that what is said about it names
-// the account.
+// elsewhere reports whether what is said about the zone the run found
+// names its account: the account was not named for the call, and is not
+// the one the login stores.
 func (e *zoneEnsure) elsewhere() bool { return !e.only && e.account != e.c.api.accountID }
 
 // run observes the zone, then creates it when it is missing (with
@@ -148,6 +148,11 @@ func (e *zoneEnsure) run(ctx context.Context, event string) error {
 			account = e.account
 		}
 		dropZoneNamed(ctx, e.rt, e.profile, e.domain, account, "")
+		if e.account == "" {
+			if e.account, err = newZoneAccount(ctx, e.rt, e.c); err != nil {
+				return err
+			}
+		}
 	}
 
 	var plan platform.Plan
@@ -410,8 +415,11 @@ func newZoneCreateCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "create <domain>",
 		Short: "Add a zone to a Cloudflare account",
 		Long: help("zones", `Add the zone <domain>, a registered domain such as example.com, to a
-Cloudflare account: the default account of the login, or the one
---account names.`,
+Cloudflare account: the one --account names, else the only enabled
+account of the login.`,
+			`With several enabled accounts, a terminal lists them to choose from,
+and a script passes --account (exit code 5 without it, --dry-run
+included).`,
 			zonePendingHelp,
 			`A new zone on the Enterprise plan is switched to Cloudflare's advanced
 nameservers, part of Foundation DNS. On any other plan, or without
@@ -420,7 +428,7 @@ Foundation DNS, it keeps the standard ones, reported as skipped.
 			`A zone that exists already is an error: "zone ensure" reuses it.`),
 		Example: `  polyctl cloudflare zone create example.com
 
-  # in another account than the default one
+  # in the account Acme EU
   polyctl cloudflare zone create example.com --account "Acme EU"
 
   # keep the standard nameservers
@@ -477,7 +485,7 @@ can be run again and again.`,
 for an origin without HTTPS. A setting the plan of the zone cannot
 change is reported as skipped.`,
 			`Without --account, the zone is looked for in every enabled account,
-and a missing one is created in the default account. A new Enterprise
+and a missing one is created as "zone create" says. A new Enterprise
 zone gets advanced nameservers (Foundation DNS), an existing one with
 --foundation-dns; on any other plan the switch is reported as skipped.`,
 			zonePendingHelp),

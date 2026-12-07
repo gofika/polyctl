@@ -55,7 +55,8 @@ reads them from AWS again.`),
 }
 
 // openClient opens the AWS client for the selected profile: the client of
-// the default account of its login, or of the account --account names.
+// the account --account names, else of the login, which covers every
+// enabled account (newAccount and findAccount move it to one).
 func openClient(ctx context.Context, rt *app.Runtime) (*client, platform.Profile, error) {
 	c, prof, err := rt.OpenFor(ctx, platform.AWS)
 	if err != nil {

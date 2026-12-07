@@ -185,7 +185,7 @@ func (f *fakeDNS) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// enableProjects makes def the default project of the lab account and
+// enableProjects makes def the home project of the lab account and
 // visible the projects its credentials list (on the Compute Engine fake):
 // all of them are enabled, but the ones disableProjects names.
 func (h *gcpHarness) enableProjects(def string, visible ...string) {
@@ -193,13 +193,13 @@ func (h *gcpHarness) enableProjects(def string, visible ...string) {
 	h.gce.mu.Lock()
 	h.gce.visible = visible
 	h.gce.mu.Unlock()
-	h.editMeta(func(meta map[string]string) { setProjects(meta, def, disabledProjects(meta)) })
+	h.editMeta(func(meta map[string]string) { meta[metaProject] = def })
 }
 
 // disableProjects stores the disabled projects of the lab account.
 func (h *gcpHarness) disableProjects(ids ...string) {
 	h.t.Helper()
-	h.editMeta(func(meta map[string]string) { setProjects(meta, meta[metaProject], ids) })
+	h.editMeta(func(meta map[string]string) { setDisabled(meta, ids) })
 }
 
 // editMeta changes the stored metadata of the lab account.
@@ -251,7 +251,7 @@ func (h *gcpHarness) enableOn(g *fakeDNS, def string, visible ...string) {
 	h.enableProjects(def, visible...)
 }
 
-// labProjects is "<default> [<disabled projects>]" of the lab account.
+// labProjects is "<home> [<disabled projects>]" of the lab account.
 func (h *gcpHarness) labProjects() string {
 	m := h.labMeta()
 	return m[metaProject] + " [" + m[metaDisabledProjects] + "]"
@@ -282,8 +282,8 @@ func (h *gcpHarness) sync(types ...platform.ResourceType) ([]app.SyncReport, err
 	return h.rt.SyncAccount(context.Background(), config.AccountRef{Profile: "lab", Platform: platform.GCP}, types)
 }
 
-// Only the disabled projects are stored. The default project is never one
-// of them, and the key of the former selection is neither read nor kept.
+// Only the disabled projects are stored. The home project may be one of
+// them, and the key of the former selection is neither read nor kept.
 func TestDisabledProjects(t *testing.T) {
 	for _, tc := range []struct {
 		meta map[string]string
@@ -292,7 +292,7 @@ func TestDisabledProjects(t *testing.T) {
 		{map[string]string{"project": "p1"}, ""},
 		{map[string]string{"project": "p1", "disabled_projects": ""}, ""},
 		{map[string]string{"project": "p1", "disabled_projects": "p3, p2,p3,,p2"}, "p3,p2"},
-		{map[string]string{"project": "p1", "disabled_projects": "p1,p2"}, "p2"},
+		{map[string]string{"project": "p1", "disabled_projects": "p1,p2"}, "p1,p2"},
 		{map[string]string{"project": "p1", "projects": "p1,p2"}, ""},
 		{map[string]string{}, ""},
 	} {
@@ -301,13 +301,13 @@ func TestDisabledProjects(t *testing.T) {
 		}
 	}
 	meta := map[string]string{"project": "old", "projects": "old,x", "disabled_projects": "a"}
-	setProjects(meta, "p1", nil)
-	if len(meta) != 1 || meta["project"] != "p1" {
-		t.Errorf("nothing disabled must store the default alone: %v", meta)
+	setDisabled(meta, nil)
+	if len(meta) != 1 || meta["project"] != "old" {
+		t.Errorf("nothing disabled must leave the home project alone: %v", meta)
 	}
-	setProjects(meta, "p2", []string{"z", "p2", "a", "z"})
-	if meta["disabled_projects"] != "a,z" || meta["project"] != "p2" {
-		t.Errorf("metadata = %v, want the disabled projects sorted, once, without the default", meta)
+	setDisabled(meta, []string{"z", "old", "a", "z"})
+	if meta["disabled_projects"] != "a,old,z" || meta["project"] != "old" {
+		t.Errorf("metadata = %v, want the disabled projects sorted, once", meta)
 	}
 }
 
@@ -517,8 +517,8 @@ func TestAccountCoversEveryVisibleProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := c.enabledProjects(context.Background()); err != nil || strings.Join(got, ",") != "p2,p1,p3" {
-		t.Errorf("enabledProjects = %v, %v; want the default first", got, err)
+	if got, err := c.enabledProjects(context.Background()); err != nil || strings.Join(got, ",") != "p1,p2,p3" {
+		t.Errorf("enabledProjects = %v, %v; want them sorted", got, err)
 	}
 }
 
@@ -545,9 +545,9 @@ func TestProjectsThatAppearAndDisappear(t *testing.T) {
 	}
 }
 
-// A disabled project is never asked; with all but the default disabled the
-// account behaves as one of a single project. The default project named as
-// disabled (a config.yaml edited by hand) stays enabled.
+// A disabled project is never asked; with all but one disabled the account
+// behaves as one of a single project. The home project is disabled like
+// any other.
 func TestDisabledProjectsAreNotSynced(t *testing.T) {
 	h, g := multiDNS(t)
 	h.enableOn(g, "p1", "p1", "p2", "p3")
@@ -562,23 +562,23 @@ func TestDisabledProjectsAreNotSynced(t *testing.T) {
 	if got := g.projectsCalled(); got != "p1,p2" {
 		t.Errorf("projects asked = %s, want p1 and p2", got)
 	}
-	h.editMeta(func(meta map[string]string) { meta[metaDisabledProjects] = "p1,p2,p3" })
+	h.editMeta(func(meta map[string]string) { meta[metaDisabledProjects] = "p1,p3" })
 	g.reset()
 	if _, err := h.sync(platform.ResZone); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.projectsCalled(); got != "p1" {
-		t.Errorf("projects asked = %s, want the default alone", got)
+	if got := g.projectsCalled(); got != "p2" {
+		t.Errorf("projects asked = %s, want p2 alone", got)
 	}
-	if got := strings.Join(h.rowsOf(platform.ResZone), "; "); got != "p1/main p1" {
+	if got := strings.Join(h.rowsOf(platform.ResZone), "; "); got != "p2/main p2" {
 		t.Errorf("zones = %s", got)
 	}
 	c, err := openAccount(context.Background(), h.rt, "lab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err := c.Verify(context.Background()); err != nil || id.Extra[metaDisabledProjects] != "p2,p3" {
-		t.Errorf("identity = %+v, %v; want the disabled projects without the default", id, err)
+	if id, err := c.Verify(context.Background()); err != nil || id.Extra[metaDisabledProjects] != "p1,p3" {
+		t.Errorf("identity = %+v, %v; want the disabled projects", id, err)
 	}
 }
 
@@ -802,31 +802,31 @@ func TestUnlistedProjectIsReadLiveAndNotCached(t *testing.T) {
 		t.Fatalf("record upsert --project p3 = %v", err)
 	}
 	if z, r := h.rowsOf(platform.ResZone), h.rowsOf(platform.ResDNSRecord); strings.Join(z, "; ") != "p1/one p1" || len(r) != 0 {
-		t.Errorf("cached rows = %v %v, want the zone of the default project alone", z, r)
+		t.Errorf("cached rows = %v %v, want the zone of the home project alone", z, r)
 	}
-	// The default project pinned is served from the cache, without asking
+	// The home project pinned is served from the cache, without asking
 	// which projects there are.
 	g.reset()
 	if err := h.run("dns", "zone", "list", "--project", "p1"); err != nil || !strings.Contains(h.stdout.String(), "one.example") {
 		t.Fatalf("zone list --project p1 = %v\n%s", err, h.stdout.String())
 	}
 	if n := len(g.calls); n != 0 {
-		t.Errorf("a cached list of the default project made %d call(s): %v", n, g.calls)
+		t.Errorf("a cached list of the home project made %d call(s): %v", n, g.calls)
 	}
 	// The list of projects says why it cannot be shown.
-	if err := h.run("project", "list"); exitClass(err) != "auth" || !has(err, "cannot list projects", "default project p1 alone") {
+	if err := h.run("project", "list"); exitClass(err) != "auth" || !has(err, "cannot list projects", "project p1 alone") {
 		t.Errorf("project list = %v", err)
 	}
-	if err := h.run("project", "enable", "p3"); exitClass(err) != "notfound" || !has(err, "--project", "polyctl gcp project use p3") {
+	if err := h.run("project", "enable", "p3"); exitClass(err) != "notfound" || !has(err, "--project") {
 		t.Errorf("enable of a project that cannot be listed = %v", err)
 	}
 	if err := h.run("project", "disable", "p1"); exitClass(err) != "usage" || !has(err, "disable every project") {
-		t.Errorf("disable of the default of such an account = %v", err)
+		t.Errorf("disable of the one project of such an account = %v", err)
 	}
 }
 
-// project list says which projects are enabled and marks the default;
-// current names the default and the disabled ones.
+// project list says which projects are enabled; current names the
+// disabled ones.
 func TestProjectListMarksEnabled(t *testing.T) {
 	h, g := multiDNS(t)
 	h.nonInteractive()
@@ -839,13 +839,13 @@ func TestProjectListMarksEnabled(t *testing.T) {
 	h.jsonOut(&rows)
 	got := ""
 	for _, r := range rows {
-		got += fmt.Sprintf("%s:%v:%v ", r.ProjectID, r.Enabled, r.Default)
+		got += fmt.Sprintf("%s:%v ", r.ProjectID, r.Enabled)
 		if r.Selected != r.Enabled {
 			t.Errorf("%s: selected %v, enabled %v; the deprecated field must say the same", r.ProjectID, r.Selected, r.Enabled)
 		}
 	}
 	// p2 is disabled but not listed: it is appended.
-	if got != "p0:true:false p1:true:true p3:false:false p2:false:false " {
+	if got != "p0:true p1:true p3:false p2:false " {
 		t.Errorf("rows = %s", got)
 	}
 	if out := h.stdout.String(); !strings.Contains(out, `"enabled": true`) || !strings.Contains(out, `"selected": true`) {
@@ -856,7 +856,7 @@ func TestProjectListMarksEnabled(t *testing.T) {
 		t.Errorf("stderr = %q\nwant     %q", h.stderr.String(), wantErr)
 	}
 	grid := projectGrid(rows)
-	if strings.Join(grid.Headers, " ") != "PROJECT_ID NAME NUMBER STATE ENABLED" || strings.Join(grid.Rows[1], "|") != "p1 *|Project p1|101|ACTIVE|yes" ||
+	if strings.Join(grid.Headers, " ") != "PROJECT_ID NAME NUMBER STATE ENABLED" || strings.Join(grid.Rows[1], "|") != "p1|Project p1|101|ACTIVE|yes" ||
 		strings.Join(grid.Rows[3], "|") != "p2||||no" || strings.Join(grid.Rows[0], "|") != "p0|Project p0|100|ACTIVE|yes" || strings.Join(grid.Rows[2], "|") != "p3|Project p3|102|ACTIVE|no" {
 		t.Errorf("grid = %+v", grid)
 	}
@@ -865,22 +865,13 @@ func TestProjectListMarksEnabled(t *testing.T) {
 	}
 	var cur currentProject
 	h.jsonOut(&cur)
-	if cur.Project != "p1" || strings.Join(cur.Disabled, ",") != "p2,p3" || strings.Contains(h.stdout.String(), `"projects"`) {
+	if strings.Join(cur.Disabled, ",") != "p2,p3" || strings.Contains(h.stdout.String(), `"projects"`) || strings.Contains(h.stdout.String(), "default") {
 		t.Errorf("current = %+v\n%s", cur, h.stdout.String())
 	}
 	// With nothing disabled the field is an empty list, never null.
 	h.disableProjects()
 	if err := h.run("project", "current"); err != nil || !strings.Contains(h.stdout.String(), `"disabled_projects": []`) {
 		t.Errorf("current = %v\n%s", err, h.stdout.String())
-	}
-	// A default project the credentials do not list is shown, enabled.
-	h.enableOn(g, "p1", "p0")
-	if err := h.run("project", "list"); err != nil {
-		t.Fatal(err)
-	}
-	h.jsonOut(&rows)
-	if len(rows) != 2 || rows[1].ProjectID != "p1" || !rows[1].Enabled || !rows[1].Default || rows[1].Name != "" {
-		t.Errorf("rows = %+v", rows)
 	}
 	// current asks nothing of Google Cloud.
 	g.reset()
@@ -897,10 +888,10 @@ func TestProjectListMarksEnabled(t *testing.T) {
 	}
 }
 
-// use, enable and disable change the account without a login: the rows of
-// a disabled project are dropped, and the cache of the account is made due
-// when a project is enabled again or the default changes.
-func TestProjectUseEnableDisable(t *testing.T) {
+// enable and disable change the account without a login: the rows of a
+// disabled project are dropped, and the cache of the account is made due
+// when a project is enabled again.
+func TestProjectEnableDisable(t *testing.T) {
 	h, g := multiDNS(t)
 	h.nonInteractive()
 	h.enableOn(g, "p1", "p1", "p2", "p3")
@@ -931,31 +922,6 @@ func TestProjectUseEnableDisable(t *testing.T) {
 		t.Fatal("the set must be fresh after the sync")
 	}
 
-	// use: another project becomes the default; the key of the former
-	// selection goes with the first save.
-	if err := run("use", "p2"); err != nil || h.labProjects() != "p2 []" {
-		t.Fatalf("use p2 = %v, %s", err, h.labProjects())
-	}
-	if _, ok := h.labMeta()[legacyProjects]; ok || fresh() {
-		t.Errorf("use must drop the former selection and make the cached sets due: %v", h.labMeta())
-	}
-	// use: the credentials must reach the project.
-	g.fail["p9"] = http.StatusForbidden
-	if err := run("use", "p9"); exitClass(err) != "auth" || h.labProjects() != "p2 []" {
-		t.Errorf("use of an unreachable project = %v, %s", err, h.labProjects())
-	}
-	h.rt.Flags.Offline = true
-	if err := run("use", "p9"); err != nil || h.labProjects() != "p9 []" || !strings.Contains(h.stderr.String(), "was not checked") {
-		t.Errorf("use --offline = %v, %s / %s", err, h.labProjects(), h.stderr.String())
-	}
-	h.rt.Flags.Offline = false
-	if err := run("use", "p9"); err != nil || !strings.Contains(h.stderr.String(), "already the default") {
-		t.Errorf("use of the default = %v / %s", err, h.stderr.String())
-	}
-	if err := run("use", "p1"); err != nil || h.labProjects() != "p1 []" {
-		t.Fatalf("use p1 = %v, %s", err, h.labProjects())
-	}
-
 	// disable: several at once. Their rows go, the others stay, and the
 	// sets are not made due: nothing has to be read again.
 	sync()
@@ -965,12 +931,15 @@ func TestProjectUseEnableDisable(t *testing.T) {
 	if err := run("disable", "p3", "p2"); err != nil || h.labProjects() != "p1 [p2,p3]" || !strings.Contains(h.stderr.String(), "disabled p2, p3 for gcp/lab") {
 		t.Fatalf("disable = %v, %s / %s", err, h.labProjects(), h.stderr.String())
 	}
+	if _, ok := h.labMeta()[legacyProjects]; ok {
+		t.Errorf("disable must drop the former selection: %v", h.labMeta())
+	}
 	if got := strings.Join(h.rowsOf(platform.ResZone), "; "); got != "p1/one p1" || !fresh() {
 		t.Errorf("zones after disable = %s (fresh %v), want the rows of p1 in a set that is still fresh", got, fresh())
 	}
 	var cur currentProject
 	h.jsonOut(&cur)
-	if cur.Project != "p1" || strings.Join(cur.Disabled, ",") != "p2,p3" {
+	if strings.Join(cur.Disabled, ",") != "p2,p3" {
 		t.Errorf("disable printed %+v", cur)
 	}
 	if err := run("disable", "p3"); exitClass(err) != "nothing" || !has(err, "already disabled for gcp/lab") {
@@ -1006,7 +975,7 @@ func TestProjectUseEnableDisable(t *testing.T) {
 	if err := run("enable", "p3", "p1"); exitClass(err) != "nothing" || !has(err, "already enabled for gcp/lab") {
 		t.Errorf("enable again = %v", err)
 	}
-	if err := run("enable", "nosuch"); exitClass(err) != "notfound" || !has(err, "nothing to enable", "--project", "polyctl gcp project use nosuch") {
+	if err := run("enable", "nosuch"); exitClass(err) != "notfound" || !has(err, "nothing to enable", "--project") {
 		t.Errorf("enable of a project that is not visible = %v", err)
 	}
 
@@ -1019,89 +988,57 @@ func TestProjectUseEnableDisable(t *testing.T) {
 		t.Errorf("remove = %v, %s", err, h.labProjects())
 	}
 
-	// The default project needs --default, naming one that stays enabled.
-	if err := run("disable", "p1"); exitClass(err) != "usage" || !has(err, "p1 is the default project of gcp/lab", "--default <id>", "(one of: p3)") {
-		t.Errorf("disable of the default = %v", err)
-	}
-	for _, def := range []string{"p1", "p2", "nosuch"} {
-		if err := run("disable", "p1", "--default", def); exitClass(err) != "usage" || !has(err, "--default "+def+": not one of the projects that stay enabled (p3)") {
-			t.Errorf("--default %s = %v", def, err)
-		}
-	}
-	if err := run("disable", "p1", "--default", "p3"); err != nil || h.labProjects() != "p3 [p1,p2]" || !strings.Contains(h.stderr.String(), "project p3 is now the default project of gcp/lab") || fresh() {
-		t.Errorf("disable with --default = %v, %s / %s", err, h.labProjects(), h.stderr.String())
+	// The home project is disabled like any other.
+	if err := run("disable", "p1"); err != nil || h.labProjects() != "p1 [p1,p2]" || strings.Contains(h.stderr.String(), "default") {
+		t.Errorf("disable of the home project = %v, %s / %s", err, h.labProjects(), h.stderr.String())
 	}
 	if err := run("disable", "p3"); exitClass(err) != "usage" || !has(err, "disable every project of gcp/lab", "auth logout gcp --profile lab") {
 		t.Errorf("disable of every project = %v", err)
 	}
-	// use: a disabled project that becomes the default is enabled again.
-	if err := run("use", "p2"); err != nil || h.labProjects() != "p2 [p1]" || !strings.Contains(h.stderr.String(), "project p2 was disabled and is enabled again") {
-		t.Errorf("use of a disabled project = %v, %s / %s", err, h.labProjects(), h.stderr.String())
+	if err := run("enable", "p2"); err != nil || h.labProjects() != "p1 [p1]" {
+		t.Errorf("enable = %v, %s", err, h.labProjects())
 	}
 
 	// --offline: nothing is checked, which is said; a disabled project is
 	// enabled without the network.
 	h.rt.Flags.Offline = true
-	if err := run("disable", "p3", "p7"); err != nil || h.labProjects() != "p2 [p1,p3,p7]" || !strings.Contains(h.stderr.String(), "was not checked") {
+	if err := run("disable", "p3", "p7"); err != nil || h.labProjects() != "p1 [p1,p3,p7]" || !strings.Contains(h.stderr.String(), "was not checked") {
 		t.Errorf("disable --offline = %v, %s / %s", err, h.labProjects(), h.stderr.String())
 	}
-	if err := run("enable", "p1"); err != nil || h.labProjects() != "p2 [p3,p7]" {
+	if err := run("enable", "p1"); err != nil || h.labProjects() != "p1 [p3,p7]" {
 		t.Errorf("enable --offline = %v, %s", err, h.labProjects())
-	}
-	if err := run("disable", "p2"); exitClass(err) != "usage" || !has(err, "--default <id>") {
-		t.Errorf("disable of the default --offline = %v", err)
-	}
-	// The projects that stay enabled are not known offline: the message
-	// names none, without empty parentheses.
-	if err := run("disable", "p2", "--default", "p3"); exitClass(err) != "usage" || !has(err, "--default p3: not one of the projects that stay enabled") || has(err, "()") {
-		t.Errorf("--default of a disabled project --offline = %v", err)
-	}
-	// --default is applied when the call disables a project, also when
-	// the default is not one of them; when nothing is disabled nothing is
-	// written and a note says the flag was not applied.
-	h.stderr.Reset()
-	if err := run("disable", "p3", "--default", "p9"); exitClass(err) != "nothing" || h.labProjects() != "p2 [p3,p7]" ||
-		!strings.Contains(h.stderr.String(), "note: --default p9 was not applied: nothing was disabled (to set the default: polyctl gcp project use p9)") {
-		t.Errorf("disable of a disabled project with --default = %v, %s / %s", err, h.labProjects(), h.stderr.String())
-	}
-	if err := run("disable", "p5", "--default", "p9"); err != nil || h.labProjects() != "p9 [p3,p5,p7]" {
-		t.Errorf("disable of another project with --default = %v, %s", err, h.labProjects())
-	}
-	if err := run("use", "p2"); err != nil {
-		t.Fatal(err)
-	}
-	if err := run("enable", "p5"); err != nil || h.labProjects() != "p2 [p3,p7]" {
-		t.Fatalf("restore = %v, %s", err, h.labProjects())
 	}
 	h.rt.Flags.Offline = false
 	// A disabled project that is no longer visible is forgotten by enable.
-	if err := run("enable", "p7"); err != nil || h.labProjects() != "p2 [p3]" {
+	if err := run("enable", "p7"); err != nil || h.labProjects() != "p1 [p3]" {
 		t.Errorf("enable of a disabled project that is not visible = %v, %s", err, h.labProjects())
 	}
 
 	root := Command(h.rt)
-	for sub, hidden := range map[string]bool{"use": false, "enable": false, "disable": false, "add": true, "remove": true} {
+	if c, _, err := root.Find([]string{"project", "use"}); err == nil && c.Name() == "use" {
+		t.Error("project use is gone: no project is a default")
+	}
+	for sub, hidden := range map[string]bool{"enable": false, "disable": false, "add": true, "remove": true} {
 		c, _, err := root.Find([]string{"project", sub})
 		if err != nil || c.Name() != sub || c.Hidden != hidden {
 			t.Errorf("project %s: %v, hidden %v, want %v", sub, err, c.Hidden, hidden)
 			continue
 		}
-		// Only use refuses --dry-run: it has nothing to report but itself.
-		if refuses := c.Annotations[app.NoDryRunAnnotation] != ""; refuses != (sub == "use") {
-			t.Errorf("project %s refuses --dry-run = %v", sub, refuses)
+		if c.Annotations[app.NoDryRunAnnotation] != "" {
+			t.Errorf("project %s refuses --dry-run", sub)
 		}
-		if sub != "use" && c.Flags().Lookup("default") == nil {
-			t.Errorf("project %s has no --default", sub)
+		if c.Flags().Lookup("default") != nil {
+			t.Errorf("project %s still has --default", sub)
 		}
 		// The usage line shows the project ids as optional where the
 		// command opens the list without them. Only disable says that a
 		// project is required on a terminal too.
 		list := sub != "disable"
-		if optional := strings.Contains(c.Use, "[<project-id>"); sub != "use" && optional != list {
+		if optional := strings.Contains(c.Use, "[<project-id>"); optional != list {
 			t.Errorf("project %s: usage %q", sub, c.Use)
 		}
 		long := strings.Join(strings.Fields(c.Long), " ")
-		if sub != "use" && strings.Contains(long, "on a terminal too") == list {
+		if strings.Contains(long, "on a terminal too") == list {
 			t.Errorf("project %s: help says a project is required on a terminal = %v:\n%s", sub, !list, c.Long)
 		}
 		// A hidden former name has its one-line Short and nothing else:
@@ -1115,24 +1052,13 @@ func TestProjectUseEnableDisable(t *testing.T) {
 	}
 }
 
-// Without arguments the interactive flow picks from a list: use the
-// default among the visible projects; enable a list of every project, the
-// enabled ones ticked, whose result is applied in both directions. A
-// default that was unticked is asked again, or taken when one project is
-// left or --default names it. disable never opens the list.
+// Without arguments the interactive flow picks from a list: enable opens a
+// list of every project, the enabled ones ticked, whose result is applied
+// in both directions. disable never opens the list.
 func TestProjectCommandsPick(t *testing.T) {
 	h, g := multiDNS(t)
 	h.enableOn(g, "p1", "p1", "p2", "p3", "p4")
 	h.disableProjects("p2")
-
-	p := h.answer("p3")
-	if err := h.run("project", "use"); err != nil || h.labProjects() != "p3 [p2]" {
-		t.Fatalf("use = %v, %s", err, h.labProjects())
-	}
-	p.Done()
-	if a := p.Asked[0]; a.Default != "p1" || !strings.Contains(prompttest.Labels(a.Options), "p1  Project p1  default") || !strings.Contains(prompttest.Labels(a.Options), "p2  Project p2  disabled") {
-		t.Errorf("use asked %+v", a)
-	}
 
 	// p9 is disabled and not visible to the credentials any more.
 	h.disableProjects("p2", "p9")
@@ -1141,13 +1067,13 @@ func TestProjectCommandsPick(t *testing.T) {
 		t.Helper()
 		labels := prompttest.Labels(a.Options)
 		if a.Kind != "multi" || a.Title != title || prompttest.Values(a.Options) != "p1 p2 p3 p4 p9" || strings.Join(a.Preset, " ") != preset ||
-			!strings.Contains(labels, "p3  Project p3  default") || !strings.Contains(labels, "not visible") || strings.Contains(labels, "disabled") {
+			!strings.Contains(labels, "p3  Project p3") || !strings.Contains(labels, "not visible") || strings.Contains(labels, "disabled") || strings.Contains(labels, "default") {
 			t.Errorf("%s offered %+v", sub, a)
 		}
 	}
 	// enable: p2 is ticked and p4 unticked in the same list.
-	p = h.answer([]string{"p1", "p2", "p3"})
-	if err := h.run("project", "enable"); err != nil || h.labProjects() != "p3 [p4,p9]" {
+	p := h.answer([]string{"p1", "p2", "p3"})
+	if err := h.run("project", "enable"); err != nil || h.labProjects() != "p1 [p4,p9]" {
 		t.Fatalf("enable = %v, %s", err, h.labProjects())
 	}
 	p.Done()
@@ -1158,20 +1084,16 @@ func TestProjectCommandsPick(t *testing.T) {
 		}
 	}
 
-	// The default and p4 are unticked, and p9, ticked, is forgotten
-	// without becoming a candidate of the new default. remove, the name
-	// disable had in polyctl 0.4.0, asked on a terminal: it opens the same
-	// list.
+	// p3 and p4 are unticked, and p9, ticked, is forgotten. remove, the
+	// name disable had in polyctl 0.4.0, asked on a terminal: it opens the
+	// same list.
 	h.disableProjects("p9")
-	p = h.answer([]string{"p1", "p2", "p9"}, "p2")
-	if err := h.run("project", "remove"); err != nil || h.labProjects() != "p2 [p3,p4]" {
+	p = h.answer([]string{"p1", "p2", "p9"})
+	if err := h.run("project", "remove"); err != nil || h.labProjects() != "p1 [p3,p4]" {
 		t.Fatalf("remove = %v, %s", err, h.labProjects())
 	}
 	p.Done()
 	offered("remove", p.Asked[0], "p1 p2 p3 p4")
-	if a := p.Asked[1]; a.Title != "New default project" || prompttest.Values(a.Options) != "p1 p2" {
-		t.Errorf("new default asked %+v", a)
-	}
 
 	// What is ticked already: nothing to do, nothing written.
 	before := h.labMeta()
@@ -1185,7 +1107,7 @@ func TestProjectCommandsPick(t *testing.T) {
 	if err := h.run("project", "enable"); exitClass(err) != "nothing" || !has(err, "nothing was selected") {
 		t.Errorf("nothing ticked = %v", err)
 	}
-	// A list without a visible project left for the default is refused.
+	// A list without a visible project left is refused.
 	h.disableProjects("p3", "p4", "p9")
 	h.answer([]string{"p9"})
 	if err := h.run("project", "enable"); exitClass(err) != "usage" || !has(err, "this would disable every project of gcp/lab") {
@@ -1196,18 +1118,12 @@ func TestProjectCommandsPick(t *testing.T) {
 		t.Errorf("metadata = %v, want %v", h.labMeta(), before)
 	}
 
-	// --default names the new default without a question, and must stay
-	// ticked.
-	h.answer([]string{"p1", "p3"})
-	if err := h.run("project", "enable", "--default", "p4"); exitClass(err) != "usage" || !has(err, "--default p4: not one of the projects that stay enabled (p1, p3)") {
-		t.Errorf("--default of an unticked project = %v", err)
-	}
 	p = h.answer([]string{"p1", "p3"})
-	if err := h.run("project", "enable", "--default", "p3"); err != nil || h.labProjects() != "p3 [p2,p4]" {
-		t.Fatalf("pick with --default = %v, %s", err, h.labProjects())
+	if err := h.run("project", "enable"); err != nil || h.labProjects() != "p1 [p2,p4]" {
+		t.Fatalf("pick = %v, %s", err, h.labProjects())
 	}
 	p.Done()
-	// One project left: it becomes the default without a question.
+	// One project left: nothing else is asked.
 	p = h.answer([]string{"p1"})
 	if err := h.run("project", "enable"); err != nil || h.labProjects() != "p1 [p2,p3,p4]" {
 		t.Fatalf("one project left = %v, %s", err, h.labProjects())
@@ -1218,7 +1134,7 @@ func TestProjectCommandsPick(t *testing.T) {
 	// on a terminal too, which says where the list is, and asks nothing.
 	before = h.labMeta()
 	p = h.answer()
-	for _, args := range [][]string{{"disable"}, {"disable", "--default", "p2"}} {
+	for _, args := range [][]string{{"disable"}} {
 		if err := h.run(append([]string{"project"}, args...)...); exitClass(err) != "usage" || !has(err, noProjectsToDisable) {
 			t.Errorf("project %v on a terminal = %v, want the usage error that names the list", args, err)
 		}
@@ -1245,8 +1161,8 @@ func TestProjectCommandsPick(t *testing.T) {
 const noProjectsToDisable = `name the projects to disable, or choose from the list with "polyctl gcp project enable"`
 
 // --dry-run of enable and disable (and of add and remove, their former
-// names) reports the projects that would be disabled and enabled and the
-// new default, and writes nothing: the configuration and the inventory
+// names) reports the projects that would be disabled and enabled, and
+// writes nothing: the configuration and the inventory
 // stay as they are.
 func TestProjectEnableDisableDryRun(t *testing.T) {
 	h, g := multiDNS(t)
@@ -1286,8 +1202,8 @@ func TestProjectEnableDisableDryRun(t *testing.T) {
 	}
 	for _, sub := range []string{"disable", "remove"} {
 		check(sub, h.run("project", sub, "p2", "p3"), "project/p2 would_update disabled", "project/p3 would_update disabled")
-		check(sub+" of the default", h.run("project", sub, "p1", "p2", "--default", "p3"),
-			"project/p1 would_update disabled", "project/p2 would_update disabled", "project/p3 would_update default")
+		check(sub+" of the home project", h.run("project", sub, "p1", "p2"),
+			"project/p1 would_update disabled", "project/p2 would_update disabled")
 	}
 	for _, sub := range []string{"enable", "add"} {
 		check(sub, h.run("project", sub, "p4"), "project/p4 would_update enabled")
@@ -1299,13 +1215,13 @@ func TestProjectEnableDisableDryRun(t *testing.T) {
 	if err := h.run("project", "disable", "p4"); exitClass(err) != "nothing" {
 		t.Errorf("dry run of a disabled project = %v", err)
 	}
-	if err := h.run("project", "disable", "p1"); exitClass(err) != "usage" {
-		t.Errorf("dry run of the default without --default = %v", err)
+	if err := h.run("project", "disable", "p1", "p2", "p3"); exitClass(err) != "usage" {
+		t.Errorf("dry run of every project = %v", err)
 	}
 	// The pick reports what its ticks would change, in both directions.
-	h.interactive([]string{"p2", "p4"}, "p4")
+	h.interactive([]string{"p2", "p4"})
 	check("pick", h.run("project", "enable"), "project/p1 would_update disabled", "project/p3 would_update disabled",
-		"project/p4 would_update enabled", "project/p4 would_update default")
+		"project/p4 would_update enabled")
 	// The cached sets were not made due: the next list is served by them.
 	h.nonInteractive()
 	h.rt.Flags.DryRun = false
@@ -1407,29 +1323,27 @@ func TestHelpOfNameLookupsNamesProjectAmbiguity(t *testing.T) {
 	}
 }
 
-// Disabling the default project when one other project stays enabled: the
-// non-interactive flow still needs --default (nothing is assumed), the
-// interactive flow makes the one that stays the default without a
-// question. Without a project id use and enable list the visible projects,
-// which --offline cannot.
-func TestProjectDisableDefaultWithOneLeft(t *testing.T) {
+// Disabling the home project when one other project stays enabled asks
+// nothing, in scripts or on a terminal. Without a project id enable lists
+// the visible projects, which --offline cannot.
+func TestProjectDisableHomeProject(t *testing.T) {
 	h, _ := multiDNS(t)
 	h.nonInteractive()
-	err := h.run("project", "disable", "p1")
-	if exitClass(err) != "usage" || !has(err, "--default <id>", "one of: p2") || h.labProjects() != "p1 []" {
-		t.Fatalf("non-interactive disable of the default = %v, %s", err, h.labProjects())
+	if err := h.run("project", "disable", "p1"); err != nil || h.labProjects() != "p1 [p1]" {
+		t.Fatalf("non-interactive disable of the home project = %v, %s", err, h.labProjects())
 	}
 	p := h.interactive()
-	if err := h.run("project", "disable", "p1"); err != nil || h.labProjects() != "p2 [p1]" || !strings.Contains(h.stderr.String(), "project p2 is now the default project") {
-		t.Fatalf("interactive disable of the default = %v, %s / %s", err, h.labProjects(), h.stderr.String())
+	if err := h.run("project", "enable", "p1"); err != nil || h.labProjects() != "p1 []" {
+		t.Fatalf("enable = %v, %s", err, h.labProjects())
+	}
+	if err := h.run("project", "disable", "p1"); err != nil || h.labProjects() != "p1 [p1]" || strings.Contains(h.stderr.String(), "default") {
+		t.Fatalf("interactive disable of the home project = %v, %s / %s", err, h.labProjects(), h.stderr.String())
 	}
 	if len(p.Asked) != 0 {
 		t.Errorf("asked %v", p.Titles())
 	}
 	h.rt.Flags.Offline = true
-	for _, sub := range []string{"use", "enable"} {
-		if err := h.run("project", sub); exitClass(err) != "offline" {
-			t.Errorf("project %s --offline without an id = %v", sub, err)
-		}
+	if err := h.run("project", "enable"); exitClass(err) != "offline" {
+		t.Errorf("project enable --offline without an id = %v", err)
 	}
 }

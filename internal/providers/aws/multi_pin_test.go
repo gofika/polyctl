@@ -84,9 +84,15 @@ func TestAccountFlagKeepsTheProfileItNames(t *testing.T) {
 	}
 }
 
-func TestDefaultAccountNamedDisabledIsKept(t *testing.T) {
+// The account of the home profile is disabled like any other: no account
+// is a default that would have to stay enabled.
+func TestHomeAccountCanBeDisabled(t *testing.T) {
 	h := newMultiHarness(t, app.Flags{})
 	ctx := context.Background()
+	h.setMeta(metaDisabledAccounts, acctMain)
+	if keepAccount(ctx, h.rt, "lab", acctMain) || !accountDisabled(ctx, h.rt, "lab", acctMain) {
+		t.Error("the rows of the disabled home account are kept")
+	}
 	c, _, err := openClient(ctx, h.rt)
 	if err != nil {
 		t.Fatal(err)
@@ -94,20 +100,8 @@ func TestDefaultAccountNamedDisabledIsKept(t *testing.T) {
 	if _, err := c.enabledAccounts(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// A hand edit names the default account among the disabled ones.
-	h.setMeta(metaDisabledAccounts, acctMain)
-	if !keepAccount(ctx, h.rt, "lab", acctMain) || accountDisabled(ctx, h.rt, "lab", acctMain) {
-		t.Error("the rows of the default account are left out")
-	}
-	c, _, err = openClient(ctx, h.rt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.enabledAccounts(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if c.cov.isDisabled(acctMain) || !c.cacheable(ctx) {
-		t.Error("the default account counts as disabled")
+	if !c.cov.isDisabled(acctMain) {
+		t.Error("the disabled home account counts as enabled")
 	}
 }
 

@@ -151,6 +151,9 @@ func tgArg(ctx context.Context, rt *app.Runtime, args []string, region string) (
 	if err != nil {
 		return nil, err
 	}
+	if err := s.newAccount(ctx, rt, region, "the target group"); err != nil {
+		return nil, err
+	}
 	v, err := pickTG(ctx, rt, s, "<name|arn>", "target group", false, nil)
 	if err != nil {
 		return nil, err

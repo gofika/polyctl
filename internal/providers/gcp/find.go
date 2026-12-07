@@ -149,7 +149,7 @@ type ForwardingRule struct {
 	ID   string `json:"id" yaml:"id"`
 	Name string `json:"name" yaml:"name"`
 	// Project is the project of the rule (empty in rows stored before an
-	// account could hold several: the default project).
+	// account could hold several: the home project).
 	Project             string `json:"project,omitempty" yaml:"project,omitempty"`
 	Region              string `json:"region,omitempty" yaml:"region,omitempty"`
 	IPAddress           string `json:"ip_address" yaml:"ip_address"`
@@ -302,7 +302,7 @@ type StaticAddress struct {
 	ID   string `json:"id" yaml:"id"`
 	Name string `json:"name" yaml:"name"`
 	// Project is the project of the address (empty in rows stored before
-	// an account could hold several: the default project).
+	// an account could hold several: the home project).
 	Project      string   `json:"project,omitempty" yaml:"project,omitempty"`
 	Region       string   `json:"region,omitempty" yaml:"region,omitempty"`
 	Address      string   `json:"address" yaml:"address"`
@@ -423,7 +423,7 @@ func matchedIface(i Instance, m *platform.FindMatch) *NetIface {
 }
 
 // DescribeMatch fills a find match from the stored data. Its project is
-// the one the row carries, or the default project of the account for a
+// the one the row carries, or the home project of the account for a
 // row stored before rows carried it.
 func (*provider) DescribeMatch(meta map[string]string, m *platform.FindMatch) error {
 	project := func(p string) string {
@@ -511,7 +511,7 @@ const consoleBase = "https://console.cloud.google.com"
 // links to the resource using it; one used by nothing has no page.
 func (*provider) ConsoleURL(meta map[string]string, m *platform.FindMatch) string {
 	// The project of the match, set by DescribeMatch from its row; the
-	// default project of the account otherwise.
+	// home project of the account otherwise.
 	project := m.Project
 	if project == "" {
 		project = meta[metaProject]

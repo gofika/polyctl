@@ -15,12 +15,14 @@ import (
 // A Cloudflare login works on every account its credentials see, the ones
 // created later included, unless an account was disabled: the metadata
 // "disabled_accounts" (comma-separated ids) holds the disabled ones, and
-// nothing else is stored about the others. The default account, stored as
-// "account_id" (its name as "account_name"), is the one a command works on
-// when nothing names an account; it is always enabled. A login without a
-// default account (credentials that could not list accounts when it was
-// made) is unbound: it covers the same, and needs --account where a single
-// account is required.
+// nothing else is stored about the others. No account is a default: a
+// command that creates a zone asks for the account (app.ChoosePlace).
+//
+// "account_id" (its name as "account_name") is the one account a login
+// stores for credentials that cannot list their accounts, so that a
+// request that names no account still has one; polyctl 0.x stored it as
+// the default account of every login, and such a login still reads it so.
+// It is never the account a create goes to without asking.
 //
 // The metadata "accounts" held the accounts selected for a login while it
 // had a selection. It is not read any more, and is dropped the next time
@@ -46,42 +48,27 @@ func splitAccounts(s string) []string {
 }
 
 // disabledAccounts returns the disabled accounts of a login from its
-// metadata, in stored order. The default account is never among them: a
-// configuration edited by hand cannot disable it.
+// metadata, in stored order.
 func disabledAccounts(meta map[string]string) []string {
-	def := strings.TrimSpace(meta[metaAccountID])
-	var out []string
-	for _, a := range splitAccounts(meta[metaDisabledAccounts]) {
-		if a != def {
-			out = append(out, a)
-		}
-	}
-	return out
+	return splitAccounts(meta[metaDisabledAccounts])
 }
 
-// setAccounts writes the default account and the disabled accounts into
-// meta: the disabled ones sorted and without the default, the key absent
-// when there is none. The name is that of the default account; an unknown
-// name removes the stored one, and a login without a default account
-// stores neither. The former selection is dropped.
-func setAccounts(meta map[string]string, def account, disabled []string) {
-	if def.ID != "" {
-		meta[metaAccountID] = def.ID
-	} else {
-		delete(meta, metaAccountID)
+// storedAccount is the account a login stored (see above), "" when it
+// stores none or it is disabled.
+func storedAccount(meta map[string]string) string {
+	id := strings.TrimSpace(meta[metaAccountID])
+	if id == "" || slices.Contains(disabledAccounts(meta), id) {
+		return ""
 	}
-	if def.ID != "" && def.Name != "" {
-		meta[metaAccountName] = def.Name
-	} else {
-		delete(meta, metaAccountName)
-	}
+	return id
+}
+
+// setDisabled writes the disabled accounts into meta, sorted, the key
+// absent when there is none. The former selection is dropped; the stored
+// account is left as it is.
+func setDisabled(meta map[string]string, disabled []string) {
 	delete(meta, legacyAccounts)
-	var list []string
-	for _, a := range splitAccounts(strings.Join(disabled, ",")) {
-		if a != def.ID {
-			list = append(list, a)
-		}
-	}
+	list := splitAccounts(strings.Join(disabled, ","))
 	if len(list) == 0 {
 		delete(meta, metaDisabledAccounts)
 		return
@@ -91,7 +78,7 @@ func setAccounts(meta map[string]string, def account, disabled []string) {
 }
 
 // checkAccountID refuses what cannot be an account id where one is given
-// (--set account_id, --set disabled_accounts, account use/enable/disable).
+// (--set account_id, --set disabled_accounts, account enable/disable).
 func checkAccountID(id string) error {
 	if id == "" || strings.ContainsAny(id, "/|, \t\r\n") {
 		return fmt.Errorf("%q is not an account id", id)
@@ -120,7 +107,7 @@ func (a *api) pin(id string) *api {
 	return &cp
 }
 
-// unbound reports a login without a default account, not pinned to one by
+// unbound reports a login that stores no account, not pinned to one by
 // --account: where a single account is needed it has none to offer.
 func (a *api) unbound() bool { return !a.pinned && a.accountID == "" }
 
@@ -195,8 +182,8 @@ func (a *api) zonesNamed(ctx context.Context, name string) ([]apiZone, error) {
 // clientMemo is what the copies of one opened client (inAccount, pin)
 // share for the run.
 type clientMemo struct {
-	// def is the default account of the login, which a copy bound to
-	// another account (inAccount) no longer names.
+	// def is the account the login stores (storedAccount), which a copy
+	// bound to another account (inAccount) no longer names.
 	def string
 	mu  sync.Mutex
 	// zones is the listing the zone sync read, kept for the record sync
@@ -236,10 +223,10 @@ func (c *Client) takeZones() ([]apiZone, bool) {
 //
 //   - pinned by --account: that account;
 //   - the accounts the credentials list, minus the disabled ones, the
-//     default account first and the others by id;
-//   - credentials that may not list accounts, or list none: the default
-//     account alone, and for a login without one the only account
-//     r2Account finds (its error otherwise).
+//     account the login stores first and the others by id;
+//   - credentials that may not list accounts, or list none: the account
+//     the login stores alone, and for a login without one the only
+//     account r2Account finds (its error otherwise).
 //
 // A listing that fails for another reason is the error.
 func (c *Client) enabledAccounts(ctx context.Context) ([]string, error) {
@@ -277,7 +264,7 @@ func (c *Client) enabledAccounts(ctx context.Context) ([]string, error) {
 	case def != "":
 		ids = []string{def}
 	case err != nil:
-		return nil, fmt.Errorf("cloudflare profile %q has no default account and cannot list its accounts: %w", c.profile.Name, err)
+		return nil, fmt.Errorf("cloudflare profile %q cannot list its accounts (name one with --account <id>): %w", c.profile.Name, err)
 	default:
 		return nil, fmt.Errorf("%w: cloudflare profile %q sees no account", platform.ErrNotFound, c.profile.Name)
 	}

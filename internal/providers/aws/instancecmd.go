@@ -149,8 +149,8 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, region string, a
 }
 
 // hitScope is the index of the scope of a cached row of profile and
-// account ("" for a row stored before rows carried it: the default
-// account, the first scope of the profile), -1 when the call does not
+// account ("" for a row stored before rows carried it: the first scope of
+// the profile), -1 when the call does not
 // cover it.
 func hitScope(scopes []scope, profile, account string) int {
 	first := -1
@@ -171,8 +171,8 @@ func hitScope(scopes []scope, profile, account string) int {
 	return -1
 }
 
-// openProfile opens the AWS client of a profile: the client of the default
-// account of its login, or of the account --account names.
+// openProfile opens the AWS client of a profile: the client of the account
+// --account names, else of its login (see openClient).
 func openProfile(ctx context.Context, rt *app.Runtime, profile string) (*client, error) {
 	c, _, err := rt.Open(ctx, profile, platform.AWS)
 	if err != nil {
@@ -865,6 +865,9 @@ A name that an instance of the region already has is refused.`,
 
 			c, prof, err := openClient(ctx, rt)
 			if err != nil {
+				return err
+			}
+			if c, err = newAccount(ctx, rt, c, "the new instance"); err != nil {
 				return err
 			}
 			region = c.regionOr(region)

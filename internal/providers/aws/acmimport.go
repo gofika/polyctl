@@ -1,9 +1,11 @@
 package aws
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -171,6 +173,24 @@ An expired certificate is refused.`),
 				return err
 			}
 			c, err := openAccount(ctx, rt, profile, arnRef.Account)
+			if err != nil {
+				return err
+			}
+			switch regionFlag := region; {
+			case arn != "":
+			case asNew:
+				c, err = newAccount(ctx, rt, c, "the new certificate")
+			default:
+				// A certificate imported before for the domain is
+				// re-imported in its account; a new one goes to the account
+				// a create goes to.
+				c, err = ensureAccount(ctx, rt, c, "imported certificate", domain, func(ctx context.Context, ac *client) (bool, error) {
+					certs, err := ac.ListCertificates(ctx, platform.CertificateFilter{Region: ac.regionOr(regionFlag), KeyTypes: acmSyncKeyTypes})
+					return slices.ContainsFunc(certs, func(e platform.Certificate) bool {
+						return e.Type == acmImported && e.Status != acmExpired && certMatchesDomain(e, domain)
+					}), err
+				})
+			}
 			if err != nil {
 				return err
 			}

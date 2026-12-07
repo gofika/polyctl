@@ -445,7 +445,7 @@ func lbScopes(ctx context.Context, rt *app.Runtime, ref string) ([]scope, error)
 			if err != nil {
 				return nil, err
 			}
-			def := defaultProject(rt, a.Profile)
+			def := homeProject(rt, a.Profile)
 			for _, r := range rows {
 				var fr ForwardingRule
 				if r.Name != ref && (r.Decode(&fr) != nil || fr.LoadBalancer != ref) {

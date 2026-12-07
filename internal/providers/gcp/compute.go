@@ -15,7 +15,7 @@ type Instance struct {
 	Name string `json:"name" yaml:"name"`
 	ID   string `json:"id" yaml:"id"`
 	// Project is the project of the instance (empty in rows stored before
-	// an account could hold several: the default project).
+	// an account could hold several: the home project).
 	Project           string            `json:"project,omitempty" yaml:"project,omitempty"`
 	Zone              string            `json:"zone" yaml:"zone"`
 	MachineType       string            `json:"machine_type" yaml:"machine_type"`

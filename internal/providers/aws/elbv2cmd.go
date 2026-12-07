@@ -92,7 +92,8 @@ func (s *lbScope) where() string { return placeOf(s.c, s.profile, s.region) }
 // ARN ref (another --region is a usage error), else --region, else the
 // profile's. The account of an ARN is the one it names, in the login that
 // reaches it (unless --profile or --account is given); otherwise the
-// default account of the selected profile, or the account of --account.
+// client of the login (or of the account of --account), which the callers
+// move to one account (lbScope.newAccount, lbScope.findAccount).
 func openELBScope(ctx context.Context, rt *app.Runtime, region, ref string) (*lbScope, error) {
 	if rt.Flags.Offline {
 		return nil, app.ErrOffline
@@ -207,6 +208,14 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string) (*lbSco
 		s, err := openELBScope(ctx, rt, region, ref)
 		if err != nil {
 			return nil, nil, err
+		}
+		if !isELBARN(ref, "loadbalancer") && s.c.multi() {
+			if err := s.findAccount(ctx, rt, region, "load balancer", ref, func(ctx context.Context, ac *client, region string) (bool, error) {
+				lb, err := find(&lbScope{c: ac, profile: s.profile, region: region})
+				return lb != nil, err
+			}); err != nil {
+				return nil, nil, err
+			}
 		}
 		lb, err := find(s)
 		if err != nil {
@@ -886,6 +895,9 @@ its target groups and listeners, use "load-balancer ensure".`),
 			if err != nil {
 				return err
 			}
+			if err := s.newAccount(ctx, rt, region, "the new load balancer"); err != nil {
+				return err
+			}
 			if err := askLBCreate(ctx, rt, s, &name, &typ, &subnets, &sgs, cmd.Flags().Changed("sg")); err != nil {
 				return err
 			}
@@ -1268,4 +1280,30 @@ func deleteTGAfterLB(ctx context.Context, rt *app.Runtime, s *lbScope, tg platfo
 	rt.Infof("warning: target group %s was not deleted: %v", tg.Name, err)
 	ch.Action, ch.Detail = platform.Failed, err.Error()
 	return ch
+}
+
+// newLBAccount moves s to the account something new is created in
+// (newAccount), keeping --region (region; "" is the region of the
+// account).
+func (s *lbScope) newAccount(ctx context.Context, rt *app.Runtime, region, what string) error {
+	ac, err := newAccount(ctx, rt, s.c, what)
+	if err != nil {
+		return err
+	}
+	s.c, s.region = ac, ac.regionOr(region)
+	return nil
+}
+
+// findAccount moves s to the enabled account that holds what named ref,
+// which exists tells (findAccount), each account asked in region (else its
+// own region).
+func (s *lbScope) findAccount(ctx context.Context, rt *app.Runtime, region, what, ref string, exists func(ctx context.Context, ac *client, region string) (bool, error)) error {
+	ac, err := findAccount(ctx, rt, s.c, what, ref, func(ctx context.Context, ac *client) (bool, error) {
+		return exists(ctx, ac, ac.regionOr(region))
+	})
+	if err != nil {
+		return err
+	}
+	s.c, s.region = ac, ac.regionOr(region)
+	return nil
 }

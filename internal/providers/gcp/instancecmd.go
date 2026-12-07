@@ -68,7 +68,7 @@ func gcpAccounts(rt *app.Runtime) ([]config.AccountRef, error) {
 }
 
 // openProfile opens the GCP client of a profile for a command: bound to
-// the default project of the account, or, with --project, pinned to that
+// the home project of the account, or, with --project, pinned to that
 // one.
 func openProfile(ctx context.Context, rt *app.Runtime, profile string) (*client, error) {
 	c, err := openAccount(ctx, rt, profile)
@@ -82,7 +82,7 @@ func openProfile(ctx context.Context, rt *app.Runtime, profile string) (*client,
 }
 
 // openAccount opens the GCP client of a profile as the inventory sync
-// uses it: bound to the default project, whatever --project says.
+// uses it: bound to the home project, whatever --project says.
 func openAccount(ctx context.Context, rt *app.Runtime, profile string) (*client, error) {
 	c, _, err := rt.Open(ctx, profile, platform.GCP)
 	if err != nil {
@@ -123,7 +123,7 @@ func inventoryInstanceHits(ctx context.Context, rt *app.Runtime, accounts []conf
 			if err != nil {
 				return nil, err
 			}
-			def := defaultProject(rt, a.Profile)
+			def := homeProject(rt, a.Profile)
 			for _, r := range rows {
 				var in Instance
 				if err := r.Decode(&in); err != nil {
@@ -1008,6 +1008,9 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 
 	c, err := openProfile(ctx, rt, profile)
 	if err != nil {
+		return err
+	}
+	if c, err = newProject(ctx, rt, c, "the new instance"); err != nil {
 		return err
 	}
 	if o.zone == "" {

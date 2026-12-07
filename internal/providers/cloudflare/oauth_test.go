@@ -747,7 +747,7 @@ func TestLoginHelpPresentsBrowserLogin(t *testing.T) {
 		"token An API token you create in the dashboard (the default in scripts).",
 		"method=oauth|token how to log in",
 		"On a terminal: The login asks how to log in, listing every method and what it covers: in the browser (preselected at a first login) or with an API token, and the token of " + tokenEnv + " when it is set. --set method answers the question.",
-		"A later login keeps the default account and the disabled accounts, and the method unless a token or --set method is given.",
+		"A later login keeps the disabled accounts, and the method unless a token or --set method is given.",
 		"In scripts: Pass the token in " + tokenEnv + " or with --set token=-; an account that was approved in the browser changes to that token.",
 	} {
 		if !strings.Contains(h, want) {
@@ -836,96 +836,92 @@ func TestOAuthLoginIsInteractiveDefault(t *testing.T) {
 func TestOAuthLoginSeveralAccounts(t *testing.T) {
 	e := newOAuthEnv(t)
 	e.cf.accounts = append(e.cf.accounts, map[string]any{"id": "acc2", "name": "Beta", "type": "standard"})
-	// --set account_id picks one without a question.
-	res, _, err := e.login(t, context.Background(), map[string]string{"method": "oauth", "account_id": "acc2"}, nil, e.browser(t, nil))
-	if err != nil || res.Metadata[metaAccountID] != "acc2" || res.Metadata[metaAccountName] != "Beta" {
-		t.Fatalf("--set account_id: %v %+v", err, res)
+	// An authorization that lists several accounts stores none: --set
+	// account_id is checked and said not to be stored.
+	res, stderrText, err := e.login(t, context.Background(), map[string]string{"method": "oauth", "account_id": "acc2"}, nil, e.browser(t, nil))
+	if _, ok := res.Metadata[metaAccountID]; err != nil || ok || !strings.Contains(stderrText, "--set account_id is not stored") {
+		t.Fatalf("--set account_id: %v %+v %q", err, res, stderrText)
 	}
 	// One that the authorization does not cover is an error.
 	if _, _, err := e.login(t, context.Background(), map[string]string{"method": "oauth", "account_id": "nope"}, nil, e.browser(t, nil)); err == nil || !strings.Contains(err.Error(), "not visible to this authorization") {
 		t.Fatalf("unknown account: %v", err)
 	}
-	// --set disabled_accounts keeps accounts out; the default account
-	// cannot be one of them.
-	res, _, err = e.login(t, context.Background(), map[string]string{"method": "oauth", "account_id": "acc1", "disabled_accounts": "acc2,acc9"}, nil, e.browser(t, nil))
-	if err != nil || res.Metadata[metaAccountID] != "acc1" || res.Metadata[metaDisabledAccounts] != "acc2,acc9" {
+	// --set disabled_accounts keeps accounts out, any of them, as long as
+	// one stays enabled.
+	res, _, err = e.login(t, context.Background(), map[string]string{"method": "oauth", "disabled_accounts": "acc1,acc9"}, nil, e.browser(t, nil))
+	if err != nil || res.Metadata[metaDisabledAccounts] != "acc1,acc9" {
 		t.Fatalf("--set disabled_accounts: %v %+v", err, res)
 	}
-	if res.Label != "ops@example.com (account Acme; 2 disabled)" {
+	if res.Label != "ops@example.com (2 disabled)" {
 		t.Errorf("label = %q", res.Label)
 	}
-	if _, _, err := e.login(t, context.Background(), map[string]string{"method": "oauth", "account_id": "acc1", "disabled_accounts": "acc1"}, nil, e.browser(t, nil)); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "the default account, which is always enabled") {
-		t.Fatalf("the default account disabled: %v", err)
+	if _, _, err := e.login(t, context.Background(), map[string]string{"method": "oauth", "disabled_accounts": "acc1,acc2"}, nil, e.browser(t, nil)); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "disables every account") {
+		t.Fatalf("every account disabled: %v", err)
 	}
-	// Otherwise the interactive flow asks which account is the default,
-	// and nothing else: every account is enabled.
-	ask := func(stdin string, existing map[string]string) (*platform.LoginResult, string, error) {
+	// The interactive flow asks nothing about the accounts: every account
+	// is enabled, and none is a default.
+	ask := func(existing map[string]string) (*platform.LoginResult, string, error) {
 		var stderr bytes.Buffer
 		res, err := e.p.Login(context.Background(), platform.LoginInput{
 			ProfileName: "work", Interactive: true, Options: map[string]string{"method": "oauth"}, Existing: existing,
-			Stdin: strings.NewReader(stdin), Stdout: &bytes.Buffer{}, Stderr: &stderr, OpenBrowser: e.browser(t, nil),
+			Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &stderr, OpenBrowser: e.browser(t, nil),
 		})
 		return res, stderr.String(), err
 	}
-	res, stderrText, err := ask("2\n", nil)
-	if err != nil || res.Metadata[metaAccountID] != "acc2" || res.Metadata[metaAccountName] != "Beta" || !strings.Contains(stderrText, "Default account (new zones are created there; every account is synced unless disabled)") {
-		t.Fatalf("the default asked: %v %+v %q", err, res, stderrText)
+	res, stderrText, err = ask(nil)
+	if err != nil {
+		t.Fatalf("interactive: %v %q", err, stderrText)
 	}
-	for _, key := range []string{legacyAccounts, metaDisabledAccounts} {
+	for _, key := range []string{legacyAccounts, metaDisabledAccounts, metaAccountID} {
 		if _, ok := res.Metadata[key]; ok {
 			t.Errorf("a first login stores %s: %+v", key, res.Metadata)
 		}
 	}
-	if strings.Contains(stderrText, "accounts to work on") {
-		t.Errorf("the accounts are asked: %q", stderrText)
+	if strings.Contains(stderrText, "Default account") {
+		t.Errorf("a default account is asked: %q", stderrText)
 	}
 	if !strings.Contains(stderrText, "2 accounts are enabled (everything the authorization sees)") || !strings.Contains(stderrText, "polyctl cloudflare account enable") {
 		t.Errorf("the login does not say what is enabled: %q", stderrText)
 	}
-	if res.Label != "ops@example.com (account Beta)" {
+	if res.Label != "ops@example.com" {
 		t.Errorf("label = %q", res.Label)
 	}
-	// A later login keeps the default account and the disabled accounts
-	// without a question, and drops the selection of a login made before.
+	// A later login keeps the disabled accounts without a question, drops
+	// the selection of a login made before and the default account of an
+	// earlier version.
 	prev := map[string]string{metaMethod: "oauth", metaAccountID: "acc2", legacyAccounts: "acc2,acc1", metaDisabledAccounts: "acc1"}
-	res, stderrText, err = ask("", prev)
-	if err != nil || res.Metadata[metaAccountID] != "acc2" || res.Metadata[metaDisabledAccounts] != "acc1" || !strings.Contains(stderrText, "default account acc2 kept (change it with polyctl cloudflare account use)") {
+	res, stderrText, err = ask(prev)
+	if err != nil || res.Metadata[metaDisabledAccounts] != "acc1" {
 		t.Fatalf("a later login: %v %+v %q", err, res, stderrText)
 	}
-	if _, ok := res.Metadata[legacyAccounts]; ok || strings.Contains(stderrText, "Default account (") {
-		t.Fatalf("a later login asks, or keeps the selection: %+v %q", res.Metadata, stderrText)
+	if _, ok := res.Metadata[legacyAccounts]; ok {
+		t.Fatalf("a later login keeps the selection: %+v", res.Metadata)
 	}
-	if res.Label != "ops@example.com (account Beta; 1 disabled)" {
+	if _, ok := res.Metadata[metaAccountID]; ok {
+		t.Fatalf("a later login keeps the default account: %+v", res.Metadata)
+	}
+	if res.Label != "ops@example.com (1 disabled)" {
 		t.Errorf("label = %q", res.Label)
 	}
 	// --set disabled_accounts given empty disables nothing any more.
-	res, _, err = e.login(t, context.Background(), map[string]string{"method": "oauth", "account_id": "acc2", "disabled_accounts": ""}, prev, e.browser(t, nil))
+	res, _, err = e.login(t, context.Background(), map[string]string{"method": "oauth", "disabled_accounts": ""}, prev, e.browser(t, nil))
 	if _, ok := res.Metadata[metaDisabledAccounts]; err != nil || ok {
 		t.Fatalf("--set disabled_accounts=: %v %+v", err, res)
 	}
-	// A new default account that was disabled is enabled.
-	res, _, err = e.login(t, context.Background(), map[string]string{"method": "oauth", "account_id": "acc1"}, prev, e.browser(t, nil))
-	if _, ok := res.Metadata[metaDisabledAccounts]; err != nil || ok || res.Metadata[metaAccountID] != "acc1" {
-		t.Fatalf("the disabled account as the default: %v %+v", err, res)
-	}
-	// The default account of the previous login is not a reason to fail
-	// when the person approved another one this time: it is said, and the
-	// only account left is used. A disabled account that is gone stays
-	// disabled.
+	// An authorization of one account stores it; a disabled account that
+	// is gone stays disabled.
 	e.cf.accounts = e.cf.accounts[:1]
-	res, stderrText, err = ask("", map[string]string{metaMethod: "oauth", metaAccountID: "acc2", metaDisabledAccounts: "acc9"})
-	if err != nil || res.Metadata[metaAccountID] != "acc1" || res.Metadata[metaDisabledAccounts] != "acc9" || !strings.Contains(stderrText, "not covered by this authorization") {
-		t.Fatalf("previous account gone: %v %+v %q", err, res, stderrText)
+	res, _, err = ask(map[string]string{metaMethod: "oauth", metaAccountID: "acc2", metaDisabledAccounts: "acc9"})
+	if err != nil || res.Metadata[metaAccountID] != "acc1" || res.Metadata[metaDisabledAccounts] != "acc9" {
+		t.Fatalf("one account: %v %+v", err, res)
 	}
 }
 
 // What --set says of the accounts is refused before the browser is opened:
-// an id that cannot be one, and a default account that is named as
-// disabled.
+// an id that cannot be one.
 func TestOAuthLoginChecksAccountOptionsBeforeTheBrowser(t *testing.T) {
 	e := newOAuthEnv(t)
 	for opts, want := range map[*map[string]string]string{
-		{"account_id": "acc1", "disabled_accounts": "acc1,acc2"}: "--set disabled_accounts names acc1, the default account",
 		{"account_id": "acc1", "disabled_accounts": "not an id"}: "--set disabled_accounts=<id>,<id>,...",
 		{"account_id": "not an id"}:                              "--set account_id=<id>",
 	} {

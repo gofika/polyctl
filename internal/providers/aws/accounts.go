@@ -22,17 +22,20 @@ import (
 // files AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE name), read when
 // used: a profile added later is covered without a new login. All of them
 // are enabled unless the user disabled them; only the disabled ones are
-// stored, by account id, as the metadata "disabled_accounts", next to the
-// default profile, "aws_profile", whose account is the default account and
-// always enabled.
+// stored, by account id, as the metadata "disabled_accounts". No account is
+// a default: a create asks for its account (newAccount). The metadata
+// "aws_profile" is the home profile of the login: the one it checked, whose
+// credentials the opened client holds until a command moves it to an
+// account (whoami answers for it). Earlier versions made it the default
+// profile; its account is enabled or disabled like any other.
 //
 // Which account a profile reaches is asked of sts GetCallerIdentity and
 // remembered in the memo of the login (the inventory database), so that a
 // command does not ask every profile each time and the commands that read
 // the inventory alone know the accounts too. Several profiles that reach
 // one account (two roles in it) cover it once; the profile used for it is
-// the default profile when it reaches it, else the first by name whose last
-// check succeeded (accountsOf).
+// the first by name whose last check succeeded (accountsOf), whatever the
+// home profile is.
 //
 // The logins with method=sso and method=keys reach one account. They are
 // a source of one reach (singleSource); a later source could list the
@@ -253,11 +256,10 @@ type awsAccount struct {
 }
 
 // accountsOf groups the profiles by the account they reach. The profile
-// used for an account is def, when it reaches it, else the first by name
-// whose last check succeeded, else the first by name. The accounts come
-// with the default account first, then by id. Profiles whose account is not
-// known are returned apart.
-func accountsOf(profiles []memoProfile, def string) (accounts []awsAccount, unknown []memoProfile) {
+// used for an account is the first by name whose last check succeeded,
+// else the first by name. The accounts come by id. Profiles whose account
+// is not known are returned apart.
+func accountsOf(profiles []memoProfile) (accounts []awsAccount, unknown []memoProfile) {
 	byID := map[string][]memoProfile{}
 	for _, p := range profiles {
 		if p.Account == "" {
@@ -266,18 +268,11 @@ func accountsOf(profiles []memoProfile, def string) (accounts []awsAccount, unkn
 		}
 		byID[p.Account] = append(byID[p.Account], p)
 	}
-	defAccount := ""
 	for id, ps := range byID {
 		sort.Slice(ps, func(i, j int) bool { return ps[i].Name < ps[j].Name })
-		chosen := slices.IndexFunc(ps, func(p memoProfile) bool { return p.Name == def })
-		if chosen < 0 {
-			chosen = slices.IndexFunc(ps, func(p memoProfile) bool { return p.Error == "" })
-		}
+		chosen := slices.IndexFunc(ps, func(p memoProfile) bool { return p.Error == "" })
 		if chosen < 0 {
 			chosen = 0
-		}
-		if ps[chosen].Name == def {
-			defAccount = id
 		}
 		a := awsAccount{id: id, profile: ps[chosen].Name, region: ps[chosen].Region, profiles: []string{ps[chosen].Name}}
 		for i, p := range ps {
@@ -287,12 +282,7 @@ func accountsOf(profiles []memoProfile, def string) (accounts []awsAccount, unkn
 		}
 		accounts = append(accounts, a)
 	}
-	sort.Slice(accounts, func(i, j int) bool {
-		if (accounts[i].id == defAccount) != (accounts[j].id == defAccount) {
-			return accounts[i].id == defAccount
-		}
-		return accounts[i].id < accounts[j].id
-	})
+	sort.Slice(accounts, func(i, j int) bool { return accounts[i].id < accounts[j].id })
 	return accounts, unknown
 }
 
@@ -323,7 +313,7 @@ type coverage struct {
 	// profile names the polyctl profile in messages.
 	profile string
 	src     accountSource
-	// def is the default profile of a profile login (aws_profile).
+	// def is the home profile of a profile login (aws_profile).
 	def string
 	// disabled are the account ids the user disabled.
 	disabled []string
@@ -331,7 +321,7 @@ type coverage struct {
 	// applies to every account. "" uses the region of each profile.
 	region string
 	memo   platform.Memo
-	// defClient is the client of the default profile, which Open returns.
+	// defClient is the client of the home profile, which Open returns.
 	defClient *client
 
 	mu sync.Mutex
@@ -373,7 +363,7 @@ func (cov *coverage) resolve(ctx context.Context, refresh, live bool) ([]awsAcco
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	cov.accounts, cov.unknown = accountsOf(profiles, cov.def)
+	cov.accounts, cov.unknown = accountsOf(profiles)
 	cov.resolved = true
 	return cov.accounts, cov.unknown, nil
 }
@@ -390,23 +380,9 @@ func (cov *coverage) account(id string) (awsAccount, bool) {
 	return awsAccount{}, false
 }
 
-// isDisabled reports whether the user disabled account id. The default
-// account is never disabled, even when the list names it (a hand edit).
+// isDisabled reports whether the user disabled account id.
 func (cov *coverage) isDisabled(id string) bool {
-	if cov == nil || !slices.Contains(cov.disabled, id) {
-		return false
-	}
-	if cov.defClient != nil {
-		accountMu.Lock()
-		def := cov.defClient.account
-		accountMu.Unlock()
-		if def == id {
-			return false
-		}
-	}
-	cov.mu.Lock()
-	defer cov.mu.Unlock()
-	return !slices.ContainsFunc(cov.accounts, func(a awsAccount) bool { return a.id == id && a.profile == cov.def })
+	return cov != nil && slices.Contains(cov.disabled, id)
 }
 
 // takeNote returns the profiles whose account is not known, once per run:

@@ -850,7 +850,7 @@ func TestLoginServiceAccount(t *testing.T) {
 		}
 	}
 	// The fake lists two projects: both are enabled, which the label says.
-	if res.Label != "sa@proj.iam.gserviceaccount.com (default project proj; 2 projects enabled)" {
+	if res.Label != "sa@proj.iam.gserviceaccount.com (2 projects enabled)" {
 		t.Errorf("label: %q", res.Label)
 	}
 	if f.tokens == 0 || f.countRequests("managedZones") == 0 {
@@ -938,64 +938,67 @@ func TestLoginADC(t *testing.T) {
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", keyPath)
 	p := &provider{}
 
-	// The credentials see two projects and the ADC project is neither: the
-	// default is asked (without a picker, as a numbered list), and nothing
-	// else. Both projects are enabled, which is said.
-	in, errBuf := loginInput("2\n", nil)
+	// The credentials see two projects and the ADC project is neither:
+	// nothing is asked, both projects are enabled, which is said, and the
+	// first listed is the home project the credentials are checked with.
+	in, errBuf := loginInput("", nil)
 	res, err := p.Login(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Metadata["method"] != methodADC || res.Metadata["project"] != "proj" || res.Metadata["email"] != "me@example.com" {
+	if res.Metadata["method"] != methodADC || res.Metadata["project"] != "other" || res.Metadata["email"] != "me@example.com" {
 		t.Errorf("metadata: %+v / %s", res.Metadata, errBuf.String())
 	}
 	if len(res.Metadata) != 3 {
-		t.Errorf("a login stores the default project and no list of projects: %+v", res.Metadata)
+		t.Errorf("a login stores the home project and no list of projects: %+v", res.Metadata)
 	}
 	if len(res.Secret) != 0 {
 		t.Errorf("adc must not store secrets: %v", res.Secret)
 	}
-	if out := errBuf.String(); !strings.Contains(out, "Default project (new resources are created there; every project is synced unless disabled)") ||
-		strings.Contains(out, "projects to work on") ||
+	if out := errBuf.String(); strings.Contains(out, "Default project") || strings.Contains(out, "default") ||
 		!strings.Contains(out, "2 projects are enabled (everything the credentials see); choose which ones stay enabled with polyctl gcp project enable") {
-		t.Errorf("project prompt: %s", out)
+		t.Errorf("login said: %s", out)
 	}
-	if res.Label != "me@example.com (default project proj; 2 projects enabled)" {
+	if res.Label != "me@example.com (2 projects enabled)" {
 		t.Errorf("label = %q", res.Label)
 	}
 	// The other projects are not probed at a login.
-	if n := f.countRequests("/projects/other/"); n != 0 {
-		t.Errorf("the login asked the project that is not the default %d time(s)", n)
+	if n := f.countRequests("/projects/proj/"); n != 0 {
+		t.Errorf("the login asked the project that is not the home project %d time(s)", n)
 	}
 
-	// --set project skips the prompt entirely.
+	// --set project names the home project.
 	in, _ = loginInput("", map[string]string{"project": "proj"})
-	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || res.Label != "me@example.com (default project proj; 2 projects enabled)" {
+	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || res.Label != "me@example.com (2 projects enabled)" {
 		t.Errorf("explicit project: %v %+v", err, res)
 	}
 
-	// --set disabled_projects sets the disabled projects; the default is
-	// never one of them.
+	// --set disabled_projects sets the disabled projects, the home project
+	// among them if it says so; disabling every project is a usage error.
 	in, _ = loginInput("", map[string]string{"project": "proj", "disabled_projects": "other, gone,other"})
 	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["disabled_projects"] != "gone,other" ||
-		res.Label != "me@example.com (default project proj; 1 project enabled, 2 disabled)" {
+		res.Label != "me@example.com (1 project enabled, 2 disabled)" {
 		t.Errorf("--set disabled_projects: %v %+v", err, res)
 	}
+	in, _ = loginInput("", map[string]string{"project": "proj", "disabled_projects": "proj"})
+	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["disabled_projects"] != "proj" || res.Metadata["project"] != "proj" {
+		t.Errorf("--set disabled_projects naming the home project: %v %+v", err, res)
+	}
 	in, _ = loginInput("", map[string]string{"project": "proj", "disabled_projects": "other,proj"})
-	if _, err := p.Login(context.Background(), in); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "the default project, which is always enabled") {
-		t.Errorf("--set disabled_projects naming the default = %v, want a usage error", err)
+	if _, err := p.Login(context.Background(), in); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "disables every project of the account") {
+		t.Errorf("--set disabled_projects naming every project = %v, want a usage error", err)
 	}
 	in, _ = loginInput("", map[string]string{"project": "proj", "disabled_projects": "a/b"})
 	if _, err := p.Login(context.Background(), in); !errors.Is(err, app.ErrUsage) {
 		t.Errorf("bad disabled project id = %v, want a usage error", err)
 	}
-	// A re-login keeps the disabled projects, without the new default; an
-	// empty --set disabled_projects enables all of them again. The key of
-	// the former selection is not written again.
+	// A re-login keeps the disabled projects; an empty --set
+	// disabled_projects enables all of them again. The key of the former
+	// selection is not written again.
 	stored := map[string]string{"method": "adc", "project": "other", "projects": "other,third", "disabled_projects": "proj,old"}
 	in, _ = loginInput("", map[string]string{"project": "proj"})
 	in.Existing = stored
-	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || res.Metadata["disabled_projects"] != "old" {
+	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || res.Metadata["disabled_projects"] != "old,proj" {
 		t.Errorf("re-login --set project: %v %+v", err, res)
 	} else if _, ok := res.Metadata["projects"]; ok {
 		t.Errorf("the former selection was stored again: %+v", res.Metadata)
@@ -1010,26 +1013,27 @@ func TestLoginADC(t *testing.T) {
 
 	// --set projects, which chose the projects of an account in polyctl
 	// 0.4.0, is accepted and no longer used, which is said. Without
-	// project it still names the default: its first project.
+	// project its first project is the home project.
 	in, errBuf = loginInput("", map[string]string{"projects": "proj,other"})
 	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || len(res.Metadata) != 3 ||
 		!strings.Contains(errBuf.String(), "note: --set projects is no longer used: every project the credentials see is enabled") ||
 		!strings.Contains(errBuf.String(), "--set disabled_projects=<id>,... or polyctl gcp project disable") ||
-		!strings.Contains(errBuf.String(), "using proj as the default project") || strings.Contains(errBuf.String(), "warning:") {
+		strings.Contains(errBuf.String(), "default project") || strings.Contains(errBuf.String(), "warning:") {
 		t.Errorf("--set projects: %v %+v / %s", err, res, errBuf.String())
 	}
 	in, _ = loginInput("", map[string]string{"project": "proj", "projects": "other"})
 	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || len(res.Metadata) != 3 {
 		t.Errorf("--set project and projects: %v %+v", err, res)
 	}
-	// Without project the stored default is kept when the list holds it.
-	in, errBuf = loginInput("", map[string]string{"projects": "other,proj"})
+	// Without project the stored home project is kept when the list holds
+	// it.
+	in, _ = loginInput("", map[string]string{"projects": "other,proj"})
 	in.Existing = map[string]string{"method": "adc", "project": "proj"}
-	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || strings.Contains(errBuf.String(), "as the default project") {
-		t.Errorf("--set projects, stored default: %v %+v / %s", err, res, errBuf.String())
+	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" {
+		t.Errorf("--set projects, stored home project: %v %+v", err, res)
 	}
-	// The non-interactive re-login asks nothing and keeps the default and
-	// the disabled projects.
+	// The non-interactive re-login asks nothing and keeps the home project
+	// and the disabled projects.
 	in, _ = loginInput("", nil)
 	in.Existing = map[string]string{"method": "adc", "project": "proj", "disabled_projects": "other"}
 	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || res.Metadata["disabled_projects"] != "other" {
@@ -1049,11 +1053,11 @@ func TestLoginADC(t *testing.T) {
 	}
 }
 
-// The interactive login chooses the default project and nothing else:
-// every project the credentials see is enabled. A first login asks which
-// of several visible projects is the default; a re-login keeps the default
-// it had and asks again only when the credentials no longer list it.
-func TestLoginAsksTheDefaultProjectOnly(t *testing.T) {
+// The interactive login asks nothing about the projects: every project the
+// credentials see is enabled and none is a default. The home project, the
+// one the credentials are checked with, is the one stored before when the
+// credentials list it, else the project of the credentials.
+func TestLoginAsksNoProject(t *testing.T) {
 	f := newFake(t)
 	withFakeEndpoints(t, f)
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", writeServiceAccountKey(t, f, "proj"))
@@ -1071,43 +1075,34 @@ func TestLoginAsksTheDefaultProjectOnly(t *testing.T) {
 		return res, pk, errBuf.String()
 	}
 
-	// First login: one question, the ADC project proposed.
-	res, pk, _ := login(nil, "other")
-	if len(pk.Asked) != 1 {
-		t.Fatalf("asked %v, want the default project alone", pk.Titles())
-	}
-	if def := pk.Asked[0]; def.Kind != "select" || def.Default != "proj" || prompttest.Values(def.Options) != "other proj" ||
-		!strings.HasPrefix(def.Title, "Default project") || !strings.Contains(prompttest.Labels(def.Options), "proj  Project") {
-		t.Errorf("default question %+v", def)
-	}
-	if res.Metadata["project"] != "other" || len(res.Metadata) != 3 || res.Label != "me@example.com (default project other; 2 projects enabled)" {
-		t.Errorf("result %+v %q", res.Metadata, res.Label)
+	// First login: nothing asked, the ADC project is the home project.
+	res, pk, out := login(nil)
+	if len(pk.Asked) != 0 || res.Metadata["project"] != "proj" || len(res.Metadata) != 3 || res.Label != "me@example.com (2 projects enabled)" || strings.Contains(out, "default") {
+		t.Errorf("first login: %+v %q, asked %v / %s", res.Metadata, res.Label, pk.Titles(), out)
 	}
 
-	// Re-login: the default and the disabled projects are kept, nothing is
-	// asked, and the kept default is said with the command that changes it.
-	res, pk, out := login(map[string]string{"method": "adc", "project": "other", "projects": "other,proj", "disabled_projects": "proj,hidden"})
-	if len(pk.Asked) != 0 || res.Metadata["project"] != "other" || res.Metadata["disabled_projects"] != "hidden,proj" ||
-		!strings.Contains(out, "default project other kept (change it with polyctl gcp project use)") {
+	// Re-login: the home project and the disabled projects are kept.
+	res, pk, out = login(map[string]string{"method": "adc", "project": "other", "projects": "other,proj", "disabled_projects": "proj,hidden"})
+	if len(pk.Asked) != 0 || res.Metadata["project"] != "other" || res.Metadata["disabled_projects"] != "hidden,proj" || strings.Contains(out, "default") {
 		t.Errorf("re-login: %+v, asked %v / %s", res.Metadata, pk.Titles(), out)
 	}
 	if _, ok := res.Metadata["projects"]; ok {
 		t.Errorf("the former selection was stored again: %+v", res.Metadata)
 	}
-	if res.Label != "me@example.com (default project other; 1 project enabled, 2 disabled)" || strings.Contains(out, "projects are enabled") {
+	if res.Label != "me@example.com (1 project enabled, 2 disabled)" || strings.Contains(out, "projects are enabled") {
 		t.Errorf("label %q / %s", res.Label, out)
 	}
 
-	// Re-login with a default the credentials no longer list: it is said
-	// and the default is asked again.
-	res, pk, out = login(map[string]string{"method": "adc", "project": "gone", "disabled_projects": "x"}, "proj")
-	if len(pk.Asked) != 1 || res.Metadata["project"] != "proj" || res.Metadata["disabled_projects"] != "x" ||
-		!strings.Contains(out, "the default project gone is not among the projects the credentials list") {
-		t.Errorf("re-login with a default that is gone: %+v, asked %v / %s", res.Metadata, pk.Titles(), out)
+	// Re-login with a home project the credentials no longer list: the
+	// project of the credentials takes its place, without a question.
+	res, pk, _ = login(map[string]string{"method": "adc", "project": "gone", "disabled_projects": "x"})
+	if len(pk.Asked) != 0 || res.Metadata["project"] != "proj" || res.Metadata["disabled_projects"] != "x" {
+		t.Errorf("re-login with a home project that is gone: %+v, asked %v", res.Metadata, pk.Titles())
 	}
 
-	// Credentials that cannot list projects: a re-login keeps the default
-	// without a question, a first login asks for the id.
+	// Credentials that cannot list projects: a re-login keeps its project
+	// and a first login takes the project of the credentials, without a
+	// question.
 	f.mu.Lock()
 	f.status["/v1/projects"] = http.StatusForbidden
 	f.mu.Unlock()
@@ -1115,8 +1110,9 @@ func TestLoginAsksTheDefaultProjectOnly(t *testing.T) {
 	if len(pk.Asked) != 0 || res.Metadata["project"] != "proj" || res.Label != "me@example.com (project proj)" {
 		t.Errorf("re-login without a list: %+v %q, asked %v", res.Metadata, res.Label, pk.Titles())
 	}
-	in, errBuf := loginInput("\n", map[string]string{"method": "adc"})
-	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || !strings.Contains(errBuf.String(), "Google Cloud project id [proj]") {
+	in, errBuf := loginInput("", map[string]string{"method": "adc"})
+	in.Interactive = true
+	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" || strings.Contains(errBuf.String(), "Google Cloud project id") {
 		t.Errorf("first login without a list: %v %+v / %s", err, res, errBuf.String())
 	}
 }
@@ -1223,11 +1219,9 @@ func TestLoginNonInteractiveNeverAsks(t *testing.T) {
 
 	// oauth: everything that would be asked, in one error, before the listener.
 	in, errBuf = loginInput("", map[string]string{"method": "oauth"})
-	usage("oauth without anything", in, errBuf, "--set client_id=<id>", "--set client_secret=-", "--set project=<id>")
-	in, errBuf = loginInput("", map[string]string{"method": "oauth", "client_id": "id", "client_secret": "s"})
-	usage("oauth without a project", in, errBuf, "--set project=<id>")
+	usage("oauth without anything", in, errBuf, "--set client_id=<id>", "--set client_secret=-")
 	if strings.Contains(errBuf.String(), "Open this URL") {
-		t.Errorf("oauth without a project started the browser flow: %q", errBuf.String())
+		t.Errorf("oauth without a client started the browser flow: %q", errBuf.String())
 	}
 
 	// oauth with everything given: the URL is printed, no browser is opened,
@@ -1235,7 +1229,7 @@ func TestLoginNonInteractiveNeverAsks(t *testing.T) {
 	oldWait := oauthWait
 	oauthWait = 50 * time.Millisecond
 	t.Cleanup(func() { oauthWait = oldWait })
-	in, errBuf = loginInput("", map[string]string{"method": "oauth", "client_id": "id", "client_secret": "s", "project": "proj"})
+	in, errBuf = loginInput("", map[string]string{"method": "oauth", "client_id": "id", "client_secret": "s"})
 	opened := 0
 	in.NoBrowser, in.OpenBrowser = false, func(string) error { opened++; return nil }
 	done := make(chan error, 1)
@@ -1264,12 +1258,12 @@ func TestLoginNonInteractiveNeverAsks(t *testing.T) {
 	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "proj" {
 		t.Errorf("adc re-authentication: %v %+v", err, res)
 	}
-	// Several visible projects and no default: a usage error with the list.
+	// Several visible projects and none of the credentials: no question,
+	// the first listed is the home project.
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", writeServiceAccountKey(t, f, ""))
 	in, errBuf = loginInput("", nil)
-	usage("adc with several projects", in, errBuf, "--set project=<id>", "other", "proj")
-	if strings.Contains(errBuf.String(), "1)") {
-		t.Errorf("adc with several projects drew the list: %q", errBuf.String())
+	if res, err := p.Login(context.Background(), in); err != nil || res.Metadata["project"] != "other" || strings.Contains(errBuf.String(), "1)") {
+		t.Errorf("adc with several projects: %v %+v (stderr %q)", err, res, errBuf.String())
 	}
 }
 

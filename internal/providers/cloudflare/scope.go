@@ -33,10 +33,10 @@ func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) {
 // pinnedAccount is the value of --account, "" when the flag was not given.
 func pinnedAccount(rt *app.Runtime) string { return rt.PinnedAccount() }
 
-// loginAccounts returns the default account, its name and the disabled
-// accounts of a profile's Cloudflare login, from the config. The default is
-// empty for a login without one.
-func loginAccounts(rt *app.Runtime, profile string) (def, defName string, disabled []string, err error) {
+// loginAccounts returns the account a profile's Cloudflare login stores
+// (storedAccount: "" for most logins), its name and the disabled accounts,
+// from the config.
+func loginAccounts(rt *app.Runtime, profile string) (stored, storedName string, disabled []string, err error) {
 	cfg, err := rt.Config()
 	if err != nil {
 		return "", "", nil, err
@@ -45,11 +45,28 @@ func loginAccounts(rt *app.Runtime, profile string) (def, defName string, disabl
 	if err != nil {
 		return "", "", nil, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
 	}
-	def = strings.TrimSpace(a.Metadata[metaAccountID])
-	if def != "" {
-		defName = strings.TrimSpace(a.Metadata[metaAccountName])
+	stored = storedAccount(a.Metadata)
+	if stored != "" {
+		storedName = strings.TrimSpace(a.Metadata[metaAccountName])
 	}
-	return def, defName, disabledAccounts(a.Metadata), nil
+	return stored, storedName, disabledAccounts(a.Metadata), nil
+}
+
+// loginDisabled returns the disabled accounts of a profile's Cloudflare
+// login.
+func loginDisabled(rt *app.Runtime, profile string) ([]string, error) {
+	_, _, disabled, err := loginAccounts(rt, profile)
+	return disabled, err
+}
+
+// storedName is the name the login stores for account id, "" when it
+// stores none for it.
+func storedName(rt *app.Runtime, profile, id string) string {
+	stored, name, _, err := loginAccounts(rt, profile)
+	if err != nil || stored != id {
+		return ""
+	}
+	return name
 }
 
 // zoneAccount is the account id a zone carries, "" when it names none.
@@ -87,9 +104,9 @@ func rowAccount(r inventory.Resource) string {
 }
 
 // knownAccount resolves an account reference without the network: the id
-// of the default account, of a disabled account or of an account the
-// cached zones and buckets carry, or a name the profile knows (that of the
-// default account, and those the cached zones carry) when it names one
+// of the account the login stores, of a disabled account or of an account
+// the cached zones and buckets carry, or a name the profile knows (that of
+// the stored account, and those the cached zones carry) when it names one
 // account.
 func knownAccount(ctx context.Context, rt *app.Runtime, profile, ref string) (string, bool) {
 	def, defName, disabled, err := loginAccounts(rt, profile)
@@ -263,8 +280,8 @@ func matchAccount(rt *app.Runtime, profile, ref, prefix string, accounts []accou
 // acctScope is what one call covers in one profile.
 type acctScope struct {
 	profile string
-	// def is the default account of the login ("" for a login without
-	// one): a row that names no account counts as one of it.
+	// def is the account the login stores ("" for most logins): a row
+	// that names no account counts as one of it.
 	def string
 	// disabled are the accounts of the login kept out of every sync, list
 	// and lookup.
@@ -298,8 +315,8 @@ func (s acctScope) keeps(account string) bool {
 }
 
 // named reports whether what is said about account has to name it next to
-// the profile: it is not the default account of the login. A login that
-// works on its default account alone reads as it always did.
+// the profile: it is not the account the login stores. A login that works
+// on that account alone reads as it always did.
 func (s acctScope) named(account string) bool { return account != "" && account != s.def }
 
 // scopeOf is the scope of a profile without --account.
@@ -401,7 +418,7 @@ func routeScopes(ctx context.Context, rt *app.Runtime) ([]acctScope, error) {
 
 // cacheable reports whether what a profile reads of account belongs in the
 // inventory: the account is not disabled. Something that names no account
-// is of the default one.
+// is kept.
 func cacheable(rt *app.Runtime, profile, account string) bool {
 	_, _, disabled, err := loginAccounts(rt, profile)
 	return err != nil || account == "" || !slices.Contains(disabled, account)

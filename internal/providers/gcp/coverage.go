@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,7 +20,7 @@ import (
 // project each is bound to (inProject, pin): the account they belong to
 // and what one run learned about its projects.
 type coverage struct {
-	// profile names the account in notes; def is its default project.
+	// profile names the account in notes; def is its home project.
 	profile, def string
 	// disabled are the projects the user disabled: never synced, listed
 	// or searched.
@@ -178,10 +179,12 @@ func profileFlag(account string) string {
 var notef = output.Notef
 
 // offProject is a project that was skipped because an API is not enabled
-// in it, waiting to be named in a note.
+// in it, waiting to be named in a note. enabled counts the enabled
+// projects of its account when it was skipped, 0 when the list is not
+// known.
 type offProject struct {
 	project, api string
-	isDefault    bool
+	enabled      int
 }
 
 // offNotes are the skipped projects of this run: named holds
@@ -220,19 +223,31 @@ func apiNameOf(err error) string {
 // isAPIDisabled answer. flushOff tells the user.
 func (c *client) noteOff(project string, err error) {
 	account := c.accountLabel()
+	enabled := 0
+	if cov := c.cov; cov != nil {
+		cov.listMu.Lock()
+		if cov.listed {
+			for _, p := range cov.visible {
+				if !slices.Contains(cov.disabled, p.ProjectId) {
+					enabled++
+				}
+			}
+		}
+		cov.listMu.Unlock()
+	}
 	offNotes.mu.Lock()
 	defer offNotes.mu.Unlock()
 	if key := account + "/" + project; !offNotes.named[key] {
 		offNotes.named[key] = true
 		offNotes.pending[account] = append(offNotes.pending[account],
-			offProject{project: project, api: apiNameOf(err), isDefault: c.cov != nil && project == c.cov.def})
+			offProject{project: project, api: apiNameOf(err), enabled: enabled})
 	}
 }
 
 // flushOff tells, in one note, the projects of the client's account that
 // were skipped since the last note, and how to stop asking them (the
-// command names the profile of the account). The default project cannot
-// be disabled, so the hint leaves it out.
+// command names the profile of the account), unless they are every
+// enabled project: disabling them all would be refused.
 func (c *client) flushOff() { flushOffNotes(c.accountLabel()) }
 
 func flushOffNotes(account string) {
@@ -245,15 +260,15 @@ func flushOffNotes(account string) {
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].project < list[j].project })
 	var names, others []string
+	enabled := 0
 	for _, p := range list {
 		names = append(names, p.project+" ("+p.api+")")
-		if !p.isDefault {
-			others = append(others, p.project)
-		}
+		others = append(others, p.project)
+		enabled = max(enabled, p.enabled)
 	}
 	msg := fmt.Sprintf("note: %s: skipped %d project(s) in which an API is not enabled or billing is off: %s; they hold nothing there.",
 		account, len(list), strings.Join(names, ", "))
-	if len(others) > 0 {
+	if enabled == 0 || len(others) < enabled {
 		msg += " To stop asking them: polyctl gcp project disable " + strings.Join(others, " ") + profileFlag(account)
 	}
 	notef("%s", msg)

@@ -374,8 +374,6 @@ func flowCases() []flowCase {
 		// The project is missing with or without a built-in OAuth client;
 		// that the client is named too when the binary has none is tested
 		// with the provider (TestLoginOAuthNonInteractiveRequirements).
-		refusedLogin("auth login gcp oauth: nothing given", []string{"--set project=<id>"}, "gcp", "--set", "method=oauth"),
-		refusedLogin("auth login gcp oauth: project", []string{"--set project=<id>"}, "gcp", "--set", "method=oauth", "--set", "client_id=id", "--set", "client_secret=s"),
 		refusedLogin("auth login aliyun: access key", []string{"--set access_key_id=<id>", "--set access_key_secret=-", "ALIBABA_CLOUD_ACCESS_KEY_ID", "--set aliyun_profile=<profile>"}, "aliyun"),
 		refusedLogin("auth login aliyun: secret", []string{"--set access_key_secret=-"}, "aliyun", "--set", "access_key_id=LTAIone"),
 		refusedLogin("auth login namecom: username and token", []string{"--set username=<user>", "--set token=-"}, "namecom"),

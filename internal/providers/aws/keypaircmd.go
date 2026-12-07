@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -72,9 +73,23 @@ fingerprint and the creation time of each.`,
 				if err != nil {
 					return err
 				}
-				if kps, err = c.listKeyPairs(cmd.Context(), region); err != nil {
+				// Every enabled account of the login, in that region.
+				if kps, err = sweepAccounts(cmd.Context(), c, func(ctx context.Context, ac *client) ([]keyPairInfo, error) {
+					got, err := ac.listKeyPairs(ctx, region)
+					for i := range got {
+						if got[i].Account == "" {
+							got[i].Account = ac.ownerAccount(ctx)
+						}
+					}
+					return got, err
+				}); err != nil {
 					return err
 				}
+				if kps == nil {
+					kps = []keyPairInfo{}
+				}
+				view = viewOf(cmd.Context(), rt, profName, "")
+				sortKeyPairs(kps)
 			} else {
 				set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResKeyPair}
 				rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
@@ -229,6 +244,9 @@ To reuse the key pair that already holds a key, use "key-pair ensure".`,
 			if err != nil {
 				return err
 			}
+			if c, err = newAccount(cmd.Context(), rt, c, "the new key pair"); err != nil {
+				return err
+			}
 			if region == "" {
 				region = c.region
 			}
@@ -322,6 +340,14 @@ fails.`),
 				return app.ErrOffline
 			}
 			c, prof, err := openClient(cmd.Context(), rt)
+			if err != nil {
+				return err
+			}
+			if in.Name != "" {
+				c, err = ensureAccount(cmd.Context(), rt, c, "key pair", in.Name, keyPairNamed(in.Name, region))
+			} else {
+				c, err = newAccount(cmd.Context(), rt, c, "the key pair")
+			}
 			if err != nil {
 				return err
 			}
@@ -438,4 +464,13 @@ func askImport(ctx context.Context, rt *app.Runtime, c *client, region string, k
 		}
 	}
 	return key, name, nil, nil
+}
+
+// keyPairNamed tells whether the account of a client has a key pair named
+// name in region (else the region of the account).
+func keyPairNamed(name, region string) func(ctx context.Context, ac *client) (bool, error) {
+	return func(ctx context.Context, ac *client) (bool, error) {
+		kps, err := ac.listKeyPairs(ctx, ac.regionOr(region))
+		return slices.ContainsFunc(kps, func(k keyPairInfo) bool { return k.Name == name }), err
+	}
 }

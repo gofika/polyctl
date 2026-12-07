@@ -358,9 +358,9 @@ func TestPlatformTreeShapes(t *testing.T) {
 
 	exists := []string{
 		// The projects of a Google Cloud account.
-		"gcp project list", "gcp project current", "gcp project use", "gcp project enable", "gcp project disable", "gcp project add", "gcp project remove",
+		"gcp project list", "gcp project current", "gcp project enable", "gcp project disable", "gcp project add", "gcp project remove",
 		// The accounts of a Cloudflare login.
-		"cloudflare account list", "cloudflare account current", "cloudflare account use", "cloudflare account enable", "cloudflare account disable",
+		"cloudflare account list", "cloudflare account current", "cloudflare account enable", "cloudflare account disable",
 		"cloudflare account add", "cloudflare account remove",
 		// One identity check, at the top of every tree.
 		"aws whoami", "gcp whoami", "aliyun whoami", "cloudflare whoami", "namecom whoami", "godaddy whoami",
@@ -445,6 +445,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		}
 	}
 	gone := []string{
+		"gcp project use", "cloudflare account use", "aws account use",
 		"aws sts", "aws sts whoami", "aliyun sts", "aliyun sts whoami", "namecom hello", "cloudflare token", "cloudflare token verify",
 		"aws ec2 list", "aws ec2 start", "aws ec2 stop", "gcp compute list", "gcp compute start", "gcp compute stop",
 		"aliyun ecs list", "aliyun ecs start", "aliyun ecs stop", "aws ec2 key-pair delete", "aliyun ecs key-pair delete",
@@ -840,17 +841,13 @@ func TestGCPProjectFlag(t *testing.T) {
 	if code, _, stderr := mainExit(t.TempDir(), "gcp", "dns", "zone", "list", "--project", "a/b"); code != ExitUsage || !strings.Contains(stderr, "not a project id") {
 		t.Errorf("--project a/b: exit %d, %s", code, stderr)
 	}
-	// Of the commands that change the projects of an account only use
-	// refuses --dry-run; enable and disable, and add and remove, their
-	// hidden former names, report what would change. Without a project id
-	// they are a usage error away from a terminal.
-	for _, sub := range []string{"use", "enable", "disable", "add", "remove"} {
-		code, _, stderr := mainExit(t.TempDir(), "gcp", "project", sub, "p1", "--dry-run")
-		if refused := code == ExitUsage && strings.Contains(stderr, "does not support --dry-run"); refused != (sub == "use") {
+	// The commands that change the projects of an account, enable and
+	// disable, and add and remove, their hidden former names, report what
+	// would change with --dry-run. Without a project id they are a usage
+	// error away from a terminal.
+	for _, sub := range []string{"enable", "disable", "add", "remove"} {
+		if code, _, stderr := mainExit(t.TempDir(), "gcp", "project", sub, "p1", "--dry-run"); code == ExitUsage && strings.Contains(stderr, "does not support --dry-run") {
 			t.Errorf("gcp project %s --dry-run: exit %d, %s", sub, code, stderr)
-		}
-		if sub == "use" {
-			continue
 		}
 		if code, _, stderr := mainExit(t.TempDir(), "gcp", "project", sub); code != ExitUsage {
 			t.Errorf("gcp project %s without a project id: exit %d, %s", sub, code, stderr)
@@ -871,7 +868,7 @@ func TestCloudflareAccountFlag(t *testing.T) {
 		"cloudflare zone delete": true, "cloudflare zone setting set": true, "cloudflare dns list": true, "cloudflare dns create": true,
 		"cloudflare cache purge": true, "cloudflare cache rule set": true, "cloudflare redirect rule list": true,
 		"cloudflare dev-mode": true, "cloudflare ssl-mode": true, "cloudflare r2 bucket list": true, "cloudflare r2 domain ensure": true,
-		"cloudflare account list": false, "cloudflare account current": false, "cloudflare account use": false, "cloudflare account add": false,
+		"cloudflare account list": false, "cloudflare account current": false, "cloudflare account add": false,
 		"cloudflare account remove": false, "cloudflare account enable": false, "cloudflare account disable": false, "cloudflare whoami": false, "gcp dns zone list": false, "dns list": false, "sync": false,
 	} {
 		c, _, err := root.Find(strings.Fields(path))
@@ -890,23 +887,19 @@ func TestCloudflareAccountFlag(t *testing.T) {
 	if code, _, stderr := mainExit(t.TempDir(), "cloudflare", "account", "list", "--account", "acc1"); code != ExitUsage || !strings.Contains(stderr, "unknown flag") {
 		t.Errorf("account list --account: exit %d, %s", code, stderr)
 	}
-	// Of the commands that change the accounts of a login only use refuses
-	// --dry-run; enable and disable, and add and remove, their hidden
-	// former names, report what would change. Without an account they are
-	// a usage error away from a terminal.
-	for _, sub := range []string{"use", "enable", "disable", "add", "remove"} {
-		code, _, stderr := mainExit(t.TempDir(), "cloudflare", "account", sub, "acc1", "--dry-run")
-		if refused := code == ExitUsage && strings.Contains(stderr, "does not support --dry-run"); refused != (sub == "use") {
+	// The commands that change the accounts of a login, enable and
+	// disable, and add and remove, their hidden former names, report what
+	// would change with --dry-run. Without an account they are a usage
+	// error away from a terminal. None takes --default any more.
+	for _, sub := range []string{"enable", "disable", "add", "remove"} {
+		if code, _, stderr := mainExit(t.TempDir(), "cloudflare", "account", sub, "acc1", "--dry-run"); code == ExitUsage && strings.Contains(stderr, "does not support --dry-run") {
 			t.Errorf("cloudflare account %s --dry-run: exit %d, %s", sub, code, stderr)
-		}
-		if sub == "use" {
-			continue
 		}
 		if code, _, stderr := mainExit(t.TempDir(), "cloudflare", "account", sub); code != ExitUsage {
 			t.Errorf("cloudflare account %s without an account: exit %d, %s", sub, code, stderr)
 		}
 		c, _, err := root.Find([]string{"cloudflare", "account", sub})
-		if err != nil || c.Hidden != (sub == "add" || sub == "remove") || c.Flags().Lookup("default") == nil {
+		if err != nil || c.Hidden != (sub == "add" || sub == "remove") || c.Flags().Lookup("default") != nil {
 			t.Errorf("cloudflare account %s: %v, hidden %v", sub, err, c != nil && c.Hidden)
 		}
 	}
@@ -920,9 +913,9 @@ func TestCloudflareAccountFlag(t *testing.T) {
 func TestMetaSummaryCountsProjects(t *testing.T) {
 	for meta, want := range map[string]string{
 		"p1|":          "email=a@b project=p1 method=adc",
-		"p1|p1":        "email=a@b project=p1 method=adc",
+		"p1|p1":        "email=a@b project=p1 (1 disabled) method=adc",
 		"p1|p2,p3":     "email=a@b project=p1 (2 disabled) method=adc",
-		"p1|p1, p2,p2": "email=a@b project=p1 (1 disabled) method=adc",
+		"p1|p1, p2,p2": "email=a@b project=p1 (2 disabled) method=adc",
 	} {
 		def, list, _ := strings.Cut(meta, "|")
 		m := map[string]string{"email": "a@b", "project": def, "projects": "p1,p4,p5", "method": "adc"}
@@ -945,7 +938,7 @@ func TestMetaSummaryCountsProjects(t *testing.T) {
 	// A Cloudflare login counts its disabled accounts the same way, and the
 	// list of accounts a login stored before says nothing any more.
 	cf := map[string]string{"account_id": "acc1", "accounts": "acc1,acc4,acc5", "disabled_accounts": "acc2, acc3,acc1", "method": "api_token"}
-	if got := metaSummary(cf); got != "account_id=acc1 (2 disabled) method=api_token" {
+	if got := metaSummary(cf); got != "account_id=acc1 (3 disabled) method=api_token" {
 		t.Errorf("metaSummary(%v) = %q", cf, got)
 	}
 	if got := metaSummary(map[string]string{"account_id": "acc1", "accounts": "acc1,acc2", "method": "api_token"}); got != "account_id=acc1 method=api_token" {
@@ -962,17 +955,17 @@ func TestMetaSummaryCountsProjects(t *testing.T) {
 	if got := identitySummary(&platform.Identity{Account: "acc1", User: "a@b", Extra: map[string]string{"accounts": "acc1,acc2"}}); got != "acc1 a@b" {
 		t.Errorf("identitySummary of a login with the former list = %q", got)
 	}
-	// A Cloudflare login without a default account (credentials that
-	// cannot list their accounts) still says how many are disabled.
+	// A Cloudflare login without a stored account still says how many are
+	// disabled.
 	unbound := map[string]string{"disabled_accounts": "acc2,acc3", "method": "api_token"}
-	if got := metaSummary(unbound); got != "no default account (2 disabled) method=api_token" {
+	if got := metaSummary(unbound); got != "2 disabled accounts method=api_token" {
 		t.Errorf("metaSummary(%v) = %q", unbound, got)
 	}
-	if got := metaCells(unbound); got[0] != "no default account (2 disabled)" {
+	if got := metaCells(unbound); got[0] != "2 disabled accounts" {
 		t.Errorf("metaCells(%v) = %q", unbound, got)
 	}
-	if got := identitySummary(&platform.Identity{User: "a@b", Extra: map[string]string{"disabled_accounts": "acc2,acc3"}}); got != "no default account (2 disabled) a@b" {
-		t.Errorf("identitySummary without a default account = %q", got)
+	if got := identitySummary(&platform.Identity{User: "a@b", Extra: map[string]string{"disabled_accounts": "acc2,acc3"}}); got != "2 disabled accounts a@b" {
+		t.Errorf("identitySummary without a stored account = %q", got)
 	}
 	if got := metaSummary(map[string]string{"method": "api_token"}); got != "method=api_token" {
 		t.Errorf("metaSummary without accounts = %q", got)

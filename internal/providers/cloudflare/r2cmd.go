@@ -76,7 +76,7 @@ type r2Acct struct {
 	api     *api
 	account string
 	// multi says the account is one of several the command reads in the
-	// profile, or is not the default account of its login: what is said
+	// profile, or is not the account stored by its login: what is said
 	// about it names the account next to the profile.
 	multi bool
 }
@@ -580,7 +580,7 @@ jurisdiction. An account without R2 is skipped.`),
 					continue
 				}
 				// The accounts the profile answered for: the ones it read.
-				// The inventory names those of its buckets and the default
+				// The inventory names those of its buckets and the stored
 				// account only: an enabled account without a bucket is not
 				// told from one that was never read, so the accounts are
 				// not counted then.
@@ -692,7 +692,7 @@ func scopeBuckets(ctx context.Context, rt *app.Runtime, sc acctScope, jurisdicti
 		}
 		// The inventory holds no bucket of the account of --account. It
 		// may hold none because the sync does not reach the account
-		// (credentials that cannot list their accounts sync the default
+		// (credentials that cannot list their accounts sync the stored
 		// one alone): the account is asked.
 	}
 	list, accounts, err = liveBuckets(ctx, rt, sc, jurisdiction)

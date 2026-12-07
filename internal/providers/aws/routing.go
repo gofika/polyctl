@@ -14,12 +14,12 @@ import (
 // A hosted zone id or a domain name does not say which account holds it.
 // The DNS and registrar calls of a client that covers several accounts
 // find it first (forZone, forDomain): the account a list of this run saw
-// it in, else the default account, else the other enabled accounts, asked
-// at the same time.
+// it in, else the account of the home profile, else the other enabled
+// accounts, asked at the same time.
 
 // forZone returns the client of the account that holds hosted zone id.
-// When no account holds it, the client of the default account is
-// returned, whose answer then says so.
+// When no account holds it, the client of the home profile is returned,
+// whose answer then says so.
 func (c *client) forZone(ctx context.Context, id string) (*client, error) {
 	id = zoneID(id)
 	return c.locate(ctx, "zone", id, func(ctx context.Context, ac *client) (bool, error) {
@@ -60,7 +60,7 @@ func (c *client) locate(ctx context.Context, kind, key string, probe func(ctx co
 	if id := c.cov.recall(kind, key); id != "" {
 		return c.inAccount(ctx, id)
 	}
-	def := c.defaultClient().bound()
+	def := c.homeClient().bound()
 	if ok, err := probe(ctx, def); err == nil && ok {
 		c.cov.remember(kind, key, def.ownerAccount(ctx))
 		return def, nil

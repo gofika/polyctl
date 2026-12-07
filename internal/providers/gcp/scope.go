@@ -53,9 +53,9 @@ func addProjectFlag(rt *app.Runtime, cmd *cobra.Command) {
 // given.
 func pinnedProject(rt *app.Runtime) string { return strings.TrimSpace(rt.Flags.Project) }
 
-// accountMeta returns the default project and the disabled projects of a
+// accountMeta returns the home project and the disabled projects of a
 // profile's gcp account, from the config.
-func accountMeta(rt *app.Runtime, profile string) (def string, disabled []string, err error) {
+func accountMeta(rt *app.Runtime, profile string) (home string, disabled []string, err error) {
 	cfg, err := rt.Config()
 	if err != nil {
 		return "", nil, err
@@ -67,11 +67,12 @@ func accountMeta(rt *app.Runtime, profile string) (def string, disabled []string
 	return strings.TrimSpace(a.Metadata[metaProject]), disabledProjects(a.Metadata), nil
 }
 
-// defaultProject is the default project of a profile's gcp account, ""
-// when the account cannot be read.
-func defaultProject(rt *app.Runtime, profile string) string {
-	def, _, _ := accountMeta(rt, profile)
-	return def
+// homeProject is the home project of a profile's gcp account (see
+// projects.go), "" when the account cannot be read: the project of a row
+// stored before rows carried their project.
+func homeProject(rt *app.Runtime, profile string) string {
+	home, _, _ := accountMeta(rt, profile)
+	return home
 }
 
 // pinDisabled reports whether --project names a disabled project of the
@@ -98,7 +99,7 @@ func pinUnheld(rt *app.Runtime) bool {
 	return pinnedProject(rt) != "" && !rt.Flags.Offline
 }
 
-// keepProject reports whether a cached row of project (empty: the default
+// keepProject reports whether a cached row of project (empty: the home
 // project of the account, for rows stored before they carried it) is in
 // the scope of the call: the pinned project with --project, any project
 // that is not disabled without it.
@@ -326,9 +327,9 @@ func notFoundIs(err error) (bool, error) {
 }
 
 // chooseListProject asks, in the interactive flow, which project a pick
-// without a name lists from, when several are enabled (the default
-// project proposed). With one project, with --project and in the
-// non-interactive flow nothing is asked: the client's project is used.
+// without a name lists from, when several are enabled. With one project,
+// with --project and in the non-interactive flow nothing is asked: the
+// first enabled project is used.
 func chooseListProject(ctx context.Context, rt *app.Runtime, c *client, profile string) (*client, error) {
 	projects, err := c.sweep(ctx)
 	if err != nil {
@@ -338,16 +339,57 @@ func chooseListProject(ctx context.Context, rt *app.Runtime, c *client, profile 
 		return c.inProject(projects[0]), nil
 	}
 	opts := make([]prompt.Option, 0, len(projects))
-	for i, p := range projects {
-		mark := ""
-		if i == 0 {
-			mark = "default"
-		}
-		opts = append(opts, prompt.Option{Label: prompt.Cells(p, mark), Value: p})
+	for _, p := range projects {
+		opts = append(opts, prompt.Option{Label: prompt.Cells(p), Value: p})
 	}
-	p, err := rt.Choose(app.Choice{Title: "Project", Options: opts, Default: projects[0], Arg: "--project", What: "enabled project of gcp/" + profile})
+	p, err := rt.Choose(app.Choice{Title: "Project", Options: opts, Arg: "--project", What: "enabled project of gcp/" + profile})
 	if err != nil {
 		return nil, err
 	}
 	return c.inProject(p), nil
+}
+
+// newProject moves c to the project something new is created in (what:
+// "the new instance"), app.ChoosePlace: c as it is when --project pins it,
+// else the only enabled project of the account, else the one chosen from
+// a list on a terminal; several in scripts are exit code 5.
+func newProject(ctx context.Context, rt *app.Runtime, c *client, what string) (*client, error) {
+	if c.pinned {
+		return c, nil
+	}
+	projects, err := c.enabledProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	visible, _, _ := c.visibleProjects(ctx)
+	places := make([]app.Place, 0, len(projects))
+	for _, id := range projects {
+		name := ""
+		for _, v := range visible {
+			if v.ProjectId == id && v.Name != id {
+				name = v.Name
+			}
+		}
+		places = append(places, app.Place{ID: id, Name: name})
+	}
+	p, err := rt.ChoosePlace(app.PlaceChoice{Noun: "project", Login: c.accountLabel(), Flag: "--project <id>", For: what, Places: places})
+	if err != nil {
+		return nil, err
+	}
+	return c.inProject(p.ID), nil
+}
+
+// ensureProject moves c to the project of an ensure: the enabled project
+// that holds name (exists tells, locateProject), else, for something that
+// does not exist yet, the project a create goes to (newProject). With
+// --project it is that project.
+func ensureProject(ctx context.Context, rt *app.Runtime, c *client, profile, what, name string, exists func(ctx context.Context, pc *client) (bool, error)) (*client, error) {
+	if c.pinned {
+		return c, nil
+	}
+	pc, err := locateProject(ctx, rt, c, profile, what, name, exists)
+	if errors.Is(err, platform.ErrNotFound) {
+		return newProject(ctx, rt, c, "the new "+what)
+	}
+	return pc, err
 }

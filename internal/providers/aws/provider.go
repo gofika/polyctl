@@ -14,7 +14,11 @@
 //	sso_region   (sso) region of the Identity Center instance
 //	account_id   (sso) selected AWS account id
 //	role_name    (sso) selected permission set / role name
-//	aws_profile  (profile) name of the profile in ~/.aws/config
+//	aws_profile  (profile) the home profile: the profile of the shared
+//	             files the login checked the credentials with, which
+//	             opens the client. It is no default: a new resource goes
+//	             to the account --account names, else the only enabled
+//	             one, else the one picked on a terminal
 //
 // Secret keys (stored in the credential store):
 //
@@ -97,7 +101,7 @@ Options (--set key=value):
   access_key_id=<id>       keys: the access key id
   secret_access_key=-      keys: read the secret access key from stdin
   session_token=-          keys: read the session token from stdin
-  aws_profile=<name>       profile: the profile to use
+  aws_profile=<name>       profile: the profile that checks the credentials
   disabled_accounts=<ids>  profile: account ids left out, comma-separated
 
 On a terminal:
@@ -163,7 +167,7 @@ var _ platform.CoverageChanger = (*provider)(nil)
 
 // CoverageChange tells, after a re-login, the accounts newly disabled (the
 // trees of their rows) and whether what the login covers changed: its
-// method, its default profile or its disabled accounts.
+// method, its home profile or its disabled accounts.
 func (*provider) CoverageChange(before, after map[string]string) (dropped []string, changed bool) {
 	if after[metaMethod] != methodProfile {
 		return nil, before[metaMethod] != after[metaMethod]
@@ -235,7 +239,7 @@ var _ platform.LoginMethodChooser = (*provider)(nil)
 // preselected at a first login, and an account that is logged in again has
 // its method preselected. Every method is listed whatever the machine
 // holds, each with what one login of it covers: a profile chosen without a
-// profile in the shared files says so then (askSharedProfile). Nothing is
+// profile in the shared files says so then (homeCandidates). Nothing is
 // asked when --set method decides, or when the options give values that
 // only one method takes.
 func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
@@ -391,37 +395,55 @@ func keysConfig(region, keyID, secret, session string) awssdk.Config {
 }
 
 func loginProfile(ctx context.Context, in platform.LoginInput, io *prompt.IO, region string) (*platform.LoginResult, error) {
-	name := in.Opt(metaAWSProfile, existingOr(in.Existing, metaAWSProfile, "default"))
-	if _, set := in.Options[metaAWSProfile]; !set {
-		if in.Interactive {
-			var err error
-			name, err = askSharedProfile(in, io, name)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			// The default of the question, taken without asking.
-			fmt.Fprintf(io.Err, "using AWS profile %q (pass --set aws_profile=<name> to choose another)\n", name)
-		}
-	}
 	// The region of the shared profile wins unless --set region was given;
 	// the metadata records only an explicit choice.
 	_, regionSet := in.Options[metaRegion]
-	cfg, err := loadSharedConfig(ctx, name, region, regionSet)
-	if err != nil {
-		return nil, err
-	}
-	id, err := verifyLogin(ctx, cfg)
-	if err != nil {
-		return nil, err
+	// The login checks the credentials with one profile, its home profile,
+	// which opens its client: the one --set aws_profile names, else the
+	// first that works of the one an earlier login stored, "default" and
+	// the others by name. Nothing is asked: no profile is a default.
+	var (
+		name string
+		id   *platform.Identity
+	)
+	if v, set := in.Options[metaAWSProfile]; set && strings.TrimSpace(v) != "" {
+		name = strings.TrimSpace(v)
+		cfg, err := loadSharedConfig(ctx, name, region, regionSet)
+		if err != nil {
+			return nil, err
+		}
+		if id, err = verifyLogin(ctx, cfg); err != nil {
+			return nil, err
+		}
+	} else {
+		names, err := homeCandidates(strings.TrimSpace(in.Existing[metaAWSProfile]))
+		if err != nil {
+			return nil, err
+		}
+		var first error
+		for _, n := range names {
+			cfg, err := loadSharedConfig(ctx, n, region, regionSet)
+			if err == nil {
+				id, err = verifyLogin(ctx, cfg)
+			}
+			if err == nil {
+				name = n
+				break
+			}
+			if first == nil {
+				first = fmt.Errorf("AWS profile %s: %w", n, err)
+			}
+		}
+		if name == "" {
+			return nil, first
+		}
 	}
 	meta := map[string]string{metaMethod: methodProfile, metaAWSProfile: name}
 	if regionSet {
 		meta[metaRegion] = region
 	}
 	// The disabled accounts of a re-login stay, unless --set replaces them.
-	// The account of the new default is enabled again, as account use does;
-	// naming it in --set is a usage error.
+	profiles := len(sharedProfiles())
 	ids := splitAccounts(existingOr(in.Existing, metaDisabledAccounts, ""))
 	if v, set := in.Options[metaDisabledAccounts]; set {
 		ids = splitAccounts(v)
@@ -430,12 +452,9 @@ func loginProfile(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 				return nil, app.UsageErrf("--set disabled_accounts: %q is not an AWS account id (12 digits)", a)
 			}
 		}
-		if slices.Contains(ids, id.Account) {
-			return nil, app.UsageErrf("--set disabled_accounts: %s is the account of AWS profile %s, the default: choose another profile, or leave it enabled", id.Account, name)
+		if profiles <= 1 && slices.Contains(ids, id.Account) {
+			return nil, app.UsageErrf("--set disabled_accounts: %s is the one account the AWS profiles reach: a login needs one enabled", id.Account)
 		}
-	} else if i := slices.Index(ids, id.Account); i >= 0 {
-		ids = slices.Delete(ids, i, i+1)
-		fmt.Fprintf(io.Err, "account %s of AWS profile %s, the default, was disabled and is enabled again\n", id.Account, name)
 	}
 	if len(ids) > 0 {
 		sort.Strings(ids)
@@ -443,8 +462,8 @@ func loginProfile(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 	}
 	// The login works on every account the profiles of the shared files
 	// reach: which ones is asked of AWS at first use, not here.
-	if n := len(sharedProfiles()); n > 1 {
-		note := fmt.Sprintf("this login works on every AWS account the %d profiles of the shared AWS files reach; %s (account %s) is the default", n, name, id.Account)
+	if profiles > 1 {
+		note := fmt.Sprintf("this login works on every AWS account the %d profiles of the shared AWS files reach", profiles)
 		if len(ids) > 0 {
 			note += "; disabled: " + strings.Join(ids, ", ")
 		}
@@ -529,7 +548,8 @@ func (p *provider) Open(ctx context.Context, prof platform.Profile) (platform.Cl
 			return nil, err
 		}
 		// The login covers every account the profiles of the shared files
-		// reach; the client returned works in the default one.
+		// reach; the client returned works in the account of the home
+		// profile.
 		c := newClient(cfg, cfg.Region)
 		c.awsProfile = name
 		c.cov = &coverage{profile: prof.Name, src: profileSource{region: region, override: region != ""}, def: name,

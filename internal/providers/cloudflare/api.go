@@ -24,12 +24,12 @@ const (
 // {success, errors, messages, result, result_info} envelope.
 type api struct {
 	http *httpx.Client
-	// accountID is the account this copy is bound to: the default account
-	// of the login, or the one inAccount / pin names. "" for a login
-	// without a default account.
+	// accountID is the account this copy is bound to: the account the
+	// login stores (storedAccount), or the one inAccount / pin names. ""
+	// for a login that stores none.
 	accountID string
 	// disabled are the accounts of the login that are kept out of every
-	// sync, list and lookup (never the default account).
+	// sync, list and lookup.
 	disabled []string
 	// pinned is set by --account: the lists and lookups read accountID
 	// alone.
@@ -366,7 +366,7 @@ func (a *api) verifyToken(ctx context.Context) (*tokenInfo, error) {
 		return nil, userErr
 	}
 	// The account the copy is bound to first: an account-owned token is
-	// most often the one of the default account, and that costs one
+	// most often the one of the account the login stores, and that costs one
 	// request. Then the accounts the token lists.
 	try := func(id string) *tokenInfo {
 		var at tokenInfo

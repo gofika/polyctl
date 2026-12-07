@@ -391,7 +391,7 @@ func (d lbDeployer) PlanBatch(ctx context.Context, acct *platform.DeployAccount,
 	}
 	first := items[0].Target
 	// The target names its project; one discovered before targets did is
-	// of the default project.
+	// of the home project.
 	c = c.inProject(first.Attrs["project"])
 	s := scopeOf(c, first.Region, o.Timeout)
 	proxy := first.Attrs["proxy"]

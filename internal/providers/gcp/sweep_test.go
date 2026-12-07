@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,7 +43,7 @@ func captureNotes(t *testing.T) *[]string {
 
 // A live sweep reads several projects at the same time, never more than
 // projectConcurrency, and returns their rows in the order of the
-// projects whatever order they answered in.
+// projects (sorted by id) whatever order they answered in.
 func TestSweepProjectsIsBoundedAndOrdered(t *testing.T) {
 	captureNotes(t)
 	c := sweepClient(11)
@@ -68,6 +69,8 @@ func TestSweepProjectsIsBoundedAndOrdered(t *testing.T) {
 	for i := range 11 {
 		want = append(want, fmt.Sprintf("p%d/a", i), fmt.Sprintf("p%d/b", i))
 	}
+	// The projects come sorted by id.
+	sort.Strings(want)
 	if strings.Join(rows, " ") != strings.Join(want, " ") {
 		t.Errorf("rows = %v\nwant   %v", rows, want)
 	}
@@ -125,7 +128,7 @@ func TestSweepProjectsSkipsAndFails(t *testing.T) {
 	if err != nil || strings.Join(rows, ",") != "p1,p3,p4" {
 		t.Fatalf("sweep = %v, %v", rows, err)
 	}
-	want := "note: gcp/lab: skipped 3 project(s) in which an API is not enabled or billing is off: p0 (Compute Engine API), p2 (Compute Engine API), p5 (Compute Engine API); they hold nothing there. To stop asking them: polyctl gcp project disable p2 p5 --profile lab"
+	want := "note: gcp/lab: skipped 3 project(s) in which an API is not enabled or billing is off: p0 (Compute Engine API), p2 (Compute Engine API), p5 (Compute Engine API); they hold nothing there. To stop asking them: polyctl gcp project disable p0 p2 p5 --profile lab"
 	if len(*notes) != 1 || (*notes)[0] != want {
 		t.Errorf("notes = %q\nwant    %q", *notes, want)
 	}
