@@ -272,3 +272,38 @@ func TestMultiAccountRegionOfTheLogin(t *testing.T) {
 		}
 	}
 }
+
+// withBrokenAccount adds to the CLI config of the harness a profile o of
+// account 1003 whose credentials cannot be read (its OIDC token file is
+// gone), which the memo remembers as checked.
+func withBrokenAccount(t *testing.T, h *harness) {
+	t.Helper()
+	t.Setenv("ALIBABA_CLOUD_CLI_CONFIG", writeCLIConfig(t, `{"profiles":[
+ {"name":"a","mode":"AK","access_key_id":"LTAIa","access_key_secret":"s","region_id":"cn-beijing"},
+ {"name":"b","mode":"AK","access_key_id":"LTAIb","access_key_secret":"s","region_id":"cn-shanghai"},
+ {"name":"o","mode":"OIDC","oidc_token_file":"`+t.TempDir()+`/gone","oidc_provider_arn":"acs:ram::1003:oidc-provider/x","ram_role_arn":"acs:ram::1003:role/x","region_id":"cn-hangzhou"}]}`))
+	now := time.Now()
+	platform.WriteReachMemo(t.Context(), h.rt.Memo(platform.Aliyun, "ali"), map[string]platform.ReachState{
+		"a": {Name: "a", Account: "1001", Region: "cn-beijing", CheckedAt: now},
+		"b": {Name: "b", Account: "1002", Region: "cn-shanghai", CheckedAt: now},
+		"o": {Name: "o", Account: "1003", Region: "cn-hangzhou", CheckedAt: now},
+	})
+}
+
+// An account whose credentials cannot be read is a warning in a regional
+// list: the other accounts are still listed.
+func TestMultiAccountListSkipsAnAccountWithoutCredentials(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, nil)
+	withBrokenAccount(t, h)
+	if err := h.run("ecs", "instance", "list"); err != nil {
+		t.Fatal(err)
+	}
+	var got []listedInstance
+	h.jsonOut(&got)
+	if len(got) != 2 {
+		t.Errorf("instances %+v", got)
+	}
+	if !strings.Contains(h.stderr.String(), "warning: aliyun/ali: account o") {
+		t.Errorf("no warning about account 1003:\n%s", h.stderr.String())
+	}
+}

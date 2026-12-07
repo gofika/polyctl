@@ -58,12 +58,17 @@ type accountSet struct {
 	// c is the client bound to the account, nil until it is needed (and
 	// with --offline).
 	c *client
+	// err is why the client of the account could not be opened: the set
+	// is read from the inventory while it is fresh, else the account is a
+	// warning and the others are still read.
+	err error
 }
 
 // listedAccounts are the accounts a regional list of a login of several
 // accounts reads, each in its region: the account of --account, else every
 // enabled account. With --offline they come from the memo, and no client
-// is opened.
+// is opened. An account whose client cannot be opened is listed with the
+// error, so that it does not stop the others.
 func listedAccounts(ctx context.Context, rt *app.Runtime, prof, flagRegion string) ([]accountSet, error) {
 	l, err := loginOf(ctx, rt, prof)
 	if err != nil {
@@ -111,10 +116,10 @@ func listedAccounts(ctx context.Context, rt *app.Runtime, prof, flagRegion strin
 	out := make([]accountSet, 0, len(accounts))
 	for _, a := range accounts {
 		ac, err := c.inAccount(ctx, a.ID)
-		if err != nil {
-			return nil, err
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
 		}
-		out = append(out, accountSet{account: a.ID, region: regionOf(a.Region), c: ac})
+		out = append(out, accountSet{account: a.ID, region: regionOf(a.Region), c: ac, err: err})
 	}
 	return out, nil
 }
@@ -160,6 +165,9 @@ func regionalRows(ctx context.Context, rt *app.Runtime, prof, flagRegion string,
 			got, err = liveRows(ctx, prof, s, fetch)
 		} else {
 			got, fromCache, err = rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
+				if s.err != nil {
+					return nil, s.err
+				}
 				if s.c == nil {
 					return nil, app.ErrOffline
 				}
@@ -192,6 +200,9 @@ func regionalRows(ctx context.Context, rt *app.Runtime, prof, flagRegion string,
 // liveRows reads the rows of one account and region without the
 // inventory, as rows of profile.
 func liveRows(ctx context.Context, prof string, s accountSet, fetch func(ctx context.Context, c *client, region string) ([]platform.Resource, error)) ([]inventory.Resource, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
 	if s.c == nil {
 		return nil, app.ErrOffline
 	}
