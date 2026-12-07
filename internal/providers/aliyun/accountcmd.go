@@ -52,6 +52,16 @@ type loginInfo struct {
 	region string
 }
 
+// accountRegion is the region an account of the login works in: the
+// region of the login when it was set, else the region of the account's
+// CLI profile.
+func (l loginInfo) accountRegion(region string) string {
+	if l.region != "" {
+		return l.region
+	}
+	return region
+}
+
 // loginOf reads a profile's Alibaba Cloud login from the config and its
 // memo.
 func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, error) {
@@ -185,7 +195,7 @@ func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*app.Accou
 	}}
 	if rt.Flags.Offline {
 		for _, a := range l.Accounts {
-			b.Rows = append(b.Rows, app.AccountRow{ID: a.ID, Profile: a.Profile, Profiles: a.Profiles, Region: a.Region,
+			b.Rows = append(b.Rows, app.AccountRow{ID: a.ID, Profile: a.Profile, Profiles: a.Profiles, Region: l.accountRegion(a.Region),
 				Enabled: !slices.Contains(l.Disabled, a.ID)})
 		}
 	} else {
@@ -212,7 +222,7 @@ func showAccounts(ctx context.Context, rt *app.Runtime, profile string) error {
 	}
 	var rows []accountRow
 	for _, a := range l.Accounts {
-		rows = append(rows, accountRow{AccountID: a.ID, Profile: a.Profile, Profiles: a.Profiles, Region: a.Region, Enabled: !slices.Contains(l.Disabled, a.ID)})
+		rows = append(rows, accountRow{AccountID: a.ID, Profile: a.Profile, Profiles: a.Profiles, Region: l.accountRegion(a.Region), Enabled: !slices.Contains(l.Disabled, a.ID)})
 	}
 	return rt.Render(rows, func() output.Grid { return accountGrid(rows) })
 }
