@@ -690,7 +690,7 @@ func createReport(h *awsHarness) platform.Report {
 // a Linux instance logs in with a key only.
 func TestInstanceCreateRequiresAKeyPair(t *testing.T) {
 	useFakeClock(t)
-	h := newAWSHarness(t, app.Flags{}, map[string]any{"subnet_id": "subnet-0def", "security_group_ids": []any{"sg-0aaa"}})
+	h := newAWSHarness(t, app.Flags{}, map[string]any{"region": "ap-east-1", "subnet_id": "subnet-0def", "security_group_ids": []any{"sg-0aaa"}})
 	err := h.run("ec2", "instance", "create", "site-new", "--type", "t3.nano")
 	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--key-pair") || !strings.Contains(err.Error(), "never a password") {
 		t.Fatalf("no key = %v", err)
@@ -699,7 +699,7 @@ func TestInstanceCreateRequiresAKeyPair(t *testing.T) {
 		t.Errorf("calls made: %v", calls)
 	}
 	// A default key pair that does not exist is no key either.
-	h2 := newAWSHarness(t, app.Flags{DryRun: true}, map[string]any{"subnet_id": "subnet-0def", "security_group_ids": []any{"sg-0aaa"}, "key_name": "gone"})
+	h2 := newAWSHarness(t, app.Flags{DryRun: true}, map[string]any{"region": "ap-east-1", "subnet_id": "subnet-0def", "security_group_ids": []any{"sg-0aaa"}, "key_name": "gone"})
 	if err := h2.run("ec2", "instance", "create", "site-new", "--type", "t3.nano"); !errors.Is(err, platform.ErrInvalidInput) {
 		t.Errorf("missing default key pair = %v", err)
 	}

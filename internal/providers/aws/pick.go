@@ -253,10 +253,12 @@ func subnetLabel(sn ec2types.Subnet) string {
 	return prompt.Cells(nameOr(tagName(sn.Tags), id), id, awssdk.ToString(sn.AvailabilityZone), awssdk.ToString(sn.CidrBlock), awssdk.ToString(sn.VpcId), free, def)
 }
 
-// pickSubnet asks for the subnet of a create (--subnet) in the interactive
-// flow: the available subnets of region (of vpc when given), the first
-// default subnet of a zone preselected. polyctl creates no subnets: none
-// is a usage error naming --subnet. It returns the subnet chosen.
+// pickSubnet asks for the subnet of a new instance in the interactive
+// flow: the available subnets of region (of vpc when given). When region
+// has default subnets, the first option, preselected, is "No preference":
+// it returns the zero Subnet, and defaultSubnet picks one once the type is
+// known. polyctl creates no subnets: none is a usage error naming
+// --subnet.
 func pickSubnet(ctx context.Context, rt *app.Runtime, c *client, region, vpc string) (ec2types.Subnet, error) {
 	if !rt.Interactive() {
 		return ec2types.Subnet{}, app.UsageErrf("--subnet is required")
@@ -266,20 +268,22 @@ func pickSubnet(ctx context.Context, rt *app.Runtime, c *client, region, vpc str
 		return ec2types.Subnet{}, err
 	}
 	var opts []prompt.Option
+	if vpc == "" && slices.ContainsFunc(subnets, func(sn ec2types.Subnet) bool { return awssdk.ToBool(sn.DefaultForAz) }) {
+		opts = append(opts, prompt.Option{Label: prompt.Cells(noSubnetPreference, "a default subnet of any zone"), Value: noSubnetPreference})
+	}
 	def := ""
+	if len(opts) > 0 {
+		def = noSubnetPreference
+	}
 	for _, sn := range subnets {
-		id := awssdk.ToString(sn.SubnetId)
-		if def == "" && awssdk.ToBool(sn.DefaultForAz) {
-			def = id
-		}
-		opts = append(opts, prompt.Option{Label: subnetLabel(sn), Value: id})
+		opts = append(opts, prompt.Option{Label: subnetLabel(sn), Value: awssdk.ToString(sn.SubnetId)})
 	}
 	what := "available subnet in " + c.regionOr(region)
 	if vpc != "" {
 		what = "available subnet of " + vpc
 	}
 	v, err := rt.Choose(app.Choice{Title: "Subnet", Options: opts, Default: def, Arg: "--subnet", Required: true, What: what})
-	if err != nil {
+	if err != nil || v == noSubnetPreference {
 		return ec2types.Subnet{}, err
 	}
 	for _, sn := range subnets {
@@ -288,6 +292,66 @@ func pickSubnet(ctx context.Context, rt *app.Runtime, c *client, region, vpc str
 		}
 	}
 	return ec2types.Subnet{}, fmt.Errorf("unexpected subnet %q", v)
+}
+
+// noSubnetPreference is the option of pickSubnet that leaves the subnet to
+// defaultSubnet.
+const noSubnetPreference = "No preference"
+
+// defaultSubnet is the subnet of a new instance of type typ given no
+// --subnet, as the console's "No preference": a default subnet of region
+// (one per zone, in the default VPC) whose zone offers typ, the one with
+// the most free addresses. A region without default subnets, or whose
+// zones with one do not offer typ, is a usage error naming --subnet.
+func (c *client) defaultSubnet(ctx context.Context, region, typ string) (ec2types.Subnet, error) {
+	region = c.regionOr(region)
+	subnets, err := c.availableSubnets(ctx, region, "", "")
+	if err != nil {
+		return ec2types.Subnet{}, err
+	}
+	var best ec2types.Subnet
+	found := false
+	for _, sn := range subnets {
+		if !awssdk.ToBool(sn.DefaultForAz) {
+			continue
+		}
+		found = true
+		offered, err := c.offeredIn(ctx, region, awssdk.ToString(sn.AvailabilityZone), []string{typ})
+		if err != nil {
+			return ec2types.Subnet{}, err
+		}
+		if offered[typ] && (best.SubnetId == nil || awssdk.ToInt32(sn.AvailableIpAddressCount) > awssdk.ToInt32(best.AvailableIpAddressCount)) {
+			best = sn
+		}
+	}
+	switch {
+	case !found:
+		return ec2types.Subnet{}, app.UsageErrf("%s has no default subnet (no default VPC): pass --subnet <subnet-id>", region)
+	case best.SubnetId == nil:
+		return ec2types.Subnet{}, app.UsageErrf("no zone of %s with a default subnet offers instance type %s: pass --subnet <subnet-id>, or another --type", region, typ)
+	}
+	return best, nil
+}
+
+// newRegion is the region of a new resource of kind in the account of c:
+// region when it is known (--region or defaults.aws.region, see
+// app.NewRegion), else the one chosen on a terminal of the enabled regions,
+// the region most such resources of the account are in preselected.
+func newRegion(ctx context.Context, rt *app.Runtime, c *client, profile, region string, kind platform.ResourceType, what string) (string, error) {
+	if region != "" {
+		return region, nil
+	}
+	return rt.ChooseRegion(ctx, app.RegionPick{
+		Regions: c.enabledRegions, Platform: platform.AWS, Profile: profile, Kind: kind,
+		RegionOf: func(r inventory.Resource) string {
+			if a := rowAccount(r); c.account != "" && a != "" && a != c.account {
+				return ""
+			}
+			_, reg := locationOf(r.ParentID)
+			return reg
+		},
+		Fallback: c.region, What: what,
+	})
 }
 
 // inline turns a usage error into the message of an inline validation

@@ -716,21 +716,21 @@ func ec2CreateCmd(rt *app.Runtime) *cobra.Command {
 the latest Amazon Linux 2023, unless you pass --os windows or --ami.`,
 			`What it needs:
   --type      an instance type (c6a.xlarge), or a size such as 2H4G
-  --subnet    the subnet of the instance
+  --region    the region of the instance
   --sg        security groups; without any, the default group of the VPC
   a key pair  for Linux: --key-pair <name> for one that exists, or
               --ssh-key-file <pub> for the one that holds that key. With
               both, a key that no key pair holds is imported as <name>.
-These default to instance_type, subnet_id, security_group_ids and
-key_name of defaults.aws in config.yaml.`,
-			`What it creates:
-  - the instance, with a public IP unless --public-ip=false
-  - with --disk <GB>, a data disk, kept when the instance is deleted
-A name that an instance of the region already has is refused.`,
+These default to region, instance_type, security_group_ids and key_name
+of defaults.aws in config.yaml. Without --subnet (or subnet_id), the
+instance goes to the default subnet of a zone that offers the type.`,
+			`It creates the instance, with a public IP unless --public-ip=false,
+and with --disk <GB> a data disk, kept when the instance is deleted. A
+name that an instance of the region already has is refused.`,
 			`On a terminal:
-  A missing name, subnet, type or key pair is asked for.`,
+  A missing region, name, subnet, type or key pair is asked for.`,
 			`In scripts:
-  <name>, --type, --subnet and a Linux key pair are required, by flag
+  <name>, --region, --type and a Linux key pair are required, by flag
   or default (exit code 2 without one); nothing is created.`,
 			`Windows:
   The key pair is created for you. polyctl waits for the password the
@@ -825,8 +825,7 @@ A name that an instance of the region already has is refused.`,
 			if subnet, err = rt.Setting(profile, platform.AWS, "subnet_id", subnet); err != nil {
 				return err
 			}
-			if subnet == "" && !rt.Interactive() {
-				_, err := rt.RequireSetting(profile, platform.AWS, "subnet_id", "subnet", subnet)
+			if region, err = rt.NewRegion(profile, platform.AWS, region); err != nil {
 				return err
 			}
 			if sgs, err = rt.SettingList(profile, platform.AWS, "security_group_ids", sgs); err != nil {
@@ -866,7 +865,9 @@ A name that an instance of the region already has is refused.`,
 			if c, err = newAccount(ctx, rt, c, "the new instance"); err != nil {
 				return err
 			}
-			region = c.regionOr(region)
+			if region, err = newRegion(ctx, rt, c, prof.Name, region, platform.ResInstance, "instance"); err != nil {
+				return err
+			}
 			target := platform.Target{Platform: platform.AWS, Profile: prof.Name, Region: region}
 
 			if name == "" {
@@ -896,19 +897,30 @@ A name that an instance of the region already has is refused.`,
 				return fmt.Errorf("instance %q already exists in %s (%s, %s): use `polyctl aws ec2 instance get %s`, or choose another name",
 					name, region, awssdk.ToString(live[0].InstanceId), instanceState(live[0]), name)
 			}
+			// Without --subnet (nor "No preference" on a terminal) the
+			// subnet is a default subnet of a zone that offers the type,
+			// chosen once the type is known; until then sizes are those of
+			// the region.
 			subnetZone := ""
-			if subnet == "" {
+			if subnet == "" && rt.Interactive() {
 				sn, err := pickSubnet(ctx, rt, c, region, "")
 				if err != nil {
 					return err
 				}
 				subnet, subnetZone = awssdk.ToString(sn.SubnetId), awssdk.ToString(sn.AvailabilityZone)
 			}
+			// The sizes offered are those of the subnet's zone.
+			zone := func() (string, error) {
+				if subnet != "" && subnetZone == "" {
+					var err error
+					subnetZone, err = c.subnetAZ(ctx, region, subnet)
+					return subnetZone, err
+				}
+				return subnetZone, nil
+			}
 			if typ == "" {
-				if subnetZone == "" {
-					if subnetZone, err = c.subnetAZ(ctx, region, subnet); err != nil {
-						return err
-					}
+				if _, err := zone(); err != nil {
+					return err
 				}
 				if typ, err = pickInstanceType(ctx, rt, c, region, subnetZone, "", arch != "arm64"); err != nil {
 					return err
@@ -923,11 +935,9 @@ A name that an instance of the region already has is refused.`,
 			}
 			var choice *typeChoice
 			if isSize {
-				az := subnetZone
-				if az == "" {
-					if az, err = c.subnetAZ(ctx, region, subnet); err != nil {
-						return err
-					}
+				az, err := zone()
+				if err != nil {
+					return err
 				}
 				ch, err := c.resolveTypeSize(ctx, region, az, size)
 				if err != nil {
@@ -939,6 +949,14 @@ A name that an instance of the region already has is refused.`,
 			archs, err := c.instanceTypeArchs(ctx, region, typ)
 			if err != nil {
 				return err
+			}
+			if subnet == "" {
+				sn, err := c.defaultSubnet(ctx, region, typ)
+				if err != nil {
+					return err
+				}
+				subnet = awssdk.ToString(sn.SubnetId)
+				rt.Infof("subnet: %s, the default subnet of %s (no --subnet given)", subnet, awssdk.ToString(sn.AvailabilityZone))
 			}
 			if windowsOS {
 				if err := windowsArchCheck(typ, archs); err != nil {
@@ -1130,7 +1148,7 @@ A name that an instance of the region already has is refused.`,
 	cmd.Flags().StringVar(&ami, "ami", "", "image id; without it, the latest image of --os is used")
 	cmd.Flags().StringVar(&osName, "os", "al2023", "system of the image when --ami is not given: al2023|windows")
 	cmd.Flags().StringVar(&arch, "arch", "", "architecture of the image: x86_64|arm64 (default: x86_64, or what the type runs)")
-	cmd.Flags().StringVar(&subnet, "subnet", "", "subnet id (default: defaults.aws.subnet_id)")
+	cmd.Flags().StringVar(&subnet, "subnet", "", "subnet id (default: defaults.aws.subnet_id, else a default subnet)")
 	cmd.Flags().StringArrayVar(&sgs, "sg", nil, "security group id (repeatable; default: defaults.aws.security_group_ids)")
 	app.FlagValue(cmd.Flags(), "sg", "id")
 	app.AddKeyFlags(cmd, &keys)
@@ -1147,7 +1165,7 @@ A name that an instance of the region already has is refused.`,
 	cmd.Flags().BoolVar(&publicIP, "public-ip", true, "assign a public IP (--public-ip=false for none)")
 	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "extra tag key=value (repeatable; Name is always the instance name)")
 	app.FlagValue(cmd.Flags(), "tag", "key=value")
-	cmd.Flags().StringVar(&region, "region", "", "region of the instance, instead of your default region")
+	cmd.Flags().StringVar(&region, "region", "", "region of the instance (default: defaults.aws.region)")
 	app.AddWaitFlags(cmd, &wf, true, defaultInstanceTimeout)
 	return cmd
 }

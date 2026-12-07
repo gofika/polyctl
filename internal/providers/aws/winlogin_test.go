@@ -718,7 +718,7 @@ func TestWindowsCreateFromAMI(t *testing.T) {
 func newInstanceHarnessNoKey(t *testing.T) *awsHarness {
 	t.Helper()
 	useFakeClock(t)
-	return newAWSHarness(t, app.Flags{}, map[string]any{"subnet_id": "subnet-0def", "security_group_ids": []any{"sg-0aaa"}})
+	return newAWSHarness(t, app.Flags{}, map[string]any{"region": "ap-east-1", "subnet_id": "subnet-0def", "security_group_ids": []any{"sg-0aaa"}})
 }
 
 // The image is the newest year among the English Full Base parameters;
