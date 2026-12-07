@@ -96,8 +96,11 @@ func (l *locatedDB) status() string   { return awssdk.ToString(l.db.DBInstanceSt
 func (l *locatedDB) class() string    { return awssdk.ToString(l.db.DBInstanceClass) }
 func (l *locatedDB) resource() string { return "db-instance/" + l.id() }
 func (l *locatedDB) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: l.profile, Region: l.region}
+	return platform.Target{Platform: platform.AWS, Profile: l.profile, Account: l.c.ownerAccount(context.Background()), Region: l.region}
 }
+
+// where names the place of the instance for messages.
+func (l *locatedDB) where() string { return placeOf(l.c, l.profile, l.region) }
 
 // reread reads the instance again; on failure it is kept as known.
 func (l *locatedDB) reread(ctx context.Context) error {
@@ -111,7 +114,7 @@ func (l *locatedDB) reread(ctx context.Context) error {
 
 // store writes the instance as known to the inventory.
 func (l *locatedDB) store(ctx context.Context, rt *app.Runtime) {
-	storeDB(ctx, rt, l.profile, l.region, l.db)
+	storeDB(ctx, rt, l.profile, l.c, l.region, l.db)
 }
 
 // aurora returns the error of an Aurora cluster member, which is started,
@@ -177,6 +180,12 @@ func dbInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.Acc
 			for _, r := range rows {
 				var d dbInstance
 				if r.Decode(&d) != nil || d.ID == "" {
+					continue
+				}
+				if d.Account == "" {
+					d.Account = rowAccount(r)
+				}
+				if !keepAccount(ctx, rt, a.Profile, d.Account) {
 					continue
 				}
 				key := a.Profile + "|" + dbKey(d.Account, d.Region, d.ID)
@@ -274,11 +283,12 @@ func pickDBHit(rt *app.Runtime, ref string, hits []dbHit) (dbHit, error) {
 	case 1:
 		return hits[0], nil
 	}
-	var names []string
+	var names, profiles, accounts, regions []string
 	for _, h := range hits {
-		names = append(names, fmt.Sprintf("aws/%s/%s (%s)", h.profile, h.d.Region, h.d.ID))
+		names = append(names, fmt.Sprintf("aws/%s/%s (%s)", h.profile, parentOf(h.d.Account, h.d.Region), h.d.ID))
+		profiles, accounts, regions = append(profiles, h.profile), append(accounts, h.d.Account), append(regions, h.d.Region)
 	}
-	amb := &app.AmbiguousError{What: fmt.Sprintf("RDS instance %q", ref), Candidates: names, Hint: "pass --profile <name> and/or --region <r> to choose"}
+	amb := &app.AmbiguousError{What: fmt.Sprintf("RDS instance %q", ref), Candidates: names, Hint: ambiguityHint(profiles, accounts, regions, "")}
 	// The interactive flow asks which one.
 	return app.OneOf(rt, amb, hits, func(h dbHit) string { return dbOptionLabel(h.profile, h.d) })
 }
@@ -306,19 +316,37 @@ func resolveDB(ctx context.Context, rt *app.Runtime, ref, region string) (*locat
 		if err != nil {
 			return nil, err
 		}
-		c, err := openProfile(ctx, rt, profile)
+		scopes, err := scopesOf(ctx, rt, []config.AccountRef{{Profile: profile, Platform: platform.AWS}})
 		if err != nil {
 			return nil, err
 		}
-		db, err := c.describeDB(ctx, region, strings.ToLower(ref))
-		if err != nil {
-			if errors.Is(err, platform.ErrNotFound) {
-				dropDB(ctx, rt, profile, "", region, strings.ToLower(ref))
-				return nil, fmt.Errorf("%w: RDS instance %q in aws/%s/%s", platform.ErrNotFound, ref, profile, region)
+		var found []*locatedDB
+		var first error
+		for _, sc := range scopes {
+			db, err := sc.c.describeDB(ctx, region, strings.ToLower(ref))
+			switch {
+			case err == nil:
+				found = append(found, &locatedDB{c: sc.c, profile: profile, region: region, db: db})
+			case errors.Is(err, platform.ErrNotFound):
+				dropDB(ctx, rt, profile, sc.account, region, strings.ToLower(ref))
+			case first == nil:
+				first = err
 			}
-			return nil, err
 		}
-		return &locatedDB{c: c, profile: profile, region: region, db: db}, nil
+		switch {
+		case len(found) == 1:
+			return found[0], nil
+		case len(found) > 1:
+			var names []string
+			for _, l := range found {
+				names = append(names, l.where())
+			}
+			amb := &app.AmbiguousError{What: fmt.Sprintf("RDS instance %q", ref), Candidates: names, Hint: "pass --account <aws-profile|account-id> to choose"}
+			return app.OneOf(rt, amb, found, func(l *locatedDB) string { return dbOptionLabel(profile, dbFrom(region, l.db)) })
+		case first != nil:
+			return nil, first
+		}
+		return nil, fmt.Errorf("%w: RDS instance %q in aws/%s/%s", platform.ErrNotFound, ref, profile, region)
 	}
 	accounts, err := awsAccounts(rt)
 	if err != nil {
@@ -334,10 +362,11 @@ func resolveDB(ctx context.Context, rt *app.Runtime, ref, region string) (*locat
 		if err != nil {
 			return nil, err
 		}
-		c, err := openProfile(ctx, rt, h.profile)
+		sc, err := scopeOf(ctx, rt, h.profile, h.d.Account)
 		if err != nil {
 			return nil, err
 		}
+		c := sc.c
 		db, err := c.describeDB(ctx, h.d.Region, h.d.ID)
 		if err == nil {
 			return &locatedDB{c: c, profile: h.profile, region: h.d.Region, db: db}, nil
@@ -357,8 +386,8 @@ func resolveDB(ctx context.Context, rt *app.Runtime, ref, region string) (*locat
 }
 
 // storeDB writes an instance to the inventory.
-func storeDB(ctx context.Context, rt *app.Runtime, profile, region string, db rdstypes.DBInstance) {
-	if awssdk.ToString(db.DBInstanceIdentifier) == "" {
+func storeDB(ctx context.Context, rt *app.Runtime, profile string, c *client, region string, db rdstypes.DBInstance) {
+	if awssdk.ToString(db.DBInstanceIdentifier) == "" || !c.cacheable(ctx) {
 		return
 	}
 	idb, err := rt.DB()
@@ -366,7 +395,7 @@ func storeDB(ctx context.Context, rt *app.Runtime, profile, region string, db rd
 		return
 	}
 	cfg, _ := rt.Config()
-	_ = idb.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResDBInstance}, dbFrom(region, db).resource(), cfg.TTLFor(platform.ResDBInstance))
+	_ = idb.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResDBInstance}, c.stamp(ctx, []platform.Resource{dbFrom(region, db).resource()})[0], cfg.TTLFor(platform.ResDBInstance))
 }
 
 // dropDB removes an instance of account from the inventory, and the rows
@@ -939,7 +968,7 @@ the wait runs out of time, the instance is kept.`),
 			if spec.SubnetGroup == "" && len(spec.SecurityGroups) == 0 && spec.ParameterGroup == "" {
 				rt.Infof("note: no subnet group, security group or parameter group given: AWS uses the default VPC with its default subnet group and security group")
 			}
-			target := platform.Target{Platform: platform.AWS, Profile: profile, Region: region}
+			target := platform.Target{Platform: platform.AWS, Profile: profile, Account: c.ownerAccount(ctx), Region: region}
 			resource := "db-instance/" + id
 			detail := fmt.Sprintf("mysql %s %s %dGB %s az=%s", version, spec.Class, size, spec.StorageType, az)
 			changes := []platform.Change{{Resource: resource, Action: platform.Created, ID: id, Detail: detail,
@@ -957,7 +986,7 @@ the wait runs out of time, the instance is kept.`),
 			if err != nil {
 				return err
 			}
-			storeDB(ctx, rt, profile, region, db)
+			storeDB(ctx, rt, profile, c, region, db)
 			res := createResult{ID: id, EngineVersion: version, Status: awssdk.ToString(db.DBInstanceStatus)}
 			if res.Status == "" {
 				res.Status = dbCreating
@@ -969,7 +998,7 @@ the wait runs out of time, the instance is kept.`),
 			rt.Infof("RDS instance %s is being created in aws/%s/%s; waiting until it is available (this takes several minutes)...", id, profile, region)
 			db, err = c.waitDB(ctx, dbWait{region: region, id: id, want: dbAvailable, interval: dbCreatePoll, timeout: timeout, done: statusIs(dbAvailable)})
 			if awssdk.ToString(db.DBInstanceIdentifier) != "" {
-				storeDB(ctx, rt, profile, region, db)
+				storeDB(ctx, rt, profile, c, region, db)
 			}
 			if err != nil {
 				return fmt.Errorf("RDS instance %s was created but is not available yet: %w; it is kept (check it with `polyctl aws rds instance get %s`)", id, err, id)
@@ -1341,7 +1370,7 @@ instance is gone.`),
 					if err := waitGone(); err != nil {
 						return fmt.Errorf("RDS instance %s is being deleted: %w", l.id(), err)
 					}
-					dropDB(ctx, rt, l.profile, l.c.account, l.region, l.id())
+					dropDB(ctx, rt, l.profile, l.c.ownerAccount(ctx), l.region, l.id())
 					ch.Detail += "; deleted"
 				}
 				return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: []platform.Change{ch}})
@@ -1432,7 +1461,7 @@ instance is gone.`),
 				}
 				rt.Infof("RDS instance %s is deleted", l.id())
 			}
-			dropDB(ctx, rt, l.profile, l.c.account, l.region, l.id())
+			dropDB(ctx, rt, l.profile, l.c.ownerAccount(ctx), l.region, l.id())
 			return rt.RenderReport(platform.Report{Target: target, Changes: changes})
 		},
 	}

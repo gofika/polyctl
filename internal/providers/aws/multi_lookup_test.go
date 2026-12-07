@@ -86,3 +86,28 @@ func TestLoadBalancerLookupSearchesEveryAccount(t *testing.T) {
 		t.Errorf("ARN scope = %+v, %v", s, err)
 	}
 }
+
+func TestRDSLookupSearchesEveryAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	d := h.addDB("eu-west-1", "orders", "available")
+	h.ec2.mu.Lock()
+	h.ec2.rds.dbs = nil
+	h.ec2.mu.Unlock()
+	h.prod.mu.Lock()
+	h.prod.rds.dbs = append(h.prod.rds.dbs, d)
+	h.prod.mu.Unlock()
+	h.rt.Flags.Profile = "lab"
+	defer func() { h.rt.Flags.Profile = "" }()
+	ctx := context.Background()
+	l, err := resolveDB(ctx, h.rt, "orders", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.target().Account != acctProd || l.region != "eu-west-1" {
+		t.Errorf("orders = account %s region %s", l.target().Account, l.region)
+	}
+	// With --region, every account of the login is asked.
+	if l, err = resolveDB(ctx, h.rt, "orders", "eu-west-1"); err != nil || l.target().Account != acctProd {
+		t.Errorf("orders --region = %+v, %v", l, err)
+	}
+}
