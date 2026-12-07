@@ -398,9 +398,23 @@ func (cov *coverage) account(id string) (awsAccount, bool) {
 	return awsAccount{}, false
 }
 
-// isDisabled reports whether the user disabled account id.
+// isDisabled reports whether the user disabled account id. The default
+// account is never disabled, even when the list names it (a hand edit).
 func (cov *coverage) isDisabled(id string) bool {
-	return cov != nil && slices.Contains(cov.disabled, id)
+	if cov == nil || !slices.Contains(cov.disabled, id) {
+		return false
+	}
+	if cov.defClient != nil {
+		accountMu.Lock()
+		def := cov.defClient.account
+		accountMu.Unlock()
+		if def == id {
+			return false
+		}
+	}
+	cov.mu.Lock()
+	defer cov.mu.Unlock()
+	return !slices.ContainsFunc(cov.accounts, func(a awsAccount) bool { return a.id == id && a.profile == cov.def })
 }
 
 // takeNote returns the profiles whose account is not known, once per run:

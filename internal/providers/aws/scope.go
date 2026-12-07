@@ -72,6 +72,9 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 				l.defAccount = acc.id
 			}
 		}
+		// The default account is never disabled, even when the list names
+		// it (a hand edit).
+		l.disabled = slices.DeleteFunc(l.disabled, func(id string) bool { return id == l.defAccount })
 	default:
 		// sso, and keys whose account was recorded.
 		l.defAccount = a.Metadata[metaAccountID]
