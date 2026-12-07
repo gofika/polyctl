@@ -347,6 +347,8 @@ type albServerGroup struct {
 	LoadBalancers []string `json:"load_balancers" yaml:"load_balancers"`
 	Listeners     []string `json:"listeners" yaml:"listeners"`
 	Region        string   `json:"region" yaml:"region"`
+	// Account is the account of a login of several accounts.
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 func albServerGroupFrom(g alb.ServerGroup, region string) albServerGroup {
@@ -716,6 +718,8 @@ type albACL struct {
 	ResourceGroupID string `json:"resource_group_id" yaml:"resource_group_id"`
 	IPVersion       string `json:"address_ip_version,omitempty" yaml:"address_ip_version,omitempty"`
 	Region          string `json:"region" yaml:"region"`
+	// Account is the account of a login of several accounts.
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 // albACLEntry is one entry of an ACL: an IPv4 CIDR block.

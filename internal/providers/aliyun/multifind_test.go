@@ -88,3 +88,73 @@ func TestMultiAccountInstanceRegionLookupFindsTheAccount(t *testing.T) {
 		t.Errorf("an instance no account has: %v", err)
 	}
 }
+
+// netFakes are the fake VPC service and ALB of one account.
+type netFakes struct {
+	net *fakeECS
+	alb *fakeALB
+}
+
+// The VPC and ALB lists of a login of several accounts read every enabled
+// account, each row naming its account, and a VPC, a vSwitch, a server
+// group, an ACL or a listener named by id or name is found in the account
+// that has it: none asks for an account (exit code 5 before).
+func TestMultiAccountNetworkCommands(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{NonInteractive: true}, nil)
+	fakes := perAccount(t, h, func(api *fakeAPI) netFakes {
+		net := newFakeNet(t, api)
+		return netFakes{net: net, alb: newFakeALB(t, api, net)}
+	})
+	for key, x := range map[string]string{"LTAIa": "a", "LTAIb": "b"} {
+		f := fakes[key]
+		f.net.addVPCFull("vpc-"+x, "net-"+x, "10.0.0.0/16", false)
+		f.net.addVSwitch("vsw-"+x, "sw-"+x, "vpc-"+x, "cn-shanghai-b", "10.0.0.0/24")
+		f.alb.addGroup("sgp-"+x, "group-"+x, "HTTP", "vpc-"+x)
+		f.alb.addACL("acl-"+x, "acl-"+x)
+		f.alb.addLB("alb-"+x, "lb-"+x, "vpc-"+x, "Active")
+		f.alb.addListener("lsn-"+x, "alb-"+x, "HTTP", 80, "sgp-"+x)
+	}
+	for _, args := range [][]string{
+		{"vpc", "vpc", "list"}, {"vpc", "vswitch", "list"}, {"alb", "server-group", "list"}, {"alb", "acl", "list"},
+	} {
+		if err := h.run(args...); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		var rows []struct {
+			ID      string `json:"id"`
+			Account string `json:"account"`
+		}
+		h.jsonOut(&rows)
+		accounts := map[string]bool{}
+		for _, r := range rows {
+			accounts[r.Account] = true
+		}
+		if len(rows) != 2 || !accounts["1001"] || !accounts["1002"] {
+			t.Errorf("%v: %+v", args, rows)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		id   string
+	}{
+		{[]string{"vpc", "vpc", "get", "net-b"}, "vpc-b"},
+		{[]string{"vpc", "vpc", "get", "vpc-b"}, "vpc-b"},
+		{[]string{"vpc", "vswitch", "get", "sw-b"}, "vsw-b"},
+		{[]string{"vpc", "vswitch", "list", "--vpc", "net-b"}, "vsw-b"},
+		{[]string{"alb", "server-group", "get", "group-b"}, "sgp-b"},
+		{[]string{"alb", "acl", "get", "acl-b"}, "acl-b"},
+		{[]string{"alb", "listener", "get", "lsn-b"}, "lsn-b"},
+		{[]string{"alb", "listener", "list", "--lb", "lb-b", "--region", "cn-shanghai"}, "lsn-b"},
+	} {
+		if err := h.run(c.args...); err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
+		out := h.stdout.String()
+		if !strings.Contains(out, `"`+c.id+`"`) || strings.Contains(out, `"`+strings.TrimSuffix(c.id, "b")+`a"`) {
+			t.Errorf("%v: %s", c.args, out)
+		}
+	}
+	if err := h.run("alb", "server-group", "get", "nowhere"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("a group no account has: %v", err)
+	}
+}

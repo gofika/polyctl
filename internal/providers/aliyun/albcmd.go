@@ -330,21 +330,19 @@ func resolveLB(ctx context.Context, sc *albScope, ref string) (*albLB, error) {
 }
 
 // lbScope finds a load balancer named by the user and opens its account:
-// with --region, the profile whose inventory holds it (else the selected
-// one) in that region; without, through the
+// with --region, the profile and account that hold it in that region
+// (openALBFinding); without, through the
 // inventory of every selected account (synced once when it does not know
 // the name), which only tells the account and region: a name is then
 // looked up live there, since the cached name may belong to another load
 // balancer now.
 func lbScope(ctx context.Context, rt *app.Runtime, ref, region string) (*albScope, *albLB, error) {
 	if region != "" {
-		// The profile whose inventory holds the name.
-		p, err := rt.ProfileHolding(ctx, platform.Aliyun, ref, platform.ResLoadBalancer)
-		if err != nil {
-			return nil, nil, err
-		}
-		settleHolding(ctx, rt, p, ref, platform.ResLoadBalancer)
-		sc, err := openALBScope(ctx, rt, region)
+		// The profile and account that hold it in that region.
+		sc, err := openALBFinding(ctx, rt, region, "load balancer", ref, func(ctx context.Context, sc *albScope) error {
+			_, err := resolveLB(ctx, sc, ref)
+			return err
+		})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1217,7 +1215,7 @@ forwards to.`,
 			if len(args) > 0 && !strings.HasPrefix(args[0], "lsn-") {
 				return app.UsageErrf("%q is not a listener id (lsn-...)", args[0])
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "listener", args, listenerLookup)
 			if err != nil {
 				return err
 			}
@@ -1410,7 +1408,7 @@ listener already has is reported unchanged.`,
 			if len(args) > 0 && !strings.HasPrefix(args[0], "lsn-") {
 				return app.UsageErrf("%q is not a listener id (lsn-...)", args[0])
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "listener", args, listenerLookup)
 			if err != nil {
 				return err
 			}
@@ -1537,7 +1535,7 @@ the certificate already is reported unchanged.`,
 			if len(args) > 0 && !strings.HasPrefix(args[0], "lsn-") {
 				return app.UsageErrf("%q is not a listener id (lsn-...)", args[0])
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "listener", args, listenerLookup)
 			if err != nil {
 				return err
 			}
@@ -1608,7 +1606,7 @@ func albListenerDeleteCmd(rt *app.Runtime) *cobra.Command {
 			if err := albCanConfirm(rt, "delete listener "+app.Arg(args, 0)); err != nil {
 				return err
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "listener", args, listenerLookup)
 			if err != nil {
 				return err
 			}
@@ -1671,26 +1669,36 @@ with their protocol, VPC, status and number of servers.`,
 		Args: cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			sc, err := openALBScope(ctx, rt, region)
-			if err != nil {
-				return err
-			}
 			var names []string
 			if name != "" {
 				names = []string{name}
 			}
-			gs, err := sc.a.listServerGroups(ctx, names, nil)
+			gs, w, err := sweepScopes(ctx, rt, region, func(ctx context.Context, s *ecsScope) ([]albServerGroup, error) {
+				sc, err := albScopeOf(ctx, s)
+				if err != nil {
+					return nil, err
+				}
+				gs, err := sc.a.listServerGroups(ctx, names, nil)
+				for i := range gs {
+					gs[i].Account = s.account()
+				}
+				return gs, err
+			})
 			if err != nil {
 				return err
 			}
 			if gs == nil {
 				gs = []albServerGroup{}
 			}
-			title := fmt.Sprintf("%s in %s", output.Count(len(gs), "server group", "server groups"), sc.where())
+			title := fmt.Sprintf("%s in %s", output.Count(len(gs), "server group", "server groups"), w.where())
 			if len(gs) == 0 {
-				title = "no server groups in " + sc.where()
+				title = "no server groups in " + w.where()
 			}
-			return rt.RenderTitled(title, gs, func() output.Grid { return albSGGrid(gs) })
+			accounts := make([]string, len(gs))
+			for i, g := range gs {
+				accounts[i] = g.Account
+			}
+			return rt.RenderTitled(title, gs, func() output.Grid { return w.view.withAccounts(albSGGrid(gs), accounts) })
 		}),
 	}
 	cmd.Flags().StringVar(&name, "name", "", "only the server groups of this exact name")
@@ -1719,7 +1727,7 @@ func albSGGetCmd(rt *app.Runtime) *cobra.Command {
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "server group", args, serverGroupLookup)
 			if err != nil {
 				return err
 			}
@@ -1973,7 +1981,7 @@ the group already has is reported unchanged.`,
 					return app.UsageErrf("--health-check-path needs the health check on: it cannot be combined with --health-check=false")
 				}
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "server group", args, serverGroupLookup)
 			if err != nil {
 				return err
 			}
@@ -2172,7 +2180,7 @@ not deleted: point the listener to another group, or delete it, first.`,
 			if err := albCanConfirm(rt, "delete server group "+app.Arg(args, 0)); err != nil {
 				return err
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "server group", args, serverGroupLookup)
 			if err != nil {
 				return err
 			}
@@ -2248,7 +2256,7 @@ group.`,
 			if (port < 1 || port > 65535) && !(port == 0 && rt.Interactive()) {
 				return app.UsageErrf("--port is required and must be 1-65535, got %d", port)
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "server group", args, serverGroupLookup)
 			if err != nil {
 				return err
 			}
@@ -2343,26 +2351,36 @@ status and resource group.`,
 		Args: cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			sc, err := openALBScope(ctx, rt, region)
-			if err != nil {
-				return err
-			}
 			var names []string
 			if name != "" {
 				names = []string{name}
 			}
-			list, err := sc.a.listACLs(ctx, names, nil)
+			list, w, err := sweepScopes(ctx, rt, region, func(ctx context.Context, s *ecsScope) ([]albACL, error) {
+				sc, err := albScopeOf(ctx, s)
+				if err != nil {
+					return nil, err
+				}
+				list, err := sc.a.listACLs(ctx, names, nil)
+				for i := range list {
+					list[i].Account = s.account()
+				}
+				return list, err
+			})
 			if err != nil {
 				return err
 			}
 			if list == nil {
 				list = []albACL{}
 			}
-			title := fmt.Sprintf("%s in %s", output.Count(len(list), "ACL", "ACLs"), sc.where())
+			title := fmt.Sprintf("%s in %s", output.Count(len(list), "ACL", "ACLs"), w.where())
 			if len(list) == 0 {
-				title = "no ACLs in " + sc.where()
+				title = "no ACLs in " + w.where()
 			}
-			return rt.RenderTitled(title, list, func() output.Grid { return albACLGrid(list) })
+			accounts := make([]string, len(list))
+			for i, x := range list {
+				accounts[i] = x.Account
+			}
+			return rt.RenderTitled(title, list, func() output.Grid { return w.view.withAccounts(albACLGrid(list), accounts) })
 		}),
 	}
 	cmd.Flags().StringVar(&name, "name", "", "only the ACLs of this exact name")
@@ -2392,7 +2410,7 @@ func albACLGetCmd(rt *app.Runtime) *cobra.Command {
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "ACL", args, aclLookup)
 			if err != nil {
 				return err
 			}
@@ -2524,7 +2542,7 @@ func albACLDeleteCmd(rt *app.Runtime) *cobra.Command {
 			if err := albCanConfirm(rt, "delete ACL "+app.Arg(args, 0)); err != nil {
 				return err
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "ACL", args, aclLookup)
 			if err != nil {
 				return err
 			}
@@ -2639,7 +2657,7 @@ has 500 entries per ACL unless you had the limit raised.`),
 		Args: app.MinArgsOrInteractive(rt, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "ACL", args, aclLookup)
 			if err != nil {
 				return err
 			}
@@ -2730,7 +2748,7 @@ unchanged.`,
 		Args:    app.MinArgsOrInteractive(rt, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			sc, err := openALBScope(ctx, rt, region)
+			sc, err := openALBArg(ctx, rt, region, "ACL", args, aclLookup)
 			if err != nil {
 				return err
 			}
