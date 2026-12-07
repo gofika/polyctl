@@ -114,10 +114,20 @@ type client struct {
 	acmFor func(region string) acmAPI
 	icFor  func(region string) ec2icAPI
 
-	// account is the id of the account the credentials belong to, read
-	// once by ownerAccount.
-	accountOnce sync.Once
-	account     string
+	// account is the id of the account the client works in: known when
+	// the client was made for it (inAccount), else asked once by
+	// ownerAccount.
+	account string
+	// awsProfile is the profile of the shared files the client uses (a
+	// profile login).
+	awsProfile string
+	// cov is what the clients of one login share (nil: a client that
+	// knows of no other account, as tests make them).
+	cov *coverage
+	// pinned binds the lists and lookups of the client to its own
+	// account: the client of one account of a login (inAccount), and the
+	// client of --account.
+	pinned bool
 }
 
 var (
@@ -162,15 +172,43 @@ func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 	return id, nil
 }
 
-// Sync fetches every resource of the given type.
+// Sync fetches every resource of the given type, of every enabled account
+// of the login (eachAccount).
 func (c *client) Sync(ctx context.Context, rt platform.ResourceType) ([]platform.Resource, error) {
+	if c.multi() {
+		return c.eachAccount(ctx, func(ctx context.Context, ac *client) ([]platform.Resource, error) {
+			return ac.syncAccount(ctx, rt)
+		})
+	}
+	return c.syncAccount(ctx, rt)
+}
+
+// syncAccount fetches every resource of the type in the client's account,
+// as rows of that account: a region that failed is the region of that
+// account ("<account>/<region>"), whose stored rows are kept.
+func (c *client) syncAccount(ctx context.Context, rt platform.ResourceType) ([]platform.Resource, error) {
+	res, err := c.syncType(ctx, rt)
+	account := c.ownerAccount(ctx)
+	res = stampRows(account, res)
+	if rse := platform.AsRegionSyncError(err); rse != nil && account != "" {
+		for i := range rse.Failures {
+			if !rse.Failures[i].Tree {
+				rse.Failures[i].Region = parentOf(account, rse.Failures[i].Region)
+			}
+		}
+	}
+	return res, err
+}
+
+// syncType fetches every resource of the type in the client's account.
+func (c *client) syncType(ctx context.Context, rt platform.ResourceType) ([]platform.Resource, error) {
 	switch rt {
 	case platform.ResZone:
 		zones, err := c.listZonesWithNameservers(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return c.inAccount(ctx, zoneResources(zones)), nil
+		return zoneResources(zones), nil
 	case platform.ResDNSRecord:
 		zones, err := c.ListZones(ctx)
 		if err != nil {
@@ -196,7 +234,7 @@ func (c *client) Sync(ctx context.Context, rt platform.ResourceType) ([]platform
 			}
 			return nil, err
 		}
-		return c.inAccount(ctx, app.DomainResources(domains)), nil
+		return app.DomainResources(domains), nil
 	case platform.ResInstance:
 		return c.inEveryRegion(ctx, c.listInstances)
 	case platform.ResLoadBalancer:
@@ -230,36 +268,39 @@ func zoneResources(zones []platform.Zone) []platform.Resource {
 	return out
 }
 
-// ownerAccount is the id of the AWS account the credentials belong to, as
-// sts GetCallerIdentity says it (a call no policy can deny), asked once.
-// It is "" when the call failed: the account is something to show, never
-// a reason to fail a sync.
+// accountMu guards the account ownerAccount learns of a client.
+var accountMu sync.Mutex
+
+// ownerAccount is the id of the AWS account the client works in: the one
+// it was made for, else the account of the credentials as sts
+// GetCallerIdentity says it (a call no policy can deny), asked once. It is
+// "" when the call failed: the account is something to show, never a
+// reason to fail a sync.
 func (c *client) ownerAccount(ctx context.Context) string {
-	c.accountOnce.Do(func() {
-		if c.sts == nil {
-			return
-		}
-		if out, err := c.sts.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{}); err == nil {
-			c.account = awssdk.ToString(out.Account)
-		}
-	})
+	accountMu.Lock()
+	known := c.account
+	accountMu.Unlock()
+	if known != "" || c.sts == nil {
+		return known
+	}
+	out, err := c.sts.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	if err != nil {
+		return ""
+	}
+	accountMu.Lock()
+	defer accountMu.Unlock()
+	if c.account == "" {
+		c.account = awssdk.ToString(out.Account)
+	}
 	return c.account
 }
 
-// inAccount makes the account of the credentials the parent of the zone
-// and domain rows of a sync, which is where the lists of the domain index
-// read the account of an entry (provider.OwnerAccount).
-func (c *client) inAccount(ctx context.Context, res []platform.Resource) []platform.Resource {
+// stamp makes the rows read by the client rows of its account (stampRows).
+func (c *client) stamp(ctx context.Context, res []platform.Resource) []platform.Resource {
 	if len(res) == 0 {
 		return res
 	}
-	account := c.ownerAccount(ctx)
-	for i := range res {
-		if res[i].ParentID == "" {
-			res[i].ParentID = account
-		}
-	}
-	return res
+	return stampRows(c.ownerAccount(ctx), res)
 }
 
 // apiError is the subset of smithy.APIError the error mapping needs; using

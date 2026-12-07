@@ -74,11 +74,23 @@ func rowAccount(r inventory.Resource) string {
 // parent gets the account. Records keep the id of their zone. Nothing
 // changes when the account is not known ("").
 func stampRows(account string, res []platform.Resource) []platform.Resource {
-	if account == "" {
-		return res
-	}
 	for i := range res {
 		r := &res[i]
+		switch d := r.Data.(type) {
+		case platform.Zone:
+			if r.ParentID == "" {
+				r.ParentID = extraAccount(d.Extra, account)
+			}
+			continue
+		case platform.Domain:
+			if r.ParentID == "" {
+				r.ParentID = extraAccount(d.Extra, account)
+			}
+			continue
+		}
+		if account == "" {
+			continue
+		}
 		switch d := r.Data.(type) {
 		case instanceInfo:
 			d.Account = account
@@ -103,11 +115,29 @@ func stampRows(account string, res []platform.Resource) []platform.Resource {
 			r.Data, r.ParentID = d, parentOf(account, d.Region)
 		case platform.SecurityGroup:
 			r.ParentID = parentOf(account, d.Region)
-		case platform.Zone, platform.Domain:
-			if r.ParentID == "" {
-				r.ParentID = account
-			}
 		}
 	}
 	return res
+}
+
+// extraAccount is the account a hosted zone or a registered domain listed
+// over several accounts carries (Extra["account_id"]), else account.
+func extraAccount(extra map[string]any, account string) string {
+	if id, _ := extra["account_id"].(string); id != "" {
+		return id
+	}
+	return account
+}
+
+// withAccount returns extra with the account of the zone or domain set.
+func withAccount(extra map[string]any, account string) map[string]any {
+	if account == "" {
+		return extra
+	}
+	out := make(map[string]any, len(extra)+1)
+	for k, v := range extra {
+		out[k] = v
+	}
+	out["account_id"] = account
+	return out
 }
