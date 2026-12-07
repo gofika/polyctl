@@ -84,6 +84,9 @@ type Target struct {
 	Profile  string `json:"profile" yaml:"profile"`
 	// Project is the Google Cloud project of the change.
 	Project string `json:"project,omitempty" yaml:"project,omitempty"`
+	// Account is the account of the change, for a login that covers
+	// several (the AWS account id of an AWS profile login).
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 	Region  string `json:"region,omitempty" yaml:"region,omitempty"`
 	Zone    string `json:"zone,omitempty" yaml:"zone,omitempty"`
 	Domain  string `json:"domain,omitempty" yaml:"domain,omitempty"`
