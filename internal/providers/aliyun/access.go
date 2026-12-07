@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
 )
@@ -254,4 +256,37 @@ func existingAccess(rt *app.Runtime, s *ecsScope, in *Instance) (*ecsAccess, err
 	vpc := in.VpcID
 	return &ecsAccess{rt: rt, s: s, vpc: func() string { return vpc }, groups: slices.Clone(in.SecurityGroupIDs),
 		count: len(in.SecurityGroupIDs), instanceID: in.ID, label: label}, nil
+}
+
+// `aliyun ecs instance access` opens the login port of an existing
+// instance.
+func ecsAccessCmd(rt *app.Runtime) *cobra.Command {
+	var region string
+	return app.AccessCommand(rt, app.InstanceAccessCommand{
+		Platform: platform.Aliyun,
+		Tree:     ecsInstanceTree,
+		Detail: `The group is a security group of the instance's VPC, tagged
+polyctl:managed=true, joined next to the instance's other groups.`,
+		Flags: func(cmd *cobra.Command) {
+			cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
+		},
+		Resolve: func(ctx context.Context, arg string) (*app.AccessInstance, error) {
+			if arg == "" {
+				args, err := instanceArg(ctx, rt, nil, region, "instance", nil)
+				if err != nil {
+					return nil, err
+				}
+				arg = args[0]
+			}
+			s, in, err := resolveECSInstance(ctx, rt, arg, region)
+			if err != nil {
+				return nil, err
+			}
+			be, err := existingAccess(rt, s, in)
+			if err != nil {
+				return nil, err
+			}
+			return &app.AccessInstance{Name: in.Name, ID: in.ID, Target: s.target(), Windows: windowsInstance(*in), Backend: be}, nil
+		},
+	})
 }

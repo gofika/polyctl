@@ -1020,7 +1020,7 @@ profiles. --profile limits the search to one account.`,
   - ssh-key lists, adds and removes the SSH keys of a Linux instance.
   - password shows the login of a Windows instance polyctl created.`)}
 	instance.AddCommand(newECSListCmd(rt), ecsGetCmd(rt), ecsCreateCmd(rt), ecsDeleteCmd(rt), ecsRebootCmd(rt), ecsResizeCmd(rt),
-		newECSStartCmd(rt), newECSStopCmd(rt), ecsEnsureCmd(rt), ecsPasswordCmd(rt), ecsSSHKeyCmd(rt))
+		newECSStartCmd(rt), newECSStopCmd(rt), ecsEnsureCmd(rt), ecsPasswordCmd(rt), ecsSSHKeyCmd(rt), ecsAccessCmd(rt))
 	cmd.AddCommand(instance, newSecurityGroupCmd(rt), newKeyPairCmd(rt), newImageCmd(rt))
 	return cmd
 }
