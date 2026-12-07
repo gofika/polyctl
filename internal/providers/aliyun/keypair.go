@@ -34,6 +34,8 @@ type keyPairInfo struct {
 	Fingerprint string `json:"fingerprint" yaml:"fingerprint"`
 	Created     string `json:"created" yaml:"created"`
 	Region      string `json:"region" yaml:"region"`
+	// Account is the Alibaba Cloud account of a login of several accounts.
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 // resource is the inventory row; a key pair has no id of its own and its

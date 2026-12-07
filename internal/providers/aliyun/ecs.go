@@ -19,6 +19,8 @@ type Instance struct {
 	Type         string `json:"type" yaml:"type"`
 	Zone         string `json:"zone" yaml:"zone"`
 	Region       string `json:"region" yaml:"region"`
+	// Account is the Alibaba Cloud account of a login of several accounts.
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 	PrivateIP    string `json:"private_ip,omitempty" yaml:"private_ip,omitempty"`
 	PublicIP     string `json:"public_ip,omitempty" yaml:"public_ip,omitempty"`
 	CreationTime string `json:"creation_time,omitempty" yaml:"creation_time,omitempty"`

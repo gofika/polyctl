@@ -262,6 +262,8 @@ type albLoadBalancer struct {
 	Status        string   `json:"status,omitempty" yaml:"status,omitempty"`
 	VpcID         string   `json:"vpc_id,omitempty" yaml:"vpc_id,omitempty"`
 	Region        string   `json:"region" yaml:"region"`
+	// Account is the Alibaba Cloud account of a login of several accounts.
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 	Zones         []string `json:"zones,omitempty" yaml:"zones,omitempty"`
 	Public        []string `json:"public_ips,omitempty" yaml:"public_ips,omitempty"`
 	Private       []string `json:"private_ips,omitempty" yaml:"private_ips,omitempty"`

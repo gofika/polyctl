@@ -42,12 +42,21 @@ Balancers and the certificates uploaded to CAS.`,
 reads them from Alibaba Cloud again.`),
 	}
 	cmd.AddCommand(
-		app.WhoamiCommand(rt, platform.Aliyun, "On Alibaba Cloud it shows the account id, the ARN and the identity type of\nthe login."),
-		newDNSCmd(rt), newDomainCmd(rt), newECSCmd(rt), newVPCCmd(rt), newEIPCmd(rt), newALBCmd(rt), newCASCmd(rt))
+		app.WhoamiCommand(rt, platform.Aliyun, "On Alibaba Cloud it shows the account id, the ARN and the identity type of\nthe login, and how many accounts a login made with the aliyun CLI works\non."),
+		accountCmd(rt), newDNSCmd(rt), newDomainCmd(rt), newECSCmd(rt), newVPCCmd(rt), newEIPCmd(rt), newALBCmd(rt), newCASCmd(rt))
+	for _, sub := range cmd.Commands() {
+		switch sub.Name() {
+		case "dns", "domain", "ecs", "vpc", "eip", "alb", "cas":
+			addAccountFlag(rt, sub)
+		}
+	}
 	return cmd
 }
 
-// openClient opens the aliyun client for the selected profile.
+// openClient opens the aliyun client for the selected profile: the client
+// of the account --account names, else of the login, which may cover
+// several accounts (oneAccount, findAccount and the sweeps move it to
+// one).
 func openClient(rt *app.Runtime, ctx context.Context) (*client, platform.Profile, error) {
 	c, p, err := rt.OpenFor(ctx, platform.Aliyun)
 	if err != nil {
@@ -57,11 +66,15 @@ func openClient(rt *app.Runtime, ctx context.Context) (*client, platform.Profile
 	if !ok {
 		return nil, p, fmt.Errorf("profile %q did not open an Alibaba Cloud client", p.Name)
 	}
-	return ac, p, nil
+	ac, err = pinAccount(ctx, rt, ac, p.Name)
+	return ac, p, err
 }
 
-// openNamed opens a specific profile (used inside EnsureSet fetch callbacks).
-func openNamed(rt *app.Runtime, ctx context.Context, name string) (*client, error) {
+// openLogin opens a specific profile without --account: the client that
+// refreshes a resource set of the inventory, which holds the rows of every
+// enabled account whatever account a call names (its lists then keep the
+// rows of that account).
+func openLogin(rt *app.Runtime, ctx context.Context, name string) (*client, error) {
 	c, _, err := rt.Open(ctx, name, platform.Aliyun)
 	if err != nil {
 		return nil, err
@@ -71,6 +84,30 @@ func openNamed(rt *app.Runtime, ctx context.Context, name string) (*client, erro
 		return nil, fmt.Errorf("profile %q did not open an Alibaba Cloud client", name)
 	}
 	return ac, nil
+}
+
+// openNamed opens a specific profile, bound to the account --account
+// names.
+func openNamed(rt *app.Runtime, ctx context.Context, name string) (*client, error) {
+	c, err := openLogin(rt, ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return pinAccount(ctx, rt, c, name)
+}
+
+// openRow opens the profile of a cached row, bound to the account of the
+// row (in a login of several accounts).
+func openRow(rt *app.Runtime, ctx context.Context, r inventory.Resource) (*client, error) {
+	c, err := openLogin(rt, ctx, r.Profile)
+	if err != nil {
+		return nil, err
+	}
+	if account := rowAccount(r); c.multi() && account != "" {
+		rt.SettleAccount(platform.Aliyun, r.Profile, account)
+		return c.inAccount(ctx, account)
+	}
+	return pinAccount(ctx, rt, c, r.Profile)
 }
 
 func cacheNote(cached bool) string {

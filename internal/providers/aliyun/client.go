@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aliyun/alibaba-cloud-sdk-go/sdk"
+	"github.com/aliyun/alibaba-cloud-sdk-go/sdk/auth"
 	"github.com/aliyun/alibaba-cloud-sdk-go/sdk/auth/credentials"
 	sdkerrors "github.com/aliyun/alibaba-cloud-sdk-go/sdk/errors"
 	"github.com/aliyun/alibaba-cloud-sdk-go/sdk/requests"
@@ -50,6 +51,14 @@ type client struct {
 	site string
 	// account is the account id of the profile (inventory rows carry it).
 	account string
+	// cred, when set, are the credentials of the client in place of the
+	// AccessKey: those of an aliyun CLI profile (cliProfile), in a login
+	// of several accounts (cov). pinned says the client is bound to one
+	// account of such a login.
+	cred       credentials.CredentialsProvider
+	cliProfile string
+	cov        *coverage
+	pinned     bool
 	// settings resolves the profile's settings of config.yaml (nil: none).
 	settings func(key string) (string, error)
 
@@ -116,7 +125,16 @@ func sdkConfig(ctx context.Context) *sdk.Config {
 	return cfg.WithAutoRetry(true).WithMaxRetryTime(2)
 }
 
-func (c *client) credential() *credentials.AccessKeyCredential {
+// credential is what signs the requests of the client: the credentials of
+// its CLI profile, else its AccessKey. A client of a login of several
+// accounts that is not bound to one has none (noAccountCredential).
+func (c *client) credential() auth.Credential {
+	switch {
+	case c.cred != nil:
+		return c.cred
+	case c.multi():
+		return noAccountCredential{label: c.label()}
+	}
 	return credentials.NewAccessKeyCredential(c.keyID, c.keySecret)
 }
 
@@ -328,8 +346,35 @@ func isNotFoundCode(code string, status int) bool {
 	return status == http.StatusNotFound
 }
 
-// Verify calls STS GetCallerIdentity.
+// Verify calls STS GetCallerIdentity. A login of several accounts that is
+// not bound to one answers for its first enabled account, and says how
+// many it works on and which ones are disabled.
 func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
+	if c.multi() {
+		accounts, err := c.enabledAccounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(accounts) == 0 {
+			return nil, c.noAccounts()
+		}
+		ac, err := c.inAccount(ctx, accounts[0].ID)
+		if err != nil {
+			return nil, err
+		}
+		id, err := ac.Verify(ctx)
+		if err != nil {
+			return nil, err
+		}
+		id.Extra["cli_profile"] = ac.cliProfile
+		if len(accounts) > 1 {
+			id.Extra["accounts"] = fmt.Sprintf("%d enabled (polyctl aliyun account list)", len(accounts))
+		}
+		if len(c.cov.disabled) > 0 {
+			id.Extra[app.MetaDisabledAccounts] = strings.Join(c.cov.disabled, ",")
+		}
+		return id, nil
+	}
 	cl, err := c.stsClient(ctx)
 	if err != nil {
 		return nil, err
@@ -356,8 +401,16 @@ func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 	return &platform.Identity{Account: resp.AccountId, User: resp.Arn, Extra: extra}, nil
 }
 
-// Sync fetches every resource of a type for the inventory.
+// Sync fetches every resource of a type for the inventory, of every
+// enabled account of a login of several accounts (eachAccount).
 func (c *client) Sync(ctx context.Context, rt platform.ResourceType) ([]platform.Resource, error) {
+	return c.eachAccount(ctx, func(ctx context.Context, ac *client) ([]platform.Resource, error) {
+		return ac.syncAccount(ctx, rt)
+	})
+}
+
+// syncAccount fetches every resource of a type of the account of c.
+func (c *client) syncAccount(ctx context.Context, rt platform.ResourceType) ([]platform.Resource, error) {
 	switch rt {
 	case platform.ResZone:
 		zones, err := c.ListZones(ctx)

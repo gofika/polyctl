@@ -692,99 +692,12 @@ const cliConfigJSON = `{"current":"work","profiles":[
  {"name":"work","mode":"AK","access_key_id":"LTAIwork00000001","access_key_secret":"s-work","region_id":"cn-shenzhen"},
  {"name":"sso","mode":"RamRoleArn","access_key_id":"x","access_key_secret":"y","region_id":"cn-hangzhou"}]}`
 
-func TestLoadCLIProfile(t *testing.T) {
-	p := writeCLIConfig(t, cliConfigJSON)
-	cp, err := loadCLIProfile(p, "current")
-	if err != nil || cp.Name != "work" || cp.RegionID != "cn-shenzhen" {
-		t.Fatalf("current profile = %+v, %v", cp, err)
-	}
-	if cp, err := loadCLIProfile(p, "default"); err != nil || cp.AccessKeyID != "LTAIdefault00001" {
-		t.Errorf("default profile = %+v, %v", cp, err)
-	}
-	if _, err := loadCLIProfile(p, "sso"); err == nil || !strings.Contains(err.Error(), "RamRoleArn") {
-		t.Errorf("non-AK profile should be rejected, got %v", err)
-	}
-	if _, err := loadCLIProfile(p, "missing"); !errors.Is(err, platform.ErrNotFound) {
-		t.Errorf("missing profile = %v, want ErrNotFound", err)
-	}
-	if _, err := loadCLIProfile(filepath.Join(t.TempDir(), "nope.json"), "default"); err == nil {
-		t.Error("missing file should fail")
-	}
-}
-
 // withFakeEndpoint routes clients created by Login to the fake server.
 func withFakeEndpoint(t *testing.T, f *fakeAPI) {
 	t.Helper()
 	u, _ := url.Parse(f.srv.URL)
 	endpointOverride, schemeOverride = u.Host, "http"
 	t.Cleanup(func() { endpointOverride, schemeOverride = "", "" })
-}
-
-func TestLoginFromCLIVerifiesAndFillsMetadata(t *testing.T) {
-	f := newFakeAPI(t)
-	withFakeEndpoint(t, f)
-	var seenKey string
-	f.on("GetCallerIdentity", func(q url.Values) (int, any) {
-		seenKey = q.Get("AccessKeyId")
-		return 200, map[string]any{"AccountId": "42", "Arn": "acs:ram::42:user/dev", "IdentityType": "RAMUser"}
-	})
-	t.Setenv("ALIBABA_CLOUD_CLI_CONFIG", writeCLIConfig(t, cliConfigJSON))
-	var stderr bytes.Buffer
-	res, err := (&provider{}).Login(context.Background(), platform.LoginInput{
-		ProfileName: "ali", Options: map[string]string{"aliyun_profile": "work", "site": "intl"},
-		Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &stderr, NoBrowser: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if seenKey != "LTAIwork00000001" {
-		t.Errorf("verified with key %q", seenKey)
-	}
-	if res.Secret[secretKeyID] != "LTAIwork00000001" || res.Secret[secretKeySecret] != "s-work" {
-		t.Errorf("secret = %v", res.Secret)
-	}
-	want := map[string]string{metaMethod: methodCLIProfile, metaCLIProfile: "work", metaRegion: "cn-shenzhen", metaSite: siteIntl, metaAccountID: "42", metaPrincipal: "acs:ram::42:user/dev", metaKeyPrefix: "LTAIwork"}
-	for k, v := range want {
-		if res.Metadata[k] != v {
-			t.Errorf("metadata[%s] = %q, want %q", k, res.Metadata[k], v)
-		}
-	}
-	for _, v := range res.Metadata {
-		if strings.Contains(v, "s-work") {
-			t.Errorf("metadata leaks the secret: %v", res.Metadata)
-		}
-	}
-	if strings.Contains(stderr.String(), "s-work") {
-		t.Errorf("stderr leaks the secret: %s", stderr.String())
-	}
-	if !strings.Contains(res.Label, "acs:ram::42:user/dev") {
-		t.Errorf("label = %q", res.Label)
-	}
-	// Region option wins over the CLI region.
-	res, err = (&provider{}).Login(context.Background(), platform.LoginInput{
-		Options: map[string]string{"aliyun_profile": "default", "region": "us-west-1", "site": "cn"},
-		Stdin:   strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, NoBrowser: true,
-	})
-	if err != nil || res.Metadata[metaRegion] != "us-west-1" {
-		t.Errorf("region override: %v, %v", res, err)
-	}
-	if res.Metadata[metaSite] != siteCN {
-		t.Errorf("site = %q, want cn: %v", res.Metadata[metaSite], res.Metadata)
-	}
-	// --set site=intl is validated and recorded.
-	res, err = (&provider{}).Login(context.Background(), platform.LoginInput{
-		Options: map[string]string{"aliyun_profile": "default", "site": "INTL"},
-		Stdin:   strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, NoBrowser: true,
-	})
-	if err != nil || res.Metadata[metaSite] != siteIntl {
-		t.Errorf("site option: %v, %v", res, err)
-	}
-	if _, err := (&provider{}).Login(context.Background(), platform.LoginInput{
-		Options: map[string]string{"aliyun_profile": "default", "site": "eu"},
-		Stdin:   strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, NoBrowser: true,
-	}); err == nil {
-		t.Error("invalid site option should be rejected")
-	}
 }
 
 func TestLoginInteractiveRejectsBadKey(t *testing.T) {
@@ -910,7 +823,7 @@ func TestLoginNonInteractiveNeverAsks(t *testing.T) {
 		want    []string
 		wantNot string
 	}{
-		{"nothing", nil, []string{"--set access_key_id=<id>", "--set access_key_secret=-", envKeyID, envKeySecret, "--set aliyun_profile=<profile>"}, ""},
+		{"nothing", nil, []string{"--set access_key_id=<id>", "--set access_key_secret=-", envKeyID, envKeySecret, "--set method=aliyun_profile"}, ""},
 		{"no secret", map[string]string{"access_key_id": "LTAIone"}, []string{"--set access_key_secret=-"}, "--set access_key_id"},
 		{"no id", map[string]string{"access_key_secret": "s"}, []string{"--set access_key_id=<id>"}, "--set access_key_secret"},
 	} {

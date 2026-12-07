@@ -62,6 +62,8 @@ type eipAddress struct {
 	ServiceManaged     bool   `json:"service_managed" yaml:"service_managed"`
 	ResourceGroupID    string `json:"resource_group_id" yaml:"resource_group_id"`
 	Region             string `json:"region" yaml:"region"`
+	// Account is the Alibaba Cloud account of a login of several accounts.
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 func eipFromSDK(e vpc.EipAddress, region string) eipAddress {
