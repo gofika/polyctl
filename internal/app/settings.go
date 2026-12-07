@@ -11,7 +11,8 @@ import (
 // profiles.<profile>.defaults.<platform>.<key>, else
 // defaults.<platform>.<key>, else "".
 func (rt *Runtime) Setting(profile string, id platform.ID, key, flagValue string) (string, error) {
-	if flagValue != "" {
+	if flagValue != "" || rt.skipsDefault(key) {
+		// A flag given bare skips its default, to be asked for.
 		return flagValue, nil
 	}
 	cfg, err := rt.Config()
@@ -43,7 +44,7 @@ func (rt *Runtime) RequireSetting(profile string, id platform.ID, key, flag, fla
 // SettingList resolves a list setting like Setting: the flag's values when
 // given, else the configured default list.
 func (rt *Runtime) SettingList(profile string, id platform.ID, key string, flagValues []string) ([]string, error) {
-	if len(flagValues) > 0 {
+	if len(flagValues) > 0 || rt.skipsDefault(key) {
 		return flagValues, nil
 	}
 	cfg, err := rt.Config()

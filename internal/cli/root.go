@@ -279,7 +279,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	httpx.UserAgent = "polyctl/" + Version
 	rt := app.New(app.Flags{}, stdin, stdout, stderr)
 	root := NewRoot(rt)
-	root.SetArgs(args)
+	root.SetArgs(rt.BareFlags(root, args))
 	root.SetIn(stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
@@ -341,7 +341,8 @@ Start here:
 
 On a terminal:
   A missing argument is asked for, a deletion is confirmed first and a
-  login prompts for credentials.
+  login prompts for credentials. A flag given without its value, such
+  as --region, lists the values to pick from.
 
 In scripts:
   Nothing is asked. A missing argument or an unconfirmed action is a
@@ -378,7 +379,11 @@ Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 			}
 			// Init tells a bad setting (a usage error) from a config
 			// directory or file it cannot create or read (exit code 1).
-			return rt.Init()
+			if err := rt.Init(); err != nil {
+				return err
+			}
+			// A flag given without its value is asked for (BareFlags).
+			return rt.AskBareFlags(cmd.Context(), cmd, args)
 		},
 		// A runnable root lets cobra validate its arguments, so a stray
 		// first argument is reported through Args (a usage error) instead

@@ -105,6 +105,9 @@ type Runtime struct {
 	// completion): Interactive reports false for it whatever the streams.
 	NoPrompt bool
 
+	// bare holds the flags of this run given without a value (BareFlags).
+	bare bareFlags
+
 	cfg       *config.Config
 	store     *creds.Multi
 	db        *inventory.DB
