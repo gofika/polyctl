@@ -94,7 +94,18 @@ func Open(path string) (*DB, error) {
 // since then (see expireCloudflareSets). Version 6 does the same for AWS,
 // whose profile logins cover every account of the shared AWS files since
 // then and whose regional rows carry their account (see expireAWSSets).
-const dataVersion = 6
+// Version 7 does the same for Alibaba Cloud, whose logins of the aliyun CLI
+// cover every account of its profiles since then (see expireAliyunSets).
+const dataVersion = 7
+
+// expireAliyunSets makes every set cached for Alibaba Cloud due, keeping
+// its rows: a login of the aliyun CLI used to cover the account of one CLI
+// profile and covers every account the profiles of the CLI config reach
+// now, and the rows of such a login carry their account in their parent
+// ("<account>" or "<account>/<region>"). The next read of a set syncs it
+// and rewrites the parents; until then, and with --offline, its rows are
+// served.
+const expireAliyunSets = `UPDATE sync_state SET expires_at = 0 WHERE platform = 'aliyun'`
 
 // expireAWSSets makes every set cached for AWS due, keeping its rows: a
 // profile login used to cover the account of one AWS profile and covers
@@ -216,6 +227,11 @@ func migrateData(db *sql.DB) error {
 	}
 	if v < 6 {
 		if _, err := tx.Exec(expireAWSSets); err != nil {
+			return err
+		}
+	}
+	if v < 7 {
+		if _, err := tx.Exec(expireAliyunSets); err != nil {
 			return err
 		}
 	}
