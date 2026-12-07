@@ -519,14 +519,15 @@ missing is written, so the command can be run again and again.`,
 					return err
 				}
 			}
+			var picked *client
 			if name == "" && preset == "" && rt.Interactive() {
-				if preset, name, err = pickEnsureRule(ctx, rt); err != nil {
+				if preset, name, picked, err = pickEnsureRule(ctx, rt); err != nil {
 					return err
 				}
 			}
 			switch preset {
 			case "":
-				return runFirewallEnsure(cmd, rt, &rf, name, wait, timeout, region, instance, zone)
+				return runFirewallEnsure(cmd, rt, &rf, name, picked, wait, timeout, region, instance, zone)
 			case lbHealthCheckPreset:
 			default:
 				return app.UsageErrf("unknown --preset %q (the only preset is %s)", preset, lbHealthCheckPreset)
@@ -668,8 +669,9 @@ func refuseEnsure(fw *compute.Firewall, network, direction string) error {
 	return nil
 }
 
-// runFirewallEnsure is the ensure of a rule given in full (no preset).
-func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name string, wait bool, timeout time.Duration, region, instance, zone string) error {
+// runFirewallEnsure is the ensure of a rule given in full (no preset);
+// picked is the client of the project of a rule picked from the list.
+func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name string, picked *client, wait bool, timeout time.Duration, region, instance, zone string) error {
 	ctx := cmd.Context()
 	fl := cmd.Flags()
 	if name == "" {
@@ -688,7 +690,10 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 	if err != nil {
 		return err
 	}
-	if name != "" {
+	if picked != nil {
+		// The rule picked from the list, in its project.
+		c = picked
+	} else if name != "" {
 		if c, err = ensureProject(ctx, rt, c, profile, "firewall rule", name, func(ctx context.Context, pc *client) (bool, error) {
 			fw, err := pc.findFirewall(ctx, name)
 			return fw != nil, err

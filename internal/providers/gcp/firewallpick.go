@@ -89,9 +89,27 @@ func firewallArg(ctx context.Context, rt *app.Runtime, c *client, profile string
 	if !rt.Interactive() {
 		return nil, "", app.UsageErrf("<name> is required")
 	}
-	projects, err := c.sweep(ctx)
+	opts, clients, err := firewallProjectOptions(ctx, c, nil)
 	if err != nil {
 		return nil, "", err
+	}
+	v, err := rt.Choose(app.Choice{Title: "Firewall rule", Options: opts, Arg: "<name>", What: "firewall rule in gcp/" + profile})
+	if err != nil {
+		return nil, "", err
+	}
+	pc, name := pickedFirewall(clients, v)
+	return pc, name, nil
+}
+
+// firewallProjectOptions lists the rules of every enabled project as
+// options (firewallOptions, keep: nil keeps all), with the clients of the
+// projects. With several projects, the labels name the project and the
+// value of an option is "<index of its client>/<name>" (pickedFirewall),
+// since two projects may hold a rule of one name.
+func firewallProjectOptions(ctx context.Context, c *client, keep func(*compute.Firewall) bool) ([]prompt.Option, []*client, error) {
+	projects, err := c.sweep(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 	several := len(projects) > 1
 	type projectOptions struct {
@@ -99,14 +117,14 @@ func firewallArg(ctx context.Context, rt *app.Runtime, c *client, profile string
 		opts []prompt.Option
 	}
 	perProject, err := sweepProjects(ctx, c, func(ctx context.Context, pc *client) ([]projectOptions, error) {
-		po, err := firewallOptions(ctx, pc, several, nil)
+		po, err := firewallOptions(ctx, pc, several, keep)
 		if err != nil {
 			return nil, err
 		}
 		return []projectOptions{{pc, po}}, nil
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	if len(perProject) == 0 {
 		// Every project was skipped: there is nothing to offer.
@@ -116,8 +134,6 @@ func firewallArg(ctx context.Context, rt *app.Runtime, c *client, profile string
 	var clients []*client
 	for _, p := range perProject {
 		for _, o := range p.opts {
-			// The value names the project too: two projects may hold a
-			// rule of one name.
 			if several {
 				o.Value = strconv.Itoa(len(clients)) + "/" + o.Value
 			}
@@ -125,32 +141,41 @@ func firewallArg(ctx context.Context, rt *app.Runtime, c *client, profile string
 		}
 		clients = append(clients, p.pc)
 	}
-	v, err := rt.Choose(app.Choice{Title: "Firewall rule", Options: opts, Arg: "<name>", What: "firewall rule in gcp/" + profile})
-	if err != nil {
-		return nil, "", err
-	}
-	if !several {
-		return clients[0], v, nil
+	return opts, clients, nil
+}
+
+// pickedFirewall is the client and the rule name of the value of an option
+// of firewallProjectOptions.
+func pickedFirewall(clients []*client, v string) (*client, string) {
+	if len(clients) == 1 {
+		return clients[0], v
 	}
 	i, name, _ := strings.Cut(v, "/")
 	n, _ := strconv.Atoi(i)
-	return clients[n], name, nil
+	return clients[n], name
 }
 
 // askFirewallName asks the name of a new rule, checked as it is typed
-// against the name rules and the rules of the project.
-func askFirewallName(ctx context.Context, rt *app.Runtime, c *client) (string, error) {
+// against the name rules and the rules of the projects of clients.
+func askFirewallName(ctx context.Context, rt *app.Runtime, clients ...*client) (string, error) {
 	return rt.AskInput("<name>", "Name of the new firewall rule", "", func(s string) error {
 		s = strings.TrimSpace(s)
 		if err := checkFirewallName(s); err != nil {
 			return err
 		}
-		fw, err := c.findFirewall(ctx, s)
-		if err != nil {
-			return err
-		}
-		if fw != nil {
-			return fmt.Errorf("firewall rule %s already exists (network %s): use ensure or update to change it", s, lastSegment(fw.Network))
+		for _, c := range clients {
+			fw, err := c.findFirewall(ctx, s)
+			if err != nil {
+				return err
+			}
+			if fw == nil {
+				continue
+			}
+			where := ""
+			if len(clients) > 1 {
+				where = ", project " + c.project
+			}
+			return fmt.Errorf("firewall rule %s already exists (network %s%s): use ensure or update to change it", s, lastSegment(fw.Network), where)
 		}
 		return nil
 	})
@@ -384,31 +409,41 @@ func pickHealthCheckRegion(ctx context.Context, rt *app.Runtime, c *client, netw
 
 // pickEnsureRule asks, in the interactive flow, which rule firewall ensure
 // works on when neither <name> nor --preset is given: the health check
-// rule of --preset lb-health-check, an existing rule (enabled allow rules
-// without service account targets: ensure refuses the others), or a new
-// rule, whose name is asked. It returns the preset or the name.
-func pickEnsureRule(ctx context.Context, rt *app.Runtime) (preset, name string, err error) {
+// rule of --preset lb-health-check, an existing rule of an enabled project
+// (enabled allow rules without service account targets: ensure refuses
+// the others), or a new rule, whose name is asked and must be new in every
+// enabled project. It returns the preset or the name, and for an existing
+// rule the client of its project (nil otherwise).
+func pickEnsureRule(ctx context.Context, rt *app.Runtime) (preset, name string, pc *client, err error) {
 	c, _, err := openGCP(ctx, rt)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
-	opts, err := firewallOptions(ctx, c, false, func(fw *compute.Firewall) bool {
+	opts, clients, err := firewallProjectOptions(ctx, c, func(fw *compute.Firewall) bool {
 		return !fw.Disabled && len(fw.Denied) == 0 && len(fw.TargetServiceAccounts) == 0
 	})
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	const presetValue = "\x00preset"
+	const createdValue = "\x00new/"
 	opts = append([]prompt.Option{{Label: "Health check rule for load balancers (--preset " + lbHealthCheckPreset + ")", Value: presetValue}}, opts...)
 	v, err := rt.Choose(app.Choice{Title: "Firewall rule to ensure", Options: opts, Arg: "<name>",
-		CreateLabel: "Create a new rule...", Create: func() (string, error) { return askFirewallName(ctx, rt, c) }})
+		CreateLabel: "Create a new rule...", Create: func() (string, error) {
+			name, err := askFirewallName(ctx, rt, clients...)
+			return createdValue + name, err
+		}})
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
-	if v == presetValue {
-		return lbHealthCheckPreset, "", nil
+	switch {
+	case v == presetValue:
+		return lbHealthCheckPreset, "", nil, nil
+	case strings.HasPrefix(v, createdValue):
+		return "", strings.TrimPrefix(v, createdValue), nil, nil
 	}
-	return "", v, nil
+	pc, name = pickedFirewall(clients, v)
+	return "", name, pc, nil
 }
 
 // askFirewallUpdate asks, in the interactive flow, what firewall update
