@@ -45,7 +45,7 @@ func TestInstanceCreateInteractiveAsksWhatIsMissing(t *testing.T) {
 
 	p := prompttest.New(t, "i-bad", "site-a", "2H4G", "sg-1", "laptop")
 	h.rt.Picker = p
-	if err := h.run("ecs", "instance", "create", "--no-wait"); err != nil {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "--no-wait"); err != nil {
 		t.Fatalf("create: %v\n%s", err, h.stderr.String())
 	}
 	p.Done()
@@ -83,7 +83,7 @@ func TestInstanceCreateInteractiveNewSecurityGroup(t *testing.T) {
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
 	p := prompttest.New(t, prompttest.Label("Create a new security group"), "sg-common", "web")
 	h.rt.Picker = p
-	err := h.run("ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m1.large", "--key-pair", "ops", "--no-wait")
+	err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m1.large", "--key-pair", "ops", "--no-wait")
 	if err != nil {
 		t.Fatalf("create: %v\n%s", err, h.stderr.String())
 	}
@@ -109,17 +109,17 @@ func TestInstanceCreateInteractiveCancelAndNonInteractive(t *testing.T) {
 	siteNet(f)
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
 	h.rt.Picker = prompttest.New(t, prompttest.Abort{})
-	if err := h.run("ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m1.large", "--key-pair", "ops"); !errors.Is(err, prompt.ErrAborted) || len(f.writes) != 0 {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m1.large", "--key-pair", "ops"); !errors.Is(err, prompt.ErrAborted) || len(f.writes) != 0 {
 		t.Errorf("abort = %v, writes %v", err, f.writes)
 	}
 
 	h.rt.Picker = nil
 	h.rt.Flags.NonInteractive = true
-	err := h.run("ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m1.large", "--key-pair", "ops")
+	err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m1.large", "--key-pair", "ops")
 	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--security-group is required") {
 		t.Errorf("non-interactive = %v", err)
 	}
-	if err := h.run("ecs", "instance", "create", "site-a", "--security-group", "sg-common", "--key-pair", "ops"); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--type") {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--security-group", "sg-common", "--key-pair", "ops"); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--type") {
 		t.Errorf("non-interactive without --type = %v", err)
 	}
 	if len(f.writes) != 0 {
@@ -138,7 +138,7 @@ func TestInstanceCreateInteractivePicksVSwitch(t *testing.T) {
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
 	p := prompttest.New(t, "vsw-x")
 	h.rt.Picker = p
-	if err := h.run("ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m1.large", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait"); err != nil {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m1.large", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait"); err != nil {
 		t.Fatalf("create: %v\n%s", err, h.stderr.String())
 	}
 	p.Done()
@@ -159,7 +159,7 @@ func TestInstanceCreateDefaultKeyPair(t *testing.T) {
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
 	cfg, _ := h.rt.Config()
 	cfg.Defaults = config.Defaults{"aliyun": {"ecs_key_pair": "ops"}}
-	if err := h.run("ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m1.large", "--security-group", "sg-common", "--no-wait"); err != nil {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m1.large", "--security-group", "sg-common", "--no-wait"); err != nil {
 		t.Fatalf("create: %v\n%s", err, h.stderr.String())
 	}
 	if run := h.api.callsFor("RunInstances")[0]; run.Get("KeyPairName") != "ops" {
@@ -176,7 +176,7 @@ func TestInstanceEnsureInteractiveName(t *testing.T) {
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
 	p := prompttest.New(t, prompttest.Label("Create a new instance"), "site-b")
 	h.rt.Picker = p
-	if err := h.run("ecs", "instance", "ensure", "--key-pair", "ops"); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "--key-pair", "ops"); err != nil {
 		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
 	}
 	p.Done()
