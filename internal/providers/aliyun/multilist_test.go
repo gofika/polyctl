@@ -373,3 +373,31 @@ func TestMultiAccountVerifySkipsAFailingAccount(t *testing.T) {
 		t.Errorf("every account refused: %v", err)
 	}
 }
+
+// An enabled account named with --account is served from the inventory,
+// as without --account: a profile of it that cannot be used for a while
+// does not stop a list whose rows are fresh.
+func TestMultiAccountEnabledPinnedAccountListUsesTheInventory(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, nil)
+	if err := h.run("dns", "domain", "list"); err != nil {
+		t.Fatal(err)
+	}
+	// A new run, with profile b in a mode polyctl cannot use.
+	t.Setenv("ALIBABA_CLOUD_CLI_CONFIG", writeCLIConfig(t, `{"profiles":[
+ {"name":"a","mode":"AK","access_key_id":"LTAIa","access_key_secret":"s","region_id":"cn-beijing"},
+ {"name":"b","mode":"CloudSSO","region_id":"cn-shanghai"}]}`))
+	flags := h.rt.Flags
+	h.rt = app.New(flags, strings.NewReader(""), h.stdout, h.stderr)
+	if err := h.rt.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.rt.Close() })
+	if err := h.run("dns", "domain", "list", "--account", "b"); err != nil {
+		t.Fatalf("--account b with fresh rows: %v", err)
+	}
+	var zones []platform.Zone
+	h.jsonOut(&zones)
+	if len(zones) != 1 || zones[0].Name != "b.example" {
+		t.Errorf("zones %+v", zones)
+	}
+}

@@ -233,25 +233,30 @@ func uncachedRows(prof string) func(res []platform.Resource, err error) ([]inven
 // registered domains, load balancers, certificates): a login of one
 // account reads them with fetch, a login of several reads every enabled
 // account (Sync) and keeps the rows in the scope of the call. A disabled
-// account named with --account is read live, and nothing of it is cached.
+// account named with --account is read live, and nothing of it is cached;
+// an enabled one is served from the inventory.
 func accountRows(ctx context.Context, rt *app.Runtime, prof string, typ platform.ResourceType,
 	fetch func(ctx context.Context, c *client) ([]platform.Resource, error)) ([]inventory.Resource, bool, error) {
 	v := viewOf(ctx, rt, prof)
-	if v.multi() && rt.PinnedAccount() != "" {
+	// A disabled account named with --account (as the config and the
+	// memo tell, without the network) is read live; an enabled one is
+	// served from the inventory, as without --account.
+	pinnedDisabled := func(v listView) bool {
+		return v.multi() && rt.PinnedAccount() != "" && slices.Contains(v.l.Disabled, v.l.PinnedID(rt))
+	}
+	live := func() ([]inventory.Resource, bool, error) {
 		if rt.Flags.Offline {
-			if slices.Contains(v.l.Disabled, v.l.PinnedID(rt)) {
-				return nil, false, app.ErrOffline
-			}
-		} else {
-			c, err := openNamed(rt, ctx, prof)
-			if err != nil {
-				return nil, false, err
-			}
-			if slices.Contains(v.l.Disabled, c.account) {
-				rows, err := uncachedRows(prof)(c.Sync(ctx, typ))
-				return rows, false, err
-			}
+			return nil, false, app.ErrOffline
 		}
+		c, err := openNamed(rt, ctx, prof)
+		if err != nil {
+			return nil, false, err
+		}
+		rows, err := uncachedRows(prof)(c.Sync(ctx, typ))
+		return rows, false, err
+	}
+	if pinnedDisabled(v) {
+		return live()
 	}
 	set := inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: typ}
 	rows, cached, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
@@ -273,6 +278,9 @@ func accountRows(ctx context.Context, rt *app.Runtime, prof string, typ platform
 	}
 	// The memo may have learned the accounts while the set was read.
 	v = viewOf(ctx, rt, prof)
+	if pinnedDisabled(v) {
+		return live()
+	}
 	return slices.DeleteFunc(rows, func(r inventory.Resource) bool { return !v.keep(r) }), cached, nil
 }
 
