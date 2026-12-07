@@ -233,7 +233,7 @@ func (f *fakeEC2) CreateSecurityGroup(_ context.Context, in *ec2.CreateSecurityG
 		}
 	}
 	fs.nextID++
-	g := &fakeSG{id: fmt.Sprintf("sg-0new%013d", fs.nextID), name: name, vpc: vpc, desc: awssdk.ToString(in.Description)}
+	g := &fakeSG{id: fmt.Sprintf("sg-0eee%013d", fs.nextID), name: name, vpc: vpc, desc: awssdk.ToString(in.Description)}
 	for _, ts := range in.TagSpecifications {
 		g.tags = append(g.tags, ts.Tags...)
 	}

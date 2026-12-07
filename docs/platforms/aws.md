@@ -27,6 +27,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `sts:GetCallerIdentity` | `aws whoami`; the `ACCOUNT` of `polyctl domain list`, read once when hosted zones or registered domains are synced (a failure leaves it `-` and fails nothing) |
 | `ssm:GetParameter`, `ssm:GetParametersByPath` | picking the default Amazon Linux / Windows image of `ec2 instance create` (without them polyctl falls back to searching the Amazon images) |
 | `iam:CreateServiceLinkedRole` | creating the first load balancer of an account |
+| `ec2:DescribeSubnets`, `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:CreateTags`, `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:ModifyInstanceAttribute` | opening the login port: `ec2 instance create` (unless `--access=false`) |
 | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:ListCertificates`, `acm:ImportCertificate` | the `acm certificate` commands |
 
 ## Common behavior
@@ -87,7 +88,7 @@ aws ec2 instance get <name|id> [--field <name>] [--include-terminated]
 aws ec2 instance create <name> [--region <r>] [--type <type|size>] [--ami <id> | --os al2023|windows] [--arch x86_64|arm64]
                         [--subnet <id>] [--sg <id>]... [--key-pair <name>] [--ssh-key <key> | --ssh-key-file <path>]
                         [--disk <GB> [--disk-device /dev/sdb] [--disk-type gp3] [--disk-iops 3000] [--disk-throughput 125]]
-                        [--public-ip[=false]] [--tag k=v]... [--key-file <rsa key>] [--password-timeout 20m]
+                        [--public-ip[=false]] [--access[=false]] [--tag k=v]... [--key-file <rsa key>] [--password-timeout 20m]
                         [--no-wait] [--timeout 5m]
 aws ec2 instance start|stop|reboot <name|id> [--wait [--timeout 5m]]      # stop: [--force]
 aws ec2 instance resize <name|id> --type <type|size> [--start[=false]] [--wait-port <n>] [--timeout 5m]
@@ -156,6 +157,7 @@ polyctl aws ec2 instance create site-new --region eu-west-1 --subnet subnet-0def
 - A RunInstances whose result is unknown (the connection failed after every retry, a server-side error) is asked again a few times with the same client token, which AWS answers with the instance an earlier attempt launched. If the result stays unknown the command fails (exit code 1) saying the instance may already exist; for Windows the key pair is kept and its private key stored under the instance name, so `password <name>` fetches the password once the instance shows up (the login then moves to the instance id). An instance of the name that request did not launch (another client token) is exit code 4. Running create again while the kept key pair exists is exit code 2 with what to do: if no instance of the name exists, delete the key pair in AWS first. A key pair of the name that no earlier create kept is exit code 2 as well: pass `--key-pair <name> --key-file <its private key>`, or, without its private key, delete it in AWS and run create again. A later create of the name that succeeds removes that stored login.
 - `--disk <GB>` adds a data disk (`/dev/sdb`, gp3, 3000 IOPS, 125 MiB/s; io1/io2 need `--disk-iops`). **The data disk is kept when the instance is deleted.** Encryption follows the account's EBS default.
 - One network interface, public IP unless `--public-ip=false`. Tags: Name, `defaults.aws.tags`, `--tag`, on the instance and its volumes.
+- **Login port**: unless `--access=false` (or `defaults.aws.access: false`), SSH (Windows: RDP) is opened to this machine's public IP through the security group `polyctl-bastion-ssh` (`-rdp`) of the subnet's VPC, tagged `polyctl:managed=true`, created once per VPC and added to the instance's groups (without `--sg`, the VPC's default group is named next to it). See [Opening the login port](../instances.md#opening-the-login-port). More than 5 groups in all is exit code 2 before anything is created.
 - Waits until running and prints public and private IP. `--dry-run` resolves image and type and reports `would create`.
 
 Waits on EC2 instances, EBS volumes and RDS instances ride out up to two failed polls in a row (throttling, a network error); the third in a row, or a credential error, ends the wait with that error.

@@ -1,0 +1,199 @@
+package aws
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+)
+
+// managedTag marks the security groups polyctl created; the bastion
+// groups are found by name and this tag.
+const managedTag = "polyctl:managed"
+
+// ec2Access is the app.AccessBackend of one EC2 instance: the bastion
+// security group of its VPC (polyctl-bastion-ssh / -rdp), one ingress rule
+// per machine, the machine named in the rule's description.
+type ec2Access struct {
+	rt              *app.Runtime
+	c               *client
+	profile, region string
+	vpc             string
+	// groups are the ids of the instance's groups (at create: the groups
+	// it will be launched with).
+	groups []string
+	// instanceID is "" at create; label and nics describe an existing one.
+	instanceID string
+	label      string
+	nics       int
+}
+
+var _ app.AccessBackend = (*ec2Access)(nil)
+
+func (a *ec2Access) Kind() string { return "security-group" }
+
+func (a *ec2Access) InstanceGroups(ctx context.Context) ([]platform.SecurityGroup, error) {
+	if len(a.groups) == 0 {
+		return nil, nil
+	}
+	return a.c.ListSecurityGroups(ctx, a.region, platform.SecurityGroupFilter{IDs: a.groups})
+}
+
+func (a *ec2Access) FindGroup(ctx context.Context, name string, port int) (*app.AccessGroup, error) {
+	sgs, err := a.c.FindSecurityGroups(ctx, a.region, name, a.vpc)
+	if err != nil || len(sgs) == 0 {
+		return nil, err
+	}
+	sg := sgs[0]
+	if sg.Tags[managedTag] != "true" {
+		return nil, fmt.Errorf("security group %s (%s) of %s is not polyctl's (no tag %s=true), so polyctl leaves it alone: rename it, or pass --access=false",
+			name, sg.ID, a.vpc, managedTag)
+	}
+	g := &app.AccessGroup{ID: sg.ID, Name: sg.Name}
+	for _, r := range sg.Ingress {
+		if r.Protocol == "tcp" && r.FromPort == port && r.ToPort == port && (r.SourceType == platform.SourceIPv4 || r.SourceType == platform.SourceIPv6) {
+			g.Entries = append(g.Entries, platform.AccessEntry{Source: r.Source, Owner: platform.AccessOwner(r.Description)})
+		}
+	}
+	return g, nil
+}
+
+func (a *ec2Access) CreateGroup(ctx context.Context, name string, port int, entries []platform.AccessEntry) (string, error) {
+	tags, err := sgTags(a.rt, a.profile, name)
+	if err != nil {
+		return "", err
+	}
+	id, err := a.c.CreateSecurityGroup(ctx, platform.SecurityGroupSpec{Region: a.region, Name: name, VPC: a.vpc, Tags: tags,
+		Description: "polyctl: tcp " + strconv.Itoa(port) + " from the machines the rule descriptions name"})
+	if err != nil {
+		return "", err
+	}
+	return id, a.add(ctx, id, port, entries)
+}
+
+func (a *ec2Access) UpdateGroup(ctx context.Context, g app.AccessGroup, port int, add, remove []platform.AccessEntry) error {
+	if err := a.add(ctx, g.ID, port, add); err != nil {
+		return err
+	}
+	rules, err := accessRules(port, remove)
+	if err != nil || len(rules) == 0 {
+		return err
+	}
+	_, err = a.c.RemoveIngressRules(ctx, a.region, g.ID, rules)
+	return err
+}
+
+// add authorizes entries, each with its owner as the description.
+func (a *ec2Access) add(ctx context.Context, id string, port int, entries []platform.AccessEntry) error {
+	for _, e := range entries {
+		rules, err := accessRules(port, []platform.AccessEntry{e})
+		if err != nil {
+			return err
+		}
+		if _, err := a.c.AddIngressRules(ctx, a.region, id, rules, e.Owner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func accessRules(port int, entries []platform.AccessEntry) ([]platform.IngressRule, error) {
+	role := platform.BastionRole{Port: port}
+	out := make([]platform.IngressRule, 0, len(entries))
+	for _, e := range entries {
+		r, err := role.Rule(e.Source)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (a *ec2Access) Attachment(g app.AccessGroup) (bool, error) {
+	if g.ID != "" && slices.Contains(a.groups, g.ID) {
+		return true, nil
+	}
+	if a.instanceID == "" {
+		if len(a.groups)+1 > maxGroupsPerInterface {
+			return false, app.UsageErrf("the new instance would have %d security groups (%s and %s), more than the default quota of %d per network interface: pass fewer --sg, or --access=false",
+				len(a.groups)+1, strings.Join(a.groups, ", "), g.Name, maxGroupsPerInterface)
+		}
+		return false, nil
+	}
+	if a.nics > 1 {
+		return false, fmt.Errorf("%w: instance %s has %d network interfaces; polyctl does not attach %s to an instance with several (attach it to the network interface in AWS)",
+			platform.ErrNotSupported, a.label, a.nics, g.Name)
+	}
+	if len(a.groups) >= maxGroupsPerInterface {
+		return false, fmt.Errorf("instance %s already has %d security groups (%s), the default quota per network interface, so %s cannot be attached: detach one first or raise the quota",
+			a.label, len(a.groups), strings.Join(a.groups, ", "), g.Name)
+	}
+	return false, nil
+}
+
+func (a *ec2Access) Attach(ctx context.Context, g app.AccessGroup) error {
+	groups := append(slices.Clone(a.groups), g.ID)
+	if err := a.c.SetInstanceSecurityGroups(ctx, a.region, a.instanceID, groups); err != nil {
+		return err
+	}
+	a.groups = groups
+	return nil
+}
+
+// subnetVPC returns the VPC of a subnet.
+func (c *client) subnetVPC(ctx context.Context, region, subnet string) (string, error) {
+	region = c.regionOr(region)
+	out, err := c.ec2For(region).DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{SubnetIds: []string{subnet}})
+	if err != nil {
+		return "", ec2Err("DescribeSubnets", region, err)
+	}
+	for _, sn := range out.Subnets {
+		if awssdk.ToString(sn.SubnetId) == subnet {
+			return awssdk.ToString(sn.VpcId), nil
+		}
+	}
+	return "", fmt.Errorf("%w: subnet %s in %s", platform.ErrNotFound, subnet, region)
+}
+
+// createAccess adds to plan the steps that open the login port of a new
+// instance in subnet with the groups sgs (none: the VPC's default group).
+// It returns the groups to launch the instance with, given the id of the
+// bastion group once its step ran; nil when the instance needs none (the
+// port is open to this machine already, or the address is not known).
+func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *client, profile, region, subnet string, sgs []string, windows bool) (func() []string, string, error) {
+	src, ok := rt.CreateAccessSource(ctx, ec2InstanceTree)
+	if !ok {
+		return nil, "", nil
+	}
+	vpc, err := c.subnetVPC(ctx, region, subnet)
+	if err != nil {
+		return nil, "", err
+	}
+	groups := slices.Clone(sgs)
+	if len(groups) == 0 {
+		// The default group is what AWS gives an instance launched with
+		// no group; launched with the bastion group, it must be named.
+		def, err := c.FindSecurityGroups(ctx, region, "default", vpc)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(def) == 0 {
+			return nil, "", fmt.Errorf("%w: the default security group of %s", platform.ErrNotFound, vpc)
+		}
+		groups = []string{def[0].ID}
+	}
+	ap, err := app.AddAccessSteps(ctx, plan, app.AccessRequest{Backend: &ec2Access{rt: rt, c: c, profile: profile, region: region, vpc: vpc, groups: groups},
+		Windows: windows, Source: src})
+	if err != nil || !ap.Needed {
+		return nil, "", err
+	}
+	return func() []string { return append(slices.Clone(groups), plan.ID(ap.Resource)) }, strings.Join(groups, ",") + "," + ap.Name, nil
+}
