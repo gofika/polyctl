@@ -54,7 +54,7 @@ See [Accounts: AWS](accounts.md#aws) for the login flows.
 
 ## AWS: how do I work on several AWS accounts?
 
-Log in once with `--set method=profile`: the login works on every AWS account the profiles of `~/.aws/config` and `~/.aws/credentials` reach, and the profile you choose is only the default, where new resources go. `polyctl aws account list` shows the accounts, `polyctl aws account disable <aws-profile|account-id>` keeps one out, and `--account <aws-profile|account-id>` names one for a single command. See [AWS: Accounts](platforms/aws.md#accounts). A login made with IAM Identity Center or access keys works on its one account: log in under several polyctl profiles for several of them.
+Log in once with `--set method=profile`: the login works on every AWS account the profiles of `~/.aws/config` and `~/.aws/credentials` reach, and none of them is a default: something new goes to the account `--account` names, else to the only enabled one; with several, a terminal lists them and a script gets exit code 5. `polyctl aws account list` shows the accounts, `polyctl aws account disable <aws-profile|account-id>` keeps one out, and `--account <aws-profile|account-id>` names one for a single command. See [AWS: Accounts](platforms/aws.md#accounts). A login made with IAM Identity Center or access keys works on its one account: log in under several polyctl profiles for several of them.
 
 ## Alibaba Cloud: how do I work on several Alibaba Cloud accounts?
 
