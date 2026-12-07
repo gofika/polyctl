@@ -142,6 +142,9 @@ func TestAuthLoginIgnoresAnOldCurrentProfile(t *testing.T) {
 	if token(t, dir, creds.Key("ghost", p2)) != "" || token(t, dir, creds.Key("a", p2)) != "fake" {
 		t.Error("the secret was stored under another name")
 	}
+	if raw, _ := os.ReadFile(cfgPath); strings.Contains(string(raw), "current_profile") {
+		t.Errorf("current_profile is still in the file:\n%s", raw)
+	}
 }
 
 // breakSaves makes saving the config fail on every operating system: a
