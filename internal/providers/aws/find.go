@@ -539,6 +539,18 @@ func (c *client) NetworkDetail(ctx context.Context, m *platform.FindMatch) (*pla
 	if subnet == "" || i.Region == "" {
 		return nil, fmt.Errorf("%w: the instance has no subnet in the inventory (run polyctl find --refresh)", platform.ErrNotSupported)
 	}
+	// The subnet is read in the account that holds the instance.
+	account := i.Account
+	if account == "" {
+		account = m.Account
+	}
+	if c.multi() && account != "" {
+		ac, err := c.inAccount(ctx, account)
+		if err != nil {
+			return nil, err
+		}
+		c = ac
+	}
 	out, err := c.ec2For(i.Region).DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{SubnetIds: []string{subnet}})
 	if err != nil {
 		return nil, ec2Err("DescribeSubnets", i.Region, err)
