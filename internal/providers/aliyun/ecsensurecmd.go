@@ -41,8 +41,7 @@ func ecsEnsureCmd(rt *app.Runtime) *cobra.Command {
 		Short: "Make sure an ECS instance exists, runs and has an EIP",
 		Long: help(docInstances+", docs/instances.md",
 			`Make sure the ECS instance <name> exists, runs and has an EIP as its
-public address. What is there already is left alone: you can run it
-again at any time.`,
+public address. What is there already is left alone.`,
 			`What it creates, when the instance is missing:
   - the key pair, unless a key pair already holds your public key
   - the VPC of the region and its vSwitches in zones b and c
@@ -59,13 +58,14 @@ resize"), and so is a stopped instance (start it).`,
   and Windows work as in "instance create"; without --type or its
   default in config.yaml, the instance is an `+defaultInstanceType+`.`,
 			`On a terminal:
-  A missing name is picked or typed, and a missing key pair asked for.`,
+  A missing name is picked or typed; a missing key pair or region of
+  a new instance is asked for.`,
 			`In scripts:
-  <name> and a Linux key pair are required, by flag or default (exit
-  code 2 without one); nothing is created.`),
+  <name>, a Linux key pair and the --region of a new instance are
+  required (exit code 2 without one); nothing is created.`),
 		Example: `  # a Linux instance with all it needs; the key is imported as ops if new
-  polyctl aliyun ecs instance ensure site-a --key-pair ops \
-    --ssh-key-file ~/.ssh/id_ed25519.pub
+  polyctl aliyun ecs instance ensure site-a --region cn-hongkong \
+    --key-pair ops --ssh-key-file ~/.ssh/id_ed25519.pub
 
   # a size, a larger disk and one more rule; show the plan only
   polyctl aliyun ecs instance ensure site-a --type 2H4G --disk 40 \
@@ -132,6 +132,24 @@ resize"), and so is a stopped instance (start it).`,
 					return err
 				}, platform.ResInstance); err != nil {
 					return err
+				}
+				if f.region == "" {
+					// No region given: an instance of the login's region
+					// is the one to ensure; a new one goes to the region
+					// of defaults.aliyun.region, else the one asked for.
+					found, err := s.c.findInstances(ctx, s.region, name)
+					if err != nil {
+						return err
+					}
+					if len(found) == 0 {
+						if f.region, err = rt.NewRegion(s.profile, platform.Aliyun, ""); err != nil {
+							return err
+						}
+						if s.region, err = newRegion(ctx, rt, s.c, s.profile, f.region, platform.ResInstance, "instance"); err != nil {
+							return err
+						}
+						f.region = s.region
+					}
 				}
 			}
 			if f.typ, err = rt.Setting(s.profile, platform.Aliyun, "ecs_instance_type", f.typ); err != nil {
