@@ -188,7 +188,7 @@ func InventoryHelp(what, from string) string {
 // about the account its commands work with. account is what the help calls
 // it ("name.com account", "Cloudflare login").
 func PlatformAccountHelp(account string) string {
-	return HelpFill("The commands use the " + account + " of --profile, else of the only profile that has one. A list covers every profile that has one; another command goes to the profile whose inventory holds what it names, else a terminal lists the profiles and a script is exit code 5.")
+	return HelpFill("The commands use the " + account + " of --profile, else of the only profile that has one. A list covers every profile; a command on something that exists goes to the profile that holds it. A create lists the profiles on a terminal; in scripts it is exit code 5.")
 }
 
 // ProxiedArgs wraps the argument validator of a command with a boolean
