@@ -181,16 +181,26 @@ func TestCreateAccessSkipsAndTurnsOff(t *testing.T) {
 		t.Errorf("--access:\n%s", got)
 	}
 
-	// No room for the group: refused before anything is written.
+	// Five --sg and the bastion group: the quota per network interface is
+	// adjustable, so AWS enforces it, not polyctl.
 	h3, _ := accessHarness(t, app.Flags{}, nil)
 	var sgs []string
 	for _, id := range []string{"sg-01110000", "sg-02220000", "sg-03330000", "sg-04440000", "sg-05550000"} {
 		h3.addSG("ap-east-1", &fakeSG{id: id, name: id})
 		sgs = append(sgs, "--sg", id)
 	}
-	err := h3.run(append([]string{"ec2", "instance", "create", "f", "--type", "c6a.large"}, sgs...)...)
-	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--access=false") || len(h3.writes()) != 0 {
-		t.Errorf("full = %v, writes %v", err, h3.writes())
+	if err := h3.run(append([]string{"ec2", "instance", "create", "f", "--type", "c6a.large"}, sgs...)...); err != nil {
+		t.Fatalf("raised quota = %v\n%s", err, h3.stderr.String())
+	}
+	if nic := h3.ec2.inst.runs[0].NetworkInterfaces[0]; len(nic.Groups) != 6 {
+		t.Errorf("launch groups = %v", nic.Groups)
+	}
+}
+
+func TestRunErrorSecurityGroupQuota(t *testing.T) {
+	err := runError("ap-east-1", &fakeAPIError{errSGPerInstanceLimit, "The maximum number of security groups per interface has been reached."})
+	if errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--access=false") || !strings.Contains(err.Error(), "quota") {
+		t.Errorf("err = %v", err)
 	}
 }
 
@@ -266,15 +276,16 @@ func TestInstanceAccessCommand(t *testing.T) {
 		t.Errorf("foreign group = %v, writes %v", err, h2.writes())
 	}
 
-	// An instance without room for another group: refused, nothing written.
+	// An instance with 5 groups: AWS, not a hard-coded default, says
+	// whether the quota has room (the fake keeps the default of 5).
 	h3, _ := accessHarness(t, app.Flags{}, nil)
 	full := []string{"sg-01110000", "sg-02220000", "sg-03330000", "sg-04440000", "sg-05550000"}
 	for _, id := range full {
 		h3.addSG("ap-east-1", &fakeSG{id: id, name: id})
 	}
 	h3.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa1", name: "web-1", typ: "t3.small", state: stateRunning, sgs: full})
-	if err := h3.run("ec2", "instance", "access", "web-1"); err == nil || !strings.Contains(err.Error(), "quota") || len(h3.writes()) != 0 {
-		t.Errorf("full = %v, writes %v", err, h3.writes())
+	if err := h3.run("ec2", "instance", "access", "web-1"); err == nil || errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "quota") {
+		t.Errorf("full = %v", err)
 	}
 	// An instance that reports no VPC: refused, not matched to the group
 	// of whichever VPC has one.

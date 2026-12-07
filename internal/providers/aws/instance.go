@@ -603,6 +603,8 @@ func runError(region string, err error) error {
 	switch platform.ErrorCode(err) {
 	case "InsufficientInstanceCapacity":
 		return fmt.Errorf("the availability zone has no capacity for this instance type right now; retry later or choose another type: %w", ec2Err(action, region, err))
+	case errSGPerInstanceLimit:
+		return fmt.Errorf("the instance would have more security groups than the account's quota per network interface allows; pass fewer --sg, --access=false, or raise the quota: %w", ec2Err(action, region, err))
 	case "VcpuLimitExceeded", "InstanceLimitExceeded":
 		return fmt.Errorf("the account's EC2 quota is exhausted in %s; request a quota increase or choose a smaller type: %w", region, ec2Err(action, region, err))
 	}

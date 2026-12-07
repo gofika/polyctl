@@ -136,20 +136,12 @@ func (a *ec2Access) Attachment(g app.AccessGroup) (bool, error) {
 	if g.ID != "" && slices.Contains(a.groups, g.ID) {
 		return true, nil
 	}
-	if a.instanceID == "" {
-		if len(a.groups)+1 > maxGroupsPerInterface {
-			return false, app.UsageErrf("the new instance would have %d security groups (%s and %s), more than the default quota of %d per network interface: pass fewer --sg, or --access=false",
-				len(a.groups)+1, strings.Join(a.groups, ", "), g.Name, maxGroupsPerInterface)
-		}
-		return false, nil
-	}
-	if a.nics > 1 {
+	// The quota of security groups per network interface is adjustable
+	// (5 by default, up to 16), so AWS enforces it: RunInstances and
+	// ModifyInstanceAttribute answer SecurityGroupsPerInstanceLimitExceeded.
+	if a.instanceID != "" && a.nics > 1 {
 		return false, fmt.Errorf("%w: instance %s has %d network interfaces; polyctl does not attach %s to an instance with several (attach it to the network interface in AWS)",
 			platform.ErrNotSupported, a.label, a.nics, g.Name)
-	}
-	if len(a.groups) >= maxGroupsPerInterface {
-		return false, fmt.Errorf("instance %s already has %d security groups (%s), the default quota per network interface, so %s cannot be attached: detach one first or raise the quota",
-			a.label, len(a.groups), strings.Join(a.groups, ", "), g.Name)
 	}
 	return false, nil
 }
