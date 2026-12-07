@@ -155,6 +155,39 @@ func (a *ec2Access) Attach(ctx context.Context, g app.AccessGroup) error {
 	return nil
 }
 
+// loginInterfaceGroupIDs are the groups of the network interface a login
+// reaches: the one holding the instance's public IPv4 address, else the
+// primary one. AWS evaluates groups per interface, and Instance.SecurityGroups
+// is the union over all of them, so on an instance with several a group of
+// another interface would count as letting the address in.
+func loginInterfaceGroupIDs(in ec2types.Instance) []string {
+	if len(in.NetworkInterfaces) <= 1 {
+		return instanceGroupIDs(in)
+	}
+	pub := awssdk.ToString(in.PublicIpAddress)
+	var login *ec2types.InstanceNetworkInterface
+	for i := range in.NetworkInterfaces {
+		n := &in.NetworkInterfaces[i]
+		if pub != "" && n.Association != nil && awssdk.ToString(n.Association.PublicIp) == pub {
+			login = n
+			break
+		}
+		if login == nil && n.Attachment != nil && awssdk.ToInt32(n.Attachment.DeviceIndex) == 0 {
+			login = n
+		}
+	}
+	if login == nil {
+		return nil
+	}
+	var out []string
+	for _, g := range login.Groups {
+		if id := awssdk.ToString(g.GroupId); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // describeSubnet returns a subnet.
 func (c *client) describeSubnet(ctx context.Context, region, subnet string) (ec2types.Subnet, error) {
 	region = c.regionOr(region)
@@ -254,7 +287,7 @@ polyctl:managed=true, added to the instance's other groups.`,
 					platform.ErrNotSupported, instanceLabel(l.inst), instanceState(l.inst))
 			}
 			be := &ec2Access{rt: rt, c: l.c, profile: l.profile, region: l.region, vpc: vpc,
-				groups: instanceGroupIDs(l.inst), instanceID: l.id(), label: instanceLabel(l.inst), nics: len(l.inst.NetworkInterfaces),
+				groups: loginInterfaceGroupIDs(l.inst), instanceID: l.id(), label: instanceLabel(l.inst), nics: len(l.inst.NetworkInterfaces),
 				ipv6: instanceHasIPv6(l.inst)}
 			return &app.AccessInstance{Name: l.name(), ID: l.id(), Target: l.target(),
 				Windows: l.inst.Platform == ec2types.PlatformValuesWindows, Backend: be}, nil

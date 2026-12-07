@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,6 +48,7 @@ type fakeInstance struct {
 	vpc                                      string   // "" is vpc-0abc
 	sgs                                      []string // nil is [sg-0aaa]
 	nics                                     int      // network interfaces; 0 is 1
+	nicSGs                                   []string // groups of the interfaces after the first
 	ipv6                                     string   // IPv6 address of the first interface
 	image, platformDetails                   string   // ImageId and PlatformDetails
 	clientToken                              string   // of the RunInstances that launched it
@@ -171,11 +173,28 @@ func (in *fakeInstance) ec2() ec2types.Instance {
 	if in.clientToken != "" {
 		out.ClientToken = awssdk.String(in.clientToken)
 	}
+	// Instance.SecurityGroups is the union over the interfaces.
 	for _, g := range in.groupIDs() {
 		out.SecurityGroups = append(out.SecurityGroups, ec2types.GroupIdentifier{GroupId: awssdk.String(g)})
 	}
+	for _, g := range in.nicSGs {
+		if !slices.Contains(in.groupIDs(), g) {
+			out.SecurityGroups = append(out.SecurityGroups, ec2types.GroupIdentifier{GroupId: awssdk.String(g)})
+		}
+	}
 	for i := 0; i < max(in.nics, 1); i++ {
-		ni := ec2types.InstanceNetworkInterface{NetworkInterfaceId: awssdk.String(fmt.Sprintf("eni-0%d", i))}
+		ni := ec2types.InstanceNetworkInterface{NetworkInterfaceId: awssdk.String(fmt.Sprintf("eni-0%d", i)),
+			Attachment: &ec2types.InstanceNetworkInterfaceAttachment{DeviceIndex: awssdk.Int32(int32(i))}}
+		groups := in.nicSGs
+		if i == 0 {
+			groups = in.groupIDs()
+			if in.pub != "" {
+				ni.Association = &ec2types.InstanceNetworkInterfaceAssociation{PublicIp: awssdk.String(in.pub)}
+			}
+		}
+		for _, g := range groups {
+			ni.Groups = append(ni.Groups, ec2types.GroupIdentifier{GroupId: awssdk.String(g)})
+		}
 		if i == 0 && in.ipv6 != "" {
 			ni.Ipv6Addresses = []ec2types.InstanceIpv6Address{{Ipv6Address: awssdk.String(in.ipv6)}}
 		}
