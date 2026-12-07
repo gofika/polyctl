@@ -12,6 +12,7 @@ const (
 	docKeyPairs       = "ec2-key-pairs"
 	docSecurityGroups = "ec2-security-groups"
 	docVolumes        = "ebs-volumes-and-snapshots"
+	docAccounts       = "accounts"
 )
 
 // help joins the paragraphs of the help of a command and ends it with the

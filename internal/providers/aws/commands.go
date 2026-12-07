@@ -31,7 +31,8 @@ balancers, ACM certificates and RDS databases.`,
 			`Start here:
   polyctl aws whoami             check the login and show the account
   polyctl aws ec2 instance list  list the EC2 instances of your region
-  polyctl aws route53 zone list  list the hosted zones`,
+  polyctl aws route53 zone list  list the hosted zones
+  polyctl aws account list       list the AWS accounts of the login`,
 			app.PlatformAccountHelp("AWS account"),
 			`Region:
   Regional commands work in the default region of your AWS login;
@@ -43,7 +44,7 @@ reads them from AWS again.`),
 	}
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.AWS, "On AWS it shows the account id, the ARN and the user id of the login, and\nits default region."),
-		route53Cmd(rt), route53domainsCmd(rt), ec2Cmd(rt), elbv2Cmd(rt), acmCmd(rt), rdsCmd(rt))
+		accountCmd(rt), route53Cmd(rt), route53domainsCmd(rt), ec2Cmd(rt), elbv2Cmd(rt), acmCmd(rt), rdsCmd(rt))
 	for _, sub := range cmd.Commands() {
 		switch sub.Name() {
 		case "route53", "route53domains", "ec2", "elbv2", "acm", "rds":
