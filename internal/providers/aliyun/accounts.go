@@ -144,6 +144,9 @@ type coverage struct {
 	path string
 
 	mu sync.Mutex
+	// located remembers, for the run, the account that holds a zone or a
+	// registered domain ("zone/<name>", "domain/<name>").
+	located map[string]string
 	// resolved, accounts, unknown and unusable are what resolve found,
 	// once per run (again with refresh).
 	resolved bool

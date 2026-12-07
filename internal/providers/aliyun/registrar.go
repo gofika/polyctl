@@ -106,6 +106,15 @@ func domainFromDetail(r *domain.QueryDomainByDomainNameResponse) platform.Domain
 
 // ListDomains lists every registered domain (paginated).
 func (c *client) ListDomains(ctx context.Context) ([]platform.Domain, error) {
+	if c.multi() {
+		return sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]platform.Domain, error) {
+			domains, err := ac.ListDomains(ctx)
+			for i := range domains {
+				domains[i].Extra = withAccountExtra(domains[i].Extra, ac.account)
+			}
+			return domains, err
+		})
+	}
 	cl, err := c.domainClient(ctx)
 	if err != nil {
 		return nil, err
@@ -135,6 +144,13 @@ func (c *client) ListDomains(ctx context.Context) ([]platform.Domain, error) {
 
 // GetDomain fetches one registered domain.
 func (c *client) GetDomain(ctx context.Context, name string) (*platform.Domain, error) {
+	if c.multi() {
+		ac, err := c.forDomain(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		return ac.GetDomain(ctx, name)
+	}
 	cl, err := c.domainClient(ctx)
 	if err != nil {
 		return nil, err
@@ -177,6 +193,13 @@ const (
 // SetNameservers changes the domain's nameservers and waits until the
 // registrar has applied the change (or reports a failure).
 func (c *client) SetNameservers(ctx context.Context, name string, ns []string) error {
+	if c.multi() {
+		ac, err := c.forDomain(ctx, name)
+		if err != nil {
+			return err
+		}
+		return ac.SetNameservers(ctx, name, ns)
+	}
 	if len(ns) == 0 {
 		return fmt.Errorf("set nameservers: at least one nameserver is required")
 	}

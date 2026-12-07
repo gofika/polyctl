@@ -83,6 +83,15 @@ func recordLine(r platform.Record) string {
 
 // ListZones lists every alidns domain (paginated).
 func (c *client) ListZones(ctx context.Context) ([]platform.Zone, error) {
+	if c.multi() {
+		return sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]platform.Zone, error) {
+			zones, err := ac.ListZones(ctx)
+			for i := range zones {
+				zones[i].Extra = withAccountExtra(zones[i].Extra, ac.account)
+			}
+			return zones, err
+		})
+	}
 	cl, err := c.dnsClient(ctx)
 	if err != nil {
 		return nil, err
@@ -114,6 +123,13 @@ func (c *client) ListZones(ctx context.Context) ([]platform.Zone, error) {
 // the nameservers Alibaba Cloud DNS assigned to it. A domain that is not in
 // the account (InvalidDomainName.NoExist) is platform.ErrNotFound.
 func (c *client) GetZone(ctx context.Context, id string) (*platform.Zone, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return ac.GetZone(ctx, id)
+	}
 	cl, err := c.dnsClient(ctx)
 	if err != nil {
 		return nil, err
@@ -145,6 +161,13 @@ func (c *client) GetZone(ctx context.Context, id string) (*platform.Zone, error)
 
 // ListRecords lists the records of a zone (paginated).
 func (c *client) ListRecords(ctx context.Context, zoneID string) ([]platform.Record, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zoneID)
+		if err != nil {
+			return nil, err
+		}
+		return ac.ListRecords(ctx, zoneID)
+	}
 	cl, err := c.dnsClient(ctx)
 	if err != nil {
 		return nil, err
@@ -201,6 +224,13 @@ func mxValue(r platform.Record) (string, *int) {
 
 // CreateRecord adds a record to a zone.
 func (c *client) CreateRecord(ctx context.Context, zoneID string, r platform.Record) (*platform.Record, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zoneID)
+		if err != nil {
+			return nil, err
+		}
+		return ac.CreateRecord(ctx, zoneID, r)
+	}
 	cl, err := c.dnsClient(sendOnce(ctx))
 	if err != nil {
 		return nil, err
@@ -234,6 +264,13 @@ func (c *client) CreateRecord(ctx context.Context, zoneID string, r platform.Rec
 
 // UpdateRecord replaces the record identified by r.ID.
 func (c *client) UpdateRecord(ctx context.Context, zoneID string, r platform.Record) (*platform.Record, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zoneID)
+		if err != nil {
+			return nil, err
+		}
+		return ac.UpdateRecord(ctx, zoneID, r)
+	}
 	if r.ID == "" {
 		return nil, fmt.Errorf("update record: record id is required")
 	}
@@ -270,6 +307,13 @@ func (c *client) UpdateRecord(ctx context.Context, zoneID string, r platform.Rec
 
 // DeleteRecord removes a record.
 func (c *client) DeleteRecord(ctx context.Context, zoneID, recordID string) error {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zoneID)
+		if err != nil {
+			return err
+		}
+		return ac.DeleteRecord(ctx, zoneID, recordID)
+	}
 	if recordID == "" {
 		return fmt.Errorf("delete record: record id is required")
 	}
