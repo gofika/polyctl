@@ -401,3 +401,17 @@ func TestMultiAccountEnabledPinnedAccountListUsesTheInventory(t *testing.T) {
 		t.Errorf("zones %+v", zones)
 	}
 }
+
+// An --account the login does not reach is not found (exit code 4) even
+// when the rows of the list are fresh: it does not list nothing.
+func TestMultiAccountUnknownPinnedAccountListIsNotFound(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, nil)
+	if err := h.run("dns", "domain", "list"); err != nil {
+		t.Fatal(err)
+	}
+	h.stdout.Reset()
+	err := h.run("dns", "domain", "list", "--account", "nosuch")
+	if !errors.Is(err, platform.ErrNotFound) {
+		t.Fatalf("--account nosuch: %v, stdout %q", err, h.stdout.String())
+	}
+}

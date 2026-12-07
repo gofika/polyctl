@@ -234,7 +234,9 @@ func uncachedRows(prof string) func(res []platform.Resource, err error) ([]inven
 // account reads them with fetch, a login of several reads every enabled
 // account (Sync) and keeps the rows in the scope of the call. A disabled
 // account named with --account is read live, and nothing of it is cached;
-// an enabled one is served from the inventory.
+// an enabled one is served from the inventory. An account the login does
+// not reach (by the config and the memo) is opened, which names it not
+// found, rather than listing nothing.
 func accountRows(ctx context.Context, rt *app.Runtime, prof string, typ platform.ResourceType,
 	fetch func(ctx context.Context, c *client) ([]platform.Resource, error)) ([]inventory.Resource, bool, error) {
 	v := viewOf(ctx, rt, prof)
@@ -243,6 +245,9 @@ func accountRows(ctx context.Context, rt *app.Runtime, prof string, typ platform
 	// served from the inventory, as without --account.
 	pinnedDisabled := func(v listView) bool {
 		return v.multi() && rt.PinnedAccount() != "" && slices.Contains(v.l.Disabled, v.l.PinnedID(rt))
+	}
+	pinnedUnknown := func(v listView) bool {
+		return v.multi() && rt.PinnedAccount() != "" && !v.l.Reaches(v.l.PinnedID(rt))
 	}
 	live := func() ([]inventory.Resource, bool, error) {
 		if rt.Flags.Offline {
@@ -278,7 +283,7 @@ func accountRows(ctx context.Context, rt *app.Runtime, prof string, typ platform
 	}
 	// The memo may have learned the accounts while the set was read.
 	v = viewOf(ctx, rt, prof)
-	if pinnedDisabled(v) {
+	if pinnedDisabled(v) || pinnedUnknown(v) {
 		return live()
 	}
 	return slices.DeleteFunc(rows, func(r inventory.Resource) bool { return !v.keep(r) }), cached, nil
