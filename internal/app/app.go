@@ -118,6 +118,10 @@ type Runtime struct {
 	prompt *prompt.IO
 	// chosenProfile holds the profiles picked by ProfileFor in this run.
 	chosenProfile map[platform.ID]string
+	// settledAccount holds the account of a login of several accounts a
+	// step of this run settled on, by "<platform>/<profile>"
+	// (SettleAccount).
+	settledAccount map[string]string
 	// collected, while a list runs over several profiles in json or yaml,
 	// holds what each round rendered, to be printed as one array.
 	collected *[]any
