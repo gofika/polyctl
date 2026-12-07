@@ -368,3 +368,31 @@ func TestAccessIPv6(t *testing.T) {
 		t.Errorf("rules = %+v", g.rules)
 	}
 }
+
+func TestAccessMultiInterfaceChecksTheLoginInterface(t *testing.T) {
+	run := func(sgs, nicSGs []string) (*awsHarness, error) {
+		h, _ := accessHarness(t, app.Flags{}, nil)
+		h.addSG("ap-east-1", &fakeSG{id: "sg-0bbb0000", name: "open", rules: []fakeRule{tcpRule(22, "0.0.0.0/0", "")}})
+		h.addSG("ap-east-1", &fakeSG{id: "sg-0b0b0000", name: "polyctl-bastion-ssh",
+			tags: []ec2types.Tag{{Key: awssdk.String(managedTag), Value: awssdk.String("true")}}})
+		h.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa1", name: "web-1", typ: "t3.small", state: stateRunning,
+			pub: "198.51.100.30", sgs: sgs, nics: 2, nicSGs: nicSGs})
+		return h, h.run("ec2", "instance", "access", "web-1")
+	}
+	// The group that lets everybody in, or the bastion group, is on the
+	// second (private) interface; the first holds the public IP: neither
+	// counts, and polyctl does not attach to a multi-interface instance.
+	for _, nicSGs := range [][]string{{"sg-0bbb0000"}, {"sg-0b0b0000"}} {
+		if h, err := run([]string{"sg-0aaa0000"}, nicSGs); !errors.Is(err, platform.ErrNotSupported) {
+			t.Errorf("second interface with %v = %v\n%s", nicSGs, err, rows(h.report()))
+		}
+	}
+	// The interface with the public IP lets the address in: nothing to do.
+	h, err := run([]string{"sg-0bbb0000"}, []string{"sg-0aaa0000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !strings.Contains(got, "already allowed by open") {
+		t.Errorf("first interface open:\n%s", got)
+	}
+}
