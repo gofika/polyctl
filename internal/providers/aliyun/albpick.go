@@ -32,14 +32,14 @@ func lbArg(ctx context.Context, rt *app.Runtime, args []string, region string) (
 			}
 			var lb albLoadBalancer
 			_ = r.Decode(&lb)
-			return lb.Region == region || r.ParentID == region
+			return lb.Region == region || regionOfRow(r) == region
 		},
 		Label: func(r inventory.Resource) string {
 			var lb albLoadBalancer
 			_ = r.Decode(&lb)
 			reg := lb.Region
 			if reg == "" {
-				reg = r.ParentID
+				reg = regionOfRow(r)
 			}
 			return prompt.Cells(nameOr(r.Name, r.ID), r.ID, reg, lb.Status, lb.DNSName, "aliyun/"+r.Profile)
 		}})

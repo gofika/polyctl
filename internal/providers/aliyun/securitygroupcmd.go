@@ -80,6 +80,9 @@ func openECSScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScop
 	if err != nil {
 		return nil, err
 	}
+	if c, err = oneAccount(ctx, rt, c, "this command"); err != nil {
+		return nil, err
+	}
 	return &ecsScope{c: c, profile: p.Name, region: c.regionOr(region), rt: rt}, nil
 }
 
@@ -87,9 +90,11 @@ func openECSScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScop
 // by args[0], when given: in the profile whose inventory holds the group.
 func openSGArgScope(ctx context.Context, rt *app.Runtime, region string, args []string) (*ecsScope, error) {
 	if len(args) > 0 {
-		if _, err := rt.ProfileHolding(ctx, platform.Aliyun, args[0], platform.ResSecurityGroup); err != nil {
+		p, err := rt.ProfileHolding(ctx, platform.Aliyun, args[0], platform.ResSecurityGroup)
+		if err != nil {
 			return nil, err
 		}
+		settleHolding(ctx, rt, p, args[0], platform.ResSecurityGroup)
 	}
 	return openECSScope(ctx, rt, region)
 }
@@ -198,6 +203,11 @@ func storeSG(ctx context.Context, rt *app.Runtime, s *ecsScope, sg securityGroup
 	if sg.ID == "" {
 		return
 	}
+	account, ok := storeAccount(ctx, rt, s.profile)
+	if !ok {
+		return
+	}
+	sg.Account = account
 	db, err := rt.DB()
 	if err != nil {
 		return
@@ -342,16 +352,7 @@ RULES counts the rules of both directions.`,
 			if err != nil {
 				return err
 			}
-			region, err := resolveRegion(rt, prof, region)
-			if err != nil {
-				return err
-			}
-			set := inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: platform.ResSecurityGroup, Scope: region}
-			rows, cached, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, err := openNamed(rt, ctx, prof)
-				if err != nil {
-					return nil, err
-				}
+			rows, cached, regions, err := regionalRows(ctx, rt, prof, region, platform.ResSecurityGroup, func(ctx context.Context, c *client, region string) ([]platform.Resource, error) {
 				return c.securityGroupResources(ctx, region)
 			})
 			if err != nil {
@@ -369,12 +370,15 @@ RULES counts the rules of both directions.`,
 				sgs = append(sgs, sg)
 			}
 			slices.SortFunc(sgs, func(a, b securityGroup) int {
+				if c := strings.Compare(a.Account, b.Account); c != 0 {
+					return c
+				}
 				if c := strings.Compare(a.Name, b.Name); c != 0 {
 					return c
 				}
 				return strings.Compare(a.ID, b.ID)
 			})
-			where := "aliyun/" + prof + "/" + region
+			where := "aliyun/" + prof + "/" + regionsLabel(regions)
 			var said []string
 			if vpc != "" {
 				where += " (" + vpc + ")"
@@ -384,7 +388,14 @@ RULES counts the rules of both directions.`,
 			if len(sgs) == 0 {
 				title = fmt.Sprintf("no security groups in %s%s", where, cacheNote(cached))
 			}
-			return rt.RenderTitled(title, sgs, func() output.Grid { return sgListGrid(sgs, said...) })
+			view := viewOf(ctx, rt, prof)
+			return rt.RenderTitled(title, sgs, func() output.Grid {
+				accounts := make([]string, len(sgs))
+				for i, sg := range sgs {
+					accounts[i] = sg.Account
+				}
+				return view.withAccounts(sgListGrid(sgs, said...), accounts)
+			})
 		}),
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "only the groups of this VPC, by its id")
@@ -603,7 +614,7 @@ missing name is asked for.`,
 			var inst *Instance
 			var vpc string
 			if instance != "" {
-				res, err := rt.ResolveResource(ctx, platform.Aliyun, platform.ResInstance, instance)
+				res, err := resolveRow(ctx, rt, platform.ResInstance, instance)
 				if err != nil {
 					return err
 				}
@@ -611,12 +622,12 @@ missing name is asked for.`,
 				_ = res.Decode(&cachedInst)
 				instRegion := cachedInst.Region
 				if instRegion == "" {
-					instRegion = res.ParentID
+					instRegion = regionOfRow(res)
 				}
 				if region != "" && instRegion != "" && region != instRegion {
 					return app.UsageErrf("--region %s differs from the region of instance %s (%s)", region, instance, instRegion)
 				}
-				c, err := openNamed(rt, ctx, res.Profile)
+				c, err := openRow(rt, ctx, res)
 				if err != nil {
 					return err
 				}
@@ -640,10 +651,12 @@ missing name is asked for.`,
 			} else if byID && vpcFlag == "" {
 				// A group given by id already has its VPC: the default VPC
 				// is not looked up (it may not exist, or be another VPC).
+				settleSelected(ctx, rt, name, platform.ResSecurityGroup)
 				if s, err = openECSScope(ctx, rt, region); err != nil {
 					return err
 				}
 			} else {
+				settleSelected(ctx, rt, name, platform.ResSecurityGroup)
 				if s, err = openECSScope(ctx, rt, region); err != nil {
 					return err
 				}

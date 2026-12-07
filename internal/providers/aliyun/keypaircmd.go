@@ -77,6 +77,11 @@ func keyPairGrid(kps []keyPairInfo) output.Grid {
 
 // storeKeyPair records a key pair in the inventory.
 func storeKeyPair(ctx context.Context, rt *app.Runtime, profile string, k keyPairInfo) {
+	account, ok := storeAccount(ctx, rt, profile)
+	if !ok {
+		return
+	}
+	k.Account = account
 	db, err := rt.DB()
 	if err != nil {
 		return
@@ -104,16 +109,7 @@ their fingerprint and creation time.`,
 			if err != nil {
 				return err
 			}
-			region, err := resolveRegion(rt, prof, region)
-			if err != nil {
-				return err
-			}
-			set := inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: platform.ResKeyPair, Scope: region}
-			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, err := openNamed(rt, ctx, prof)
-				if err != nil {
-					return nil, err
-				}
+			rows, cached, regions, err := regionalRows(cmd.Context(), rt, prof, region, platform.ResKeyPair, func(ctx context.Context, c *client, region string) ([]platform.Resource, error) {
 				return c.keyPairResources(ctx, region)
 			})
 			if err != nil {
@@ -127,12 +123,20 @@ their fingerprint and creation time.`,
 				}
 				kps = append(kps, k)
 			}
+			where := regionsLabel(regions)
 			if len(kps) == 0 {
-				rt.Infof("no key pairs in %s via aliyun/%s%s", region, prof, cacheNote(cached))
+				rt.Infof("no key pairs in %s via aliyun/%s%s", where, prof, cacheNote(cached))
 			} else {
-				rt.Infof("%s in %s via aliyun/%s%s", output.Count(len(kps), "key pair", "key pairs"), region, prof, cacheNote(cached))
+				rt.Infof("%s in %s via aliyun/%s%s", output.Count(len(kps), "key pair", "key pairs"), where, prof, cacheNote(cached))
 			}
-			return rt.Render(kps, func() output.Grid { return keyPairGrid(kps) })
+			view := viewOf(cmd.Context(), rt, prof)
+			return rt.Render(kps, func() output.Grid {
+				accounts := make([]string, len(kps))
+				for i, k := range kps {
+					accounts[i] = k.Account
+				}
+				return view.withAccounts(keyPairGrid(kps), accounts)
+			})
 		}),
 	}
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
@@ -280,6 +284,7 @@ fails (exit code 2).`),
 					return err
 				}
 			}
+			settleSelected(ctx, rt, keys.KeyPair, platform.ResKeyPair)
 			s, err := openECSScope(ctx, rt, region)
 			if err != nil {
 				return err

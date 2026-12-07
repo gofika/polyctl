@@ -121,6 +121,7 @@ stopped instance (start it).`,
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
+			settleSelected(ctx, rt, name, platform.ResInstance)
 			s, err := openECSScope(ctx, rt, f.region)
 			if err != nil {
 				return err
@@ -200,7 +201,7 @@ func noteNamesakes(ctx context.Context, rt *app.Runtime, s *ecsScope, name strin
 		_ = r.Decode(&in)
 		region := in.Region
 		if region == "" {
-			region = r.ParentID
+			region = regionOfRow(r)
 		}
 		if r.Profile == s.profile && region == s.region {
 			continue

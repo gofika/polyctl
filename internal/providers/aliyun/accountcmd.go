@@ -88,6 +88,15 @@ func pinAccount(ctx context.Context, rt *app.Runtime, c *client, profile string)
 	if ref == "" {
 		return c, nil
 	}
+	ac, err := pinTo(ctx, c, ref, profile)
+	if err == nil && c.cov != nil {
+		rt.SettleAccount(platform.Aliyun, profile, ac.account)
+	}
+	return ac, err
+}
+
+// pinTo is pinAccount for the account ref names.
+func pinTo(ctx context.Context, c *client, ref, profile string) (*client, error) {
 	if c.cov == nil {
 		if c.account != "" && ref == c.account {
 			return c, nil

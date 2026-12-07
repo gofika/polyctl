@@ -57,6 +57,11 @@ func storeInstance(ctx context.Context, rt *app.Runtime, profile string, in Inst
 	if in.ID == "" {
 		return
 	}
+	account, ok := storeAccount(ctx, rt, profile)
+	if !ok {
+		return
+	}
+	in.Account = account
 	db, err := rt.DB()
 	if err != nil {
 		return

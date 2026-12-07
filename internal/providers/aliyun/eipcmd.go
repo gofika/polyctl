@@ -47,6 +47,11 @@ func storeEIP(ctx context.Context, rt *app.Runtime, profile string, e eipAddress
 	if e.AllocationID == "" {
 		return
 	}
+	account, ok := storeAccount(ctx, rt, profile)
+	if !ok {
+		return
+	}
+	e.Account = account
 	db, err := rt.DB()
 	if err != nil {
 		return
@@ -162,7 +167,7 @@ func associateAndWait(ctx context.Context, rt *app.Runtime, s *ecsScope, eipID, 
 // that differs from the instance's is a usage error: an EIP can only be
 // bound to an instance of its own region.
 func instanceScope(ctx context.Context, rt *app.Runtime, ref, region string) (*ecsScope, *Instance, error) {
-	res, err := rt.ResolveResource(ctx, platform.Aliyun, platform.ResInstance, ref)
+	res, err := resolveRow(ctx, rt, platform.ResInstance, ref)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -170,12 +175,12 @@ func instanceScope(ctx context.Context, rt *app.Runtime, ref, region string) (*e
 	_ = res.Decode(&cached)
 	instRegion := cached.Region
 	if instRegion == "" {
-		instRegion = res.ParentID
+		instRegion = regionOfRow(res)
 	}
 	if region != "" && instRegion != "" && region != instRegion {
 		return nil, nil, app.UsageErrf("--region %s differs from the region of instance %s (%s): an EIP can only be bound to an instance of its own region", region, ref, instRegion)
 	}
-	c, err := openNamed(rt, ctx, res.Profile)
+	c, err := openRow(rt, ctx, res)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -240,16 +245,7 @@ same; --bound keeps the others.`),
 			if err != nil {
 				return err
 			}
-			region, err := resolveRegion(rt, prof, region)
-			if err != nil {
-				return err
-			}
-			set := inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: platform.ResEIP, Scope: region}
-			rows, cached, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, err := openNamed(rt, ctx, prof)
-				if err != nil {
-					return nil, err
-				}
+			rows, cached, regions, err := regionalRows(ctx, rt, prof, region, platform.ResEIP, func(ctx context.Context, c *client, region string) ([]platform.Resource, error) {
 				return c.eipResources(ctx, region)
 			})
 			if err != nil {
@@ -266,13 +262,20 @@ same; --bound keeps the others.`),
 				}
 				eips = append(eips, e)
 			}
-			where := "aliyun/" + prof + "/" + region
+			where := "aliyun/" + prof + "/" + regionsLabel(regions)
 			if len(eips) == 0 {
 				rt.Infof("no EIPs in %s%s", where, cacheNote(cached))
 			} else {
 				rt.Infof("%s in %s%s", output.Count(len(eips), "EIP", "EIPs"), where, cacheNote(cached))
 			}
-			return rt.Render(eips, func() output.Grid { return eipGrid(eips) })
+			view := viewOf(ctx, rt, prof)
+			return rt.Render(eips, func() output.Grid {
+				accounts := make([]string, len(eips))
+				for i, e := range eips {
+					accounts[i] = e.Account
+				}
+				return view.withAccounts(eipGrid(eips), accounts)
+			})
 		}),
 	}
 	cmd.Flags().BoolVar(&unused, "unused", false, "only the EIPs bound to nothing")

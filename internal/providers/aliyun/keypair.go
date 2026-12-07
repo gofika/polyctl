@@ -41,7 +41,7 @@ type keyPairInfo struct {
 // resource is the inventory row; a key pair has no id of its own and its
 // name is unique per region only.
 func (k keyPairInfo) resource() platform.Resource {
-	return platform.Resource{Type: platform.ResKeyPair, ID: k.Region + "/" + k.Name, Name: k.Name, ParentID: k.Region, Data: k}
+	return platform.Resource{Type: platform.ResKeyPair, ID: parentOf(k.Account, k.Region) + "/" + k.Name, Name: k.Name, ParentID: parentOf(k.Account, k.Region), Data: k}
 }
 
 // keyPairTimeLayouts are the forms CreationTime takes: ECS writes minutes

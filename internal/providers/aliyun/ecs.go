@@ -169,7 +169,7 @@ func instanceResource(in Instance) platform.Resource {
 	if name == "" {
 		name = in.ID
 	}
-	return platform.Resource{Type: platform.ResInstance, ID: in.ID, Name: name, ParentID: in.Region, Data: in, IPs: in.ipSet().Refs()}
+	return platform.Resource{Type: platform.ResInstance, ID: in.ID, Name: name, ParentID: parentOf(in.Account, in.Region), Data: in, IPs: in.ipSet().Refs()}
 }
 
 // ListInstances lists the ECS instances of a region ("" = profile region).
