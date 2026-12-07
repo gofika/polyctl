@@ -184,7 +184,7 @@ aliyun cas certificate delete (<cert-id> | --expired) [--force] [--region <r>]..
 
 Instances are given by id (`i-...`) or name. Names are compared case-sensitively.
 
-**Lookup.** Without `--region`, `get`, `start`, `stop`, `delete`, `reboot`, `resize` and `ssh-key` find the instance in the local inventory of every selected account (synced once if it is not there) and then read it live. With `--region` the selected profile is asked in that region directly.
+**Lookup.** Without `--region`, `get`, `start`, `stop`, `delete`, `reboot`, `resize` and `ssh-key` find the instance in the local inventory of every selected account (synced once if it is not there) and then read it live. With `--region` every enabled account of every profile (or of `--profile`, or the account of `--account`) is asked in that region directly; several that hold it are a list on a terminal and exit code 5 in scripts.
 
 **`get`** shows `NAME`, `ID`, `REGION`, `TYPE`, `STATUS`, `PUBLIC_IP`, `PRIVATE_IP` and `EIP`. JSON: `{"name", "id", "profile", "region", "zone", "type", "status", "public_ip", "private_ip", "eip": {"allocation_id", "ip"} | null, "vpc_id", "vswitch_id", "security_group_ids", "key_pair", "created_at", "cached"}`. The public address is the instance's own one, else that of its EIP; the private address is the primary address of its network interface. With `--offline` it shows the inventory (exit code 6 if the instance is not there).
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -56,5 +57,34 @@ func TestMultiAccountSecurityGroupLookupFindsTheAccount(t *testing.T) {
 	}
 	if err := h.run("ecs", "security-group", "get", "nowhere"); !errors.Is(err, platform.ErrNotFound) {
 		t.Errorf("a group no account has: %v", err)
+	}
+}
+
+// An instance named with --region is looked up in every enabled account
+// in that region: no account is asked for first.
+func TestMultiAccountInstanceRegionLookupFindsTheAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{NonInteractive: true}, nil)
+	h.api.on("DescribeInstances", func(q url.Values) (int, any) {
+		id := "i-" + q.Get("AccessKeyId")
+		if ids := q.Get("InstanceIds"); ids != "" && !strings.Contains(ids, `"`+id+`"`) {
+			return 200, instancesBody(q.Get("RegionId"))
+		}
+		if n := q.Get("InstanceName"); n != "" && n != "n-"+id {
+			return 200, instancesBody(q.Get("RegionId"))
+		}
+		return 200, instancesBody(q.Get("RegionId"), id)
+	})
+	for _, ref := range []string{"i-LTAIb", "n-i-LTAIb"} {
+		if err := h.run("ecs", "instance", "get", ref, "--region", "cn-shanghai"); err != nil {
+			t.Fatalf("get %s --region: %v", ref, err)
+		}
+		var got instanceDetail
+		h.jsonOut(&got)
+		if got.ID != "i-LTAIb" || got.Region != "cn-shanghai" {
+			t.Errorf("get %s --region: %+v", ref, got)
+		}
+	}
+	if err := h.run("ecs", "instance", "get", "i-nowhere", "--region", "cn-shanghai"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("an instance no account has: %v", err)
 	}
 }
