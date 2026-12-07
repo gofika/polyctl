@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // A login on a terminal asks for the method with LoginMethods: a Personal
@@ -32,7 +33,7 @@ func TestLoginMethods(t *testing.T) {
 		}
 	}
 	_, opts, _ := p.LoginMethods(nil, nil)
-	if opts[0].Label != "Enter a Personal Access Token" || opts[1].Label != "Enter an API key and its secret" {
+	if opts[0].Label != prompt.Cells("Enter a Personal Access Token", "one account") || opts[1].Label != prompt.Cells("Enter an API key and its secret", "one account") {
 		t.Errorf("labels: %v", opts)
 	}
 }

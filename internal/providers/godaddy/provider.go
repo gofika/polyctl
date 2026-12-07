@@ -80,8 +80,9 @@ domain or is on a plan that grants API management access. Paid operations
 need a billing method on file.
 
 On a terminal:
-  The login asks how to log in: a Personal Access Token is preselected at
-  a first login, the method of the account at a later one. --set method,
+  The login asks how to log in, listing both methods and what they cover:
+  a Personal Access Token is preselected at a first login, the method of
+  the account at a later one. --set method,
   token, api_key or api_secret answers the question. Then it asks for the
   credential.
 
@@ -260,9 +261,11 @@ func (*provider) Login(ctx context.Context, in platform.LoginInput) (*platform.L
 
 var _ platform.LoginMethodChooser = (*provider)(nil)
 
-// LoginMethods are the two ways to log in, asked for on a terminal: a
-// Personal Access Token is preselected at a first login, and an account
-// that is logged in again has its method preselected, as Login takes it.
+// LoginMethods are the two ways to log in, asked for on a terminal, each
+// with what one login of it covers (the GoDaddy account the credential
+// belongs to): a Personal Access Token is preselected at a first login,
+// and an account that is logged in again has its method preselected, as
+// Login takes it.
 // Nothing is asked when --set method, --set token or the key pair decides.
 func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
 	for _, k := range []string{metaMethod, secretToken, optAPIKey, optAPISecret} {
@@ -275,8 +278,8 @@ func (*provider) LoginMethods(existing, given map[string]string) (key string, op
 		def = methodAPIKey
 	}
 	return metaMethod, []prompt.Option{
-		{Label: "Enter a Personal Access Token", Value: methodPAT},
-		{Label: "Enter an API key and its secret", Value: methodAPIKey},
+		{Label: prompt.Cells("Enter a Personal Access Token", "one account"), Value: methodPAT},
+		{Label: prompt.Cells("Enter an API key and its secret", "one account"), Value: methodAPIKey},
 	}, def
 }
 
