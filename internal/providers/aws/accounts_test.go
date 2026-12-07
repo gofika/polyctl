@@ -128,7 +128,7 @@ func TestResolveProfilesAndMemo(t *testing.T) {
 	}
 	accounts, unknown := accountsOf(got, "default")
 	if len(accounts) != 2 || accounts[0].id != "111111111111" || accounts[1].profile != "dev" ||
-		!slices.Equal(accounts[1].others(), []string{"dev-admin"}) {
+		!slices.Equal(accounts[1].profiles, []string{"dev", "dev-admin"}) {
 		t.Errorf("accounts = %+v", accounts)
 	}
 	if len(unknown) != 1 || unknown[0].Name != "broken" || !strings.Contains(unknown[0].Error, "expired") {
