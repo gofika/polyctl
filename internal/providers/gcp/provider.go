@@ -86,12 +86,12 @@ The account works on every project its credentials see. A later login
 keeps the method, the default project and the disabled projects.
 
 On a terminal:
-  The login asks how to log in, preselecting the method of the account
-  at a re-login, else the browser (in a build without the built-in
-  client: adc when Application Default Credentials exist, else
-  service_account). --set method, key_file, client_id or client_secret
-  answers the question. When the login sees several projects, it asks
-  for the default project.
+  The login asks how to log in, listing every method and what it covers,
+  preselecting the method of the account at a re-login, else the browser
+  (in a build without the built-in client: adc when Application Default
+  Credentials exist, else service_account). --set method, key_file,
+  client_id or client_secret answers the question. When the login sees
+  several projects, it asks for the default project.
 
 In scripts:
   - service_account needs key_file.

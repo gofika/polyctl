@@ -79,14 +79,6 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		return loginServiceAccount(ctx, in, pio)
 	case methodOAuth:
 		return loginOAuth(ctx, in, pio)
-	case choiceGcloud:
-		if in.Interactive {
-			// The answer of the question when the machine has no
-			// Application Default Credentials: how to create them, instead
-			// of a login that fails.
-			printADCHowTo(pio)
-			return nil, fmt.Errorf("%w: no account was added; create the Application Default Credentials, then run `polyctl auth login gcp --set method=adc`", platform.ErrNothingToDo)
-		}
 	}
 	return nil, app.UsageErrf("unknown gcp login method %q (expected %s, %s or %s)", method, methodADC, methodServiceAccount, methodOAuth)
 }
@@ -130,20 +122,16 @@ func firstMethod(ctx context.Context) string {
 	return methodServiceAccount
 }
 
-// choiceGcloud answers the method question on a machine without
-// Application Default Credentials in place of adc: the login says how to
-// create them with gcloud and adds no account (exit code 0).
-const choiceGcloud = "gcloud"
-
 var _ platform.LoginMethodChooser = (*provider)(nil)
 
 // LoginMethods are the three ways to log in, asked for on a terminal: the
 // method of firstMethod is preselected at a first login, and an account
-// that is logged in again has its method preselected. On a machine without
-// Application Default Credentials, adc is replaced by choiceGcloud, which
-// says how to create them. Nothing is asked when --set method decides, or
-// when the options give values that only one method takes (key_file,
-// client_id, client_secret).
+// that is logged in again has its method preselected. Every method is
+// listed whatever the machine holds, each with what one login of it
+// covers: adc chosen on a machine without Application Default Credentials
+// says then how to create them (loginADC). Nothing is asked when --set
+// method decides, or when the options give values that only one method
+// takes (key_file, client_id, client_secret).
 func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
 	if strings.TrimSpace(given["method"]) != "" || impliedMethod(given) != "" {
 		return "", nil, ""
@@ -153,14 +141,10 @@ func (*provider) LoginMethods(existing, given map[string]string) (key string, op
 		// loginOAuth asks for the id and the secret of the client.
 		browser = "Sign in in the browser with an OAuth client of your own"
 	}
-	adc := prompt.Option{Label: "Use the Application Default Credentials of gcloud", Value: methodADC}
-	if _, err := google.FindDefaultCredentials(context.Background(), scopeCloudPlatform); err != nil {
-		adc = prompt.Option{Label: "Show how to create Application Default Credentials with gcloud", Value: choiceGcloud}
-	}
 	opts = []prompt.Option{
-		{Label: browser, Value: methodOAuth},
-		{Label: "Use the key file of a service account", Value: methodServiceAccount},
-		adc,
+		{Label: prompt.Cells(browser, "every project your Google account sees"), Value: methodOAuth},
+		{Label: prompt.Cells("Use the key file of a service account", "every project the service account sees"), Value: methodServiceAccount},
+		{Label: prompt.Cells("Use the Application Default Credentials of gcloud", "every project the credentials see"), Value: methodADC},
 	}
 	def = firstMethod(context.Background())
 	if existing != nil {
@@ -168,9 +152,6 @@ func (*provider) LoginMethods(existing, given map[string]string) (key string, op
 		case methodOAuth, methodServiceAccount, methodADC:
 			def = m
 		}
-	}
-	if def == methodADC {
-		def = adc.Value
 	}
 	return "method", opts, def
 }
