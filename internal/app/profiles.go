@@ -144,6 +144,21 @@ func (rt *Runtime) settleProfile(id platform.ID, profile string) {
 	rt.chosenProfile[id] = profile
 }
 
+// SettleAccount makes account the account of profile on platform id for
+// the rest of the run: a command that settled which account holds what it
+// names (or that asked for one) does not ask again in a later step.
+func (rt *Runtime) SettleAccount(id platform.ID, profile, account string) {
+	if rt.settledAccount == nil {
+		rt.settledAccount = map[string]string{}
+	}
+	rt.settledAccount[string(id)+"/"+profile] = account
+}
+
+// SettledAccount is the account SettleAccount settled, "" when none.
+func (rt *Runtime) SettledAccount(id platform.ID, profile string) string {
+	return rt.settledAccount[string(id)+"/"+profile]
+}
+
 // holds reports whether an inventory row is ref: its id, or its name (a
 // domain name compared without case and trailing dot).
 func holds(r inventory.Resource, ref, norm string) bool {
