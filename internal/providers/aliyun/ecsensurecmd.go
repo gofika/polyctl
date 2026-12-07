@@ -51,15 +51,15 @@ again at any time.`,
     in config.yaml, else ICMP, 80 and 443); rules are only added
   - the instance in zone b, and its EIP: an idle one, else a new one
   Nothing is rolled back when a step fails: run ensure again.`,
-			`An instance that exists is used as it is: a --type or --disk that
-differs is reported skipped (use "instance resize"), and so is a
-stopped instance (start it).`,
+			`An instance that exists, in any enabled account, is used as it is: a
+--type or --disk that differs is reported skipped (use "instance
+resize"), and so is a stopped instance (start it).`,
 			`What it needs:
   A key pair for a Linux instance. It, the type, the image, the disk
   and Windows work as in "instance create"; without --type or its
   default in config.yaml, the instance is an `+defaultInstanceType+`.`,
 			`On a terminal:
-  A missing name or key pair is asked for.`,
+  A missing name is picked or typed, and a missing key pair asked for.`,
 			`In scripts:
   <name> and a Linux key pair are required, by flag or default (exit
   code 2 without one); nothing is created.`),
@@ -77,15 +77,14 @@ stopped instance (start it).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
+			// picked is the scope of an instance picked on a terminal.
+			var picked *ecsScope
 			if name == "" {
 				if rt.Flags.Offline {
 					return app.ErrOffline
 				}
-				s, err := openECSScope(ctx, rt, f.region)
-				if err != nil {
-					return err
-				}
-				if name, err = pickEnsureName(ctx, rt, s); err != nil {
+				var err error
+				if picked, name, err = pickEnsureName(ctx, rt, f.region); err != nil {
 					return err
 				}
 			}
@@ -121,10 +120,19 @@ stopped instance (start it).`,
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
-			settleSelected(ctx, rt, name, platform.ResInstance)
-			s, err := openECSScope(ctx, rt, f.region)
-			if err != nil {
-				return err
+			// The profile and the account that hold the instance, else
+			// those a new one goes to.
+			s := picked
+			if s == nil {
+				if s, err = openEnsuring(ctx, rt, f.region, "instance", name, func(ctx context.Context, s *ecsScope) error {
+					found, err := s.c.findInstances(ctx, s.region, name)
+					if err == nil && len(found) == 0 {
+						err = fmt.Errorf("%w: instance %q in %s", platform.ErrNotFound, name, s.where())
+					}
+					return err
+				}, platform.ResInstance); err != nil {
+					return err
+				}
 			}
 			if f.typ, err = rt.Setting(s.profile, platform.Aliyun, "ecs_instance_type", f.typ); err != nil {
 				return err

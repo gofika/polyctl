@@ -396,26 +396,32 @@ func pickVSwitchOf(ctx context.Context, rt *app.Runtime, s *ecsScope, vpc, zone,
 }
 
 // pickEnsureName asks for the <name> of instance ensure in the interactive
-// flow: the instances of the region (read live), or "Create a new instance..."
-// for a name checked as it is typed.
-func pickEnsureName(ctx context.Context, rt *app.Runtime, s *ecsScope) (string, error) {
-	rows, err := s.c.instanceResources(ctx, s.region)
-	if err != nil {
-		return "", err
-	}
-	var opts []prompt.Option
-	seen := map[string]bool{}
-	for _, r := range rows {
-		in, ok := r.Data.(Instance)
-		if !ok {
-			in = Instance{ID: r.ID, Name: r.Name}
-		}
-		if in.Name == "" || seen[in.Name] {
-			continue
-		}
-		seen[in.Name] = true
-		opts = append(opts, prompt.Option{Label: instanceOptionLabel(in), Value: in.Name})
-	}
-	return rt.Choose(app.Choice{Title: "Instance to ensure (" + s.where() + ")", Options: opts, Arg: "<name>", Required: true,
-		CreateLabel: "Create a new instance...", Create: func() (string, error) { return askInstanceName(rt) }})
+// flow: the instances of every enabled account of every profile in one
+// list (read live), returned with the scope that holds the one picked, or
+// "Create a new instance..." for a name checked as it is typed, returned
+// with no scope.
+func pickEnsureName(ctx context.Context, rt *app.Runtime, region string) (*ecsScope, string, error) {
+	return pickAcross(ctx, rt, region, argPick{
+		ch: app.Choice{Title: "Instance to ensure", Arg: "<name>", Required: true,
+			CreateLabel: "Create a new instance...", Create: func() (string, error) { return askInstanceName(rt) }},
+		read: func(ctx context.Context, s *ecsScope) ([]prompt.Option, error) {
+			rows, err := s.c.instanceResources(ctx, s.region)
+			if err != nil {
+				return nil, err
+			}
+			var opts []prompt.Option
+			seen := map[string]bool{}
+			for _, r := range rows {
+				in, ok := r.Data.(Instance)
+				if !ok {
+					in = Instance{ID: r.ID, Name: r.Name}
+				}
+				if in.Name == "" || seen[in.Name] {
+					continue
+				}
+				seen[in.Name] = true
+				opts = append(opts, prompt.Option{Label: instanceOptionLabel(in), Value: in.Name})
+			}
+			return opts, nil
+		}})
 }
