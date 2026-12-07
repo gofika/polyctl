@@ -1123,8 +1123,7 @@ func (rt *Runtime) SyncClient(ctx context.Context, p platform.Profile, client pl
 				continue
 			}
 		}
-		keep, trees := failedRegions(err)
-		if err := db.ReplaceKeepingTrees(ctx, inventory.Set{Platform: p.Platform, Profile: name, Type: t}, res, cfg.TTLFor(t), keep, trees); err != nil {
+		if err := storeSynced(ctx, db, cfg, inventory.Set{Platform: p.Platform, Profile: name, Type: t}, res, err); err != nil {
 			return reports, err
 		}
 		rep.Count = len(res)
@@ -1132,6 +1131,34 @@ func (rt *Runtime) SyncClient(ctx context.Context, p platform.Profile, client pl
 		reports = append(reports, rep)
 	}
 	return reports, nil
+}
+
+// storeSynced replaces a set with what its sync returned (res), keeping
+// the stored rows of the regions and trees a partial failure (syncErr, a
+// platform.RegionSyncError) names.
+func storeSynced(ctx context.Context, db *inventory.DB, cfg *config.Config, s inventory.Set, res []platform.Resource, syncErr error) error {
+	keep, trees := failedRegions(syncErr)
+	return db.ReplaceKeepingTrees(ctx, s, res, cfg.TTLFor(s.Type), keep, trees)
+}
+
+// StoreSync stores what a sync of one set returned outside of SyncClient
+// and EnsureSet (a lookup that read a whole set live): with a plain error
+// nothing is stored and the error is returned; with a partial failure the
+// rows of the failed regions and trees are kept and the failure is told
+// as a warning.
+func (rt *Runtime) StoreSync(ctx context.Context, s inventory.Set, res []platform.Resource, syncErr error) error {
+	if syncErr != nil && platform.AsRegionSyncError(syncErr) == nil {
+		return syncErr
+	}
+	if syncErr != nil {
+		rt.Infof("warning: %s/%s %s: %v", s.Platform, s.Profile, s.Type, syncErr)
+	}
+	db, err := rt.DB()
+	if err != nil {
+		return err
+	}
+	cfg, _ := rt.Config()
+	return storeSynced(ctx, db, cfg, s, res, syncErr)
 }
 
 // failedRegions returns the regions of a sync that failed in some regions
@@ -1200,8 +1227,7 @@ func (rt *Runtime) EnsureSet(ctx context.Context, s inventory.Set, fetch func(ct
 			// ones keep what the inventory held for them.
 			rt.Infof("warning: %s/%s %s: %v", s.Platform, s.Profile, s.Type, err)
 		}
-		keep, trees := failedRegions(err)
-		if err := db.ReplaceKeepingTrees(ctx, s, res, cfg.TTLFor(s.Type), keep, trees); err != nil {
+		if err := storeSynced(ctx, db, cfg, s, res, err); err != nil {
 			return nil, false, err
 		}
 	} else if rt.Flags.Offline {
