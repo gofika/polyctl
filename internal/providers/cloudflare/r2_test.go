@@ -239,15 +239,21 @@ func TestUnbindOrder(t *testing.T) {
 
 // The account_id an earlier release stored as the default of a login of
 // several accounts does not settle the account of an R2 request: several
-// enabled accounts are ambiguous, one enabled account is that one, and
-// credentials that cannot list their accounts use the stored one.
+// enabled accounts are ambiguous, one enabled account is that one,
+// credentials that may not list their accounts use the stored one, and a
+// listing that fails otherwise is an error.
 func TestR2AccountIgnoresAnOldDefault(t *testing.T) {
 	listed := []any{map[string]any{"id": "acc1"}, map[string]any{"id": "acc2"}}
-	forbid := false
+	forbid, down := false, false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path != "/accounts" {
 			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		if down {
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "errors": []any{map[string]any{"code": 10000, "message": "Authentication error"}}})
+			return
 		}
 		if forbid {
 			w.WriteHeader(http.StatusForbidden)
@@ -277,5 +283,11 @@ func TestR2AccountIgnoresAnOldDefault(t *testing.T) {
 	forbid = true
 	if acc, err := open(old).r2Account(t.Context()); err != nil || acc != "acc1" {
 		t.Errorf("credentials that cannot list = %q, %v", acc, err)
+	}
+	// A listing that fails otherwise (here refused credentials) does not
+	// fall back to the old default: which account is meant is not known.
+	forbid, down = false, true
+	if acc, err := open(old).r2Account(t.Context()); err == nil || acc != "" {
+		t.Errorf("listing failed = %q, %v, want the error", acc, err)
 	}
 }
