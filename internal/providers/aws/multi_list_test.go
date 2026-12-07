@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
 )
@@ -75,3 +78,26 @@ func TestFindNamesTheAccountOfEachMatch(t *testing.T) {
 	}
 }
 
+func TestFindDetailReadsTheSubnetInTheAccountOfTheInstance(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	h.addProdInstance("eu-west-1", running("i-0bbbbbbbbbbbbbbb2", "api"))
+	h.prod.mu.Lock()
+	h.prod.find.subnets = map[string]ec2types.Subnet{"eu-west-1/subnet-0def": {SubnetId: awssdk.String("subnet-0def"), VpcId: awssdk.String("vpc-0b"), CidrBlock: awssdk.String("10.0.1.0/24")}}
+	h.prod.mu.Unlock()
+	if _, err := h.syncInstances(); err != nil {
+		t.Fatal(err)
+	}
+	h.rt.Flags.Profile = "lab"
+	defer func() { h.rt.Flags.Profile = "" }()
+	q, err := platform.ParseFindQuery("api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.rt.Find(context.Background(), app.FindRequest{Query: q, Detail: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Matches) != 1 || res.Matches[0].Detail == nil || res.Matches[0].Detail.SubnetCIDR != "10.0.1.0/24" || len(res.Errors) != 0 {
+		t.Fatalf("find --detail = %+v, errors %+v", res.Matches, res.Errors)
+	}
+}
