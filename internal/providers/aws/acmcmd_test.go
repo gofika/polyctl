@@ -301,3 +301,24 @@ func TestACMGetByARNWithTwoProfilesOfOneAccount(t *testing.T) {
 		t.Errorf("--profile prod = %v, %s", err, h.stderr.String())
 	}
 }
+
+// A certificate looked up by domain with --region is searched in every
+// profile in that region: no profile is asked for first.
+func TestACMGetByDomainWithRegionSearchesEveryProfile(t *testing.T) {
+	h, _ := newACMHarness(t, app.Flags{}, nil)
+	h.addProfile(t)
+	h.addCert(&fakeCert{region: "ap-east-1", domain: "example.com", status: acmIssued})
+	if err := h.run("acm", "certificate", "get", "example.com", "--region", "us-east-1"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("get in a region without it = %v, want not found", err)
+	}
+	// lab and prod are one fake account: both hold it.
+	var amb *app.AmbiguousError
+	if err := h.run("acm", "certificate", "get", "example.com", "--region", "ap-east-1"); !errors.As(err, &amb) || !strings.Contains(amb.What, "certificate of example.com") {
+		t.Fatalf("get in its region = %v", err)
+	}
+	h.rt.Flags.Profile = "prod"
+	defer func() { h.rt.Flags.Profile = "" }()
+	if err := h.run("acm", "certificate", "get", "example.com", "--region", "ap-east-1"); err != nil {
+		t.Fatalf("--profile prod: %v", err)
+	}
+}
