@@ -1,0 +1,193 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
+)
+
+// A login whose credentials reach several accounts (the AWS accounts of
+// the shared AWS files, the Alibaba Cloud accounts of the aliyun CLI
+// config) reads every enabled account in its lists and lookups, finds the
+// account that holds what a command names, and asks where something new
+// goes. The helpers below are the common part of those walks: an
+// AccountScope says which accounts a call reads and how to open the client
+// of one.
+
+// AccountConcurrency bounds the accounts read at the same time.
+const AccountConcurrency = 4
+
+// AccountScope is the accounts one call of a login reads, C being the
+// client of one account.
+type AccountScope[C any] struct {
+	// Label names the login: "aws/prod".
+	Label string
+	// Flag is the flag that names an account, with what it takes:
+	// "--account <aws-profile|account-id>".
+	Flag string
+	// Accounts are the accounts read: the enabled ones, or the one the
+	// client is bound to.
+	Accounts []platform.ReachAccount
+	// Open returns the client of account id.
+	Open func(ctx context.Context, id string) (C, error)
+	// Who names the account of a client in candidates: the profile used
+	// for it and its id.
+	Who func(c C) (profile, id string)
+	// Warn prints a warning (stderr).
+	Warn func(format string, args ...any)
+}
+
+// IDs are the ids of the accounts of the scope.
+func (s AccountScope[C]) IDs() []string {
+	out := make([]string, 0, len(s.Accounts))
+	for _, a := range s.Accounts {
+		out = append(out, a.ID)
+	}
+	return out
+}
+
+// SweepAccounts is a list read live: it runs fn with the client of every
+// account of s, several at a time, and returns their rows in the order of
+// the accounts. An account that fails is told in a warning and left out;
+// the sweep fails when every account failed. fn runs on several
+// goroutines: it returns what it found and leaves printing to its caller.
+func SweepAccounts[T, C any](ctx context.Context, s AccountScope[C], fn func(ctx context.Context, c C) ([]T, error)) ([]T, error) {
+	if len(s.Accounts) == 1 {
+		c, err := s.Open(ctx, s.Accounts[0].ID)
+		if err != nil {
+			return nil, err
+		}
+		return fn(ctx, c)
+	}
+	results := platform.RunEach(ctx, s.IDs(), AccountConcurrency, func(ctx context.Context, id string) ([]T, error) {
+		c, err := s.Open(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return fn(ctx, c)
+	})
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var out []T
+	var first error
+	failed := 0
+	for _, r := range results {
+		if r.Err != nil {
+			failed++
+			if first == nil {
+				first = fmt.Errorf("account %s: %w", r.Scope, r.Err)
+			}
+			if s.Warn != nil {
+				s.Warn("warning: %s: account %s: %v", s.Label, r.Scope, r.Err)
+			}
+			continue
+		}
+		out = append(out, r.Res...)
+	}
+	if failed == len(results) && first != nil {
+		return nil, first
+	}
+	return out, nil
+}
+
+// SyncAccounts runs fn with the client of every account of s and returns
+// the rows of all of them, for the inventory (platform.SyncTrees): an
+// account that fails keeps the rows stored for it, a part of an account
+// that fails the rows of that part, and when every account fails nothing
+// is replaced. hint wraps the error of an account that failed as a whole,
+// to say how to stop asking it. empty is the error when there is no
+// account.
+func SyncAccounts[C any](ctx context.Context, s AccountScope[C], empty error, hint func(id string, err error) error, fn func(ctx context.Context, c C) ([]platform.Resource, error)) ([]platform.Resource, error) {
+	if len(s.Accounts) == 0 {
+		return nil, empty
+	}
+	return platform.SyncTrees(ctx, s.IDs(), platform.TreeSync{
+		What: "account", Noun: "account or region", Concurrency: AccountConcurrency, Hint: hint,
+	}, func(ctx context.Context, id string) ([]platform.Resource, error) {
+		c, err := s.Open(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return fn(ctx, c)
+	})
+}
+
+// NewAccount tells the account something new is created in (what: "the
+// new instance"), ChoosePlace over the accounts of s: the only one without
+// a question, else the one chosen from a list on a terminal; several in
+// scripts are exit code 5 naming the flag. An account is named by the
+// profile used for it. empty is the error when there is none.
+func NewAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what string, empty error) (C, error) {
+	var zero C
+	places := make([]Place, 0, len(s.Accounts))
+	for _, a := range s.Accounts {
+		places = append(places, Place{ID: a.ID, Name: a.Profile})
+	}
+	p, err := rt.ChoosePlace(PlaceChoice{Noun: "account", Login: s.Label, Flag: s.Flag, For: what, Places: places, Empty: empty})
+	if err != nil {
+		return zero, err
+	}
+	return s.Open(ctx, p.ID)
+}
+
+// FindAccount returns the client of the account of s that holds what (a
+// kind: "key pair") named ref, which exists tells: the account itself when
+// s has one, else every account is asked, several at a time. One holder is
+// used, several are ambiguous (a pick on a terminal, exit code 5 in
+// scripts, naming the flag), none is not found (exit code 4).
+func FindAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what, ref string, exists func(ctx context.Context, c C) (bool, error)) (C, error) {
+	var zero C
+	if len(s.Accounts) == 1 {
+		return s.Open(ctx, s.Accounts[0].ID)
+	}
+	found, err := SweepAccounts(ctx, s, func(ctx context.Context, c C) ([]C, error) {
+		if ok, err := exists(ctx, c); err != nil || !ok {
+			return nil, err
+		}
+		return []C{c}, nil
+	})
+	if err != nil {
+		return zero, err
+	}
+	switch len(found) {
+	case 0:
+		return zero, fmt.Errorf("%w: %s %q in the enabled accounts of %s (%s)", platform.ErrNotFound, what, ref, s.Label, AccountNames(s.IDs()))
+	case 1:
+		return found[0], nil
+	}
+	cands := make([]string, 0, len(found))
+	for _, f := range found {
+		profile, id := s.Who(f)
+		cands = append(cands, s.Label+" account "+profile+" ("+id+")")
+	}
+	amb := &AmbiguousError{What: fmt.Sprintf("%s %q", what, ref), Candidates: cands, Hint: "pass " + s.Flag + " to choose"}
+	return OneOf(rt, amb, found, func(f C) string {
+		profile, id := s.Who(f)
+		return prompt.Cells(ref, "account "+profile, id, s.Label)
+	})
+}
+
+// EnsureAccount is the account of an ensure: the account of s that holds
+// what named ref (FindAccount), else, for something that does not exist
+// yet, the account a create goes to (NewAccount).
+func EnsureAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what, ref string, empty error, exists func(ctx context.Context, c C) (bool, error)) (C, error) {
+	c, err := FindAccount(ctx, rt, s, what, ref, exists)
+	if errors.Is(err, platform.ErrNotFound) && len(s.Accounts) > 1 {
+		return NewAccount(ctx, rt, s, "the new "+what, empty)
+	}
+	return c, err
+}
+
+// AccountNames abbreviates a list of accounts for a message: "a, b, c", or
+// "7 accounts" beyond three.
+func AccountNames(ids []string) string {
+	if len(ids) > 3 {
+		return fmt.Sprintf("%d accounts", len(ids))
+	}
+	return strings.Join(ids, ", ")
+}
