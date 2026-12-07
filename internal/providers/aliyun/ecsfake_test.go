@@ -79,6 +79,8 @@ type fakeECS struct {
 
 type fakeGroup struct {
 	ID, Name, VPC, Desc string
+	// Type is the SecurityGroupType, "" for normal.
+	Type string
 	// Tags are the tags CreateSecurityGroup was given.
 	Tags map[string]string
 }
@@ -195,7 +197,7 @@ func (f *fakeECS) describeGroups(q url.Values) (int, any) {
 			tags = append(tags, map[string]any{"TagKey": k, "TagValue": v})
 		}
 		out = append(out, map[string]any{"SecurityGroupId": g.ID, "SecurityGroupName": g.Name, "VpcId": g.VPC, "Description": g.Desc,
-			"SecurityGroupType": "normal", "RuleCount": len(f.rules[g.ID]), "Tags": map[string]any{"Tag": tags}})
+			"SecurityGroupType": sgType(g.Type), "RuleCount": len(f.rules[g.ID]), "Tags": map[string]any{"Tag": tags}})
 	}
 	s, e := page(q, len(out))
 	return 200, map[string]any{"TotalCount": len(out), "SecurityGroups": map[string]any{"SecurityGroup": out[s:e]}}
@@ -250,7 +252,7 @@ func (f *fakeECS) createGroup(q url.Values) (int, any) {
 		return 400, apiErr("IncorrectVpcStatus", "no vpc")
 	}
 	id := f.id("sg-new")
-	g := fakeGroup{ID: id, Name: q.Get("SecurityGroupName"), VPC: q.Get("VpcId"), Desc: q.Get("Description")}
+	g := fakeGroup{ID: id, Name: q.Get("SecurityGroupName"), VPC: q.Get("VpcId"), Desc: q.Get("Description"), Type: q.Get("SecurityGroupType")}
 	for n := 1; q.Get(fmt.Sprintf("Tag.%d.Key", n)) != ""; n++ {
 		if g.Tags == nil {
 			g.Tags = map[string]string{}
@@ -367,6 +369,11 @@ func (f *fakeECS) join(q url.Values) (int, any) {
 			}
 			sgs := in["SecurityGroupIds"].(map[string]any)
 			list := sgs["SecurityGroupId"].([]string)
+			for _, id := range list {
+				if o := f.group(id); o != nil && sgType(o.Type) != sgType(g.Type) {
+					return 400, apiErr("InvalidSecurityGroup.Mismatch", "An instance cannot be in basic and advanced security groups at the same time.")
+				}
+			}
 			if !contains(list, g.ID) {
 				sgs["SecurityGroupId"] = append(list, g.ID)
 			}

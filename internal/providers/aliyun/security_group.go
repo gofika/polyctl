@@ -416,12 +416,13 @@ func (c *client) securityGroupRules(ctx context.Context, region, id string) ([]s
 // sends a request without a VPC: ECS then creates a default VPC nobody
 // asked for.
 func (c *client) createSecurityGroup(ctx context.Context, region, name, vpc, desc string) (string, error) {
-	return c.createSecurityGroupTagged(ctx, region, name, vpc, desc, false)
+	return c.createSecurityGroupTagged(ctx, region, name, vpc, desc, "", false)
 }
 
-// createSecurityGroupTagged is createSecurityGroup; managed tags the group
+// createSecurityGroupTagged is createSecurityGroup of type typ ("normal"
+// or "enterprise"; "" is normal); managed tags the group
 // polyctl:managed=true.
-func (c *client) createSecurityGroupTagged(ctx context.Context, region, name, vpc, desc string, managed bool) (string, error) {
+func (c *client) createSecurityGroupTagged(ctx context.Context, region, name, vpc, desc, typ string, managed bool) (string, error) {
 	if vpc == "" {
 		return "", fmt.Errorf("%w: a security group needs a VPC", platform.ErrInvalidInput)
 	}
@@ -437,6 +438,9 @@ func (c *client) createSecurityGroupTagged(ctx context.Context, region, name, vp
 	req.VpcId = vpc
 	req.Description = desc
 	req.ClientToken = clientToken()
+	if typ != "" {
+		req.SecurityGroupType = typ
+	}
 	if managed {
 		req.Tag = &[]ecs.CreateSecurityGroupTag{{Key: managedTag, Value: "true"}}
 	}
