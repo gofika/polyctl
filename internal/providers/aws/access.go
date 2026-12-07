@@ -9,6 +9,8 @@ import (
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/spf13/cobra"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
@@ -196,4 +198,37 @@ func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *
 		return nil, "", err
 	}
 	return func() []string { return append(slices.Clone(groups), plan.ID(ap.Resource)) }, strings.Join(groups, ",") + "," + ap.Name, nil
+}
+
+// `aws ec2 instance access` opens the login port of an existing instance.
+func ec2AccessCmd(rt *app.Runtime) *cobra.Command {
+	var region string
+	return app.AccessCommand(rt, app.InstanceAccessCommand{
+		Platform: platform.AWS,
+		Tree:     ec2InstanceTree,
+		Detail: `The group is a security group of the instance's VPC, tagged
+polyctl:managed=true, added to the instance's other groups.`,
+		Flags: func(cmd *cobra.Command) {
+			cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
+		},
+		Resolve: func(ctx context.Context, arg string) (*app.AccessInstance, error) {
+			if arg == "" {
+				ref, err := pickInstanceRef(ctx, rt, "<name|id>", "", region, "instance", false, func(in instanceInfo) bool {
+					return in.State != stateTerminated && in.State != stateShuttingDown
+				})
+				if err != nil {
+					return nil, err
+				}
+				arg = ref
+			}
+			l, err := resolveInstance(ctx, rt, arg, region, false)
+			if err != nil {
+				return nil, err
+			}
+			be := &ec2Access{rt: rt, c: l.c, profile: l.profile, region: l.region, vpc: awssdk.ToString(l.inst.VpcId),
+				groups: instanceGroupIDs(l.inst), instanceID: l.id(), label: instanceLabel(l.inst), nics: len(l.inst.NetworkInterfaces)}
+			return &app.AccessInstance{Name: l.name(), ID: l.id(), Target: l.target(),
+				Windows: l.inst.Platform == ec2types.PlatformValuesWindows, Backend: be}, nil
+		},
+	})
 }
