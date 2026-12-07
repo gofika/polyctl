@@ -13,6 +13,7 @@ Platform-neutral commands (`dns`, `domain`, `cert`, `find`) find the account tha
 - Reverse lookup: `polyctl find 203.0.113.10` lists the instances, load balancers, elastic / static IPs and database endpoints holding an address or DNS name, in every account; `polyctl find web-1` finds them by name or id.
 - Certificates: `polyctl cert ensure` issues and renews Let's Encrypt certificates through DNS-01; `polyctl cert deploy` puts them on Alibaba Cloud ALB and CAS, GCP HTTPS proxies and AWS ACM.
 - Cloud resources: instances (EC2, Compute Engine, ECS), security groups and firewalls, load balancers, EBS volumes and snapshots, RDS, key pairs, elastic IPs, VPCs and platform certificates.
+- Reachable instances: `instance create` opens SSH (Linux) or RDP (Windows) to the public IP of the machine that runs polyctl, through one `polyctl-bastion-ssh` / `-rdp` group per network that keeps one entry per machine and replaces it when the IP changes; `<platform> ... instance access <instance>` does the same for an existing instance, and `--access=false` or `defaults.<platform>.access: false` turns it off ([Opening the login port](docs/instances.md#opening-the-login-port)).
 - Idempotent `ensure` commands that change only what differs and print a change report; `--dry-run` on any write command; destructive commands ask first (`--yes` in scripts).
 - `table`, `json` and `yaml` output; distinct exit codes; shell completion for bash, zsh, fish and PowerShell.
 

@@ -7,6 +7,7 @@ Questions that come up when using polyctl, by platform.
 - [AWS: can I log in once and keep using it?](#aws-can-i-log-in-once-and-keep-using-it)
 - [AWS: how do I work on several AWS accounts?](#aws-how-do-i-work-on-several-aws-accounts)
 - [Alibaba Cloud: how do I work on several Alibaba Cloud accounts?](#alibaba-cloud-how-do-i-work-on-several-alibaba-cloud-accounts)
+- [Instances: SSH or RDP stopped working after my IP changed](#instances-ssh-or-rdp-stopped-working-after-my-ip-changed)
 
 ## AWS: why does the console login expire, and how long does it last?
 
@@ -45,3 +46,15 @@ Log in once with `--set method=profile`: the login works on every AWS account th
 ## Alibaba Cloud: how do I work on several Alibaba Cloud accounts?
 
 Configure them in the aliyun CLI (`aliyun configure --profile <name>`), then log in once with `polyctl auth login aliyun --set site=cn --set method=aliyun_profile`: the login works on every account the profiles of `~/.aliyun/config.json` reach, a profile added later included, and copies no key. `polyctl aliyun account list` shows the accounts, `polyctl aliyun account disable <cli-profile|account-id>` keeps one out, and `--account <cli-profile|account-id>` names one for a single command. See [Alibaba Cloud: Accounts](platforms/aliyun.md#accounts). A login made with an AccessKey works on its one account.
+
+## Instances: SSH or RDP stopped working after my IP changed
+
+The login port of an instance polyctl created is open to the public IP this machine had then, through the group `polyctl-bastion-ssh` (Windows: `polyctl-bastion-rdp`). Run the access command of the platform once from the new address:
+
+```sh
+polyctl aws ec2 instance access web-1
+polyctl gcp compute instance access web-1
+polyctl aliyun ecs instance access web-1
+```
+
+It replaces this machine's former entry with the new address and keeps the entries of other machines. `--ip <addr>` lets in another address instead of the detected one. See [Opening the login port](instances.md#opening-the-login-port).
