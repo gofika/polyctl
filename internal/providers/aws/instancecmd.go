@@ -736,8 +736,8 @@ name that an instance of the region already has is refused.`,
   The key pair is created for you. polyctl waits for the password the
   instance generates and stores the login: "instance password" shows it.`),
 		Example: `  # Linux, 2 vCPUs and 4 GiB; the key is imported as ops if it is new
-  polyctl aws ec2 instance create web-01 --type 2H4G --key-pair ops \
-    --ssh-key-file ~/.ssh/id_ed25519.pub
+  polyctl aws ec2 instance create web-01 --region eu-west-1 --type 2H4G \
+    --key-pair ops --ssh-key-file ~/.ssh/id_ed25519.pub
 
   # an exact type and a data disk; show the plan, create nothing
   polyctl aws ec2 instance create web-01 --type c6a.xlarge --disk 400 --dry-run
