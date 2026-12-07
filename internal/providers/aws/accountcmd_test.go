@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -90,5 +91,23 @@ func TestDefaultAccountIsNotDisabledUnknown(t *testing.T) {
 	b := &accountBook{rt: h.rt, profile: "lab", def: acctMain}
 	if err := b.Save(context.Background(), "333333333333", nil); !errors.Is(err, platform.ErrNotFound) {
 		t.Errorf("Save of an unknown default = %v, want not found", err)
+	}
+}
+
+func TestAccountListProfiles(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, "prod-admin=KEY"+acctProd+"@eu-west-1")
+	h.rt.Flags.Profile = "lab"
+	defer func() { h.rt.Flags.Profile = "" }()
+	if err := h.run("account", "list"); err != nil {
+		t.Fatal(err)
+	}
+	var rows []accountRow
+	h.jsonOut(&rows)
+	if len(rows) != 2 || !slices.Equal(rows[0].Profiles, []string{"default"}) || !slices.Equal(rows[1].Profiles, []string{"prod", "prod-admin"}) {
+		t.Fatalf("aws_profiles = %+v", rows)
+	}
+	g := accountGrid(rows)
+	if g.Headers[2] != "OTHER_PROFILES" || g.Rows[0][2] != "" || g.Rows[1][2] != "prod-admin" {
+		t.Errorf("grid = %v %v", g.Headers, g.Rows)
 	}
 }

@@ -252,14 +252,6 @@ type awsAccount struct {
 	region   string
 }
 
-// others are the profiles of the account but the one used.
-func (a awsAccount) others() []string {
-	if len(a.profiles) < 2 {
-		return nil
-	}
-	return a.profiles[1:]
-}
-
 // accountsOf groups the profiles by the account they reach. The profile
 // used for an account is def, when it reaches it, else the first by name
 // whose last check succeeded, else the first by name. The accounts come

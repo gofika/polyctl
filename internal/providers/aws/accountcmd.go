@@ -45,7 +45,7 @@ keys works on its one account.`),
 type accountRow struct {
 	AccountID string `json:"account_id" yaml:"account_id"`
 	// Profile is the AWS profile polyctl uses for the account; Profiles
-	// every profile of the shared files that reaches it.
+	// every profile of the shared files that reaches it, Profile first.
 	Profile  string   `json:"aws_profile" yaml:"aws_profile"`
 	Profiles []string `json:"aws_profiles" yaml:"aws_profiles"`
 	Region   string   `json:"region" yaml:"region"`
@@ -77,7 +77,7 @@ func accountRows(ctx context.Context, rt *app.Runtime, c *client) ([]accountRow,
 		if id == "" {
 			return nil, fmt.Errorf("%w: the account of %s is not known (check the login: polyctl aws whoami)", platform.ErrUnauthorized, c.label())
 		}
-		return []accountRow{{AccountID: id, Profile: c.awsProfile, Profiles: []string{}, Region: c.region, Enabled: true, Default: true}}, nil
+		return []accountRow{{AccountID: id, Profile: c.awsProfile, Profiles: profilesOf(awsAccount{profiles: []string{c.awsProfile}}), Region: c.region, Enabled: true, Default: true}}, nil
 	}
 	accounts, unknown, err := c.cov.resolve(ctx, rt.Flags.Refresh, true)
 	if err != nil {
@@ -94,7 +94,7 @@ func accountRows(ctx context.Context, rt *app.Runtime, c *client) ([]accountRow,
 		if def && c.region != "" {
 			region = c.region
 		}
-		rows = append(rows, accountRow{AccountID: a.id, Profile: a.profile, Profiles: a.others(), Region: region,
+		rows = append(rows, accountRow{AccountID: a.id, Profile: a.profile, Profiles: profilesOf(a), Region: region,
 			Enabled: def || !c.cov.isDisabled(a.id), Default: def})
 		seen[a.id] = true
 	}
@@ -147,10 +147,23 @@ for a day; --refresh asks AWS again. The command needs the network.`),
 	}
 }
 
-// accountGrid is the table of account list: * marks the default account.
+// profilesOf is every AWS profile that reaches account a, the one used
+// first: never nil, for JSON.
+func profilesOf(a awsAccount) []string {
+	out := []string{}
+	for _, p := range a.profiles {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// accountGrid is the table of account list: * marks the default account,
+// OTHER_PROFILES the profiles that reach an account besides the one used.
 func accountGrid(rows []accountRow) output.Grid {
-	g := output.Grid{Headers: []string{"ACCOUNT_ID", "AWS_PROFILE", "ALSO", "REGION", "ENABLED"}, Empty: "no accounts",
-		Optional: []string{"AWS_PROFILE", "ALSO", "REGION"}}
+	g := output.Grid{Headers: []string{"ACCOUNT_ID", "AWS_PROFILE", "OTHER_PROFILES", "REGION", "ENABLED"}, Empty: "no accounts",
+		Optional: []string{"AWS_PROFILE", "OTHER_PROFILES", "REGION"}}
 	for _, r := range rows {
 		marker, enabled := "", "no"
 		if r.Default {
@@ -159,7 +172,8 @@ func accountGrid(rows []accountRow) output.Grid {
 		if r.Enabled {
 			enabled = "yes"
 		}
-		g.Rows = append(g.Rows, []string{r.AccountID + marker, r.Profile, strings.Join(r.Profiles, ","), r.Region, enabled})
+		others := slices.DeleteFunc(slices.Clone(r.Profiles), func(p string) bool { return p == r.Profile })
+		g.Rows = append(g.Rows, []string{r.AccountID + marker, r.Profile, strings.Join(others, ","), r.Region, enabled})
 	}
 	return g
 }
@@ -318,7 +332,7 @@ func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*accountBo
 	var c *client
 	if rt.Flags.Offline {
 		for _, a := range l.accounts {
-			b.rows = append(b.rows, accountRow{AccountID: a.id, Profile: a.profile, Profiles: a.others(), Region: a.region,
+			b.rows = append(b.rows, accountRow{AccountID: a.id, Profile: a.profile, Profiles: profilesOf(a), Region: a.region,
 				Enabled: a.profile == l.def || !slices.Contains(l.disabled, a.id), Default: a.profile == l.def})
 		}
 	} else {
