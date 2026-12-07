@@ -98,6 +98,9 @@ var (
 // newSSM creates the SSM client of a region; tests replace it with a fake.
 var newSSM = func(cfg awssdk.Config) ssmAPI { return ssm.NewFromConfig(cfg) }
 
+// newSTS creates the STS client; tests replace it with a fake.
+var newSTS = func(cfg awssdk.Config) stsAPI { return sts.NewFromConfig(cfg) }
+
 // client is an authenticated AWS session.
 type client struct {
 	region string
@@ -131,7 +134,7 @@ func newClient(cfg awssdk.Config, region string) *client {
 	}
 	return &client{
 		region: region,
-		sts:    sts.NewFromConfig(regional(region)),
+		sts:    newSTS(regional(region)),
 		r53:    newRoute53(regional(region)),
 		r53d:   newRoute53Domains(regional(route53domainsRegion)),
 		ec2For: func(r string) ec2API { return newEC2(regional(r)) },
