@@ -416,6 +416,16 @@ func buildAliasSet(base *r53types.ResourceRecordSet, fqdn, typ, setID, target, t
 // ListHostedZones call. Delegation sets are not fetched here: that is one
 // GetHostedZone per zone, see listZonesWithNameservers.
 func (c *client) ListZones(ctx context.Context) ([]platform.Zone, error) {
+	if c.multi() {
+		zones, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]platform.Zone, error) {
+			return ac.ListZones(ctx)
+		})
+		if err != nil {
+			return nil, err
+		}
+		sortZones(zones)
+		return zones, nil
+	}
 	var out []platform.Zone
 	pg := route53.NewListHostedZonesPaginator(c.r53, &route53.ListHostedZonesInput{})
 	for pg.HasMorePages() {
@@ -425,6 +435,13 @@ func (c *client) ListZones(ctx context.Context) ([]platform.Zone, error) {
 		}
 		for _, hz := range page.HostedZones {
 			out = append(out, zoneFromHosted(hz))
+		}
+	}
+	if account := c.ownerAccount(ctx); account != "" && c.cov != nil && c.cov.src.multi() {
+		// A zone listed over several accounts says which one holds it.
+		for i := range out {
+			out[i].Extra = withAccount(out[i].Extra, account)
+			c.cov.remember("zone", out[i].ID, account)
 		}
 	}
 	sortZones(out)
@@ -447,6 +464,16 @@ func sortZones(zones []platform.Zone) {
 // GetHostedZone is reported as an error, after the SDK retried throttling,
 // instead of leaving the nameservers silently empty.
 func (c *client) listZonesWithNameservers(ctx context.Context) ([]platform.Zone, error) {
+	if c.multi() {
+		zones, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]platform.Zone, error) {
+			return ac.listZonesWithNameservers(ctx)
+		})
+		if err != nil {
+			return nil, err
+		}
+		sortZones(zones)
+		return zones, nil
+	}
 	zones, err := c.ListZones(ctx)
 	if err != nil {
 		return nil, err
@@ -490,6 +517,13 @@ func zoneFromHosted(hz r53types.HostedZone) platform.Zone {
 
 // GetZone returns one zone by id.
 func (c *client) GetZone(ctx context.Context, id string) (*platform.Zone, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return ac.GetZone(ctx, id)
+	}
 	gz, err := c.r53.GetHostedZone(ctx, &route53.GetHostedZoneInput{Id: awssdk.String(zoneID(id))})
 	if err != nil {
 		return nil, fmt.Errorf("get hosted zone %s: %w", id, mapErr(err))
@@ -538,6 +572,13 @@ func (c *client) listSets(ctx context.Context, zone, startName, startType string
 
 // ListRecords lists every record (one per value) of a zone.
 func (c *client) ListRecords(ctx context.Context, zone string) ([]platform.Record, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zone)
+		if err != nil {
+			return nil, err
+		}
+		return ac.ListRecords(ctx, zone)
+	}
 	id := zoneID(zone)
 	var out []platform.Record
 	err := c.listSets(ctx, id, "", "", func(rs r53types.ResourceRecordSet) bool {
@@ -621,6 +662,13 @@ func ttlFor(requested int, base *r53types.ResourceRecordSet) int {
 
 // CreateRecord adds a value to the (possibly new) set of the same name and type.
 func (c *client) CreateRecord(ctx context.Context, zone string, r platform.Record) (*platform.Record, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zone)
+		if err != nil {
+			return nil, err
+		}
+		return ac.CreateRecord(ctx, zone, r)
+	}
 	zone = zoneID(zone)
 	fqdn, typ, setID := platform.NormalizeDomain(r.Name), strings.ToUpper(r.Type), extraString(r.Extra, "set_identifier")
 	if fqdn == "" || typ == "" || strings.TrimSpace(r.Value) == "" {
@@ -662,6 +710,13 @@ func (c *client) CreateRecord(ctx context.Context, zone string, r platform.Recor
 // UpdateRecord replaces the value identified by r.ID with r's value
 // (moving it to another name/type when those changed).
 func (c *client) UpdateRecord(ctx context.Context, zone string, r platform.Record) (*platform.Record, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zone)
+		if err != nil {
+			return nil, err
+		}
+		return ac.UpdateRecord(ctx, zone, r)
+	}
 	zone = zoneID(zone)
 	oldType, oldName, oldSetID, oldValue, err := decodeRecordIDIn(zone, r.ID)
 	if err != nil {
@@ -768,6 +823,13 @@ func (c *client) UpdateRecord(ctx context.Context, zone string, r platform.Recor
 // DeleteRecord removes one value; the set is deleted when it was the last
 // value. Alias sets are deleted whole.
 func (c *client) DeleteRecord(ctx context.Context, zone, recordID string) error {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zone)
+		if err != nil {
+			return err
+		}
+		return ac.DeleteRecord(ctx, zone, recordID)
+	}
 	zone = zoneID(zone)
 	typ, name, setID, value, err := decodeRecordIDIn(zone, recordID)
 	if err != nil {
@@ -798,6 +860,13 @@ func (c *client) DeleteRecord(ctx context.Context, zone, recordID string) error 
 // one per set identifier for routing-policy sets (weighted, latency,
 // failover, geolocation...).
 func (c *client) recordSets(ctx context.Context, zone, fqdn, typ string) ([]r53types.ResourceRecordSet, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zone)
+		if err != nil {
+			return nil, err
+		}
+		return ac.recordSets(ctx, zone, fqdn, typ)
+	}
 	fqdn = platform.NormalizeDomain(fqdn)
 	typ = strings.ToUpper(typ)
 	var out []r53types.ResourceRecordSet
@@ -816,6 +885,13 @@ func (c *client) recordSets(ctx context.Context, zone, fqdn, typ string) ([]r53t
 // setID while the name and type hold only routing-policy sets is
 // ambiguous, naming their identifiers.
 func (c *client) LookupSet(ctx context.Context, zone, fqdn, typ, setID string) (*r53types.ResourceRecordSet, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zone)
+		if err != nil {
+			return nil, err
+		}
+		return ac.LookupSet(ctx, zone, fqdn, typ, setID)
+	}
 	zone = zoneID(zone)
 	sets, err := c.recordSets(ctx, zone, fqdn, typ)
 	if err != nil {
@@ -847,6 +923,13 @@ func (c *client) LookupSet(ctx context.Context, zone, fqdn, typ, setID string) (
 // command sets no routing policy, which Route 53 requires of a set with a
 // set identifier.
 func (c *client) ReplaceSet(ctx context.Context, zone, fqdn, typ, setID string, values []string, ttl int) ([]platform.Record, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zone)
+		if err != nil {
+			return nil, err
+		}
+		return ac.ReplaceSet(ctx, zone, fqdn, typ, setID, values, ttl)
+	}
 	zone = zoneID(zone)
 	existing, err := c.LookupSet(ctx, zone, fqdn, typ, setID)
 	if errors.Is(err, platform.ErrNotFound) {
@@ -875,6 +958,13 @@ func (c *client) ReplaceSet(ctx context.Context, zone, fqdn, typ, setID string, 
 // DeleteSet deletes the whole record set of (name, type) and set
 // identifier setID ("" for a simple set).
 func (c *client) DeleteSet(ctx context.Context, zone, fqdn, typ, setID string) ([]platform.Record, error) {
+	if c.multi() {
+		ac, err := c.forZone(ctx, zone)
+		if err != nil {
+			return nil, err
+		}
+		return ac.DeleteSet(ctx, zone, fqdn, typ, setID)
+	}
 	zone = zoneID(zone)
 	existing, err := c.LookupSet(ctx, zone, fqdn, typ, setID)
 	if err != nil {
