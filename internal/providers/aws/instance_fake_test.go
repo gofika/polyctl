@@ -204,10 +204,13 @@ func (in *fakeInstance) ec2() ec2types.Instance {
 	return out
 }
 
-// vpcID is the VPC of a fake instance.
+// vpcID is the VPC of a fake instance; vpc "none" reports none.
 func (in *fakeInstance) vpcID() string {
-	if in.vpc == "" {
+	switch in.vpc {
+	case "":
 		return "vpc-0abc"
+	case "none":
+		return ""
 	}
 	return in.vpc
 }
