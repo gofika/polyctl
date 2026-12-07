@@ -347,3 +347,32 @@ func AccessEntriesOf(sources []string, description string) []AccessEntry {
 	}
 	return out
 }
+
+// IsAccessMap reports whether a description is one FormatAccessMap wrote:
+// on a platform without tags (a GCP firewall rule) it marks the group as
+// polyctl's.
+func IsAccessMap(description string) bool {
+	return strings.HasPrefix(strings.TrimSpace(description), accessMapPrefix)
+}
+
+// FormatAccessMapWithin is FormatAccessMap bounded to limit bytes: while
+// the description is too long, the owner of the earliest entry is left out
+// of it. That entry's source stays in the group, owned by no machine, so
+// it is never replaced and never removed.
+func FormatAccessMapWithin(entries []AccessEntry, limit int) string {
+	out := FormatAccessMap(entries)
+	if len(out) <= limit {
+		return out
+	}
+	trimmed := append([]AccessEntry(nil), entries...)
+	for i := range trimmed {
+		if trimmed[i].Owner == "" {
+			continue
+		}
+		trimmed[i].Owner = ""
+		if out = FormatAccessMap(trimmed); len(out) <= limit {
+			break
+		}
+	}
+	return out
+}

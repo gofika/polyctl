@@ -119,4 +119,14 @@ func TestAccessMap(t *testing.T) {
 	if len(ParseAccessMap("allow ssh")) != 0 {
 		t.Error("foreign description")
 	}
+	if !IsAccessMap(desc) || !IsAccessMap("polyctl access:") || IsAccessMap("allow ssh") {
+		t.Error("IsAccessMap")
+	}
+	// Bounded: the earliest owners are left out until it fits.
+	if got := FormatAccessMapWithin(entries, 100); got != desc {
+		t.Errorf("within 100 = %q", got)
+	}
+	if got := FormatAccessMapWithin(entries, 40); got != "polyctl access: bob@pc=2001:db8::1/128" {
+		t.Errorf("within 40 = %q", got)
+	}
 }
