@@ -107,7 +107,7 @@ note: gcp/acme: skipped 2 project(s) in which an API is not enabled or billing i
 
 ## Common behaviour
 
-- Profile selection: `--profile` (must have a GCP account, else exit code 3) > the only profile with one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, other commands ask or exit 5. A `--profile` with no GCP account is exit code 7 for the network and subnet commands.
+- Profile selection: `--profile` (must have a GCP account, else exit code 3) > the only profile with one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, a command on something that exists goes to the profile holding it, and a create asks or exits 5. A `--profile` with no GCP account is exit code 7 for the network and subnet commands.
 - List commands honour `--refresh` / `--offline`; writes always go to the platform. Commands that read live need the network (`--offline` is exit code 6).
 - Writes print a change report and support `--dry-run` (reads run, nothing is written). See [Configuration](../configuration.md).
 - Asynchronous writes wait by default; `--no-wait` returns once the change is requested, `--timeout` (default `10m`) bounds each wait. Running out of time is exit code 1.

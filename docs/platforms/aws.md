@@ -31,7 +31,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 
 ## Common behavior
 
-- **Profile**: `--profile` (must have an AWS account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, other commands ask or exit 5.
+- **Profile**: `--profile` (must have an AWS account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, a command on something that exists goes to the profile holding it, and a create asks or exits 5.
 - **Region**: regional commands use the profile's region; `--region` picks another. Commands that take a name or id of an instance, volume, load balancer, certificate or database find the account and region themselves through the inventory (every enabled region is cached), so `--region` is rarely needed there.
 - **Cache**: list commands read the local inventory and honour `--refresh` / `--offline`; writes always go to AWS. Inventory types: `zone`, `dns_record`, `domain`, `instance`, `key_pair`, `security_group`, `load_balancer`, `eip`, `db_instance`, `certificate`, `volume`. Snapshots are not cached.
 - **Waiting**: commands with `--wait` also accept `--no-wait`; `--timeout <duration>` bounds the wait. A wait that runs out of time is exit code 1 with the resource's last status.
