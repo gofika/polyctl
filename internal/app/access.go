@@ -93,11 +93,11 @@ func InstanceAccessSource(src platform.AccessSource, ipv6 bool, instance string)
 }
 
 // AccessDenier is implemented by a backend whose rules can also deny, in
-// an order (GCP firewall rules by priority): an allow rule lets an address
-// in only when no deny rule comes before it. InstanceGroups and FindGroup
-// run first.
+// an order (GCP firewall rules, Alibaba Cloud security group rules, by
+// priority): an allow rule lets an address in only when no deny rule comes
+// before it. InstanceGroups and FindGroup run first.
 type AccessDenier interface {
-	// DeniedBy names the rule ("deny-ssh (priority 100)") that blocks
+	// DeniedBy names the rule ("firewall rule deny-ssh (priority 100)") that blocks
 	// source on port ahead of the allow group named by, or ahead of the
 	// bastion group when by is ""; "" when none does.
 	DeniedBy(port int, source, by string) string
@@ -188,7 +188,7 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 		// An entry behind a deny rule would let nothing in.
 		for _, s := range src.Sources {
 			if d := denier.DeniedBy(role.Port, s, ""); d != "" {
-				return nil, ap, fmt.Errorf("%s from %s is denied by firewall rule %s, ahead of %s: change that rule, or pass --access=false", port, s, d, ap.Name)
+				return nil, ap, fmt.Errorf("%s from %s is denied by %s, ahead of %s: change that rule, or pass --access=false", port, s, d, ap.Name)
 			}
 		}
 	}

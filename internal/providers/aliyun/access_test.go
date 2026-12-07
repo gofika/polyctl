@@ -380,3 +380,47 @@ func TestAccessEnterpriseGroups(t *testing.T) {
 		t.Errorf("mixed = %v, writes %v", err, f.writes)
 	}
 }
+
+func TestAccessWeighsDropRules(t *testing.T) {
+	// prio sets the priority of a rule addRule stored.
+	prio := func(f *fakeECS, sg, id, p string) {
+		for _, r := range f.rules[sg] {
+			if r["SecurityGroupRuleId"] == id {
+				r["Priority"] = p
+			}
+		}
+	}
+
+	// A drop of port 22 at priority 1 beats the bastion rule, which goes in
+	// at priority 1 too: refused before anything is written.
+	h, f, _ := accessHarness(t)
+	f.addVM("i-1", "web-1", instRunning, "t", "vpc-1", "vsw-b")
+	f.addRule("sg-1", "tcp", "22/22", "0.0.0.0/0", "Drop")
+	f.writes = nil
+	err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai")
+	if err == nil || !strings.Contains(err.Error(), "denied by security group rule tcp 0.0.0.0/0 drop of sg-common (priority 1)") || len(f.writes) != 0 {
+		t.Errorf("drop at 1 = %v, writes %v", err, f.writes)
+	}
+
+	// An accept of everybody at priority 100 behind a drop of the address
+	// at priority 50: not already allowed, so the bastion rule (priority 1,
+	// ahead of the drop) is written and the group joined.
+	h, f, _ = accessHarness(t)
+	f.addVM("i-1", "web-1", instRunning, "t", "vpc-1", "vsw-b")
+	prio(f, "sg-1", f.addRule("sg-1", "tcp", "22/22", "0.0.0.0/0", "Accept"), "100")
+	prio(f, "sg-1", f.addRule("sg-1", "tcp", "22/22", "198.51.100.0/24", "Drop"), "50")
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai", "--ip", "198.51.100.7"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if got := accessRows(reportOf(t, h)); strings.Contains(got, "already allowed") || !strings.Contains(got, "rule created tcp:22 from 198.51.100.7/32") ||
+		!strings.Contains(got, "instance/web-1 updated") {
+		t.Errorf("drop at 50:\n%s", got)
+	}
+	// Another address the drop does not cover is let in by the accept.
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai", "--ip", "203.0.113.50"); err != nil {
+		t.Fatal(err)
+	}
+	if got := accessRows(reportOf(t, h)); !strings.Contains(got, "already allowed by sg-common") {
+		t.Errorf("not dropped:\n%s", got)
+	}
+}

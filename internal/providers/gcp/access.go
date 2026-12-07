@@ -185,7 +185,7 @@ func (a *gceAccess) DeniedBy(port int, source, by string) string {
 			}
 		}
 		if platform.AllowedBy([]platform.SecurityGroup{firewallGroup(&deny)}, port, source) != "" {
-			return fmt.Sprintf("%s (priority %d)", fw.Name, fw.Priority)
+			return fmt.Sprintf("firewall rule %s (priority %d)", fw.Name, fw.Priority)
 		}
 	}
 	return ""
