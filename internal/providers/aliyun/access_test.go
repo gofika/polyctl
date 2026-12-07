@@ -1,0 +1,243 @@
+package aliyun
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+)
+
+// addrDetector answers fixed addresses, or err.
+type addrDetector struct {
+	addrs []netip.Addr
+	err   error
+}
+
+func (d *addrDetector) PublicAddrs(context.Context) ([]netip.Addr, error) { return d.addrs, d.err }
+
+// accessHarness is a compute harness on the site network (siteNet) with the
+// key pair ops, whose machine is at 203.0.113.7.
+func accessHarness(t *testing.T) (*harness, *fakeECS, *addrDetector) {
+	t.Helper()
+	h, f, _ := computeHarness(t, app.Flags{})
+	siteNet(f)
+	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
+	det := &addrDetector{addrs: []netip.Addr{netip.MustParseAddr("203.0.113.7")}}
+	h.rt.IPDetector = det
+	return h, f, det
+}
+
+// accessRows renders the login port rows of a report as "resource action
+// detail" lines, and the rows of the instance as "resource action".
+func accessRows(rep platform.Report) string {
+	var b []string
+	for _, c := range rep.Changes {
+		switch {
+		case strings.HasPrefix(c.Resource, "security-group/polyctl-bastion-"):
+			b = append(b, strings.TrimSpace(c.Resource+" "+string(c.Action)+" "+c.Detail))
+		case strings.HasPrefix(c.Resource, "instance/") && !strings.HasSuffix(c.Resource, " status"):
+			b = append(b, c.Resource+" "+string(c.Action))
+		}
+	}
+	return strings.Join(b, "\n")
+}
+
+// bastion returns the bastion group of vpc-1 named name.
+func (f *fakeECS) bastion(name string) *fakeGroup {
+	for i := range f.groups {
+		if f.groups[i].Name == name && f.groups[i].VPC == "vpc-1" {
+			return &f.groups[i]
+		}
+	}
+	return nil
+}
+
+// ruleSources lists the sources of a group's rules on port, with their
+// descriptions: "203.0.113.7/32=akira@host".
+func (f *fakeECS) ruleSources(id, port string) []string {
+	var out []string
+	for _, r := range f.rules[id] {
+		if r["PortRange"] == port+"/"+port {
+			d, _ := r["Description"].(string)
+			src, _ := r["SourceCidrIp"].(string)
+			if src == "" {
+				src, _ = r["Ipv6SourceCidrIp"].(string)
+			}
+			out = append(out, src+"="+d)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestInstanceCreateOpensTheLoginPort(t *testing.T) {
+	h, f, det := accessHarness(t)
+	me := platform.SourceIdentity()
+	create := func(name string, extra ...string) error {
+		return h.run(append([]string{"ecs", "instance", "create", "--region", "cn-shanghai", name, "--type", "ecs.u1-c1m2.large",
+			"--security-group", "sg-common", "--key-pair", "ops"}, extra...)...)
+	}
+
+	// A dry run reports the group, the rule and the instance, and writes
+	// nothing.
+	h.rt.Flags.DryRun = true
+	if err := create("site-a"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	want := "security-group/polyctl-bastion-ssh would_create login port tcp:22 of polyctl instances\n" +
+		"security-group/polyctl-bastion-ssh/rule would_create tcp:22 from 203.0.113.7/32 (" + me + ")\n" +
+		"instance/site-a would_create"
+	if got := accessRows(reportOf(t, h)); got != want || len(f.writes) != 0 {
+		t.Errorf("dry run (writes %v):\n%s\nwant\n%s", f.writes, got, want)
+	}
+	h.rt.Flags.DryRun = false
+
+	// The group is created, tagged, with this machine's rule, and the
+	// instance is launched in both groups.
+	if err := create("site-a"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if !slices.Equal(f.writes, []string{"CreateSecurityGroup", "AuthorizeSecurityGroup", "RunInstances"}) {
+		t.Fatalf("writes = %v", f.writes)
+	}
+	g := f.bastion("polyctl-bastion-ssh")
+	if g == nil || g.Tags[managedTag] != "true" {
+		t.Fatalf("group = %+v", g)
+	}
+	if got := f.ruleSources(g.ID, "22"); !slices.Equal(got, []string{"203.0.113.7/32=" + me}) {
+		t.Errorf("rules = %v", got)
+	}
+	run := h.api.callsFor("RunInstances")[0]
+	if run.Get("SecurityGroupId") != "" || run.Get("SecurityGroupIds.1") != "sg-1" || run.Get("SecurityGroupIds.2") != g.ID {
+		t.Errorf("RunInstances groups = %v", run)
+	}
+
+	// The same machine with a new IP: its rule is replaced, the group is
+	// reused, another machine's rule stays.
+	bob := f.addRule(g.ID, "tcp", "22/22", "198.51.100.2/32", "Accept")
+	for _, r := range f.rules[g.ID] {
+		if r["SecurityGroupRuleId"] == bob {
+			r["Description"] = "bob@pc"
+		}
+	}
+	det.addrs = []netip.Addr{netip.MustParseAddr("203.0.113.9")}
+	f.writes = nil
+	if err := create("site-b"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	got := accessRows(reportOf(t, h))
+	for _, w := range []string{"security-group/polyctl-bastion-ssh unchanged", "rule created tcp:22 from 203.0.113.9/32 (" + me + ")",
+		"rule deleted tcp:22 from 203.0.113.7/32 (" + me + "), replaced"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("replace lacks %q:\n%s", w, got)
+		}
+	}
+	if !slices.Equal(f.writes, []string{"AuthorizeSecurityGroup", "RevokeSecurityGroup", "RunInstances"}) {
+		t.Errorf("writes = %v", f.writes)
+	}
+	if got := f.ruleSources(g.ID, "22"); !slices.Equal(got, []string{"198.51.100.2/32=bob@pc", "203.0.113.9/32=" + me}) {
+		t.Errorf("rules = %v", got)
+	}
+}
+
+func TestInstanceCreateAccessSkipsAndTurnsOff(t *testing.T) {
+	h, f, det := accessHarness(t)
+	// A group that opens 22 to everybody: nothing to open.
+	f.addGroup("sg-open", "open", "vpc-1")
+	f.addRule("sg-open", "tcp", "22/22", "0.0.0.0/0", "Accept")
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "aa", "--type", "t", "--security-group", "open", "--key-pair", "ops"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if got := accessRows(reportOf(t, h)); !strings.HasPrefix(got, "security-group/polyctl-bastion-ssh skipped tcp:22 from 203.0.113.7/32 already allowed by open") {
+		t.Errorf("skip:\n%s", got)
+	}
+	if run := h.api.callsFor("RunInstances")[0]; run.Get("SecurityGroupId") != "sg-open" || f.bastion("polyctl-bastion-ssh") != nil {
+		t.Errorf("RunInstances = %v", run)
+	}
+
+	// --access=false: no row, no group.
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "bb", "--type", "t", "--security-group", "sg-common", "--key-pair", "ops",
+		"--access=false"); err != nil {
+		t.Fatal(err)
+	}
+	if got := accessRows(reportOf(t, h)); got != "instance/bb created" || f.bastion("polyctl-bastion-ssh") != nil {
+		t.Errorf("--access=false:\n%s", got)
+	}
+
+	// The address cannot be found: a warning, and the instance is made.
+	det.err = errors.New("timeout")
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "cc", "--type", "t", "--security-group", "sg-common", "--key-pair", "ops"); err != nil {
+		t.Fatal(err)
+	}
+	if got := accessRows(reportOf(t, h)); got != "instance/cc created" || !strings.Contains(h.stderr.String(), "warning: cannot tell this machine's public IP: timeout") {
+		t.Errorf("no address:\n%s\n%s", got, h.stderr.String())
+	}
+	det.err = nil
+
+	// A group of that name that polyctl did not make is left alone.
+	f.addGroup("sg-x", "polyctl-bastion-ssh", "vpc-1")
+	f.writes = nil
+	err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "dd", "--type", "t", "--security-group", "sg-common", "--key-pair", "ops")
+	if err == nil || !strings.Contains(err.Error(), "not polyctl's") || len(f.writes) != 0 {
+		t.Errorf("foreign group = %v, writes %v", err, f.writes)
+	}
+}
+
+func TestInstanceEnsureOpensTheLoginPort(t *testing.T) {
+	// A new chain: the bastion group goes into the VPC this run creates.
+	h, f, _ := computeHarness(t, app.Flags{})
+	f.images = realImages()
+	h.rt.IPDetector = &addrDetector{addrs: []netip.Addr{netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("2001:db8::7")}}
+	me := platform.SourceIdentity()
+	key := testKey(t, "ed25519")
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--ssh-key", key, "--key-pair", "ops", "--eip=false"); err != nil {
+		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
+	}
+	var g *fakeGroup
+	for i := range f.groups {
+		if f.groups[i].Name == "polyctl-bastion-ssh" {
+			g = &f.groups[i]
+		}
+	}
+	if g == nil || !strings.HasPrefix(g.VPC, "vpc-") || g.Tags[managedTag] != "true" {
+		t.Fatalf("group = %+v (groups %+v)", g, f.groups)
+	}
+	if got := f.ruleSources(g.ID, "22"); !slices.Equal(got, []string{"2001:db8::7/128=" + me, "203.0.113.7/32=" + me}) {
+		t.Errorf("rules = %v", got)
+	}
+	run := h.api.callsFor("RunInstances")[0]
+	if !strings.HasPrefix(run.Get("SecurityGroupIds.1"), "sg-new") || run.Get("SecurityGroupIds.2") != g.ID {
+		t.Errorf("RunInstances groups = %v", run)
+	}
+
+	// An existing instance: the group joins it, next to its others.
+	h2, f2, _ := accessHarness(t)
+	in := f2.addVM("i-1", "web-1", instRunning, "t", "vpc-1", "vsw-b")
+	in["OSType"] = "windows"
+	if err := h2.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "web-1", "--eip=false"); err != nil {
+		t.Fatalf("%v\n%s", err, h2.stderr.String())
+	}
+	g2 := f2.bastion("polyctl-bastion-rdp")
+	if g2 == nil || !slices.Equal(f2.ruleSources(g2.ID, "3389"), []string{"203.0.113.7/32=" + me}) {
+		t.Fatalf("rdp group = %+v", g2)
+	}
+	if got := accessRows(reportOf(t, h2)); !strings.Contains(got, "security-group/polyctl-bastion-rdp created") || !strings.HasSuffix(got, "instance/web-1 updated") {
+		t.Errorf("existing:\n%s", got)
+	}
+	if groups := in["SecurityGroupIds"].(map[string]any)["SecurityGroupId"].([]string); !slices.Equal(groups, []string{"sg-1", g2.ID}) {
+		t.Errorf("groups = %v", groups)
+	}
+	// Again: nothing is written.
+	f2.writes = nil
+	if err := h2.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "web-1", "--eip=false"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f2.writes) != 0 {
+		t.Errorf("again wrote %v", f2.writes)
+	}
+}

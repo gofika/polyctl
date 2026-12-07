@@ -133,10 +133,24 @@ func (f *fakeECS) runInstancesAnswer(q url.Values) (int, any) {
 			return 404, apiErr("InvalidKeyPairName.NotFound", "The specified KeyPairName does not exist.")
 		}
 	}
-	g := f.group(q.Get("SecurityGroupId"))
-	if g == nil {
-		return 404, apiErr("InvalidSecurityGroupId.NotFound", "The specified security group does not exist.")
+	// SecurityGroupId and SecurityGroupIds.N exclude each other; every
+	// group must exist and be in the vSwitch's VPC.
+	groupIDs := []string{q.Get("SecurityGroupId")}
+	if q.Get("SecurityGroupIds.1") != "" {
+		if groupIDs[0] != "" {
+			return 400, apiErr("InvalidParameter.Conflict", "SecurityGroupId and SecurityGroupIds cannot both be set.")
+		}
+		groupIDs = nil
+		for n := 1; q.Get(fmt.Sprintf("SecurityGroupIds.%d", n)) != ""; n++ {
+			groupIDs = append(groupIDs, q.Get(fmt.Sprintf("SecurityGroupIds.%d", n)))
+		}
 	}
+	for _, id := range groupIDs {
+		if gg := f.group(id); gg == nil || gg.VPC != f.group(groupIDs[0]).VPC {
+			return 404, apiErr("InvalidSecurityGroupId.NotFound", "The specified security group does not exist.")
+		}
+	}
+	g := f.group(groupIDs[0])
 	var vsw map[string]any
 	for _, v := range f.vswitches {
 		if v["VSwitchId"] == q.Get("VSwitchId") {
@@ -155,7 +169,7 @@ func (f *fakeECS) runInstancesAnswer(q url.Values) (int, any) {
 	id := f.id("i-new")
 	in := f.addVM(id, q.Get("InstanceName"), instPending, q.Get("InstanceType"), g.VPC, vsw["VSwitchId"].(string))
 	in["HostName"], in["KeyPairName"], in["ZoneId"] = q.Get("HostName"), q.Get("KeyPairName"), vsw["ZoneId"]
-	in["SecurityGroupIds"] = map[string]any{"SecurityGroupId": []string{g.ID}}
+	in["SecurityGroupIds"] = map[string]any{"SecurityGroupId": groupIDs}
 	f.seq[id] = []string{instPending, instStopped, instStarting, instRunning}
 	f.disks[id], _ = strconv.Atoi(q.Get("SystemDisk.Size"))
 	if token != "" {

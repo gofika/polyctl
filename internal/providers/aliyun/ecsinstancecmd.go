@@ -263,6 +263,8 @@ type instanceFlags struct {
 	// a Windows image (known once inspectImage has read it).
 	diskSet      bool
 	imageWindows bool
+	// access is --access: open the login port to this machine.
+	access bool
 }
 
 func (f *instanceFlags) add(cmd *cobra.Command, eipDefault, waitDefault bool, typeHelp, sgHelp string) {
@@ -281,6 +283,7 @@ func (f *instanceFlags) add(cmd *cobra.Command, eipDefault, waitDefault bool, ty
 	cmd.Flags().BoolVar(&f.eip, "eip", eipDefault, eipHelp)
 	app.AddWaitFlags(cmd, &f.wait, waitDefault, defaultInstanceTimeout)
 	cmd.Flags().StringVar(&f.region, "region", "", regionFlag)
+	app.AddAccessFlag(cmd, &f.access, platform.Aliyun)
 }
 
 // check validates the flags that need no account.
@@ -498,11 +501,13 @@ func createDesc(typ string, disk int, category, image string) string {
 // step may create them). It stores the new id in *id.
 // fresh reports that the group or the vSwitch was created by this run: a
 // RunInstances that does not find them yet is then retried a few times.
+// extra (nil for none) are the groups the instance joins besides sg: the
+// bastion group of the login port.
 //
 // win is the login of a Windows instance (nil for Linux): the password is
 // generated when the step runs, never in a dry run, and the credentials
 // are stored as soon as RunInstances answers the instance id.
-func runStep(rt *app.Runtime, s *ecsScope, name, host string, f *instanceFlags, image string, sg, vsw, kp func() string, fresh func() bool, win *windowsLogin, id *string) platform.Step {
+func runStep(rt *app.Runtime, s *ecsScope, name, host string, f *instanceFlags, image string, sg, vsw, kp func() string, extra func() []string, fresh func() bool, win *windowsLogin, id *string) platform.Step {
 	desc := createDesc(f.typeLabel(), f.disk, f.diskCategory, image)
 	if host != name {
 		desc += ", host name " + host
@@ -514,6 +519,9 @@ func runStep(rt *app.Runtime, s *ecsScope, name, host string, f *instanceFlags, 
 		Apply: func(ctx context.Context) (platform.Change, error) {
 			spec := runSpec{Name: name, HostName: host, Type: f.typ, Image: image, SecurityGroup: sg(), VSwitch: vsw(), KeyPair: kp(),
 				DiskGiB: f.disk, DiskCategory: f.diskCategory}
+			if extra != nil {
+				spec.ExtraGroups = extra()
+			}
 			if win != nil {
 				p, err := win.generate()
 				if err != nil {
@@ -713,10 +721,10 @@ func ecsCreateCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "create <name>",
 		Short: "Create an ECS instance in a vSwitch and security group that exist",
 		Long: help(docInstances+", docs/instances.md",
-			`Create the ECS instance <name>, pay as you go, and wait until it runs.
-The image is the latest Alibaba Cloud Linux, unless you pass --os
-windows or --image. --eip gives the instance a public address: an idle
-EIP of the region, else a new one.`,
+			`Create the ECS instance <name>, pay as you go, and wait until it runs:
+the latest Alibaba Cloud Linux unless --os windows or --image. --eip
+binds an EIP. SSH (RDP on Windows) is opened to your public IP, unless
+--access=false.`,
 			`What it needs:
   --type            an instance type (ecs.u1-c1m2.large) or a size (2H4G)
   --security-group  a security group in the VPC of the vSwitch
@@ -948,7 +956,20 @@ network and the security group too.`,
 				}
 				win = newWindowsLogin(rt, s, name)
 			}
-			plan.Add(runStep(rt, s, name, host, &f, image, func() string { return groupID }, func() string { return vsw.ID }, func() string { return kp.Name }, func() bool { return groupCreated }, win, &instID))
+			// The login port: the bastion group is created or updated before
+			// the instance, which is launched with it.
+			accessOn, err := rt.AccessEnabled(cmd, s.profile, platform.Aliyun, f.access)
+			if err != nil {
+				return err
+			}
+			var extra func() []string
+			if accessOn {
+				if extra, err = newInstanceAccess(ctx, rt, &plan, s, func() string { return vsw.VPC }, sg, newSG, newRules, f.windows()); err != nil {
+					return err
+				}
+			}
+			plan.Add(runStep(rt, s, name, host, &f, image, func() string { return groupID }, func() string { return vsw.ID }, func() string { return kp.Name },
+				extra, func() bool { return groupCreated || extra != nil }, win, &instID))
 			if wait || f.eip {
 				plan.Add(waitStep(rt, s, name, id, timeout))
 			}
