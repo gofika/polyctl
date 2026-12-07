@@ -427,53 +427,96 @@ func accountOptions(rows []accountRow) []prompt.Option {
 	return opts
 }
 
-// saveAccounts stores a new default account and new disabled accounts for
-// the profile's Cloudflare login. What the inventory cached of the
-// accounts that are disabled now is dropped. The cached sets of the login
-// are made due when an account was enabled again, so that the next read
-// syncs it; an account that was only disabled leaves them as they are, its
-// rows being gone, and so does a changed default account, which changes
-// nothing of what the login covers.
-func saveAccounts(ctx context.Context, rt *app.Runtime, profile string, def account, disabled []string) error {
-	cfg, err := rt.ReloadConfig()
+// The account book is what the coverage helpers of app need to know about
+// the accounts of a profile's Cloudflare login.
+
+func (b *accountBook) Target() platform.Target {
+	return platform.Target{Platform: platform.Cloudflare, Profile: b.profile}
+}
+func (*accountBook) Noun() string    { return "account" }
+func (b *accountBook) Label() string { return "cloudflare/" + b.profile }
+func (b *accountBook) KeepOne() string {
+	return "a login needs one (to drop the login: polyctl auth logout cloudflare --profile " + b.profile + ")"
+}
+
+// Save stores the default account, with its name when one is known, and
+// the disabled accounts in the metadata of the login. The name of an
+// account that stays the default is not worth a request.
+func (b *accountBook) Save(ctx context.Context, def string, disabled []string) error {
+	acc := account{ID: def}
+	switch {
+	case def == "":
+	case def == b.cur.AccountID:
+		acc.Name = b.localName(ctx, def)
+	default:
+		acc.Name = b.name(ctx, def)
+	}
+	cfg, err := b.rt.ReloadConfig()
 	if err != nil {
 		return err
 	}
-	a, err := cfg.Account(profile, platform.Cloudflare)
+	a, err := cfg.Account(b.profile, platform.Cloudflare)
 	if err != nil {
 		return fmt.Errorf("%w: %v", platform.ErrNotFound, err)
 	}
 	if a.Metadata == nil {
 		a.Metadata = map[string]string{}
 	}
-	before := disabledAccounts(a.Metadata)
-	setAccounts(a.Metadata, def, disabled)
+	setAccounts(a.Metadata, acc, disabled)
 	if err := cfg.Save(); err != nil {
 		return err
 	}
-	if _, err := rt.ReloadConfig(); err != nil {
-		return err
-	}
-	db, err := rt.DB()
+	_, err = b.rt.ReloadConfig()
+	return err
+}
+
+// Forget drops the cached rows of the accounts disabled now that their
+// trees do not hold (forgetDisabled).
+func (b *accountBook) Forget(ctx context.Context, off []string) error {
+	db, err := b.rt.DB()
 	if err != nil {
 		return err
 	}
-	after := disabledAccounts(a.Metadata)
-	var off []string
-	for _, id := range after {
-		if !slices.Contains(before, id) {
-			off = append(off, id)
-		}
-	}
-	if err := forgetDisabled(ctx, rt, db, profile, off); err != nil {
+	return forgetDisabled(ctx, b.rt, db, b.profile, off)
+}
+
+// Render prints the login as account current does.
+func (b *accountBook) Render(context.Context) error {
+	cur, err := currentOf(b.rt, b.profile)
+	if err != nil {
 		return err
 	}
-	for _, id := range before {
-		if !slices.Contains(after, id) {
-			return db.Expire(ctx, platform.Cloudflare, profile)
-		}
+	return renderCurrent(b.rt, cur)
+}
+
+// Resolve turns what --default names, an account id or name, into the id
+// (resolve).
+func (b *accountBook) Resolve(ctx context.Context, ref string) (string, error) {
+	ids, err := b.resolve(ctx, []string{ref})
+	if err != nil {
+		return "", err
 	}
-	return nil
+	return ids[0], nil
+}
+
+// Option is an account in a pick: its name (as far as the profile knows
+// it), its id and its state.
+func (b *accountBook) Option(ctx context.Context, id, name, mark string) prompt.Option {
+	if name == "" {
+		name = b.localName(ctx, id)
+	}
+	return accountOption(id, name, mark)
+}
+
+// Reaches reports whether the credentials list account id, as this call
+// read them.
+func (b *accountBook) Reaches(id string) bool {
+	return slices.ContainsFunc(b.visible, func(a account) bool { return a.ID == id })
+}
+
+// coverage is what the login covers now, for the coverage helpers.
+func (b *accountBook) coverage() app.Coverage {
+	return app.Coverage{Default: b.cur.AccountID, Disabled: b.cur.Disabled}
 }
 
 // forgetDisabled drops from the inventory of a profile what it holds of
@@ -523,55 +566,11 @@ func forgetDisabled(ctx context.Context, rt *app.Runtime, db *inventory.DB, prof
 	return nil
 }
 
-// accountDiff tells the accounts that def and disabled disable (off) and
-// enable again (on) against cur, each sorted.
-func accountDiff(cur currentAccount, def string, disabled []string) (off, on []string) {
-	for _, id := range disabled {
-		if id != def && !slices.Contains(cur.Disabled, id) && !slices.Contains(off, id) {
-			off = append(off, id)
-		}
-	}
-	for _, id := range cur.Disabled {
-		if id == def || !slices.Contains(disabled, id) {
-			on = append(on, id)
-		}
-	}
-	sort.Strings(off)
-	sort.Strings(on)
-	return off, on
-}
-
-// finish is the common end of enable and disable: nothing to do when def
-// and disabled are what the login holds, the change report with --dry-run
-// (nothing is saved, purged or made due), and apply otherwise.
-func (b *accountBook) finish(ctx context.Context, def string, disabled []string) error {
-	off, on := accountDiff(b.cur, def, disabled)
-	if len(off)+len(on) == 0 && def == b.cur.AccountID {
-		return app.NothingToDof("the enabled accounts and the default account of cloudflare/%s are unchanged", b.profile)
-	}
-	var changes []platform.Change
-	for _, id := range off {
-		changes = append(changes, app.ResourceChange("account", id, platform.Updated, "disabled"))
-	}
-	for _, id := range on {
-		changes = append(changes, app.ResourceChange("account", id, platform.Updated, "enabled"))
-	}
-	if def != b.cur.AccountID {
-		changes = append(changes, app.ResourceChange("account", def, platform.Updated, "default"))
-	}
-	if done, err := b.rt.WouldWrite(platform.Target{Platform: platform.Cloudflare, Profile: b.profile}, changes...); done || err != nil {
-		return err
-	}
-	return b.apply(ctx, def, disabled)
-}
-
-// pick is enable without arguments on a terminal: one list of
-// every account the credentials see, and of the default and the disabled
-// ones they do not, in which the enabled ones are ticked. What is ticked at
-// the end is enabled and the rest disabled; a default account that was
-// unticked is replaced as newDefault says. Credentials that cannot list
-// their accounts are offered the accounts of their zones; those that see
-// no zone either have nothing to offer: the accounts are named by id then.
+// pick is enable without arguments on a terminal (app.PickCoverage): the
+// accounts the credentials see, and the default and the disabled ones
+// they do not. Credentials that cannot list their accounts are offered the
+// accounts of their zones; those that see no zone either have nothing to
+// offer: the accounts are named by id then.
 func (b *accountBook) pick(ctx context.Context, newDefault string) error {
 	rows, err := b.rows(ctx)
 	if err != nil {
@@ -580,78 +579,11 @@ func (b *accountBook) pick(ctx context.Context, newDefault string) error {
 	if len(b.visible) == 0 {
 		return app.UsageErrf("the credentials of cloudflare/%s cannot list accounts: pass the account id", b.profile)
 	}
-	var opts []prompt.Option
-	var ticked []string
+	items := make([]app.CoverageItem, 0, len(rows))
 	for _, r := range rows {
-		mark := ""
-		switch {
-		case r.Default:
-			mark = "default"
-		case r.hidden:
-			mark = "not visible"
-		}
-		opts = append(opts, accountOption(r.ID, r.Name, mark))
-		if r.Enabled {
-			ticked = append(ticked, r.ID)
-		}
+		items = append(items, app.CoverageItem{ID: r.ID, Detail: r.Name, Enabled: r.Enabled, Default: r.Default, Hidden: r.hidden})
 	}
-	keep, err := b.rt.ChooseMany(app.Choice{Title: fmt.Sprintf("Enabled accounts of cloudflare/%s (ticked: synced and searched)", b.profile),
-		Options: opts, Selected: ticked, Arg: "<account>", What: "account visible to cloudflare/" + b.profile})
-	if err != nil {
-		return err
-	}
-	// An account the credentials do not list cannot become the default
-	// here: ticking it only forgets that it was disabled.
-	var disabled, rest []string
-	for _, r := range rows {
-		switch {
-		case !slices.Contains(keep, r.ID):
-			disabled = append(disabled, r.ID)
-		case !r.hidden || r.Default:
-			rest = append(rest, r.ID)
-		}
-	}
-	sort.Strings(disabled)
-	sort.Strings(rest)
-	def, err := b.newDefault(ctx, disabled, rest, b.complete, newDefault)
-	if err != nil {
-		return err
-	}
-	return b.finish(ctx, def, disabled)
-}
-
-// apply stores the default account and the disabled accounts a command
-// arrived at, says what changed against the login as it was and prints it
-// as account current does.
-func (b *accountBook) apply(ctx context.Context, def string, disabled []string) error {
-	off, on := accountDiff(b.cur, def, disabled)
-	acc := account{ID: def}
-	switch {
-	case def == "":
-	case def == b.cur.AccountID:
-		// The default account stays: its name is not worth a request of
-		// a command that changes the local configuration only.
-		acc.Name = b.localName(ctx, def)
-	default:
-		acc.Name = b.name(ctx, def)
-	}
-	if err := saveAccounts(ctx, b.rt, b.profile, acc, disabled); err != nil {
-		return err
-	}
-	if len(off) > 0 {
-		b.rt.Infof("disabled %s for cloudflare/%s", strings.Join(off, ", "), b.profile)
-	}
-	if len(on) > 0 {
-		b.rt.Infof("enabled %s for cloudflare/%s", strings.Join(on, ", "), b.profile)
-	}
-	if def != b.cur.AccountID {
-		b.rt.Infof("account %s is now the default account of cloudflare/%s", def, b.profile)
-	}
-	cur, err := currentOf(b.rt, b.profile)
-	if err != nil {
-		return err
-	}
-	return renderCurrent(b.rt, cur)
+	return app.PickCoverage(ctx, b.rt, b, b.coverage(), items, b.complete, newDefault, "<account>")
 }
 
 func newAccountUseCmd(rt *app.Runtime) *cobra.Command {
@@ -701,19 +633,7 @@ enabled again.`,
 			if err := b.check(ctx, []string{id}); err != nil {
 				return err
 			}
-			var disabled []string
-			for _, d := range b.cur.Disabled {
-				if d != id {
-					disabled = append(disabled, d)
-				}
-			}
-			if len(disabled) != len(b.cur.Disabled) {
-				rt.Infof("account %s was disabled and is enabled again", id)
-			}
-			// What apply reports is the new default alone: that the account
-			// is enabled again was said.
-			b.cur.Disabled = disabled
-			return b.apply(ctx, id, disabled)
+			return app.UseCoverage(ctx, rt, b, b.coverage(), id)
 		},
 	}
 	app.MarkNoDryRun(cmd)
@@ -798,64 +718,12 @@ disable it.`,
 			if len(disabled) == len(b.cur.Disabled) {
 				return app.NothingToDof("%s: already enabled for cloudflare/%s", strings.Join(ids, ", "), b.profile)
 			}
-			return b.finish(ctx, b.cur.AccountID, disabled)
+			return app.FinishCoverage(ctx, rt, b, b.coverage(), b.cur.AccountID, disabled)
 		},
 	}
 	cmd.Flags().StringVar(&newDefault, "default", "", "new default account, <name|id>, when you untick the default one in the list")
 	formerName(cmd, "enable")
 	return cmd
-}
-
-// newDefault tells the default account of a login whose disabled accounts
-// become disabled: the one it has, unless that is among them or --default
-// (ref) names another. rest are the accounts that stay enabled, as far as
-// the credentials tell, and complete says they tell all of them. A default
-// that is disabled is replaced by --default, by the only account left or
-// by the answer on a terminal, and is a usage error otherwise. Disabling
-// every account is a usage error too, also on a login without a default
-// account.
-func (b *accountBook) newDefault(ctx context.Context, disabled, rest []string, complete bool, ref string) (string, error) {
-	def := b.cur.AccountID
-	ref = strings.TrimSpace(ref)
-	gone := def != "" && slices.Contains(disabled, def)
-	needDefault := func() error {
-		if len(rest) == 0 {
-			return app.UsageErrf("%s is the default account of cloudflare/%s: pass --default <id> to name the one that replaces it", def, b.profile)
-		}
-		return app.UsageErrf("%s is the default account of cloudflare/%s: pass --default <id> to name the one that replaces it (one of: %s)", def, b.profile, strings.Join(rest, ", "))
-	}
-	switch {
-	case complete && len(rest) == 0:
-		return "", app.UsageErrf("this would disable every account of cloudflare/%s; a login needs one (to drop the login: polyctl auth logout cloudflare --profile %s)", b.profile, b.profile)
-	case ref != "":
-		picked, err := b.resolve(ctx, []string{ref})
-		if err != nil {
-			return "", err
-		}
-		// A list that is not complete does not tell every enabled account:
-		// any account that is not disabled is taken then.
-		if slices.Contains(disabled, picked[0]) || (complete && !slices.Contains(rest, picked[0])) {
-			// The accounts that stay enabled are not known with
-			// --offline: the message names them when it can.
-			names := ""
-			if len(rest) > 0 {
-				names = " (" + strings.Join(rest, ", ") + ")"
-			}
-			return "", app.UsageErrf("--default %s: not one of the accounts that stay enabled%s", ref, names)
-		}
-		return picked[0], nil
-	case gone && len(rest) == 0:
-		return "", needDefault()
-	case gone && len(rest) == 1 && complete && b.rt.Interactive():
-		return rest[0], nil
-	case gone:
-		var opts []prompt.Option
-		for _, id := range rest {
-			opts = append(opts, accountOption(id, b.localName(ctx, id), ""))
-		}
-		return b.rt.Choose(app.Choice{Title: "New default account", Options: opts, Arg: "--default", Missing: needDefault})
-	}
-	return def, nil
 }
 
 // disableArgs are the arguments of disable, and of remove, its hidden
@@ -948,11 +816,11 @@ without it).`,
 				}
 				sort.Strings(rest)
 			}
-			def, err := b.newDefault(ctx, disabled, rest, complete, newDefault)
+			def, err := app.NewCoverageDefault(ctx, rt, b, b.coverage(), disabled, rest, complete, newDefault)
 			if err != nil {
 				return err
 			}
-			return b.finish(ctx, def, disabled)
+			return app.FinishCoverage(ctx, rt, b, b.coverage(), def, disabled)
 		},
 	}
 	cmd.Flags().StringVar(&newDefault, "default", "", "new default account, <name|id>; needed to disable the default one")
