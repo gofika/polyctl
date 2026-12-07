@@ -409,14 +409,14 @@ func (b *accountBook) Resolve(_ context.Context, ref string) (string, error) {
 	return ids[0], nil
 }
 
-// Detail is the AWS profile used for an account.
-func (b *accountBook) Detail(_ context.Context, id string) string {
+// Option is an account in a pick: its id and the AWS profile used for it.
+func (b *accountBook) Option(_ context.Context, id, detail, mark string) prompt.Option {
 	for _, r := range b.rows {
-		if r.AccountID == id {
-			return r.Profile
+		if detail == "" && r.AccountID == id {
+			detail = r.Profile
 		}
 	}
-	return ""
+	return app.PlaceOption(id, detail, mark)
 }
 
 // accountOptions are the rows as the options of a pick.
@@ -433,7 +433,7 @@ func accountOptions(rows []accountRow) []prompt.Option {
 		case !r.Enabled:
 			mark = "disabled"
 		}
-		opts = append(opts, prompt.Option{Label: prompt.Cells(r.AccountID, r.Profile, mark), Value: r.AccountID})
+		opts = append(opts, app.PlaceOption(r.AccountID, r.Profile, mark))
 	}
 	return opts
 }
