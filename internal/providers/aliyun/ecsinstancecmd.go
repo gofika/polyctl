@@ -729,16 +729,16 @@ EIP of the region, else a new one.`,
 of defaults.aliyun in config.yaml. "instance ensure" creates the
 network and the security group too.`,
 			`On a terminal:
-  A missing name, type, vSwitch, security group or key pair is asked
-  for; you can create a security group or import a key there.`,
+  A missing name, region, type, vSwitch, security group or key pair is
+  asked for; you can create a security group or import a key there.`,
 			`In scripts:
-  <name>, --type, --security-group, a vSwitch and a Linux key pair
-  are required (exit code 2 without one); nothing is created.`,
+  <name>, --region, --type, --security-group, a vSwitch and a Linux
+  key pair are required (exit code 2 without one); nothing is created.`,
 			`Windows:
   --os windows, or a Windows --image, takes no key pair: polyctl sets
   the Administrator password, which "instance password" shows.`),
 		Example: `  # Linux: a size and a security group; the key is imported as ops if new
-  polyctl aliyun ecs instance create site-a --type 2H4G \
+  polyctl aliyun ecs instance create site-a --region cn-hongkong --type 2H4G \
     --security-group web --key-pair ops \
     --ssh-key-file ~/.ssh/id_ed25519.pub
 
@@ -797,10 +797,21 @@ network and the security group too.`,
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
+			profile, err := rt.ProfileFor(platform.Aliyun)
+			if err != nil {
+				return err
+			}
+			if f.region, err = rt.NewRegion(profile, platform.Aliyun, f.region); err != nil {
+				return err
+			}
 			s, err := openECSScope(ctx, rt, f.region)
 			if err != nil {
 				return err
 			}
+			if s.region, err = newRegion(ctx, rt, s.c, s.profile, f.region, platform.ResInstance, "instance"); err != nil {
+				return err
+			}
+			f.region = s.region
 			if f.image != "" {
 				if err := f.inspectImage(ctx, rt, s); err != nil {
 					return err

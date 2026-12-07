@@ -15,7 +15,7 @@ import (
 	"github.com/gofika/polyctl/internal/secrets"
 )
 
-var winCreate = []string{"ecs", "instance", "create", "win-a", "--os", "windows", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common", "--no-wait"}
+var winCreate = []string{"ecs", "instance", "create", "--region", "cn-shanghai", "win-a", "--os", "windows", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common", "--no-wait"}
 
 func winHarness(t *testing.T, flags app.Flags) (*harness, *fakeECS) {
 	t.Helper()
@@ -194,7 +194,7 @@ func TestWindowsCreateDryRun(t *testing.T) {
 // the existing instance it changes nothing and leaves the password alone.
 func TestWindowsEnsure(t *testing.T) {
 	h, f := winHarness(t, app.Flags{})
-	args := []string{"ecs", "instance", "ensure", "win-a", "--os", "windows", "--type", "ecs.u1-c1m2.large", "--eip=false"}
+	args := []string{"ecs", "instance", "ensure", "--region", "cn-shanghai", "win-a", "--os", "windows", "--type", "ecs.u1-c1m2.large", "--eip=false"}
 	if err := h.run(args...); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
@@ -311,7 +311,7 @@ func winImageHarness(t *testing.T, flags app.Flags) (*harness, *fakeECS) {
 // name, the login stored and forgotten on delete.
 func TestWindowsImageCreate(t *testing.T) {
 	h, f := winImageHarness(t, app.Flags{})
-	if err := h.run("ecs", "instance", "create", "web.site-number-one", "--image", winImageID, "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common", "--no-wait"); err != nil {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "web.site-number-one", "--image", winImageID, "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common", "--no-wait"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	if !slices.Equal(f.writes, []string{"RunInstances"}) || len(h.api.callsFor("DescribeKeyPairs")) != 0 {
@@ -356,7 +356,7 @@ func TestWindowsImageCreate(t *testing.T) {
 // nothing.
 func TestWindowsImageCreateDryRun(t *testing.T) {
 	h, f := winImageHarness(t, app.Flags{DryRun: true})
-	if err := h.run("ecs", "instance", "create", "win-a", "--image", winImageID, "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common"); err != nil {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "win-a", "--image", winImageID, "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	if len(f.writes) != 0 {
@@ -380,7 +380,7 @@ func TestWindowsImageCreateDryRun(t *testing.T) {
 // not exist is exit code 4.
 func TestImageDecidesTheLogin(t *testing.T) {
 	h, f := winImageHarness(t, app.Flags{})
-	base := []string{"ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common", "--no-wait"}
+	base := []string{"ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common", "--no-wait"}
 	for _, extra := range [][]string{
 		{"--image", winImageID, "--key-pair", "ops"},
 		{"--image", winImageID, "--ssh-key", testKey(t, "ed25519"), "--key-pair", "ops"},
@@ -428,7 +428,7 @@ func TestImageDecidesTheLogin(t *testing.T) {
 // generated password stored.
 func TestWindowsImageEnsure(t *testing.T) {
 	h, f := winImageHarness(t, app.Flags{})
-	if err := h.run("ecs", "instance", "ensure", "win-a", "--image", winImageID, "--type", "ecs.u1-c1m2.large", "--eip=false"); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "win-a", "--image", winImageID, "--type", "ecs.u1-c1m2.large", "--eip=false"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	run := h.api.callsFor("RunInstances")[0]
@@ -440,7 +440,7 @@ func TestWindowsImageEnsure(t *testing.T) {
 	if slices.Contains(f.writes, "ImportKeyPair") {
 		t.Errorf("writes = %v", f.writes)
 	}
-	err := h.run("ecs", "instance", "ensure", "win-b", "--image", winImageID, "--type", "ecs.u1-c1m2.large", "--key-pair", "ops")
+	err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "win-b", "--image", winImageID, "--type", "ecs.u1-c1m2.large", "--key-pair", "ops")
 	if !errors.Is(err, app.ErrUsage) {
 		t.Errorf("ensure --key-pair = %v", err)
 	}

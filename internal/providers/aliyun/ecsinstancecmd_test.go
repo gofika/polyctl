@@ -94,7 +94,7 @@ func TestInstanceCreate(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	siteNet(f)
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
-	err := h.run("ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common",
+	err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common",
 		"--key-pair", "ops", "--disk", "40", "--wait")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
@@ -112,17 +112,17 @@ func TestInstanceCreate(t *testing.T) {
 		t.Errorf("status = %+v", c)
 	}
 	// The name is taken now.
-	err = h.run("ecs", "instance", "create", "site-a", "--type", "t", "--security-group", "sg-common", "--key-pair", "ops")
+	err = h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "t", "--security-group", "sg-common", "--key-pair", "ops")
 	if err == nil || !strings.Contains(err.Error(), "already exists") || errors.Is(err, app.ErrUsage) {
 		t.Errorf("duplicate = %v", err)
 	}
 	// Usage errors before anything is read.
 	for _, args := range [][]string{
-		{"ecs", "instance", "create", "web", "--security-group", "sg-common", "--key-pair", "ops"},
-		{"ecs", "instance", "create", "web", "--type", "t", "--key-pair", "ops"},
-		{"ecs", "instance", "create", "web", "--type", "t", "--security-group", "x", "--disk", "0"},
-		{"ecs", "instance", "create", "web", "--type", "t", "--security-group", "x", "--os", "ubuntu"},
-		{"ecs", "instance", "create", "web", "--type", "t", "--security-group", "x", "--ssh-key", "/tmp/id.pub"},
+		{"ecs", "instance", "create", "--region", "cn-shanghai", "web", "--security-group", "sg-common", "--key-pair", "ops"},
+		{"ecs", "instance", "create", "--region", "cn-shanghai", "web", "--type", "t", "--key-pair", "ops"},
+		{"ecs", "instance", "create", "--region", "cn-shanghai", "web", "--type", "t", "--security-group", "x", "--disk", "0"},
+		{"ecs", "instance", "create", "--region", "cn-shanghai", "web", "--type", "t", "--security-group", "x", "--os", "ubuntu"},
+		{"ecs", "instance", "create", "--region", "cn-shanghai", "web", "--type", "t", "--security-group", "x", "--ssh-key", "/tmp/id.pub"},
 	} {
 		if err := h.run(args...); !errors.Is(err, app.ErrUsage) && !errors.Is(err, platform.ErrInvalidInput) {
 			t.Errorf("%v = %v", args, err)
@@ -362,7 +362,7 @@ func TestInstanceCreateAgainAfterDelete(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	siteNet(f)
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
-	args := []string{"ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m1.large", "--security-group", "sg-common", "--key-pair", "ops"}
+	args := []string{"ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m1.large", "--security-group", "sg-common", "--key-pair", "ops"}
 	if err := h.run(args...); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
@@ -392,7 +392,7 @@ func TestInstanceCreateAgainAfterRename(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	siteNet(f)
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
-	args := []string{"ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m1.large", "--security-group", "sg-common", "--key-pair", "ops"}
+	args := []string{"ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m1.large", "--security-group", "sg-common", "--key-pair", "ops"}
 	if err := h.run(args...); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
@@ -435,7 +435,7 @@ func assertKeyOnly(t *testing.T, run url.Values, keyPair string) {
 func TestInstanceCreateRequiresAKeyPair(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	siteNet(f)
-	err := h.run("ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common")
+	err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common")
 	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--key-pair") || !strings.Contains(err.Error(), "never a password") {
 		t.Fatalf("no key = %v", err)
 	}

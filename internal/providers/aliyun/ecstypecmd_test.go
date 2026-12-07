@@ -23,7 +23,7 @@ func TestInstanceCreateWithSize(t *testing.T) {
 	h, f, _ := sizeHarness(t, app.Flags{})
 	siteNet(f)
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
-	err := h.run("ecs", "instance", "create", "site-a", "--type", "2H4G", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait")
+	err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "2H4G", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
@@ -45,7 +45,7 @@ func TestInstanceCreateWithSize(t *testing.T) {
 	siteNet(f2)
 	f2.vswitches = f2.vswitches[:1]
 	f2.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
-	if err := h2.run("ecs", "instance", "create", "site-b", "--type", "2H4G", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait"); err != nil {
+	if err := h2.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-b", "--type", "2H4G", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait"); err != nil {
 		t.Fatalf("%v\n%s", err, h2.stderr.String())
 	}
 	if run := h2.api.callsFor("RunInstances")[0]; run.Get("InstanceType") != "ecs.e-c1m2.large" || run.Get("VSwitchId") != "vsw-b" {
@@ -58,7 +58,7 @@ func TestInstanceCreateWithSize(t *testing.T) {
 	siteNet(f3)
 	f3.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
 	cat.closedZones["cn-shanghai-c"] = true
-	err = h3.run("ecs", "instance", "create", "site-c", "--type", "2H4G", "--vswitch", "vsw-c", "--security-group", "sg-common", "--key-pair", "ops")
+	err = h3.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-c", "--type", "2H4G", "--vswitch", "vsw-c", "--security-group", "sg-common", "--key-pair", "ops")
 	if !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "zone cn-shanghai-c of cn-shanghai") || len(f3.writes) != 0 {
 		t.Errorf("no stock = %v, writes %v", err, f3.writes)
 	}
@@ -71,7 +71,7 @@ func TestInstanceCreateExactTypeResolvesNothing(t *testing.T) {
 	h, f, _ := sizeHarness(t, app.Flags{})
 	siteNet(f)
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
-	if err := h.run("ecs", "instance", "create", "site-a", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait"); err != nil {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m2.large", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	for _, a := range []string{"DescribeAvailableResource", "DescribePrice"} {
@@ -88,7 +88,7 @@ func TestInstanceCreateExactTypeResolvesNothing(t *testing.T) {
 	}
 	// With --image the image is read (Windows or Linux), nothing else.
 	f.images = append(f.images, img("m-own", "", "Ubuntu 24.04 64 bit", "x86_64", "2026-11-01T00:00:00Z"))
-	if err := h.run("ecs", "instance", "create", "site-b", "--type", "ecs.u1-c1m2.large", "--image", "m-own", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait"); err != nil {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-b", "--type", "ecs.u1-c1m2.large", "--image", "m-own", "--security-group", "sg-common", "--key-pair", "ops", "--no-wait"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	if n, m := len(h.api.callsFor("DescribeInstanceTypes")), len(h.api.callsFor("DescribeImages")); n != 1 || m != 2 {
@@ -103,8 +103,8 @@ func TestInstanceSizeMalformedIsUsage(t *testing.T) {
 	h, f, _ := sizeHarness(t, app.Flags{})
 	f.addVM("i-1", "site-a", instStopped, "ecs.u1-c1m1.large", "vpc-1", "vsw-b")
 	for _, args := range [][]string{
-		{"ecs", "instance", "create", "web", "--type", "0H2G", "--security-group", "sg-common", "--key-pair", "ops"},
-		{"ecs", "instance", "ensure", "web", "--type", "2H0G", "--key-pair", "ops"},
+		{"ecs", "instance", "create", "--region", "cn-shanghai", "web", "--type", "0H2G", "--security-group", "sg-common", "--key-pair", "ops"},
+		{"ecs", "instance", "ensure", "--region", "cn-shanghai", "web", "--type", "2H0G", "--key-pair", "ops"},
 		{"ecs", "instance", "resize", "site-a", "--type", "0h4g"},
 	} {
 		if err := h.run(args...); !errors.Is(err, platform.ErrInvalidInput) {
@@ -120,7 +120,7 @@ func TestInstanceCreateWithSizeDryRun(t *testing.T) {
 	h, f, _ := sizeHarness(t, app.Flags{DryRun: true})
 	siteNet(f)
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
-	if err := h.run("ecs", "instance", "create", "site-a", "--type", "2h4g", "--security-group", "sg-common", "--key-pair", "ops"); err != nil {
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "2h4g", "--security-group", "sg-common", "--key-pair", "ops"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	if len(f.writes) != 0 {
@@ -138,7 +138,7 @@ func TestInstanceEnsureWithSize(t *testing.T) {
 		siteNet(f)
 		f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
 		f.addEIP("eip-1", "203.0.113.10", "Available", "", "", 0, "BGP")
-		if err := h.run("ecs", "instance", "ensure", "site-a", "--type", "2H4G", "--key-pair", "ops"); err != nil {
+		if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--type", "2H4G", "--key-pair", "ops"); err != nil {
 			t.Fatalf("%v\n%s", err, h.stderr.String())
 		}
 		if run := h.api.callsFor("RunInstances")[0]; run.Get("InstanceType") != "ecs.e-c1m2.large" || run.Get("VSwitchId") != "vsw-c" {
@@ -155,7 +155,7 @@ func TestInstanceEnsureWithSize(t *testing.T) {
 		f.images = realImages()
 		cfg, _ := h.rt.Config()
 		cfg.Defaults = config.Defaults{"aliyun": {"ecs_instance_type": "2H4G"}}
-		if err := h.run("ecs", "instance", "ensure", "site-a", "--key-pair", "ops", "--ssh-key", testKey(t, "ed25519")); err != nil {
+		if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--key-pair", "ops", "--ssh-key", testKey(t, "ed25519")); err != nil {
 			t.Fatalf("%v\n%s", err, h.stderr.String())
 		}
 		if len(f.writes) != 0 {
@@ -175,13 +175,13 @@ func TestInstanceEnsureWithSize(t *testing.T) {
 		in := f.addVM("i-1", "site-a", instRunning, "ecs.u1-c1m2.large", "vpc-1", "vsw-b")
 		in["Cpu"], in["Memory"] = 2, 4096
 		in["EipAddress"] = map[string]any{"AllocationId": "eip-1", "IpAddress": "203.0.113.10"}
-		if err := h.run("ecs", "instance", "ensure", "site-a", "--type", "2H4G"); err != nil {
+		if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--type", "2H4G"); err != nil {
 			t.Fatal(err)
 		}
 		if c := changeOf(t, reportOf(t, h), "instance/site-a"); c.Action != platform.Unchanged {
 			t.Errorf("same size = %+v", c)
 		}
-		if err := h.run("ecs", "instance", "ensure", "site-a", "--type", "4H8G"); err != nil {
+		if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--type", "4H8G"); err != nil {
 			t.Fatal(err)
 		}
 		if c := changeOf(t, reportOf(t, h), "instance/site-a"); c.Action != platform.Skipped || !strings.Contains(c.Detail, "size differs: current ecs.u1-c1m2.large (2H4G), want 4H8G; use resize") {
@@ -272,7 +272,7 @@ func TestInstanceEnsureFindsTheProfileOfTheInstance(t *testing.T) {
 	in["Cpu"], in["Memory"] = 2, 4096
 	in["EipAddress"] = map[string]any{"AllocationId": "eip-1", "IpAddress": "203.0.113.10"}
 	h.addEmptyProfile()
-	if err := h.run("ecs", "instance", "ensure", "site-a", "--type", "2H4G"); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--type", "2H4G"); err != nil {
 		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
 	}
 	if c := changeOf(t, reportOf(t, h), "instance/site-a"); c.Action != platform.Unchanged {
