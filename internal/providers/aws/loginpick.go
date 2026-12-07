@@ -124,7 +124,7 @@ func askSharedProfile(in platform.LoginInput, io *prompt.IO, def string) (string
 	profiles := sharedProfiles()
 	if len(profiles) == 0 {
 		config, credentials := sharedFiles()
-		return "", fmt.Errorf("%w: no AWS profile in %s or %s: create one with aws configure, or log in with another method", platform.ErrNotFound, config, credentials)
+		return "", fmt.Errorf("%w: no AWS profile in %s or %s: create one with `aws configure` (an access key) or `aws configure sso` (IAM Identity Center), or log in with another method", platform.ErrNotFound, config, credentials)
 	}
 	var opts []prompt.Option
 	for _, p := range profiles {
