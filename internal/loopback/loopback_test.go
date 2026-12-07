@@ -2,6 +2,8 @@ package loopback
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -167,5 +169,20 @@ func TestCloseStopsListening(t *testing.T) {
 	if resp, err := http.Get(u); err == nil {
 		resp.Body.Close()
 		t.Fatal("the listener still answers after Close")
+	}
+}
+
+// The style of the pages is the one the Content-Security-Policy allows by
+// its hash: a style edited without the hash would be blocked silently.
+func TestPageStyleAllowedByCSP(t *testing.T) {
+	for _, p := range []string{pageOK, pageFailed} {
+		start, end := strings.Index(p, "<style>"), strings.Index(p, "</style>")
+		if start < 0 || end < start {
+			t.Fatal("page without a style")
+		}
+		sum := sha256.Sum256([]byte(p[start+len("<style>") : end]))
+		if want := "style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"; !strings.Contains(pageCSP, want) || !strings.HasPrefix(pageCSP, "default-src 'none';") {
+			t.Errorf("CSP %q does not allow the style (%s)", pageCSP, want)
+		}
 	}
 }
