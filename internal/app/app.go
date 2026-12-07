@@ -118,6 +118,11 @@ type Runtime struct {
 	prompt *prompt.IO
 	// chosenProfile holds the profiles picked by ProfileFor in this run.
 	chosenProfile map[platform.ID]string
+	// collected, while a list runs over several profiles in json or yaml,
+	// holds what each round rendered, to be printed as one array.
+	collected *[]any
+	// collecting is the profile of the round being collected.
+	collecting string
 	// routeRefreshed records the kinds whose domain index --refresh has
 	// already rebuilt in this run, so that several lookups re-index once.
 	routeRefreshed map[platform.ResourceType]bool
@@ -194,6 +199,13 @@ func (rt *Runtime) Render(value any, grid func() output.Grid) error {
 // "11 zones, via cloudflare/default". An empty title prints no line of its
 // own.
 func (rt *Runtime) RenderTitled(title string, value any, grid func() output.Grid) error {
+	if rt.collected != nil && (rt.format == output.JSON || rt.format == output.YAML) {
+		*rt.collected = append(*rt.collected, ProfileResult{Profile: rt.collecting, Result: value})
+		if title != "" {
+			rt.Infof("%s", title)
+		}
+		return nil
+	}
 	return output.Render(rt.Stdout, rt.Stderr, rt.format, title, value, grid)
 }
 
