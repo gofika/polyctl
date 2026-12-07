@@ -27,7 +27,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `sts:GetCallerIdentity` | `aws whoami`; the `ACCOUNT` of `polyctl domain list`, read once when hosted zones or registered domains are synced (a failure leaves it `-` and fails nothing) |
 | `ssm:GetParameter`, `ssm:GetParametersByPath` | picking the default Amazon Linux / Windows image of `ec2 instance create` (without them polyctl falls back to searching the Amazon images) |
 | `iam:CreateServiceLinkedRole` | creating the first load balancer of an account |
-| `ec2:DescribeSubnets`, `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:CreateTags`, `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:ModifyInstanceAttribute` | opening the login port: `ec2 instance create` (unless `--access=false`) |
+| `ec2:DescribeSubnets`, `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:CreateTags`, `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:ModifyInstanceAttribute` | opening the login port: `ec2 instance create` (unless `--access=false`) and `ec2 instance access` |
 | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:ListCertificates`, `acm:ImportCertificate` | the `acm certificate` commands |
 
 ## Common behavior
@@ -95,6 +95,7 @@ aws ec2 instance resize <name|id> --type <type|size> [--start[=false]] [--wait-p
 aws ec2 instance delete <name|id> [--wait [--timeout 5m]]                 # alias: terminate
 aws ec2 instance password <name|id> [--key-file <path>]                   # Windows login
 aws ec2 instance ssh-key list|add|remove <name|id> ...                    # authorized_keys
+aws ec2 instance access <name|id> [--ip <addr>] [--region <r>]           # open SSH / RDP to this machine
 aws ec2 key-pair list | import <name> | ensure [<name>]   [--ssh-key <key> | --ssh-key-file <path>]
 aws ec2 security-group list|get|create|delete|ensure ...
 aws ec2 security-group rule add|remove <sg-id|name> --rule <rule>...
@@ -171,6 +172,8 @@ Waits on EC2 instances, EBS volumes and RDS instances ride out up to two failed 
 **delete** (alias `terminate`) — shows which volumes go with the instance (the root volume) and which stay (data volumes, which keep costing money), then asks. Termination protection is exit code 1 with the command to switch it off; polyctl never switches it off. Elastic IPs and snapshots are not deleted. The stored Windows login and the key pair polyctl created for the instance are removed once the termination is requested (the key pair only when the instance still uses it; a key pair of yours is never deleted). An instance that is terminated already is reported `unchanged`. `--wait` waits until it is terminated.
 
 **password `<name|id>` `[--key-file <path>]`** (Windows; shared behaviour in [Instances](../instances.md#windows-passwords)) shows the stored login. With nothing stored it asks AWS again (`GetPasswordData`) and decrypts with the stored private key or `--key-file`, then stores the password. `--key-file` also works for a Windows instance polyctl did not create. A password AWS has not generated yet is exit code 4 ("try again in a few minutes"); nothing stored and no `--key-file` (or a key pair of yours without `--key-file`) is exit code 4 with a hint. ED25519 key pairs cannot decrypt Windows passwords.
+
+**access `<name|id>` `[--ip <addr>]`** (shared behaviour in [Instances](../instances.md#opening-the-login-port)) opens SSH (Windows: RDP) of an existing instance to this machine's public IP: the bastion group of the instance's VPC gets this machine's entry and is attached next to the instance's other groups (`ModifyInstanceAttribute`). An instance with 5 groups already, or with several network interfaces, is refused before anything changes (exit codes 1 and 7).
 
 **ssh-key list|add|remove** (shared behaviour in [Instances](../instances.md#managing-ssh-keys)) edits `~/.ssh/authorized_keys` over SSH or AWS temporary access; the instance must be running.
 

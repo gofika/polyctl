@@ -1215,7 +1215,7 @@ scripts it is exit code 5: pass the id, or --profile.`,
   - password shows the login of a Windows instance polyctl created.`),
 	}
 	instance.AddCommand(ec2ListCmd(rt), ec2GetCmd(rt), ec2CreateCmd(rt), ec2DeleteCmd(rt), ec2RebootCmd(rt), ec2ResizeCmd(rt),
-		ec2StateCmd(rt, "start"), ec2StateCmd(rt, "stop"), ec2PasswordCmd(rt), ec2SSHKeyCmd(rt))
+		ec2StateCmd(rt, "start"), ec2StateCmd(rt, "stop"), ec2PasswordCmd(rt), ec2SSHKeyCmd(rt), ec2AccessCmd(rt))
 	cmd.AddCommand(instance, keyPairCmd(rt), securityGroupCmd(rt), volumeCmd(rt), snapshotCmd(rt))
 	return cmd
 }

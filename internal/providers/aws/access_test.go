@@ -192,3 +192,87 @@ func TestCreateAccessSkipsAndTurnsOff(t *testing.T) {
 		t.Errorf("full = %v, writes %v", err, h3.writes())
 	}
 }
+
+func TestInstanceAccessCommand(t *testing.T) {
+	h, det := accessHarness(t, app.Flags{}, nil)
+	me := platform.SourceIdentity()
+	h.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa1", name: "web-1", typ: "t3.small", state: stateRunning, sgs: []string{"sg-0aaa0000"}})
+	h.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa2", name: "win-1", typ: "t3.large", state: stateRunning, platform: "windows", sgs: []string{"sg-0aaa0000"}})
+
+	// In scripts the instance is required.
+	if err := h.run("ec2", "instance", "access"); err == nil || !strings.Contains(err.Error(), "accepts 1 arg") {
+		t.Errorf("no argument = %v", err)
+	}
+	if err := h.run("ec2", "instance", "access", "web-1", "--ip", "nope"); !errors.Is(err, app.ErrUsage) {
+		t.Errorf("--ip nope = %v", err)
+	}
+
+	if err := h.run("ec2", "instance", "access", "web-1"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	rep := h.report()
+	g := h.sgByName("ap-east-1", "polyctl-bastion-ssh", "vpc-0abc")
+	if g == nil {
+		t.Fatal("no group")
+	}
+	want := "security-group/polyctl-bastion-ssh created login port tcp:22 of polyctl instances\n" +
+		"security-group/polyctl-bastion-ssh/rule created tcp:22 from 203.0.113.7/32 (" + me + ")\n" +
+		"instance/web-1 updated"
+	if got := rows(rep); got != want || rep.Changes[len(rep.Changes)-1].Detail != "polyctl-bastion-ssh attached" {
+		t.Errorf("access:\n%s", got)
+	}
+	if groups := h.ec2.sg.groups; len(groups) != 1 || strings.Join(groups[0], ",") != "sg-0aaa0000,"+g.id {
+		t.Errorf("attached = %v", groups)
+	}
+
+	// Again: nothing is written.
+	h.ec2.reset()
+	if err := h.run("ec2", "instance", "access", "web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !strings.Contains(got, "rule unchanged") || len(h.writes()) != 0 {
+		t.Errorf("again = %v:\n%s", h.writes(), got)
+	}
+
+	// --ip: that address replaces this machine's entry.
+	if err := h.run("ec2", "instance", "access", "web-1", "--ip", "198.51.100.4"); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.rules) != 1 || g.rules[0].source != "198.51.100.4/32" {
+		t.Errorf("--ip rules = %+v", g.rules)
+	}
+
+	// Windows: RDP, its own group.
+	if err := h.run("ec2", "instance", "access", "win-1"); err != nil {
+		t.Fatal(err)
+	}
+	if rdp := h.sgByName("ap-east-1", "polyctl-bastion-rdp", "vpc-0abc"); rdp == nil || *rdp.rules[0].from != 3389 {
+		t.Errorf("rdp group = %+v", rdp)
+	}
+
+	// Detection fails: exit code 1, naming --ip.
+	det.err = errors.New("timeout")
+	if err := h.run("ec2", "instance", "access", "web-1"); err == nil || errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--ip") {
+		t.Errorf("no address = %v", err)
+	}
+	det.err = nil
+
+	// A group of that name that polyctl did not make is left alone.
+	h2, _ := accessHarness(t, app.Flags{}, nil)
+	h2.addSG("ap-east-1", &fakeSG{id: "sg-0ccc0000", name: "polyctl-bastion-ssh"})
+	h2.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa1", name: "web-1", typ: "t3.small", state: stateRunning, sgs: []string{"sg-0aaa0000"}})
+	if err := h2.run("ec2", "instance", "access", "web-1"); err == nil || !strings.Contains(err.Error(), "not polyctl's") || len(h2.writes()) != 0 {
+		t.Errorf("foreign group = %v, writes %v", err, h2.writes())
+	}
+
+	// An instance without room for another group: refused, nothing written.
+	h3, _ := accessHarness(t, app.Flags{}, nil)
+	full := []string{"sg-01110000", "sg-02220000", "sg-03330000", "sg-04440000", "sg-05550000"}
+	for _, id := range full {
+		h3.addSG("ap-east-1", &fakeSG{id: id, name: id})
+	}
+	h3.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa1", name: "web-1", typ: "t3.small", state: stateRunning, sgs: full})
+	if err := h3.run("ec2", "instance", "access", "web-1"); err == nil || !strings.Contains(err.Error(), "quota") || len(h3.writes()) != 0 {
+		t.Errorf("full = %v, writes %v", err, h3.writes())
+	}
+}
