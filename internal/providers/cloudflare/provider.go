@@ -42,7 +42,7 @@ const tokenEnv = "CLOUDFLARE_API_TOKEN"
 
 // warnf reports non-fatal conditions (skipped zones during sync). Tests
 // replace it to capture the output.
-var warnf = func(format string, args ...any) { fmt.Fprintln(os.Stderr, output.Clean(fmt.Sprintf(format, args...))) }
+var warnf = output.Notef
 
 // Login methods, as given with --set method=.
 const (

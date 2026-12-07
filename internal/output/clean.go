@@ -2,6 +2,7 @@ package output
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"unicode/utf8"
 )
@@ -46,4 +47,12 @@ func needsClean(s string) bool {
 		i += n
 	}
 	return false
+}
+
+// Notef prints a line to stderr with its control characters escaped
+// (Clean): the notes and warnings of a provider that has no runtime at
+// hand. A provider keeps it in a variable of its own, which its tests
+// replace to capture the lines.
+func Notef(format string, args ...any) {
+	fmt.Fprintln(os.Stderr, Clean(fmt.Sprintf(format, args...)))
 }
