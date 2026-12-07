@@ -193,7 +193,8 @@ func EnableAccounts(ctx context.Context, rt *Runtime, b *AccountBook, cur Covera
 }
 
 // DisableAccounts is account disable: the accounts named are disabled, at
-// least one staying enabled (KeepOneEnabled).
+// least one staying enabled (KeepOneEnabled). An account id no profile of
+// the login reaches is not found, unless --offline (nothing is checked).
 func DisableAccounts(ctx context.Context, rt *Runtime, b *AccountBook, cur Coverage, args []string) error {
 	ids, err := b.AccountRefs(args)
 	if err != nil {
@@ -203,6 +204,9 @@ func DisableAccounts(ctx context.Context, rt *Runtime, b *AccountBook, cur Cover
 	var off []string
 	for _, id := range ids {
 		if !slices.Contains(disabled, id) {
+			if !b.reachable(id) && !rt.Flags.Offline {
+				return fmt.Errorf("%w: no %s of %s reaches account %s: nothing to disable", platform.ErrNotFound, b.Kind.Word, b.Kind.Source, id)
+			}
 			off = append(off, id)
 			disabled = append(disabled, id)
 		}

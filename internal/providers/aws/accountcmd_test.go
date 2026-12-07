@@ -60,6 +60,13 @@ func TestAccountCommands(t *testing.T) {
 	if err := h.run("account", "enable", "nope"); !errors.Is(err, platform.ErrNotFound) {
 		t.Errorf("enable nope = %v, want not found", err)
 	}
+	// An account id no profile reaches is a typo, not something to store.
+	if err := h.run("account", "disable", "111111111112"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("disable of an account no profile reaches = %v, want not found", err)
+	}
+	if m := h.labMeta(); m[metaDisabledAccounts] != acctMain {
+		t.Errorf("after the refused disable: %v", m)
+	}
 	root := accountCmd(h.rt)
 	if c, _, err := root.Find([]string{"use"}); err == nil && c.Name() == "use" {
 		t.Error("account use is gone: no account is a default")
