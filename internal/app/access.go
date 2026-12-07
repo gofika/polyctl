@@ -100,6 +100,9 @@ type AccessPlan struct {
 	// Needed says the instance must carry the group; false when its other
 	// groups already let every address in.
 	Needed bool
+	// Attached says the instance's groups hold the group already (at
+	// create: a --sg or --tag named it), so it is not added again.
+	Attached bool
 }
 
 // AccessSteps reads the instance's groups and its network's bastion group
@@ -196,6 +199,7 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 	if err != nil {
 		return nil, ap, err
 	}
+	ap.Attached = attached
 	if !req.Attach {
 		return steps, ap, nil
 	}
