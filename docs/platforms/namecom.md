@@ -2,7 +2,7 @@
 
 Commands of `polyctl namecom`: registered domains and the DNS records name.com hosts for them.
 
-Profile selection: `--profile` (must have a name.com account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, other commands ask or exit 5. Inventory types: `domain`, `zone`, `dns_record` (every name.com domain is also its own zone).
+Profile selection: `--profile` (must have a name.com account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, a command on something that exists goes to the profile holding it, and a create asks or exits 5. Inventory types: `domain`, `zone`, `dns_record` (every name.com domain is also its own zone).
 
 ## Commands
 

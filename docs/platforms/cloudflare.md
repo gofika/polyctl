@@ -12,7 +12,7 @@ Commands of `polyctl cloudflare` (alias `polyctl cf`): zones and their settings,
 - [Cache and redirect rules](#cache-and-redirect-rules)
 - [R2 custom domains](#r2-custom-domains)
 
-Every command can be written with `cf` in place of `cloudflare` (`polyctl cf zone list`). Profile selection: `--profile` (must have a Cloudflare account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, other commands ask or exit 5. One login works on every Cloudflare account its credentials see, unless an account was disabled: see [Accounts](#accounts). Inventory types: `zone`, `dns_record`, `r2_bucket`.
+Every command can be written with `cf` in place of `cloudflare` (`polyctl cf zone list`). Profile selection: `--profile` (must have a Cloudflare account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, a command on something that exists goes to the profile holding it, and a create asks or exits 5. One login works on every Cloudflare account its credentials see, unless an account was disabled: see [Accounts](#accounts). Inventory types: `zone`, `dns_record`, `r2_bucket`.
 
 ## Commands
 

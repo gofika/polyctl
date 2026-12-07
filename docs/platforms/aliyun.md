@@ -47,7 +47,7 @@ A RAM denial (`Forbidden.RAM`) exits with code 3. The RAM actions of `ecs instan
 
 ## Common behaviour
 
-- **Profile.** `--profile` (it must have an Alibaba Cloud account, else exit code 3), else the only profile with one; otherwise [the rule of profiles](../accounts.md#profiles): a list covers every profile, other commands ask or exit 5.
+- **Profile.** `--profile` (it must have an Alibaba Cloud account, else exit code 3), else the only profile with one; otherwise [the rule of profiles](../accounts.md#profiles): a list covers every profile, a command on something that exists goes to the profile holding it, and a create asks or exits 5.
 - **Region.** `--region`, default the profile's region. Alidns is region-independent.
 - **Names.** Alibaba Cloud does not keep names unique. Every resource can be given by its id (`i-`, `sg-`, `vpc-`, `vsw-`, `eip-`, `alb-`, `sgp-`, `acl-`) or by its name. A name several resources share exits with code 5 (pass the id); a missing resource exits with code 4.
 - **Cache.** List commands read the local inventory and honour `--refresh` and `--offline`; writes always go to the platform. Commands that are always read live exit with code 6 under `--offline`.
