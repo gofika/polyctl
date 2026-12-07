@@ -541,8 +541,7 @@ func certInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.A
 // --profile when given, the only AWS account, the profile whose metadata
 // or cached certificates name the account id, else the profile whose
 // credentials belong to it (asked live). Several profiles of that account
-// are the same target: the current profile, else the first by name, is
-// used and named in a note. No profile of that account is ErrNotFound.
+// are the same target: the first by name is used and named in a note. No profile of that account is ErrNotFound.
 func acmProfileForAccount(ctx context.Context, rt *app.Runtime, account string) (string, error) {
 	if rt.Flags.Profile != "" {
 		return rt.ProfileFor(platform.AWS)
@@ -553,10 +552,6 @@ func acmProfileForAccount(ctx context.Context, rt *app.Runtime, account string) 
 	}
 	if len(accounts) == 1 {
 		return accounts[0].Profile, nil
-	}
-	cfg, err := rt.Config()
-	if err != nil {
-		return "", err
 	}
 	var hits []string
 	for _, a := range accounts {
@@ -601,13 +596,10 @@ func acmProfileForAccount(ctx context.Context, rt *app.Runtime, account string) 
 		return hits[0], nil
 	}
 	// Several profiles of one AWS account reach the same certificate:
-	// nothing tells targets apart, so nothing is asked. The current
-	// profile is used when it is one of them, else the first by name.
+	// nothing tells targets apart, so nothing is asked: the first by name
+	// is used.
 	slices.Sort(hits)
 	use := hits[0]
-	if slices.Contains(hits, cfg.CurrentProfile) {
-		use = cfg.CurrentProfile
-	}
 	rt.Infof("note: the profiles %s belong to AWS account %s; using aws/%s (pass --profile <name> for another)", strings.Join(hits, ", "), account, use)
 	return use, nil
 }

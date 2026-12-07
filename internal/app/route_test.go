@@ -497,7 +497,7 @@ func TestNeedsRefresh(t *testing.T) {
 }
 
 func TestProfileForPrecedence(t *testing.T) {
-	// No current profile: a sole profile is picked, two are ambiguous.
+	// A sole profile is picked, two are ambiguous.
 	h := newHarness(t, app.Flags{}, nil)
 	if got, err := h.rt.ProfileFor(platform.GoDaddy); err != nil || got != "c" {
 		t.Errorf("sole profile: %q, %v", got, err)
@@ -528,24 +528,6 @@ func TestProfileForPrecedence(t *testing.T) {
 		t.Errorf("unknown --profile must not read as a missing login: %v", err)
 	}
 
-	// current_profile breaks the tie only on its own platform.
-	h2 := newHarness(t, app.Flags{}, func(c *config.Config) { c.CurrentProfile = "a" })
-	if got, err := h2.rt.ProfileFor(platform.NameCom); err != nil || got != "a" {
-		t.Errorf("current_profile: %q, %v", got, err)
-	}
-	if got, err := h2.rt.ProfileFor(platform.GoDaddy); err != nil || got != "c" {
-		t.Errorf("current_profile on another platform must not interfere: %q, %v", got, err)
-	}
-	h2.rt.Flags.Profile = "b"
-	if got, err := h2.rt.ProfileFor(platform.NameCom); err != nil || got != "b" {
-		t.Errorf("--profile must beat current_profile: %q, %v", got, err)
-	}
-
-	// A current_profile that no longer exists is ignored.
-	h3 := newHarness(t, app.Flags{}, func(c *config.Config) { c.CurrentProfile = "gone" })
-	if got, err := h3.rt.ProfileFor(platform.GoDaddy); err != nil || got != "c" {
-		t.Errorf("dangling current_profile: %q, %v", got, err)
-	}
 }
 
 func TestOpenAndLoadProfile(t *testing.T) {

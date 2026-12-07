@@ -182,14 +182,7 @@ func routeZone(ctx context.Context, rt *app.Runtime, ref string) (*Client, inven
 	if len(scopes) == 1 && scopes[0].live {
 		return routeLiveZone(ctx, rt, scopes[0], ref)
 	}
-	by := map[string]acctScope{}
-	for _, s := range scopes {
-		by[s.profile] = s
-	}
-	keep := func(r inventory.Resource) bool {
-		s, ok := by[r.Profile]
-		return ok && s.keeps(rowAccount(r))
-	}
+	by, keep := scopeFilter(scopes)
 	if ref == "" {
 		// The <zone> left out in the interactive flow: asked for among
 		// the zones of the enabled accounts.
@@ -258,6 +251,30 @@ func routeZone(ctx context.Context, rt *app.Runtime, ref string) (*Client, inven
 		c = c.pin(pin)
 	}
 	return c, res, nil
+}
+
+// scopeFilter indexes scopes by profile, and keeps the inventory rows in
+// one of them.
+func scopeFilter(scopes []acctScope) (map[string]acctScope, func(inventory.Resource) bool) {
+	by := map[string]acctScope{}
+	for _, s := range scopes {
+		by[s.profile] = s
+	}
+	return by, func(r inventory.Resource) bool {
+		s, ok := by[r.Profile]
+		return ok && s.keeps(rowAccount(r))
+	}
+}
+
+// pickRoutedZone asks for one of the zones of every Cloudflare login (the
+// <zone> left out on a terminal), as the inventory knows them.
+func pickRoutedZone(ctx context.Context, rt *app.Runtime) (string, error) {
+	scopes, err := routeScopes(ctx, rt)
+	if err != nil {
+		return "", err
+	}
+	_, keep := scopeFilter(scopes)
+	return pickLiveZone(ctx, rt, keep)
 }
 
 // routeLiveZone is routeZone for a disabled account named by --account:

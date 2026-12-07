@@ -515,6 +515,13 @@ zone gets advanced nameservers (Foundation DNS), an existing one with
 			if cmd.Flags().Changed("ssl") && ssl != "flexible" && ssl != "strict" {
 				return app.UsageErrf("--ssl takes flexible or strict, got %q (use `polyctl cloudflare ssl-mode` for off and full)", ssl)
 			}
+			// An existing zone is ensured in the profile that holds it; a
+			// new one goes to the profile chosen as for zone create.
+			if !rt.Flags.Offline {
+				if _, err := rt.ProfileHolding(cmd.Context(), platform.Cloudflare, domain, platform.ResZone); err != nil {
+					return err
+				}
+			}
 			s, account, only, err := openAccount(cmd.Context(), rt)
 			if err != nil {
 				return err

@@ -266,7 +266,7 @@ func TestCheckCertName(t *testing.T) {
 }
 
 // Two profiles of one AWS account reach the same certificate: an ARN is
-// not ambiguous, the current profile is used and named.
+// not ambiguous, the first by name is used and named.
 func TestACMGetByARNWithTwoProfilesOfOneAccount(t *testing.T) {
 	h, _ := newACMHarness(t, app.Flags{}, nil)
 	h.addProfile(t)

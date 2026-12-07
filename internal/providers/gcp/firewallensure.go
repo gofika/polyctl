@@ -557,9 +557,6 @@ missing is written, so the command can be run again and again.`,
 					return err
 				}
 				c, profile = located.c, located.profile
-				if def, perr := gcpProfile(rt); perr == nil && def != profile {
-					rt.Infof("note: instance %s is in gcp/%s, not gcp/%s; the firewall rule is ensured in gcp/%s", located.name(), profile, def, profile)
-				}
 			} else if c, profile, err = openGCP(ctx, rt); err != nil {
 				return err
 			} else if c, err = newProject(ctx, rt, c, "the firewall rule"); err != nil {

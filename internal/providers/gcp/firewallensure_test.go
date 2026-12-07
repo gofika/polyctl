@@ -362,17 +362,12 @@ func TestFirewallEnsureCustom(t *testing.T) {
 func TestFirewallEnsurePresetUsesTheInstanceProfile(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
 	h.addProfile()
-	cfg, err := h.rt.Config()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.CurrentProfile = "prod"
 	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "")
 	if err := h.run("compute", "firewall", "ensure", "--preset", "lb-health-check", "--instance", "web-1"); err != nil {
 		t.Fatal(err)
 	}
 	rep := h.report()
-	if rep.Target.Profile != "lab" || rep.Target.Region != "us-central1" || !strings.Contains(h.stderr.String(), "note: instance web-1 is in gcp/lab, not gcp/prod") ||
+	if rep.Target.Profile != "lab" || rep.Target.Region != "us-central1" || strings.Contains(h.stderr.String(), "not gcp/") ||
 		h.gce.firewall("allow-lb-health-check-default") == nil {
 		t.Errorf("report = %+v\n%s", rep, h.stderr.String())
 	}

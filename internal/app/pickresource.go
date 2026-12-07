@@ -147,17 +147,18 @@ func (rt *Runtime) resourceRows(ctx context.Context, id platform.ID, kind platfo
 
 // DomainArg fills in a missing <domain> argument of a platform command in
 // the interactive flow with a domain (kind ResDomain) or zone (ResZone) of
-// the profile the command uses on platform id, as the inventory knows them
-// (synced first when stale). filter keeps the usable ones (nil: all), such
-// as the unlocked domains for lock. With the argument given, or in the
-// non-interactive flow (where cobra already refused a missing argument),
-// args is returned as it is.
+// the profiles the command covers on platform id (--profile, else every
+// profile with an account there), as the inventory knows them (synced
+// first when stale). filter keeps the usable ones (nil: all), such as the
+// unlocked domains for lock. The profile of the domain picked is the one
+// the command then works with (ProfileFor returns it). With the argument
+// given, or in the non-interactive flow (where cobra already refused a
+// missing argument), args is returned as it is.
 func (rt *Runtime) DomainArg(ctx context.Context, args []string, id platform.ID, kind platform.ResourceType, filter func(platform.Domain) bool) ([]string, error) {
 	if len(args) > 0 {
 		return args, nil
 	}
-	profile, err := rt.ProfileFor(id)
-	if err != nil {
+	if _, err := rt.ListProfiles(id); err != nil {
 		return nil, err
 	}
 	title := "Domain"
@@ -166,9 +167,6 @@ func (rt *Runtime) DomainArg(ctx context.Context, args []string, id platform.ID,
 	}
 	v, err := rt.PickResource(ctx, ResourcePick{Platform: id, Kind: kind, Title: title, Arg: "<domain>",
 		Filter: func(r inventory.Resource) bool {
-			if r.Profile != profile {
-				return false
-			}
 			if filter == nil {
 				return true
 			}
@@ -184,6 +182,11 @@ func (rt *Runtime) DomainArg(ctx context.Context, args []string, id platform.ID,
 			return r.ID
 		}})
 	if err != nil {
+		return nil, err
+	}
+	// The profile that holds the domain picked is the one the command
+	// works with.
+	if _, err := rt.ProfileHolding(ctx, id, v, kind); err != nil {
 		return nil, err
 	}
 	return []string{v}, nil
