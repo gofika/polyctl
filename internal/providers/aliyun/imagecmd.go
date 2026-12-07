@@ -46,16 +46,15 @@ region only. No matching image is exit code 4.`),
 				return err
 			}
 			ctx := cmd.Context()
-			s, err := openECSScope(ctx, rt, region)
-			if err != nil {
-				return err
-			}
-			im, err := s.c.latestImage(ctx, s.region, osName, arch)
-			if err != nil {
-				return err
-			}
-			rt.Infof("%s (%s, created %s) in %s", im.ImageID, im.OSName, im.CreationTime, s.where())
-			return rt.Render(im, func() output.Grid { return output.Grid{Rows: [][]string{{im.ImageID}}} })
+			// The public images are the same in every account.
+			return withAnyAccount(ctx, rt, region, func(s *ecsScope) error {
+				im, err := s.c.latestImage(ctx, s.region, osName, arch)
+				if err != nil {
+					return err
+				}
+				rt.Infof("%s (%s, created %s) in %s", im.ImageID, im.OSName, im.CreationTime, s.where())
+				return rt.Render(im, func() output.Grid { return output.Grid{Rows: [][]string{{im.ImageID}}} })
+			})
 		},
 	}
 	cmd.Flags().StringVar(&osName, "os", osAlibabaCloudLinux, "system of the image: "+listedOSes)

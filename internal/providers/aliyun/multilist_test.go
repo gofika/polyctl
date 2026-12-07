@@ -143,24 +143,29 @@ func TestMultiAccountRecordListFindsTheAccount(t *testing.T) {
 	}
 }
 
-// A command that works in one account (here one that reads the images of
-// a region) needs --account in scripts when several accounts are enabled
-// (exit code 5), and works in the only enabled one.
-func TestMultiAccountOneAccountCommands(t *testing.T) {
+// A command whose answer belongs to no account (the public images of a
+// region) never asks for an account: it reads the first enabled one, the
+// next when the credentials of one are refused, or the one of --account.
+func TestMultiAccountImagesNeedNoAccount(t *testing.T) {
 	h := newMultiHarness(t, app.Flags{NonInteractive: true}, nil)
 	var keys []string
+	refused := map[string]bool{}
 	h.api.on("DescribeImages", func(q url.Values) (int, any) {
 		keys = append(keys, q.Get("AccessKeyId")+"@"+q.Get("RegionId"))
+		if refused[q.Get("AccessKeyId")] {
+			return 403, apiErr("Forbidden.RAM", "denied")
+		}
 		return 200, map[string]any{"TotalCount": 0, "Images": map[string]any{"Image": []map[string]any{}}}
 	})
-	err := h.run("ecs", "image", "latest")
-	var amb *app.AmbiguousError
-	if !errors.As(err, &amb) || len(amb.Candidates) != 2 || !strings.Contains(err.Error(), "--account") {
-		t.Fatalf("err = %v", err)
+	if err := h.run("ecs", "image", "latest"); !errors.Is(err, platform.ErrNotFound) || !slices.Equal(keys, []string{"LTAIa@cn-beijing"}) {
+		t.Fatalf("err = %v, keys %v; want not found from the first account", err, keys)
 	}
-	if len(keys) != 0 {
-		t.Errorf("asked %v", keys)
+	keys = nil
+	refused["LTAIa"] = true
+	if err := h.run("ecs", "image", "latest"); !errors.Is(err, platform.ErrNotFound) || !slices.Equal(keys, []string{"LTAIa@cn-beijing", "LTAIb@cn-shanghai"}) {
+		t.Errorf("first account refused: %v, keys %v", err, keys)
 	}
+	keys = nil
 	if err := h.run("ecs", "image", "latest", "--account", "1002"); !errors.Is(err, platform.ErrNotFound) || !slices.Equal(keys, []string{"LTAIb@cn-shanghai"}) {
 		t.Errorf("--account 1002: %v, keys %v", err, keys)
 	}
