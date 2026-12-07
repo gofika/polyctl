@@ -25,7 +25,7 @@ printf '%s\n' "$AK_SECRET" | polyctl auth login aliyun --profile ci --set site=i
 polyctl auth login aliyun --profile acme --set site=cn --set aliyun_profile=default   # import from an aliyun CLI profile
 ```
 
-polyctl uses a RAM AccessKey pair and needs the account's site (`cn` or `intl`). The full login flow is in [Accounts](../accounts.md).
+polyctl uses a RAM AccessKey pair, typed or imported from an aliyun CLI profile (on a terminal the login asks which and lists the CLI profiles), and needs the account's site (`cn` or `intl`). The full login flow is in [Accounts](../accounts.md).
 
 Grant the RAM user what the commands you use need:
 
