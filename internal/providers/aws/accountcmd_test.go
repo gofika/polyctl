@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -66,5 +67,28 @@ func TestAccountWritesNeedAProfileLogin(t *testing.T) {
 	defer func() { h.rt.Flags.Profile = "" }()
 	if err := h.run("account", "disable", acctProd); !errors.Is(err, platform.ErrNotSupported) {
 		t.Errorf("disable with a keys login = %v, want not supported", err)
+	}
+}
+
+func TestDefaultAccountIsNotDisabledUnknown(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	h.rt.Flags.Profile, h.rt.Flags.Offline = "lab", true
+	defer func() { h.rt.Flags.Profile, h.rt.Flags.Offline = "", false }()
+	// Nothing was asked of AWS yet: the default account is not known.
+	if err := h.run("account", "disable", acctMain); !errors.Is(err, app.ErrOffline) {
+		t.Errorf("offline disable with the default account unknown = %v, want offline", err)
+	}
+	if m := h.labMeta(); m[metaDisabledAccounts] != "" || m[metaAWSProfile] != "default" {
+		t.Errorf("metadata changed: %v", m)
+	}
+	// Online the default account is asked: disabling it needs a successor.
+	h.rt.Flags.Offline = false
+	if err := h.run("account", "disable", acctMain); !errors.Is(err, app.ErrUsage) {
+		t.Errorf("disable the default = %v, want a usage error", err)
+	}
+	// A default no profile is known to reach is not stored.
+	b := &accountBook{rt: h.rt, profile: "lab", def: acctMain}
+	if err := b.Save(context.Background(), "333333333333", nil); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("Save of an unknown default = %v, want not found", err)
 	}
 }

@@ -230,7 +230,9 @@ type accountBook struct {
 	rt         *app.Runtime
 	profile    string
 	defProfile string
-	rows       []accountRow
+	// def is the default account the command started from.
+	def  string
+	rows []accountRow
 }
 
 func (b *accountBook) Target() platform.Target {
@@ -256,8 +258,11 @@ func (b *accountBook) Save(ctx context.Context, def string, disabled []string) e
 	if a.Metadata == nil {
 		a.Metadata = map[string]string{}
 	}
-	if p := b.profileOf(def); p != "" {
+	switch p := b.profileOf(def); {
+	case p != "":
 		a.Metadata[metaAWSProfile] = p
+	case def != b.def:
+		return fmt.Errorf("%w: no AWS profile of the shared files is known to reach account %s (polyctl aws account list shows the accounts)", platform.ErrNotFound, def)
 	}
 	sort.Strings(disabled)
 	if len(disabled) == 0 {
@@ -310,14 +315,14 @@ func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*accountBo
 			platform.ErrNotSupported, verb, l.method, profile)
 	}
 	b := &accountBook{rt: rt, profile: profile}
+	var c *client
 	if rt.Flags.Offline {
 		for _, a := range l.accounts {
 			b.rows = append(b.rows, accountRow{AccountID: a.id, Profile: a.profile, Profiles: a.others(), Region: a.region,
 				Enabled: a.profile == l.def || !slices.Contains(l.disabled, a.id), Default: a.profile == l.def})
 		}
 	} else {
-		c, err := openLogin(ctx, rt)
-		if err != nil {
+		if c, err = openLogin(ctx, rt); err != nil {
 			return nil, app.Coverage{}, err
 		}
 		if b.rows, err = accountRows(ctx, rt, c); err != nil {
@@ -325,13 +330,24 @@ func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*accountBo
 		}
 	}
 	def := cur.Account
-	if def == "" {
-		for _, r := range b.rows {
-			if r.Default {
-				def = r.AccountID
-			}
+	for _, r := range b.rows {
+		if def == "" && r.Default {
+			def = r.AccountID
 		}
 	}
+	if def == "" && c != nil {
+		def = c.defaultClient().ownerAccount(ctx)
+	}
+	// Without the default account, a change of the disabled accounts could
+	// disable it: only use, which replaces it, goes on.
+	if def == "" && verb != "use" {
+		if rt.Flags.Offline {
+			return nil, app.Coverage{}, fmt.Errorf("%w: the account of the default AWS profile %s of aws/%s is not known yet: run without --offline", app.ErrOffline, l.def, profile)
+		}
+		return nil, app.Coverage{}, fmt.Errorf("%w: the account of the default AWS profile %s of aws/%s is not known: its credentials fail (polyctl aws whoami); to make another profile the default: polyctl aws account use <aws-profile>",
+			platform.ErrUnauthorized, l.def, profile)
+	}
+	b.def = def
 	return b, app.Coverage{Default: def, Disabled: cur.Disabled}, nil
 }
 
