@@ -10,6 +10,7 @@ import (
 	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 )
 
 func TestInstanceLookupSearchesEveryAccount(t *testing.T) {
@@ -109,5 +110,36 @@ func TestRDSLookupSearchesEveryAccount(t *testing.T) {
 	// With --region, every account of the login is asked.
 	if l, err = resolveDB(ctx, h.rt, "orders", "eu-west-1"); err != nil || l.target().Account != acctProd {
 		t.Errorf("orders --region = %+v, %v", l, err)
+	}
+}
+
+func TestCertDeployDiscoversEveryAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	h.addCert(&fakeCert{region: "ap-east-1", domain: "example.com", typ: acmImported, status: "ISSUED"})
+	moved := h.addCert(&fakeCert{arn: "arn:aws:acm:eu-west-1:" + acctProd + ":certificate/22222222-0000-0000-0000-000000000001", region: "eu-west-1",
+		domain: "example.org", typ: acmImported, status: "ISSUED"})
+	h.ec2.mu.Lock()
+	h.ec2.acm.certs = h.ec2.acm.certs[:1]
+	h.ec2.mu.Unlock()
+	h.prod.mu.Lock()
+	h.prod.acm.certs = append(h.prod.acm.certs, moved)
+	h.prod.mu.Unlock()
+	h.rt.Flags.Profile = "lab"
+	defer func() { h.rt.Flags.Profile = "" }()
+	ctx := context.Background()
+	c, _, err := openClient(ctx, h.rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets, _, err := acmDeployer{}.Discover(ctx, &platform.DeployAccount{Profile: "lab", Client: c}, platform.DeployOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, tg := range targets {
+		got[tg.Region] = tg.Attrs["account"]
+	}
+	if got["ap-east-1"] != acctMain || got["eu-west-1"] != acctProd {
+		t.Errorf("targets by region = %v", got)
 	}
 }
