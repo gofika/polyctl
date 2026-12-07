@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -140,4 +143,69 @@ func holds(r inventory.Resource, ref, norm string) bool {
 		return true
 	}
 	return r.Name != "" && platform.NormalizeDomain(r.Name) == norm
+}
+
+// EachProfileList runs a list command once for every profile of
+// ListProfiles; run is the command written for one profile, which reads
+// its profile from ProfileFor. With one profile, run is all there is. With
+// several, each round prints its table under its own heading, which names
+// the profile, and json and yaml print one array of ProfileResult: the
+// profile of each round with what it rendered. A profile that fails is a
+// warning while another one answers; when none answers, the first error is
+// returned.
+func (rt *Runtime) EachProfileList(id platform.ID, run func() error) error {
+	if rt.Flags.Profile != "" {
+		// The command checks --profile as it always did.
+		return run()
+	}
+	names, err := rt.ListProfiles(id)
+	if err != nil {
+		return err
+	}
+	if len(names) == 1 {
+		return rt.withProfile(id, names[0], run)
+	}
+	var values []any
+	if rt.collected == nil {
+		rt.collected = &values
+		defer func() { rt.collected = nil }()
+	}
+	var first error
+	answered := 0
+	for _, p := range names {
+		if answered > 0 && rt.format != output.JSON && rt.format != output.YAML {
+			fmt.Fprintln(rt.Stdout)
+		}
+		rt.collecting = p
+		if err := rt.withProfile(id, p, run); err != nil {
+			if first == nil {
+				first = err
+			}
+			rt.Infof("warning: %s/%s: %v", id, p, err)
+			continue
+		}
+		answered++
+	}
+	if answered == 0 {
+		return first
+	}
+	if rt.collected == &values && (rt.format == output.JSON || rt.format == output.YAML) {
+		rt.collected = nil
+		return output.Render(rt.Stdout, rt.Stderr, rt.format, "", values, nil)
+	}
+	return nil
+}
+
+// ProfileResult is one element of a list over several profiles in json and
+// yaml: the profile and what the list printed for it.
+type ProfileResult struct {
+	Profile string `json:"profile" yaml:"profile"`
+	Result  any    `json:"result" yaml:"result"`
+}
+
+// ListRunE is EachProfileList for the RunE of a cobra list command.
+func ListRunE(rt *Runtime, id platform.ID, run func(cmd *cobra.Command, args []string) error) func(cmd *cobra.Command, args []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		return rt.EachProfileList(id, func() error { return run(cmd, args) })
+	}
 }

@@ -1,12 +1,14 @@
 package app_test
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -90,5 +92,54 @@ func TestProfileHolding(t *testing.T) {
 	h5 := newHarness(t, app.Flags{}, nil)
 	if got, err := h5.rt.ProfileHolding(ctx, platform.GoDaddy, "anything.org", platform.ResZone); err != nil || got != "c" || clientFor("c", platform.GoDaddy).count("Sync") != 0 {
 		t.Errorf("sole profile = %q, %v", got, err)
+	}
+}
+
+// A list runs once per profile: tables one after another, json one array
+// that names the profile of each result; a profile that fails is a warning
+// while another answers.
+func TestEachProfileList(t *testing.T) {
+	list := func(h *harness, fail string) func() error {
+		return func() error {
+			p, err := h.rt.ProfileFor(platform.NameCom)
+			if err != nil {
+				return err
+			}
+			if p == fail {
+				return errors.New("boom")
+			}
+			return h.rt.RenderTitled("1 thing via namecom/"+p, []string{"x-" + p}, func() output.Grid {
+				return output.Grid{Headers: []string{"NAME"}, Rows: [][]string{{"x-" + p}}}
+			})
+		}
+	}
+	h := newHarness(t, app.Flags{Output: "json"}, nil)
+	if err := h.rt.EachProfileList(platform.NameCom, list(h, "")); err != nil {
+		t.Fatal(err)
+	}
+	var got []struct {
+		Profile string   `json:"profile"`
+		Result  []string `json:"result"`
+	}
+	if err := json.Unmarshal(h.stdout.Bytes(), &got); err != nil || len(got) != 2 || got[0].Profile != "a" || got[1].Result[0] != "x-b" {
+		t.Errorf("json = %s (%v)", h.stdout, err)
+	}
+
+	h = newHarness(t, app.Flags{Output: "table"}, nil)
+	if err := h.rt.EachProfileList(platform.NameCom, list(h, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut := h.stdout.String(), h.stderr.String(); strings.Contains(out, "x-a") || !strings.Contains(out, "x-b") ||
+		!strings.Contains(errOut, "warning: namecom/a: boom") || !strings.Contains(errOut, "via namecom/b") {
+		t.Errorf("stdout:\n%s\nstderr:\n%s", out, errOut)
+	}
+	h = newHarness(t, app.Flags{Output: "table"}, nil)
+	if err := h.rt.EachProfileList(platform.NameCom, func() error { return errors.New("down") }); err == nil {
+		t.Error("no profile answered, want the error")
+	}
+	// One profile: the list as it always was.
+	h = newHarness(t, app.Flags{Output: "json", Profile: "b"}, nil)
+	if err := h.rt.EachProfileList(platform.NameCom, list(h, "")); err != nil || strings.TrimSpace(h.stdout.String()) != "[\n  \"x-b\"\n]" {
+		t.Errorf("--profile b: %v\n%s", err, h.stdout)
 	}
 }
