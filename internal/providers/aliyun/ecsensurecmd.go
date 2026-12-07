@@ -136,12 +136,13 @@ resize"), and so is a stopped instance (start it).`,
 				if f.region == "" {
 					// No region given: an instance of the login's region
 					// is the one to ensure; a new one goes to the region
-					// of defaults.aliyun.region, else the one asked for.
+					// of defaults.aliyun.region, else the one asked for
+					// (always asked for with a bare --region).
 					found, err := s.c.findInstances(ctx, s.region, name)
 					if err != nil {
 						return err
 					}
-					if len(found) == 0 {
+					if len(found) == 0 || rt.BareFlag("region") {
 						if f.region, err = rt.NewRegion(s.profile, platform.Aliyun, ""); err != nil {
 							return err
 						}

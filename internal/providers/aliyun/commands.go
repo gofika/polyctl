@@ -51,7 +51,25 @@ reads them from Alibaba Cloud again.`),
 			addAccountFlag(rt, sub)
 		}
 	}
+	askFlags(rt, cmd)
 	return cmd
+}
+
+// askFlags sets what a flag given without its value lists on a terminal
+// (app.BareFlags): --region the enabled regions; the flags a create asks
+// for when they are missing are asked for by the create.
+func askFlags(rt *app.Runtime, root *cobra.Command) {
+	rt.SetFlagAsker(root, "region", rt.RegionAsker(platform.Aliyun, func(ctx context.Context, profile string) ([]string, string, error) {
+		c, err := openLogin(rt, ctx, profile)
+		if err != nil {
+			return nil, "", err
+		}
+		regions, err := c.enabledRegions(ctx)
+		return regions, c.region, err
+	}, regionOfRow))
+	app.AskFlags(root, "ecs instance create", "region=region", "type=ecs_instance_type", "vswitch", "security-group", "key-pair=ecs_key_pair")
+	app.AskFlags(root, "ecs instance ensure", "region=region", "key-pair=ecs_key_pair")
+	app.AskFlags(root, "vpc vswitch create", "zone", "vpc")
 }
 
 // openClient opens the aliyun client for the selected profile: the client
