@@ -3,18 +3,14 @@ package aws
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/sso"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
@@ -77,11 +73,11 @@ func TestLoginNonInteractiveNeverAsks(t *testing.T) {
 		want    []string
 		wantNot string
 	}{
-		{"no method", nil, []string{"--set method=sso", "--set method=keys", "--set method=profile"}, ""},
+		{"no method", nil, []string{"--set method=console", "--set method=keys", "--set method=profile"}, ""},
 		{"keys without values", map[string]string{"method": "keys"}, []string{"--set access_key_id=<id>", "--set secret_access_key=-", envAccessKeyID, envSecretAccessKey, envSessionToken}, ""},
 		{"keys without the secret", map[string]string{"method": "keys", "access_key_id": "AKIAONE"}, []string{"--set secret_access_key=-"}, "--set access_key_id"},
 		{"keys without the id", map[string]string{"method": "keys", "secret_access_key": "s"}, []string{"--set access_key_id=<id>"}, "--set secret_access_key"},
-		{"sso without the start URL", map[string]string{"method": "sso"}, []string{"--set start_url=<url>", "--set sso_region="}, ""},
+		{"the removed sso method", map[string]string{"method": "sso"}, []string{"--set method=console", "method=profile"}, ""},
 	} {
 		_, stderr, opened, err := login(t, false, refusingReader{t}, tc.opts, nil)
 		if !errors.Is(err, app.ErrUsage) {
@@ -240,110 +236,6 @@ func TestLoginProfileAsksNothing(t *testing.T) {
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", empty)
 	if _, _, _, err = login(t, true, refusingReader{t}, map[string]string{"method": "profile"}, nil); !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), empty) {
 		t.Errorf("no shared profile: %v", err)
-	}
-}
-
-// fakeSSO serves the two listings the account and role choice read.
-func fakeSSO(t *testing.T, accounts []ssoAccount, roles map[string][]string) *sso.Client {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/assignment/accounts":
-			var list []map[string]string
-			for _, a := range accounts {
-				list = append(list, map[string]string{"accountId": a.ID, "accountName": a.Name, "emailAddress": a.Email})
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"accountList": list})
-		case "/assignment/roles":
-			id := r.URL.Query().Get("account_id")
-			var list []map[string]string
-			for _, name := range roles[id] {
-				list = append(list, map[string]string{"roleName": name, "accountId": id})
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"roleList": list})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return sso.New(sso.Options{Region: "us-east-1", BaseEndpoint: awssdk.String(srv.URL), Credentials: awssdk.AnonymousCredentials{}})
-}
-
-// After the device approval the account and the role are a choice only in
-// the interactive flow. Without a terminal one candidate, --set or the
-// previous login decides; several are a usage error that lists them.
-func TestSSOAccountAndRoleChoice(t *testing.T) {
-	ctx := context.Background()
-	two := []ssoAccount{{ID: "111111111111", Name: "Dev"}, {ID: "222222222222", Name: "Prod"}}
-	roles := map[string][]string{"111111111111": {"Admin", "ReadOnly"}, "222222222222": {"Admin"}}
-	c := fakeSSO(t, two, roles)
-	input := func(interactive bool, stdin io.Reader, opts, existing map[string]string) (platform.LoginInput, *bytes.Buffer) {
-		var stderr bytes.Buffer
-		return platform.LoginInput{Interactive: interactive, Options: opts, Existing: existing, Stdin: stdin, Stdout: &bytes.Buffer{}, Stderr: &stderr}, &stderr
-	}
-
-	// Non-interactive, several accounts.
-	in, stderr := input(false, refusingReader{t}, nil, nil)
-	_, _, err := chooseAccount(ctx, c, "tok", in, in.IO(ctx))
-	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set account_id=<id>") || !strings.Contains(err.Error(), "111111111111 (Dev)") || !strings.Contains(err.Error(), "222222222222 (Prod)") {
-		t.Errorf("several accounts = %v, want a usage error listing them", err)
-	}
-	if stderr.Len() != 0 {
-		t.Errorf("several accounts printed %q", stderr.String())
-	}
-	in, _ = input(false, refusingReader{t}, map[string]string{"account_id": "222222222222"}, nil)
-	if id, _, err := chooseAccount(ctx, c, "tok", in, in.IO(ctx)); err != nil || id != "222222222222" {
-		t.Errorf("--set account_id = %q, %v", id, err)
-	}
-	in, _ = input(false, refusingReader{t}, nil, map[string]string{metaAccountID: "222222222222"})
-	if id, _, err := chooseAccount(ctx, c, "tok", in, in.IO(ctx)); err != nil || id != "222222222222" {
-		t.Errorf("account of the previous login = %q, %v", id, err)
-	}
-	in, _ = input(false, refusingReader{t}, nil, map[string]string{metaAccountID: "999999999999"})
-	if _, _, err := chooseAccount(ctx, c, "tok", in, in.IO(ctx)); !errors.Is(err, app.ErrUsage) {
-		t.Errorf("previous account no longer accessible = %v, want a usage error", err)
-	}
-	in, _ = input(false, refusingReader{t}, map[string]string{"account_id": "333333333333"}, nil)
-	if _, _, err := chooseAccount(ctx, c, "tok", in, in.IO(ctx)); err == nil || !strings.Contains(err.Error(), "111111111111 (Dev)") {
-		t.Errorf("--set account_id that is not accessible = %v, want an error listing the accessible ones", err)
-	}
-	one := fakeSSO(t, two[:1], roles)
-	in, _ = input(false, refusingReader{t}, nil, nil)
-	if id, _, err := chooseAccount(ctx, one, "tok", in, in.IO(ctx)); err != nil || id != "111111111111" {
-		t.Errorf("the only account = %q, %v", id, err)
-	}
-
-	// Non-interactive, roles.
-	in, stderr = input(false, refusingReader{t}, nil, nil)
-	_, err = chooseRole(ctx, c, "tok", "111111111111", in, in.IO(ctx))
-	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set role_name=<name>") || !strings.Contains(err.Error(), "Admin, ReadOnly") {
-		t.Errorf("several roles = %v, want a usage error listing them", err)
-	}
-	if stderr.Len() != 0 {
-		t.Errorf("several roles printed %q", stderr.String())
-	}
-	in, _ = input(false, refusingReader{t}, map[string]string{"role_name": "ReadOnly"}, nil)
-	if r, err := chooseRole(ctx, c, "tok", "111111111111", in, in.IO(ctx)); err != nil || r != "ReadOnly" {
-		t.Errorf("--set role_name = %q, %v", r, err)
-	}
-	in, _ = input(false, refusingReader{t}, nil, map[string]string{metaRoleName: "ReadOnly"})
-	if r, err := chooseRole(ctx, c, "tok", "111111111111", in, in.IO(ctx)); err != nil || r != "ReadOnly" {
-		t.Errorf("role of the previous login = %q, %v", r, err)
-	}
-	in, _ = input(false, refusingReader{t}, nil, nil)
-	if r, err := chooseRole(ctx, c, "tok", "222222222222", in, in.IO(ctx)); err != nil || r != "Admin" {
-		t.Errorf("the only role = %q, %v", r, err)
-	}
-
-	// Interactive: both are asked.
-	in, stderr = input(true, strings.NewReader("2\n"), nil, nil)
-	if id, _, err := chooseAccount(ctx, c, "tok", in, in.IO(ctx)); err != nil || id != "222222222222" || !strings.Contains(stderr.String(), "Account") {
-		t.Errorf("interactive account = %q, %v (stderr %q)", id, err, stderr.String())
-	}
-	in, stderr = input(true, strings.NewReader("ReadOnly\n"), nil, nil)
-	if r, err := chooseRole(ctx, c, "tok", "111111111111", in, in.IO(ctx)); err != nil || r != "ReadOnly" || !strings.Contains(stderr.String(), "Role") {
-		t.Errorf("interactive role = %q, %v (stderr %q)", r, err, stderr.String())
 	}
 }
 

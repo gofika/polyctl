@@ -94,7 +94,7 @@ Completion knows your profiles (`--profile`, `auth rename`), platform names (`au
 #    "default"; later logins add their platform to it while it is the only one.
 polyctl auth login cloudflare
 polyctl auth login namecom
-polyctl auth login aws --set method=sso --set start_url=https://acme.awsapps.com/start --set sso_region=us-east-1
+polyctl auth login aws          # sign in to the AWS console in the browser, as `aws login` does
 
 #    A second project gets its own profile
 polyctl auth login cloudflare --profile acme
@@ -153,7 +153,7 @@ Status lines go to stderr and results to stdout, so `polyctl dns list example.co
 | [AWS](docs/platforms/aws.md) | AWS commands and IAM permissions |
 | [GCP](docs/platforms/gcp.md) | Google Cloud commands and roles |
 | [Alibaba Cloud](docs/platforms/aliyun.md) | Alibaba Cloud commands and RAM permissions |
-| [FAQ](docs/faq.md) | Why an AWS IAM Identity Center login expires, where its session duration is set, and the logins that do not expire |
+| [FAQ](docs/faq.md) | Why an AWS console login expires, where its session duration is set, and the logins that do not expire |
 | [Development](docs/development.md) | Project layout, inventory schema, local CI, releasing, roadmap |
 
 ## License

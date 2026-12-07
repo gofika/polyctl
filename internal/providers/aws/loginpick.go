@@ -10,13 +10,12 @@ import (
 	"strings"
 
 	"github.com/gofika/polyctl/internal/platform"
-	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // sharedProfile is a profile of the shared AWS files.
 type sharedProfile struct {
 	name, region string
-	// kinds says how it gets credentials: sso, role, process, keys.
+	// kinds says how it gets credentials: sso, login, role, process, keys.
 	kinds []string
 }
 
@@ -97,6 +96,8 @@ func sharedProfiles() []sharedProfile {
 				}
 			case "sso_session", "sso_start_url":
 				addKind(cur, "sso")
+			case "login_session":
+				addKind(cur, "login")
 			case "role_arn":
 				addKind(cur, "role")
 			case "credential_process":
@@ -125,7 +126,7 @@ func homeCandidates(prev string) ([]string, error) {
 	profiles := sharedProfiles()
 	if len(profiles) == 0 {
 		config, credentials := sharedFiles()
-		return nil, fmt.Errorf("%w: no AWS profile in %s or %s: create one with `aws configure` (an access key) or `aws configure sso` (IAM Identity Center), or log in with another method", platform.ErrNotFound, config, credentials)
+		return nil, fmt.Errorf("%w: no AWS profile in %s or %s: create one with `aws login` (the AWS console), `aws configure` (an access key) or `aws configure sso` (IAM Identity Center), or log in with another method", platform.ErrNotFound, config, credentials)
 	}
 	var out []string
 	add := func(name string) {
@@ -141,46 +142,4 @@ func homeCandidates(prev string) ([]string, error) {
 		add(p.name)
 	}
 	return out, nil
-}
-
-// identityCenterRegions are the commercial regions offered for the
-// Identity Center instance; another one can be typed.
-var identityCenterRegions = []string{
-	"us-east-1", "us-east-2", "us-west-1", "us-west-2", "af-south-1", "ap-east-1", "ap-south-1", "ap-south-2",
-	"ap-southeast-1", "ap-southeast-2", "ap-southeast-3", "ap-southeast-4", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3",
-	"ca-central-1", "ca-west-1", "eu-central-1", "eu-central-2", "eu-west-1", "eu-west-2", "eu-west-3", "eu-south-1", "eu-south-2",
-	"eu-north-1", "il-central-1", "me-south-1", "me-central-1", "sa-east-1",
-}
-
-// askSSORegion asks for the region of the Identity Center instance in the
-// interactive flow: a list of the commercial regions, def preselected, or
-// "Another region..." typed and checked.
-func askSSORegion(in platform.LoginInput, io *prompt.IO, def string) (string, error) {
-	var opts []prompt.Option
-	for _, r := range identityCenterRegions {
-		opts = append(opts, prompt.Option{Label: r, Value: r})
-	}
-	known := false
-	for _, r := range identityCenterRegions {
-		known = known || r == def
-	}
-	if !known && def != "" {
-		opts = append([]prompt.Option{{Label: def, Value: def}}, opts...)
-	}
-	const other = "\x00other"
-	opts = append(opts, prompt.Option{Label: "Another region...", Value: other})
-	v, err := in.Select(io, "Identity Center region", opts, def)
-	if err != nil || v != other {
-		return v, err
-	}
-	for {
-		r, err := io.Required("Identity Center region (such as eu-west-1)")
-		if err != nil {
-			return "", err
-		}
-		if validRegionName(strings.TrimSpace(r)) {
-			return strings.TrimSpace(r), nil
-		}
-		io.Err.Write([]byte("not a region name such as eu-west-1\n"))
-	}
 }

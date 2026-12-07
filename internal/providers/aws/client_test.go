@@ -350,11 +350,15 @@ func TestOpenRejectsIncompleteProfiles(t *testing.T) {
 	if !errors.Is(err, platform.ErrUnauthorized) {
 		t.Fatalf("expected ErrUnauthorized for missing keys, got %v", err)
 	}
-	_, err = p.Open(context.Background(), platform.Profile{Name: "x", Platform: platform.AWS, Metadata: map[string]string{metaMethod: methodSSO, metaAccountID: "1", metaRoleName: "r"}, Secret: map[string]string{
-		secretAccessToken: "t", secretTokenExpiresAt: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
+	_, err = p.Open(context.Background(), platform.Profile{Name: "x", Platform: platform.AWS, Metadata: map[string]string{metaMethod: methodConsole, metaAccountID: "1"}, Secret: map[string]string{
+		secretAccessKeyID: "ASIA", secretSecretAccessKey: "s", secretSessionToken: "t", secretExpiresAt: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
 	}})
 	if !errors.Is(err, platform.ErrUnauthorized) {
-		t.Fatalf("expected ErrUnauthorized for an expired SSO token without refresh token, got %v", err)
+		t.Fatalf("expected ErrUnauthorized for an expired console login without refresh token, got %v", err)
+	}
+	_, err = p.Open(context.Background(), platform.Profile{Name: "x", Platform: platform.AWS, Metadata: map[string]string{metaMethod: methodSSO, metaAccountID: "1", "role_name": "r"}, Secret: map[string]string{"access_token": "t"}})
+	if !errors.Is(err, platform.ErrUnauthorized) || !strings.Contains(err.Error(), "polyctl auth login aws --profile x") {
+		t.Fatalf("expected ErrUnauthorized asking to log in again for a removed IAM Identity Center login, got %v", err)
 	}
 	_, err = p.Open(context.Background(), platform.Profile{Name: "x", Platform: platform.AWS, Metadata: map[string]string{}})
 	if !errors.Is(err, platform.ErrUnauthorized) {

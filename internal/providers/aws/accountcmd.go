@@ -33,8 +33,8 @@ of every sync, list and lookup.`,
   polyctl aws account list    list the accounts
   polyctl aws account enable  choose the enabled accounts`,
 			`--account <aws-profile|account-id> on a resource command still reaches a
-disabled account, for that one call. A login made with SSO or access
-keys works on its one account.`),
+disabled account, for that one call. A login made with the AWS console
+or access keys works on its one account.`),
 	}
 	cmd.AddCommand(accountListCmd(rt), accountCurrentCmd(rt), accountEnableCmd(rt), accountDisableCmd(rt))
 	return cmd
@@ -177,7 +177,7 @@ func accountGrid(rows []accountRow) output.Grid {
 type currentAccount struct {
 	Profile string `json:"profile" yaml:"profile"`
 	Method  string `json:"method" yaml:"method"`
-	// Account is the one account of a login made with SSO or access keys,
+	// Account is the one account of a login made with the console or access keys,
 	// when known.
 	Account  string   `json:"account_id,omitempty" yaml:"account_id,omitempty"`
 	Disabled []string `json:"disabled_accounts" yaml:"disabled_accounts"`
@@ -216,7 +216,7 @@ func accountCurrentCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docAccounts,
 			`Show the login method and the disabled accounts of the AWS login of
 every profile (of --profile alone when given), one row per profile, and
-the account of a login made with SSO or access keys.`,
+the account of a login made with the AWS console or access keys.`,
 			`This reads the local configuration only, so it works with --offline too.
 The enabled accounts are all the others: "account list" shows them.`),
 		Example: `  polyctl aws account current
@@ -255,7 +255,7 @@ func bookRows(rows []accountRow) []app.AccountRow {
 
 // accountLogin opens the profile login of a command that changes its
 // accounts, with its rows (live, or from the memo with --offline). A login
-// made with SSO or access keys has one account: nothing to choose.
+// made with the console or access keys has one account: nothing to choose.
 func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*app.AccountBook, app.Coverage, error) {
 	profile, err := rt.ProfileFor(platform.AWS)
 	if err != nil {
