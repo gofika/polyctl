@@ -135,6 +135,14 @@ func (rt *Runtime) ProfileHolding(ctx context.Context, id platform.ID, ref strin
 	return p, nil
 }
 
+// SettleProfile makes profile the answer of ProfileFor(id) for the rest of
+// the run: a command that found which profile holds what it names (the
+// one resource a routed list works on, ListRunEUnless) uses that profile
+// in its later steps and renders its rows under it.
+func (rt *Runtime) SettleProfile(id platform.ID, profile string) {
+	rt.settleProfile(id, profile)
+}
+
 // settleProfile makes profile the answer of ProfileFor(id) for the rest of
 // the run.
 func (rt *Runtime) settleProfile(id platform.ID, profile string) {
@@ -351,7 +359,9 @@ func ListRunE(rt *Runtime, id platform.ID, run func(cmd *cobra.Command, args []s
 
 // ListRunEUnless is ListRunE for a list with a filter that names one
 // resource (--instance, --volume, --lb): while routed reports true, that
-// resource finds its own profile and run runs once.
+// resource finds its own profile and run runs once. run settles that
+// profile (SettleProfile) before it renders: the rows carry it, and with
+// several profiles and no --profile nothing asks for one.
 func ListRunEUnless(rt *Runtime, id platform.ID, routed func() bool, run func(cmd *cobra.Command, args []string) error) func(cmd *cobra.Command, args []string) error {
 	list := ListRunE(rt, id, run)
 	return func(cmd *cobra.Command, args []string) error {

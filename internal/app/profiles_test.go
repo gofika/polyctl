@@ -319,4 +319,14 @@ func TestListRunEUnless(t *testing.T) {
 	if err := run(&cobra.Command{}, nil); err != nil || strings.Join(strings.Fields(h.stdout.String()), "") != `[{"profile":"b","name":"x"}]` {
 		t.Errorf("routed json: %v\n%s", err, h.stdout)
 	}
+	// Without --profile, the profile the resource settles is the rows'
+	// profile, not a question or an ambiguity.
+	h = newHarness(t, app.Flags{Output: "json"}, nil)
+	run = app.ListRunEUnless(h.rt, platform.NameCom, func() bool { return true }, func(*cobra.Command, []string) error {
+		h.rt.SettleProfile(platform.NameCom, "b")
+		return h.rt.Render([]map[string]string{{"name": "x"}}, nil)
+	})
+	if err := run(&cobra.Command{}, nil); err != nil || strings.Join(strings.Fields(h.stdout.String()), "") != `[{"profile":"b","name":"x"}]` {
+		t.Errorf("routed json without --profile: %v\n%s", err, h.stdout)
+	}
 }
