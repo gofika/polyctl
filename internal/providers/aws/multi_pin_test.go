@@ -110,3 +110,16 @@ func TestDefaultAccountNamedDisabledIsKept(t *testing.T) {
 		t.Error("the default account counts as disabled")
 	}
 }
+
+func TestWhoamiNamesTheDisabledAccounts(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	h.setMeta(metaDisabledAccounts, acctProd)
+	c, _, err := openClient(context.Background(), h.rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := c.Verify(context.Background())
+	if err != nil || id.Extra[metaDisabledAccounts] != acctProd || id.Extra["accounts"] != "" {
+		t.Errorf("Verify = %+v, %v", id, err)
+	}
+}
