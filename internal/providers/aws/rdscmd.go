@@ -436,6 +436,8 @@ type dbView struct {
 	SecurityGroups     []string `json:"security_groups" yaml:"security_groups"`
 	// CreatedAt is RFC 3339, "" while AWS has not set it.
 	CreatedAt string `json:"created_at" yaml:"created_at"`
+	// Account is the AWS account of the instance, when known.
+	Account string `json:"account_id,omitempty" yaml:"account_id,omitempty"`
 }
 
 // dbDetail is the output of `rds instance get`.
@@ -543,7 +545,7 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			set := inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResDBInstance}
 			listRegion := ""
 			rows, cached, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, err := openProfile(ctx, rt, profile)
+				c, err := openLogin(ctx, rt)
 				if err != nil {
 					return nil, err
 				}
@@ -570,17 +572,21 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			out := []dbView{}
 			seen := map[string]bool{}
+			view := viewOf(ctx, rt, profile, listRegion)
 			for _, r := range rows {
 				var d dbInstance
 				if err := r.Decode(&d); err != nil {
 					return fmt.Errorf("decode cached RDS instance %s: %w", r.ID, err)
 				}
+				if d.Account == "" {
+					d.Account = rowAccount(r)
+				}
 				key := dbKey(d.Account, d.Region, d.ID)
-				if d.ID == "" || seen[key] {
+				if d.ID == "" || seen[key] || !view.keep(d.Account) {
 					continue
 				}
 				seen[key] = true
-				if listRegion != "" && d.Region != listRegion {
+				if want := view.regionOf(d.Account, region != ""); want != "" && d.Region != want {
 					continue
 				}
 				if state != "" && d.Status != state {
@@ -594,7 +600,9 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 						continue
 					}
 				}
-				out = append(out, dbViewOf(profile, d))
+				dv := dbViewOf(profile, d)
+				dv.Account = d.Account
+				out = append(out, dv)
 			}
 			slices.SortFunc(out, func(a, b dbView) int { return strings.Compare(a.ID+"|"+a.Region, b.ID+"|"+b.Region) })
 			// The region is a column of the table, or in its heading when
@@ -607,7 +615,13 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 				rt.Infof("no RDS instances via %s", where)
 				title = ""
 			}
-			return rt.RenderTitled(title, out, func() output.Grid { return dbListGrid(out) })
+			return rt.RenderTitled(title, out, func() output.Grid {
+				accounts := make([]string, len(out))
+				for i, d := range out {
+					accounts[i] = d.Account
+				}
+				return view.withAccounts(dbListGrid(out), accounts)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&state, "state", "", "only instances in this RDS status, such as available or stopped")

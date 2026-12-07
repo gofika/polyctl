@@ -388,10 +388,12 @@ type volumeRow struct {
 	InstanceID   string `json:"instance_id" yaml:"instance_id"`
 	InstanceName string `json:"instance_name" yaml:"instance_name"`
 	Device       string `json:"device" yaml:"device"`
+	// Account is the AWS account of the volume, when known.
+	Account string `json:"account_id,omitempty" yaml:"account_id,omitempty"`
 }
 
 func volumeRowOf(profile string, v volumeInfo, names map[string]string) volumeRow {
-	r := volumeRow{ID: v.ID, Name: v.Name, Profile: profile, Region: v.Region, AZ: v.AZ, Size: v.Size, Type: v.Type, Iops: v.Iops,
+	r := volumeRow{ID: v.ID, Name: v.Name, Profile: profile, Account: v.Account, Region: v.Region, AZ: v.AZ, Size: v.Size, Type: v.Type, Iops: v.Iops,
 		Throughput: v.Throughput, State: v.State}
 	for _, a := range v.Attachments {
 		if a.State == string(ec2types.VolumeAttachmentStateDetached) {
@@ -596,27 +598,49 @@ inventory.`,
 				}
 				region = c.regionOr(region)
 			}
-			vols, err := c.listVolumes(ctx, region, filters)
+			explicit := region != "" || instance != ""
+			// Every enabled account is asked (the account of the instance
+			// with --instance), each in --region or the region of its
+			// profile.
+			found, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]volumeRow, error) {
+				r := region
+				if !explicit {
+					r = ac.regionOr("")
+				}
+				vols, err := ac.listVolumes(ctx, r, filters)
+				if err != nil {
+					return nil, err
+				}
+				infos := make([]volumeInfo, 0, len(vols))
+				for _, v := range vols {
+					storeVolume(ctx, rt, profile, ac, r, v)
+					info := volumeFrom(r, v)
+					info.Account = ac.ownerAccount(ctx)
+					infos = append(infos, info)
+				}
+				names := instanceNamesOf(ctx, rt, ac, r, infos...)
+				var out []volumeRow
+				for _, v := range infos {
+					out = append(out, volumeRowOf(profile, v, names))
+				}
+				return out, nil
+			})
 			if err != nil {
 				return err
 			}
-			infos := make([]volumeInfo, 0, len(vols))
-			for _, v := range vols {
-				storeVolume(ctx, rt, profile, c, region, v)
-				infos = append(infos, volumeFrom(region, v))
-			}
-			names := instanceNamesOf(ctx, rt, c, region, infos...)
-			rows := []volumeRow{}
-			for _, v := range infos {
-				rows = append(rows, volumeRowOf(profile, v, names))
+			rows := append([]volumeRow{}, found...)
+			v := viewOf(ctx, rt, profile, region)
+			where := regionWhere(profile, region)
+			if c.multi() && !explicit {
+				where = "aws/" + profile
 			}
 			title := ""
 			if len(rows) == 0 {
-				rt.Infof("no matching volumes in %s via aws/%s", region, profile)
+				rt.Infof("no matching volumes via %s", where)
 			} else {
-				title = listTitle(len(rows), "volume", "volumes", regionWhere(profile, region), false)
+				title = listTitle(len(rows), "volume", "volumes", where, false)
 			}
-			return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGrid(rows) })
+			return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
 		},
 	}
 	cmd.Flags().StringVar(&instance, "instance", "", "only the volumes attached to this instance, <name|id>")
@@ -633,12 +657,14 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 	if err != nil {
 		return err
 	}
+	explicit := region != ""
 	if region == "" {
 		region = profileRegion(rt, profile)
 	}
+	view := viewOf(ctx, rt, profile, region)
 	accounts := []config.AccountRef{{Profile: profile, Platform: platform.AWS}}
 	hits, err := volumeInventoryHits(ctx, rt, accounts, "volumes", false, func(v volumeInfo) bool {
-		if region != "" && v.Region != region || f.State != "" && v.State != f.State || f.AZ != "" && v.AZ != f.AZ {
+		if want := view.regionOf(v.Account, explicit); want != "" && v.Region != want || f.State != "" && v.State != f.State || f.AZ != "" && v.AZ != f.AZ {
 			return false
 		}
 		if f.Name != "" {
@@ -655,18 +681,32 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 		return err
 	}
 	rows := []volumeRow{}
+	v := view
 	for _, h := range hits {
 		rows = append(rows, volumeRowOf(profile, h.v, nil))
 	}
 	slices.SortFunc(rows, func(a, b volumeRow) int { return strings.Compare(a.ID, b.ID) })
 	where := regionWhere(profile, region)
+	if v.multi() {
+		where = "aws/" + profile
+	}
 	title := listTitle(len(rows), "volume", "volumes", where, true)
 	if len(rows) == 0 {
 		rt.Infof("volumes via %s (local inventory)", where)
 		rt.Infof("no matching volumes via %s", where)
 		title = ""
 	}
-	return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGrid(rows) })
+	return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
+}
+
+// volumeListGridOf is volumeListGrid with the account of each volume when
+// the login covers several accounts.
+func volumeListGridOf(v accountView, rows []volumeRow) output.Grid {
+	accounts := make([]string, len(rows))
+	for i, r := range rows {
+		accounts[i] = r.Account
+	}
+	return v.withAccounts(volumeListGrid(rows), accounts)
 }
 
 // ----------------------------------------------------------------- get

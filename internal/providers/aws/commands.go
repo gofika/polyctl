@@ -316,7 +316,7 @@ records and nameservers.`,
 			}
 			set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResZone}
 			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, _, err := openClient(ctx, rt)
+				c, err := openLogin(ctx, rt)
 				if err != nil {
 					return nil, err
 				}
@@ -330,17 +330,24 @@ records and nameservers.`,
 				return err
 			}
 			res := zoneResult{Profile: profName, Cached: cached, Zones: make([]platform.Zone, 0, len(rows))}
+			view := viewOf(cmd.Context(), rt, profName, "")
+			var accounts []string
 			for _, r := range rows {
 				var z platform.Zone
 				if err := r.Decode(&z); err != nil {
 					return fmt.Errorf("decode cached zone %s: %w", r.ID, err)
 				}
+				account := extraAccount(z.Extra, r.ParentID)
+				if !view.keep(account) {
+					continue
+				}
 				res.Zones = append(res.Zones, z)
+				accounts = append(accounts, account)
 			}
 			if cached {
 				rt.Infof("%s via aws/%s (local inventory)", output.Count(len(res.Zones), "hosted zone", "hosted zones"), profName)
 			}
-			return rt.Render(res, func() output.Grid { return zoneGrid(res.Zones) })
+			return rt.Render(res, func() output.Grid { return view.withAccounts(zoneGrid(res.Zones), accounts) })
 		},
 	}
 }
@@ -915,7 +922,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			}
 			set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResDomain}
 			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, _, err := openClient(ctx, rt)
+				c, err := openLogin(ctx, rt)
 				if err != nil {
 					return nil, err
 				}
@@ -929,17 +936,24 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				return err
 			}
 			res := domainResult{Profile: profName, Cached: cached, Domains: make([]platform.Domain, 0, len(rows))}
+			view := viewOf(cmd.Context(), rt, profName, "")
+			var accounts []string
 			for _, r := range rows {
 				var d platform.Domain
 				if err := r.Decode(&d); err != nil {
 					return fmt.Errorf("decode cached domain %s: %w", r.ID, err)
 				}
+				account := extraAccount(d.Extra, r.ParentID)
+				if !view.keep(account) {
+					continue
+				}
 				res.Domains = append(res.Domains, d)
+				accounts = append(accounts, account)
 			}
 			if cached {
 				rt.Infof("%s via aws/%s (local inventory)", output.Count(len(res.Domains), "registered domain", "registered domains"), profName)
 			}
-			return rt.Render(res, func() output.Grid { return domainGrid(res.Domains) })
+			return rt.Render(res, func() output.Grid { return view.withAccounts(domainGrid(res.Domains), accounts) })
 		},
 	}
 }
@@ -1115,6 +1129,16 @@ func instanceGrid(instances []instanceInfo) output.Grid {
 	return g
 }
 
+// instanceGridOf is instanceGrid with the account of each instance when
+// the login covers several accounts; the zone then says the region.
+func instanceGridOf(v accountView, instances []instanceInfo) output.Grid {
+	accounts := make([]string, len(instances))
+	for i, in := range instances {
+		accounts[i] = in.Account
+	}
+	return v.withAccounts(instanceGrid(instances), accounts)
+}
+
 func ec2Cmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ec2",
@@ -1191,20 +1215,33 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 					return err
 				}
 				res.Region = c.regionOr(region)
-				if res.Instances, err = c.listInstancesFiltered(cmd.Context(), res.Region, filters); err != nil {
+				// Every enabled account is asked, each in --region or in
+				// the region of its profile.
+				if res.Instances, err = sweepAccounts(cmd.Context(), c, func(ctx context.Context, ac *client) ([]instanceInfo, error) {
+					got, err := ac.listInstancesFiltered(ctx, ac.regionOr(region), filters)
+					for i := range got {
+						got[i].Account = ac.ownerAccount(ctx)
+					}
+					return got, err
+				}); err != nil {
 					return err
+				}
+				v := viewOf(cmd.Context(), rt, profName, res.Region)
+				where := regionWhere(profName, res.Region)
+				if c.multi() && region == "" {
+					where = "aws/" + profName
 				}
 				title := ""
 				if len(res.Instances) == 0 {
-					rt.Infof("no matching instances in %s via aws/%s", res.Region, profName)
+					rt.Infof("no matching instances via %s", where)
 				} else {
-					title = listTitle(len(res.Instances), "instance", "instances", regionWhere(profName, res.Region), false)
+					title = listTitle(len(res.Instances), "instance", "instances", where, false)
 				}
-				return rt.RenderTitled(title, res, func() output.Grid { return instanceGrid(res.Instances) })
+				return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 			}
 			set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResInstance}
 			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, _, err := openClient(ctx, rt)
+				c, err := openLogin(ctx, rt)
 				if err != nil {
 					return nil, err
 				}
@@ -1218,28 +1255,40 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 			if res.Region == "" {
 				res.Region = profileRegion(rt, profName)
 			}
-			// The inventory holds the instances of every enabled region;
-			// the list shows those of the profile's region.
+			// The inventory holds the instances of every enabled region of
+			// every enabled account; the list shows those of the region of
+			// the profile of each account.
+			v := viewOf(cmd.Context(), rt, profName, res.Region)
 			for _, r := range rows {
 				var i instanceInfo
 				if err := r.Decode(&i); err != nil {
 					return fmt.Errorf("decode cached instance %s: %w", r.ID, err)
 				}
-				if res.Region == "" {
-					res.Region = i.Region
+				if i.Account == "" {
+					i.Account = rowAccount(r)
 				}
-				if i.Region != "" && i.Region != res.Region {
+				if !v.keep(i.Account) {
+					continue
+				}
+				if res.Region == "" {
+					res.Region, v.region = i.Region, i.Region
+				}
+				if want := v.regionOf(i.Account, false); i.Region != "" && i.Region != want {
 					continue
 				}
 				res.Instances = append(res.Instances, i)
+			}
+			where := regionWhere(profName, res.Region)
+			if v.multi() {
+				where = "aws/" + profName
 			}
 			// The same title whether the inventory or the platform answered;
 			// an empty answer of the platform is the Empty text alone.
 			title := ""
 			if cached || len(res.Instances) > 0 {
-				title = listTitle(len(res.Instances), "instance", "instances", regionWhere(profName, res.Region), cached)
+				title = listTitle(len(res.Instances), "instance", "instances", where, cached)
 			}
-			return rt.RenderTitled(title, res, func() output.Grid { return instanceGrid(res.Instances) })
+			return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 		},
 	}
 	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)

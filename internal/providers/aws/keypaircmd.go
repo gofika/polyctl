@@ -61,6 +61,7 @@ fingerprint and the creation time of each.`,
 				return err
 			}
 			kps := []keyPairInfo{}
+			var view accountView
 			where := region
 			if region != "" {
 				if rt.Flags.Offline {
@@ -76,20 +77,27 @@ fingerprint and the creation time of each.`,
 			} else {
 				set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResKeyPair}
 				rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
-					c, _, err := openClient(ctx, rt)
+					c, err := openLogin(ctx, rt)
 					if err != nil {
 						return nil, err
 					}
 					where = c.region
-					return c.keyPairResources(ctx, c.region)
+					return c.Sync(ctx, platform.ResKeyPair)
 				})
 				if err != nil {
 					return err
 				}
+				view = viewOf(cmd.Context(), rt, profName, "")
 				for _, r := range rows {
 					var k keyPairInfo
 					if err := r.Decode(&k); err != nil {
 						return fmt.Errorf("decode cached key pair %s: %w", r.ID, err)
+					}
+					if k.Account == "" {
+						k.Account = rowAccount(r)
+					}
+					if !view.keep(k.Account) {
+						continue
 					}
 					if where == "" {
 						where = k.Region
@@ -108,7 +116,13 @@ fingerprint and the creation time of each.`,
 					rt.Infof("no key pairs via aws/%s", profName)
 				}
 			}
-			return rt.Render(kps, func() output.Grid { return keyPairGrid(kps) })
+			return rt.Render(kps, func() output.Grid {
+				accounts := make([]string, len(kps))
+				for i, k := range kps {
+					accounts[i] = k.Account
+				}
+				return view.withAccounts(keyPairGrid(kps), accounts)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
