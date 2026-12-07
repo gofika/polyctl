@@ -241,3 +241,66 @@ func TestInstanceEnsureOpensTheLoginPort(t *testing.T) {
 		t.Errorf("again wrote %v", f2.writes)
 	}
 }
+
+func TestInstanceAccessCommand(t *testing.T) {
+	h, f, det := accessHarness(t)
+	me := platform.SourceIdentity()
+	in := f.addVM("i-1", "web-1", instStopped, "t", "vpc-1", "vsw-b")
+
+	// In scripts the instance is required; --ip must be an address.
+	if err := h.run("ecs", "instance", "access"); err == nil || !strings.Contains(err.Error(), "accepts 1 arg") {
+		t.Errorf("no argument = %v", err)
+	}
+	if err := h.run("ecs", "instance", "access", "web-1", "--ip", "nope"); !errors.Is(err, app.ErrUsage) {
+		t.Errorf("--ip nope = %v", err)
+	}
+
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	g := f.bastion("polyctl-bastion-ssh")
+	if g == nil {
+		t.Fatal("no group")
+	}
+	want := "security-group/polyctl-bastion-ssh created login port tcp:22 of polyctl instances\n" +
+		"security-group/polyctl-bastion-ssh/rule created tcp:22 from 203.0.113.7/32 (" + me + ")\n" +
+		"instance/web-1 updated"
+	if got := accessRows(reportOf(t, h)); got != want {
+		t.Errorf("access:\n%s\nwant\n%s", got, want)
+	}
+	if groups := in["SecurityGroupIds"].(map[string]any)["SecurityGroupId"].([]string); !slices.Equal(groups, []string{"sg-1", g.ID}) {
+		t.Errorf("groups = %v", groups)
+	}
+
+	// Again: nothing is written.
+	f.writes = nil
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai"); err != nil {
+		t.Fatal(err)
+	}
+	if got := accessRows(reportOf(t, h)); !strings.Contains(got, "rule unchanged") || len(f.writes) != 0 {
+		t.Errorf("again = %v:\n%s", f.writes, got)
+	}
+
+	// --ip: that address replaces this machine's entry.
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai", "--ip", "198.51.100.4"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.ruleSources(g.ID, "22"); !slices.Equal(got, []string{"198.51.100.4/32=" + me}) {
+		t.Errorf("--ip rules = %v", got)
+	}
+
+	// Detection fails: an error naming --ip.
+	det.err = errors.New("timeout")
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai"); err == nil || errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--ip") {
+		t.Errorf("no address = %v", err)
+	}
+	det.err = nil
+
+	// An instance without room for another group: refused, nothing written.
+	full := f.addVM("i-2", "web-2", instRunning, "t", "vpc-1", "vsw-b")
+	full["SecurityGroupIds"] = map[string]any{"SecurityGroupId": []string{"sg-1", "sg-2", "sg-3", "sg-4", "sg-5"}}
+	f.writes = nil
+	if err := h.run("ecs", "instance", "access", "web-2", "--region", "cn-shanghai"); err == nil || !strings.Contains(err.Error(), "quota") || len(f.writes) != 0 {
+		t.Errorf("full = %v, writes %v", err, f.writes)
+	}
+}

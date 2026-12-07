@@ -107,6 +107,7 @@ aliyun ecs instance resize <name|id> --type <type|size> [--start[=false]] [--yes
 aliyun ecs instance start <name|id> [--wait] [--timeout 10m] [--region <r>]
 aliyun ecs instance stop <name|id> [--force] [--yes] [--wait] [--timeout 10m] [--region <r>]
 aliyun ecs instance password <name|id> [--region <r>]
+aliyun ecs instance access <name|id> [--ip <addr>] [--region <r>]
 aliyun ecs instance ssh-key list <name|id> [--user <name>] [--region <r>]
 aliyun ecs instance ssh-key add <name|id> (--ssh-key <public key> | --ssh-key-file <path>) [--user <name>] [--region <r>]
 aliyun ecs instance ssh-key remove <name|id> (--fingerprint SHA256:... | --ssh-key <key> | --ssh-key-file <path>) [--user <name>] [--yes] [--region <r>]
@@ -186,7 +187,7 @@ aliyun cas certificate delete (<cert-id> | --expired) [--force] [--region <r>]..
 
 Instances are given by id (`i-...`) or name. Names are compared case-sensitively.
 
-**Lookup.** Without `--region`, `get`, `start`, `stop`, `delete`, `reboot`, `resize` and `ssh-key` find the instance in the local inventory of every selected account (synced once if it is not there) and then read it live. With `--region` every enabled account of every profile (or of `--profile`, or the account of `--account`) is asked in that region directly; several that hold it are a list on a terminal and exit code 5 in scripts.
+**Lookup.** Without `--region`, `get`, `start`, `stop`, `delete`, `reboot`, `resize`, `ssh-key` and `access` find the instance in the local inventory of every selected account (synced once if it is not there) and then read it live. With `--region` every enabled account of every profile (or of `--profile`, or the account of `--account`) is asked in that region directly; several that hold it are a list on a terminal and exit code 5 in scripts.
 
 **`get`** shows `NAME`, `ID`, `REGION`, `TYPE`, `STATUS`, `PUBLIC_IP`, `PRIVATE_IP` and `EIP`. JSON: `{"name", "id", "profile", "region", "zone", "type", "status", "public_ip", "private_ip", "eip": {"allocation_id", "ip"} | null, "vpc_id", "vswitch_id", "security_group_ids", "key_pair", "created_at", "cached"}`. The public address is the instance's own one, else that of its EIP; the private address is the primary address of its network interface. With `--offline` it shows the inventory (exit code 6 if the instance is not there).
 
@@ -227,6 +228,8 @@ Instances are given by id (`i-...`) or name. Names are compared case-sensitively
 - The login port is opened as in `create` (`--access=false` turns it off): a new instance is launched in the bastion group of the VPC (created in a VPC this run creates too); an existing instance gets it through `JoinSecurityGroup`, keeping its other groups.
 - Rows: `key-pair/<name>`, `vpc/<name>`, `vswitch/<name>`, `security-group/<name>`, `security-group/<name>/rule`, `security-group/polyctl-bastion-ssh` (`-rdp`) and its `/rule` rows, `instance/<name>`, `instance/<name> status`, `eip/<name>`. `-o json` adds `"result": {"instance_id", "public_ip"}`.
 - The default group name `sg-common` looks like an id: in the `ecs security-group` commands, address it by its id.
+
+**`access <name|id>` `[--ip <addr>]`** (shared behaviour in [Instances](../instances.md#opening-the-login-port)) opens SSH (Windows: RDP) of an existing instance to this machine's public IP: the bastion group of the instance's VPC gets this machine's entry and joins the instance next to its other groups (`JoinSecurityGroup`; the instance may be stopped). An instance in 5 groups already (the default quota) is exit code 1 before anything changes; an instance outside a VPC is exit code 7. RAM actions: `ecs:DescribeInstances`, `ecs:DescribeSecurityGroups`, `ecs:DescribeSecurityGroupAttribute`, `ecs:CreateSecurityGroup`, `ecs:TagResources`, `ecs:AuthorizeSecurityGroup`, `ecs:RevokeSecurityGroup`, `ecs:JoinSecurityGroup` (all in `AliyunECSFullAccess`); `create` and `ensure` need the same ones unless `--access=false`.
 
 ### SSH keys
 
