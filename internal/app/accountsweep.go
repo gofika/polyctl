@@ -147,10 +147,21 @@ func NewAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what
 // kind: "key pair") named ref, which exists tells: the account itself when
 // s has one, else every account is asked, several at a time. One holder is
 // used, several are ambiguous (a pick on a terminal, exit code 5 in
-// scripts, naming the flag), none is not found (exit code 4).
+// scripts, naming the flag), none is not found (exit code 4). When none
+// holds it and an account could not be asked, whether it exists is not
+// known: that account's error is returned, not "not found".
 func FindAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what, ref string, exists func(ctx context.Context, c C) (bool, error)) (C, error) {
-	c, _, err := findHolder(ctx, rt, s, what, ref, exists)
+	c, failed, err := findHolder(ctx, rt, s, what, ref, exists)
+	if errors.Is(err, platform.ErrNotFound) && failed != nil {
+		return c, cannotTell(failed, what, ref)
+	}
 	return c, err
+}
+
+// cannotTell is the error of a lookup of what named ref that found nothing
+// while an account failed with failed.
+func cannotTell(failed error, what, ref string) error {
+	return fmt.Errorf("%w; cannot tell whether %s %q exists", failed, what, ref)
 }
 
 // findHolder is FindAccount that also returns, when nothing was found, the
@@ -204,7 +215,7 @@ func EnsureAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], w
 	c, failed, err := findHolder(ctx, rt, s, what, ref, exists)
 	if errors.Is(err, platform.ErrNotFound) && len(s.Accounts) > 1 {
 		if failed != nil {
-			return zero, fmt.Errorf("%w; cannot tell whether %s %q exists", failed, what, ref)
+			return zero, cannotTell(failed, what, ref)
 		}
 		return NewAccount(ctx, rt, s, "the new "+what, empty)
 	}

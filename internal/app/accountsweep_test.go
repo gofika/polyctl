@@ -81,3 +81,30 @@ func TestAnyAccountHoldsReportsAFailureWhenNothingIsFound(t *testing.T) {
 		t.Errorf("nowhere = %v, %v", ok, err)
 	}
 }
+
+// A find that reaches nothing while an account failed is that account's
+// error, not "not found": whether the thing exists is not known.
+func TestFindAccountReportsAFailureWhenNothingIsFound(t *testing.T) {
+	t.Setenv(app.EnvNonInteractive, "1")
+	rt := app.New(app.Flags{}, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	expired := errors.New("sso session expired")
+	s := app.AccountScope[string]{
+		Label:    "aws/p",
+		Open:     func(_ context.Context, id string) (string, error) { return id, nil },
+		Who:      func(c string) (string, string) { return c, c },
+		Accounts: []platform.ReachAccount{{ID: "111"}, {ID: "222"}},
+	}
+	_, err := app.FindAccount(context.Background(), rt, s, "VPC", "net", func(_ context.Context, c string) (bool, error) {
+		if c == "111" {
+			return false, expired
+		}
+		return false, nil
+	})
+	if !errors.Is(err, expired) || errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "cannot tell") {
+		t.Errorf("find with 111 failing = %v", err)
+	}
+	_, err = app.FindAccount(context.Background(), rt, s, "VPC", "net", func(context.Context, string) (bool, error) { return false, nil })
+	if !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("find of nothing = %v, want not found", err)
+	}
+}
