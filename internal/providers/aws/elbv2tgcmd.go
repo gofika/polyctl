@@ -144,6 +144,8 @@ every time.`,
 				if s, lb, err = resolveLB(ctx, rt, lbRef, region); err != nil {
 					return err
 				}
+				// The rows are those of the load balancer's profile.
+				rt.SettleProfile(platform.AWS, s.profile)
 				lbID = lb.ID
 			} else {
 				var err error

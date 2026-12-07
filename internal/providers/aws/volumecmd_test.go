@@ -296,3 +296,33 @@ func TestVolumeCreateWaitNotVisibleYet(t *testing.T) {
 		t.Errorf("report = %+v", c)
 	}
 }
+
+// A list routed by --instance, with two AWS profiles and no --profile,
+// lists in the instance's profile without asking or failing as ambiguous
+// (exit code 5): each row carries that profile.
+func TestListByInstanceWithTwoProfiles(t *testing.T) {
+	for _, c := range []struct {
+		harness func(*testing.T, app.Flags) *awsHarness
+		args    []string
+		rows    int
+	}{
+		{newVolumeHarness, []string{"ec2", "volume", "list", "--instance", "site-xz7"}, 2},
+		{newSGHarness, []string{"ec2", "security-group", "list", "--instance", "site-xz7"}, 2},
+	} {
+		h := c.harness(t, app.Flags{})
+		h.addProfile(t)
+		if err := h.run(c.args...); err != nil {
+			t.Fatalf("%v: %v\n%s", c.args, err, h.stderr.String())
+		}
+		var rows []map[string]any
+		h.jsonOut(&rows)
+		if len(rows) != c.rows {
+			t.Errorf("%v: %d rows, want %d", c.args, len(rows), c.rows)
+		}
+		for _, r := range rows {
+			if r["profile"] != "lab" {
+				t.Errorf("%v: row %v, want profile lab", c.args, r)
+			}
+		}
+	}
+}

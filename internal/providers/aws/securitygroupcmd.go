@@ -463,6 +463,8 @@ number of ingress rules of each.`,
 				if err != nil {
 					return err
 				}
+				// The rows are those of the instance's profile.
+				rt.SettleProfile(platform.AWS, l.profile)
 				where = "aws/" + l.profile + "/" + l.region + " (instance " + l.name() + ")"
 				if filter.IDs = instanceGroupIDs(l.inst); len(filter.IDs) > 0 {
 					if sgs, err = l.c.ListSecurityGroups(ctx, l.region, filter); err != nil {

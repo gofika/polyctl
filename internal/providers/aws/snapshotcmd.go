@@ -107,6 +107,10 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 				default:
 					return err
 				}
+				if profile != "" {
+					// The rows are those of the volume's profile.
+					rt.SettleProfile(platform.AWS, profile)
+				}
 			}
 			// Without a volume, every enabled account of the login is
 			// asked, each in its region (or --region).

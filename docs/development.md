@@ -205,6 +205,7 @@ A platform list command (`zone list`, `instance list`, `account list`, ...) cove
 - **json and yaml** are one array of rows (`output.Rows`), by profile, each row an object starting with `"profile"`. A row type that has a `profile` field keeps its own. A result that is an object around its rows implements `output.Listed` (`ListRows() any`): its rows are printed, each with the scalar fields of the object (`cached`, `region`) unless the row has them; the object level is not printed. Do not render a new wrapper object around rows: return the rows, or a `Listed` result.
 - **Tables** are one table (`output.MergeGrids`): a `PROFILE` context column first when the rows are of several profiles (an `ACCOUNT` context column is then a part of it, `Grid.Under`), none when they are of one. The heading line is the titles of the profiles joined by `; `.
 - The shape is the same with one profile, with `--profile`, and on the routed path of `ListRunEUnless`, so a script written for one profile keeps working when a second one is added.
+- On the routed path, the resource finds its profile itself (inventory, live lookup), not through `rt.ProfileFor`: the run calls `rt.SettleProfile(id, profile)` with that profile before it renders, or the rows have no profile and, with several profiles and no `--profile`, the list fails as ambiguous (exit code 5) or asks on a terminal.
 
 ## Local CI
 
