@@ -62,6 +62,9 @@ type fakeCompute struct {
 	subnets     map[string][]*compute.Subnetwork
 	projectMeta map[string]*compute.Metadata
 	firewalls   map[string]*compute.Firewall // project/name
+	// firewallRace, when set, runs (under the lock) before the next
+	// firewall insert checks for an existing rule: another run's insert.
+	firewallRace func()
 	// forwardingRules are listed by the aggregated list, per project, as
 	// given (global rules have no region).
 	forwardingRules map[string][]*compute.ForwardingRule

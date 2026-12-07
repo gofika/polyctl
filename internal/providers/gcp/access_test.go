@@ -350,6 +350,32 @@ func TestInstanceCreateLoginPortDenyRules(t *testing.T) {
 	}
 }
 
+// A bastion rule another run inserted between this run's read and its
+// insert: this machine's entry is added to it.
+func TestInstanceAccessInsertRace(t *testing.T) {
+	h, _ := accessHarness(t, app.Flags{}, nil)
+	me := platform.SourceIdentity()
+	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "203.0.113.10")
+	h.gce.mu.Lock()
+	h.gce.firewallRace = func() {
+		h.gce.firewalls["proj/polyctl-bastion-ssh"] = &compute.Firewall{Name: "polyctl-bastion-ssh",
+			Network: apiBase + "projects/proj/global/networks/default", Direction: dirIngress, Priority: defaultFirewallPriority,
+			Allowed:      []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"22"}}},
+			SourceRanges: []string{"198.51.100.2/32"}, TargetTags: []string{"polyctl-bastion-ssh"},
+			Description: "polyctl access: bob@pc=198.51.100.2/32",
+			SelfLink:    apiBase + "projects/proj/global/firewalls/polyctl-bastion-ssh"}
+	}
+	h.gce.mu.Unlock()
+	if err := h.run("compute", "instance", "access", "web-1"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	fw := h.gce.firewall("polyctl-bastion-ssh")
+	if !slices.Equal(fw.SourceRanges, []string{"198.51.100.2/32", "203.0.113.7/32"}) || !strings.Contains(fw.Description, me+"=203.0.113.7/32") ||
+		!slices.Contains(tagsOf(h.gce.instance("us-central1-a", "web-1")), "polyctl-bastion-ssh") {
+		t.Errorf("rule = %+v", fw)
+	}
+}
+
 // A bastion rule whose allowed list no longer covers the login port is
 // refused before anything is written, not reported as open.
 func TestInstanceAccessRuleOnAnotherPort(t *testing.T) {

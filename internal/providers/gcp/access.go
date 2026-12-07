@@ -275,9 +275,34 @@ func (a *gceAccess) CreateGroup(ctx context.Context, name string, port int, entr
 		Description:  platform.FormatAccessMapWithin(entries, maxAccessDescription),
 	}
 	if err := a.c.insertFirewall(ctx, fw, true); err != nil {
-		return "", err
+		if !alreadyExists(err) {
+			return "", err
+		}
+		// Another run created the rule since FindGroup read none: add
+		// this machine's entries to it, as to a rule found.
+		have, ferr := a.c.findFirewall(ctx, a.ruleName)
+		if ferr != nil || have == nil || lastSegment(have.Network) != a.network {
+			return "", err
+		}
+		g, gerr := a.group(have, name, port)
+		if gerr != nil {
+			return "", gerr
+		}
+		d := platform.DiffAccess(g.Entries, platform.AccessSource{Owner: ownerOf(entries), Sources: sourcesOf(entries)})
+		if !d.Changes() {
+			return g.ID, nil
+		}
+		return g.ID, a.UpdateGroup(ctx, *g, port, d.Add, d.Remove)
 	}
 	return a.ruleName, nil
+}
+
+// ownerOf is the owner of entries one machine wants.
+func ownerOf(entries []platform.AccessEntry) string {
+	if len(entries) == 0 {
+		return ""
+	}
+	return entries[0].Owner
 }
 
 // UpdateGroup writes the whole list at once (the port is never closed in

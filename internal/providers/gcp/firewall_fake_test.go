@@ -38,6 +38,10 @@ func (f *fakeCompute) handleFirewalls(w http.ResponseWriter, r *http.Request, pr
 				apiError(w, fakeErr{400, "invalid", err.Error()})
 				return
 			}
+			if race := f.firewallRace; race != nil {
+				f.firewallRace = nil
+				race()
+			}
 			if f.firewalls[prefix+fw.Name] != nil {
 				apiError(w, fakeErr{409, "alreadyExists", "The resource 'projects/" + project + "/global/firewalls/" + fw.Name + "' already exists"})
 				return
