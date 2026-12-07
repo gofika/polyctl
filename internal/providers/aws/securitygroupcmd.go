@@ -76,6 +76,12 @@ func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgS
 			return s, nil
 		}
 	}
+	if ref != "" {
+		// The profile whose inventory holds the group.
+		if _, err := rt.ProfileHolding(ctx, platform.AWS, ref, platform.ResSecurityGroup); err != nil {
+			return nil, err
+		}
+	}
 	c, prof, err := openClient(ctx, rt)
 	if err != nil {
 		return nil, err

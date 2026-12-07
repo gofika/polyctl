@@ -312,7 +312,7 @@ func resolveDB(ctx context.Context, rt *app.Runtime, ref, region string) (*locat
 	}
 	match, endpoint := dbMatcher(ref, region)
 	if region != "" && !endpoint {
-		profile, err := rt.ProfileFor(platform.AWS)
+		profile, err := rt.ProfileHolding(ctx, platform.AWS, ref, platform.ResDBInstance)
 		if err != nil {
 			return nil, err
 		}

@@ -205,6 +205,12 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string) (*lbSco
 		return s.c.FindLoadBalancer(ctx, s.region, ref)
 	}
 	if region != "" || isELBARN(ref, "loadbalancer") {
+		if !isELBARN(ref, "loadbalancer") {
+			// The profile whose inventory holds the name.
+			if _, err := rt.ProfileHolding(ctx, platform.AWS, ref, platform.ResLoadBalancer); err != nil {
+				return nil, nil, err
+			}
+		}
 		s, err := openELBScope(ctx, rt, region, ref)
 		if err != nil {
 			return nil, nil, err

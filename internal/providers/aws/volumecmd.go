@@ -274,7 +274,7 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 	}
 	if isVolumeID(ref) {
 		if region != "" {
-			profile, err := rt.ProfileFor(platform.AWS)
+			profile, err := rt.ProfileHolding(ctx, platform.AWS, ref, platform.ResVolume)
 			if err != nil {
 				return nil, err
 			}
