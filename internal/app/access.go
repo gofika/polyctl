@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -383,10 +385,39 @@ func ParseAccessIP(s string) (netip.Addr, error) {
 	return a.Unmap().WithZone(""), nil
 }
 
+// accessOwnerFile, in the config directory, keeps the name of this
+// machine's entries.
+const accessOwnerFile = "access-owner"
+
+// AccessOwner is the name of this machine's entries: the one stored in the
+// config directory, else platform.SourceIdentity(), stored there on first
+// use. A hostname that changes from one network to another (macOS without
+// a set HostName takes one from DHCP) must not leave the entries of the
+// earlier name behind, open and never replaced.
+func (rt *Runtime) AccessOwner() string {
+	dir, err := rt.ConfigDir()
+	if err != nil {
+		return platform.SourceIdentity()
+	}
+	path := filepath.Join(dir, accessOwnerFile)
+	if b, err := os.ReadFile(path); err == nil {
+		if owner := platform.AccessOwner(string(b)); owner != "" {
+			return owner
+		}
+	}
+	owner := platform.SourceIdentity()
+	if err := os.MkdirAll(dir, 0o700); err == nil {
+		if err := os.WriteFile(path, []byte(owner+"\n"), 0o600); err != nil {
+			rt.Infof("warning: cannot store the name of this machine's entries in %s: %v", path, err)
+		}
+	}
+	return owner
+}
+
 // AccessSource is this machine and its public addresses: ip when given
 // (--ip), else the detected ones.
 func (rt *Runtime) AccessSource(ctx context.Context, ip string) (platform.AccessSource, error) {
-	owner := platform.SourceIdentity()
+	owner := rt.AccessOwner()
 	if ip != "" {
 		a, err := ParseAccessIP(ip)
 		if err != nil {
