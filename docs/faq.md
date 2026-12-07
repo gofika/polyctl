@@ -5,6 +5,7 @@ Questions that come up when using polyctl, by platform.
 - [AWS: why does the IAM Identity Center login expire, and how long does it last?](#aws-why-does-the-iam-identity-center-login-expire-and-how-long-does-it-last)
 - [AWS: where is the session duration set?](#aws-where-is-the-session-duration-set)
 - [AWS: can I log in once and keep using it?](#aws-can-i-log-in-once-and-keep-using-it)
+- [AWS: how do I work on several AWS accounts?](#aws-how-do-i-work-on-several-aws-accounts)
 
 ## AWS: why does the IAM Identity Center login expire, and how long does it last?
 
@@ -49,3 +50,7 @@ Not with IAM Identity Center: 90 days is the longest session, and after it a new
 | `method=profile` | as the profile of `~/.aws/config` it names | Nothing is gained when that profile is an IAM Identity Center one: its session has the same duration. |
 
 See [Accounts: AWS](accounts.md#aws) for the login flows.
+
+## AWS: how do I work on several AWS accounts?
+
+Log in once with `--set method=profile`: the login works on every AWS account the profiles of `~/.aws/config` and `~/.aws/credentials` reach, and the profile you choose is only the default, where new resources go. `polyctl aws account list` shows the accounts, `polyctl aws account disable <aws-profile|account-id>` keeps one out, and `--account <aws-profile|account-id>` names one for a single command. See [AWS: Accounts](platforms/aws.md#accounts). A login made with IAM Identity Center or access keys works on its one account: log in under several polyctl profiles for several of them.

@@ -450,7 +450,7 @@ Each platform has its own subtree: `cloudflare` (alias `cf`), `namecom`, `godadd
 
 - **Account**: `--profile` (it must have an account on that platform, otherwise exit code 3) > `current_profile` (if it has one) > the only profile that has one > an error listing the candidates (exit code 5).
 - **Cache**: list commands honour `--refresh` / `--offline` as the neutral commands do; writes always go to the platform.
-- **`<platform> whoami`** checks the credentials against the platform and prints `profile`, `platform` and `identity` (`account`, `user`, `extra`). On GCP `account` is the default project and on Cloudflare the default account; `extra.disabled_projects` / `extra.disabled_accounts` hold the ids of the disabled ones, comma-separated, when there are any. It needs the network (exit code 6 with `--offline`); credentials that no longer work are exit code 3.
+- **`<platform> whoami`** checks the credentials against the platform and prints `profile`, `platform` and `identity` (`account`, `user`, `extra`). On GCP `account` is the default project and on Cloudflare the default account; on AWS the account of the login, and `extra.accounts` says how many accounts a login made with an AWS profile works on; `extra.disabled_projects` / `extra.disabled_accounts` hold the ids of the disabled ones, comma-separated, when there are any. It needs the network (exit code 6 with `--offline`); credentials that no longer work are exit code 3.
 
 The same operation has the same verb and shape on every platform:
 
