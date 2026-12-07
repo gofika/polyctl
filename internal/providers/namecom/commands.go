@@ -478,6 +478,12 @@ func newDomainAutorenewCmd(rt *app.Runtime) *cobra.Command {
 		Args:      app.ArgsOrInteractive(rt, 2, nil),
 		ValidArgs: []string{"on", "off"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// A bad on|off is a usage error before anything is read.
+			if len(args) > 1 {
+				if _, err := app.ParseOnOff(args[1]); err != nil {
+					return err
+				}
+			}
 			args, err := rt.DomainArg(cmd.Context(), args, platform.NameCom, platform.ResDomain, nil)
 			if err != nil {
 				return err
@@ -497,13 +503,9 @@ func newDomainAutorenewCmd(rt *app.Runtime) *cobra.Command {
 				}
 				args = append(args, v)
 			}
-			var enabled bool
-			switch strings.ToLower(args[1]) {
-			case "on", "enable", "true":
-				enabled = true
-			case "off", "disable", "false":
-			default:
-				return app.UsageErrf("expected on or off, got %q", args[1])
+			enabled, err := app.ParseOnOff(args[1])
+			if err != nil {
+				return err
 			}
 			c, p, err := open(cmd.Context(), rt)
 			if err != nil {

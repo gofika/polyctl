@@ -75,6 +75,19 @@ func RecordLabel(r platform.Record, more ...string) string {
 	return prompt.Cells(append([]string{r.Name, r.Type, r.Value, ttl, proxied}, more...)...)
 }
 
+// ParseOnOff reads the on|off argument of a switch: on, true, yes or
+// enable switch it on; off, false, no or disable switch it off. Anything
+// else is a usage error.
+func ParseOnOff(s string) (bool, error) {
+	switch strings.ToLower(s) {
+	case "on", "true", "yes", "enable":
+		return true, nil
+	case "off", "false", "no", "disable":
+		return false, nil
+	}
+	return false, UsageErrf("expected on or off, got %q", s)
+}
+
 // PickOnOff asks to switch something on or off, the opposite of the
 // current state (nil: unknown) preselected; it returns "on" or "off".
 func (rt *Runtime) PickOnOff(title string, current *bool) (string, error) {
