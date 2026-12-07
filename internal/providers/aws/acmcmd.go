@@ -888,33 +888,49 @@ of the request, and keep them: ACM renews the certificate through them.`),
 					if rt.Flags.Offline {
 						return app.ErrOffline
 					}
-					if profile, err = rt.ProfileFor(platform.AWS); err != nil {
-						return err
-					}
-					if settings, err = acmDefaults(rt, profile); err != nil {
-						return err
-					}
-					kt := settings.keyTypes
-					if len(keyTypes) > 0 {
-						if kt, err = parseKeyTypes("--key-type", keyTypes); err != nil {
-							return err
-						}
-					}
-					scopes, err := scopesOf(ctx, rt, []config.AccountRef{{Profile: profile, Platform: platform.AWS}})
+					// Every account of every profile is asked in that region.
+					logins, err := awsAccounts(rt)
 					if err != nil {
 						return err
 					}
-					for _, sc := range scopes {
-						certs, err := sc.c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: kt})
+					var failure error
+					for _, login := range logins {
+						if settings, err = acmDefaults(rt, login.Profile); err != nil {
+							return err
+						}
+						kt := settings.keyTypes
+						if len(keyTypes) > 0 {
+							if kt, err = parseKeyTypes("--key-type", keyTypes); err != nil {
+								return err
+							}
+						}
+						scopes, err := scopesOf(ctx, rt, []config.AccountRef{login})
 						if err != nil {
 							return err
 						}
-						for _, cert := range certs {
-							storeCert(ctx, rt, profile, cert)
-							if certMatchesDomain(cert, domain) {
-								hits = append(hits, certHit{profile: profile, account: sc.account, cert: cert})
+						for _, sc := range scopes {
+							certs, err := sc.c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: kt})
+							if err != nil {
+								if len(logins) == 1 && len(scopes) == 1 {
+									return err
+								}
+								rt.Infof("warning: looking up the certificate of %s in %s: %v", domain, sc, err)
+								if failure == nil {
+									failure = fmt.Errorf("%s: %w", sc, err)
+								}
+								continue
+							}
+							for _, cert := range certs {
+								storeCert(ctx, rt, login.Profile, cert)
+								if certMatchesDomain(cert, domain) {
+									hits = append(hits, certHit{profile: login.Profile, account: sc.account, cert: cert})
+								}
 							}
 						}
+					}
+					if len(hits) == 0 && failure != nil {
+						// An account that could not be asked may hold it.
+						return fmt.Errorf("cannot tell where the certificate of %s is: %w", domain, failure)
 					}
 				} else {
 					accounts, err := awsAccounts(rt)
