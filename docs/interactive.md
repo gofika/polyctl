@@ -28,12 +28,12 @@ The help of the commands calls the two flows "on a terminal" (interactive) and "
 
 ## Missing input on a terminal
 
-- **Pick from a list.** A required argument with no default is offered as a list of candidates (from the platform, the local inventory or local files): type to filter, Enter to choose. Entries show what tells them apart (region or zone, status, fingerprint, expiry, account), and the sensible one is preselected (the current profile, the key pair holding your `~/.ssh` key, the opposite of a switch's current state).
+- **Pick from a list.** A required argument with no default is offered as a list of candidates (from the platform, the local inventory or local files): type to filter, Enter to choose. Entries show what tells them apart (region or zone, status, fingerprint, expiry, account), and the sensible one is preselected (the key pair holding your `~/.ssh` key, the opposite of a switch's current state).
 - **Aligned columns.** The facts of an entry are columns that start at the same position in every row; `-` stands for a fact an entry does not have (a record without a TTL), and a column no entry has a value for is not shown. A terminal too narrow for the padding shows the entries unpadded.
 - **Only usable candidates.** Only available or active items that fit the choices already made (region, zone, VPC, bucket). Deprecated or retired items and arm64 types or images are never listed.
 - **Create a new one.** Where polyctl can create the resource, the list ends with "Create a new ..." or "Import a new ...". New names are checked as you type; key pairs get no default name.
 - **Defaults are not asked.** Configured defaults (`defaults` in `config.yaml`, the profile's region or project, naming templates) and built-in defaults (disk size, instance type, image, TTL) are used silently.
-- **Ambiguity is a choice.** A name matching several resources, a domain owned by several accounts, or a platform in several profiles (none current) is asked about instead of exit code 5.
+- **Ambiguity is a choice.** A name matching several resources, a domain owned by several accounts, or a platform in several profiles is asked about instead of exit code 5.
 - **Values that cannot be listed** (a record value, an address or a name to find, a new hostname) are typed and checked as typed.
 - **Nothing to choose.** An empty list is `nothing to do: ...` and exit code 0 for a command acting on an existing resource; for a create it is a usage error (exit code 2) naming the flag.
 - **Leaving** with Esc, Ctrl-C or Ctrl-D prints `cancelled`, changes nothing and exits 0.
@@ -59,7 +59,7 @@ polyctl dns delete example.com www A --yes
 polyctl aliyun ecs instance stop i-0123456789 --yes
 
 # the same guarantees on your own terminal
-polyctl --non-interactive auth use            # usage error: auth use: <profile> is required
+polyctl --non-interactive auth logout         # usage error: --profile <name> is required
 POLYCTL_NON_INTERACTIVE=1 polyctl dns delete example.com www A
 #   usage error: confirmation required: pass --yes to proceed (would delete 2 records in zone example.com)
 ```
@@ -74,12 +74,11 @@ The usage error always names what is missing. The table covers accounts, the pla
 | --- | --- | --- |
 | `auth login` | the platform | `auth login <platform>` |
 | `auth login <platform> --set key=-` | the value of `key` (hidden for secrets) | the value on stdin, one line per `key=-` |
-| `auth login <platform>`, when only other profiles have the platform | re-authenticate one of them, add an account to the current profile, or a new profile | `--profile <name>` |
-| `auth use` | the profile | `auth use <profile>` |
+| `auth login <platform>`, with several profiles | "Log in to <platform> in which profile?": a profile, or "New profile..." and its name | `--profile <name>` (exit code 5 without it); a new name creates that profile |
 | `auth rename` | the profile, then the new name | `auth rename <old> <new>` |
 | `auth logout [platform]` | the accounts to remove, "Remove N entries?" and "Keep cached inventory?" (`--yes` skips both questions) | `--profile <name>`; `--keep-inventory` keeps the cache |
-| `auth manage` | everything, in a menu | not available: use `auth list`, `use`, `login`, `status`, `rename`, `logout --profile` |
-| any platform command, several profiles hold the platform and none is current | the profile (once per run) | `--profile <name>` |
+| `auth manage` | everything, in a menu | not available: use `auth list`, `login`, `status`, `rename`, `logout --profile` |
+| a platform command that is not a list, several profiles hold the platform and none holds what it names | the profile (once per run) | `--profile <name>` (exit code 5 without it) |
 | `auth login cloudflare` | with `CLOUDFLARE_API_TOKEN` set, whether to use that token (the accounts it sees shown, or that it is not valid or could not be verified), log in with the browser or enter another, the way taken without the variable preselected; else how to log in (`Approve polyctl in the browser`, preselected at a first login, or `Enter an API token`, each with what it covers; a re-login preselects the method of the account); the browser approval waits up to 5 minutes (`--no-browser` prints the URL); nothing about the accounts (every account the login sees is enabled, none is a default) | `CLOUDFLARE_API_TOKEN` or `--set token=-`; `--set account_id=<id>` for a token that cannot list its accounts; `--set disabled_accounts=<id>,<id>,...` to keep accounts out |
 | `auth login cloudflare --set method=token` | the API token | `CLOUDFLARE_API_TOKEN` or `--set token=-`, as above |
 | `auth login cloudflare --set method=oauth` | browser approval | not available: leave `--set method=oauth` out and pass `CLOUDFLARE_API_TOKEN` or `--set token=-` |

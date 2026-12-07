@@ -2,7 +2,7 @@
 
 Commands of `polyctl godaddy`: registered domains and the DNS records GoDaddy hosts for them.
 
-Profile selection: `--profile` (must have a GoDaddy account, else exit code 3) > `current_profile` (if it has one) > the only profile that has one > an error listing the candidates (exit code 5). Inventory types: `domain`, `zone`, `dns_record`.
+Profile selection: `--profile` (must have a GoDaddy account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, other commands ask or exit 5. Inventory types: `domain`, `zone`, `dns_record`.
 
 ## Commands
 

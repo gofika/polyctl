@@ -85,13 +85,13 @@ polyctl completion fish > ~/.config/fish/completions/polyctl.fish
 polyctl completion powershell | Out-String | Invoke-Expression
 ```
 
-Completion knows your profiles (`--profile`, `auth use`, `auth rename`), platform names (`auth login`, `auth logout`, `--platform`) and the indexed domains (the `<domain>` argument of `dns`, `domain` and `cert`). A bad setting (an unknown `POLYCTL_OUTPUT`, a broken `config.yaml`) does not break it: the script is still printed, and only the candidates read from the configuration are left out.
+Completion knows your profiles (`--profile`, `auth rename`), platform names (`auth login`, `auth logout`, `--platform`) and the indexed domains (the `<domain>` argument of `dns`, `domain` and `cert`). A bad setting (an unknown `POLYCTL_OUTPUT`, a broken `config.yaml`) does not break it: the script is still printed, and only the candidates read from the configuration are left out.
 
 ## Quick start
 
 ```sh
 # 1. Log in (secrets go to the keyring). The first login creates the profile
-#    "default" and makes it current; later logins add their platform to it.
+#    "default"; later logins add their platform to it while it is the only one.
 polyctl auth login cloudflare
 polyctl auth login namecom
 polyctl auth login aws --set method=sso --set start_url=https://acme.awsapps.com/start --set sso_region=us-east-1
