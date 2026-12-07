@@ -85,6 +85,15 @@ func Listen(path string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ListenState(path, state)
+}
+
+// ListenState is Listen with the state value chosen by the caller, for an
+// authorization server that expects state values of its own form.
+func ListenState(path, state string) (*Server, error) {
+	if state == "" {
+		return nil, errors.New("loopback: empty state")
+	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("start loopback listener: %w", err)
