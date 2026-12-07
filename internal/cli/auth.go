@@ -853,7 +853,8 @@ func identitySummary(id *platform.Identity) string {
 		// Extra["disabled_projects"] are the disabled projects of a Google
 		// Cloud account, whose Account is the default project;
 		// Extra["disabled_accounts"] the disabled accounts of a Cloudflare
-		// login, whose Account is the default account.
+		// login, or of an AWS login made with an AWS profile, whose Account
+		// is the default account.
 		note := disabledNote(id.Extra["disabled_projects"], id.Account)
 		if note == "" {
 			note = disabledNote(id.Extra["disabled_accounts"], id.Account)
