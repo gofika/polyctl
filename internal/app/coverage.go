@@ -127,6 +127,10 @@ func FinishCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Covera
 	if len(off) > 0 {
 		rt.Infof("disabled %s for %s", strings.Join(off, ", "), b.Label())
 	}
+	if i := slices.Index(on, def); i >= 0 {
+		rt.Infof("%s %s was disabled and is enabled again", b.Noun(), def)
+		on = slices.Delete(slices.Clone(on), i, i+1)
+	}
 	if len(on) > 0 {
 		rt.Infof("enabled %s for %s", strings.Join(on, ", "), b.Label())
 	}
@@ -136,12 +140,27 @@ func FinishCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Covera
 	return b.Render(ctx)
 }
 
+// CoverageReacher is a CoverageBook that tells whether its credentials
+// reach a place, which the syncs then cover whether it is the default or
+// not.
+type CoverageReacher interface {
+	Reaches(id string) bool
+}
+
+// UseCoverage is the end of use: def becomes the default, and is enabled
+// again when it was disabled (FinishCoverage).
+func UseCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Coverage, def string) error {
+	disabled := slices.DeleteFunc(slices.Clone(cur.Disabled), func(p string) bool { return p == def })
+	return FinishCoverage(ctx, rt, b, cur, def, disabled)
+}
+
 // SaveCoverage stores a new default and new disabled places for a login
 // (CoverageBook.Save). What the inventory cached of the places that are
 // disabled now is dropped (instance secrets stay). The cached sets of the
 // login are made due when a place was enabled again or the default
 // changed, so that the next read syncs what was added; a place that was
-// only disabled leaves them as they are, its rows being gone.
+// only disabled leaves them as they are, its rows being gone, and so does
+// a new default that a CoverageReacher reaches, which was covered already.
 func SaveCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Coverage, def string, disabled []string) error {
 	if err := b.Save(ctx, def, disabled); err != nil {
 		return err
@@ -162,7 +181,11 @@ func SaveCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Coverage
 			return err
 		}
 	}
-	if len(on) == 0 && def == cur.Default {
+	reached := false
+	if r, ok := b.(CoverageReacher); ok {
+		reached = r.Reaches(def)
+	}
+	if len(on) == 0 && (def == cur.Default || reached) {
 		return nil
 	}
 	return db.Expire(ctx, t.Platform, t.Profile)

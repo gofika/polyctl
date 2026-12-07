@@ -411,16 +411,7 @@ project that becomes the default is enabled again.`,
 					return err
 				}
 			}
-			var disabled []string
-			for _, p := range cur.Disabled {
-				if p != id {
-					disabled = append(disabled, p)
-				}
-			}
-			if len(disabled) != len(cur.Disabled) {
-				rt.Infof("project %s was disabled and is enabled again", id)
-			}
-			return finishProjects(ctx, rt, profile, currentProject{Profile: profile, Project: cur.Project, Disabled: disabled}, id, disabled)
+			return app.UseCoverage(ctx, rt, projectBook{rt, profile}, coverageOf(cur), id)
 		},
 	}
 	app.MarkNoDryRun(cmd)

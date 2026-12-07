@@ -391,6 +391,10 @@ func (b *accountBook) accountRefs(refs []string) ([]string, error) {
 	return out, nil
 }
 
+// Reaches reports whether a profile of the shared files reaches account
+// id (app.CoverageReacher).
+func (b *accountBook) Reaches(id string) bool { return b.reachable(id) }
+
 // reachable reports whether a row of the login reaches account id.
 func (b *accountBook) reachable(id string) bool {
 	return slices.ContainsFunc(b.rows, func(r accountRow) bool { return r.AccountID == id && !r.hidden })
@@ -485,21 +489,12 @@ the default is enabled again.`,
 				rt.Infof("account %s is already the default account of aws/%s", id, b.profile)
 				return b.Render(ctx)
 			}
-			var disabled []string
-			for _, a := range cur.Disabled {
-				if a != id {
-					disabled = append(disabled, a)
-				}
-			}
-			if len(disabled) != len(cur.Disabled) {
-				rt.Infof("account %s was disabled and is enabled again", id)
-			}
 			if id == cur.Default {
-				// Another profile of the default account: the accounts
-				// covered stay the same.
-				return app.FinishCoverage(ctx, rt, b, app.Coverage{Default: "", Disabled: cur.Disabled}, id, disabled)
+				// Another profile of the default account: it is the
+				// profile stored for the default that changes.
+				cur.Default = ""
 			}
-			return app.FinishCoverage(ctx, rt, b, app.Coverage{Default: cur.Default, Disabled: disabled}, id, disabled)
+			return app.UseCoverage(ctx, rt, b, cur, id)
 		},
 	}
 	app.MarkNoDryRun(cmd)
