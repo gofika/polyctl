@@ -72,8 +72,10 @@ func dbFatal(status string) bool {
 }
 
 // dbKey is the inventory id of an RDS instance: identifiers are unique per
-// account and region only.
-func dbKey(region, id string) string { return region + "/" + id }
+// account and region only, "<account>/<region>/<id>". Rows stored before
+// they carried their account have the id "<region>/<id>", which is also
+// the key when the account is not known.
+func dbKey(account, region, id string) string { return parentOf(account, region) + "/" + id }
 
 // rdsErr wraps an error of the RDS call action in region. A missing
 // instance maps to the not-found exit code, a denial to the
@@ -149,6 +151,9 @@ type dbInstance struct {
 	Tags               map[string]string `json:"tags,omitempty" yaml:"tags,omitempty"`
 	ClusterID          string            `json:"cluster_id,omitempty" yaml:"cluster_id,omitempty"`
 	PendingClass       string            `json:"pending_class,omitempty" yaml:"pending_class,omitempty"`
+	// Account is the AWS account of the row (empty in rows stored before
+	// a login covered several accounts).
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 // dbFrom converts an instance of the API. Every pointer may be nil (a new
@@ -195,7 +200,7 @@ func dbFrom(region string, db rdstypes.DBInstance) dbInstance {
 func (d dbInstance) resource() platform.Resource {
 	var s platform.IPSet
 	s.AddDNS(d.Endpoint)
-	return platform.Resource{Type: platform.ResDBInstance, ID: dbKey(d.Region, d.ID), Name: d.ID, ParentID: d.Region, Data: d, IPs: s.Refs()}
+	return platform.Resource{Type: platform.ResDBInstance, ID: dbKey(d.Account, d.Region, d.ID), Name: d.ID, ParentID: parentOf(d.Account, d.Region), Data: d, IPs: s.Refs()}
 }
 
 // dbInstanceResources lists the RDS instances of a region. RDS gives no

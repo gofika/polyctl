@@ -50,7 +50,7 @@ func instanceInfoOf(r inventory.Resource) instanceInfo {
 		in.Name = r.Name
 	}
 	if in.Region == "" {
-		in.Region = r.ParentID
+		_, in.Region = locationOf(r.ParentID)
 	}
 	return in
 }

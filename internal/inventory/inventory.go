@@ -91,8 +91,18 @@ func Open(path string) (*DB, error) {
 // cached for Google Cloud due, whose accounts cover every project their
 // credentials see since then (see expireGCPSets). Version 5 does the same
 // for Cloudflare, whose logins cover every account their credentials see
-// since then (see expireCloudflareSets).
-const dataVersion = 5
+// since then (see expireCloudflareSets). Version 6 does the same for AWS,
+// whose profile logins cover every account of the shared AWS files since
+// then and whose regional rows carry their account (see expireAWSSets).
+const dataVersion = 6
+
+// expireAWSSets makes every set cached for AWS due, keeping its rows: a
+// profile login used to cover the account of one AWS profile and covers
+// every account the profiles of the shared files reach now, and the
+// parents of the regional rows name their account ("<account>/<region>").
+// The next read of a set syncs it and rewrites the parents; until then,
+// and with --offline, its rows are served.
+const expireAWSSets = `UPDATE sync_state SET expires_at = 0 WHERE platform = 'aws'`
 
 // expireCloudflareSets makes every set cached for Cloudflare due, keeping
 // its rows: a login used to cover the accounts selected for it and covers
@@ -201,6 +211,11 @@ func migrateData(db *sql.DB) error {
 	}
 	if v < 5 {
 		if _, err := tx.Exec(expireCloudflareSets); err != nil {
+			return err
+		}
+	}
+	if v < 6 {
+		if _, err := tx.Exec(expireAWSSets); err != nil {
 			return err
 		}
 	}

@@ -94,6 +94,9 @@ type volumeInfo struct {
 	CreateTime  string             `json:"create_time,omitempty" yaml:"create_time,omitempty"`
 	Attachments []volumeAttachment `json:"attachments,omitempty" yaml:"attachments,omitempty"`
 	Tags        map[string]string  `json:"tags,omitempty" yaml:"tags,omitempty"`
+	// Account is the AWS account of the row (empty in rows stored before
+	// a login covered several accounts).
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 // volumeFrom converts a volume of the API.
@@ -124,7 +127,7 @@ func volumeFrom(region string, v ec2types.Volume) volumeInfo {
 }
 
 func (v volumeInfo) resource() platform.Resource {
-	return platform.Resource{Type: platform.ResVolume, ID: v.ID, Name: v.Name, ParentID: v.Region, Data: v}
+	return platform.Resource{Type: platform.ResVolume, ID: v.ID, Name: v.Name, ParentID: parentOf(v.Account, v.Region), Data: v}
 }
 
 // volumeName returns the Name tag of a volume.

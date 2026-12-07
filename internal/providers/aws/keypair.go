@@ -27,10 +27,13 @@ type keyPairInfo struct {
 	Fingerprint string `json:"fingerprint" yaml:"fingerprint"`
 	Created     string `json:"created" yaml:"created"`
 	Region      string `json:"region,omitempty" yaml:"region,omitempty"`
+	// Account is the AWS account of the row (empty in rows stored before
+	// a login covered several accounts).
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 func (k keyPairInfo) resource() platform.Resource {
-	return platform.Resource{Type: platform.ResKeyPair, ID: k.KeyPairID, Name: k.Name, Data: k}
+	return platform.Resource{Type: platform.ResKeyPair, ID: k.KeyPairID, Name: k.Name, ParentID: parentOf(k.Account, k.Region), Data: k}
 }
 
 // displayFingerprint is the fingerprint as the table shows it: an ED25519
