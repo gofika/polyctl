@@ -83,6 +83,17 @@ func openECSScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScop
 	return &ecsScope{c: c, profile: p.Name, region: c.regionOr(region), rt: rt}, nil
 }
 
+// openSGArgScope is openECSScope for a command on the security group named
+// by args[0], when given: in the profile whose inventory holds the group.
+func openSGArgScope(ctx context.Context, rt *app.Runtime, region string, args []string) (*ecsScope, error) {
+	if len(args) > 0 {
+		if _, err := rt.ProfileHolding(ctx, platform.Aliyun, args[0], platform.ResSecurityGroup); err != nil {
+			return nil, err
+		}
+	}
+	return openECSScope(ctx, rt, region)
+}
+
 // resolveVPC returns the VPC ref names (an id or a name) in the scope's
 // region: a missing one is not found (exit code 4), a name several VPCs
 // hold is ambiguous (exit code 5).
@@ -398,7 +409,7 @@ func sgGetCmd(rt *app.Runtime) *cobra.Command {
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			s, err := openECSScope(ctx, rt, region)
+			s, err := openSGArgScope(ctx, rt, region, args)
 			if err != nil {
 				return err
 			}
@@ -775,7 +786,7 @@ names, is not deleted: take the instances out or remove that rule first.`),
 					return err
 				}
 			}
-			s, err := openECSScope(ctx, rt, region)
+			s, err := openSGArgScope(ctx, rt, region, args)
 			if err != nil {
 				return err
 			}
@@ -877,7 +888,7 @@ whatever its priority or description, is reported unchanged.`,
 			if err := checkPriority(priority); err != nil {
 				return err
 			}
-			s, err := openECSScope(ctx, rt, region)
+			s, err := openSGArgScope(ctx, rt, region, args)
 			if err != nil {
 				return err
 			}
@@ -959,7 +970,7 @@ the group does not have is reported unchanged.`,
 					return app.UsageErrf("--rule-id is empty")
 				}
 			}
-			s, err := openECSScope(ctx, rt, region)
+			s, err := openSGArgScope(ctx, rt, region, args)
 			if err != nil {
 				return err
 			}
