@@ -233,225 +233,82 @@ func projectArgs(args []string) ([]string, error) {
 	return out, nil
 }
 
-// saveProjects stores a new default project and new disabled projects for
-// the profile's gcp account. What the inventory cached of the projects
-// that are disabled now is dropped (instance secrets stay). The cached
-// sets of the account are made due when a project was enabled again or
-// the default changed, so that the next read syncs what was added; a
-// project that was only disabled leaves them as they are, its rows being
-// gone.
-func saveProjects(ctx context.Context, rt *app.Runtime, profile, def string, disabled []string) error {
-	cfg, err := rt.ReloadConfig()
+// projectBook is what the coverage helpers of app need to know about the
+// projects of a profile's gcp account.
+type projectBook struct {
+	rt      *app.Runtime
+	profile string
+}
+
+func (b projectBook) Target() platform.Target {
+	return platform.Target{Platform: platform.GCP, Profile: b.profile}
+}
+func (projectBook) Noun() string    { return "project" }
+func (b projectBook) Label() string { return "gcp/" + b.profile }
+func (b projectBook) KeepOne() string {
+	return "an account needs one (to drop the account: polyctl auth logout gcp --profile " + b.profile + ")"
+}
+
+// Save stores the default project and the disabled projects in the
+// metadata of the account.
+func (b projectBook) Save(_ context.Context, def string, disabled []string) error {
+	cfg, err := b.rt.ReloadConfig()
 	if err != nil {
 		return err
 	}
-	a, err := cfg.Account(profile, platform.GCP)
+	a, err := cfg.Account(b.profile, platform.GCP)
 	if err != nil {
 		return fmt.Errorf("%w: %v", platform.ErrNotFound, err)
 	}
 	if a.Metadata == nil {
 		a.Metadata = map[string]string{}
 	}
-	beforeDef, before := strings.TrimSpace(a.Metadata[metaProject]), disabledProjects(a.Metadata)
 	setProjects(a.Metadata, def, disabled)
 	if err := cfg.Save(); err != nil {
 		return err
 	}
-	if _, err := rt.ReloadConfig(); err != nil {
-		return err
-	}
-	db, err := rt.DB()
+	_, err = b.rt.ReloadConfig()
+	return err
+}
+
+func (b projectBook) Render(context.Context) error {
+	cur, err := currentOf(b.rt, b.profile)
 	if err != nil {
 		return err
 	}
-	after := disabledProjects(a.Metadata)
-	for _, p := range after {
-		if !slices.Contains(before, p) {
-			if err := db.PurgeTree(ctx, platform.GCP, profile, p); err != nil {
-				return err
-			}
-		}
-	}
-	due := beforeDef != def
-	for _, p := range before {
-		due = due || !slices.Contains(after, p)
-	}
-	if !due {
-		return nil
-	}
-	return db.Expire(ctx, platform.GCP, profile)
+	return renderCurrent(b.rt, cur)
 }
 
-// projectDiff tells the projects that def and disabled disable (off) and
-// enable again (on) against cur, each sorted.
-func projectDiff(cur currentProject, def string, disabled []string) (off, on []string) {
-	for _, p := range disabled {
-		if p != def && !slices.Contains(cur.Disabled, p) && !slices.Contains(off, p) {
-			off = append(off, p)
-		}
-	}
-	for _, p := range cur.Disabled {
-		if p == def || !slices.Contains(disabled, p) {
-			on = append(on, p)
-		}
-	}
-	sort.Strings(off)
-	sort.Strings(on)
-	return off, on
+// coverageOf is the coverage of the account as cur says it.
+func coverageOf(cur currentProject) app.Coverage {
+	return app.Coverage{Default: cur.Project, Disabled: cur.Disabled}
 }
 
-// finishProjects is the common end of enable and disable: nothing to do
-// when def and disabled are what cur holds, the change report with
-// --dry-run (nothing is saved, purged or made due), and applyProjects
-// otherwise.
+// finishProjects is the common end of use, enable and disable
+// (app.FinishCoverage).
 func finishProjects(ctx context.Context, rt *app.Runtime, profile string, cur currentProject, def string, disabled []string) error {
-	off, on := projectDiff(cur, def, disabled)
-	if len(off)+len(on) == 0 && def == cur.Project {
-		return app.NothingToDof("the enabled projects and the default project of gcp/%s are unchanged", profile)
-	}
-	var changes []platform.Change
-	for _, p := range off {
-		changes = append(changes, app.ResourceChange("project", p, platform.Updated, "disabled"))
-	}
-	for _, p := range on {
-		changes = append(changes, app.ResourceChange("project", p, platform.Updated, "enabled"))
-	}
-	if def != cur.Project {
-		changes = append(changes, app.ResourceChange("project", def, platform.Updated, "default"))
-	}
-	if done, err := rt.WouldWrite(platform.Target{Platform: platform.GCP, Profile: profile}, changes...); done || err != nil {
-		return err
-	}
-	return applyProjects(ctx, rt, profile, cur, def, disabled)
+	return app.FinishCoverage(ctx, rt, projectBook{rt, profile}, coverageOf(cur), def, disabled)
 }
 
 // newDefaultProject tells the default project of an account whose
-// disabled projects become disabled: the one it has, unless that is among
-// them or --default (newDefault) names another. rest are the projects
-// that stay enabled, as far as the credentials tell. A default that is
-// disabled is replaced by --default, by the only project left or by the
-// answer on a terminal, and is a usage error otherwise, as is disabling
-// every project.
+// disabled projects become disabled (app.NewCoverageDefault).
 func newDefaultProject(rt *app.Runtime, profile string, cur currentProject, disabled, rest []string, newDefault string) (string, error) {
-	def := cur.Project
-	newDefault = strings.TrimSpace(newDefault)
-	gone := slices.Contains(disabled, def)
-	needDefault := func() error {
-		if len(rest) == 0 {
-			return app.UsageErrf("%s is the default project of gcp/%s: pass --default <id> to name the one that replaces it", cur.Project, profile)
-		}
-		return app.UsageErrf("%s is the default project of gcp/%s: pass --default <id> to name the one that replaces it (one of: %s)", cur.Project, profile, strings.Join(rest, ", "))
-	}
-	switch {
-	case gone && !rt.Flags.Offline && len(rest) == 0:
-		// Also the answer for credentials that cannot list projects:
-		// their account works on its default alone.
-		return "", app.UsageErrf("this would disable every project of gcp/%s; an account needs one (to drop the account: polyctl auth logout gcp --profile %s)", profile, profile)
-	case newDefault != "":
-		if err := checkProjectID(newDefault); err != nil {
-			return "", app.UsageErrf("--default: %v", err)
-		}
-		// With --offline the enabled projects are not known: any project
-		// that is not disabled is taken.
-		if slices.Contains(disabled, newDefault) || (!rt.Flags.Offline && !slices.Contains(rest, newDefault)) {
-			return "", app.UsageErrf("--default %s: not one of the projects that stay enabled%s", newDefault, listed(rest))
-		}
-		return newDefault, nil
-	case gone && len(rest) == 0:
-		return "", needDefault()
-	case gone && len(rest) == 1 && rt.Interactive():
-		return rest[0], nil
-	case gone:
-		var opts []prompt.Option
-		for _, p := range rest {
-			opts = append(opts, prompt.Option{Label: p, Value: p})
-		}
-		return rt.Choose(app.Choice{Title: "New default project", Options: opts, Arg: "--default", Missing: needDefault})
-	}
-	return def, nil
+	return app.NewCoverageDefault(rt, projectBook{rt, profile}, coverageOf(cur), disabled, rest, newDefault, checkProjectID)
 }
 
-// listed is " (a, b)" for the names of a message, "" when there are
-// none: with --offline, or with credentials that cannot list, the ones
-// that stay enabled are not known.
-func listed(names []string) string {
-	if len(names) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(names, ", ") + ")"
-}
-
-// pickProjects is enable without arguments on a terminal: one
-// list of every project the credentials see, and of the disabled ones
-// they do not, in which the enabled ones are ticked. What is ticked at
-// the end is enabled and the rest disabled; a default project that was
-// unticked is replaced as newDefaultProject says.
+// pickProjects is enable without arguments on a terminal
+// (app.PickCoverage), over every project the credentials see and the
+// disabled ones they do not.
 func pickProjects(ctx context.Context, rt *app.Runtime, profile string, cur currentProject, newDefault string) error {
 	rows, err := visibleRows(ctx, rt, profile)
 	if err != nil {
 		return err
 	}
-	var opts []prompt.Option
-	var ticked []string
+	items := make([]app.CoverageItem, 0, len(rows))
 	for _, r := range rows {
-		mark := ""
-		switch {
-		case r.Default:
-			mark = "default"
-		case r.hidden:
-			mark = "not visible"
-		}
-		opts = append(opts, prompt.Option{Label: prompt.Cells(r.ProjectID, r.Name, mark), Value: r.ProjectID})
-		if r.Enabled {
-			ticked = append(ticked, r.ProjectID)
-		}
+		items = append(items, app.CoverageItem{ID: r.ProjectID, Detail: r.Name, Enabled: r.Enabled, Default: r.Default, Hidden: r.hidden})
 	}
-	keep, err := rt.ChooseMany(app.Choice{Title: fmt.Sprintf("Enabled projects of gcp/%s (ticked: synced and searched)", profile),
-		Options: opts, Selected: ticked, Arg: "<project-id>", What: "project visible to gcp/" + profile})
-	if err != nil {
-		return err
-	}
-	// A project the credentials do not list cannot become the default
-	// here: ticking it only forgets that it was disabled.
-	var disabled, rest []string
-	for _, r := range rows {
-		switch {
-		case !slices.Contains(keep, r.ProjectID):
-			disabled = append(disabled, r.ProjectID)
-		case !r.hidden || r.Default:
-			rest = append(rest, r.ProjectID)
-		}
-	}
-	sort.Strings(rest)
-	def, err := newDefaultProject(rt, profile, cur, disabled, rest, newDefault)
-	if err != nil {
-		return err
-	}
-	return finishProjects(ctx, rt, profile, cur, def, disabled)
-}
-
-// applyProjects stores the default project and the disabled projects a
-// command arrived at, says what changed against cur and prints the
-// account as project current does.
-func applyProjects(ctx context.Context, rt *app.Runtime, profile string, cur currentProject, def string, disabled []string) error {
-	off, on := projectDiff(cur, def, disabled)
-	if err := saveProjects(ctx, rt, profile, def, disabled); err != nil {
-		return err
-	}
-	if len(off) > 0 {
-		rt.Infof("disabled %s for gcp/%s", strings.Join(off, ", "), profile)
-	}
-	if len(on) > 0 {
-		rt.Infof("enabled %s for gcp/%s", strings.Join(on, ", "), profile)
-	}
-	if def != cur.Project {
-		rt.Infof("project %s is now the default project of gcp/%s", def, profile)
-	}
-	cur, err := currentOf(rt, profile)
-	if err != nil {
-		return err
-	}
-	return renderCurrent(rt, cur)
+	return app.PickCoverage(ctx, rt, projectBook{rt, profile}, coverageOf(cur), items, newDefault, "<project-id>", checkProjectID)
 }
 
 // visibleRows reads the project rows of the profile's account for a
@@ -549,7 +406,7 @@ project that becomes the default is enabled again.`,
 			if len(disabled) != len(cur.Disabled) {
 				rt.Infof("project %s was disabled and is enabled again", id)
 			}
-			return applyProjects(ctx, rt, profile, currentProject{Profile: profile, Project: cur.Project, Disabled: disabled}, id, disabled)
+			return finishProjects(ctx, rt, profile, currentProject{Profile: profile, Project: cur.Project, Disabled: disabled}, id, disabled)
 		},
 	}
 	app.MarkNoDryRun(cmd)
