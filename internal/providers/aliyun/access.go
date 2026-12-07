@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,11 +46,27 @@ type ecsAccess struct {
 	// group this run creates is normal). ECS does not put an instance in
 	// groups of both types, so the bastion group must be of this one.
 	groupType string
+	// weighed are the ingress rules of the instance's groups with their
+	// policy and priority, read by InstanceGroups: ECS weighs the rules of
+	// all of an instance's groups together.
+	weighed []weighedRule
+}
+
+// weighedRule is a rule of one of the instance's groups as DeniedBy weighs
+// it.
+type weighedRule struct {
+	// group names the group as platform.AllowedBy does: its name, else
+	// its id.
+	group    string
+	rule     platform.SecurityGroupRule
+	drop     bool
+	priority int
 }
 
 var (
 	_ app.AccessBackend      = (*ecsAccess)(nil)
 	_ app.AccessSourceFilter = (*ecsAccess)(nil)
+	_ app.AccessDenier       = (*ecsAccess)(nil)
 )
 
 func (a *ecsAccess) AccessSource(src platform.AccessSource) (platform.AccessSource, error) {
@@ -64,6 +81,13 @@ func (a *ecsAccess) Kind() string { return "security-group" }
 
 func (a *ecsAccess) InstanceGroups(ctx context.Context) ([]platform.SecurityGroup, error) {
 	out := slices.Clone(a.planned)
+	a.weighed = nil
+	for _, g := range a.planned {
+		// This run writes them at the default priority.
+		for _, r := range g.Ingress {
+			a.weighed = append(a.weighed, weighedRule{group: g.Name, rule: r, priority: sgPriorityDefault})
+		}
+	}
 	if len(a.groups) == 0 {
 		return out, nil
 	}
@@ -84,8 +108,15 @@ func (a *ecsAccess) InstanceGroups(ctx context.Context) ([]platform.SecurityGrou
 			return nil, err
 		}
 		g := platform.SecurityGroup{ID: sg.ID, Name: sg.Name, VPC: sg.VPC, Region: a.s.region}
+		label := nameOr(sg.Name, sg.ID)
 		for _, r := range rules {
-			if pr, ok := platformRule(r); ok {
+			pr, ok := ruleOf(r)
+			if !ok {
+				continue
+			}
+			drop := r.Policy != "accept"
+			a.weighed = append(a.weighed, weighedRule{group: label, rule: pr, drop: drop, priority: rulePriority(r.Priority)})
+			if !drop {
 				g.Ingress = append(g.Ingress, pr)
 			}
 		}
@@ -94,12 +125,55 @@ func (a *ecsAccess) InstanceGroups(ctx context.Context) ([]platform.SecurityGrou
 	return out, nil
 }
 
+// rulePriority is the priority ECS gives a rule: 1 (first) when unset.
+func rulePriority(p int) int {
+	if p <= 0 {
+		return sgPriorityDefault
+	}
+	return p
+}
+
+// DeniedBy finds a drop rule of the instance's groups that blocks source
+// on port ahead of the accept rules of the group by that let it in (the
+// bastion rule, at the default priority, when ""): a lower priority number,
+// or the same one (a drop wins a tie).
+func (a *ecsAccess) DeniedBy(port int, source, by string) string {
+	p, err := netip.ParsePrefix(source)
+	if err != nil {
+		return ""
+	}
+	prio := sgPriorityDefault
+	if by != "" {
+		prio = -1
+		for _, w := range a.weighed {
+			if !w.drop && w.group == by && platform.RuleAllows(w.rule, port, p.Addr()) && (prio < 0 || w.priority < prio) {
+				prio = w.priority
+			}
+		}
+		if prio < 0 {
+			return ""
+		}
+	}
+	for _, w := range a.weighed {
+		if w.drop && w.priority <= prio && platform.RuleAllows(w.rule, port, p.Addr()) {
+			return fmt.Sprintf("security group rule %s %s drop of %s (priority %d)", w.rule.Protocol, w.rule.Source, w.group, w.priority)
+		}
+	}
+	return ""
+}
+
 // platformRule maps a stored rule that lets traffic in; a drop rule or one
 // polyctl cannot read maps nothing.
 func platformRule(r sgRule) (platform.SecurityGroupRule, bool) {
 	if r.Policy != "accept" {
 		return platform.SecurityGroupRule{}, false
 	}
+	return ruleOf(r)
+}
+
+// ruleOf maps a stored rule whatever its policy; one polyctl cannot read
+// maps nothing.
+func ruleOf(r sgRule) (platform.SecurityGroupRule, bool) {
 	proto := r.Protocol
 	if proto == "icmpv6" {
 		proto = "icmp"
