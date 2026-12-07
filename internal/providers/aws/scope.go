@@ -209,6 +209,30 @@ func scopeOf(ctx context.Context, rt *app.Runtime, profile, account string) (sco
 	return scope{profile: profile, account: ac.ownerAccount(ctx), c: ac}, nil
 }
 
+// profileReaching is the AWS login of a command on something an ARN
+// names, in account (an id): the one of --profile, or the only one, or
+// the login that reaches it (app.Runtime.ProfileFinding): by its config
+// and memo, else live, so a login whose memo is empty or stale is asked.
+// None reaching it is not found (exit code 4).
+func profileReaching(ctx context.Context, rt *app.Runtime, account string) (string, error) {
+	return rt.ProfileFinding(ctx, platform.AWS, "AWS account", account, func(ctx context.Context) (bool, error) {
+		profile, err := rt.ProfileFor(platform.AWS)
+		if err != nil {
+			return false, err
+		}
+		if l, err := loginOf(ctx, rt, profile); err == nil && l.Reaches(account) {
+			return true, nil
+		}
+		if _, err := scopeOf(ctx, rt, profile, account); err != nil {
+			if errors.Is(err, platform.ErrNotFound) {
+				return false, nil
+			}
+			return false, err
+		}
+		return true, nil
+	})
+}
+
 // openLogin opens the client of the selected profile's login without
 // --account: the client that refreshes a resource set of the inventory,
 // which holds the rows of every enabled account whatever account a call

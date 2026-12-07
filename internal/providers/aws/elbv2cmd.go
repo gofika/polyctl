@@ -90,10 +90,12 @@ func (s *lbScope) where() string { return placeOf(s.c, s.profile, s.region) }
 
 // openELBScope opens the account and region of a command: the region of an
 // ARN ref (another --region is a usage error), else --region, else the
-// profile's. The account of an ARN is the one it names, in the login that
-// reaches it (unless --profile or --account is given); otherwise the
-// client of the login (or of the account of --account), which the callers
-// move to one account (lbScope.newAccount, lbScope.findAccount).
+// profile's. The account of an ARN is the one it names (unless --account
+// is given), in the login of --profile or else the login that reaches it
+// (profileReaching); an account the login does not reach is not found.
+// Otherwise it is the client of the login (or of the account of
+// --account), which the callers move to one account (lbScope.newAccount,
+// lbScope.findAccount).
 func openELBScope(ctx context.Context, rt *app.Runtime, region, ref string) (*lbScope, error) {
 	if rt.Flags.Offline {
 		return nil, app.ErrOffline
@@ -107,14 +109,14 @@ func openELBScope(ctx context.Context, rt *app.Runtime, region, ref string) (*lb
 		if rt.PinnedAccount() == "" && a.Account != "" {
 			if rt.Flags.Profile == "" {
 				profile = profileOfAccount(ctx, rt, a.Account)
-			} else if p, err := rt.ProfileFor(platform.AWS); err == nil {
-				if l, err := loginOf(ctx, rt, p); err == nil && l.Reaches(a.Account) {
-					profile = p
+			}
+			if profile == "" {
+				var err error
+				if profile, err = profileReaching(ctx, rt, a.Account); err != nil {
+					return nil, err
 				}
 			}
-			if profile != "" {
-				account = a.Account
-			}
+			account = a.Account
 		}
 	}
 	if profile == "" {
@@ -124,9 +126,11 @@ func openELBScope(ctx context.Context, rt *app.Runtime, region, ref string) (*lb
 		}
 	}
 	if account != "" {
-		if sc, err := scopeOf(ctx, rt, profile, account); err == nil {
-			return &lbScope{c: sc.c, profile: profile, region: sc.c.regionOr(region)}, nil
+		sc, err := scopeOf(ctx, rt, profile, account)
+		if err != nil {
+			return nil, err
 		}
+		return &lbScope{c: sc.c, profile: profile, region: sc.c.regionOr(region)}, nil
 	}
 	c, err := openProfile(ctx, rt, profile)
 	if err != nil {

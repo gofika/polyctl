@@ -161,3 +161,29 @@ func TestCertDeployDiscoversEveryAccount(t *testing.T) {
 		t.Errorf("targets by region = %v", got)
 	}
 }
+
+// An ARN opens the account it names even before any lookup has told
+// which accounts the login reaches; an ARN of an account no login
+// reaches is not found, not looked up in the home account.
+func TestELBARNOpensItsAccountBeforeAnyLookup(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	arn := "arn:aws:elasticloadbalancing:eu-west-1:" + acctProd + ":loadbalancer/app/api-lb/1"
+	h.prod.mu.Lock()
+	h.prod.elb.init()
+	h.prod.elb.lbs["eu-west-1"] = append(h.prod.elb.lbs["eu-west-1"], &fakeLB{attrs: map[string]string{}, lb: elbtypes.LoadBalancer{
+		LoadBalancerArn: awssdk.String(arn), LoadBalancerName: awssdk.String("api-lb"), Type: "application", Scheme: "internet-facing",
+		VpcId: awssdk.String("vpc-0b"), DNSName: awssdk.String("api-lb-1.eu-west-1.elb.amazonaws.com"), State: &elbtypes.LoadBalancerState{Code: "active"}}})
+	h.prod.mu.Unlock()
+	ctx := context.Background()
+	s, lb, err := resolveLB(ctx, h.rt, arn, "")
+	if err != nil {
+		t.Fatalf("by ARN with an empty memo: %v", err)
+	}
+	if lb.ID != arn || s.target().Account != acctProd {
+		t.Errorf("api-lb = %s in account %s", lb.ID, s.target().Account)
+	}
+	other := "arn:aws:elasticloadbalancing:eu-west-1:333333333333:loadbalancer/app/api-lb/1"
+	if _, _, err := resolveLB(ctx, h.rt, other, ""); !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "333333333333") {
+		t.Errorf("ARN of an unreached account = %v, want not found naming it", err)
+	}
+}
