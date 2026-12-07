@@ -144,6 +144,7 @@ gcp compute instance reboot <name|id|ip> [--zone <z>] [--wait] [--timeout 3m]
 gcp compute instance update <name|id> --ip-forward[=false] [--zone <z>]
 gcp compute instance password <name|id> [--zone <z>] [--reset [--user <name>] [--password-timeout 10m]]
 gcp compute instance ssh-key list|add|remove <name|id> ...     # see Instances
+gcp compute instance access <name|id> [--ip <addr>] [--zone <z>]
 
 gcp compute firewall list [--network <n>] | get <name>
 gcp compute firewall create <name> --allow <proto[:ports]>... (--source-range <cidr>... | --direction egress --destination-range <cidr>...) [...]
@@ -185,7 +186,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 ### Finding an instance
 
-`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `password` and `ssh-key` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
+`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `password`, `ssh-key` and `access` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
 
 - One name in several zones, projects or accounts: on a terminal polyctl asks which instance is meant (the list shows id, status, zone, addresses, project and account). In the non-interactive flow it is exit code 5; the error lists the candidates and names what chooses: `--project`, `--zone`, `--profile` (those that differ) or the instance id.
 - `--zone` pins the instance: only an instance in that zone is used (instance names are unique only within a zone). It also finds an instance the inventory does not know. A name held only in other zones is exit code 4, and the error names those zones.
@@ -251,6 +252,10 @@ Notes:
 - **Image.** The latest public image of `--os` and `--os-version` is found in the image list on every run, never written into polyctl; deprecated, obsolete, deleted and not `READY` images are never picked. `debian` is the default because it boots from the smallest disk (10 GB); `ubuntu` picks the newest LTS. The architecture is the one the API reports for the machine type, else `arm64` for the Arm families (`t2a`, `c4a`, `n4a`, `a4x`) and `x86_64` for the others; a size is always `x86_64`. Nothing found (Windows has no `arm64` image) is exit code 4.
 - **Several SSH keys.** `--ssh-key` and `--ssh-key-file` repeat and combine: Compute Engine metadata holds any number of keys. On AWS and Alibaba Cloud an instance binds one key pair, and the two flags take one key and exclude each other.
 - **On a terminal**, what is missing is asked: the zone (`UP`, not deprecated); the machine type of the zone (x86_64, current families, not deprecated, the E2 presets first, `e2-medium` preselected) or a size; the network when the project has none named `default`; the subnetwork when the network has several in the region; and the name, checked as it is typed against the name rules and the instances of the zone. A configured default is used without asking. A Linux instance that would have no key is offered a public key of `~/.ssh/*.pub`, another file or a key typed in, for its own `ssh-keys` metadata; a key the project metadata holds for that user is pointed out.
+
+### access
+
+`access <name|id>` `[--ip <addr>]` (shared behaviour in [Opening the login port](../instances.md#opening-the-login-port)) opens SSH (Windows: RDP) of an existing instance to this machine's public IPv4 address: the bastion rule of the instance's network (as in [create](#create)) gets this machine's entry, and the instance gets its network tag next to its other tags (`setInstanceTags` with the tags' fingerprint, read again and retried once when they changed meanwhile; the instance may be stopped). An IPv6 `--ip` is exit code 2: the rule takes IPv4 ranges only. An instance with 64 network tags already is exit code 1 before anything changes. IAM: as for create, plus `compute.instances.setTags`.
 
 ### Machine sizes
 

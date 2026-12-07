@@ -1303,7 +1303,7 @@ func TestHelpOfNameLookupsNamesProjectAmbiguity(t *testing.T) {
 	for _, path := range []string{
 		"dns zone get", "dns record list", "dns record upsert", "dns record delete",
 		"compute instance get", "compute instance start", "compute instance stop", "compute instance delete", "compute instance resize",
-		"compute instance reboot", "compute instance update", "compute instance password",
+		"compute instance reboot", "compute instance update", "compute instance password", "compute instance access",
 		"compute instance ssh-key list", "compute instance ssh-key add", "compute instance ssh-key remove",
 		"compute firewall get", "compute firewall update", "compute firewall delete", "compute network get",
 		"compute ssl-certificate update", "compute ssl-certificate delete",
