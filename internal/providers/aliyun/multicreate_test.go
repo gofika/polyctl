@@ -96,3 +96,23 @@ func TestMultiAccountALBEnsureFollowsTheInstance(t *testing.T) {
 		t.Errorf("stdout = %s", out)
 	}
 }
+
+// key-pair ensure uses the account that holds the key pair, by name or by
+// key: no account is asked for (exit code 5 in scripts before).
+func TestMultiAccountKeyPairEnsureFindsTheAccount(t *testing.T) {
+	line := testKey(t, "ed25519")
+	for _, args := range [][]string{
+		{"ecs", "key-pair", "ensure", "ops-b"},
+		{"ecs", "key-pair", "ensure", "--ssh-key", line},
+	} {
+		h, fakes := twoAccountNet(t, app.Flags{NonInteractive: true, DryRun: true})
+		fakes["LTAIb"].net.addKeyPair("ops-b", md5Hex(t, line), "2026-11-17T13:54Z")
+		if err := h.run(args...); err != nil {
+			t.Errorf("%v: %v\n%s", args[:3], err, h.stderr.String())
+			continue
+		}
+		if out := h.stdout.String(); !strings.Contains(out, "ops-b") {
+			t.Errorf("%v: stdout = %s", args[:3], out)
+		}
+	}
+}

@@ -268,7 +268,7 @@ Key pairs are regional: a key used in several regions is imported in each. ECS a
 - Names: 2 to 128 characters, no `*`.
 - `list` shows `NAME`, `FINGERPRINT`, `CREATED`. JSON: a list of `{"profile", "name", "fingerprint", "created", "region"}`.
 - `import <name>` imports a key. A taken name is exit code 2 (never replaced). On a terminal a missing key is picked from `~/.ssh/*.pub`, a path or typed in.
-- `ensure [<name>]` reuses a key pair that already holds the key (`unchanged`, `matched by fingerprint`); otherwise imports it as `<name>`. No name is ever chosen for you: without `<name>` a terminal asks, the non-interactive flow exits with code 2. If several key pairs hold the key and no `<name>` is given, the non-interactive flow exits with code 5. A `<name>` that holds another key is exit code 2.
+- `ensure [<name>]` reuses a key pair that already holds the key (`unchanged`, `matched by fingerprint`); otherwise imports it as `<name>`. No name is ever chosen for you: without `<name>` a terminal asks, the non-interactive flow exits with code 2. If several key pairs hold the key and no `<name>` is given, the non-interactive flow exits with code 5. A `<name>` that holds another key is exit code 2. The key pair is looked for in every profile and enabled account (the one that holds `<name>`, else the key); a new one goes to the account of `--account`, chosen on a terminal when there are several (exit code 5 in scripts).
 - There is no `key-pair delete`.
 
 ## Images
