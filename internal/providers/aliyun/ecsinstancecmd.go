@@ -1074,7 +1074,8 @@ func createVSwitches(ctx context.Context, rt *app.Runtime, s *ecsScope, ref stri
 		}
 		out = append(out, v)
 	}
-	if len(out) == 0 {
+	if len(out) == 0 || rt.BareFlag("vswitch") {
+		// --vswitch given without a value lists the vSwitches too.
 		missing := app.UsageErrf("no vSwitch for the instance: the default vSwitch %s of VPC %q does not exist in %s; pass --vswitch <id|name>, or use ensure", strings.Join(names, " or "), vpcName, s.region)
 		if !rt.Interactive() {
 			return nil, missing
