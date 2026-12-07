@@ -356,9 +356,19 @@ func (e *instanceEnsure) planAccessExisting(ctx context.Context, in *Instance) e
 	if !e.access {
 		return nil
 	}
+	res := "security-group/" + platform.BastionRoleFor(windowsInstance(*in)).Name()
 	be, err := existingAccess(e.rt, e.s, in)
 	if err != nil {
-		e.plan.Add(platform.Step{Resource: "security-group/" + platform.BastionRoleFor(windowsInstance(*in)).Name(), Action: platform.Skipped, Desc: err.Error()})
+		e.plan.Add(platform.Step{Resource: res, Action: platform.Skipped, Desc: err.Error()})
+		return nil
+	}
+	if (in.Status == instPending || in.Status == instStarting) && e.wait {
+		// The wait step runs first: the instance is Running by then.
+		be.status = instRunning
+	}
+	if !joinableStatus(be.status) {
+		// ECS adds a group only to a Running or Stopped instance.
+		e.plan.Add(platform.Step{Resource: res, Action: platform.Skipped, Desc: "instance " + in.Status + ": the login port is opened once it is Running or Stopped (polyctl " + ecsInstanceTree + " access " + e.name + ")"})
 		return nil
 	}
 	src, ok := e.rt.CreateAccessSource(ctx, ecsInstanceTree)

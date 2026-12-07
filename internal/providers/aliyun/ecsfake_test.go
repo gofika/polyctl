@@ -362,6 +362,9 @@ func (f *fakeECS) deleteGroup(q url.Values) (int, any) {
 func (f *fakeECS) join(q url.Values) (int, any) {
 	for _, in := range f.instances {
 		if in["InstanceId"] == q.Get("InstanceId") {
+			if st := in["Status"]; st != instRunning && st != instStopped {
+				return 403, apiErr("IncorrectInstanceStatus", "The current status of the resource does not support this operation.")
+			}
 			g := f.group(q.Get("SecurityGroupId"))
 			if g == nil {
 				return 404, apiErr("InvalidSecurityGroupId.NotFound", "no group")
