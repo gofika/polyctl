@@ -34,9 +34,15 @@ func viewOf(ctx context.Context, rt *app.Runtime, profile string) listView {
 func (v listView) multi() bool { return v.l.Multi }
 
 // keep reports whether a cached row is in the scope of the call (the
-// account of --account, else an enabled account).
+// account of --account, else an enabled account). A row of a login of
+// several accounts that names no account was stored by a login of one
+// account before a re-login: it is out of scope.
 func (v listView) keep(r inventory.Resource) bool {
-	return !v.l.Multi || v.l.Keeps(v.rt, rowAccount(r))
+	if !v.l.Multi {
+		return true
+	}
+	account := rowAccount(r)
+	return account != "" && v.l.Keeps(v.rt, account)
 }
 
 // withAccounts adds the ACCOUNT column to the grid of a login of several

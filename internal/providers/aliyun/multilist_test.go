@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/creds"
@@ -188,5 +189,59 @@ func TestMultiAccountDisabledPinnedIsNotCached(t *testing.T) {
 	rows, err := h.db().List(t.Context(), inventory.Query{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResInstance})
 	if err != nil || len(rows) != 0 {
 		t.Errorf("cached %+v, %v", rows, err)
+	}
+}
+
+// A re-login that moves an old login of one account (rows parented by a
+// region alone) to the aliyun CLI config drops what the inventory cached of
+// it; a row of that shape that is still there is out of the scope of a
+// lookup, which then reads the accounts instead of failing with no account
+// chosen.
+func TestMultiAccountReLoginForgetsOneAccountRows(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, nil)
+	ctx := t.Context()
+	set := inventory.Set{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResInstance, Scope: "cn-hangzhou"}
+	old := platform.Resource{Type: platform.ResInstance, ID: "i-old", Name: "web", ParentID: "cn-hangzhou",
+		Data: Instance{ID: "i-old", Name: "web", Region: "cn-hangzhou"}}
+	if err := h.db().Upsert(ctx, set, old, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db().Expire(ctx, platform.Aliyun, "ali"); err != nil {
+		t.Fatal(err)
+	}
+	err := h.run("ecs", "instance", "get", "web")
+	if err == nil || strings.Contains(err.Error(), "none was chosen") || !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("stale row: %v", err)
+	}
+	if err := h.run("ecs", "instance", "get", "n-i-LTAIb"); err != nil {
+		t.Errorf("row of an account: %v", err)
+	}
+	// The re-login purges the profile, either way.
+	if err := h.db().Upsert(ctx, set, old, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	before := map[string]string{metaMethod: methodCLIProfile, metaCLIProfile: "work", metaAccountID: "42", metaSite: siteCN}
+	after := map[string]string{metaMethod: methodCLIProfile, metaSite: siteCN}
+	if err := (&provider{}).ForgetUncovered(ctx, h.rt, "ali", before, after); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := h.db().List(ctx, inventory.Query{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResInstance})
+	if err != nil || len(rows) != 0 {
+		t.Errorf("after re-login: %+v, %v", rows, err)
+	}
+	if err := h.run("ecs", "instance", "list"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&provider{}).ForgetUncovered(ctx, h.rt, "ali", after, after); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := h.db().List(ctx, inventory.Query{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResInstance}); len(rows) != 2 {
+		t.Errorf("same shape purged: %d rows", len(rows))
+	}
+	if err := (&provider{}).ForgetUncovered(ctx, h.rt, "ali", after, map[string]string{metaMethod: methodAccessKey}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := h.db().List(ctx, inventory.Query{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResInstance}); len(rows) != 0 {
+		t.Errorf("to an AccessKey: %d rows", len(rows))
 	}
 }

@@ -104,7 +104,13 @@ func openRow(rt *app.Runtime, ctx context.Context, r inventory.Resource) (*clien
 	if err != nil {
 		return nil, err
 	}
-	if account := rowAccount(r); c.multi() && account != "" {
+	if c.multi() {
+		account := rowAccount(r)
+		if account == "" {
+			// A row an earlier login of one account stored.
+			return nil, fmt.Errorf("%w: the cached %s %s of aliyun/%s names no Alibaba Cloud account (cached by an earlier login); run polyctl sync --platform aliyun --profile %s",
+				platform.ErrNotFound, r.Type, r.ID, r.Profile, r.Profile)
+		}
 		rt.SettleAccount(platform.Aliyun, r.Profile, account)
 		return c.inAccount(ctx, account)
 	}
