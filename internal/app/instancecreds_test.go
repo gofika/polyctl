@@ -368,3 +368,23 @@ func assertNoPlaintext(t *testing.T, dir, secret string) {
 		t.Fatal(err)
 	}
 }
+
+// With two profiles and no --profile, the stored login is looked up in
+// every profile: the one that holds it answers, without a question.
+func TestPasswordCommandFindsTheProfile(t *testing.T) {
+	h := newHarness(t, app.Flags{Profile: "b"}, nil)
+	c := winCreds()
+	c.Profile = "b"
+	if err := h.rt.SaveCredentials(ctx, c, tree, nil); err != nil {
+		t.Fatal(err)
+	}
+	h2 := newHarnessIn(t, h.dir, app.Flags{Output: "json"})
+	pc := app.PasswordCommand{Platform: platform.NameCom, Tree: tree, LocationFlag: "region"}
+	if err := passwordCmd(t, h2, pc, "win-1"); err != nil {
+		t.Fatalf("password: %v", err)
+	}
+	var v map[string]any
+	if err := json.Unmarshal(h2.stdout.Bytes(), &v); err != nil || v["profile"] != "b" || v["password"] != winPassword {
+		t.Errorf("json = %v, %v", v, err)
+	}
+}

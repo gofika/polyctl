@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -219,27 +220,73 @@ type PasswordCommand struct {
 	Pinned  func() string
 }
 
-// pickStoredInstance asks for one of the instances of the profile whose
-// Windows credentials are stored (in location, "" for every one); none is
-// nothing to do.
-func (rt *Runtime) pickStoredInstance(ctx context.Context, p platform.ID, profile, location string) (string, error) {
+// pickStoredInstance asks, in the interactive flow, which instance with
+// stored credentials of platform p (in location, "" for any) a command
+// works on, among those of every profile (ListProfiles): its profile and
+// its id. None is nothing to do.
+func (rt *Runtime) pickStoredInstance(ctx context.Context, p platform.ID, location string) (profile, id string, err error) {
+	profiles, err := rt.ListProfiles(p)
+	if err != nil {
+		return "", "", err
+	}
 	db, err := rt.DB()
 	if err != nil {
-		return "", err
-	}
-	rows, err := db.ListSecrets(ctx, p, profile, location)
-	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var opts []prompt.Option
-	for _, r := range rows {
-		opts = append(opts, prompt.Option{Label: storedLabel(r.Name, r.InstanceID, r.Location, r.User), Value: r.InstanceID})
+	for _, prof := range profiles {
+		rows, err := db.ListSecrets(ctx, p, prof, location)
+		if err != nil {
+			return "", "", err
+		}
+		for _, r := range rows {
+			// With several profiles an option names its profile.
+			o := prompt.Option{Label: storedLabel(r.Name, r.InstanceID, r.Location, r.User), Value: r.InstanceID}
+			if len(profiles) > 1 {
+				o = prompt.Option{Label: storedLabel(r.Name, r.InstanceID, r.Location, r.User, string(p)+"/"+prof), Value: prof + "\x00" + r.InstanceID}
+			}
+			opts = append(opts, o)
+		}
 	}
 	c := Choice{Title: "Instance", Options: opts, Arg: "<name|id>", What: "instance with stored credentials"}
 	if len(opts) == 0 {
-		c.Empty = NothingToDof("no stored credentials of %s instances in profile %s", p, profile)
+		c.Empty = NothingToDof("no stored credentials of %s instances in profile %s", p, strings.Join(profiles, ", "))
 	}
-	return rt.Choose(c)
+	v, err := rt.Choose(c)
+	if err != nil {
+		return "", "", err
+	}
+	if profile, id, ok := strings.Cut(v, "\x00"); ok {
+		return profile, id, nil
+	}
+	return profiles[0], v, nil
+}
+
+// storedProfile is the profile of a command on the stored credentials of
+// the instance ref of platform p (in location, "" for any): with
+// --profile, or one profile, that one; else the profile whose stored
+// credentials hold ref (several: a pick on a terminal, exit code 5
+// otherwise), else the profile whose inventory holds the instance
+// (ProfileHolding).
+func (rt *Runtime) storedProfile(ctx context.Context, st *secrets.Store, p platform.ID, location, ref string) (string, error) {
+	profile, names, ok, err := rt.fixedProfile(p)
+	if ok || err != nil {
+		return profile, err
+	}
+	var hits []string
+	for _, prof := range names {
+		found, err := st.Find(ctx, p, prof, location, ref)
+		if err != nil {
+			return "", err
+		}
+		if len(found) > 0 {
+			hits = append(hits, prof)
+		}
+	}
+	if len(hits) > 0 {
+		return rt.chooseHolder(p, ref, hits)
+	}
+	return rt.ProfileHolding(ctx, p, ref, platform.ResInstance)
 }
 
 // storedLabel shows an instance with stored credentials as the cells
@@ -303,20 +350,19 @@ func InstancePasswordCommand(rt *Runtime, pc PasswordCommand) *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			profile, err := rt.ProfileFor(pc.Platform)
+			st, err := rt.Secrets()
 			if err != nil {
 				return err
 			}
 			ref := Arg(args, 0)
+			var profile string
 			if ref == "" {
 				// The interactive flow offers the instances whose
-				// credentials are stored.
-				if ref, err = rt.pickStoredInstance(ctx, pc.Platform, profile, location); err != nil {
+				// credentials are stored, of every profile.
+				if profile, ref, err = rt.pickStoredInstance(ctx, pc.Platform, location); err != nil {
 					return err
 				}
-			}
-			st, err := rt.Secrets()
-			if err != nil {
+			} else if profile, err = rt.storedProfile(ctx, st, pc.Platform, location, ref); err != nil {
 				return err
 			}
 			found, err := st.Find(ctx, pc.Platform, profile, location, ref)
