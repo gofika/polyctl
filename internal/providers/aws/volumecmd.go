@@ -588,6 +588,8 @@ inventory.`,
 				}
 				c, profile, region = l.c, l.profile, l.region
 				filters.InstanceID = l.id()
+				// The rows are those of the instance's profile.
+				rt.SettleProfile(platform.AWS, profile)
 			} else {
 				var err error
 				if profile, err = rt.ProfileFor(platform.AWS); err != nil {
