@@ -425,18 +425,22 @@ func loginProfile(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 		meta[metaRegion] = region
 	}
 	// The disabled accounts of a re-login stay, unless --set replaces them.
-	disabled := existingOr(in.Existing, metaDisabledAccounts, "")
+	// The account of the new default is enabled again, as account use does;
+	// naming it in --set is a usage error.
+	ids := splitAccounts(existingOr(in.Existing, metaDisabledAccounts, ""))
 	if v, set := in.Options[metaDisabledAccounts]; set {
-		disabled = v
-	}
-	ids := splitAccounts(disabled)
-	for _, a := range ids {
-		if !isAccountID(a) {
-			return nil, app.UsageErrf("--set disabled_accounts: %q is not an AWS account id (12 digits)", a)
+		ids = splitAccounts(v)
+		for _, a := range ids {
+			if !isAccountID(a) {
+				return nil, app.UsageErrf("--set disabled_accounts: %q is not an AWS account id (12 digits)", a)
+			}
 		}
-	}
-	if slices.Contains(ids, id.Account) {
-		return nil, app.UsageErrf("--set disabled_accounts: %s is the account of AWS profile %s, the default: choose another profile, or leave it enabled", id.Account, name)
+		if slices.Contains(ids, id.Account) {
+			return nil, app.UsageErrf("--set disabled_accounts: %s is the account of AWS profile %s, the default: choose another profile, or leave it enabled", id.Account, name)
+		}
+	} else if i := slices.Index(ids, id.Account); i >= 0 {
+		ids = slices.Delete(ids, i, i+1)
+		fmt.Fprintf(io.Err, "account %s of AWS profile %s, the default, was disabled and is enabled again\n", id.Account, name)
 	}
 	if len(ids) > 0 {
 		sort.Strings(ids)
