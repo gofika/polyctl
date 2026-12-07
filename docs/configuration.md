@@ -333,6 +333,17 @@ JSON and YAML contain the full result, every field on every row, including routi
 }
 ```
 
+A list command (`zone list`, `instance list`, `account list`, ...) prints one array of rows, each with the `profile` it was read from, whether it covers one profile or several ([Accounts: Profiles](accounts.md#profiles)):
+
+```json
+[
+  { "profile": "acme", "cached": true, "id": "9a1...", "name": "example.com", "status": "active", "nameservers": ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"] },
+  { "profile": "beta", "cached": false, "id": "4c7...", "name": "example.net", "status": "active", "nameservers": ["carl.ns.cloudflare.com", "dana.ns.cloudflare.com"] }
+]
+```
+
+`cached` is on the rows of the lists the local inventory can answer (zones, domains, instances): `true` when it answered for that profile.
+
 A list in the result is `[]` when empty, never `null`, at any depth (`"records": []` when a `dns list` filter matches nothing, `"nameservers": []` for a domain without nameservers).
 
 Progress and notes go to stderr, so stdout is safe to pipe.

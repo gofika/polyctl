@@ -198,6 +198,14 @@ return rt.RenderTitled(title, reports, func() output.Grid {
 
 To find every table of an area: `rg -n 'output\.Grid\{|Headers' internal/providers/<platform> -g '!*_test.go'`.
 
+## Lists over several profiles
+
+A platform list command (`zone list`, `instance list`, `account list`, ...) covers every profile with an account on the platform, and prints one result of one shape however many it covers. Its `RunE` is `app.ListRunE` (or `app.ListRunEUnless` for a filter that names one resource), and the code written for one profile reads its profile from `rt.ProfileFor` and renders its rows with `rt.RenderTitled` as always. The runtime collects what each profile renders and prints it once (`EachProfileList`):
+
+- **json and yaml** are one array of rows (`output.Rows`), by profile, each row an object starting with `"profile"`. A row type that has a `profile` field keeps its own. A result that is an object around its rows implements `output.Listed` (`ListRows() any`): its rows are printed, each with the scalar fields of the object (`cached`, `region`) unless the row has them; the object level is not printed. Do not render a new wrapper object around rows: return the rows, or a `Listed` result.
+- **Tables** are one table (`output.MergeGrids`): a `PROFILE` context column first when the rows are of several profiles (an `ACCOUNT` context column is then a part of it, `Grid.Under`), none when they are of one. The heading line is the titles of the profiles joined by `; `.
+- The shape is the same with one profile, with `--profile`, and on the routed path of `ListRunEUnless`, so a script written for one profile keeps working when a second one is added.
+
 ## Local CI
 
 Run before every push:
