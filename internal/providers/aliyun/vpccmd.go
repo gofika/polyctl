@@ -386,14 +386,21 @@ func (p vswPlan) add(plan *platform.Plan, wants []vswWant) error {
 	return nil
 }
 
-// netReadScope opens the scope of a read-only network command.
-func netReadScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScope, error) {
+// openNetFinding opens the scope of a network command on the thing (what:
+// "VPC") named by args[0]: in the profile and the account that hold it,
+// which lookup finds in the scope of one account (openFinding). Without
+// args, a pick on a terminal follows.
+func openNetFinding(ctx context.Context, rt *app.Runtime, region, what string, args []string, lookup func(ctx context.Context, s *ecsScope, ref string) error) (*ecsScope, error) {
 	if rt.Flags.Offline {
 		// These commands always ask the API: nothing about networks is
 		// kept in the local inventory.
 		return nil, app.ErrOffline
 	}
-	return openECSScope(ctx, rt, region)
+	ref := ""
+	if len(args) > 0 {
+		ref = args[0]
+	}
+	return openFinding(ctx, rt, region, what, ref, func(ctx context.Context, s *ecsScope) error { return lookup(ctx, s, ref) })
 }
 
 // ---------------------------------------------------------------- vpc
@@ -432,23 +439,28 @@ pass --all.`),
 		Args: cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			s, err := netReadScope(ctx, rt, region)
-			if err != nil {
-				return err
-			}
-			vpcs, err := s.c.listVPCs(ctx, s.region, all)
+			vpcs, w, err := sweepScopes(ctx, rt, region, func(ctx context.Context, s *ecsScope) ([]vpcInfo, error) {
+				vpcs, err := s.c.listVPCs(ctx, s.region, all)
+				for i := range vpcs {
+					vpcs[i].Account = s.account()
+				}
+				return vpcs, err
+			})
 			if err != nil {
 				return err
 			}
 			if vpcs == nil {
 				vpcs = []vpcInfo{}
 			}
+			title := fmt.Sprintf("%s in %s", output.Count(len(vpcs), "VPC", "VPCs"), w.where())
 			if len(vpcs) == 0 {
-				rt.Infof("no VPCs in %s", s.where())
-			} else {
-				rt.Infof("%s in %s", output.Count(len(vpcs), "VPC", "VPCs"), s.where())
+				title = "no VPCs in " + w.where()
 			}
-			return rt.Render(vpcs, func() output.Grid { return vpcGrid(vpcs, all) })
+			accounts := make([]string, len(vpcs))
+			for i, v := range vpcs {
+				accounts[i] = v.Account
+			}
+			return rt.RenderTitled(title, vpcs, func() output.Grid { return w.view.withAccounts(vpcGrid(vpcs, all), accounts) })
 		}),
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "include the default VPC")
@@ -479,7 +491,10 @@ leave it out to choose the VPC from a list.`),
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			s, err := netReadScope(ctx, rt, region)
+			s, err := openNetFinding(ctx, rt, region, "VPC", args, func(ctx context.Context, s *ecsScope, ref string) error {
+				_, err := resolveVPC(ctx, s, ref)
+				return err
+			})
 			if err != nil {
 				return err
 			}
@@ -768,23 +783,46 @@ their VPC, zone, CIDR block and free addresses.`,
 		Args: cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			s, err := netReadScope(ctx, rt, region)
-			if err != nil {
-				return err
-			}
-			vpcID, where := "", s.where()
-			var said []string
+			var (
+				list  []vSwitch
+				w     swept
+				said  []string
+				where string
+				err   error
+			)
 			if vpcRef != "" {
+				// The VPC named finds its profile and account.
+				s, err := openNetFinding(ctx, rt, region, "VPC", []string{vpcRef}, func(ctx context.Context, s *ecsScope, ref string) error {
+					_, err := resolveVPC(ctx, s, ref)
+					return err
+				})
+				if err != nil {
+					return err
+				}
 				v, err := resolveVPC(ctx, s, vpcRef)
 				if err != nil {
 					return err
 				}
-				vpcID, where = v.ID, where+" ("+v.ID+")"
-				said = []string{"VPC"}
-			}
-			list, err := s.c.listVSwitches(ctx, s.region, vpcID, "", "")
-			if err != nil {
-				return err
+				if list, err = s.c.listVSwitches(ctx, s.region, v.ID, "", ""); err != nil {
+					return err
+				}
+				for i := range list {
+					list[i].Account = s.account()
+				}
+				w = swept{profile: s.profile, regions: []string{s.region}, view: viewOf(ctx, rt, s.profile)}
+				where, said = w.where()+" ("+v.ID+")", []string{"VPC"}
+			} else {
+				list, w, err = sweepScopes(ctx, rt, region, func(ctx context.Context, s *ecsScope) ([]vSwitch, error) {
+					list, err := s.c.listVSwitches(ctx, s.region, "", "", "")
+					for i := range list {
+						list[i].Account = s.account()
+					}
+					return list, err
+				})
+				if err != nil {
+					return err
+				}
+				where = w.where()
 			}
 			if list == nil {
 				list = []vSwitch{}
@@ -793,7 +831,11 @@ their VPC, zone, CIDR block and free addresses.`,
 			if len(list) == 0 {
 				title = "no vSwitches in " + where
 			}
-			return rt.RenderTitled(title, list, func() output.Grid { return vswGrid(list, said...) })
+			accounts := make([]string, len(list))
+			for i, v := range list {
+				accounts[i] = v.Account
+			}
+			return rt.RenderTitled(title, list, func() output.Grid { return w.view.withAccounts(vswGrid(list, said...), accounts) })
 		}),
 	}
 	cmd.Flags().StringVar(&vpcRef, "vpc", "", "only the vSwitches of this VPC, <name|id>")
@@ -867,7 +909,10 @@ vSwitch from a list.`),
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			s, err := netReadScope(ctx, rt, region)
+			s, err := openNetFinding(ctx, rt, region, "vSwitch", args, func(ctx context.Context, s *ecsScope, ref string) error {
+				_, err := resolveVSwitch(ctx, s, ref, vpcRef)
+				return err
+			})
 			if err != nil {
 				return err
 			}

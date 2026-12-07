@@ -100,7 +100,7 @@ func openFinding(ctx context.Context, rt *app.Runtime, region, what, ref string,
 
 // openALBFinding is openFinding for an ALB command: lookup reads the ALB
 // of one account.
-func openALBFinding(ctx context.Context, rt *app.Runtime, region, what, ref string, lookup func(ctx context.Context, sc *albScope) error) (*albScope, error) {
+func openALBFinding(ctx context.Context, rt *app.Runtime, region, what, ref string, lookup func(ctx context.Context, sc *albScope) error, kinds ...platform.ResourceType) (*albScope, error) {
 	if rt.Flags.Offline {
 		return nil, app.ErrOffline
 	}
@@ -110,31 +110,74 @@ func openALBFinding(ctx context.Context, rt *app.Runtime, region, what, ref stri
 			return err
 		}
 		return lookup(ctx, sc)
-	})
+	}, kinds...)
 	if err != nil {
 		return nil, err
 	}
 	return albScopeOf(ctx, s)
 }
 
+// openALBArg is openALBFinding for the thing (what: "server group") named
+// by args[0], which lookup finds by id or name; without args, a pick on a
+// terminal follows.
+func openALBArg(ctx context.Context, rt *app.Runtime, region, what string, args []string, lookup func(ctx context.Context, sc *albScope, ref string) error) (*albScope, error) {
+	ref := ""
+	if len(args) > 0 {
+		ref = args[0]
+	}
+	return openALBFinding(ctx, rt, region, what, ref, func(ctx context.Context, sc *albScope) error { return lookup(ctx, sc, ref) })
+}
+
+// The lookups of openALBArg.
+func listenerLookup(ctx context.Context, sc *albScope, ref string) error {
+	_, err := getListenerOrNotFound(ctx, sc, ref)
+	return err
+}
+
+func serverGroupLookup(ctx context.Context, sc *albScope, ref string) error {
+	_, err := resolveServerGroup(ctx, sc, ref)
+	return err
+}
+
+func aclLookup(ctx context.Context, sc *albScope, ref string) error {
+	_, err := resolveACL(ctx, sc, ref)
+	return err
+}
+
+// swept is what a list read by sweepScopes covered: the profile, the
+// regions read, in order, and the accounts of its login.
+type swept struct {
+	profile string
+	regions []string
+	view    listView
+}
+
+// where names what the list covered: "aliyun/<profile>/<region>, ...".
+func (w swept) where() string {
+	return "aliyun/" + w.profile + "/" + regionsLabel(w.regions)
+}
+
 // sweepScopes is a list read live in the selected profile (the one of the
 // round of app.ListRunE): fn runs in the scope of the account of
 // --account, else of every enabled account, each in region, else in the
 // region of the account. An account that fails is a warning; the list
-// fails when every account fails. regions are the regions read, in order.
-func sweepScopes[T any](ctx context.Context, rt *app.Runtime, region string, fn func(ctx context.Context, s *ecsScope) ([]T, error)) (rows []T, regions []string, profile string, err error) {
+// fails when every account fails. fn stamps its rows with s.account(),
+// which the grid shows with swept.view.withAccounts.
+func sweepScopes[T any](ctx context.Context, rt *app.Runtime, region string, fn func(ctx context.Context, s *ecsScope) ([]T, error)) ([]T, swept, error) {
 	if rt.Flags.Offline {
 		// Nothing of these is kept in the local inventory.
-		return nil, nil, "", app.ErrOffline
+		return nil, swept{}, app.ErrOffline
 	}
 	c, p, err := openClient(rt, ctx)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, swept{}, err
 	}
+	w := swept{profile: p.Name, view: viewOf(ctx, rt, p.Name)}
 	if !c.multi() {
 		s := accountScope(c, p.Name, region)
 		rows, err := fn(ctx, s)
-		return rows, []string{s.region}, p.Name, err
+		w.regions = []string{s.region}
+		return rows, w, err
 	}
 	type part struct {
 		rows   []T
@@ -149,13 +192,16 @@ func sweepScopes[T any](ctx context.Context, rt *app.Runtime, region string, fn 
 		return []part{{rows: rows, region: s.region}}, nil
 	})
 	if err != nil {
-		return nil, nil, "", err
+		return nil, swept{}, err
 	}
+	var rows []T
 	for _, pt := range parts {
 		rows = append(rows, pt.rows...)
-		if !slices.Contains(regions, pt.region) {
-			regions = append(regions, pt.region)
+		if !slices.Contains(w.regions, pt.region) {
+			w.regions = append(w.regions, pt.region)
 		}
 	}
-	return rows, regions, p.Name, nil
+	// The memo may have learned the accounts while they were read.
+	w.view = viewOf(ctx, rt, p.Name)
+	return rows, w, nil
 }

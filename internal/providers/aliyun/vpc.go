@@ -44,6 +44,8 @@ type vpcInfo struct {
 	Region    string `json:"region" yaml:"region"`
 	IsDefault bool   `json:"is_default" yaml:"is_default"`
 	Status    string `json:"status,omitempty" yaml:"status,omitempty"`
+	// Account is the account of a login of several accounts.
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 // vSwitch is the output form of a vSwitch.
@@ -57,6 +59,8 @@ type vSwitch struct {
 	AvailableIPs int64  `json:"available_ips" yaml:"available_ips"`
 	Region       string `json:"region" yaml:"region"`
 	IPv6CIDR     string `json:"ipv6_cidr,omitempty" yaml:"ipv6_cidr,omitempty"`
+	// Account is the account of a login of several accounts.
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 // vpcEndpoint is the VPC API endpoint of a region. The endpoint's region
