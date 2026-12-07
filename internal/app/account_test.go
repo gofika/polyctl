@@ -492,7 +492,7 @@ func TestLegacySecretMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload migrated config: %v", err)
 	}
-	if disk.CurrentProfile != "old" || disk.CredentialStore != "file" || refs(disk.Accounts("")) != "new/godaddy,old/namecom,shop/godaddy" {
+	if disk.CredentialStore != "file" || refs(disk.Accounts("")) != "new/godaddy,old/namecom,shop/godaddy" {
 		t.Errorf("reloaded config = %+v (%s)", disk, refs(disk.Accounts("")))
 	}
 	old, err := disk.Account("old", platform.NameCom)
@@ -1165,7 +1165,6 @@ func TestLegacySecretMigrationKeepsLaterConfigChanges(t *testing.T) {
 	}
 	ocfg, _ := other.Config()
 	ocfg.Profiles["added"] = profileOn(platform.GoDaddy)
-	ocfg.CurrentProfile = "added"
 	if err := ocfg.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -1633,13 +1632,12 @@ func TestReloadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Another process adds an account and switches the current profile.
+	// Another process adds an account.
 	other, err := config.Load(cfg.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
 	other.Profiles["added"] = profileOn(platform.GoDaddy)
-	other.CurrentProfile = "added"
 	if err := other.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -1650,7 +1648,7 @@ func TestReloadConfig(t *testing.T) {
 	if again, _ := rt.Config(); again != fresh || fresh == cfg {
 		t.Error("ReloadConfig must replace the copy Config returns")
 	}
-	if _, ok := fresh.Profiles["added"]; !ok || fresh.CurrentProfile != "added" {
+	if _, ok := fresh.Profiles["added"]; !ok {
 		t.Errorf("reloaded config = %+v", fresh)
 	}
 	// A change saved from the reloaded copy keeps what the other process did.
@@ -1662,7 +1660,7 @@ func TestReloadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := disk.Profiles["added"]; !ok || disk.CurrentProfile != "added" {
+	if _, ok := disk.Profiles["added"]; !ok {
 		t.Errorf("config on disk = %+v", disk)
 	}
 

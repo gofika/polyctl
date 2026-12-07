@@ -26,7 +26,7 @@ const EnvConfigDir = "POLYCTL_CONFIG_DIR"
 const FileName = "config.yaml"
 
 // DefaultProfile is the profile `auth login` creates when none is named and
-// none is current.
+// none exists.
 const DefaultProfile = "default"
 
 // Account is one platform account inside a profile.
@@ -192,10 +192,11 @@ func (p *Profile) PlatformIDs() []platform.ID {
 	return ids
 }
 
-// Config is the on-disk document.
+// Config is the on-disk document. A current_profile key, which earlier
+// versions wrote, is ignored when the file is read and left out when it is
+// saved: no profile is the current one.
 type Config struct {
-	CurrentProfile string              `yaml:"current_profile,omitempty"`
-	Profiles       map[string]*Profile `yaml:"profiles"`
+	Profiles map[string]*Profile `yaml:"profiles"`
 	// CredentialStore is "auto" (default), "keyring" or "file".
 	CredentialStore string              `yaml:"credential_store,omitempty"`
 	TTL             map[string]Duration `yaml:"ttl,omitempty"`

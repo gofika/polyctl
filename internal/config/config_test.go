@@ -27,7 +27,7 @@ func TestLoadMissingFileIsEmpty(t *testing.T) {
 	if cfg.Path() != path {
 		t.Fatalf("Path() = %q, want %q", cfg.Path(), path)
 	}
-	if cfg.CurrentProfile != "" || cfg.Output != "" || cfg.TTL != nil {
+	if cfg.Output != "" || cfg.TTL != nil {
 		t.Fatalf("unexpected non-zero fields in empty config: %+v", cfg)
 	}
 }
@@ -41,7 +41,6 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	updated := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
-	cfg.CurrentProfile = "work"
 	cfg.CredentialStore = "file"
 	cfg.Output = "json"
 	cfg.Profiles["work"] = &config.Profile{Platforms: map[platform.ID]*config.Account{
@@ -110,7 +109,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.CurrentProfile != "work" || got.CredentialStore != "file" || got.Output != "json" {
+	if got.CredentialStore != "file" || got.Output != "json" {
 		t.Errorf("scalar fields not round-tripped: %+v", got)
 	}
 	work := got.Profiles["work"]
@@ -180,9 +179,6 @@ func TestLoadLegacyLayout(t *testing.T) {
 	cfg, err := config.Load(path)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
-	}
-	if cfg.CurrentProfile != "cf" {
-		t.Errorf("CurrentProfile = %q", cfg.CurrentProfile)
 	}
 	if got := cfg.Accounts(""); !reflect.DeepEqual(got, []config.AccountRef{
 		{Profile: "cf", Platform: platform.Cloudflare},
@@ -431,6 +427,29 @@ func TestLoadNullProfilesKey(t *testing.T) {
 	}
 }
 
+// A config.yaml of an earlier version names a current profile. It still
+// loads, the key chooses nothing, and the next save leaves it out.
+func TestLoadIgnoresCurrentProfile(t *testing.T) {
+	path := writeConfig(t, "current_profile: work\nprofiles:\n  work:\n    platforms:\n      cloudflare: {}\n")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.ProfileNames(); len(got) != 1 || got[0] != "work" {
+		t.Fatalf("profiles = %v", got)
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "current_profile") || !strings.Contains(string(raw), "work:") {
+		t.Errorf("saved config:\n%s", raw)
+	}
+}
+
 func TestLoadRejectsInvalidDuration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(path, []byte("ttl:\n  zone: soon\n"), 0o600); err != nil {
@@ -647,7 +666,7 @@ func TestSaveRefusesToOverwriteLaterChanges(t *testing.T) {
 	if err := other.Save(); err != nil {
 		t.Fatal(err)
 	}
-	first.CurrentProfile = "mine"
+	first.Output = "json"
 	// Unchanged says so before anything is attempted.
 	if err := other.Unchanged(); err != nil {
 		t.Errorf("Unchanged on the copy that was saved last = %v", err)
@@ -664,7 +683,7 @@ func TestSaveRefusesToOverwriteLaterChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other.CurrentProfile = "theirs"
+	other.Output = "yaml"
 	if err := other.Save(); err != nil {
 		t.Fatalf("a copy may be saved again and again: %v", err)
 	}
