@@ -169,6 +169,16 @@ func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 		}
 		id.Extra["region"] = c.region
 	}
+	// A login made with an AWS profile works on more accounts than the
+	// one its default profile answers for: whoami says how many.
+	if c.multi() {
+		if accounts, err := c.enabledAccounts(ctx); err == nil && len(accounts) > 1 {
+			if id.Extra == nil {
+				id.Extra = map[string]string{}
+			}
+			id.Extra["accounts"] = fmt.Sprintf("%d enabled (polyctl aws account list)", len(accounts))
+		}
+	}
 	return id, nil
 }
 
