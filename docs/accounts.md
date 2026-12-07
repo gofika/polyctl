@@ -33,7 +33,7 @@ No profile is the current one. A platform command finds its profile this way:
 - `--profile <name>` always names it.
 - With one profile that has an account on the platform, that one, without a question.
 - With several, by kind of command:
-  - A list (`polyctl cloudflare zone list`, `polyctl aws keypair list`, ...) covers each of them: one table per profile, each under a heading that names it; in JSON and YAML one array of `{"profile": ..., "result": ...}`, `result` being what the list prints for one profile. A profile that fails is a warning while another one answers.
+  - A list (`polyctl cloudflare zone list`, `polyctl aws keypair list`, ...) covers each of them: one table per profile, each under a heading that names it; in JSON and YAML one array of `{"profile": ..., "result": ...}`, `result` being what the list prints for one profile. A profile that fails is a warning while another one answers; leaving a question or Ctrl-C ends the list. With `--account`, a Cloudflare or AWS list covers the profiles that know that account (every profile when none does).
   - A command on something that exists (a domain, a zone, its records) goes to the profile whose local inventory holds it; when several do, it is treated as below.
   - Anything else (a create, an import, a change to the settings of one login) asks on a terminal, from a list of the profiles. A script gets exit code 5 with the candidates: pass `--profile`.
 

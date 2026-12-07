@@ -193,3 +193,24 @@ func TestDomainArgSettlesProfile(t *testing.T) {
 		t.Errorf("asked %d questions, want the pick only: %+v", len(p.Asked), p.Asked)
 	}
 }
+
+// A list that names one account covers the profiles that know it, or every
+// profile when none does.
+func TestEachProfileListNamedAccount(t *testing.T) {
+	for _, tc := range []struct {
+		knower string
+		want   []string
+	}{{"b", []string{"b"}}, {"", []string{"a", "b"}}} {
+		h := newHarness(t, app.Flags{Output: "table", Account: "acc"}, nil)
+		h.rt.SetPinKnower(platform.NameCom, func(_ context.Context, p string) bool { return p == tc.knower })
+		var ran []string
+		err := h.rt.EachProfileList(platform.NameCom, func() error {
+			p, err := h.rt.ProfileFor(platform.NameCom)
+			ran = append(ran, p)
+			return err
+		})
+		if err != nil || !slices.Equal(ran, tc.want) {
+			t.Errorf("known to %q: ran %v, %v; want %v", tc.knower, ran, err, tc.want)
+		}
+	}
+}

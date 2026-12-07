@@ -24,6 +24,16 @@ const accountFlagHelp = "AWS account of this call, by AWS profile or id; may be 
 // addAccountFlag adds --account to a command and everything below it.
 func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) {
 	app.AddAccountFlag(rt, cmd, accountFlagHelp)
+	if rt != nil {
+		// A list with --account covers the profiles that know the account.
+		rt.SetPinKnower(platform.AWS, func(ctx context.Context, profile string) bool {
+			if rt.PinnedAccount() == "" {
+				return true
+			}
+			l, err := loginOf(ctx, rt, profile)
+			return err == nil && l.reaches(l.pinnedID(rt))
+		})
+	}
 }
 
 // loginInfo is what the config and the memo tell of a profile's AWS login,

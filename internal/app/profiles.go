@@ -160,7 +160,8 @@ func holds(r inventory.Resource, ref, norm string) bool {
 // the profile, and json and yaml print one array of ProfileResult: the
 // profile of each round with what it rendered. A profile that fails is a
 // warning while another one answers; when none answers, the first error is
-// returned. A question left (prompt.ErrAborted) or a cancelled command
+// returned. A call that names an account covers the profiles that know
+// it (SetPinKnower). A question left (prompt.ErrAborted) or a cancelled command
 // ends the list with that error at once.
 func (rt *Runtime) EachProfileList(id platform.ID, run func() error) error {
 	if rt.Flags.Profile != "" {
@@ -171,6 +172,7 @@ func (rt *Runtime) EachProfileList(id platform.ID, run func() error) error {
 	if err != nil {
 		return err
 	}
+	names = rt.knowingPin(id, names)
 	if len(names) == 1 {
 		return rt.withProfile(id, names[0], run)
 	}
@@ -208,6 +210,37 @@ func (rt *Runtime) EachProfileList(id platform.ID, run func() error) error {
 		return output.Render(rt.Stdout, rt.Stderr, rt.format, "", values, nil)
 	}
 	return nil
+}
+
+// SetPinKnower tells the lists of platform id which profiles to cover when
+// the call names one account (or project): knows reports, without the
+// network, whether a profile knows the one named, true when none is.
+func (rt *Runtime) SetPinKnower(id platform.ID, knows func(ctx context.Context, profile string) bool) {
+	if rt.pinKnowers == nil {
+		rt.pinKnowers = map[platform.ID]func(context.Context, string) bool{}
+	}
+	rt.pinKnowers[id] = knows
+}
+
+// knowingPin narrows the profiles of a list to those that know the account
+// the call names (SetPinKnower), so that the others neither look it up nor
+// warn that they do not have it. When none knows it, every profile is
+// kept: each looks it up as it would alone.
+func (rt *Runtime) knowingPin(id platform.ID, names []string) []string {
+	knows := rt.pinKnowers[id]
+	if knows == nil || len(names) < 2 {
+		return names
+	}
+	var kept []string
+	for _, p := range names {
+		if knows(context.Background(), p) {
+			kept = append(kept, p)
+		}
+	}
+	if len(kept) == 0 {
+		return names
+	}
+	return kept
 }
 
 // ProfileResult is one element of a list over several profiles in json and
