@@ -123,6 +123,9 @@ type Runtime struct {
 	collected *[]any
 	// collecting is the profile of the round being collected.
 	collecting string
+	// pinKnowers say, by platform, whether a profile knows the account
+	// (or project) of --account without the network (SetPinKnower).
+	pinKnowers map[platform.ID]func(ctx context.Context, profile string) bool
 	// routeRefreshed records the kinds whose domain index --refresh has
 	// already rebuilt in this run, so that several lookups re-index once.
 	routeRefreshed map[platform.ResourceType]bool

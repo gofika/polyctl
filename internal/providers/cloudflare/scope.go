@@ -28,6 +28,17 @@ const accountFlagHelp = "work in this Cloudflare account only, <name|id>; it may
 // addAccountFlag adds --account to a command and everything below it.
 func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) {
 	app.AddAccountFlag(rt, cmd, accountFlagHelp)
+	if rt != nil {
+		// A list with --account covers the profiles that know the account.
+		rt.SetPinKnower(platform.Cloudflare, func(ctx context.Context, profile string) bool {
+			ref := pinnedAccount(rt)
+			if ref == "" {
+				return true
+			}
+			_, ok := knownAccount(ctx, rt, profile, ref)
+			return ok
+		})
+	}
 }
 
 // pinnedAccount is the value of --account, "" when the flag was not given.
