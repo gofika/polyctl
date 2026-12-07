@@ -56,12 +56,20 @@ func (s AccountScope[C]) IDs() []string {
 // the sweep fails when every account failed. fn runs on several
 // goroutines: it returns what it found and leaves printing to its caller.
 func SweepAccounts[T, C any](ctx context.Context, s AccountScope[C], fn func(ctx context.Context, c C) ([]T, error)) ([]T, error) {
+	out, _, err := sweepAccounts(ctx, s, fn)
+	return out, err
+}
+
+// sweepAccounts is SweepAccounts that also returns the error of the first
+// account that failed while others answered (nil when none failed).
+func sweepAccounts[T, C any](ctx context.Context, s AccountScope[C], fn func(ctx context.Context, c C) ([]T, error)) ([]T, error, error) {
 	if len(s.Accounts) == 1 {
 		c, err := s.Open(ctx, s.Accounts[0].ID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return fn(ctx, c)
+		out, err := fn(ctx, c)
+		return out, nil, err
 	}
 	results := platform.RunEach(ctx, s.IDs(), AccountConcurrency, func(ctx context.Context, id string) ([]T, error) {
 		c, err := s.Open(ctx, id)
@@ -71,7 +79,7 @@ func SweepAccounts[T, C any](ctx context.Context, s AccountScope[C], fn func(ctx
 		return fn(ctx, c)
 	})
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []T
 	var first error
@@ -90,9 +98,9 @@ func SweepAccounts[T, C any](ctx context.Context, s AccountScope[C], fn func(ctx
 		out = append(out, r.Res...)
 	}
 	if failed == len(results) && first != nil {
-		return nil, first
+		return nil, nil, first
 	}
-	return out, nil
+	return out, first, nil
 }
 
 // SyncAccounts runs fn with the client of every account of s and returns
@@ -141,24 +149,33 @@ func NewAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what
 // used, several are ambiguous (a pick on a terminal, exit code 5 in
 // scripts, naming the flag), none is not found (exit code 4).
 func FindAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what, ref string, exists func(ctx context.Context, c C) (bool, error)) (C, error) {
+	c, _, err := findHolder(ctx, rt, s, what, ref, exists)
+	return c, err
+}
+
+// findHolder is FindAccount that also returns, when nothing was found, the
+// error of the first account that could not be asked (nil when every
+// account answered).
+func findHolder[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what, ref string, exists func(ctx context.Context, c C) (bool, error)) (C, error, error) {
 	var zero C
 	if len(s.Accounts) == 1 {
-		return s.Open(ctx, s.Accounts[0].ID)
+		c, err := s.Open(ctx, s.Accounts[0].ID)
+		return c, nil, err
 	}
-	found, err := SweepAccounts(ctx, s, func(ctx context.Context, c C) ([]C, error) {
+	found, failed, err := sweepAccounts(ctx, s, func(ctx context.Context, c C) ([]C, error) {
 		if ok, err := exists(ctx, c); err != nil || !ok {
 			return nil, err
 		}
 		return []C{c}, nil
 	})
 	if err != nil {
-		return zero, err
+		return zero, nil, err
 	}
 	switch len(found) {
 	case 0:
-		return zero, fmt.Errorf("%w: %s %q in the enabled accounts of %s (%s)", platform.ErrNotFound, what, ref, s.Label, AccountNames(s.IDs()))
+		return zero, failed, fmt.Errorf("%w: %s %q in the enabled accounts of %s (%s)", platform.ErrNotFound, what, ref, s.Label, AccountNames(s.IDs()))
 	case 1:
-		return found[0], nil
+		return found[0], nil, nil
 	}
 	cands := make([]string, 0, len(found))
 	for _, f := range found {
@@ -166,18 +183,29 @@ func FindAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], wha
 		cands = append(cands, s.Label+" account "+profile+" ("+id+")")
 	}
 	amb := &AmbiguousError{What: fmt.Sprintf("%s %q", what, ref), Candidates: cands, Hint: "pass " + s.Flag + " to choose"}
-	return OneOf(rt, amb, found, func(f C) string {
+	c, err := OneOf(rt, amb, found, func(f C) string {
 		profile, id := s.Who(f)
 		return prompt.Cells(ref, "account "+profile, id, s.Label)
 	})
+	return c, nil, err
 }
 
 // EnsureAccount is the account of an ensure: the account of s that holds
 // what named ref (FindAccount), else, for something that does not exist
-// yet, the account a create goes to (NewAccount).
+// yet, the account a create goes to (NewAccount). When an account could
+// not be asked and no other holds ref, whether ref exists is not known:
+// that account's error is returned, and nothing is created. No account
+// is empty.
 func EnsureAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what, ref string, empty error, exists func(ctx context.Context, c C) (bool, error)) (C, error) {
-	c, err := FindAccount(ctx, rt, s, what, ref, exists)
+	var zero C
+	if len(s.Accounts) == 0 {
+		return zero, empty
+	}
+	c, failed, err := findHolder(ctx, rt, s, what, ref, exists)
 	if errors.Is(err, platform.ErrNotFound) && len(s.Accounts) > 1 {
+		if failed != nil {
+			return zero, fmt.Errorf("%w; cannot tell whether %s %q exists", failed, what, ref)
+		}
 		return NewAccount(ctx, rt, s, "the new "+what, empty)
 	}
 	return c, err
