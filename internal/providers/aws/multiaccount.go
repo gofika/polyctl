@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -16,9 +15,7 @@ import (
 const accountConcurrency = 4
 
 // notef prints a note (stderr). Tests replace it to capture the output.
-var notef = func(format string, args ...any) {
-	fmt.Fprintln(os.Stderr, output.Clean(fmt.Sprintf(format, args...)))
-}
+var notef = output.Notef
 
 // multi reports whether the lists and lookups of the client cover several
 // accounts: a client of a profile login that is not bound to one account.

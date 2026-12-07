@@ -3,7 +3,6 @@ package gcp
 import (
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -176,9 +175,7 @@ func profileFlag(account string) string {
 
 // notef prints a note about projects that were left out (stderr). Tests
 // replace it to capture the output.
-var notef = func(format string, args ...any) {
-	fmt.Fprintln(os.Stderr, output.Clean(fmt.Sprintf(format, args...)))
-}
+var notef = output.Notef
 
 // offProject is a project that was skipped because an API is not enabled
 // in it, waiting to be named in a note.
