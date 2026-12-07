@@ -28,6 +28,8 @@ import (
 type locatedInstance struct {
 	c       *client
 	profile string
+	// account is the AWS account of the instance ("" when not known).
+	account string
 	region  string
 	inst    ec2types.Instance
 }
@@ -45,20 +47,35 @@ func (l *locatedInstance) name() string {
 func (l *locatedInstance) resource() string { return "instance/" + l.name() }
 
 func (l *locatedInstance) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: l.profile, Region: l.region}
+	return platform.Target{Platform: platform.AWS, Profile: l.profile, Account: l.account, Region: l.region}
+}
+
+// where names the place of the instance for messages.
+func (l *locatedInstance) where() string { return placeOf(l.c, l.profile, l.region) }
+
+// placeOf names the place of a resource of the account of c for messages:
+// "aws/<profile>/<region>", with the account when the login covers
+// several ("aws/<profile>/<account>/<region>").
+func placeOf(c *client, profile, region string) string {
+	if c != nil && c.cov != nil && c.cov.src.multi() {
+		if a := c.ownerAccount(context.Background()); a != "" {
+			return "aws/" + profile + "/" + a + "/" + region
+		}
+	}
+	return "aws/" + profile + "/" + region
 }
 
 // resolveInstance finds the instance ref names (a Name tag or an instance
-// id) without the user naming the account. With region, the selected
-// profile's account is asked directly in that region. Otherwise the
-// inventory tells which accounts hold an instance of that name or id (one
-// sync of the stale accounts when none does), and each of them is asked
-// live: an inventory row may be stale, and terminated instances stay
-// visible for a while. When none of them holds a live one, the remaining
-// accounts are asked too. One live instance is the answer; several are
-// ambiguous (exit code 5). allowTerminated returns a terminated instance
-// when no live one exists (delete reports it unchanged, get
-// --include-terminated shows it).
+// id) without the user naming the account. With region, every account of
+// the selected login (or the account of --account) is asked directly in
+// that region. Otherwise the inventory tells which accounts hold an
+// instance of that name or id (one sync of the stale logins when none
+// does), and each of them is asked live: an inventory row may be stale,
+// and terminated instances stay visible for a while. When none of them
+// holds a live one, the remaining accounts are asked too. One live
+// instance is the answer; several are ambiguous (exit code 5).
+// allowTerminated returns a terminated instance when no live one exists
+// (delete reports it unchanged, get --include-terminated shows it).
 func resolveInstance(ctx context.Context, rt *app.Runtime, ref, region string, allowTerminated bool) (*locatedInstance, error) {
 	if strings.TrimSpace(ref) == "" {
 		return nil, app.UsageErrf("the instance name or id is empty")
@@ -68,21 +85,18 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, region string, a
 	}
 	var found []*locatedInstance
 	var failure error
-	ask := func(profile, region string) {
-		c, err := openProfile(ctx, rt, profile)
+	ask := func(s scope, region string) {
+		region = s.c.regionOr(region)
+		all, err := s.c.findInstances(ctx, region, ref)
 		if err == nil {
-			region = c.regionOr(region)
-			var all []ec2types.Instance
-			if all, err = c.findInstances(ctx, region, ref); err == nil {
-				for _, in := range all {
-					found = append(found, &locatedInstance{c: c, profile: profile, region: region, inst: in})
-				}
-				return
+			for _, in := range all {
+				found = append(found, &locatedInstance{c: s.c, profile: s.profile, account: s.account, region: region, inst: in})
 			}
+			return
 		}
-		rt.Infof("warning: looking up instance %q in aws/%s: %v", ref, profile, err)
+		rt.Infof("warning: looking up instance %q in %s: %v", ref, s, err)
 		if failure == nil {
-			failure = fmt.Errorf("aws/%s: %w", profile, err)
+			failure = fmt.Errorf("%s: %w", s, err)
 		}
 	}
 	if region != "" {
@@ -90,33 +104,71 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, region string, a
 		if err != nil {
 			return nil, err
 		}
-		ask(profile, region)
+		scopes, err := scopesOf(ctx, rt, []config.AccountRef{{Profile: profile, Platform: platform.AWS}})
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range scopes {
+			ask(s, region)
+		}
 		return pickInstance(rt, ref, found, failure, allowTerminated)
 	}
-	accounts, err := awsAccounts(rt)
+	logins, err := awsAccounts(rt)
 	if err != nil {
 		return nil, err
 	}
-	hits, err := inventoryHits(ctx, rt, accounts, ref)
+	hits, err := inventoryHits(ctx, rt, logins, ref)
 	if err != nil {
 		return nil, err
 	}
-	askedPair, askedProfile := map[string]bool{}, map[string]bool{}
+	scopes, err := scopesOf(ctx, rt, logins)
+	if err != nil {
+		return nil, err
+	}
+	asked := map[int]bool{}
+	askedPair := map[string]bool{}
 	for _, h := range hits {
-		if key := h.profile + "|" + h.region; !askedPair[key] {
-			askedPair[key], askedProfile[h.profile] = true, true
-			ask(h.profile, h.region)
+		i := hitScope(scopes, h.profile, h.account)
+		if i < 0 {
+			continue
+		}
+		if key := fmt.Sprint(i, "|", h.region); !askedPair[key] {
+			askedPair[key], asked[i] = true, true
+			ask(scopes[i], h.region)
 		}
 	}
 	if len(liveOnly(found)) == 0 {
-		for _, a := range accounts {
-			if !askedProfile[a.Profile] {
-				askedProfile[a.Profile] = true
-				ask(a.Profile, "")
+		for i, s := range scopes {
+			if !asked[i] {
+				asked[i] = true
+				ask(s, "")
 			}
 		}
 	}
 	return pickInstance(rt, ref, found, failure, allowTerminated)
+}
+
+// hitScope is the index of the scope of a cached row of profile and
+// account ("" for a row stored before rows carried it: the default
+// account, the first scope of the profile), -1 when the call does not
+// cover it.
+func hitScope(scopes []scope, profile, account string) int {
+	first := -1
+	for i, s := range scopes {
+		if s.profile != profile {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		if account != "" && s.account == account {
+			return i
+		}
+	}
+	if account == "" {
+		return first
+	}
+	return -1
 }
 
 // openProfile opens the AWS client of a profile: the client of the default
@@ -155,11 +207,12 @@ func awsAccounts(rt *app.Runtime) ([]config.AccountRef, error) {
 	return out, nil
 }
 
-type inventoryHit struct{ profile, region string }
+type inventoryHit struct{ profile, account, region string }
 
 // inventoryHits returns the accounts (and regions) whose cached instances
-// include ref by id or name, in any state. When none does, the stale
-// instance sets are synced once and the lookup is repeated.
+// include ref by id or name, in any state, in the scope of the call
+// (keepAccount). When none does, the stale instance sets are synced once
+// and the lookup is repeated.
 func inventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.AccountRef, ref string) ([]inventoryHit, error) {
 	db, err := rt.DB()
 	if err != nil {
@@ -176,9 +229,12 @@ func inventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.Accou
 				if r.ID != ref && r.Name != ref {
 					continue
 				}
-				var i instanceInfo
-				_ = r.Decode(&i)
-				out = append(out, inventoryHit{profile: a.Profile, region: i.Region})
+				i := instanceInfoOf(r)
+				account := rowAccount(r)
+				if !keepAccount(ctx, rt, a.Profile, account) {
+					continue
+				}
+				out = append(out, inventoryHit{profile: a.Profile, account: account, region: i.Region})
 			}
 		}
 		return out, nil
@@ -238,16 +294,12 @@ func pickInstance(rt *app.Runtime, ref string, found []*locatedInstance, failure
 	case len(live) == 1:
 		return live[0], nil
 	case len(live) > 1:
-		var names []string
-		accounts := map[string]bool{}
+		var names, profiles, accounts, regions []string
 		for _, l := range live {
-			names = append(names, fmt.Sprintf("aws/%s/%s (%s, %s)", l.profile, l.region, l.id(), instanceState(l.inst)))
-			accounts[l.profile] = true
+			names = append(names, fmt.Sprintf("%s (%s, %s)", l.where(), l.id(), instanceState(l.inst)))
+			profiles, accounts, regions = append(profiles, l.profile), append(accounts, l.account), append(regions, l.region)
 		}
-		hint := "pass --profile <name> to choose"
-		if len(accounts) == 1 {
-			hint = "the account holds several instances with this name; pass the instance id"
-		}
+		hint := ambiguityHint(profiles, accounts, regions, "the instance id")
 		amb := &app.AmbiguousError{What: fmt.Sprintf("instance %q", ref), Candidates: names, Hint: hint}
 		return app.OneOf(rt, amb, live, locatedLabel)
 	}
@@ -272,13 +324,16 @@ func storeInstance(ctx context.Context, rt *app.Runtime, profile string, c *clie
 	if awssdk.ToString(in.InstanceId) == "" {
 		return
 	}
+	if !c.cacheable(ctx) {
+		return
+	}
 	db, err := rt.DB()
 	if err != nil {
 		return
 	}
 	cfg, _ := rt.Config()
 	_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResInstance},
-		instanceFrom(c.regionOr(region), in).resource(), cfg.TTLFor(platform.ResInstance))
+		c.stamp(ctx, []platform.Resource{instanceFrom(c.regionOr(region), in).resource()})[0], cfg.TTLFor(platform.ResInstance))
 }
 
 // profileRegion is the region the account's commands use by default, as

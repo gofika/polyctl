@@ -92,9 +92,11 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 				case isVolumeID(strings.TrimSpace(volume)) && errors.As(err, &gone):
 					// The snapshots of a deleted volume outlive it: list them
 					// where the inventory last saw the volume.
-					if c, err = openProfile(ctx, rt, gone.profile); err != nil {
+					sc, err := scopeOf(ctx, rt, gone.profile, gone.account)
+					if err != nil {
 						return err
 					}
+					c = sc.c
 					profile, region, f.VolumeID = gone.profile, gone.region, gone.id
 				case isVolumeID(strings.TrimSpace(volume)) && errors.Is(err, platform.ErrNotFound):
 					// An id the inventory never knew (a volume deleted long

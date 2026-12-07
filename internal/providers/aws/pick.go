@@ -104,7 +104,7 @@ func locatedLabel(l *locatedInstance) string {
 		az = awssdk.ToString(l.inst.Placement.AvailabilityZone)
 	}
 	return prompt.Cells(l.name(), l.id(), instanceState(l.inst), string(l.inst.InstanceType), az,
-		awssdk.ToString(l.inst.PrivateIpAddress), awssdk.ToString(l.inst.PublicIpAddress), "aws/"+l.profile+"/"+l.region)
+		awssdk.ToString(l.inst.PrivateIpAddress), awssdk.ToString(l.inst.PublicIpAddress), l.where())
 }
 
 // defaultPickSize is the size preselected by the type pick.
