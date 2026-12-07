@@ -31,27 +31,24 @@ func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) {
 				return true
 			}
 			l, err := loginOf(ctx, rt, profile)
-			return err == nil && l.reaches(l.pinnedID(rt))
+			return err == nil && l.Reaches(l.PinnedID(rt))
 		})
 	}
 }
 
 // loginInfo is what the config and the memo tell of a profile's AWS login,
-// without the network.
+// without the network (app.LoginAccounts). home is the home profile of a
+// profile login (see accounts.go); HomeAccount is its account when known,
+// and the account of an sso or keys login.
 type loginInfo struct {
+	app.LoginAccounts
 	profile string
 	method  string
-	// home is the home profile of a profile login (see accounts.go),
-	// homeAccount its account when known, and the account of an sso or
-	// keys login. A row stored before rows carried their account is of it.
-	home, homeAccount string
-	disabled          []string
-	// accounts are the accounts the memo knows (a profile login), by id.
-	accounts []awsAccount
+	home    string
 }
 
 // multi reports whether the login covers several accounts.
-func (l loginInfo) multi() bool { return l.method == methodProfile }
+func (l loginInfo) multi() bool { return l.Multi }
 
 // loginOf reads a profile's AWS login from the config and its memo.
 func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, error) {
@@ -66,98 +63,36 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 	l := loginInfo{profile: profile, method: a.Metadata[metaMethod]}
 	switch l.method {
 	case methodProfile:
+		l.Multi = true
 		l.home = a.Metadata[metaAWSProfile]
 		if l.home == "" {
 			l.home = "default"
 		}
-		l.disabled = disabledAccounts(a.Metadata)
+		l.Disabled = disabledAccounts(a.Metadata)
 		memo := readAccountsMemo(ctx, rt.Memo(platform.AWS, profile))
 		ps := make([]memoProfile, 0, len(memo))
 		for _, p := range memo {
 			ps = append(ps, p)
 		}
-		l.accounts, _ = accountsOf(ps)
+		l.Accounts, _ = accountsOf(ps)
 		if p, ok := memo[l.home]; ok {
-			l.homeAccount = p.Account
+			l.HomeAccount = p.Account
 		}
 	default:
 		// sso, and keys whose account was recorded.
-		l.homeAccount = a.Metadata[metaAccountID]
+		l.HomeAccount = a.Metadata[metaAccountID]
 	}
 	return l, nil
 }
 
-// accountOfProfile is the account the memo says an AWS profile reaches.
-func (l loginInfo) accountOfProfile(name string) (string, bool) {
-	for _, a := range l.accounts {
-		if slices.Contains(a.Profiles, name) {
-			return a.ID, true
-		}
-	}
-	return "", false
-}
-
-// reaches reports whether the login reaches account id, by what the config
-// and the memo know.
-func (l loginInfo) reaches(id string) bool {
-	if id == "" {
-		return false
-	}
-	if id == l.homeAccount {
-		return true
-	}
-	return slices.ContainsFunc(l.accounts, func(a awsAccount) bool { return a.ID == id })
-}
-
-// cell names an account in a table: the profile used for it, else its id.
-func (l loginInfo) cell(account string) string {
-	if account == "" {
-		account = l.homeAccount
-	}
-	for _, a := range l.accounts {
-		if a.ID == account {
-			return a.Profile
-		}
-	}
-	return account
-}
-
-// pinnedID is the account --account names, resolved without the network
-// (a profile name the memo knows, an account id): "" without --account.
-// A name the memo does not know is returned as it is.
-func (l loginInfo) pinnedID(rt *app.Runtime) string {
-	ref := rt.PinnedAccount()
-	if ref == "" {
-		return ""
-	}
-	if id, ok := l.accountOfProfile(ref); ok {
-		return id
-	}
-	return ref
-}
-
-// keepAccount reports whether a cached row of account ("" for a row stored
-// before rows carried it: the account of the home profile) is in the scope of the
-// call: the account of --account with it, any account that is not disabled
-// without it. A row of a disabled account is out of scope: the account may
-// have been disabled while the set that holds the row is still fresh. It
-// reads the config and the memo alone, so it holds with --offline too.
+// keepAccount reports whether a cached row of account is in the scope of
+// the call (app.LoginAccounts.Keeps).
 func keepAccount(ctx context.Context, rt *app.Runtime, profile, account string) bool {
 	l, err := loginOf(ctx, rt, profile)
 	if err != nil {
 		return true
 	}
-	return l.keeps(rt, account)
-}
-
-func (l loginInfo) keeps(rt *app.Runtime, account string) bool {
-	if account == "" {
-		account = l.homeAccount
-	}
-	if pin := l.pinnedID(rt); pin != "" {
-		return account == pin || (account == "" && pin == l.homeAccount)
-	}
-	return account == "" || !slices.Contains(l.disabled, account)
+	return l.Keeps(rt, account)
 }
 
 // pinAccount binds the client of a login to the account --account names:
@@ -315,7 +250,7 @@ func openAccount(ctx context.Context, rt *app.Runtime, profile, account string) 
 // profile's login: its rows are not stored.
 func accountDisabled(ctx context.Context, rt *app.Runtime, profile, account string) bool {
 	l, err := loginOf(ctx, rt, profile)
-	return err == nil && account != "" && slices.Contains(l.disabled, account)
+	return err == nil && account != "" && slices.Contains(l.Disabled, account)
 }
 
 // ambiguityHint names the flags that choose among candidates that differ

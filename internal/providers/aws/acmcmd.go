@@ -555,7 +555,7 @@ func acmProfileForAccount(ctx context.Context, rt *app.Runtime, account string) 
 	}
 	var hits []string
 	for _, a := range accounts {
-		if l, err := loginOf(ctx, rt, a.Profile); err == nil && l.reaches(account) {
+		if l, err := loginOf(ctx, rt, a.Profile); err == nil && l.Reaches(account) {
 			hits = append(hits, a.Profile)
 		}
 	}
