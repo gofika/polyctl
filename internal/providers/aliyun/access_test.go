@@ -457,3 +457,25 @@ func TestAccessReplacesOnlyItsOwnRuleOfASharedSource(t *testing.T) {
 		t.Errorf("rules = %v\n%s", got, accessRows(reportOf(t, h)))
 	}
 }
+
+func TestAccessWaitsForAJoinableStatus(t *testing.T) {
+	// ensure --no-wait on a Starting instance: the login port is skipped,
+	// nothing is written, and ensure succeeds.
+	h, f, _ := accessHarness(t)
+	f.addVM("i-1", "web-1", instStarting, "t", "vpc-1", "vsw-b")
+	f.writes = nil
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "web-1", "--eip=false", "--no-wait"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if got := accessRows(reportOf(t, h)); !strings.Contains(got, "security-group/polyctl-bastion-ssh skipped instance Starting") || len(f.writes) != 0 {
+		t.Errorf("--no-wait = %v:\n%s", f.writes, got)
+	}
+
+	// access on a Stopping instance: refused before anything is written.
+	f.addVM("i-2", "web-2", instStopping, "t", "vpc-1", "vsw-b")
+	f.writes = nil
+	err := h.run("ecs", "instance", "access", "web-2", "--region", "cn-shanghai")
+	if err == nil || !strings.Contains(err.Error(), "Running or Stopped") || len(f.writes) != 0 {
+		t.Errorf("Stopping = %v, writes %v", err, f.writes)
+	}
+}

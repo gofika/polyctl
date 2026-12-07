@@ -28,8 +28,9 @@ type ecsAccess struct {
 	// rules it adds to one), as the instance will have them.
 	groups  []string
 	planned []platform.SecurityGroup
-	// instanceID is "" at create; label names an existing one.
-	instanceID, label string
+	// instanceID is "" at create; label names an existing one, and status
+	// is the status it has when the group joins it.
+	instanceID, label, status string
 	// ruleIDs are the rule ids of each entry (source and owner) of the
 	// group FindGroup read: ECS keeps two rules of one source at different
 	// priorities, and revoking one machine's entry leaves the other's.
@@ -288,9 +289,19 @@ func (a *ecsAccess) Attachment(g app.AccessGroup) (bool, error) {
 	if g.ID != "" && slices.Contains(a.groups, g.ID) {
 		return true, nil
 	}
+	if a.instanceID != "" && !joinableStatus(a.status) {
+		return false, fmt.Errorf("instance %s is %s, and ECS adds a security group only to a Running or Stopped instance: try again once it is",
+			a.label, a.status)
+	}
 	// The quota of security groups per instance is adjustable (5 by
 	// default), so ECS enforces it: JoinSecurityGroup answers it.
 	return false, nil
+}
+
+// joinableStatus reports whether JoinSecurityGroup takes an instance of
+// status: Running or Stopped, else IncorrectInstanceStatus.
+func joinableStatus(status string) bool {
+	return status == instRunning || status == instStopped
 }
 
 func (a *ecsAccess) Attach(ctx context.Context, g app.AccessGroup) error {
@@ -343,7 +354,7 @@ func existingAccess(rt *app.Runtime, s *ecsScope, in *Instance) (*ecsAccess, err
 	}
 	vpc := in.VpcID
 	return &ecsAccess{rt: rt, s: s, vpc: func() string { return vpc }, groups: slices.Clone(in.SecurityGroupIDs),
-		instanceID: in.ID, label: label, ipv6: instanceHasIPv6(*in)}, nil
+		instanceID: in.ID, label: label, status: in.Status, ipv6: instanceHasIPv6(*in)}, nil
 }
 
 // `aliyun ecs instance access` opens the login port of an existing
