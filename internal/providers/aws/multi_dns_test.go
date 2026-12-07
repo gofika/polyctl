@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -99,5 +100,28 @@ func TestZoneRefreshKeepsTheZonesOfAFailedAccount(t *testing.T) {
 	}
 	if n := zoneRows(); n != 2 {
 		t.Errorf("resolveZone with prod failing left %d rows", n)
+	}
+}
+
+func TestDNSCallsSkipADisabledHomeAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	main, prod := newFakeRoute53(), newFakeRoute53()
+	main.zones = []r53types.HostedZone{{Id: awssdk.String("/hostedzone/ZMAIN"), Name: awssdk.String("example.com.")}}
+	prod.zones = []r53types.HostedZone{{Id: awssdk.String("/hostedzone/ZPROD"), Name: awssdk.String("example.net.")}}
+	routeRoute53(t, map[string]*fakeRoute53{"KEY" + acctMain: main, "KEY" + acctProd: prod})
+	h.setMeta(metaDisabledAccounts, acctMain)
+	ctx := context.Background()
+	c, err := openProfile(ctx, h.rt, "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac, err := c.forZone(ctx, "ZPROD")
+	if err != nil || ac.ownerAccount(ctx) != acctProd {
+		t.Fatalf("forZone(ZPROD) with main disabled = %v, %v", ac, err)
+	}
+	// The zone of the disabled home account is not found, nor is any
+	// call made with its client.
+	if ac, err := c.forZone(ctx, "ZMAIN"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("forZone(ZMAIN) with main disabled = %v, %v, want not found", ac, err)
 	}
 }
