@@ -734,7 +734,9 @@ type createOptions struct {
 	disk, bootDiskSize                                                  int64
 	sshKeys, sshKeyFiles, tags                                          []string
 	spot, ipForward, staticIP, sshInstanceOnly                          bool
-	wf                                                                  app.WaitFlags
+	// access is --access: open the login port to this machine.
+	access bool
+	wf     app.WaitFlags
 	// windowsUser and passwordTimeout are the Windows login of a Windows
 	// instance.
 	windowsUser     string
@@ -794,7 +796,10 @@ The image is the latest Debian, unless you pass --os or --image.`,
   - the boot disk, and with --disk <GB> an empty data disk; both are
     deleted with the instance
   - static external and internal addresses, <name>-external-ip and
-    <name>-internal-ip; --static-ip=false uses temporary ones`,
+    <name>-internal-ip; --static-ip=false uses temporary ones
+  - unless --access=false, SSH (RDP on Windows) opened to your public
+    IP through the firewall rule polyctl-bastion-ssh (-rdp) of the
+    network and its network tag`,
 			`On a terminal:
   A missing name, zone or machine type is asked for, and a public key
   is offered when a Linux instance would have none.`,
@@ -848,6 +853,7 @@ The image is the latest Debian, unless you pass --os or --image.`,
 	f.DurationVar(&o.passwordTimeout, "password-timeout", defaultPasswordTimeout, "Windows: upper bound of the wait for the password, as a duration such as 10m")
 	_ = cmd.MarkFlagFilename("ssh-key-file", "pub")
 	app.AddWaitFlags(cmd, &o.wf, true, app.DefaultWaitTimeout)
+	app.AddAccessFlag(cmd, &o.access, platform.GCP)
 	return cmd
 }
 
@@ -954,6 +960,10 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 		return app.ErrOffline
 	}
 	profile, err := rt.ProfileFor(platform.GCP)
+	if err != nil {
+		return err
+	}
+	accessOn, err := rt.AccessEnabled(cmd, profile, platform.GCP, o.access)
 	if err != nil {
 		return err
 	}
@@ -1210,6 +1220,14 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 			return err
 		}
 		plan.Add(step)
+	}
+
+	// The login port: the bastion rule of the network is created or
+	// updated before the instance, which is created with its tag.
+	if accessOn {
+		if tags, err = createAccess(ctx, rt, &plan, c, profile, zone, o.network, tags, windows); err != nil {
+			return err
+		}
 	}
 
 	var users []string

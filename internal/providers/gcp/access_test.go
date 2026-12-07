@@ -1,0 +1,214 @@
+package gcp
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/api/compute/v1"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+)
+
+// addrDetector answers fixed addresses, or err.
+type addrDetector struct {
+	addrs []netip.Addr
+	err   error
+}
+
+func (d *addrDetector) PublicAddrs(context.Context) ([]netip.Addr, error) { return d.addrs, d.err }
+
+// accessHarness is a harness with defaults.gcp (plus extra) whose machine
+// is at 203.0.113.7 and 2001:db8::7.
+func accessHarness(t *testing.T, flags app.Flags, extra map[string]any) (*gcpHarness, *addrDetector) {
+	t.Helper()
+	d := defaultsUS()
+	for k, v := range extra {
+		d[k] = v
+	}
+	h := newGCPHarness(t, flags, d)
+	det := &addrDetector{addrs: []netip.Addr{netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("2001:db8::7")}}
+	h.rt.IPDetector = det
+	return h, det
+}
+
+// accessRows renders the rows of the login port and of the instance tag
+// as "resource action detail" lines.
+func accessRows(rep platform.Report) string {
+	var b []string
+	for _, c := range rep.Changes {
+		if strings.HasPrefix(c.Resource, "firewall-rule/polyctl-bastion-") || (strings.HasPrefix(c.Resource, "instance/") && !strings.Contains(c.Resource[len("instance/"):], "/")) {
+			b = append(b, strings.TrimSpace(c.Resource+" "+string(c.Action)+" "+c.Detail))
+		}
+	}
+	return strings.Join(b, "\n")
+}
+
+func tagsOf(in *compute.Instance) []string {
+	if in == nil || in.Tags == nil {
+		return nil
+	}
+	return in.Tags.Items
+}
+
+func TestInstanceCreateOpensTheLoginPort(t *testing.T) {
+	h, det := accessHarness(t, app.Flags{}, nil)
+	me := platform.SourceIdentity()
+
+	if err := h.run("compute", "instance", "create", "web-1", "--tag", "http-server"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	got := accessRows(h.report())
+	want := "firewall-rule/polyctl-bastion-ssh created login port tcp:22 of polyctl instances\n" +
+		"firewall-rule/polyctl-bastion-ssh/rule created tcp:22 from 203.0.113.7/32 (" + me + ")\n" +
+		"instance/web-1 created e2-small, boot 10GB pd-balanced, tags http-server,polyctl-bastion-ssh, ip-forward false"
+	if got != want {
+		t.Errorf("rows:\n%s\nwant\n%s", got, want)
+	}
+	fw := h.gce.firewall("polyctl-bastion-ssh")
+	if fw == nil {
+		t.Fatal("no rule")
+	}
+	// IPv4 only: a rule holds one family.
+	if lastSegment(fw.Network) != "default" || fw.Direction != dirIngress || allowedLabel(fw.Allowed) != "tcp:22" ||
+		!slices.Equal(fw.SourceRanges, []string{"203.0.113.7/32"}) || !slices.Equal(fw.TargetTags, []string{"polyctl-bastion-ssh"}) ||
+		fw.Description != "polyctl access: "+me+"=203.0.113.7/32" {
+		t.Errorf("rule = %+v", fw)
+	}
+	if tags := tagsOf(h.gce.instance("us-central1-a", "web-1")); !slices.Equal(tags, []string{"http-server", "polyctl-bastion-ssh"}) {
+		t.Errorf("tags = %v", tags)
+	}
+
+	// A second instance from the same address: the rule is left alone.
+	if err := h.run("compute", "instance", "create", "web-2"); err != nil {
+		t.Fatal(err)
+	}
+	if w := h.gce.firewallWrites(); len(w) != 0 {
+		t.Errorf("writes = %v", w)
+	}
+	if got := accessRows(h.report()); !strings.Contains(got, "firewall-rule/polyctl-bastion-ssh unchanged") || !strings.Contains(got, "rule unchanged tcp:22 from 203.0.113.7/32") {
+		t.Errorf("again:\n%s", got)
+	}
+
+	// Another machine's entry stays; mine is replaced when my IP changed.
+	h.gce.mu.Lock()
+	h.gce.firewalls["proj/polyctl-bastion-ssh"].SourceRanges = []string{"198.51.100.2/32", "203.0.113.7/32"}
+	h.gce.firewalls["proj/polyctl-bastion-ssh"].Description = "polyctl access: bob@pc=198.51.100.2/32 " + me + "=203.0.113.7/32"
+	h.gce.mu.Unlock()
+	det.addrs = []netip.Addr{netip.MustParseAddr("203.0.113.9")}
+	if err := h.run("compute", "instance", "create", "web-3"); err != nil {
+		t.Fatal(err)
+	}
+	got = accessRows(h.report())
+	if !strings.Contains(got, "rule created tcp:22 from 203.0.113.9/32 ("+me+")") || !strings.Contains(got, "rule deleted tcp:22 from 203.0.113.7/32 ("+me+"), replaced") {
+		t.Errorf("replace:\n%s", got)
+	}
+	fw = h.gce.firewall("polyctl-bastion-ssh")
+	if !slices.Equal(fw.SourceRanges, []string{"198.51.100.2/32", "203.0.113.9/32"}) || fw.Description != "polyctl access: bob@pc=198.51.100.2/32 "+me+"=203.0.113.9/32" {
+		t.Errorf("after replace = %v %q", fw.SourceRanges, fw.Description)
+	}
+	if w := h.gce.firewallWrites(); !slices.Equal(w, []string{"PATCH firewalls/polyctl-bastion-ssh"}) {
+		t.Errorf("replace writes = %v", w)
+	}
+
+	// Detection fails: a warning, the instance is created without it.
+	det.err = errors.New("timeout")
+	if err := h.run("compute", "instance", "create", "web-4"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.stderr.String(), "warning: cannot tell this machine's public IP") || slices.Contains(tagsOf(h.gce.instance("us-central1-a", "web-4")), "polyctl-bastion-ssh") {
+		t.Errorf("no address: %s / %v", h.stderr.String(), tagsOf(h.gce.instance("us-central1-a", "web-4")))
+	}
+	det.err = nil
+
+	// --access=false: nothing about the login port.
+	if err := h.run("compute", "instance", "create", "web-5", "--access=false"); err != nil {
+		t.Fatal(err)
+	}
+	if got := accessRows(h.report()); strings.Contains(got, "firewall-rule") || slices.Contains(tagsOf(h.gce.instance("us-central1-a", "web-5")), "polyctl-bastion-ssh") {
+		t.Errorf("--access=false:\n%s", got)
+	}
+}
+
+func TestInstanceCreateLoginPortSettings(t *testing.T) {
+	// defaults.gcp.access false turns it off; --access turns it on again.
+	h, _ := accessHarness(t, app.Flags{}, map[string]any{"access": false})
+	if err := h.run("compute", "instance", "create", "web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if h.gce.firewall("polyctl-bastion-ssh") != nil {
+		t.Error("defaults.gcp.access false opened the port")
+	}
+	if err := h.run("compute", "instance", "create", "web-2", "--access"); err != nil || h.gce.firewall("polyctl-bastion-ssh") == nil {
+		t.Errorf("--access = %v", err)
+	}
+
+	// A rule that lets every address reach 22 already: skipped.
+	h, _ = accessHarness(t, app.Flags{}, nil)
+	h.gce.addFirewall(&compute.Firewall{Name: "allow-ssh", Network: "default", Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"22"}}},
+		SourceRanges: []string{"0.0.0.0/0"}})
+	if err := h.run("compute", "instance", "create", "web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := accessRows(h.report()); !strings.Contains(got, "firewall-rule/polyctl-bastion-ssh skipped tcp:22 from 203.0.113.7/32 already allowed by allow-ssh") ||
+		h.gce.firewall("polyctl-bastion-ssh") != nil || slices.Contains(tagsOf(h.gce.instance("us-central1-a", "web-1")), "polyctl-bastion-ssh") {
+		t.Errorf("skip:\n%s", got)
+	}
+
+	// A rule of another network does not count; its tag rule neither
+	// when the instance lacks the tag.
+	h, _ = accessHarness(t, app.Flags{}, nil)
+	h.gce.addFirewall(&compute.Firewall{Name: "other-ssh", Network: "other", Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp"}}, SourceRanges: []string{"0.0.0.0/0"}})
+	h.gce.addFirewall(&compute.Firewall{Name: "tagged-ssh", Network: "default", Allowed: []*compute.FirewallAllowed{{IPProtocol: "all"}}, SourceRanges: []string{"0.0.0.0/0"},
+		TargetTags: []string{"ssh"}})
+	if err := h.run("compute", "instance", "create", "web-1"); err != nil || h.gce.firewall("polyctl-bastion-ssh") == nil {
+		t.Errorf("other rules = %v", err)
+	}
+	if err := h.run("compute", "instance", "create", "web-2", "--tag", "ssh"); err != nil || !strings.Contains(accessRows(h.report()), "already allowed by tagged-ssh") {
+		t.Errorf("tagged = %v", err)
+	}
+
+	// Dry run: the same rows as would_..., nothing written.
+	h, _ = accessHarness(t, app.Flags{DryRun: true}, nil)
+	if err := h.run("compute", "instance", "create", "web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := accessRows(h.report()); !strings.Contains(got, "firewall-rule/polyctl-bastion-ssh would_create") || !strings.Contains(got, "rule would_create tcp:22 from 203.0.113.7/32") ||
+		len(h.gce.writes()) != 0 || len(h.gce.firewallWrites()) != 0 {
+		t.Errorf("dry run:\n%s", got)
+	}
+}
+
+func TestInstanceCreateLoginPortRuleNames(t *testing.T) {
+	// polyctl-bastion-ssh is another network's: this one gets its own.
+	h, _ := accessHarness(t, app.Flags{}, nil)
+	h.gce.addFirewall(&compute.Firewall{Name: "polyctl-bastion-ssh", Network: "other", Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"22"}}},
+		SourceRanges: []string{"198.51.100.2/32"}, TargetTags: []string{"polyctl-bastion-ssh"}, Description: "polyctl access: bob@pc=198.51.100.2/32"})
+	if err := h.run("compute", "instance", "create", "web-1"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	fw := h.gce.firewall("polyctl-bastion-ssh-default")
+	if fw == nil || lastSegment(fw.Network) != "default" || !slices.Equal(fw.TargetTags, []string{"polyctl-bastion-ssh"}) {
+		t.Fatalf("rule of default = %+v", fw)
+	}
+	if rep := h.report(); rep.Changes[3].Resource != "firewall-rule/polyctl-bastion-ssh" || rep.Changes[3].ID != "polyctl-bastion-ssh-default" {
+		t.Errorf("row = %+v", rep.Changes[3])
+	}
+	// Found again by that name: unchanged.
+	if err := h.run("compute", "instance", "create", "web-2"); err != nil || len(h.gce.firewallWrites()) != 0 {
+		t.Errorf("again = %v, %v", err, h.gce.firewallWrites())
+	}
+
+	// A rule of that name polyctl did not write: refused before any write.
+	h, _ = accessHarness(t, app.Flags{}, nil)
+	h.gce.addFirewall(&compute.Firewall{Name: "polyctl-bastion-ssh", Network: "default", Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"22"}}},
+		SourceRanges: []string{"10.0.0.0/8"}, TargetTags: []string{"polyctl-bastion-ssh"}, Description: "mine"})
+	err := h.run("compute", "instance", "create", "web-1")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "not polyctl's") || len(h.gce.writes()) != 0 {
+		t.Errorf("foreign = %v, writes %v", err, h.gce.writes())
+	}
+}

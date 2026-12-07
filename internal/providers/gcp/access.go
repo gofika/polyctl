@@ -1,0 +1,280 @@
+package gcp
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"google.golang.org/api/compute/v1"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+)
+
+// The login port of an instance on GCP is a firewall rule of its network
+// named polyctl-bastion-ssh (-rdp), INGRESS, allowing tcp:22 (tcp:3389)
+// from every machine's entry to the instances with the network tag of the
+// same name. A firewall rule keeps its sources as one list and has no
+// tags: its description ("polyctl access: <user>@<host>=<cidr> ...") says
+// which source belongs to which machine and marks the rule as polyctl's.
+//
+// Rule names are unique in a project, not per network: when
+// polyctl-bastion-ssh belongs to another network, the rule of this one is
+// polyctl-bastion-ssh-<network>. The target tag is the role name either
+// way.
+
+// maxAccessDescription bounds the description of a bastion rule (Compute
+// Engine refuses longer ones).
+const maxAccessDescription = 2048
+
+// maxInstanceTags is how many network tags an instance takes.
+const maxInstanceTags = 64
+
+// gceAccess is the app.AccessBackend of one Compute Engine instance.
+type gceAccess struct {
+	rt      *app.Runtime
+	c       *client
+	profile string
+	zone    string
+	network string
+	role    platform.BastionRole
+	// inst is the instance; nil at create.
+	inst *compute.Instance
+	// tags are the network tags of the instance (at create: the ones it
+	// will have), serviceAccounts the e-mails of its service accounts.
+	tags            []string
+	serviceAccounts []string
+	timeout         time.Duration
+	// ruleName is the name of the bastion rule of the network, chosen by
+	// FindGroup.
+	ruleName string
+}
+
+var (
+	_ app.AccessBackend      = (*gceAccess)(nil)
+	_ app.AccessSourceFilter = (*gceAccess)(nil)
+)
+
+func (a *gceAccess) Kind() string { return "firewall-rule" }
+
+// ruleNames are the names the bastion rule of the network may have.
+func (a *gceAccess) ruleNames() []string {
+	return []string{a.role.Name(), fitName(a.role.Name() + "-" + a.network)}
+}
+
+// AccessSource keeps the IPv4 addresses: a firewall rule holds IPv4 or
+// IPv6 ranges, not both, and polyctl creates IPv4-only instances.
+func (a *gceAccess) AccessSource(src platform.AccessSource) (platform.AccessSource, error) {
+	out := platform.AccessSource{Owner: src.Owner}
+	for _, s := range src.Sources {
+		if p, err := netip.ParsePrefix(s); err == nil && p.Addr().Is4() {
+			out.Sources = append(out.Sources, s)
+		}
+	}
+	if len(out.Sources) == 0 {
+		return out, app.UsageErrf("the firewall rule %s takes IPv4 addresses only (a GCP firewall rule holds IPv4 or IPv6 ranges, not both): pass an IPv4 --ip", a.role.Name())
+	}
+	return out, nil
+}
+
+// applies reports whether an ingress rule of the network applies to the
+// instance: no target, or a target tag or service account it has.
+func (a *gceAccess) applies(fw *compute.Firewall) bool {
+	if len(fw.TargetTags) == 0 && len(fw.TargetServiceAccounts) == 0 {
+		return true
+	}
+	for _, t := range fw.TargetTags {
+		if slices.Contains(a.tags, t) {
+			return true
+		}
+	}
+	for _, s := range fw.TargetServiceAccounts {
+		if slices.Contains(a.serviceAccounts, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// firewallGroup maps the allowed entries of a rule to the rules of a group.
+func firewallGroup(fw *compute.Firewall) platform.SecurityGroup {
+	g := platform.SecurityGroup{ID: fw.Name, Name: fw.Name}
+	for _, al := range fw.Allowed {
+		proto := strings.ToLower(al.IPProtocol)
+		var ranges []platform.PortRange
+		if len(al.Ports) == 0 {
+			ranges = []platform.PortRange{{From: -1, To: -1}}
+		} else if rs, err := platform.ParsePortSpec(strings.Join(al.Ports, ",")); err == nil {
+			ranges = rs
+		}
+		for _, src := range fw.SourceRanges {
+			s, kind, err := platform.ParseRuleSource(src)
+			if err != nil {
+				continue
+			}
+			for _, r := range ranges {
+				g.Ingress = append(g.Ingress, platform.SecurityGroupRule{Protocol: proto, FromPort: r.From, ToPort: r.To, Source: s, SourceType: kind})
+			}
+		}
+	}
+	return g
+}
+
+func (a *gceAccess) InstanceGroups(ctx context.Context) ([]platform.SecurityGroup, error) {
+	all, err := a.c.listFirewalls(ctx)
+	if err != nil {
+		return nil, err
+	}
+	own := a.ruleNames()
+	var out []platform.SecurityGroup
+	for _, fw := range all {
+		if lastSegment(fw.Network) != a.network || fw.Direction != dirIngress || fw.Disabled || len(fw.Denied) > 0 ||
+			slices.Contains(own, fw.Name) || !a.applies(fw) {
+			continue
+		}
+		out = append(out, firewallGroup(fw))
+	}
+	return out, nil
+}
+
+func (a *gceAccess) FindGroup(ctx context.Context, name string, port int) (*app.AccessGroup, error) {
+	names := a.ruleNames()
+	found := make([]*compute.Firewall, len(names))
+	for i, n := range names {
+		fw, err := a.c.findFirewall(ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		found[i] = fw
+	}
+	a.ruleName = ""
+	for i, fw := range found {
+		if fw != nil && lastSegment(fw.Network) == a.network {
+			return a.group(fw, name)
+		}
+		if fw == nil && a.ruleName == "" {
+			a.ruleName = names[i]
+		}
+	}
+	if a.ruleName == "" {
+		return nil, fmt.Errorf("firewall rules %s belong to other networks than %s: rename one, or pass --access=false", strings.Join(names, " and "), a.network)
+	}
+	return nil, nil
+}
+
+// group reads the bastion rule fw of the network; a rule polyctl did not
+// create, or one that cannot let traffic in, is refused.
+func (a *gceAccess) group(fw *compute.Firewall, name string) (*app.AccessGroup, error) {
+	if !platform.IsAccessMap(fw.Description) {
+		return nil, fmt.Errorf("firewall rule %s of network %s is not polyctl's (its description does not start with %q), so polyctl leaves it alone: rename it, or pass --access=false",
+			fw.Name, a.network, platform.FormatAccessMap(nil))
+	}
+	if fw.Direction != dirIngress || fw.Disabled || len(fw.Denied) > 0 {
+		return nil, fmt.Errorf("firewall rule %s of network %s is no longer an enabled ingress allow rule: delete it (polyctl creates it again), or pass --access=false", fw.Name, a.network)
+	}
+	if !slices.Contains(fw.TargetTags, name) {
+		return nil, fmt.Errorf("firewall rule %s of network %s does not target the network tag %s: delete it (polyctl creates it again), or pass --access=false", fw.Name, a.network, name)
+	}
+	a.ruleName = fw.Name
+	return &app.AccessGroup{ID: fw.Name, Name: name, Entries: platform.AccessEntriesOf(fw.SourceRanges, fw.Description)}, nil
+}
+
+// sourcesOf are the sources of entries, without repeats.
+func sourcesOf(entries []platform.AccessEntry) []string {
+	var out []string
+	for _, e := range entries {
+		if !slices.Contains(out, e.Source) {
+			out = append(out, e.Source)
+		}
+	}
+	return out
+}
+
+func (a *gceAccess) CreateGroup(ctx context.Context, name string, port int, entries []platform.AccessEntry) (string, error) {
+	fw := &compute.Firewall{
+		Name:         a.ruleName,
+		Network:      a.c.networkPath(a.network),
+		Direction:    dirIngress,
+		Priority:     defaultFirewallPriority,
+		Allowed:      []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{strconv.Itoa(port)}}},
+		SourceRanges: sourcesOf(entries),
+		TargetTags:   []string{name},
+		Description:  platform.FormatAccessMapWithin(entries, maxAccessDescription),
+	}
+	if err := a.c.insertFirewall(ctx, fw, true); err != nil {
+		return "", err
+	}
+	return a.ruleName, nil
+}
+
+// UpdateGroup writes the whole list at once (the port is never closed in
+// between), re-read first so that an entry another machine added since
+// FindGroup is kept.
+func (a *gceAccess) UpdateGroup(ctx context.Context, g app.AccessGroup, port int, add, remove []platform.AccessEntry) error {
+	fw, err := a.c.getFirewall(ctx, g.ID)
+	if err != nil {
+		return err
+	}
+	have := platform.AccessEntriesOf(fw.SourceRanges, fw.Description)
+	var entries []platform.AccessEntry
+	seen := map[string]bool{}
+	for _, e := range (platform.AccessDiff{Add: add, Remove: remove}).Apply(have) {
+		if !seen[e.Source] {
+			seen[e.Source] = true
+			entries = append(entries, e)
+		}
+	}
+	return a.c.patchFirewall(ctx, g.ID, &compute.Firewall{SourceRanges: sourcesOf(entries),
+		Description: platform.FormatAccessMapWithin(entries, maxAccessDescription)}, true)
+}
+
+func (a *gceAccess) Attachment(g app.AccessGroup) (bool, error) {
+	if slices.Contains(a.tags, g.Name) {
+		return true, nil
+	}
+	if len(a.tags) < maxInstanceTags {
+		return false, nil
+	}
+	if a.inst == nil {
+		return false, app.UsageErrf("the new instance would have %d network tags, more than the %d Compute Engine allows: pass fewer --tag, or --access=false",
+			len(a.tags)+1, maxInstanceTags)
+	}
+	return false, fmt.Errorf("instance %s already has %d network tags, the most Compute Engine allows, so %s cannot be added: remove one first",
+		a.inst.Name, len(a.tags), g.Name)
+}
+
+// Attach adds the network tag, keeping the instance's other tags.
+func (a *gceAccess) Attach(ctx context.Context, g app.AccessGroup) error {
+	step := a.c.EnsureInstanceTag(a.zone, a.inst, g.Name, true, a.timeout, func(in *compute.Instance) {
+		storeInstance(ctx, a.rt, a.c, a.profile, in)
+	})
+	if step.Apply == nil {
+		return nil
+	}
+	_, err := step.Apply(ctx)
+	if err == nil {
+		a.tags = append(a.tags, g.Name)
+	}
+	return err
+}
+
+// createAccess adds to plan the steps that open the login port of a new
+// instance on network with tags, and returns the tags it is created with:
+// tags plus the bastion rule's target tag when it needs it.
+func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *client, profile, zone, network string, tags []string, windows bool) ([]string, error) {
+	src, ok := rt.CreateAccessSource(ctx, computeInstanceTree)
+	if !ok {
+		return tags, nil
+	}
+	be := &gceAccess{rt: rt, c: c, profile: profile, zone: zone, network: network, role: platform.BastionRoleFor(windows),
+		tags: tags, timeout: app.DefaultWaitTimeout}
+	ap, err := app.AddAccessSteps(ctx, plan, app.AccessRequest{Backend: be, Windows: windows, Source: src})
+	if err != nil || !ap.Needed {
+		return tags, err
+	}
+	return append(slices.Clone(tags), ap.Name), nil
+}
