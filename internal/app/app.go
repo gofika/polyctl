@@ -865,9 +865,13 @@ func (rt *Runtime) recordBackend(cfg *config.Config, a *config.Account, backend 
 	}
 }
 
-// ProfileFor picks the profile to use for a platform:
-// --profile (which must have an account on the platform) > current_profile
-// if it has one > the only profile that has one > error listing candidates.
+// ProfileFor picks the one profile a command works with on a platform:
+// --profile (which must have an account on the platform) > the only profile
+// that has one, without a question > on a terminal, the one picked from a
+// list of those profiles (asked once per run) > an AmbiguousError (exit
+// code 5) listing them. Commands that create something, and commands that
+// change the settings of one login, use it; lists and lookups of what
+// exists cover every profile instead (ListProfiles).
 func (rt *Runtime) ProfileFor(id platform.ID) (string, error) {
 	cfg, err := rt.Config()
 	if err != nil {
@@ -881,13 +885,6 @@ func (rt *Runtime) ProfileFor(id platform.ID) (string, error) {
 			return "", fmt.Errorf("%w: %v", platform.ErrUnauthorized, err)
 		}
 		return rt.Flags.Profile, nil
-	}
-	if cfg.CurrentProfile != "" {
-		if p, ok := cfg.Profiles[cfg.CurrentProfile]; ok {
-			if _, ok := p.Platforms[id]; ok {
-				return cfg.CurrentProfile, nil
-			}
-		}
 	}
 	names := cfg.ProfilesFor(id)
 	switch len(names) {

@@ -60,27 +60,6 @@ func TestProfileForWithMultiPlatformProfile(t *testing.T) {
 		t.Errorf("--profile proj for a platform it lacks = %v", err)
 	}
 
-	// So does current_profile, and it does not leak to platforms it lacks.
-	h2 := newHarness(t, app.Flags{}, func(c *config.Config) {
-		withProj(c)
-		c.CurrentProfile = "proj"
-	})
-	for _, id := range []platform.ID{platform.NameCom, platform.GoDaddy} {
-		if got, err := h2.rt.ProfileFor(id); err != nil || got != "proj" {
-			t.Errorf("current_profile proj for %s: %q, %v", id, got, err)
-		}
-	}
-	if _, err := h2.rt.ProfileFor(platform.Cloudflare); !errors.Is(err, platform.ErrUnauthorized) {
-		t.Errorf("current_profile without the platform = %v, want ErrUnauthorized", err)
-	}
-	h2.rt.Flags.Profile = "c"
-	if got, err := h2.rt.ProfileFor(platform.GoDaddy); err != nil || got != "c" {
-		t.Errorf("--profile must beat current_profile: %q, %v", got, err)
-	}
-	if _, err := h2.rt.ProfileFor(platform.NameCom); !errors.Is(err, platform.ErrUnauthorized) {
-		t.Errorf("--profile c lacks namecom and must not fall back to current_profile: %v", err)
-	}
-
 	// A sole multi-platform profile is picked without any hint.
 	h3 := newHarness(t, app.Flags{}, func(c *config.Config) {
 		c.Profiles = map[string]*config.Profile{"proj": profileOn(platform.NameCom, platform.GoDaddy)}

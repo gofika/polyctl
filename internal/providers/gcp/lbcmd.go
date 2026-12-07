@@ -211,9 +211,6 @@ with https: the two share the backend.`),
 			if err != nil {
 				return err
 			}
-			if def, perr := gcpProfile(rt); perr == nil && def != l.profile {
-				rt.Infof("note: instance %s is in gcp/%s, not gcp/%s; the load balancer is built in gcp/%s", l.name(), l.profile, def, l.profile)
-			}
 			if region != "" && region != l.region() {
 				rt.Infof("note: instance %s is in region %s, not %s; using %s", l.name(), l.region(), region, l.region())
 			}

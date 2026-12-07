@@ -129,7 +129,8 @@ func cachedZones(ctx context.Context, rt *app.Runtime) ([]platform.Zone, acctSco
 	return zones, sc, cached, nil
 }
 
-// resolveZone finds a zone by name or id in the scope of the call:
+// resolveZone finds a zone by name or id in the scope of the call, in the
+// profile that holds it (app.Runtime.ProfileHolding):
 // inventory first, then remotely (unless --offline). A remote hit is stored
 // in the inventory unless its account is disabled. A name that several
 // accounts of the scope hold a zone of is a pick in the interactive flow
@@ -138,6 +139,20 @@ func cachedZones(ctx context.Context, rt *app.Runtime) ([]platform.Zone, acctSco
 // An empty arg (the <zone> left out in the interactive flow) is asked for
 // among the zones of the scope.
 func resolveZone(ctx context.Context, rt *app.Runtime, arg string) (*platform.Zone, string, error) {
+	// The zone of every profile is a candidate: the profile that holds the
+	// zone named or picked is the one the command works with.
+	if arg == "" && rt.Flags.Profile == "" && rt.Interactive() {
+		if names, err := rt.ListProfiles(platform.Cloudflare); err == nil && len(names) > 1 {
+			if arg, err = pickRoutedZone(ctx, rt); err != nil {
+				return nil, "", err
+			}
+		}
+	}
+	if arg != "" {
+		if _, err := rt.ProfileHolding(ctx, platform.Cloudflare, arg, platform.ResZone); err != nil {
+			return nil, "", err
+		}
+	}
 	zones, sc, _, err := cachedZones(ctx, rt)
 	profile := sc.profile
 	if err != nil {

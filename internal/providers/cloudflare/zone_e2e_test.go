@@ -523,7 +523,7 @@ func indexOf(list []string, prefix string) int {
 
 func TestZoneEnsureCreatesAndConverges(t *testing.T) {
 	e := newZoneEnv(t)
-	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "Example.ORG.", "--preset", "optimized", "-o", "json")
+	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "Example.ORG.", "--preset", "optimized", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -583,7 +583,7 @@ func TestZoneEnsureCreatesAndConverges(t *testing.T) {
 
 	// A second run writes nothing.
 	e.f.reset()
-	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "example.org", "--preset", "optimized")
+	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.org", "--preset", "optimized")
 	if code != cli.ExitOK || len(e.f.writes()) != 0 {
 		t.Fatalf("second run: exit %d, writes %v, %s", code, e.f.writes(), stderr)
 	}
@@ -602,7 +602,7 @@ func TestZoneEnsurePartialAndFlexible(t *testing.T) {
 	for id, v := range map[string]string{"0rtt": "on", "early_hints": "on", "always_use_https": "on", "ssl": "strict"} {
 		z.settings[id].value = v
 	}
-	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "example.com", "--preset", "optimized", "--ssl", "flexible", "-o", "json")
+	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--preset", "optimized", "--ssl", "flexible", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -623,7 +623,7 @@ func TestZoneEnsurePartialAndFlexible(t *testing.T) {
 
 	// --ssl alone sets the SSL mode only.
 	e.f.reset()
-	if code, _, stderr := e.run("cloudflare", "zone", "ensure", "example.com", "--ssl", "strict"); code != cli.ExitOK {
+	if code, _, stderr := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--ssl", "strict"); code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	if got := e.f.writes(); len(got) != 1 || got[0] != "PATCH /zones/"+z.id+"/settings/ssl" {
@@ -634,7 +634,7 @@ func TestZoneEnsurePartialAndFlexible(t *testing.T) {
 	if err := writeConfigDefault(e.dir, "flexible"); err != nil {
 		t.Fatal(err)
 	}
-	if code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "example.com", "--preset", "optimized", "-o", "json"); code != cli.ExitOK ||
+	if code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--preset", "optimized", "-o", "json"); code != cli.ExitOK ||
 		changeMap(e.report(stdout).Changes)["zone/example.com/setting/ssl"] != "updated strict -> flexible" {
 		t.Errorf("config default: exit %d, %s %s", code, stdout, stderr)
 	}
@@ -652,7 +652,7 @@ func writeConfigDefault(dir, ssl string) error {
 
 func TestZoneEnsureDryRun(t *testing.T) {
 	e := newZoneEnv(t)
-	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "example.org", "--preset", "optimized", "--dry-run", "-o", "json")
+	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.org", "--preset", "optimized", "--dry-run", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -675,7 +675,7 @@ func TestZoneEnsureDryRun(t *testing.T) {
 	// An existing zone: the report is the real one.
 	z := e.f.addZone("example.com", "acc1", "free", "active")
 	e.f.reset()
-	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "example.com", "--preset", "optimized", "--dry-run", "-o", "json")
+	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--preset", "optimized", "--dry-run", "-o", "json")
 	m = changeMap(e.report(stdout).Changes)
 	if code != cli.ExitOK || len(e.f.writes()) != 0 || m["zone/example.com/setting/ssl"] != "would_update full -> strict" || m["zone/example.com/setting/automatic_https_rewrites"] != "unchanged on" {
 		t.Errorf("existing dry run: exit %d, writes %v, %v", code, e.f.writes(), m)
@@ -687,21 +687,21 @@ func TestZoneEnsureDryRun(t *testing.T) {
 	// is skipped without a request to its DNS settings; an Enterprise one
 	// with standard nameservers is planned.
 	e.f.reset()
-	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "example.com", "--foundation-dns", "--dry-run", "-o", "json")
+	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--foundation-dns", "--dry-run", "-o", "json")
 	if code != cli.ExitOK || strings.Contains(strings.Join(e.f.reqs(), ","), "dns_settings") ||
 		changeMap(e.report(stdout).Changes)["zone/example.com/foundation-dns"] != "skipped enterprise only (plan=free)" {
 		t.Errorf("free dry run: exit %d, %v, %s", code, e.f.reqs(), stdout)
 	}
 	z.plan = "enterprise"
 	e.f.reset()
-	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "example.com", "--foundation-dns", "--dry-run", "-o", "json")
+	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--foundation-dns", "--dry-run", "-o", "json")
 	if code != cli.ExitOK || len(e.f.writes()) != 0 || z.nsType != "cloudflare.standard" ||
 		changeMap(e.report(stdout).Changes)["zone/example.com/foundation-dns"] != "would_update false -> true" {
 		t.Errorf("enterprise dry run: exit %d, %v, %s", code, e.f.writes(), stdout)
 	}
 	// A new zone with zone create: the same skipped row as zone ensure.
 	e.f.reset()
-	code, stdout, _ = e.run("cloudflare", "zone", "create", "example.net", "--dry-run", "-o", "json")
+	code, stdout, _ = e.run("cloudflare", "zone", "create", "--profile", "acme", "example.net", "--dry-run", "-o", "json")
 	if code != cli.ExitOK || len(e.f.writes()) != 0 ||
 		changeMap(e.report(stdout).Changes)["zone/example.net/foundation-dns"] != "skipped enterprise only (plan unknown until created)" {
 		t.Errorf("create dry run: exit %d, %v, %s", code, e.f.writes(), stdout)
@@ -712,7 +712,7 @@ func TestZoneEnsureEnterprise(t *testing.T) {
 	e := newZoneEnv(t)
 	z := e.f.addZone("example.com", "acc1", "enterprise", "active")
 	z.settings["ssl"].editable = false
-	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "example.com", "--preset", "optimized", "-o", "json")
+	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--preset", "optimized", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -751,7 +751,7 @@ func TestZoneFoundationDNSNeedsEnterprise(t *testing.T) {
 		}
 	}
 	// zone create: the zone is created on Free, the row is skipped.
-	code, stdout, stderr := e.run("cloudflare", "zone", "create", "example.org", "-o", "json")
+	code, stdout, stderr := e.run("cloudflare", "zone", "create", "--profile", "acme", "example.org", "-o", "json")
 	rep := e.report(stdout)
 	m := changeMap(rep.Changes)
 	if code != cli.ExitOK || m["zone/example.org/foundation-dns"] != "skipped enterprise only (plan=free)" || !strings.HasPrefix(m["zone/example.org"], "created") {
@@ -763,7 +763,7 @@ func TestZoneFoundationDNSNeedsEnterprise(t *testing.T) {
 	noDNSSettings("create", false)
 	// zone ensure of a missing zone.
 	e.f.reset()
-	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "example.io", "-o", "json")
+	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.io", "-o", "json")
 	if code != cli.ExitOK || changeMap(e.report(stdout).Changes)["zone/example.io/foundation-dns"] != "skipped enterprise only (plan=free)" {
 		t.Errorf("ensure: exit %d, %s, %s", code, stdout, stderr)
 	}
@@ -773,7 +773,7 @@ func TestZoneFoundationDNSNeedsEnterprise(t *testing.T) {
 	for _, plan := range []string{"free", "pro", "business"} {
 		z := e.f.addZone(plan+".example", "acc1", plan, "active")
 		e.f.reset()
-		code, stdout, stderr = e.run("cloudflare", "zone", "ensure", z.name, "--foundation-dns", "-o", "json")
+		code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "--profile", "acme", z.name, "--foundation-dns", "-o", "json")
 		if code != cli.ExitOK || z.nsType != "cloudflare.standard" || len(e.f.writes()) != 0 ||
 			changeMap(e.report(stdout).Changes)["zone/"+z.name+"/foundation-dns"] != "skipped enterprise only (plan="+plan+")" {
 			t.Errorf("ensure --foundation-dns on %s: exit %d, %v, %s, %s", plan, code, e.f.writes(), stdout, stderr)
@@ -814,7 +814,7 @@ func TestZoneFoundationDNS(t *testing.T) {
 	// An account that cannot use advanced nameservers: skipped, the zone is
 	// created and the command succeeds.
 	e.f.noAdvancedNS = true
-	code, stdout, stderr := e.run("cloudflare", "zone", "create", "example.org", "-o", "json")
+	code, stdout, stderr := e.run("cloudflare", "zone", "create", "--profile", "acme", "example.org", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -827,23 +827,23 @@ func TestZoneFoundationDNS(t *testing.T) {
 		t.Errorf("nameservers = %v, want the standard ones", rep.Zone.NameServers)
 	}
 	// The same in the table: the row is skipped, the nameservers are shown.
-	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.co")
+	code, stdout, stderr = e.run("cloudflare", "zone", "create", "--profile", "acme", "example.co")
 	if code != cli.ExitOK || !strings.Contains(stdout, "skipped") || !strings.Contains(stdout, "ada.ns.cloudflare.com") {
 		t.Errorf("table: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	// zone ensure of a missing zone, and of an existing one with the flag.
-	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "example.io", "-o", "json")
+	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.io", "-o", "json")
 	if code != cli.ExitOK || !strings.HasPrefix(changeMap(e.report(stdout).Changes)["zone/example.io/foundation-dns"], "skipped advanced nameservers") {
 		t.Errorf("ensure: exit %d, %s, %s", code, stdout, stderr)
 	}
-	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "example.io", "--foundation-dns", "-o", "json")
+	code, stdout, stderr = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.io", "--foundation-dns", "-o", "json")
 	if code != cli.ExitOK || !strings.HasPrefix(changeMap(e.report(stdout).Changes)["zone/example.io/foundation-dns"], "skipped advanced nameservers") {
 		t.Errorf("ensure --foundation-dns: exit %d, %s, %s", code, stdout, stderr)
 	}
 	e.f.noAdvancedNS = false
 	// Any other refusal is a failure, after the zone was created.
 	e.f.foundationErr = [2]int{400, 1001}
-	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.net", "-o", "json")
+	code, stdout, stderr = e.run("cloudflare", "zone", "create", "--profile", "acme", "example.net", "-o", "json")
 	if code != cli.ExitError || e.f.zoneNamed("example.net") == nil {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -852,19 +852,19 @@ func TestZoneFoundationDNS(t *testing.T) {
 	}
 	// So is a missing permission: it is not an account without the feature.
 	e.f.foundationErr = [2]int{403, 10000}
-	if code, _, stderr := e.run("cloudflare", "zone", "create", "example.biz", "-o", "json"); code == cli.ExitOK || e.f.zoneNamed("example.biz") == nil {
+	if code, _, stderr := e.run("cloudflare", "zone", "create", "--profile", "acme", "example.biz", "-o", "json"); code == cli.ExitOK || e.f.zoneNamed("example.biz") == nil {
 		t.Errorf("403: exit %d: %s", code, stderr)
 	}
 	// --foundation-dns=false does not try.
 	e.f.foundationErr = [2]int{}
 	e.f.reset()
-	if code, _, stderr := e.run("cloudflare", "zone", "create", "example.info", "--foundation-dns=false"); code != cli.ExitOK || strings.Contains(strings.Join(e.f.reqs(), ","), "dns_settings") {
+	if code, _, stderr := e.run("cloudflare", "zone", "create", "--profile", "acme", "example.info", "--foundation-dns=false"); code != cli.ExitOK || strings.Contains(strings.Join(e.f.reqs(), ","), "dns_settings") {
 		t.Errorf("exit %d, requests %v, %s", code, e.f.reqs(), stderr)
 	}
 	// An account that switches it on for new zones by itself: no PATCH.
 	e.f.foundationDefault["acc1"] = true
 	e.f.reset()
-	code, stdout, _ = e.run("cloudflare", "zone", "create", "example.dev", "-o", "json")
+	code, stdout, _ = e.run("cloudflare", "zone", "create", "--profile", "acme", "example.dev", "-o", "json")
 	if code != cli.ExitOK || strings.Contains(strings.Join(e.f.writes(), ","), "dns_settings") || changeMap(e.report(stdout).Changes)["zone/example.dev/foundation-dns"] != "unchanged enabled" {
 		t.Errorf("exit %d, writes %v, %s", code, e.f.writes(), stdout)
 	}
@@ -872,7 +872,7 @@ func TestZoneFoundationDNS(t *testing.T) {
 	// An account with the feature: the row is created, the advanced
 	// nameservers are the ones shown.
 	e.f.reset()
-	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.app")
+	code, stdout, stderr = e.run("cloudflare", "zone", "create", "--profile", "acme", "example.app")
 	if app := e.f.zoneNamed("example.app"); app == nil || app.nsType != "cloudflare.advanced" {
 		t.Errorf("example.app was not switched: %v", e.f.writes())
 	} else {
@@ -888,12 +888,12 @@ func TestZoneFoundationDNS(t *testing.T) {
 	// An existing zone with --foundation-dns: switched on.
 	z := e.f.addZone("example.com", "acc1", "enterprise", "active")
 	e.f.reset()
-	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "example.com", "--foundation-dns", "-o", "json")
+	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--foundation-dns", "-o", "json")
 	if code != cli.ExitOK || z.nsType != "cloudflare.advanced" || changeMap(e.report(stdout).Changes)["zone/example.com/foundation-dns"] != "updated enabled" {
 		t.Errorf("exit %d, %s", code, stdout)
 	}
 	e.f.reset()
-	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "example.com", "--foundation-dns", "-o", "json")
+	code, stdout, _ = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--foundation-dns", "-o", "json")
 	if code != cli.ExitOK || len(e.f.writes()) != 0 || changeMap(e.report(stdout).Changes)["zone/example.com/foundation-dns"] != "unchanged enabled" {
 		t.Errorf("second run: exit %d, %v, %s", code, e.f.writes(), stdout)
 	}
@@ -907,7 +907,7 @@ func TestZoneCustomNameservers(t *testing.T) {
 	e.f.newPlan = "enterprise"
 	z.nsType = "custom.zone"
 	z.ns = []string{"ns1.example.com", "ns2.example.com"}
-	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "example.com", "--foundation-dns", "-o", "json")
+	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--foundation-dns", "-o", "json")
 	if code != cli.ExitOK || len(e.f.writes()) != 0 || changeMap(e.report(stdout).Changes)["zone/example.com/foundation-dns"] != "skipped the zone uses custom nameservers (custom.zone)" {
 		t.Errorf("ensure: exit %d, %v, %s, %s", code, e.f.writes(), stdout, stderr)
 	}
@@ -927,7 +927,7 @@ func TestZoneCustomNameservers(t *testing.T) {
 	// A new zone the account gives custom nameservers is left alone too.
 	e.f.customDefault = "custom.account"
 	e.f.reset()
-	code, stdout, stderr = e.run("cloudflare", "zone", "create", "example.org", "-o", "json")
+	code, stdout, stderr = e.run("cloudflare", "zone", "create", "--profile", "acme", "example.org", "-o", "json")
 	if code != cli.ExitOK || strings.Contains(strings.Join(e.f.writes(), ","), "dns_settings") ||
 		changeMap(e.report(stdout).Changes)["zone/example.org/foundation-dns"] != "skipped the zone uses custom nameservers (custom.account)" {
 		t.Errorf("create: exit %d, %v, %s, %s", code, e.f.writes(), stdout, stderr)
@@ -937,18 +937,18 @@ func TestZoneCustomNameservers(t *testing.T) {
 func TestZoneCreateExisting(t *testing.T) {
 	e := newZoneEnv(t)
 	e.f.addZone("example.com", "acc1", "free", "active")
-	code, _, stderr := e.run("cloudflare", "zone", "create", "example.com")
+	code, _, stderr := e.run("cloudflare", "zone", "create", "--profile", "acme", "example.com")
 	if code != cli.ExitError || !strings.Contains(stderr, "zone ensure") || len(e.f.writes()) != 0 {
 		t.Errorf("existing: exit %d, writes %v, %s", code, e.f.writes(), stderr)
 	}
 	// In another account: Cloudflare refuses (1061).
 	e.f.addZone("example.net", "acc2", "free", "active")
-	code, _, stderr = e.run("cloudflare", "zone", "create", "example.net")
+	code, _, stderr = e.run("cloudflare", "zone", "create", "--profile", "acme", "example.net")
 	if code != cli.ExitError || !strings.Contains(stderr, "already exists") || !strings.Contains(stderr, "--profile") {
 		t.Errorf("other account: exit %d, %s", code, stderr)
 	}
 	// ensure fails the same way: the zone is not in the account.
-	code, _, stderr = e.run("cloudflare", "zone", "ensure", "example.net")
+	code, _, stderr = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.net")
 	if code != cli.ExitError || !strings.Contains(stderr, "code 1061") {
 		t.Errorf("ensure other account: exit %d, %s", code, stderr)
 	}
@@ -974,7 +974,7 @@ func TestZoneEnsureUsageErrors(t *testing.T) {
 	if r := e.f.reqs(); len(r) != 0 {
 		t.Errorf("usage errors made requests: %v", r)
 	}
-	if code, _, _ := e.run("cloudflare", "zone", "ensure", "example.com", "--offline"); code != cli.ExitOffline {
+	if code, _, _ := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--offline"); code != cli.ExitOffline {
 		t.Errorf("--offline: exit %d", code)
 	}
 }
@@ -987,10 +987,10 @@ func TestZoneEnsureAccountFilter(t *testing.T) {
 	e.f.ignoreAccount = true
 	other := e.f.addZone("example.com", "acc2", "free", "active")
 	mine := e.f.addZone("example.com", "acc1", "free", "active")
-	if code, _, stderr := e.run("cloudflare", "zone", "ensure", "example.com", "-o", "json"); code != cli.ExitAmbiguous || !strings.Contains(stderr, "--account <id or name>") {
+	if code, _, stderr := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "-o", "json"); code != cli.ExitAmbiguous || !strings.Contains(stderr, "--account <id or name>") {
 		t.Fatalf("two accounts: exit %d: %s", code, stderr)
 	}
-	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "example.com", "--account", "acc1", "-o", "json")
+	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com", "--account", "acc1", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -1240,7 +1240,7 @@ func TestZoneTransportOddities(t *testing.T) {
 	e := newZoneEnv(t)
 	// A 429 before the creation is retried; the zone is created once.
 	e.f.throttle["POST /zones"] = 1
-	code, _, stderr := e.run("cloudflare", "zone", "create", "example.org", "--foundation-dns=false")
+	code, _, stderr := e.run("cloudflare", "zone", "create", "--profile", "acme", "example.org", "--foundation-dns=false")
 	if code != cli.ExitOK {
 		t.Fatalf("429: exit %d, %s", code, stderr)
 	}
@@ -1255,8 +1255,26 @@ func TestZoneTransportOddities(t *testing.T) {
 	}
 	// An HTML page instead of the API: a readable failure with the ray id.
 	e.f.html["GET /zones"] = true
-	code, _, stderr = e.run("cloudflare", "zone", "ensure", "example.com")
+	code, _, stderr = e.run("cloudflare", "zone", "ensure", "--profile", "acme", "example.com")
 	if code != cli.ExitError || !strings.Contains(stderr, "not the API's JSON") || !strings.Contains(stderr, "cf-ray 8f00html-NRT") {
 		t.Errorf("html: exit %d, %s", code, stderr)
+	}
+}
+
+// Without --profile, an existing zone is ensured in the profile that holds
+// it; a new zone is created in a profile the user names, so a script with
+// two Cloudflare profiles is ambiguous (exit code 5).
+func TestZoneEnsureFindsTheProfile(t *testing.T) {
+	e := newZoneEnv(t)
+	e.f.addZone("example.net", "acc2", "free", "active")
+	code, stdout, stderr := e.run("cloudflare", "zone", "ensure", "example.net", "-o", "json")
+	if rep := e.report(stdout); code != cli.ExitOK || rep.Target.Profile != "beta" || len(e.f.writes()) != 0 {
+		t.Errorf("existing zone: exit %d, %+v, %v, %s", code, rep.Target, e.f.writes(), stderr)
+	}
+	for _, verb := range []string{"create", "ensure"} {
+		code, _, stderr = e.run("cloudflare", "zone", verb, "example.org")
+		if code != cli.ExitAmbiguous || !strings.Contains(stderr, "candidates are [acme beta]") || !strings.Contains(stderr, "--profile") || len(e.f.writes()) != 0 {
+			t.Errorf("new zone, %s: exit %d, %s", verb, code, stderr)
+		}
 	}
 }

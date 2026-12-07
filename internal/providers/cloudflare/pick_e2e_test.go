@@ -122,7 +122,8 @@ func TestR2DomainUpdatePicks(t *testing.T) {
 // typed.
 func TestZoneEnsureAsksTheDomain(t *testing.T) {
 	e := newZoneEnv(t)
-	p := prompttest.New(t, prompttest.Label("Another domain"), "not a domain", "example.org")
+	// A new zone goes to the profile picked from the list of both.
+	p := prompttest.New(t, prompttest.Label("Another domain"), "not a domain", "example.org", "acme")
 	code, stdout, stderr := e.runPick(p, "cloudflare", "zone", "ensure", "--dry-run", "-o", "json")
 	if code != cli.ExitOK || !strings.Contains(stdout, `"zone/example.org"`) || len(e.f.writes()) != 0 {
 		t.Fatalf("ensure: exit %d, %s %s", code, stdout, stderr)
@@ -138,11 +139,11 @@ func TestZoneEnsureAsksTheDomain(t *testing.T) {
 func TestDNSCreateWithoutZonesIsAUsageError(t *testing.T) {
 	e := newZoneEnv(t)
 	code, _, stderr := e.runPick(prompttest.New(t), "cloudflare", "dns", "create", "--type", "A", "--value", "192.0.2.1")
-	if code != cli.ExitUsage || !strings.Contains(stderr, "<zone> is required, and there is no zone in cloudflare/") {
+	if code != cli.ExitUsage || !strings.Contains(stderr, "<zone> is required, and there is no cloudflare zone to choose from") {
 		t.Errorf("create: exit %d, %s", code, stderr)
 	}
 	code, _, stderr = e.runPick(prompttest.New(t), "cloudflare", "dns", "list")
-	if code != cli.ExitOK || !strings.Contains(stderr, "nothing to do: no zone in cloudflare/") {
+	if code != cli.ExitOK || !strings.Contains(stderr, "nothing to do: no cloudflare zone to choose from") {
 		t.Errorf("list: exit %d, %s", code, stderr)
 	}
 }
