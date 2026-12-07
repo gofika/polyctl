@@ -506,15 +506,11 @@ the check and reports what would be deleted.`),
 					return err
 				}
 			}
-			c, p, err := openClient(rt, ctx)
+			// The profile and the account whose inventory holds the
+			// certificate named.
+			c, p, err := openHolding(ctx, rt, id, "the certificates to delete", platform.ResCertificate)
 			if err != nil {
 				return err
-			}
-			if c.multi() {
-				settleHolding(ctx, rt, p.Name, id, platform.ResCertificate)
-				if c, err = oneAccount(ctx, rt, c, "the certificates to delete"); err != nil {
-					return err
-				}
 			}
 			certs, s, err := c.listCASCertificates(ctx)
 			if err != nil {

@@ -529,3 +529,36 @@ func TestCASUploadAsks(t *testing.T) {
 		t.Errorf("non-interactive without --cert / --key = %v", err)
 	}
 }
+
+// addEmptyProfile adds the Alibaba Cloud profile "zz", which has no
+// credentials: it never holds anything.
+func (h *harness) addEmptyProfile() {
+	h.t.Helper()
+	cfg, err := config.Load(filepath.Join(h.rt.Flags.ConfigDir, "config.yaml"))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	cfg.Profiles["zz"] = &config.Profile{Platforms: map[platform.ID]*config.Account{
+		platform.Aliyun: {Metadata: map[string]string{metaRegion: "cn-shanghai"}},
+	}}
+	if err := cfg.Save(); err != nil {
+		h.t.Fatal(err)
+	}
+	if _, err := h.rt.ReloadConfig(); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// With two profiles, deleting a certificate goes to the profile whose
+// inventory holds it.
+func TestCASDeleteFindsTheProfileOfTheCertificate(t *testing.T) {
+	h, f, _ := casHarness(t, app.Flags{Yes: true})
+	f.add(7654321, "free", "2027-01-01")
+	h.addEmptyProfile()
+	if err := h.run("cas", "certificate", "delete", "7654321"); err != nil {
+		t.Fatalf("delete: %v\n%s", err, h.stderr.String())
+	}
+	if len(f.deletes) != 1 || f.deletes[0] != "7654321" {
+		t.Errorf("deletes %v", f.deletes)
+	}
+}
