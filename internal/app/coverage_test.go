@@ -29,6 +29,13 @@ func (b *fakeBook) Save(_ context.Context, def string, disabled []string) error 
 	return nil
 }
 func (*fakeBook) Render(context.Context) error { return nil }
+func (*fakeBook) Resolve(_ context.Context, ref string) (string, error) {
+	if ref == "prod" {
+		return "c", nil
+	}
+	return ref, nil
+}
+func (*fakeBook) Detail(context.Context, string) string { return "" }
 
 func TestCoverageDiff(t *testing.T) {
 	off, on := app.CoverageDiff(app.Coverage{Default: "a", Disabled: []string{"b", "c"}}, "c", []string{"b", "d"})
@@ -60,18 +67,27 @@ func TestFinishCoverage(t *testing.T) {
 func TestNewCoverageDefault(t *testing.T) {
 	rt := app.New(app.Flags{ConfigDir: t.TempDir(), NonInteractive: true, NonInteractiveSet: true}, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 	t.Cleanup(func() { _ = rt.Close() })
+	ctx := context.Background()
 	b := &fakeBook{}
 	cur := app.Coverage{Default: "a"}
-	if _, err := app.NewCoverageDefault(rt, b, cur, []string{"a"}, nil, "", nil); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "every account") {
+	if _, err := app.NewCoverageDefault(ctx, rt, b, cur, []string{"a"}, nil, true, ""); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "every account") {
 		t.Errorf("every disabled = %v", err)
 	}
-	if _, err := app.NewCoverageDefault(rt, b, cur, []string{"a"}, []string{"b", "c"}, "", nil); !errors.Is(err, app.ErrUsage) {
+	if _, err := app.NewCoverageDefault(ctx, rt, b, cur, []string{"a"}, []string{"b", "c"}, true, ""); !errors.Is(err, app.ErrUsage) {
 		t.Errorf("no --default = %v", err)
 	}
-	if def, err := app.NewCoverageDefault(rt, b, cur, []string{"a"}, []string{"b", "c"}, "c", nil); err != nil || def != "c" {
+	if def, err := app.NewCoverageDefault(ctx, rt, b, cur, []string{"a"}, []string{"b", "c"}, true, "c"); err != nil || def != "c" {
 		t.Errorf("--default c = %q, %v", def, err)
 	}
-	if def, err := app.NewCoverageDefault(rt, b, cur, []string{"b"}, []string{"a"}, "", nil); err != nil || def != "a" {
+	// --default takes a name the platform resolves.
+	if def, err := app.NewCoverageDefault(ctx, rt, b, cur, []string{"a"}, []string{"b", "c"}, true, "prod"); err != nil || def != "c" {
+		t.Errorf("--default prod = %q, %v", def, err)
+	}
+	// Disabling every place is refused only when the list is complete.
+	if def, err := app.NewCoverageDefault(ctx, rt, b, cur, []string{"a"}, nil, false, "x"); err != nil || def != "x" {
+		t.Errorf("incomplete list with --default x = %q, %v", def, err)
+	}
+	if def, err := app.NewCoverageDefault(ctx, rt, b, cur, []string{"b"}, []string{"a"}, true, ""); err != nil || def != "a" {
 		t.Errorf("default kept = %q, %v", def, err)
 	}
 }

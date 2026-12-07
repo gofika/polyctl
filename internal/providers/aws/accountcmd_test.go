@@ -111,3 +111,15 @@ func TestAccountListProfiles(t *testing.T) {
 		t.Errorf("grid = %v %v", g.Headers, g.Rows)
 	}
 }
+
+func TestAccountDefaultFlagTakesAProfile(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, "prod-admin=KEY"+acctProd+"@eu-west-1")
+	h.rt.Flags.Profile = "lab"
+	defer func() { h.rt.Flags.Profile = "" }()
+	if err := h.run("account", "disable", "default", "--default", "prod-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if m := h.labMeta(); m[metaAWSProfile] != "prod-admin" || m[metaDisabledAccounts] != acctMain {
+		t.Errorf("after disable --default prod-admin: %v", m)
+	}
+}
