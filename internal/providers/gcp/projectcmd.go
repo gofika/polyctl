@@ -183,12 +183,19 @@ func renderCurrent(rt *app.Runtime, cur currentProject) error {
 	})
 }
 
+// currentGrid is the table of project current: one row per login.
+func currentGrid(cur currentProject) output.Grid {
+	return output.Grid{Headers: []string{"PROFILE", "METHOD", "ACCOUNT", "DISABLED_PROJECTS"}, Optional: []string{"ACCOUNT"},
+		Rows: [][]string{{cur.Profile, cur.Method, cur.Account, app.DisabledCell(cur.Disabled)}}}
+}
+
 func newProjectCurrentCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "current",
-		Short: "Show the disabled projects of your GCP account",
+		Short: "Show the disabled projects of your GCP logins",
 		Long: help(docProjects,
-			`Show the login method and the disabled projects of your GCP account.`,
+			`Show the login method and the disabled projects of the GCP login of
+every profile (of --profile alone when given), one row per profile.`,
 			`This reads the local configuration only, so it works with --offline too.
 The enabled projects are all the others your credentials see: "project
 list" shows them.`),
@@ -197,7 +204,7 @@ list" shows them.`),
   # as JSON, for a script
   polyctl gcp project current -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			name, err := rt.ProfileFor(platform.GCP)
 			if err != nil {
 				return err
@@ -206,8 +213,8 @@ list" shows them.`),
 			if err != nil {
 				return err
 			}
-			return renderCurrent(rt, cur)
-		},
+			return rt.Render(cur, func() output.Grid { return currentGrid(cur) })
+		}),
 	}
 }
 

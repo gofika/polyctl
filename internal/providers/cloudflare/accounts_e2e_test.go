@@ -1573,7 +1573,7 @@ func TestAccountEnableDisable(t *testing.T) {
 	}
 	e.f.reset()
 	code, stdout, stderr := e.run("cloudflare", "account", "current", "--profile", "all", "--offline", "-o", "json")
-	var cur struct {
+	var curs []struct {
 		Profile     string
 		AccountID   string         `json:"account_id"`
 		AccountName string         `json:"account_name"`
@@ -1581,10 +1581,10 @@ func TestAccountEnableDisable(t *testing.T) {
 		Accounts    map[string]any `json:"accounts"`
 		Method      string
 	}
-	if err := json.Unmarshal([]byte(stdout), &cur); code != cli.ExitOK || err != nil {
+	if err := json.Unmarshal([]byte(stdout), &curs); code != cli.ExitOK || err != nil || len(curs) != 1 {
 		t.Fatalf("current: exit %d, %v, %s%s", code, err, stdout, stderr)
 	}
-	if cur.Profile != "all" || cur.AccountID != "" || cur.AccountName != "" || cur.Method != "api_token" || !reflect.DeepEqual(cur.Disabled, []string{"acc2", "acc3"}) || strings.Contains(stdout, `"accounts"`) {
+	if cur := curs[0]; cur.Profile != "all" || cur.AccountID != "" || cur.AccountName != "" || cur.Method != "api_token" || !reflect.DeepEqual(cur.Disabled, []string{"acc2", "acc3"}) || strings.Contains(stdout, `"accounts"`) {
 		t.Errorf("current = %+v: %s", cur, stdout)
 	}
 	if e.f.count("") != 0 {
@@ -1920,5 +1920,26 @@ func TestR2AccountALoginCannotUseIsReadThroughAnother(t *testing.T) {
 	code, stdout, stderr := e.run("--refresh", "cloudflare", "r2", "bucket", "list", "--profile", "aaa")
 	if code != cli.ExitOK || !strings.Contains(stdout, "assets") || strings.Contains(stdout, "media") || !strings.Contains(stderr, "1 bucket in 1 account") {
 		t.Errorf("bucket list --profile aaa: exit %d, %s%s", code, stdout, stderr)
+	}
+}
+
+// account current, which neither creates nor changes anything, covers the
+// login of every profile without asking for one: one array of rows in
+// JSON, one table with a row per profile.
+func TestAccountCurrentCoversEveryProfile(t *testing.T) {
+	e := newR2Env(t)
+	code, stdout, stderr := e.run("cloudflare", "account", "current", "--offline", "-o", "json")
+	var rows []struct {
+		Profile  string
+		Disabled []string `json:"disabled_accounts"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &rows); code != cli.ExitOK || err != nil || len(rows) != 2 ||
+		rows[0].Profile != "acme" || rows[1].Profile != "beta" || rows[0].Disabled == nil {
+		t.Fatalf("current: exit %d, %v, %s%s", code, err, stdout, stderr)
+	}
+	code, stdout, stderr = e.run("cloudflare", "account", "current", "--offline", "-o", "table")
+	if lines := strings.Split(strings.TrimSpace(stdout), "\n"); code != cli.ExitOK || len(lines) != 3 ||
+		!strings.HasPrefix(lines[0], "PROFILE") || !strings.Contains(lines[1], "none") {
+		t.Errorf("current table: exit %d, %s%s", code, stdout, stderr)
 	}
 }

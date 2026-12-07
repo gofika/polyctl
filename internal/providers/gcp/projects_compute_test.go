@@ -800,3 +800,17 @@ func TestFirewallEnsurePresetFindsTheProjectOfTheRule(t *testing.T) {
 		t.Errorf("ensure of a new rule = %v, want the choice of a project", err)
 	}
 }
+
+// project current, which neither creates nor changes anything, covers the
+// login of every profile without asking for one.
+func TestProjectCurrentCoversEveryProfile(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	h.addProfile()
+	if err := h.run("project", "current"); err != nil {
+		t.Fatalf("current: %v\n%s", err, h.stderr.String())
+	}
+	var rows []currentProject
+	if h.jsonOut(&rows); len(rows) != 2 || rows[0].Profile != "lab" || rows[1].Profile != "prod" {
+		t.Errorf("current = %+v", rows)
+	}
+}

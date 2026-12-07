@@ -70,6 +70,15 @@ type Coverage struct {
 	Disabled []string
 }
 
+// DisabledCell is the cell of the disabled places of a login in the table
+// of a "current" command: joined by ", ", or "none".
+func DisabledCell(disabled []string) string {
+	if len(disabled) == 0 {
+		return "none"
+	}
+	return strings.Join(disabled, ", ")
+}
+
 // CoverageDiff tells the places that disabled disables (off) and enables
 // again (on) against cur, each sorted.
 func CoverageDiff(cur Coverage, disabled []string) (off, on []string) {
