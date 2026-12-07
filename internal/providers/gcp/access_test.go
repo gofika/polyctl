@@ -349,3 +349,19 @@ func TestInstanceCreateLoginPortDenyRules(t *testing.T) {
 		t.Errorf("deny 100 = %v, writes %v %v", err, h.gce.writes(), h.gce.firewallWrites())
 	}
 }
+
+// A bastion rule whose allowed list no longer covers the login port is
+// refused before anything is written, not reported as open.
+func TestInstanceAccessRuleOnAnotherPort(t *testing.T) {
+	h, _ := accessHarness(t, app.Flags{}, nil)
+	me := platform.SourceIdentity()
+	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "203.0.113.10")
+	h.gce.addFirewall(&compute.Firewall{Name: "polyctl-bastion-ssh", Network: "default",
+		Allowed:      []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"2222"}}},
+		SourceRanges: []string{"203.0.113.7/32"}, TargetTags: []string{"polyctl-bastion-ssh"},
+		Description: "polyctl access: " + me + "=203.0.113.7/32"})
+	err := h.run("compute", "instance", "access", "web-1")
+	if err == nil || !strings.Contains(err.Error(), "no longer allows tcp:22") || len(h.gce.writes()) != 0 || len(h.gce.firewallWrites()) != 0 {
+		t.Errorf("err = %v, writes %v %v", err, h.gce.writes(), h.gce.firewallWrites())
+	}
+}
