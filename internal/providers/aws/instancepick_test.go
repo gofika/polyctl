@@ -1,14 +1,18 @@
 package aws
 
 import (
+	"context"
+	"fmt"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
@@ -191,7 +195,7 @@ func TestInstanceCreateAsks(t *testing.T) {
 	}
 	p.Done()
 	sub := p.Find("Subnet")
-	if v := prompttest.Values(sub.Options); v != "subnet-0def subnet-0b" || sub.Default != "subnet-0def" {
+	if v := prompttest.Values(sub.Options); v != "No preference subnet-0def subnet-0b" || sub.Default != "No preference" {
 		t.Errorf("subnets offered %q (default %q), want the available ones", v, sub.Default)
 	}
 	if l := prompttest.Labels(sub.Options); !strings.Contains(l, "public-a  subnet-0def  ap-east-1a  10.0.1.0/24  vpc-0abc  250 free IPs  [default for zone]") {
@@ -205,11 +209,98 @@ func TestInstanceCreateAsks(t *testing.T) {
 		t.Errorf("run input = %+v", in)
 	}
 
-	// The non-interactive flow names the missing setting, before any write.
+	// The non-interactive flow names the missing region, before any read.
 	h.rt.Picker = nil
 	h.rt.Flags.NonInteractive = true
-	if err := h.run("ec2", "instance", "create", "x", "--type", "t3.nano"); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--subnet") {
+	if err := h.run("ec2", "instance", "create", "x", "--type", "t3.nano"); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--region") {
 		t.Errorf("non-interactive = %v", err)
+	}
+}
+
+// Without --subnet the instance goes to a default subnet of a zone that
+// offers its type, the one with the most free addresses; without such a
+// subnet create is a usage error naming --subnet.
+func TestInstanceCreateDefaultSubnet(t *testing.T) {
+	useFakeClock(t)
+	h := newAWSHarness(t, app.Flags{NonInteractive: true, NonInteractiveSet: true}, map[string]any{"security_group_ids": []any{"sg-0aaa"}, "key_name": "site-key"})
+	h.add("ap-east-1", newFakeKeyPair("site-key", genED25519(t)))
+	h.addSubnets()
+	h.ec2.mu.Lock()
+	h.ec2.find.subnets["ap-east-1/subnet-0bd"] = ec2types.Subnet{SubnetId: awssdk.String("subnet-0bd"), AvailabilityZone: awssdk.String("ap-east-1b"), VpcId: awssdk.String("vpc-0abc"),
+		DefaultForAz: awssdk.Bool(true), AvailableIpAddressCount: awssdk.Int32(4000)}
+	h.ec2.mu.Unlock()
+
+	if err := h.run("ec2", "instance", "create", "web-01", "--region", "ap-east-1", "--type", "t3.nano", "--no-wait"); err != nil {
+		t.Fatalf("create: %v\n%s", err, h.stderr.String())
+	}
+	if sn := awssdk.ToString(h.ec2.inst.runs[0].NetworkInterfaces[0].SubnetId); sn != "subnet-0bd" {
+		t.Errorf("subnet = %s, want the default one with the most free IPs", sn)
+	}
+	if !strings.Contains(h.stderr.String(), "subnet: subnet-0bd, the default subnet of ap-east-1b") {
+		t.Errorf("stderr = %s", h.stderr.String())
+	}
+
+	// ap-east-1b does not offer the type: the default subnet of 1a.
+	h.ec2.inst.offerings["t3.small"] = []string{"ap-east-1a"}
+	if err := h.run("ec2", "instance", "create", "web-02", "--region", "ap-east-1", "--type", "t3.small", "--no-wait"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if sn := awssdk.ToString(h.ec2.inst.runs[1].NetworkInterfaces[0].SubnetId); sn != "subnet-0def" {
+		t.Errorf("subnet = %s, want the default one of the zone offering the type", sn)
+	}
+
+	// No zone with a default subnet offers it, or no default subnet at all.
+	h.ec2.inst.offerings["t3.large"] = []string{"us-west-2a"}
+	if err := h.run("ec2", "instance", "create", "web-03", "--region", "ap-east-1", "--type", "t3.large", "--no-wait"); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--subnet") {
+		t.Errorf("type nowhere = %v", err)
+	}
+	h.ec2.mu.Lock()
+	delete(h.ec2.find.subnets, "ap-east-1/subnet-0def")
+	delete(h.ec2.find.subnets, "ap-east-1/subnet-0bd")
+	h.ec2.mu.Unlock()
+	if err := h.run("ec2", "instance", "create", "web-03", "--region", "ap-east-1", "--type", "t3.nano", "--no-wait"); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "no default subnet") {
+		t.Errorf("no default subnet = %v", err)
+	}
+	if n := len(h.ec2.inst.runs); n != 2 {
+		t.Errorf("runs = %d", n)
+	}
+}
+
+// On a terminal create asks for the region among the enabled ones, the
+// region most cached instances are in preselected, and "No preference"
+// leaves the subnet to the default subnet of the type's zone.
+func TestInstanceCreateAsksRegion(t *testing.T) {
+	useFakeClock(t)
+	h := newAWSHarness(t, app.Flags{NonInteractiveSet: true}, map[string]any{"security_group_ids": []any{"sg-0aaa"}, "key_name": "site-key"})
+	h.add("ap-east-1", newFakeKeyPair("site-key", genED25519(t)))
+	h.addSubnets()
+	h.ec2.mu.Lock()
+	h.ec2.find.regions = []string{"ap-east-1", "eu-west-1", "us-west-2"}
+	h.ec2.mu.Unlock()
+	db, err := h.rt.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := inventory.Set{Platform: platform.AWS, Profile: "lab"}
+	for i, region := range []string{"us-west-2", "ap-east-1", "ap-east-1"} {
+		r := platform.Resource{Type: platform.ResInstance, ID: fmt.Sprintf("i-%d", i), Name: fmt.Sprintf("n%d", i), ParentID: region, Data: map[string]string{}}
+		if err := db.Upsert(context.Background(), set, r, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p := prompttest.New(t, "ap-east-1", "web-01", "No preference", "2H0.5G")
+	h.rt.Picker = p
+	if err := h.run("ec2", "instance", "create", "--no-wait"); err != nil {
+		t.Fatalf("create: %v\n%s", err, h.stderr.String())
+	}
+	p.Done()
+	reg := p.Find("Region of the new instance")
+	if v := prompttest.Values(reg.Options); v != "ap-east-1 eu-west-1 us-west-2" || reg.Default != "ap-east-1" {
+		t.Errorf("regions %q (default %q)", v, reg.Default)
+	}
+	if sn := awssdk.ToString(h.ec2.inst.runs[0].NetworkInterfaces[0].SubnetId); sn != "subnet-0def" {
+		t.Errorf("subnet = %s", sn)
 	}
 }
 
