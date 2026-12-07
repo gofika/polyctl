@@ -104,6 +104,10 @@ type Runtime struct {
 	// NoPrompt marks a command that must never ask (help, shell
 	// completion): Interactive reports false for it whatever the streams.
 	NoPrompt bool
+	// IPDetector finds this machine's public addresses for the login port
+	// that instance create and access open. Nil means the default one
+	// (checkip.amazonaws.com); tests inject their own.
+	IPDetector platform.IPDetector
 
 	// bare holds the flags of this run given without a value (BareFlags).
 	bare bareFlags

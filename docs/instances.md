@@ -4,6 +4,7 @@ How polyctl handles the logins of the instances it creates: Windows passwords an
 
 - [Linux: SSH keys only](#linux-ssh-keys-only)
 - [Windows passwords](#windows-passwords)
+- [Opening the login port](#opening-the-login-port)
 - [Managing SSH keys](#managing-ssh-keys)
 - [Access on AWS and Alibaba Cloud](#access-on-aws-and-alibaba-cloud)
 - [Over SSH](#over-ssh)
@@ -38,6 +39,24 @@ A Windows instance logs in with a user name and a password. When polyctl creates
 - `--dry-run` generates no password, stores nothing and creates no key.
 - Deleting an instance through polyctl removes its stored credentials. On AWS it also deletes the key pair polyctl created for it, never one of yours.
 - Generated passwords are 20 characters: upper- and lower-case letters, digits and at least one of `@#-_+=.,:`, no quotes, spaces or look-alikes (`0 O 1 l I`).
+
+## Opening the login port
+
+A new instance is only useful when you can reach it, and a network's default security group or firewall lets nothing in from outside. So instance create (and instance ensure where a platform has it) also opens the login port, SSH (TCP 22) on Linux and RDP (TCP 3389) on Windows, to the public IP of the machine that runs polyctl.
+
+```text
+<tree> create <name> ... [--access=false]
+<tree> access [<name|id>] [--ip <addr>] [--dry-run]
+```
+
+- **The group.** One per network and role: `polyctl-bastion-ssh` or `polyctl-bastion-rdp` (a security group of the VPC on AWS and Alibaba Cloud, a firewall rule of the network on GCP, which the instance joins through a network tag of the same name). polyctl finds it by that name and its managed tag (`polyctl:managed=true` on AWS) and creates it once; a group of that name without the tag is refused (exit code 1). It is attached in addition to the instance's other groups.
+- **One entry per machine.** Each entry is named `<user>@<hostname>` of the machine that added it (the rule description; on GCP the firewall rule's description lists which source belongs to which machine). When your IP changed, your former entry in that group is replaced by the new one; entries of other machines and entries added by hand stay. This keeps the group small (AWS allows 60 rules per group by default).
+- **Addresses.** The public IPv4 address comes from `https://checkip.amazonaws.com` (5 s timeout); when the machine sends IPv6 from a global address, that `/128` gets an entry too. When the IPv4 address cannot be found, create and ensure print a warning and succeed without opening the port (exit code 0); `access` fails (exit code 1) and asks for `--ip`.
+- **Nothing to open.** When the instance's groups already let the address in on that port (a group of `--sg` that opens 22 to `0.0.0.0/0`, say), the row is `skipped` and no group is attached.
+- **Report.** Each change is a row of the change report: `security-group/polyctl-bastion-ssh` created, `security-group/polyctl-bastion-ssh/rule` created `tcp:22 from 203.0.113.7/32 (akira@host)` or deleted (`, replaced`), `instance/<name>` updated (`polyctl-bastion-ssh attached`). `--dry-run` reports the same rows as `would ...` and changes nothing.
+- **Turning it off.** `--access=false` on create (and ensure), or `access: false` under `defaults.<platform>` (or a profile's `defaults`) in `config.yaml` for every create; `--access` turns it back on for one run.
+- **`<tree> access`** does the same for an existing instance, found in every profile and account like the other commands on an instance: your entry is added or replaced, and the group is created and attached when missing. `--ip` lets in another address instead of the detected one (the entry is still named after this machine). On a terminal, leave `<name|id>` out to choose the instance; in scripts it is required (exit code 2).
+- **Group limit.** An instance takes a limited number of groups (5 per network interface on AWS by default): when it has no room for the bastion group, the command fails before anything is changed and says so.
 
 ## Managing SSH keys
 
