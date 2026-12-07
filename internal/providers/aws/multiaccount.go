@@ -44,7 +44,7 @@ func (c *client) enabledAccounts(ctx context.Context) ([]awsAccount, error) {
 		return nil, err
 	}
 	if c.cov == nil || !c.cov.src.multi() {
-		return []awsAccount{{id: c.ownerAccount(ctx), profile: c.awsProfile, profiles: []string{c.awsProfile}, region: c.region}}, nil
+		return []awsAccount{{ID: c.ownerAccount(ctx), Profile: c.awsProfile, Profiles: []string{c.awsProfile}, Region: c.region}}, nil
 	}
 	all, _, err := c.cov.resolve(ctx, false, true)
 	if err != nil {
@@ -55,16 +55,16 @@ func (c *client) enabledAccounts(ctx context.Context) ([]awsAccount, error) {
 	}
 	var out []awsAccount
 	for _, a := range all {
-		if !c.cov.isDisabled(a.id) {
+		if !c.cov.isDisabled(a.ID) {
 			out = append(out, a)
 		}
 	}
-	if !slices.ContainsFunc(all, func(a awsAccount) bool { return slices.Contains(a.profiles, c.cov.def) }) {
+	if !slices.ContainsFunc(all, func(a awsAccount) bool { return slices.Contains(a.Profiles, c.cov.def) }) {
 		// The home profile was never checked: its account is the one its
 		// credentials say, asked here.
-		if id := c.ownerAccount(ctx); id != "" && !c.cov.isDisabled(id) && !slices.ContainsFunc(out, func(a awsAccount) bool { return a.id == id }) {
-			out = append(out, awsAccount{id: id, profile: c.cov.def, profiles: []string{c.cov.def}, region: c.region})
-			sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
+		if id := c.ownerAccount(ctx); id != "" && !c.cov.isDisabled(id) && !slices.ContainsFunc(out, func(a awsAccount) bool { return a.ID == id }) {
+			out = append(out, awsAccount{ID: id, Profile: c.cov.def, Profiles: []string{c.cov.def}, Region: c.region})
+			sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 		}
 	}
 	return out, nil
@@ -74,7 +74,7 @@ func (c *client) enabledAccounts(ctx context.Context) ([]awsAccount, error) {
 // account for a client bound to one, the enabled accounts otherwise.
 func (c *client) sweep(ctx context.Context) ([]awsAccount, error) {
 	if !c.multi() {
-		return []awsAccount{{id: c.ownerAccount(ctx), profile: c.awsProfile, profiles: []string{c.awsProfile}, region: c.region}}, nil
+		return []awsAccount{{ID: c.ownerAccount(ctx), Profile: c.awsProfile, Profiles: []string{c.awsProfile}, Region: c.region}}, nil
 	}
 	return c.enabledAccounts(ctx)
 }
@@ -122,7 +122,7 @@ func (c *client) inAccount(ctx context.Context, id string) (*client, error) {
 	home := c.homeClient()
 	var out *client
 	switch {
-	case ok && a.profile == cov.def, !ok && home.ownerAccount(ctx) == id:
+	case ok && a.Profile == cov.def, !ok && home.ownerAccount(ctx) == id:
 		cp := *home
 		cp.account, cp.pinned = id, true
 		out = &cp
@@ -154,7 +154,7 @@ func (cov *coverage) open(ctx context.Context, a awsAccount) (*client, error) {
 		return nil, err
 	}
 	var first error
-	for _, name := range a.profiles {
+	for _, name := range a.Profiles {
 		i := slices.IndexFunc(rs, func(r reach) bool { return r.name == name })
 		if i < 0 {
 			continue
@@ -178,11 +178,11 @@ func (cov *coverage) open(ctx context.Context, a awsAccount) (*client, error) {
 			region = cov.region
 		}
 		out := newClient(cfg, regionOrDefault(region))
-		out.account, out.awsProfile, out.cov, out.pinned = a.id, name, cov, true
+		out.account, out.awsProfile, out.cov, out.pinned = a.ID, name, cov, true
 		return out, nil
 	}
 	if first == nil {
-		first = fmt.Errorf("%w: no AWS profile of the shared files reaches account %s any more", platform.ErrNotFound, a.id)
+		first = fmt.Errorf("%w: no AWS profile of the shared files reaches account %s any more", platform.ErrNotFound, a.ID)
 	}
 	return nil, first
 }
@@ -208,7 +208,7 @@ func (c *client) cacheable(ctx context.Context) bool {
 func accountIDs(accounts []awsAccount) []string {
 	out := make([]string, 0, len(accounts))
 	for _, a := range accounts {
-		out = append(out, a.id)
+		out = append(out, a.ID)
 	}
 	return out
 }
@@ -252,7 +252,7 @@ func sweepAccounts[T any](ctx context.Context, c *client, fn func(ctx context.Co
 		return nil, err
 	}
 	if len(accounts) == 1 {
-		ac, err := c.inAccount(ctx, accounts[0].id)
+		ac, err := c.inAccount(ctx, accounts[0].ID)
 		if err != nil {
 			return nil, err
 		}
@@ -322,7 +322,7 @@ func newAccount(ctx context.Context, rt *app.Runtime, c *client, what string) (*
 	}
 	places := make([]app.Place, 0, len(accounts))
 	for _, a := range accounts {
-		places = append(places, app.Place{ID: a.id, Name: a.profile})
+		places = append(places, app.Place{ID: a.ID, Name: a.Profile})
 	}
 	p, err := rt.ChoosePlace(app.PlaceChoice{Noun: "account", Login: c.label(), Flag: "--account <aws-profile|account-id>", For: what, Places: places,
 		Empty: fmt.Errorf("%w: no AWS profile of %s reaches an enabled account", platform.ErrUnauthorized, c.label())})
@@ -347,7 +347,7 @@ func findAccount(ctx context.Context, rt *app.Runtime, c *client, what, ref stri
 		return nil, err
 	}
 	if len(accounts) == 1 {
-		return c.inAccount(ctx, accounts[0].id)
+		return c.inAccount(ctx, accounts[0].ID)
 	}
 	found, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]*client, error) {
 		if ok, err := exists(ctx, ac); err != nil || !ok {

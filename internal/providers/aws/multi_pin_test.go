@@ -70,7 +70,7 @@ func TestAccountFlagKeepsTheProfileItNames(t *testing.T) {
 	if err != nil || len(sweep) != 1 {
 		t.Fatalf("sweep = %+v, %v", sweep, err)
 	}
-	ac, err := c.inAccount(ctx, sweep[0].id)
+	ac, err := c.inAccount(ctx, sweep[0].ID)
 	if err != nil || ac.awsProfile != "prod-admin" {
 		t.Errorf("inAccount of the pinned account = profile %v, %v; want prod-admin", ac.awsProfile, err)
 	}

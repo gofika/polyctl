@@ -90,8 +90,8 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 // accountOfProfile is the account the memo says an AWS profile reaches.
 func (l loginInfo) accountOfProfile(name string) (string, bool) {
 	for _, a := range l.accounts {
-		if slices.Contains(a.profiles, name) {
-			return a.id, true
+		if slices.Contains(a.Profiles, name) {
+			return a.ID, true
 		}
 	}
 	return "", false
@@ -106,7 +106,7 @@ func (l loginInfo) reaches(id string) bool {
 	if id == l.homeAccount {
 		return true
 	}
-	return slices.ContainsFunc(l.accounts, func(a awsAccount) bool { return a.id == id })
+	return slices.ContainsFunc(l.accounts, func(a awsAccount) bool { return a.ID == id })
 }
 
 // cell names an account in a table: the profile used for it, else its id.
@@ -115,8 +115,8 @@ func (l loginInfo) cell(account string) string {
 		account = l.homeAccount
 	}
 	for _, a := range l.accounts {
-		if a.id == account {
-			return a.profile
+		if a.ID == account {
+			return a.Profile
 		}
 	}
 	return account
@@ -181,14 +181,14 @@ func pinAccount(ctx context.Context, rt *app.Runtime, c *client, profile string)
 		return nil, err
 	}
 	for _, a := range accounts {
-		i := slices.Index(a.profiles, ref)
+		i := slices.Index(a.Profiles, ref)
 		switch {
 		case i == 0:
-			return c.inAccount(ctx, a.id)
+			return c.inAccount(ctx, a.ID)
 		case i > 0:
 			// Another profile of the account: its credentials, for this
 			// call.
-			return c.cov.open(ctx, awsAccount{id: a.id, profile: ref, profiles: []string{ref}, region: a.region})
+			return c.cov.open(ctx, awsAccount{ID: a.ID, Profile: ref, Profiles: []string{ref}, Region: a.Region})
 		}
 	}
 	if isAccountID(ref) {
@@ -246,12 +246,12 @@ func scopesOf(ctx context.Context, rt *app.Runtime, logins []config.AccountRef) 
 			return nil, err
 		}
 		for _, acc := range accounts {
-			ac, err := c.inAccount(ctx, acc.id)
+			ac, err := c.inAccount(ctx, acc.ID)
 			if err != nil {
-				rt.Infof("warning: aws/%s account %s: %v", a.Profile, acc.id, err)
+				rt.Infof("warning: aws/%s account %s: %v", a.Profile, acc.ID, err)
 				continue
 			}
-			out = append(out, scope{profile: a.Profile, account: acc.id, c: ac})
+			out = append(out, scope{profile: a.Profile, account: acc.ID, c: ac})
 		}
 	}
 	if len(out) == 0 && notReached != nil {
