@@ -954,7 +954,41 @@ func (rt *Runtime) Open(ctx context.Context, name string, id platform.ID) (platf
 	if sa, ok := c.(platform.SettingsAware); ok {
 		sa.SetSettings(func(key string) (string, error) { return rt.Setting(name, id, key, "") })
 	}
+	if ma, ok := c.(platform.MemoAware); ok {
+		ma.SetMemo(rt.Memo(id, p.Name))
+	}
 	return c, p, nil
+}
+
+// Memo returns the memo of a profile's account on a platform (see
+// platform.Memo), kept in the inventory database. It also serves the
+// commands that read it without opening the account (--offline). Without
+// a database it holds nothing and keeps nothing.
+func (rt *Runtime) Memo(id platform.ID, profile string) platform.Memo {
+	return dbMemo{rt: rt, id: id, profile: profile}
+}
+
+// dbMemo is a platform.Memo over the login_memo table of the inventory.
+type dbMemo struct {
+	rt      *Runtime
+	id      platform.ID
+	profile string
+}
+
+func (m dbMemo) Get(ctx context.Context, key string) (string, time.Time, bool, error) {
+	db, err := m.rt.DB()
+	if err != nil {
+		return "", time.Time{}, false, err
+	}
+	return db.GetMemo(ctx, m.id, m.profile, key)
+}
+
+func (m dbMemo) Put(ctx context.Context, key, value string) error {
+	db, err := m.rt.DB()
+	if err != nil {
+		return err
+	}
+	return db.PutMemo(ctx, m.id, m.profile, key, value)
 }
 
 // peers opens the accounts on platform id of every profile but self, in

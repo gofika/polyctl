@@ -380,6 +380,22 @@ type SettingsAware interface {
 	SetSettings(setting func(key string) (string, error))
 }
 
+// Memo is what a login learned about what it covers and keeps between
+// runs, by key (the AWS accounts the profiles of the shared files reach).
+// It lives in the inventory database, next to the cached resources, and
+// goes with the account at logout. Get reports when the value was written,
+// and ok false when nothing is stored.
+type Memo interface {
+	Get(ctx context.Context, key string) (value string, updated time.Time, ok bool, err error)
+	Put(ctx context.Context, key, value string) error
+}
+
+// MemoAware is implemented by clients that keep a memo between runs. The
+// runtime hands them the memo of their account when it opens them.
+type MemoAware interface {
+	SetMemo(Memo)
+}
+
 // Resource is a platform object as stored in the inventory.
 type Resource struct {
 	Type ResourceType
