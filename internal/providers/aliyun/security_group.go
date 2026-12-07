@@ -541,6 +541,10 @@ func (c *client) joinSecurityGroup(ctx context.Context, region, instanceID, sgID
 	req.InstanceId = instanceID
 	req.SecurityGroupId = sgID
 	if _, err := cl.JoinSecurityGroup(req); err != nil {
+		if code := platform.ErrorCode(err); strings.Contains(code, "SecurityGroup") && strings.Contains(code, "Limit") {
+			return fmt.Errorf("instance %s cannot join %s: a quota of the account is reached (security groups per instance, 5 by default); take the instance out of a group or raise the quota in Quota Center: %w",
+				instanceID, sgID, wrapErr("ecs JoinSecurityGroup "+instanceID, err))
+		}
 		return wrapErr("ecs JoinSecurityGroup "+instanceID, err)
 	}
 	return nil
