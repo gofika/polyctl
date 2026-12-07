@@ -116,3 +116,19 @@ func TestMultiAccountKeyPairEnsureFindsTheAccount(t *testing.T) {
 		}
 	}
 }
+
+// A certificate upload of a name a profile already holds reuses it there,
+// with two profiles and no --profile: no profile is asked for (exit code
+// 5 in scripts before).
+func TestCASUploadFindsTheProfileOfTheCertificate(t *testing.T) {
+	h, f, _ := casHarness(t, app.Flags{NonInteractive: true})
+	f.add(9000100, "upload_example.com_x", "2027-02-01")
+	h.addEmptyProfile()
+	certPath, keyPath, _ := writePEM(t, 90, false)
+	if err := h.run("cas", "certificate", "upload", "upload_example.com_x", "--cert", certPath, "--key", keyPath); err != nil {
+		t.Fatalf("upload: %v\n%s", err, h.stderr.String())
+	}
+	if len(f.uploads) != 0 {
+		t.Errorf("uploads = %d, want the certificate reused", len(f.uploads))
+	}
+}

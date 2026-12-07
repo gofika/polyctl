@@ -273,7 +273,8 @@ listeners can use its id at once.`,
   "-" reads one of the two from stdin.`,
 			`Names:
   CAS tells certificates apart by name only: when one of that name
-  exists, it is reused as it is and nothing is uploaded. So put the
+  exists in an enabled account of a profile, it is reused as it is and
+  nothing is uploaded. So put the
   expiry date in the name, upload_<domain>_<YYYY-MM-DD>: a renewed
   certificate then gets a new name.`,
 			`On a terminal:
@@ -310,17 +311,23 @@ belong to the certificate, or an expired certificate, is refused.`),
 					return err
 				}
 			}
-			c, p, err := openClient(rt, ctx)
+			if rt.Flags.Offline {
+				return app.ErrOffline
+			}
+			// The profile and the account that hold a certificate of the
+			// name, else those a new one goes to.
+			sc, err := openEnsuring(ctx, rt, "", "certificate", name, func(ctx context.Context, s *ecsScope) error {
+				ct, err := casByName(ctx, s.c, name)
+				if err == nil && ct == nil {
+					err = fmt.Errorf("%w: certificate %q in the CAS store of %s", platform.ErrNotFound, name, s.where())
+				}
+				return err
+			}, platform.ResCertificate)
 			if err != nil {
 				return err
 			}
-			if c.multi() {
-				settleHolding(ctx, rt, p.Name, name, platform.ResCertificate)
-				if c, err = oneAccount(ctx, rt, c, "the certificate"); err != nil {
-					return err
-				}
-			}
-			target := casTarget(p.Name, c)
+			c, prof := sc.c, sc.profile
+			target := casTarget(prof, c)
 			end := mat.Leaf.NotAfter.UTC().Format("2006-01-02")
 			existing, err := casByName(ctx, c, name)
 			if err != nil {
@@ -345,11 +352,11 @@ belong to the certificate, or an expired certificate, is refused.`),
 				return err
 			}
 			s, _ := c.cas()
-			storeCAS(ctx, rt, p.Name, casCertificate{ID: id, Name: name, CommonName: mat.Leaf.Subject.CommonName,
+			storeCAS(ctx, rt, prof, casCertificate{ID: id, Name: name, CommonName: mat.Leaf.Subject.CommonName,
 				StartDate: mat.Leaf.NotBefore.UTC().Format("2006-01-02"), EndDate: end, NotAfter: end,
 				Fingerprint: casSHA1(mat), Sans: strings.Join(mat.Names(), ","), Endpoint: s.Endpoint, Account: c.account, Source: "cas"})
 			change.ID = id
-			rt.Infof("uploaded certificate %s (id %s) to %s via aliyun/%s", name, id, s.Endpoint, p.Name)
+			rt.Infof("uploaded certificate %s (id %s) to %s via aliyun/%s", name, id, s.Endpoint, prof)
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
