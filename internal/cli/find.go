@@ -122,11 +122,11 @@ func findMatchCell(m platform.FindMatch) string {
 // subnet details of --detail) when wide.
 func findGrid(res *app.FindResult, named, detail, wide bool) output.Grid {
 	g := output.Grid{
-		Headers:  []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "REGION/ZONE", "INTERNAL", "EXTERNAL", "STATE", "NETWORK"},
-		Optional: []string{"INTERNAL", "EXTERNAL", "STATE", "NETWORK", "SUBNET", "CIDR", "GATEWAY", "URL"},
+		Headers:  []string{"PLATFORM", "PROFILE", "ACCOUNT", "TYPE", "NAME", "REGION/ZONE", "INTERNAL", "EXTERNAL", "STATE", "NETWORK"},
+		Optional: []string{"ACCOUNT", "INTERNAL", "EXTERNAL", "STATE", "NETWORK", "SUBNET", "CIDR", "GATEWAY", "URL"},
 	}
 	if named {
-		g.Headers = append(g.Headers[:4:4], append([]string{"MATCH"}, g.Headers[4:]...)...)
+		g.Headers = append(g.Headers[:5:5], append([]string{"MATCH"}, g.Headers[5:]...)...)
 	}
 	if detail {
 		g.Headers = append(g.Headers, "SUBNET", "CIDR", "GATEWAY")
@@ -149,7 +149,7 @@ func findGrid(res *app.FindResult, named, detail, wide bool) output.Grid {
 		if name == "" {
 			name = m.ID
 		}
-		row := []string{string(m.Platform), m.Profile, string(m.Type), name}
+		row := []string{string(m.Platform), m.Profile, m.Account, string(m.Type), name}
 		if named {
 			row = append(row, findMatchCell(m))
 		}
