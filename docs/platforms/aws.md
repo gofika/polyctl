@@ -201,7 +201,7 @@ Key pairs belong to one region (`--region`, default the profile's). AWS accepts 
 
 ## EC2 security groups
 
-Groups belong to one region and VPC. A group is named by id (`sg-...`) or name; a name is looked up in `--vpc`, else `defaults.aws.vpc_id`, else every VPC of the region (a name in several VPCs is exit code 5). A malformed id is exit code 2. An id is looked up in the account whose inventory holds it when `--profile` and `--region` are not given. On a terminal a missing group is picked from the groups of the region, and a name in several VPCs from those groups.
+Groups belong to one region and VPC. A group is named by id (`sg-...`) or name; a name is looked up in `--vpc`, else `defaults.aws.vpc_id`, else every VPC of the region (a name in several VPCs is exit code 5). A malformed id is exit code 2. An id is looked up in the account whose inventory holds it when `--profile` and `--region` are not given. On a terminal a missing group is picked from the groups of every enabled account of every selected profile, each in `--region` or its own region (and in `--vpc` or `defaults.aws.vpc_id` when set), without a question of the account first; a name in several VPCs is picked from those groups.
 
 **Rule format**: `<protocol>:<port|from-to|alias|all>:<source>`
 
@@ -283,7 +283,7 @@ polyctl aws elbv2 load-balancer ensure site-xz7 --instance site-xz7 --listener t
 
 ### Target groups and listeners
 
-- `target-group list [--lb] [--vpc]`, `target-group get`.
+- `target-group list [--lb] [--vpc]`, `target-group get`. On a terminal a missing target group of `get`, `update` or `delete` is picked from those of every enabled account of every selected profile, each in `--region` or its own region.
 - `target-group create <name> --protocol <p> --port <n>` — VPC from `--vpc` or `defaults.aws.vpc_id`; `--target-type instance|ip`; health check via `--health-check-protocol`, `--health-check-port`, `--health-check-interval` (5-300 s); `--target <id>[:<port>]` registers targets (`[2001:db8::1]:80` for IPv6). An existing name is exit code 1. On a terminal a missing name, protocol, port and VPC are asked for.
 - `target-group update` — `--add-target`, `--remove-target`, or `--set-target` (exactly these targets on the ports named; not combinable with the other two); health check protocol and interval. Protocol, port, VPC and target type cannot change. Deregistered targets drain first (300 s by default) and show as `draining` until then. Without a flag, a terminal asks whether to register targets (the running instances of the group's VPC that are not registered yet) or to deregister some.
 - `target-group delete` asks; a group still in use is exit code 1.

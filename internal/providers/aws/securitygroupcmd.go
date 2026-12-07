@@ -67,8 +67,8 @@ func (s *sgScope) where() string { return placeOf(s.c, s.profile, s.region) }
 // Otherwise the profile holding the group is found (its inventory, else a
 // live lookup in every profile), and a name or id is looked for in every
 // enabled account of its login (findAccount), each in its region (or
-// --region); without a ref
-// the account is chosen as for a create. --account names the account.
+// --region). --account names the account. A command without a ref picks
+// the group first (sgTarget).
 func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgScope, error) {
 	if rt.Flags.Offline {
 		return nil, app.ErrOffline
@@ -89,15 +89,8 @@ func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgS
 	if err != nil {
 		return nil, err
 	}
-	if c.multi() {
-		if ref == "" {
-			c, err = newAccount(ctx, rt, c, "the security group")
-		} else {
-			c, err = findAccount(ctx, rt, c, "security group", ref, sgNamed(ref, region))
-		}
-		if err != nil {
-			return nil, err
-		}
+	if c, err = findAccount(ctx, rt, c, "security group", ref, sgNamed(ref, region)); err != nil {
+		return nil, err
 	}
 	return &sgScope{c: c, profile: prof.Name, region: c.regionOr(region)}, nil
 }

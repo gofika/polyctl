@@ -141,20 +141,21 @@ func askNewTG(ctx context.Context, rt *app.Runtime, s *lbScope, listenerProtocol
 }
 
 // tgArg fills in a missing <name|arn> of a target group command in the
-// interactive flow with the target groups of the region; with the argument
-// given, args is returned as it is.
+// interactive flow with the target groups of every enabled account of
+// every selected login (pickInScopes), each in --region or its own
+// region; the value is the ARN, which names its account. With the
+// argument given, args is returned as it is.
 func tgArg(ctx context.Context, rt *app.Runtime, args []string, region string) ([]string, error) {
 	if len(args) > 0 {
 		return args, nil
 	}
-	s, err := openELBScope(ctx, rt, region, "")
-	if err != nil {
-		return nil, err
-	}
-	if err := s.newAccount(ctx, rt, region, "the target group"); err != nil {
-		return nil, err
-	}
-	v, err := pickTG(ctx, rt, s, "<name|arn>", "target group", false, nil)
+	_, v, err := pickInScopes(ctx, rt, region, app.Choice{Title: "Target group", Arg: "<name|arn>", What: "target group"},
+		func(ctx context.Context, sc scope, region string) ([]platform.LBTargetGroup, error) {
+			return sc.c.ListTargetGroups(ctx, region, "")
+		},
+		func(g platform.LBTargetGroup) prompt.Option {
+			return prompt.Option{Label: tgOptionLabel(g), Value: g.ID}
+		})
 	if err != nil {
 		return nil, err
 	}
