@@ -388,7 +388,7 @@ Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 	}
 	pf := root.PersistentFlags()
 	pf.StringVar(&rt.Flags.ConfigDir, "config-dir", "", "configuration directory (default ~/.config/polyctl; env POLYCTL_CONFIG_DIR)")
-	pf.StringVarP(&rt.Flags.Profile, "profile", "p", "", "profile to use, instead of the current one and of routing by domain")
+	pf.StringVarP(&rt.Flags.Profile, "profile", "p", "", "profile to use, instead of the profiles a command covers and of routing by domain")
 	pf.BoolVar(&rt.Flags.Refresh, "refresh", false, "fetch from the platform and update the local inventory")
 	pf.BoolVar(&rt.Flags.Offline, "offline", false, "never use the network: answer from the local inventory only")
 	pf.StringVarP(&rt.Flags.Output, "output", "o", "", "output format: table|json|yaml (default table; env POLYCTL_OUTPUT)")
