@@ -1,0 +1,285 @@
+package aws
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/config"
+	"github.com/gofika/polyctl/internal/platform"
+)
+
+// An AWS command works on the enabled accounts of its login, or on the one
+// account --account names. A scope is one login and one account of it;
+// lookups that search several logins search their scopes.
+
+// accountFlagHelp is the usage text of --account.
+const accountFlagHelp = "AWS account of this call, by AWS profile or id; may be a disabled one"
+
+// addAccountFlag adds --account to a command and everything below it.
+func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) { app.AddAccountFlag(rt, cmd, accountFlagHelp) }
+
+// loginInfo is what the config and the memo tell of a profile's AWS login,
+// without the network.
+type loginInfo struct {
+	profile string
+	method  string
+	// def is the default profile of a profile login, defAccount its account
+	// when known.
+	def, defAccount string
+	disabled        []string
+	// accounts are the accounts the memo knows (a profile login), the
+	// default first.
+	accounts []awsAccount
+}
+
+// multi reports whether the login covers several accounts.
+func (l loginInfo) multi() bool { return l.method == methodProfile }
+
+// loginOf reads a profile's AWS login from the config and its memo.
+func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, error) {
+	cfg, err := rt.Config()
+	if err != nil {
+		return loginInfo{}, err
+	}
+	a, err := cfg.Account(profile, platform.AWS)
+	if err != nil {
+		return loginInfo{}, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+	}
+	l := loginInfo{profile: profile, method: a.Metadata[metaMethod]}
+	switch l.method {
+	case methodProfile:
+		l.def = a.Metadata[metaAWSProfile]
+		if l.def == "" {
+			l.def = "default"
+		}
+		l.disabled = disabledAccounts(a.Metadata)
+		memo := readAccountsMemo(ctx, rt.Memo(platform.AWS, profile))
+		ps := make([]memoProfile, 0, len(memo))
+		for _, p := range memo {
+			ps = append(ps, p)
+		}
+		l.accounts, _ = accountsOf(ps, l.def)
+		for _, acc := range l.accounts {
+			if acc.profile == l.def {
+				l.defAccount = acc.id
+			}
+		}
+	case methodSSO:
+		l.defAccount = a.Metadata[metaAccountID]
+	}
+	return l, nil
+}
+
+// accountOfProfile is the account the memo says an AWS profile reaches.
+func (l loginInfo) accountOfProfile(name string) (string, bool) {
+	for _, a := range l.accounts {
+		if slices.Contains(a.profiles, name) {
+			return a.id, true
+		}
+	}
+	return "", false
+}
+
+// cell names an account in a table: the profile used for it, else its id.
+func (l loginInfo) cell(account string) string {
+	if account == "" {
+		account = l.defAccount
+	}
+	for _, a := range l.accounts {
+		if a.id == account {
+			return a.profile
+		}
+	}
+	return account
+}
+
+// pinnedID is the account --account names, resolved without the network
+// (a profile name the memo knows, an account id): "" without --account.
+// A name the memo does not know is returned as it is.
+func (l loginInfo) pinnedID(rt *app.Runtime) string {
+	ref := rt.PinnedAccount()
+	if ref == "" {
+		return ""
+	}
+	if id, ok := l.accountOfProfile(ref); ok {
+		return id
+	}
+	return ref
+}
+
+// keepAccount reports whether a cached row of account ("" for a row stored
+// before rows carried it: the default account) is in the scope of the
+// call: the account of --account with it, any account that is not disabled
+// without it. A row of a disabled account is out of scope: the account may
+// have been disabled while the set that holds the row is still fresh. It
+// reads the config and the memo alone, so it holds with --offline too.
+func keepAccount(ctx context.Context, rt *app.Runtime, profile, account string) bool {
+	l, err := loginOf(ctx, rt, profile)
+	if err != nil {
+		return true
+	}
+	return l.keeps(rt, account)
+}
+
+func (l loginInfo) keeps(rt *app.Runtime, account string) bool {
+	if account == "" {
+		account = l.defAccount
+	}
+	if pin := l.pinnedID(rt); pin != "" {
+		return account == pin || (account == "" && pin == l.defAccount)
+	}
+	return account == "" || !slices.Contains(l.disabled, account)
+}
+
+// pinAccount binds the client of a login to the account --account names:
+// an AWS profile of the shared files (names win over ids), whose
+// credentials are then used, or an account id. A name or id the login
+// does not reach is not found (exit code 4); a login of one account (sso,
+// keys) only takes its own account.
+func pinAccount(ctx context.Context, rt *app.Runtime, c *client, profile string) (*client, error) {
+	ref := rt.PinnedAccount()
+	if ref == "" {
+		return c, nil
+	}
+	if c.cov == nil || !c.cov.src.multi() {
+		if own := c.ownerAccount(ctx); own != "" && ref == own {
+			return c.bound(), nil
+		}
+		return nil, fmt.Errorf("%w: --account %s: the login of aws/%s reaches one account (%s); name it, or leave --account out", platform.ErrNotFound, ref, profile, c.ownerAccount(ctx))
+	}
+	accounts, _, err := c.cov.resolve(ctx, false, true)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range accounts {
+		i := slices.Index(a.profiles, ref)
+		switch {
+		case i == 0:
+			return c.inAccount(ctx, a.id)
+		case i > 0:
+			// Another profile of the account: its credentials, for this
+			// call.
+			return c.cov.open(ctx, awsAccount{id: a.id, profile: ref, profiles: []string{ref}, region: a.region})
+		}
+	}
+	if isAccountID(ref) {
+		return c.inAccount(ctx, ref)
+	}
+	return nil, fmt.Errorf("%w: --account %s: no AWS profile of the shared files is named so, and it is not an account id (polyctl aws account list%s shows the accounts)", platform.ErrNotFound, ref, profileFlagOf(c))
+}
+
+// scope is one login and one account of it. c is the client of that
+// account.
+type scope struct {
+	profile string
+	account string
+	c       *client
+}
+
+func (s scope) String() string { return "aws/" + s.profile + " account " + s.label() }
+
+// label names the account of the scope: its profile, else its id.
+func (s scope) label() string {
+	if s.c != nil && s.c.awsProfile != "" && s.c.cov != nil && s.c.cov.src.multi() {
+		return s.c.awsProfile + " (" + s.account + ")"
+	}
+	return s.account
+}
+
+// awsScopes returns the scopes of the call: every enabled account of every
+// AWS login selected by --profile, or, with --account, that account.
+func awsScopes(ctx context.Context, rt *app.Runtime) ([]scope, error) {
+	accounts, err := awsAccounts(rt)
+	if err != nil {
+		return nil, err
+	}
+	return scopesOf(ctx, rt, accounts)
+}
+
+// scopesOf opens each login once and returns one scope for every account
+// its lookups read (sweep).
+func scopesOf(ctx context.Context, rt *app.Runtime, logins []config.AccountRef) ([]scope, error) {
+	var out []scope
+	var notReached error
+	for _, a := range logins {
+		c, err := openProfile(ctx, rt, a.Profile)
+		if err != nil {
+			// --account names an account of one login: the others are
+			// left out, unless none reaches it.
+			if rt.PinnedAccount() != "" && len(logins) > 1 && errors.Is(err, platform.ErrNotFound) {
+				notReached = err
+				continue
+			}
+			return nil, err
+		}
+		accounts, err := c.sweep(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, acc := range accounts {
+			ac, err := c.inAccount(ctx, acc.id)
+			if err != nil {
+				rt.Infof("warning: aws/%s account %s: %v", a.Profile, acc.id, err)
+				continue
+			}
+			out = append(out, scope{profile: a.Profile, account: acc.id, c: ac})
+		}
+	}
+	if len(out) == 0 && notReached != nil {
+		return nil, notReached
+	}
+	return out, nil
+}
+
+// scopeOf returns the scope of one account of a login: the account a
+// cached row names ("" for the default account).
+func scopeOf(ctx context.Context, rt *app.Runtime, profile, account string) (scope, error) {
+	c, err := openProfile(ctx, rt, profile)
+	if err != nil {
+		return scope{}, err
+	}
+	ac, err := c.inAccount(ctx, account)
+	if err != nil {
+		return scope{}, err
+	}
+	return scope{profile: profile, account: ac.ownerAccount(ctx), c: ac}, nil
+}
+
+// ambiguityHint names the flags that choose among candidates that differ
+// in their login, their account or their region: only the flags whose
+// value differs are named.
+func ambiguityHint(profiles, accounts, regions []string, alt string) string {
+	distinct := func(vs []string) bool {
+		for _, v := range vs[1:] {
+			if v != vs[0] {
+				return true
+			}
+		}
+		return false
+	}
+	var flags []string
+	if len(profiles) > 1 && distinct(profiles) {
+		flags = append(flags, "--profile <name>")
+	}
+	if len(accounts) > 1 && distinct(accounts) {
+		flags = append(flags, "--account <aws-profile|account-id>")
+	}
+	if len(regions) > 1 && distinct(regions) {
+		flags = append(flags, "--region <region>")
+	}
+	switch {
+	case len(flags) == 0 && alt != "":
+		return "pass " + alt + " to choose"
+	case len(flags) == 0:
+		return "name it by what tells the candidates apart"
+	case alt != "":
+		return "pass " + strings.Join(flags, " or ") + ", or " + alt + ", to choose"
+	}
+	return "pass " + strings.Join(flags, " or ") + " to choose"
+}

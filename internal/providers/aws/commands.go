@@ -44,10 +44,17 @@ reads them from AWS again.`),
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.AWS, "On AWS it shows the account id, the ARN and the user id of the login, and\nits default region."),
 		route53Cmd(rt), route53domainsCmd(rt), ec2Cmd(rt), elbv2Cmd(rt), acmCmd(rt), rdsCmd(rt))
+	for _, sub := range cmd.Commands() {
+		switch sub.Name() {
+		case "route53", "route53domains", "ec2", "elbv2", "acm", "rds":
+			addAccountFlag(rt, sub)
+		}
+	}
 	return cmd
 }
 
-// openClient opens the AWS client for the selected profile.
+// openClient opens the AWS client for the selected profile: the client of
+// the default account of its login, or of the account --account names.
 func openClient(ctx context.Context, rt *app.Runtime) (*client, platform.Profile, error) {
 	c, prof, err := rt.OpenFor(ctx, platform.AWS)
 	if err != nil {
@@ -56,6 +63,9 @@ func openClient(ctx context.Context, rt *app.Runtime) (*client, platform.Profile
 	ac, ok := c.(*client)
 	if !ok {
 		return nil, prof, fmt.Errorf("unexpected AWS client type %T", c)
+	}
+	if ac, err = pinAccount(ctx, rt, ac, prof.Name); err != nil {
+		return nil, prof, err
 	}
 	return ac, prof, nil
 }

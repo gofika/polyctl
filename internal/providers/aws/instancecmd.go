@@ -119,7 +119,8 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, region string, a
 	return pickInstance(rt, ref, found, failure, allowTerminated)
 }
 
-// openProfile opens the AWS client of a profile.
+// openProfile opens the AWS client of a profile: the client of the default
+// account of its login, or of the account --account names.
 func openProfile(ctx context.Context, rt *app.Runtime, profile string) (*client, error) {
 	c, _, err := rt.Open(ctx, profile, platform.AWS)
 	if err != nil {
@@ -129,7 +130,7 @@ func openProfile(ctx context.Context, rt *app.Runtime, profile string) (*client,
 	if !ok {
 		return nil, fmt.Errorf("unexpected AWS client type %T", c)
 	}
-	return ac, nil
+	return pinAccount(ctx, rt, ac, profile)
 }
 
 // awsAccounts returns the AWS accounts selected by --profile.
