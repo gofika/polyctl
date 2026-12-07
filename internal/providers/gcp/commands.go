@@ -47,6 +47,9 @@ load balancers.`,
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.GCP, "On Google Cloud it shows the project the login checks the credentials\nagainst, the disabled projects, the signed-in account and the login method."),
 		newProjectCmd(rt), dns, compute)
+	// A flag of create given without its value is asked for
+	// (app.BareFlags), its default of config.yaml skipped.
+	app.AskFlags(cmd, "compute instance create", "zone=zone", "machine-type=machine_type", "network=network", "subnet=subnet")
 	return cmd
 }
 

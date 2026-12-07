@@ -242,18 +242,27 @@ func builtinNetwork(ctx context.Context, rt *app.Runtime, c *client) (string, er
 		rt.Verbosef("list networks: %v", err)
 		return "default", nil
 	}
+	// --network given without a value lists the networks, default too.
+	bare := rt.BareFlag("network")
 	var opts []prompt.Option
+	def := ""
 	for _, n := range nets {
 		if n.Name == "default" {
-			return "default", nil
+			if !bare {
+				return "default", nil
+			}
+			def = n.Name
 		}
 		opts = append(opts, prompt.Option{Label: networkLabel(n), Value: n.Name})
 	}
-	def := ""
 	if len(opts) == 1 {
 		def = opts[0].Value
 	}
-	return rt.Choose(app.Choice{Title: "VPC network (the project has no network named default)", Options: opts, Default: def,
+	title := "VPC network (the project has no network named default)"
+	if bare {
+		title = "VPC network"
+	}
+	return rt.Choose(app.Choice{Title: title, Options: opts, Default: def,
 		Arg: "--network", Required: true, What: "VPC network"})
 }
 
