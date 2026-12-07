@@ -274,7 +274,7 @@ func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *
 	be := &gceAccess{rt: rt, c: c, profile: profile, zone: zone, network: network, role: platform.BastionRoleFor(windows),
 		tags: tags, timeout: app.DefaultWaitTimeout}
 	ap, err := app.AddAccessSteps(ctx, plan, app.AccessRequest{Backend: be, Windows: windows, Source: src})
-	if err != nil || !ap.Needed {
+	if err != nil || !ap.Needed || ap.Attached {
 		return tags, err
 	}
 	return append(slices.Clone(tags), ap.Name), nil

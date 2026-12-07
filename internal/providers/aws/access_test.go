@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
@@ -274,5 +275,24 @@ func TestInstanceAccessCommand(t *testing.T) {
 	h3.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa1", name: "web-1", typ: "t3.small", state: stateRunning, sgs: full})
 	if err := h3.run("ec2", "instance", "access", "web-1"); err == nil || !strings.Contains(err.Error(), "quota") || len(h3.writes()) != 0 {
 		t.Errorf("full = %v, writes %v", err, h3.writes())
+	}
+}
+
+func TestCreateWithTheBastionGroupAsSG(t *testing.T) {
+	h, _ := accessHarness(t, app.Flags{}, nil)
+	me := platform.SourceIdentity()
+	g := h.addSG("ap-east-1", &fakeSG{id: "sg-0b0b0000", name: "polyctl-bastion-ssh",
+		tags:  []ec2types.Tag{{Key: awssdk.String(managedTag), Value: awssdk.String("true")}},
+		rules: []fakeRule{tcpRule(22, "198.51.100.2/32", "bob@pc")}})
+	// --sg names the bastion group: its rule is added, and the instance
+	// is launched with it once.
+	if err := h.run("ec2", "instance", "create", "web-1", "--type", "c6a.large", "--sg", "sg-0aaa0000", "--sg", g.id); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if got := rows(h.report()); !strings.Contains(got, "rule created tcp:22 from 203.0.113.7/32 ("+me+")") {
+		t.Errorf("create:\n%s", got)
+	}
+	if nic := h.ec2.inst.runs[0].NetworkInterfaces[0]; strings.Join(nic.Groups, ",") != "sg-0aaa0000,"+g.id {
+		t.Errorf("launch groups = %v", nic.Groups)
 	}
 }

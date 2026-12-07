@@ -132,6 +132,14 @@ func TestInstanceCreateOpensTheLoginPort(t *testing.T) {
 	if got := accessRows(h.report()); strings.Contains(got, "firewall-rule") || slices.Contains(tagsOf(h.gce.instance("us-central1-a", "web-5")), "polyctl-bastion-ssh") {
 		t.Errorf("--access=false:\n%s", got)
 	}
+
+	// --tag names the rule's tag already: it is not added twice.
+	if err := h.run("compute", "instance", "create", "web-6", "--tag", "polyctl-bastion-ssh"); err != nil {
+		t.Fatal(err)
+	}
+	if tags := tagsOf(h.gce.instance("us-central1-a", "web-6")); !slices.Equal(tags, []string{"polyctl-bastion-ssh"}) {
+		t.Errorf("--tag polyctl-bastion-ssh: tags = %v", tags)
+	}
 }
 
 func TestInstanceCreateLoginPortSettings(t *testing.T) {

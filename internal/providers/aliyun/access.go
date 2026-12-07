@@ -238,7 +238,7 @@ func newInstanceAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan
 		be.planned = []platform.SecurityGroup{plannedGroup(plannedName, planned)}
 	}
 	ap, err := app.AddAccessSteps(ctx, plan, app.AccessRequest{Backend: be, Windows: windows, Source: src})
-	if err != nil || !ap.Needed {
+	if err != nil || !ap.Needed || ap.Attached {
 		return nil, err
 	}
 	return func() []string { return []string{plan.ID(ap.Resource)} }, nil

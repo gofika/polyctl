@@ -169,7 +169,8 @@ func (c *client) subnetVPC(ctx context.Context, region, subnet string) (string, 
 // instance in subnet with the groups sgs (none: the VPC's default group).
 // It returns the groups to launch the instance with, given the id of the
 // bastion group once its step ran; nil when the instance needs none (the
-// port is open to this machine already, or the address is not known).
+// port is open to this machine already, sgs hold the bastion group, or
+// the address is not known).
 func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *client, profile, region, subnet string, sgs []string, windows bool) (func() []string, string, error) {
 	src, ok := rt.CreateAccessSource(ctx, ec2InstanceTree)
 	if !ok {
@@ -194,7 +195,7 @@ func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *
 	}
 	ap, err := app.AddAccessSteps(ctx, plan, app.AccessRequest{Backend: &ec2Access{rt: rt, c: c, profile: profile, region: region, vpc: vpc, groups: groups},
 		Windows: windows, Source: src})
-	if err != nil || !ap.Needed {
+	if err != nil || !ap.Needed || ap.Attached {
 		return nil, "", err
 	}
 	return func() []string { return append(slices.Clone(groups), plan.ID(ap.Resource)) }, strings.Join(groups, ",") + "," + ap.Name, nil
