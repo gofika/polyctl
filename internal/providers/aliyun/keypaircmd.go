@@ -256,6 +256,10 @@ key twice. Running the command again changes nothing.`,
     that does not exist needs a key (exit code 2 without it).
   - A key that several key pairs hold needs <name> to choose one of
     them (exit code 5 without it).`,
+			`The key pair is looked for in every enabled account: the account
+that holds <name>, else the key, is used. A new key pair goes to the
+account of --account; with several accounts it is chosen on a
+terminal, and is exit code 5 in scripts.`,
 			`A key pair <name> that holds another key is never replaced: the command
 fails (exit code 2).`),
 		Example: `  # use the key pair that holds this key, or import the key as ops
@@ -284,8 +288,10 @@ fails (exit code 2).`),
 					return err
 				}
 			}
-			settleSelected(ctx, rt, keys.KeyPair, platform.ResKeyPair)
-			s, err := openECSScope(ctx, rt, region)
+			if rt.Flags.Offline {
+				return app.ErrOffline
+			}
+			s, err := openKeyPairEnsuring(ctx, rt, region, in)
 			if err != nil {
 				return err
 			}
@@ -301,6 +307,34 @@ fails (exit code 2).`),
 	app.AddPublicKeyFlags(cmd, &keys)
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd
+}
+
+// openKeyPairEnsuring opens the scope of key-pair ensure: the profile and
+// the account that hold the key pair in.Name names, else, without a name,
+// a key pair holding in.Key (openEnsuring); for a key pair no account
+// holds, those a new one goes to. Without either, the scope of a create
+// (openECSScope).
+func openKeyPairEnsuring(ctx context.Context, rt *app.Runtime, region string, in platform.KeyInput) (*ecsScope, error) {
+	missing := func(kps []keyPairInfo, err error, what string, s *ecsScope) error {
+		if err == nil && len(kps) == 0 {
+			err = fmt.Errorf("%w: %s in %s", platform.ErrNotFound, what, s.where())
+		}
+		return err
+	}
+	switch {
+	case in.Name != "":
+		return openEnsuring(ctx, rt, region, "key pair", in.Name, func(ctx context.Context, s *ecsScope) error {
+			kps, err := s.c.listKeyPairs(ctx, s.region, in.Name, "")
+			return missing(kps, err, fmt.Sprintf("key pair %q", in.Name), s)
+		}, platform.ResKeyPair)
+	case in.Key != nil:
+		fp := in.Key.FingerprintMD5Hex()
+		return openEnsuring(ctx, rt, region, "key pair holding the key", "key "+fp, func(ctx context.Context, s *ecsScope) error {
+			kps, err := s.c.listKeyPairs(ctx, s.region, "", fp)
+			return missing(kps, err, "a key pair holding key "+fp, s)
+		})
+	}
+	return openECSScope(ctx, rt, region)
 }
 
 // resolveKeyPairStep decides which key pair of the scope's region a
