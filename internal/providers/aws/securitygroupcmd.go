@@ -428,6 +428,13 @@ func sgDetailGrid(d sgDetail) output.Grid {
 	return g
 }
 
+// sgRow is a row of the JSON and YAML of `security-group list`: the
+// group and its AWS account, when known.
+type sgRow struct {
+	platform.SecurityGroup `yaml:",inline"`
+	Account                string `json:"account_id,omitempty" yaml:"account_id,omitempty"`
+}
+
 func sgListGrid(sgs []platform.SecurityGroup) output.Grid {
 	g := output.Grid{Headers: []string{"ID", "NAME", "VPC", "RULES", "DESCRIPTION"}, Empty: "no security groups",
 		Context: []string{"VPC"}, Optional: []string{"DESCRIPTION"}}
@@ -480,6 +487,9 @@ number of ingress rules of each.`,
 				if filter.IDs = instanceGroupIDs(l.inst); len(filter.IDs) > 0 {
 					if sgs, err = l.c.ListSecurityGroups(ctx, l.region, filter); err != nil {
 						return err
+					}
+					for _, sg := range sgs {
+						accountOf[sg.ID] = l.c.ownerAccount(ctx)
 					}
 				}
 			case region != "" || vpc != "" || name != "":
@@ -559,11 +569,13 @@ number of ingress rules of each.`,
 				rt.Infof("no security groups via %s", where)
 				title = ""
 			}
-			return rt.RenderTitled(title, sgs, func() output.Grid {
-				accounts := make([]string, len(sgs))
-				for i, sg := range sgs {
-					accounts[i] = accountOf[sg.ID]
-				}
+			rows := make([]sgRow, len(sgs))
+			accounts := make([]string, len(sgs))
+			for i, sg := range sgs {
+				rows[i] = sgRow{SecurityGroup: sg, Account: accountOf[sg.ID]}
+				accounts[i] = accountOf[sg.ID]
+			}
+			return rt.RenderTitled(title, rows, func() output.Grid {
 				return view.withAccounts(sgListGrid(sgs), accounts)
 			})
 		}),

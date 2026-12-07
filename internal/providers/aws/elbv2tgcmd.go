@@ -48,6 +48,13 @@ func openTG(ctx context.Context, rt *app.Runtime, ref, region string) (*lbScope,
 	return s, tg, err
 }
 
+// tgRow is a row of the JSON and YAML of `target-group list`: the group
+// and its AWS account (from its ARN).
+type tgRow struct {
+	platform.LBTargetGroup `yaml:",inline"`
+	Account                string `json:"account_id,omitempty" yaml:"account_id,omitempty"`
+}
+
 // parseGroupTargets parses --target values for a group of targetType: an
 // instance id for instance groups, an IP address for ip groups; a missing
 // port is the group's port.
@@ -186,13 +193,15 @@ every time.`,
 			} else {
 				title = listTitle(len(kept), "target group", "target groups", where, false)
 			}
-			return rt.RenderTitled(title, kept, func() output.Grid {
-				accounts := make([]string, len(kept))
-				for i, tg := range kept {
-					if a, ok := parseELBARN(tg.ID); ok {
-						accounts[i] = a.Account
-					}
+			rows := make([]tgRow, len(kept))
+			accounts := make([]string, len(kept))
+			for i, tg := range kept {
+				if a, ok := parseELBARN(tg.ID); ok {
+					accounts[i] = a.Account
 				}
+				rows[i] = tgRow{LBTargetGroup: tg, Account: accounts[i]}
+			}
+			return rt.RenderTitled(title, rows, func() output.Grid {
 				return view.withAccounts(tgListGrid(kept), accounts)
 			})
 		}),
