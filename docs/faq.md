@@ -6,6 +6,7 @@ Questions that come up when using polyctl, by platform.
 - [AWS: where is the session duration set?](#aws-where-is-the-session-duration-set)
 - [AWS: can I log in once and keep using it?](#aws-can-i-log-in-once-and-keep-using-it)
 - [AWS: how do I work on several AWS accounts?](#aws-how-do-i-work-on-several-aws-accounts)
+- [Alibaba Cloud: how do I work on several Alibaba Cloud accounts?](#alibaba-cloud-how-do-i-work-on-several-alibaba-cloud-accounts)
 
 ## AWS: why does the IAM Identity Center login expire, and how long does it last?
 
@@ -54,3 +55,7 @@ See [Accounts: AWS](accounts.md#aws) for the login flows.
 ## AWS: how do I work on several AWS accounts?
 
 Log in once with `--set method=profile`: the login works on every AWS account the profiles of `~/.aws/config` and `~/.aws/credentials` reach, and the profile you choose is only the default, where new resources go. `polyctl aws account list` shows the accounts, `polyctl aws account disable <aws-profile|account-id>` keeps one out, and `--account <aws-profile|account-id>` names one for a single command. See [AWS: Accounts](platforms/aws.md#accounts). A login made with IAM Identity Center or access keys works on its one account: log in under several polyctl profiles for several of them.
+
+## Alibaba Cloud: how do I work on several Alibaba Cloud accounts?
+
+Configure them in the aliyun CLI (`aliyun configure --profile <name>`), then log in once with `polyctl auth login aliyun --set site=cn --set method=aliyun_profile`: the login works on every account the profiles of `~/.aliyun/config.json` reach, a profile added later included, and copies no key. `polyctl aliyun account list` shows the accounts, `polyctl aliyun account disable <cli-profile|account-id>` keeps one out, and `--account <cli-profile|account-id>` names one for a single command. See [Alibaba Cloud: Accounts](platforms/aliyun.md#accounts). A login made with an AccessKey works on its one account.
