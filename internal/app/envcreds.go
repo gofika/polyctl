@@ -38,6 +38,10 @@ type EnvCredentials struct {
 	// platform's error code is used, then the cause of a transport error,
 	// then the first line of the error.
 	Reason func(err error) string
+	// Note says what a login with them covers ("every account the token
+	// sees"), shown beside the option that uses them as the other options
+	// show theirs (prompt.Cells). Without it the option is shown alone.
+	Note string
 }
 
 // AskEnvCredentials decides whether a login uses the credentials found in
@@ -89,7 +93,7 @@ func AskEnvCredentials(in platform.LoginInput, io *prompt.IO, env EnvCredentials
 		title += fmt.Sprintf(", but the %s could not be verified: %s.", env.What, env.reason(identifyErr))
 	}
 	title += " How do you want to log in?"
-	opts := append([]prompt.Option{{Label: fmt.Sprintf("Use the %s from %s", env.What, env.Vars[0]), Value: UseEnvCredentials}}, others...)
+	opts := append([]prompt.Option{{Label: prompt.Cells(fmt.Sprintf("Use the %s from %s", env.What, env.Vars[0]), env.Note), Value: UseEnvCredentials}}, others...)
 	if def == "" || def == UseEnvCredentials {
 		def = others[0].Value
 	}

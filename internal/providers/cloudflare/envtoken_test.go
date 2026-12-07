@@ -59,13 +59,13 @@ func TestLoginEnvTokenAsks(t *testing.T) {
 	if want := tokenEnv + " is set (accounts Acme, Beta). How do you want to log in?"; q.Title != want || len(q.Options) != 3 {
 		t.Fatalf("question: %+v, want title %q", q, want)
 	}
-	if want := "Use the API token from " + tokenEnv; q.Options[0].Label != want || q.Options[0].Value != app.UseEnvCredentials {
+	if want := prompt.Cells("Use the API token from "+tokenEnv, noteToken); q.Options[0].Label != want || q.Options[0].Value != app.UseEnvCredentials {
 		t.Errorf("first option = %+v, want %q", q.Options[0], want)
 	}
-	if o := q.Options[1]; o.Label != "Log in with the browser" || o.Value != methodOAuth {
+	if o := q.Options[1]; o.Label != prompt.Cells("Log in with the browser", noteOAuth) || o.Value != methodOAuth {
 		t.Errorf("second option = %+v, want the browser login", o)
 	}
-	if o := q.Options[2]; o.Label != "Enter another API token" || o.Value != methodToken {
+	if o := q.Options[2]; o.Label != prompt.Cells("Enter another API token", noteToken) || o.Value != methodToken {
 		t.Errorf("third option = %+v, want another token", o)
 	}
 	if q.Default != methodOAuth {
@@ -112,7 +112,7 @@ func TestLoginEnvTokenEnterIsNotTheVariable(t *testing.T) {
 	if !strings.Contains(printed, "Cloudflare authenticates polyctl with an API token.") || !strings.Contains(printed, "API token:") {
 		t.Errorf("Enter did not lead to the token question: %s", printed)
 	}
-	if !strings.Contains(printed, "* 3) Enter another API token") || !strings.Contains(printed, "2) Log in with the browser\n") || !strings.Contains(printed, "1) Use the API token from "+tokenEnv+"\n") || !strings.Contains(printed, tokenEnv+" is set (accounts Acme, Beta). How do you want to log in?") {
+	if !strings.Contains(printed, "* 3) Enter another API token") || !strings.Contains(printed, "2) Log in with the browser  "+noteOAuth+"\n") || !strings.Contains(printed, "1) Use the API token from "+tokenEnv+"  "+noteToken+"\n") || !strings.Contains(printed, tokenEnv+" is set (accounts Acme, Beta). How do you want to log in?") {
 		t.Errorf("the list: %s", printed)
 	}
 	if res.Secret[secretToken] != "good-token" || strings.Contains(printed, "good-token") {
@@ -136,7 +136,7 @@ func TestLoginEnvTokenEnterIsTheBrowserAtAFirstLogin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("login: %v\n%s", err, printed)
 	}
-	if !strings.Contains(printed, "* 2) Log in with the browser\n") || !strings.Contains(printed, "1) Use the API token from "+tokenEnv+"\n") || !strings.Contains(printed, "3) Enter another API token\n") {
+	if !strings.Contains(printed, "* 2) Log in with the browser  "+noteOAuth+"\n") || !strings.Contains(printed, "1) Use the API token from "+tokenEnv+"  "+noteToken+"\n") || !strings.Contains(printed, "3) Enter another API token  "+noteToken+"\n") {
 		t.Errorf("the list: %s", printed)
 	}
 	if res.Metadata[metaMethod] != methodOAuth || res.Secret[secretToken] != "" || res.Secret[secretAccessToken] == "" {

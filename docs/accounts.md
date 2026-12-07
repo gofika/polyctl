@@ -179,7 +179,7 @@ Which method a login takes without `--set method`:
 
 - A token given with `--set token` selects `token`.
 - Else, with `CLOUDFLARE_API_TOKEN` set: that token non-interactively, a question on a terminal (below).
-- Else, on a terminal, polyctl asks `How do you want to log in?` with `Approve polyctl in the browser` and `Enter an API token`. The browser is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
+- Else, on a terminal, polyctl asks `How do you want to log in?` with `Approve polyctl in the browser` (every account you approve) and `Enter an API token` (every account the token sees; an account-owned token sees its own account only). The browser is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
 - Else, non-interactively, a login without a token is a usage error (exit code 2).
 
 An account authorized in the browser is logged in again on a terminal only: non-interactively it is a usage error, unless a token is given, which changes the account to that token. `method=oauth` with `--set token` is a usage error; `CLOUDFLARE_API_TOKEN` is ignored (with a note) for `method=oauth`.
@@ -189,6 +189,8 @@ An account authorized in the browser is logged in again on a terminal only: non-
 - `Use the API token from CLOUDFLARE_API_TOKEN`. The question above the list says what the token belongs to, `CLOUDFLARE_API_TOKEN is set (accounts Acme, Beta)`: the accounts the token sees (up to three names), else the email of its user, else its id. A token Cloudflare refuses reads `..., but the API token is not valid: <Cloudflare's message>`, and one that could not be checked `..., but the API token could not be verified: <reason>` (see [auth login](#auth-login)).
 - `Log in with the browser` (not with `--set method=token`).
 - `Enter another API token`.
+
+Each option says what it covers, as in the question above: every account the token sees, or every account you approve in the browser.
 
 The way the login takes without the variable is preselected, so Enter never logs in to the token's account: the browser at a first login and for an account authorized in the browser, entering a token for an account that logged in with one or with `--set method=token`. Choosing the variable's token reuses its verification.
 

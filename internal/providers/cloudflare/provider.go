@@ -133,9 +133,11 @@ the default account and the disabled accounts, and the method unless a
 token or --set method is given.
 
 On a terminal:
-  The login asks how to log in: in the browser (preselected at a first
-  login) or with an API token. --set method answers the question. When
-  the login sees several accounts, it asks for the default account.
+  The login asks how to log in, listing every method and what it covers:
+  in the browser (preselected at a first login) or with an API token,
+  and the token of ` + tokenEnv + ` when it is set. --set method
+  answers the question. When the login sees several accounts, it asks
+  for the default account.
 
 In scripts:
   Pass the token in ` + tokenEnv + ` or with --set token=-; an account
@@ -280,11 +282,12 @@ func (*provider) OwnerCells(kind platform.ResourceType, id, parentID string, dat
 
 var _ platform.LoginMethodChooser = (*provider)(nil)
 
-// LoginMethods are the two ways to log in, asked for on a terminal: the
-// browser is the choice of a first login, and an account that is logged in
-// again keeps its method. Nothing is asked when --set method or --set token
-// decides, or when CLOUDFLARE_API_TOKEN is set: the login then asks its own
-// question, which lists the same methods beside that token.
+// LoginMethods are the two ways to log in, asked for on a terminal, each
+// with what one login of it covers: the browser is the choice of a first
+// login, and an account that is logged in again keeps its method. Nothing
+// is asked when --set method or --set token decides, or when
+// CLOUDFLARE_API_TOKEN is set: the login then asks its own question, which
+// lists the same methods beside that token.
 func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
 	if strings.TrimSpace(given["method"]) != "" || given["token"] != "" || strings.TrimSpace(os.Getenv(tokenEnv)) != "" {
 		return "", nil, ""
@@ -294,10 +297,19 @@ func (*provider) LoginMethods(existing, given map[string]string) (key string, op
 		def = methodToken
 	}
 	return metaMethod, []prompt.Option{
-		{Label: "Approve polyctl in the browser", Value: methodOAuth},
-		{Label: "Enter an API token", Value: methodToken},
+		{Label: prompt.Cells("Approve polyctl in the browser", noteOAuth), Value: methodOAuth},
+		{Label: prompt.Cells("Enter an API token", noteToken), Value: methodToken},
 	}, def
 }
+
+// What one login of each method covers, as the method questions show it:
+// every account the credentials see (accounts.go). The browser sees the
+// accounts approved on Cloudflare's page; a token the accounts it was
+// given, one for a token an account owns.
+const (
+	noteOAuth = "every account you approve"
+	noteToken = "every account the token sees"
+)
 
 // isOAuthMethod reads the method metadata of a stored account.
 func isOAuthMethod(stored string) bool {
@@ -408,9 +420,9 @@ func (p *provider) askEnvToken(ctx context.Context, in platform.LoginInput, io *
 	}
 	var others []prompt.Option
 	if given == "" {
-		others = append(others, prompt.Option{Label: "Log in with the browser", Value: methodOAuth})
+		others = append(others, prompt.Option{Label: prompt.Cells("Log in with the browser", noteOAuth), Value: methodOAuth})
 	}
-	others = append(others, prompt.Option{Label: "Enter another API token", Value: methodToken})
+	others = append(others, prompt.Option{Label: prompt.Cells("Enter another API token", noteToken), Value: methodToken})
 	v, err := app.AskEnvCredentials(in, io, app.EnvCredentials{
 		What: "API token",
 		Vars: []string{tokenEnv},
@@ -423,6 +435,7 @@ func (p *provider) askEnvToken(ctx context.Context, in platform.LoginInput, io *
 			return c.identity(ctx), nil
 		},
 		Reason: apiMessage,
+		Note:   noteToken,
 	}, others, def)
 	switch {
 	case err != nil:
