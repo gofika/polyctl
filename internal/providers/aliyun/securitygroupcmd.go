@@ -87,16 +87,17 @@ func openECSScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScop
 }
 
 // openSGArgScope is openECSScope for a command on the security group named
-// by args[0], when given: in the profile whose inventory holds the group.
+// by args[0], when given: in the profile and the account that hold it,
+// found in the inventory, else live (openFinding).
 func openSGArgScope(ctx context.Context, rt *app.Runtime, region string, args []string) (*ecsScope, error) {
+	ref := ""
 	if len(args) > 0 {
-		p, err := rt.ProfileHolding(ctx, platform.Aliyun, args[0], platform.ResSecurityGroup)
-		if err != nil {
-			return nil, err
-		}
-		settleHolding(ctx, rt, p, args[0], platform.ResSecurityGroup)
+		ref = args[0]
 	}
-	return openECSScope(ctx, rt, region)
+	return openFinding(ctx, rt, region, "security group", ref, func(ctx context.Context, s *ecsScope) error {
+		_, err := resolveSG(ctx, s, ref, "")
+		return err
+	}, platform.ResSecurityGroup)
 }
 
 // resolveVPC returns the VPC ref names (an id or a name) in the scope's
