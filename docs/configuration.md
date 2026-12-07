@@ -150,6 +150,7 @@ defaults:                         # defaults.<platform>.<key>
     tags: [web]
     lb_network_tag: lb-health-check   # built-in default
     ssh_keys: []
+    access: true                  # compute instance create opens SSH / RDP to this machine's IP (--access)
   aliyun:
     region: cn-hongkong           # the region of new ECS instances (else --region or asked for)
     resource_group: rg-0123456789 # name or rg- id (aliyun eip, aliyun alb)
