@@ -98,6 +98,16 @@ func domainFromDetail(d platform.Domain, out *route53domains.GetDomainDetailOutp
 
 // ListDomains lists the registered domains with their details.
 func (c *client) ListDomains(ctx context.Context) ([]platform.Domain, error) {
+	if c.multi() {
+		domains, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]platform.Domain, error) {
+			return ac.ListDomains(ctx)
+		})
+		if err != nil {
+			return nil, err
+		}
+		sort.SliceStable(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
+		return domains, nil
+	}
 	var out []platform.Domain
 	pg := route53domains.NewListDomainsPaginator(c.r53d, &route53domains.ListDomainsInput{})
 	for pg.HasMorePages() {
@@ -125,12 +135,25 @@ func (c *client) ListDomains(ctx context.Context) ([]platform.Domain, error) {
 			out = append(out, domainFromDetail(d, detail))
 		}
 	}
+	if account := c.ownerAccount(ctx); account != "" && c.cov != nil && c.cov.src.multi() {
+		for i := range out {
+			out[i].Extra = withAccount(out[i].Extra, account)
+			c.cov.remember("domain", out[i].Name, account)
+		}
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
 // GetDomain returns one registered domain.
 func (c *client) GetDomain(ctx context.Context, name string) (*platform.Domain, error) {
+	if c.multi() {
+		ac, err := c.forDomain(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		return ac.GetDomain(ctx, name)
+	}
 	name = platform.NormalizeDomain(name)
 	if name == "" {
 		return nil, errors.New("domain name is required")
@@ -145,6 +168,13 @@ func (c *client) GetDomain(ctx context.Context, name string) (*platform.Domain, 
 
 // SetNameservers replaces the nameservers of a registered domain.
 func (c *client) SetNameservers(ctx context.Context, name string, ns []string) error {
+	if c.multi() {
+		ac, err := c.forDomain(ctx, name)
+		if err != nil {
+			return err
+		}
+		return ac.SetNameservers(ctx, name, ns)
+	}
 	name = platform.NormalizeDomain(name)
 	if len(ns) == 0 {
 		return errors.New("at least one nameserver is required")
