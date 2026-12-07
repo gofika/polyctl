@@ -7,17 +7,12 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
 )
-
-// maxInstanceGroups is the default quota of security groups an ECS
-// instance (its primary network interface) joins.
-const maxInstanceGroups = 5
 
 // ecsAccess is the app.AccessBackend of one ECS instance: the bastion
 // security group of its VPC (polyctl-bastion-ssh / -rdp), tagged
@@ -33,8 +28,6 @@ type ecsAccess struct {
 	// rules it adds to one), as the instance will have them.
 	groups  []string
 	planned []platform.SecurityGroup
-	// count is how many groups the instance has (at create: will have).
-	count int
 	// instanceID is "" at create; label names an existing one.
 	instanceID, label string
 	// ruleIDs are the rule ids of each entry (source and owner) of the
@@ -295,17 +288,8 @@ func (a *ecsAccess) Attachment(g app.AccessGroup) (bool, error) {
 	if g.ID != "" && slices.Contains(a.groups, g.ID) {
 		return true, nil
 	}
-	if a.instanceID == "" {
-		if a.count+1 > maxInstanceGroups {
-			return false, app.UsageErrf("the new instance would have %d security groups, more than the default quota of %d: pass --access=false",
-				a.count+1, maxInstanceGroups)
-		}
-		return false, nil
-	}
-	if a.count >= maxInstanceGroups {
-		return false, fmt.Errorf("instance %s already has %d security groups (%s), the default quota, so %s cannot be added: take it out of one in Alibaba Cloud first or raise the quota",
-			a.label, a.count, strings.Join(a.groups, ", "), g.Name)
-	}
+	// The quota of security groups per instance is adjustable (5 by
+	// default), so ECS enforces it: JoinSecurityGroup answers it.
 	return false, nil
 }
 
@@ -314,7 +298,6 @@ func (a *ecsAccess) Attach(ctx context.Context, g app.AccessGroup) error {
 		return err
 	}
 	a.groups = append(a.groups, g.ID)
-	a.count++
 	refreshInstance(a.rt, ctx, a.s.c, a.s.profile, a.s.region, a.instanceID)
 	return nil
 }
@@ -332,7 +315,7 @@ func newInstanceAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan
 	if !ok {
 		return nil, nil
 	}
-	be := &ecsAccess{rt: rt, s: s, vpc: vpc, count: 1}
+	be := &ecsAccess{rt: rt, s: s, vpc: vpc}
 	if group != nil {
 		be.groups = []string{group.ID}
 	} else {
@@ -360,7 +343,7 @@ func existingAccess(rt *app.Runtime, s *ecsScope, in *Instance) (*ecsAccess, err
 	}
 	vpc := in.VpcID
 	return &ecsAccess{rt: rt, s: s, vpc: func() string { return vpc }, groups: slices.Clone(in.SecurityGroupIDs),
-		count: len(in.SecurityGroupIDs), instanceID: in.ID, label: label, ipv6: instanceHasIPv6(*in)}, nil
+		instanceID: in.ID, label: label, ipv6: instanceHasIPv6(*in)}, nil
 }
 
 // `aliyun ecs instance access` opens the login port of an existing

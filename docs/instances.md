@@ -56,7 +56,7 @@ A new instance is only useful when you can reach it, and a network's default sec
 - **Report.** Each change is a row of the change report: `security-group/polyctl-bastion-ssh` created, `security-group/polyctl-bastion-ssh/rule` created `tcp:22 from 203.0.113.7/32 (akira@host)` or deleted (`, replaced`), `instance/<name>` updated (`polyctl-bastion-ssh attached`). `--dry-run` reports the same rows as `would ...` and changes nothing.
 - **Turning it off.** `--access=false` on create (and ensure), or `access: false` under `defaults.<platform>` (or a profile's `defaults`) in `config.yaml` for every create; `--access` turns it back on for one run.
 - **`<tree> access`** does the same for an existing instance, found in every profile and account like the other commands on an instance: your entry is added or replaced, and the group is created and attached when missing. `--ip` lets in another address instead of the detected one (the entry is still named after this machine). On a terminal, leave `<name|id>` out to choose the instance; in scripts it is required (exit code 2).
-- **Group limit.** An instance takes a limited number of groups per network interface (5 by default on AWS, adjustable): the platform enforces the account's quota, so an instance with no room for the bastion group fails when the group is attached (at create: when the instance is launched), exit code 1.
+- **Group limit.** An instance takes a limited number of groups per network interface (5 by default on AWS and Alibaba Cloud, adjustable): the platform enforces the account's quota, so an instance with no room for the bastion group fails when the group is attached (at create: when the instance is launched), exit code 1.
 
 ## Managing SSH keys
 

@@ -26,12 +26,14 @@ type fakeECS struct {
 	t   *testing.T
 	api *fakeAPI
 
-	groups    []fakeGroup
-	rules     map[string][]map[string]any
-	vpcs      []map[string]any
-	instances []map[string]any
-	keyPairs  []map[string]any
-	images    []map[string]any
+	groups []fakeGroup
+	rules  map[string][]map[string]any
+	// groupQuota is the security groups an instance joins (0: 5).
+	groupQuota int
+	vpcs       []map[string]any
+	instances  []map[string]any
+	keyPairs   []map[string]any
+	images     []map[string]any
 
 	// The VPC service (see newFakeNet).
 	vswitches      []map[string]any
@@ -375,6 +377,9 @@ func (f *fakeECS) join(q url.Values) (int, any) {
 				}
 			}
 			if !contains(list, g.ID) {
+				if quota := max(f.groupQuota, 5); len(list) >= quota {
+					return 403, apiErr("InstanceSecurityGroupLimitExceeded", "The maximum number of security groups for the instance is exceeded.")
+				}
 				sgs["SecurityGroupId"] = append(list, g.ID)
 			}
 			return 200, map[string]any{"RequestId": "r"}

@@ -300,12 +300,20 @@ func TestInstanceAccessCommand(t *testing.T) {
 	}
 	det.err = nil
 
-	// An instance without room for another group: refused, nothing written.
+	// An instance in 5 groups: ECS, not a hard-coded default, says whether
+	// the quota has room.
 	full := f.addVM("i-2", "web-2", instRunning, "t", "vpc-1", "vsw-b")
 	full["SecurityGroupIds"] = map[string]any{"SecurityGroupId": []string{"sg-1", "sg-2", "sg-3", "sg-4", "sg-5"}}
-	f.writes = nil
-	if err := h.run("ecs", "instance", "access", "web-2", "--region", "cn-shanghai"); err == nil || !strings.Contains(err.Error(), "quota") || len(f.writes) != 0 {
-		t.Errorf("full = %v, writes %v", err, f.writes)
+	if err := h.run("ecs", "instance", "access", "web-2", "--region", "cn-shanghai"); err == nil || errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "quota") {
+		t.Errorf("full = %v", err)
+	}
+	// The quota raised: the group is joined.
+	f.groupQuota = 10
+	if err := h.run("ecs", "instance", "access", "web-2", "--region", "cn-shanghai"); err != nil {
+		t.Fatal(err)
+	}
+	if list := full["SecurityGroupIds"].(map[string]any)["SecurityGroupId"].([]string); len(list) != 6 {
+		t.Errorf("groups = %v", list)
 	}
 }
 
