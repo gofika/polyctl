@@ -73,7 +73,8 @@ func (e AccessEntry) String() string {
 // AccessSource is the machine that runs polyctl and the public addresses
 // its traffic leaves from.
 type AccessSource struct {
-	// Owner is SourceIdentity().
+	// Owner names the machine: the stored SourceIdentity() of its first
+	// run (app.Runtime.AccessOwner).
 	Owner string
 	// Sources are masked CIDRs, IPv4 first.
 	Sources []string

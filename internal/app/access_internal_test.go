@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -146,7 +148,7 @@ type fixedDetector []netip.Addr
 func (d fixedDetector) PublicAddrs(context.Context) ([]netip.Addr, error) { return d, nil }
 
 func TestAccessSource(t *testing.T) {
-	rt := New(Flags{}, strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
+	rt := New(Flags{ConfigDir: t.TempDir()}, strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
 	// Tests never reach the network: without a detector it fails.
 	if _, err := rt.AccessSource(context.Background(), ""); !errors.Is(err, errNoDetectorInTests) {
 		t.Errorf("no detector = %v", err)
@@ -161,6 +163,30 @@ func TestAccessSource(t *testing.T) {
 	}
 	if _, err := rt.AccessSource(context.Background(), "203.0.113.0/24"); !errors.Is(err, ErrUsage) {
 		t.Errorf("--ip cidr = %v", err)
+	}
+}
+
+// The name of this machine's entries is stored on first use, so a
+// hostname that changes later (DHCP, another network) keeps replacing the
+// same entries.
+func TestAccessOwnerIsStored(t *testing.T) {
+	dir := t.TempDir()
+	rt := New(Flags{ConfigDir: dir}, strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
+	if got := rt.AccessOwner(); got != platform.SourceIdentity() {
+		t.Fatalf("first = %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, accessOwnerFile), []byte("akira@first-name\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := rt.AccessOwner(); got != "akira@first-name" {
+		t.Errorf("stored = %q", got)
+	}
+	// Something else in the file: a name is made and stored again.
+	if err := os.WriteFile(filepath.Join(dir, accessOwnerFile), []byte("not a name"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := rt.AccessOwner(); got != platform.SourceIdentity() {
+		t.Errorf("invalid = %q", got)
 	}
 }
 
