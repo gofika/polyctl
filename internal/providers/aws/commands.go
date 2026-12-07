@@ -134,26 +134,39 @@ func pickZone(rt *app.Runtime, zones []platform.Zone, arg string) (*platform.Zon
 	return nil, false, nil
 }
 
-// storeZones writes the zones a client listed to the inventory: they replace
-// the set when the client covers the accounts the syncs cover, and are
-// added to it when the client is bound to one account (--account), whose
-// list leaves the zones of the other accounts out. A disabled account's
-// zones are not stored.
-func storeZones(ctx context.Context, rt *app.Runtime, profile string, c *client, zones []platform.Zone) {
-	db, err := rt.DB()
-	if err != nil || !c.cacheable(ctx) {
-		return
-	}
-	cfg, _ := rt.Config()
+// fetchZones lists the hosted zones live and stores them in the
+// inventory. A client of the accounts the syncs cover runs the sync of the
+// zones: an account that fails keeps its stored zones (a warning tells it),
+// and the zones of the others replace theirs. A client bound to one
+// account of a login of several (--account) adds the zones it lists to the
+// set, whose other accounts it does not read; not for a disabled account.
+func fetchZones(ctx context.Context, rt *app.Runtime, profile string, c *client) ([]platform.Zone, error) {
 	set := inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResZone}
-	res := c.stamp(ctx, zoneResources(zones))
 	if c.cov != nil && c.cov.src.multi() && !c.multi() {
-		for _, r := range res {
-			_ = db.Upsert(ctx, set, r, cfg.TTLFor(platform.ResZone))
+		zones, err := c.listZonesWithNameservers(ctx)
+		if err != nil {
+			return nil, err
 		}
-		return
+		if db, err := rt.DB(); err == nil && c.cacheable(ctx) {
+			cfg, _ := rt.Config()
+			for _, r := range c.stamp(ctx, zoneResources(zones)) {
+				_ = db.Upsert(ctx, set, r, cfg.TTLFor(platform.ResZone))
+			}
+		}
+		return zones, nil
 	}
-	_ = db.Replace(ctx, set, res, cfg.TTLFor(platform.ResZone))
+	res, err := c.Sync(ctx, platform.ResZone)
+	if err := rt.StoreSync(ctx, set, res, err); err != nil {
+		return nil, err
+	}
+	zones := make([]platform.Zone, 0, len(res))
+	for _, r := range res {
+		if z, ok := r.Data.(platform.Zone); ok {
+			zones = append(zones, z)
+		}
+	}
+	sortZones(zones)
+	return zones, nil
 }
 
 // resolveZone turns a zone name or id into a zone, consulting the local
@@ -194,11 +207,10 @@ func resolveZone(ctx context.Context, rt *app.Runtime, arg string) (*platform.Zo
 	if err != nil {
 		return nil, err
 	}
-	zones, err := c.listZonesWithNameservers(ctx)
+	zones, err := fetchZones(ctx, rt, prof.Name, c)
 	if err != nil {
 		return nil, err
 	}
-	storeZones(ctx, rt, prof.Name, c, zones)
 	if z, found, err := pickZone(rt, zones, arg); found {
 		return z, err
 	}
@@ -321,11 +333,9 @@ records and nameservers.`,
 				if err != nil {
 					return nil, err
 				}
-				zones, err := c.listZonesWithNameservers(ctx)
-				if err != nil {
-					return nil, err
-				}
-				return c.stamp(ctx, zoneResources(zones)), nil
+				// The sync of the zones: an account that fails keeps its
+				// rows.
+				return c.Sync(ctx, platform.ResZone)
 			})
 			if err != nil {
 				return err
@@ -927,11 +937,9 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				if err != nil {
 					return nil, err
 				}
-				domains, err := c.ListDomains(ctx)
-				if err != nil {
-					return nil, err
-				}
-				return c.stamp(ctx, app.DomainResources(domains)), nil
+				// The sync of the domains: an account that fails keeps its
+				// rows.
+				return c.Sync(ctx, platform.ResDomain)
 			})
 			if err != nil {
 				return err

@@ -8,6 +8,8 @@ import (
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/platform"
 )
 
 // routeRoute53 gives each fake account its own Route 53, by the key id of
@@ -57,5 +59,45 @@ func TestDNSCallsFindTheAccountOfTheZone(t *testing.T) {
 	}
 	if len(main.changes) != 0 || len(prod.changes) == 0 {
 		t.Errorf("the change went to the wrong account: main %d, prod %d", len(main.changes), len(prod.changes))
+	}
+}
+
+func TestZoneRefreshKeepsTheZonesOfAFailedAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	main, prod := newFakeRoute53(), newFakeRoute53()
+	main.zones = []r53types.HostedZone{{Id: awssdk.String("/hostedzone/ZMAIN"), Name: awssdk.String("example.com.")}}
+	prod.zones = []r53types.HostedZone{{Id: awssdk.String("/hostedzone/ZPROD"), Name: awssdk.String("example.net.")}}
+	routeRoute53(t, map[string]*fakeRoute53{"KEY" + acctMain: main, "KEY" + acctProd: prod})
+	h.rt.Flags.Profile = "lab"
+	defer func() { h.rt.Flags.Profile, h.rt.Flags.Refresh = "", false }()
+	zoneRows := func() int {
+		t.Helper()
+		db, err := h.rt.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.List(context.Background(), inventory.Query{Platform: platform.AWS, Profile: "lab", Type: platform.ResZone})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+	if err := h.run("route53", "zone", "list"); err != nil || zoneRows() != 2 {
+		t.Fatalf("zone list = %v, %d rows", err, zoneRows())
+	}
+	prod.getZoneErr = &fakeAPIError{"Throttling", "slow down"}
+	h.rt.Flags.Refresh = true
+	if err := h.run("route53", "zone", "list"); err != nil {
+		t.Fatal(err)
+	}
+	if n := zoneRows(); n != 2 {
+		t.Errorf("zone list --refresh with prod failing left %d rows, want the zone of prod kept", n)
+	}
+	// A lookup that reads the zones live keeps them too.
+	if _, err := resolveZone(context.Background(), h.rt, "example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if n := zoneRows(); n != 2 {
+		t.Errorf("resolveZone with prod failing left %d rows", n)
 	}
 }
