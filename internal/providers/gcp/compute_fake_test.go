@@ -387,7 +387,8 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case len(rest) == 0:
-		writeJSONStatus(w, 200, &compute.Project{Name: project, CommonInstanceMetadata: f.projectMeta[project]})
+		writeJSONStatus(w, 200, &compute.Project{Name: project, CommonInstanceMetadata: f.projectMeta[project],
+			DefaultServiceAccount: "123-compute@developer.gserviceaccount.com"})
 	case len(rest) >= 2 && rest[0] == "global" && rest[1] == "images":
 		f.handleImages(w, project, rest[2:], r.URL.Query().Get("pageToken"))
 	case len(rest) == 2 && rest[0] == "aggregated" && rest[1] == "instances":
