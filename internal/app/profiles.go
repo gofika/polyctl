@@ -70,9 +70,14 @@ func (rt *Runtime) withProfile(id platform.ID, profile string, fn func() error) 
 	if rt.chosenProfile == nil {
 		rt.chosenProfile = map[platform.ID]string{}
 	}
+	if rt.inRound == nil {
+		rt.inRound = map[platform.ID]int{}
+	}
 	prev, had := rt.chosenProfile[id]
 	rt.chosenProfile[id] = profile
+	rt.inRound[id]++
 	defer func() {
+		rt.inRound[id]--
 		if had {
 			rt.chosenProfile[id] = prev
 		} else {
@@ -82,38 +87,67 @@ func (rt *Runtime) withProfile(id platform.ID, profile string, fn func() error) 
 	return fn()
 }
 
-// ProfileHolding settles the profile of a command that works on something
-// that exists: ref, a name or an id of one of kinds on platform id. With
-// --profile, or with one profile on the platform, it is that profile and
-// nothing is read. Otherwise the local inventory of every profile says which
-// ones hold ref (sets that are missing or expired are synced first, not
-// with --offline): one is used without a question; several are a choice, a
-// pick on a terminal and an AmbiguousError (exit code 5) naming them
-// otherwise. When none holds it, the choice is ProfileFor's among every
-// profile. The profile settled holds for the rest of the run: ProfileFor
-// returns it.
-func (rt *Runtime) ProfileHolding(ctx context.Context, id platform.ID, ref string, kinds ...platform.ResourceType) (string, error) {
-	ref = strings.TrimSpace(ref)
-	if rt.Flags.Profile != "" || ref == "" {
-		return rt.ProfileFor(id)
+// fixedProfile is the profile that answers any question of profile on
+// platform id without a lookup: the one of --profile, the round's while
+// EachProfile or a list runs, the only one. ok is false when a lookup
+// has to tell.
+func (rt *Runtime) fixedProfile(id platform.ID) (profile string, names []string, ok bool, err error) {
+	if rt.Flags.Profile != "" {
+		p, err := rt.ProfileFor(id)
+		return p, nil, true, err
 	}
-	if p, ok := rt.chosenProfile[id]; ok {
-		return p, nil
+	if rt.inRound[id] > 0 {
+		return rt.chosenProfile[id], nil, true, nil
 	}
-	names, err := rt.ListProfiles(id)
+	names, err = rt.ListProfiles(id)
+	if err != nil {
+		return "", nil, true, err
+	}
+	if len(names) == 1 {
+		return names[0], names, true, nil
+	}
+	return "", names, false, nil
+}
+
+// heldKey is the key of a resource in heldBy.
+func heldKey(id platform.ID, ref string) string {
+	return string(id) + "\x00" + ref
+}
+
+// settleHeld records that profile holds ref and makes it the answer of
+// ProfileFor(id) for the rest of the run.
+func (rt *Runtime) settleHeld(id platform.ID, ref, profile string) {
+	if rt.heldBy == nil {
+		rt.heldBy = map[string]string{}
+	}
+	rt.heldBy[heldKey(id, ref)] = profile
+	rt.settleProfile(id, profile)
+}
+
+// chooseHolder settles the profile among hits, the profiles that hold ref
+// on platform id: one is used without a question, several are a pick on a
+// terminal and an AmbiguousError (exit code 5) naming them otherwise.
+func (rt *Runtime) chooseHolder(id platform.ID, ref string, hits []string) (string, error) {
+	amb := &AmbiguousError{What: fmt.Sprintf("profile of %s on %s", ref, id), Candidates: hits}
+	p, err := OneOfBy(rt, amb, hits, func(n string) string { return n }, func(n string) string { return n + "  (" + string(id) + " account)" })
 	if err != nil {
 		return "", err
 	}
-	if len(names) == 1 {
-		return names[0], nil
-	}
+	rt.settleHeld(id, ref, p)
+	return p, nil
+}
+
+// inventoryHolders are the profiles whose local inventory holds ref, a
+// name or an id of one of kinds on platform id (sets that are missing or
+// expired are synced first, not with --offline).
+func (rt *Runtime) inventoryHolders(ctx context.Context, id platform.ID, ref string, kinds []platform.ResourceType) ([]string, error) {
 	norm := platform.NormalizeDomain(ref)
 	seen := map[string]bool{}
 	var hits []string
 	for _, kind := range kinds {
 		rows, err := rt.resourceRows(ctx, id, kind)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		for _, r := range rows {
 			if seen[r.Profile] || !holds(r, ref, norm) {
@@ -123,16 +157,41 @@ func (rt *Runtime) ProfileHolding(ctx context.Context, id platform.ID, ref strin
 			hits = append(hits, r.Profile)
 		}
 	}
-	if len(hits) == 0 {
+	return hits, nil
+}
+
+// ProfileHolding settles the profile of a command that works on something
+// that exists: ref, a name or an id of one of kinds on platform id. With
+// --profile, in a round of EachProfile or a list, or with one profile on
+// the platform, it is that profile and nothing is read. Otherwise the
+// local inventory of every profile says which ones hold ref (sets that
+// are missing or expired are synced first, not with --offline): one is
+// used without a question; several are a choice, a pick on a terminal and
+// an AmbiguousError (exit code 5) naming them otherwise. When none holds
+// it, the choice is ProfileFor's among every profile, the one of a
+// command that creates ref. The profile settled is the answer for ref for
+// the rest of the run, and ProfileFor returns it; another ref is looked up
+// on its own.
+func (rt *Runtime) ProfileHolding(ctx context.Context, id platform.ID, ref string, kinds ...platform.ResourceType) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
 		return rt.ProfileFor(id)
 	}
-	amb := &AmbiguousError{What: fmt.Sprintf("profile of %s on %s", ref, id), Candidates: hits}
-	p, err := OneOfBy(rt, amb, hits, func(n string) string { return n }, func(n string) string { return n + "  (" + string(id) + " account)" })
+	p, _, ok, err := rt.fixedProfile(id)
+	if ok || err != nil {
+		return p, err
+	}
+	if p, ok := rt.heldBy[heldKey(id, ref)]; ok {
+		return p, nil
+	}
+	hits, err := rt.inventoryHolders(ctx, id, ref, kinds)
 	if err != nil {
 		return "", err
 	}
-	rt.settleProfile(id, p)
-	return p, nil
+	if len(hits) == 0 {
+		return rt.ProfileFor(id)
+	}
+	return rt.chooseHolder(id, ref, hits)
 }
 
 // SettleProfile makes profile the answer of ProfileFor(id) for the rest of

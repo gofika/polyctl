@@ -103,6 +103,23 @@ func TestProfileHolding(t *testing.T) {
 	}
 }
 
+// Each resource of a run is looked up on its own: a second one held by
+// another profile is not sent to the profile the first one settled.
+func TestProfileHoldingOfTwoResources(t *testing.T) {
+	h := newHarness(t, app.Flags{}, nil)
+	clientFor("a", platform.NameCom).zones = []platform.Zone{{ID: "z1", Name: "a.example"}}
+	clientFor("b", platform.NameCom).zones = []platform.Zone{{ID: "z2", Name: "b.example"}}
+	if got, err := h.rt.ProfileHolding(ctx, platform.NameCom, "a.example", platform.ResZone); err != nil || got != "a" {
+		t.Fatalf("a.example = %q, %v", got, err)
+	}
+	if got, err := h.rt.ProfileHolding(ctx, platform.NameCom, "b.example", platform.ResZone); err != nil || got != "b" {
+		t.Errorf("b.example after a.example = %q, %v", got, err)
+	}
+	if got, err := h.rt.ProfileHolding(ctx, platform.NameCom, "a.example", platform.ResZone); err != nil || got != "a" {
+		t.Errorf("a.example again = %q, %v", got, err)
+	}
+}
+
 // A list runs once per profile and prints one result of one shape: in
 // json one array of rows, each with its profile, whatever the number of
 // profiles; in a table one table, with a PROFILE column when the rows are

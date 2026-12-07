@@ -118,6 +118,12 @@ type Runtime struct {
 	prompt *prompt.IO
 	// chosenProfile holds the profiles picked by ProfileFor in this run.
 	chosenProfile map[platform.ID]string
+	// inRound counts, by platform, the rounds of withProfile running: the
+	// profile of the round answers every question of profile.
+	inRound map[platform.ID]int
+	// heldBy holds the profile ProfileHolding or ProfileFinding settled for
+	// each resource named in this run, by "<platform>\x00<ref>".
+	heldBy map[string]string
 	// settledAccount holds the account of a login of several accounts a
 	// step of this run settled on, by "<platform>/<profile>"
 	// (SettleAccount).
