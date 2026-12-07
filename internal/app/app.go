@@ -915,10 +915,7 @@ func (rt *Runtime) ProfileFor(id platform.ID) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if rt.chosenProfile == nil {
-		rt.chosenProfile = map[platform.ID]string{}
-	}
-	rt.chosenProfile[id] = p
+	rt.settleProfile(id, p)
 	return p, nil
 }
 

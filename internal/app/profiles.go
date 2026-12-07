@@ -129,11 +129,17 @@ func (rt *Runtime) ProfileHolding(ctx context.Context, id platform.ID, ref strin
 	if err != nil {
 		return "", err
 	}
+	rt.settleProfile(id, p)
+	return p, nil
+}
+
+// settleProfile makes profile the answer of ProfileFor(id) for the rest of
+// the run.
+func (rt *Runtime) settleProfile(id platform.ID, profile string) {
 	if rt.chosenProfile == nil {
 		rt.chosenProfile = map[platform.ID]string{}
 	}
-	rt.chosenProfile[id] = p
-	return p, nil
+	rt.chosenProfile[id] = profile
 }
 
 // holds reports whether an inventory row is ref: its id, or its name (a
