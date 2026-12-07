@@ -29,6 +29,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -82,9 +84,8 @@ func (*provider) LoginSummary() string {
 func (*provider) LoginHelp() string {
 	return `Methods:
   sso      IAM Identity Center: you approve a code in the browser.
-  keys     An access key id and secret access key, with an optional
-           session token.
-  profile  A profile of ~/.aws/config, used in place: nothing is copied.
+  keys     An access key id and secret, with an optional session token.
+  profile  The profiles of ~/.aws/config: every account they reach.
 
 Options (--set key=value):
   method=sso|keys|profile  how to log in
@@ -97,6 +98,7 @@ Options (--set key=value):
   secret_access_key=-      keys: read the secret access key from stdin
   session_token=-          keys: read the session token from stdin
   aws_profile=<name>       profile: the profile to use
+  disabled_accounts=<ids>  profile: account ids left out, comma-separated
 
 On a terminal:
   The login asks how to log in: sso is preselected at a first login, the
@@ -133,7 +135,7 @@ func (*provider) LoginExample() string {
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).
 func (*provider) LoginOptions() []string {
-	return []string{"method", metaRegion, metaStartURL, metaSSORegion, metaAccountID, metaRoleName, metaAWSProfile, secretAccessKeyID, secretSecretAccessKey, secretSessionToken}
+	return []string{"method", metaRegion, metaStartURL, metaSSORegion, metaAccountID, metaRoleName, metaAWSProfile, metaDisabledAccounts, secretAccessKeyID, secretSecretAccessKey, secretSessionToken}
 }
 
 // RecordTypes are the record types Route 53 can write: the types of its
@@ -155,6 +157,26 @@ func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _
 		return parentID
 	}
 	return meta[metaAccountID]
+}
+
+var _ platform.CoverageChanger = (*provider)(nil)
+
+// CoverageChange tells, after a re-login, the accounts newly disabled (the
+// trees of their rows) and whether what the login covers changed: its
+// method, its default profile or its disabled accounts.
+func (*provider) CoverageChange(before, after map[string]string) (dropped []string, changed bool) {
+	if after[metaMethod] != methodProfile {
+		return nil, before[metaMethod] != after[metaMethod]
+	}
+	was, is := disabledAccounts(before), disabledAccounts(after)
+	for _, a := range is {
+		if !slices.Contains(was, a) {
+			dropped = append(dropped, a)
+		}
+	}
+	changed = len(dropped) > 0 || len(was) != len(is) || before[metaMethod] != after[metaMethod] ||
+		strings.TrimSpace(before[metaAWSProfile]) != strings.TrimSpace(after[metaAWSProfile])
+	return dropped, changed
 }
 
 func (*provider) ResourceTypes() []platform.ResourceType {
@@ -247,6 +269,7 @@ var methodOptions = map[string]string{
 	secretSecretAccessKey: methodKeys,
 	secretSessionToken:    methodKeys,
 	metaAWSProfile:        methodProfile,
+	metaDisabledAccounts:  methodProfile,
 }
 
 // impliedMethod is the method that the options leave: the one method that
@@ -400,6 +423,33 @@ func loginProfile(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 	meta := map[string]string{metaMethod: methodProfile, metaAWSProfile: name}
 	if regionSet {
 		meta[metaRegion] = region
+	}
+	// The disabled accounts of a re-login stay, unless --set replaces them.
+	disabled := existingOr(in.Existing, metaDisabledAccounts, "")
+	if v, set := in.Options[metaDisabledAccounts]; set {
+		disabled = v
+	}
+	ids := splitAccounts(disabled)
+	for _, a := range ids {
+		if !isAccountID(a) {
+			return nil, app.UsageErrf("--set disabled_accounts: %q is not an AWS account id (12 digits)", a)
+		}
+	}
+	if slices.Contains(ids, id.Account) {
+		return nil, app.UsageErrf("--set disabled_accounts: %s is the account of AWS profile %s, the default: choose another profile, or leave it enabled", id.Account, name)
+	}
+	if len(ids) > 0 {
+		sort.Strings(ids)
+		meta[metaDisabledAccounts] = strings.Join(ids, ",")
+	}
+	// The login works on every account the profiles of the shared files
+	// reach: which ones is asked of AWS at first use, not here.
+	if n := len(sharedProfiles()); n > 1 {
+		note := fmt.Sprintf("this login works on every AWS account the %d profiles of the shared AWS files reach; %s (account %s) is the default", n, name, id.Account)
+		if len(ids) > 0 {
+			note += "; disabled: " + strings.Join(ids, ", ")
+		}
+		fmt.Fprintln(io.Err, note+" (polyctl aws account list shows them)")
 	}
 	return &platform.LoginResult{
 		Secret:   map[string]string{},

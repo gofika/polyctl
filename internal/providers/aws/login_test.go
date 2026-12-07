@@ -187,8 +187,19 @@ func TestLoginProfileNonInteractive(t *testing.T) {
 	if res, _, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile"}, map[string]string{metaAWSProfile: "work"}); err != nil || res.Metadata[metaAWSProfile] != "work" {
 		t.Errorf("existing profile: %v %+v", err, res)
 	}
-	if res, stderr, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile", "aws_profile": "work"}, nil); err != nil || res.Metadata[metaAWSProfile] != "work" || stderr != "" {
+	if res, stderr, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile", "aws_profile": "work"}, nil); err != nil || res.Metadata[metaAWSProfile] != "work" || strings.Contains(stderr, "using AWS profile") {
 		t.Errorf("--set aws_profile: %v %+v (stderr %q)", err, res, stderr)
+	}
+	// The disabled accounts of a re-login stay; --set replaces them, and
+	// takes account ids only.
+	if res, _, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile"}, map[string]string{metaAWSProfile: "work", metaDisabledAccounts: "222222222222"}); err != nil || res.Metadata[metaDisabledAccounts] != "222222222222" {
+		t.Errorf("kept disabled accounts: %v %+v", err, res)
+	}
+	if res, _, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile", metaDisabledAccounts: ""}, map[string]string{metaAWSProfile: "work", metaDisabledAccounts: "222222222222"}); err != nil || res.Metadata[metaDisabledAccounts] != "" {
+		t.Errorf("cleared disabled accounts: %v %+v", err, res)
+	}
+	if _, _, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile", metaDisabledAccounts: "lab"}, nil); !errors.Is(err, app.ErrUsage) {
+		t.Errorf("disabled_accounts=lab = %v, want a usage error", err)
 	}
 	// Interactive: the profiles of the shared files are offered (region and
 	// credentials shown, the default preselected); no name is typed.
@@ -306,5 +317,24 @@ func TestSSOAccountAndRoleChoice(t *testing.T) {
 	in, stderr = input(true, strings.NewReader("ReadOnly\n"), nil, nil)
 	if r, err := chooseRole(ctx, c, "tok", "111111111111", in, in.IO(ctx)); err != nil || r != "ReadOnly" || !strings.Contains(stderr.String(), "Role") {
 		t.Errorf("interactive role = %q, %v (stderr %q)", r, err, stderr.String())
+	}
+}
+
+func TestCoverageChange(t *testing.T) {
+	p := &provider{}
+	m := func(def, disabled string) map[string]string {
+		return map[string]string{metaMethod: methodProfile, metaAWSProfile: def, metaDisabledAccounts: disabled}
+	}
+	if dropped, changed := p.CoverageChange(m("default", "111111111111"), m("default", "111111111111,222222222222")); len(dropped) != 1 || dropped[0] != "222222222222" || !changed {
+		t.Errorf("disable = %v %v", dropped, changed)
+	}
+	if dropped, changed := p.CoverageChange(m("default", "222222222222"), m("default", "")); len(dropped) != 0 || !changed {
+		t.Errorf("enable = %v %v", dropped, changed)
+	}
+	if _, changed := p.CoverageChange(m("default", ""), m("prod", "")); !changed {
+		t.Error("a new default profile is no change")
+	}
+	if _, changed := p.CoverageChange(m("default", ""), m("default", "")); changed {
+		t.Error("the same login is a change")
 	}
 }
