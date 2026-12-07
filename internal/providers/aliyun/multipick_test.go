@@ -1,6 +1,7 @@
 package aliyun
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -78,5 +79,37 @@ func TestMultiAccountListenerCreateFindsTheLoadBalancer(t *testing.T) {
 	}
 	if out := h.stdout.String(); !strings.Contains(out, "load-balancer/lb-b/listener/http:80") || !strings.Contains(out, "cn-shanghai") {
 		t.Errorf("stdout = %s", h.stdout.String())
+	}
+}
+
+// An ensure of a VPC that exists, and a vSwitch ensured or created in a
+// VPC that exists, work in the account that holds the VPC: none asks for
+// an account (exit code 5 in scripts before). A VPC that exists nowhere is
+// a create, which asks.
+func TestMultiAccountVPCEnsureFindsTheAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{NonInteractive: true, DryRun: true}, nil)
+	fakes := perAccount(t, h, func(api *fakeAPI) *fakeECS { return newFakeNet(t, api) })
+	fakes["LTAIb"].addVPCFull("vpc-b", "net-b", "10.0.0.0/16", false)
+	fakes["LTAIb"].addVPCFull("vpc-def", "cn-shanghai-vpc", "172.16.0.0/12", false)
+	for _, args := range [][]string{
+		{"vpc", "vpc", "ensure", "net-b", "--zones", "b"},
+		{"vpc", "vpc", "ensure", "--zones", "b"},
+		{"vpc", "vswitch", "ensure", "--vpc", "net-b", "--zones", "b"},
+		{"vpc", "vswitch", "ensure", "--zones", "b"},
+		{"vpc", "vswitch", "create", "sw-new", "--vpc", "net-b", "--zone", "b"},
+	} {
+		if err := h.run(args...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, h.stderr.String())
+		}
+		if out := h.stdout.String(); !strings.Contains(out, "cn-shanghai") {
+			t.Errorf("%v: stdout = %s", args, out)
+		}
+	}
+	// A new run: nothing is settled.
+	h = newMultiHarness(t, app.Flags{NonInteractive: true, DryRun: true}, nil)
+	perAccount(t, h, func(api *fakeAPI) *fakeECS { return newFakeNet(t, api) })
+	var amb *app.AmbiguousError
+	if err := h.run("vpc", "vpc", "ensure", "net-new"); !errors.As(err, &amb) {
+		t.Errorf("ensure of a new VPC = %v, want the choice of an account", err)
 	}
 }

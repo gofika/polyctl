@@ -8,6 +8,7 @@ package loopback
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
@@ -53,10 +54,35 @@ func (e *DeniedError) Error() string {
 }
 
 // The pages shown in the browser are fixed texts: nothing of the request is
-// written back, and they load nothing.
-const (
-	pageOK     = `<!doctype html><html><head><meta charset="utf-8"><title>polyctl</title></head><body><h2>Login complete</h2><p>You can close this window and return to the terminal.</p></body></html>`
-	pageFailed = `<!doctype html><html><head><meta charset="utf-8"><title>polyctl</title></head><body><h2>Login failed</h2><p>Return to the terminal for the details.</p></body></html>`
+// written back, and they load nothing. Their one inline style is allowed by
+// its hash (pageCSP), and nothing else is.
+const pageStyle = `:root{color-scheme:light dark;--bg:#f4f5f7;--card:#fff;--text:#1f2328;--muted:#59636e;--border:#d1d9e0;--ok:#1a7f37;--fail:#cf222e;
+font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--text:#e6edf3;--muted:#9198a1;--border:#3d444d;--ok:#3fb950;--fail:#f85149}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:16px;background:var(--bg);color:var(--text)}
+main{width:min(100%,400px);padding:32px 28px;text-align:center;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 24px rgb(0 0 0/.08)}
+.mark{display:inline-grid;place-items:center;width:48px;height:48px;border-radius:50%;color:#fff;font-size:26px;font-weight:600;line-height:1}
+.ok{background:var(--ok)}.fail{background:var(--fail)}
+h1{margin:16px 0 4px;font-size:20px;font-weight:600}
+p{margin:0;color:var(--muted);font-size:15px}
+.brand{margin-top:24px;font-size:12px;letter-spacing:.04em}`
+
+// page is a fixed page of a mark, a title and one line.
+func page(class, mark, title, line string) string {
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+		`<meta name="color-scheme" content="light dark"><title>` + title + ` - polyctl</title><style>` + pageStyle + `</style></head>` +
+		`<body><main><div class="mark ` + class + `" aria-hidden="true">` + mark + `</div><h1>` + title + `</h1><p>` + line + `</p>` +
+		`<p class="brand">polyctl</p></main></body></html>`
+}
+
+var (
+	pageOK     = page("ok", "&#10003;", "Login complete", "You can close this window and return to the terminal.")
+	pageFailed = page("fail", "&#10005;", "Login failed", "Return to the terminal for the details.")
+	pageCSP    = func() string {
+		sum := sha256.Sum256([]byte(pageStyle))
+		return "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}()
 )
 
 type result struct {
@@ -141,7 +167,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'none'")
+	h.Set("Content-Security-Policy", pageCSP)
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	if res.err != nil {
