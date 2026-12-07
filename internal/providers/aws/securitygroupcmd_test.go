@@ -549,3 +549,51 @@ func TestSGInteractiveConfirmations(t *testing.T) {
 		t.Errorf("delete accepted = %+v", c)
 	}
 }
+
+// addOtherProfile adds the AWS profile "prod", whose key reaches an
+// account of its own, empty: what h holds is lab's alone.
+func (h *awsHarness) addOtherProfile(t *testing.T) *fakeEC2s {
+	t.Helper()
+	h.addProfile(t)
+	prod := &fakeEC2s{regions: map[string][]*fakeKeyPair{}}
+	routeFakes(t, map[string]*fakeEC2s{"AKIATESTFAKEKEY00001": prod}, h.ec2)
+	return prod
+}
+
+// With two profiles, a command on an existing group goes to the profile
+// that holds it, found live when no inventory holds it yet, and so does
+// an ensure of it.
+func TestSGCommandsFindTheProfileOfTheGroup(t *testing.T) {
+	h := newSGHarness(t, app.Flags{})
+	h.addOtherProfile(t)
+	h.addSG("ap-east-1", &fakeSG{id: "sg-0ccc0000", name: "web"})
+	if err := h.run("ec2", "security-group", "get", "web"); err != nil {
+		t.Fatalf("get: %v\n%s", err, h.stderr.String())
+	}
+	h2 := newSGHarness(t, app.Flags{})
+	h2.addOtherProfile(t)
+	h2.addSG("ap-east-1", &fakeSG{id: "sg-0ccc0000", name: "web"})
+	if err := h2.run("ec2", "security-group", "ensure", "web", "--vpc", "vpc-0abc", "--rule", "tcp:80:0.0.0.0/0"); err != nil {
+		t.Fatalf("ensure: %v\n%s", err, h2.stderr.String())
+	}
+	// Nowhere: an ensure creates, and needs the profile named.
+	h3 := newSGHarness(t, app.Flags{})
+	h3.addOtherProfile(t)
+	var amb *app.AmbiguousError
+	if err := h3.run("ec2", "security-group", "ensure", "new-web", "--vpc", "vpc-0abc", "--rule", "tcp:80:0.0.0.0/0"); !errors.As(err, &amb) || !strings.Contains(err.Error(), "profile for aws") {
+		t.Errorf("ensure of a new group = %v, want the choice of a profile", err)
+	}
+	if err := h3.run("ec2", "security-group", "get", "nope"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("get of a group nowhere = %v, want not found", err)
+	}
+}
+
+// A key-pair ensure of a key pair one profile holds works there, with two
+// profiles and no --profile.
+func TestKeyPairEnsureFindsTheProfileOfTheKeyPair(t *testing.T) {
+	h := newInstanceHarness(t, app.Flags{})
+	h.addOtherProfile(t)
+	if err := h.run("ec2", "key-pair", "ensure", "site-key", "--region", "ap-east-1"); err != nil {
+		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
+	}
+}
