@@ -287,8 +287,11 @@ func (projectBook) Resolve(_ context.Context, ref string) (string, error) {
 	return ref, nil
 }
 
-// Detail is nothing: a project is named by its id.
-func (projectBook) Detail(context.Context, string) string { return "" }
+// Option is a project in a pick: its id, and its name when the list gave
+// it.
+func (projectBook) Option(_ context.Context, id, detail, mark string) prompt.Option {
+	return app.PlaceOption(id, detail, mark)
+}
 
 // coverageOf is the coverage of the account as cur says it.
 func coverageOf(cur currentProject) app.Coverage {

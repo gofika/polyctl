@@ -53,9 +53,17 @@ type CoverageBook interface {
 	// cannot (exit code 2 for what cannot name a place, 4 for a name no
 	// place has, 5 for one several have).
 	Resolve(ctx context.Context, ref string) (string, error)
-	// Detail is what a pick shows next to the id of a place (its name, the
-	// profile used for it), "" when nothing is known without a request.
-	Detail(ctx context.Context, id string) string
+	// Option is a place as a pick shows it: detail is what the caller
+	// knows of it (CoverageItem.Detail, "" when nothing: the book may look
+	// it up), mark its state ("default", "not visible"). PlaceOption is the
+	// common form.
+	Option(ctx context.Context, id, detail, mark string) prompt.Option
+}
+
+// PlaceOption is the option of a place in a pick: its id, then what is
+// known of it and its state, as cells.
+func PlaceOption(id, detail, mark string) prompt.Option {
+	return prompt.Option{Label: prompt.Cells(id, detail, mark), Value: id}
 }
 
 // CoverageBookForgetter is a CoverageBook whose places hold inventory rows
@@ -210,7 +218,7 @@ func NewCoverageDefault(ctx context.Context, rt *Runtime, b CoverageBook, cur Co
 	case gone:
 		var opts []prompt.Option
 		for _, p := range rest {
-			opts = append(opts, prompt.Option{Label: prompt.Cells(p, b.Detail(ctx, p)), Value: p})
+			opts = append(opts, b.Option(ctx, p, "", ""))
 		}
 		return rt.Choose(Choice{Title: "New default " + noun, Options: opts, Arg: "--default", Missing: needDefault})
 	}
@@ -235,7 +243,7 @@ func PickCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Coverage
 		case r.Hidden:
 			mark = "not visible"
 		}
-		opts = append(opts, prompt.Option{Label: prompt.Cells(r.ID, r.Detail, mark), Value: r.ID})
+		opts = append(opts, b.Option(ctx, r.ID, r.Detail, mark))
 		if r.Enabled {
 			ticked = append(ticked, r.ID)
 		}

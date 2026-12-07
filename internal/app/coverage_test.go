@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 type fakeBook struct {
@@ -35,7 +36,9 @@ func (*fakeBook) Resolve(_ context.Context, ref string) (string, error) {
 	}
 	return ref, nil
 }
-func (*fakeBook) Detail(context.Context, string) string { return "" }
+func (*fakeBook) Option(_ context.Context, id, detail, mark string) prompt.Option {
+	return app.PlaceOption(id, detail, mark)
+}
 
 func TestCoverageDiff(t *testing.T) {
 	off, on := app.CoverageDiff(app.Coverage{Default: "a", Disabled: []string{"b", "c"}}, "c", []string{"b", "d"})
