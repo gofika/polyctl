@@ -241,7 +241,7 @@ Personal Access Token from <https://developer.godaddy.com/personal-access-token>
 Which method a login takes without `--set method`:
 
 - A token given with `--set token` selects `pat`; `--set api_key` or `--set api_secret` selects `api_key`.
-- Else, on a terminal, polyctl asks `How do you want to log in?` with `Enter a Personal Access Token` and `Enter an API key and its secret`. The token is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
+- Else, on a terminal, polyctl asks `How do you want to log in?` with `Enter a Personal Access Token` and `Enter an API key and its secret`, each covering the one GoDaddy account the credential belongs to. The token is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
 - Else, non-interactively, a re-login of an `api_key` account keeps that method and any other login takes `pat`; the credential must be given (below).
 
 `env` is `production` (default) or `ote` (`api.ote-godaddy.com`). `base_url` overrides the API endpoint.
