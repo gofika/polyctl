@@ -517,17 +517,25 @@ definitive, and the price with the period it is for.`,
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
-			c, _, err := openClient(cmd.Context(), rt)
-			if err != nil {
-				return err
-			}
+			// Availability belongs to no account: any profile answers.
 			var results []Availability
-			for _, n := range args {
-				a, err := c.CheckAvailable(cmd.Context(), n)
+			err = rt.AnyProfile(platform.GoDaddy, func() error {
+				c, _, err := openClient(cmd.Context(), rt)
 				if err != nil {
 					return err
 				}
-				results = append(results, *a)
+				results = nil
+				for _, n := range args {
+					a, err := c.CheckAvailable(cmd.Context(), n)
+					if err != nil {
+						return err
+					}
+					results = append(results, *a)
+				}
+				return nil
+			})
+			if err != nil {
+				return err
 			}
 			return rt.Render(results, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "AVAILABLE", "DEFINITIVE", "PRICE", "PERIOD"}, Optional: []string{"PRICE", "PERIOD"}}
