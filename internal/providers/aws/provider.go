@@ -101,10 +101,10 @@ Options (--set key=value):
   disabled_accounts=<ids>  profile: account ids left out, comma-separated
 
 On a terminal:
-  The login asks how to log in: sso is preselected at a first login, the
-  method of the account at a later one. --set method, or an option only
-  one method takes, answers the question. Then it asks what the method
-  needs.
+  The login asks how to log in, listing every method and what it covers:
+  sso is preselected at a first login, the method of the account at a
+  later one. --set method, or an option only one method takes, answers
+  the question. Then it asks what the method needs.
 
 In scripts:
   - A first login needs --set method=<method>.
@@ -233,9 +233,11 @@ var _ platform.LoginMethodChooser = (*provider)(nil)
 
 // LoginMethods are the ways to log in, asked for on a terminal: sso is
 // preselected at a first login, and an account that is logged in again has
-// its method preselected. The profile method is listed only when the
-// shared files hold a profile. Nothing is asked when --set method decides,
-// or when the options give values that only one method takes.
+// its method preselected. Every method is listed whatever the machine
+// holds, each with what one login of it covers: a profile chosen without a
+// profile in the shared files says so then (askSharedProfile). Nothing is
+// asked when --set method decides, or when the options give values that
+// only one method takes.
 func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
 	if strings.TrimSpace(given["method"]) != "" || impliedMethod(given) != "" {
 		return "", nil, ""
@@ -245,18 +247,11 @@ func (*provider) LoginMethods(existing, given map[string]string) (key string, op
 	case methodSSO, methodKeys, methodProfile:
 		def = m
 	}
-	opts = []prompt.Option{
-		{Label: "Log in with IAM Identity Center in the browser", Value: methodSSO},
-		{Label: "Enter an access key", Value: methodKeys},
-	}
-	// A profile login can only pick a profile of the shared files: without
-	// one it is not offered.
-	if len(sharedProfiles()) > 0 {
-		opts = append(opts, prompt.Option{Label: "Use a profile of ~/.aws/config", Value: methodProfile})
-	} else if def == methodProfile {
-		def = methodSSO
-	}
-	return metaMethod, opts, def
+	return metaMethod, []prompt.Option{
+		{Label: prompt.Cells("Log in with IAM Identity Center in the browser", "one account"), Value: methodSSO},
+		{Label: prompt.Cells("Enter an access key", "one account"), Value: methodKeys},
+		{Label: prompt.Cells("Use a profile of ~/.aws/config", "every account the ~/.aws profiles reach"), Value: methodProfile},
+	}, def
 }
 
 // methodOptions are the --set keys that only one method takes.

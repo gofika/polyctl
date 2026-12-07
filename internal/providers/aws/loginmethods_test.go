@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // A login on a terminal asks for the method with LoginMethods: sso at a
@@ -33,22 +35,34 @@ func TestLoginMethods(t *testing.T) {
 		}
 	}
 	_, opts, _ := p.LoginMethods(nil, nil)
-	for i, want := range []string{"Log in with IAM Identity Center in the browser", "Enter an access key", "Use a profile of ~/.aws/config"} {
+	for i, want := range []string{
+		prompt.Cells("Log in with IAM Identity Center in the browser", "one account"),
+		prompt.Cells("Enter an access key", "one account"),
+		prompt.Cells("Use a profile of ~/.aws/config", "every account the ~/.aws profiles reach"),
+	} {
 		if opts[i].Label != want {
 			t.Errorf("label %d = %q, want %q", i, opts[i].Label, want)
 		}
 	}
 }
 
-// Without a profile in the shared files the profile method is not listed;
-// an account of that method then has sso preselected.
+// Without a profile in the shared files the profile method is listed all
+// the same, and preselected for an account of that method: choosing it
+// says then what to do (exit code 4).
 func TestLoginMethodsWithoutSharedProfile(t *testing.T) {
 	sharedConfig(t, "[sso-session corp]\nsso_region = us-east-1\n")
-	for _, existing := range []map[string]string{nil, {metaMethod: methodProfile}} {
-		_, opts, def := (&provider{}).LoginMethods(existing, nil)
-		if len(opts) != 2 || opts[0].Value != methodSSO || opts[1].Value != methodKeys || def != methodSSO {
-			t.Errorf("%v: options %v, default %q", existing, opts, def)
+	for _, c := range []struct {
+		existing map[string]string
+		want     string
+	}{{nil, methodSSO}, {map[string]string{metaMethod: methodProfile}, methodProfile}} {
+		_, opts, def := (&provider{}).LoginMethods(c.existing, nil)
+		if len(opts) != 3 || opts[0].Value != methodSSO || opts[1].Value != methodKeys || opts[2].Value != methodProfile || def != c.want {
+			t.Errorf("%v: options %v, default %q", c.existing, opts, def)
 		}
+	}
+	_, stderr, _, err := login(t, true, strings.NewReader(""), map[string]string{"method": methodProfile}, nil)
+	if !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "aws configure sso") || !strings.Contains(err.Error(), "another method") {
+		t.Errorf("profile chosen without a profile: %v (stderr %q)", err, stderr)
 	}
 }
 
