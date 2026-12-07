@@ -71,7 +71,7 @@ func Open(path string) (*DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + ipIndexSchema + secretSchema + renameSchema); err != nil {
+	if _, err := db.Exec(schema + ipIndexSchema + secretSchema + renameSchema + memoSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate inventory db: %w", err)
 	}
@@ -748,11 +748,12 @@ func (d *DB) IndexEntries(ctx context.Context) ([]IndexEntry, error) {
 	return out, rows.Err()
 }
 
-// Purge removes everything cached for a profile (used by logout). The
+// Purge removes everything cached for a profile (used by logout), what the
+// login memorised (login_memo) included. The
 // instance secrets stay, as they cannot be fetched again; logout detaches
 // them (DetachSecrets).
 func (d *DB) Purge(ctx context.Context, p platform.ID, profile string) error {
-	for _, t := range []string{"resources", "domain_index", "ip_index", "sync_state"} {
+	for _, t := range []string{"resources", "domain_index", "ip_index", "sync_state", "login_memo"} {
 		if _, err := d.sql.ExecContext(ctx, `DELETE FROM `+t+` WHERE platform=? AND profile=?`, string(p), profile); err != nil {
 			return err
 		}
@@ -837,7 +838,7 @@ func (d *DB) RenameProfile(ctx context.Context, p platform.ID, oldName, newName 
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM profile_renames WHERE platform=? AND old=? AND new=?`, string(p), oldName, newName).Scan(&resumed); err != nil {
 		return err
 	}
-	for _, t := range []string{"resources", "domain_index", "ip_index", "sync_state"} {
+	for _, t := range []string{"resources", "domain_index", "ip_index", "sync_state", "login_memo"} {
 		if resumed == 0 {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE platform=? AND profile=?`, string(p), newName); err != nil {
 				return err
