@@ -218,8 +218,8 @@ func (c *Client) SetPeers(peers func(ctx context.Context) ([]platform.Peer, erro
 // r2Account returns the one account an R2 request goes to when nothing
 // names it: the account the client is bound to (the one of --account, or
 // another account of the login), else the only enabled account the
-// credentials see, else, for credentials that cannot list their accounts,
-// the account the login stores. The account_id an earlier release stored
+// credentials see, else, for credentials that may not list their accounts
+// (listRefused), the account the login stores. The account_id an earlier release stored
 // as the default of a login of several accounts is not one: several
 // enabled accounts are ambiguous.
 func (c *Client) r2Account(ctx context.Context) (string, error) {
@@ -231,10 +231,14 @@ func (c *Client) r2Account(ctx context.Context) (string, error) {
 		return c.r2AccountID, nil
 	}
 	accounts, err := c.api.listAccounts(ctx)
-	if err != nil {
-		if c.api.accountID != "" {
-			return c.api.accountID, nil
-		}
+	switch {
+	case err == nil:
+	case c.api.accountID != "" && listRefused(err):
+		// Credentials that may not list their accounts: the stored one.
+		return c.api.accountID, nil
+	case c.api.accountID != "":
+		return "", fmt.Errorf("cloudflare profile %q: listing its accounts: %w", c.profile.Name, err)
+	default:
 		return "", fmt.Errorf("cloudflare profile %q names no account and cannot list its accounts: %w", c.profile.Name, err)
 	}
 	var enabled []account
@@ -255,6 +259,14 @@ func (c *Client) r2Account(ctx context.Context) (string, error) {
 	}
 	return "", fmt.Errorf("%w: cloudflare profile %q sees %d enabled accounts (%s): pass --account <name|id>",
 		platform.ErrAmbiguous, c.profile.Name, len(enabled), accountNames(enabled))
+}
+
+// listRefused reports a listing of the accounts that Cloudflare refused
+// (HTTP 403): credentials without the permission to list accounts answer
+// so, some with code 9109. Another failure (a 5xx, a timeout) is not one.
+func listRefused(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusForbidden
 }
 
 // r2Unusable reports the failure of an account the credentials cannot use
