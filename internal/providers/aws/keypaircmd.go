@@ -341,6 +341,17 @@ fails.`),
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
+			// The profile that holds the key pair, else the one a new key
+			// pair goes to.
+			switch {
+			case in.Name != "":
+				_, err = rt.ProfileEnsuring(cmd.Context(), platform.AWS, "key pair", in.Name, heldInProfile(rt, keyPairNamed(in.Name, region)), platform.ResKeyPair)
+			case in.Key != nil:
+				_, err = rt.ProfileEnsuring(cmd.Context(), platform.AWS, "key pair holding the key", "key "+in.Key.FingerprintSHA256(), heldInProfile(rt, keyPairHolding(in, region)))
+			}
+			if err != nil {
+				return err
+			}
 			c, prof, err := openClient(cmd.Context(), rt)
 			if err != nil {
 				return err
@@ -480,17 +491,12 @@ func keyHolderAccount(ctx context.Context, rt *app.Runtime, c *client, in platfo
 	if !c.multi() {
 		return c, nil
 	}
+	holds := keyPairHolding(in, region)
 	found, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]*client, error) {
-		pairs, err := (&keyPairLister{c: ac, region: ac.regionOr(region)}).ListKeyPairs(ctx)
-		if err != nil {
+		if ok, err := holds(ctx, ac); err != nil || !ok {
 			return nil, err
 		}
-		for _, kp := range pairs {
-			if in.Match.Match(in.Key, kp) {
-				return []*client{ac}, nil
-			}
-		}
-		return nil, nil
+		return []*client{ac}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -506,6 +512,18 @@ func keyHolderAccount(ctx context.Context, rt *app.Runtime, c *client, in platfo
 	return app.OneOf(rt, amb, found, func(f *client) string {
 		return prompt.Cells("account "+f.awsProfile, f.ownerAccount(ctx), c.label())
 	})
+}
+
+// keyPairHolding tells whether the account of a client has a key pair
+// holding the key of in, in region (else the region of the account).
+func keyPairHolding(in platform.KeyInput, region string) func(ctx context.Context, ac *client) (bool, error) {
+	return func(ctx context.Context, ac *client) (bool, error) {
+		pairs, err := (&keyPairLister{c: ac, region: ac.regionOr(region)}).ListKeyPairs(ctx)
+		if err != nil {
+			return false, err
+		}
+		return slices.ContainsFunc(pairs, func(kp platform.KeyPair) bool { return in.Match.Match(in.Key, kp) }), nil
+	}
 }
 
 // keyPairNamed tells whether the account of a client has a key pair named

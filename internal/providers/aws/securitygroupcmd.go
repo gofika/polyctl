@@ -64,8 +64,10 @@ func (s *sgScope) where() string { return placeOf(s.c, s.profile, s.region) }
 // openSGScope opens the account of a command acting on an existing group.
 // For an sg- id without --region, the inventory tells which account (and
 // region) of the selected logins holds the group when exactly one does.
-// Otherwise a name or id is looked for in every enabled account of the
-// login (findAccount), each in its region (or --region); without a ref
+// Otherwise the profile holding the group is found (its inventory, else a
+// live lookup in every profile), and a name or id is looked for in every
+// enabled account of its login (findAccount), each in its region (or
+// --region); without a ref
 // the account is chosen as for a create. --account names the account.
 func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgScope, error) {
 	if rt.Flags.Offline {
@@ -77,8 +79,9 @@ func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgS
 		}
 	}
 	if ref != "" {
-		// The profile whose inventory holds the group.
-		if _, err := rt.ProfileHolding(ctx, platform.AWS, ref, platform.ResSecurityGroup); err != nil {
+		// The profile that holds the group: its inventory, else a live
+		// lookup in every profile.
+		if _, err := rt.ProfileFinding(ctx, platform.AWS, "security group", ref, heldInProfile(rt, sgNamed(ref, region)), platform.ResSecurityGroup); err != nil {
 			return nil, err
 		}
 	}
@@ -109,11 +112,19 @@ func sgNamed(name, region string) func(ctx context.Context, ac *client) (bool, e
 }
 
 // openSGCreate opens the account a new group goes to (newAccount), or,
-// for an ensure (name given), the enabled account that has the group
-// named name, else the account a new one goes to (ensureAccount).
+// for an ensure (name given), the profile and the enabled account that
+// have the group named name, else the account a new one goes to
+// (ProfileEnsuring, ensureAccount).
 func openSGCreate(ctx context.Context, rt *app.Runtime, name, region string, ensure bool) (*sgScope, error) {
 	if rt.Flags.Offline {
 		return nil, app.ErrOffline
+	}
+	if ensure && name != "" {
+		// The profile that holds the group, else the one a new group
+		// goes to.
+		if _, err := rt.ProfileEnsuring(ctx, platform.AWS, "security group", name, heldInProfile(rt, sgNamed(name, region)), platform.ResSecurityGroup); err != nil {
+			return nil, err
+		}
 	}
 	c, prof, err := openClient(ctx, rt)
 	if err != nil {
