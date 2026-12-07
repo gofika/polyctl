@@ -206,28 +206,53 @@ func liveRows(ctx context.Context, prof string, s accountSet, fetch func(ctx con
 	if s.c == nil {
 		return nil, app.ErrOffline
 	}
-	res, err := s.c.stamp(fetch(ctx, s.c, s.region))
-	if err != nil && platform.AsRegionSyncError(err) == nil {
-		return nil, err
-	}
-	out := make([]inventory.Resource, 0, len(res))
-	for _, r := range res {
-		data, err := json.Marshal(r.Data)
-		if err != nil {
+	return uncachedRows(prof)(s.c.stamp(fetch(ctx, s.c, s.region)))
+}
+
+// uncachedRows turns what was read live of one account into rows of
+// profile, without the inventory. A part that failed (some regions) is
+// left out.
+func uncachedRows(prof string) func(res []platform.Resource, err error) ([]inventory.Resource, error) {
+	return func(res []platform.Resource, err error) ([]inventory.Resource, error) {
+		if err != nil && platform.AsRegionSyncError(err) == nil {
 			return nil, err
 		}
-		out = append(out, inventory.Resource{Platform: platform.Aliyun, Profile: prof, Type: r.Type, ID: r.ID, Name: r.Name, ParentID: r.ParentID, Data: data})
+		out := make([]inventory.Resource, 0, len(res))
+		for _, r := range res {
+			data, err := json.Marshal(r.Data)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, inventory.Resource{Platform: platform.Aliyun, Profile: prof, Type: r.Type, ID: r.ID, Name: r.Name, ParentID: r.ParentID, Data: data})
+		}
+		return out, nil
 	}
-	return out, nil
 }
 
 // accountRows reads the cached rows of an unscoped list of type typ (zones,
 // registered domains, load balancers, certificates): a login of one
 // account reads them with fetch, a login of several reads every enabled
-// account (Sync) and keeps the rows in the scope of the call.
+// account (Sync) and keeps the rows in the scope of the call. A disabled
+// account named with --account is read live, and nothing of it is cached.
 func accountRows(ctx context.Context, rt *app.Runtime, prof string, typ platform.ResourceType,
 	fetch func(ctx context.Context, c *client) ([]platform.Resource, error)) ([]inventory.Resource, bool, error) {
 	v := viewOf(ctx, rt, prof)
+	if v.multi() && rt.PinnedAccount() != "" {
+		if rt.Flags.Offline {
+			if slices.Contains(v.l.Disabled, v.l.PinnedID(rt)) {
+				return nil, false, app.ErrOffline
+			}
+		} else {
+			c, err := openNamed(rt, ctx, prof)
+			if err != nil {
+				return nil, false, err
+			}
+			if slices.Contains(v.l.Disabled, c.account) {
+				rows, err := uncachedRows(prof)(c.Sync(ctx, typ))
+				return rows, false, err
+			}
+		}
+	}
 	set := inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: typ}
 	rows, cached, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
 		if v.multi() {
