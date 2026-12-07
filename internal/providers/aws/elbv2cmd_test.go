@@ -994,3 +994,33 @@ func TestParseTargetsForGroup(t *testing.T) {
 		t.Errorf("ip targets = %+v, %v", ts, err)
 	}
 }
+
+// A load balancer named with --region that no inventory holds, and a
+// target group (which no inventory keeps), are looked up in every
+// profile: no profile is asked for first.
+func TestELBNameLookupSearchesEveryProfile(t *testing.T) {
+	h, _ := newELBHarness(t, app.Flags{}, nil)
+	h.addProfile(t)
+	e := h.elb()
+	e.tgs["ap-east-1"] = append(e.tgs["ap-east-1"], &fakeTG{tg: elbtypes.TargetGroup{
+		TargetGroupArn:  awssdk.String("arn:aws:elasticloadbalancing:ap-east-1:123456789012:targetgroup/api-tg/1"),
+		TargetGroupName: awssdk.String("api-tg"), Protocol: "HTTP", Port: awssdk.Int32(80), VpcId: awssdk.String("vpc-0abc"), TargetType: "instance"}})
+	ctx := context.Background()
+	// Nowhere: not found, not a question of profile.
+	if _, _, err := resolveLB(ctx, h.rt, "api-lb", "us-west-2"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("load balancer held nowhere = %v, want not found", err)
+	}
+	if _, _, err := openTG(ctx, h.rt, "api-tg", "us-west-2"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("target group in a region without it = %v, want not found", err)
+	}
+	// lab and prod are one fake account: both hold the group, and the
+	// choice is between the profiles that hold it.
+	var amb *app.AmbiguousError
+	if _, _, err := openTG(ctx, h.rt, "api-tg", "ap-east-1"); !errors.As(err, &amb) || !strings.Contains(amb.What, "api-tg") || len(amb.Candidates) != 2 {
+		t.Errorf("target group in its region = %v", err)
+	}
+	h.rt.Flags.Profile = "prod"
+	if _, tg, err := openTG(ctx, h.rt, "api-tg", "ap-east-1"); err != nil || tg.Name != "api-tg" {
+		t.Errorf("--profile prod: %v, %v", tg, err)
+	}
+}

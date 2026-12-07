@@ -188,7 +188,9 @@ type lbCandidate struct {
 }
 
 // resolveLB finds the load balancer ref names: a name, an ARN or a DNS
-// name. With --region, or for an ARN, the account is asked directly.
+// name. For an ARN, the account it names is asked directly; with --region,
+// the profile that holds the name (its inventory, else every profile asked
+// in that region) and then its accounts.
 // Otherwise the inventory says which accounts hold it (the stale load
 // balancer sets are synced once when none does); each hit is checked live.
 // When nothing is found that way, every selected account is asked live in
@@ -210,8 +212,12 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string) (*lbSco
 	}
 	if region != "" || isELBARN(ref, "loadbalancer") {
 		if !isELBARN(ref, "loadbalancer") {
-			// The profile whose inventory holds the name.
-			if _, err := rt.ProfileHolding(ctx, platform.AWS, ref, platform.ResLoadBalancer); err != nil {
+			// The profile that holds the name: its inventory says so, else
+			// every profile is asked in that region.
+			if _, err := rt.ProfileFinding(ctx, platform.AWS, "load balancer", ref, heldInProfile(rt, func(ctx context.Context, ac *client) (bool, error) {
+				lb, err := find(&lbScope{c: ac, region: ac.regionOr(region)})
+				return lb != nil, err
+			}), platform.ResLoadBalancer); err != nil {
 				return nil, nil, err
 			}
 		}
