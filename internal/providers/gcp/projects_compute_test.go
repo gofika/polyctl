@@ -779,3 +779,24 @@ func TestSSLCertificateDeleteFindsTheProfile(t *testing.T) {
 		t.Errorf("target = %+v", rep.Target)
 	}
 }
+
+// firewall ensure --preset lb-health-check without --instance, with two
+// enabled projects: a rule one project holds is ensured there without a
+// --project; a rule no project holds is a create, which asks for one.
+func TestFirewallEnsurePresetFindsTheProjectOfTheRule(t *testing.T) {
+	h := twoProjects(t)
+	h.gce.addVPCs()
+	preset := []string{"compute", "firewall", "ensure", "--preset", "lb-health-check", "--network", "net-a", "--region", "us-central1"}
+	if err := h.run(append(preset, "--project", "proj")...); err != nil {
+		t.Fatalf("create: %v\n%s", err, h.stderr.String())
+	}
+	if err := h.run(preset...); err != nil {
+		t.Fatalf("ensure of the existing rule: %v\n%s", err, h.stderr.String())
+	}
+	if rep := h.report(); rep.Target.Project != "proj" || !strings.Contains(rows(rep)[0], "unchanged") {
+		t.Errorf("ensure of the existing rule = %+v %v", rep.Target, rows(rep))
+	}
+	if err := h.run("compute", "firewall", "ensure", "--preset", "lb-health-check", "--network", "net-a-2", "--region", "us-central1"); exitClass(err) != "ambiguous" {
+		t.Errorf("ensure of a new rule = %v, want the choice of a project", err)
+	}
+}
