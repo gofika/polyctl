@@ -132,3 +132,16 @@ func TestCASUploadFindsTheProfileOfTheCertificate(t *testing.T) {
 		t.Errorf("uploads = %d, want the certificate reused", len(f.uploads))
 	}
 }
+
+// An instance ensure of an instance an account holds works there: no
+// account is asked for (exit code 5 in scripts before).
+func TestMultiAccountInstanceEnsureFindsTheAccount(t *testing.T) {
+	h, fakes := twoAccountNet(t, app.Flags{NonInteractive: true, DryRun: true})
+	fakes["LTAIb"].net.addInstance("i-b", "site-b", "vpc-b")
+	if err := h.run("ecs", "instance", "ensure", "site-b", "--eip=false"); err != nil {
+		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
+	}
+	if out := h.stdout.String(); !strings.Contains(out, "instance/site-b") {
+		t.Errorf("stdout = %s", out)
+	}
+}

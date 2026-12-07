@@ -429,18 +429,3 @@ func domainAccount(ctx context.Context, rt *app.Runtime, c *client, profile, dom
 		return slices.ContainsFunc(domains, func(d platform.Domain) bool { return platform.NormalizeDomain(d.Name) == domain }), nil
 	})
 }
-
-// settleSelected settles the profile whose inventory holds ref
-// (rt.ProfileHolding) and, in it, the account (settleHolding): an ensure
-// that names something one profile and one enabled account hold works
-// there. When no profile holds it, the profile is left to the create.
-func settleSelected(ctx context.Context, rt *app.Runtime, ref string, kinds ...platform.ResourceType) {
-	if ref == "" {
-		return
-	}
-	p, err := rt.ProfileHolding(ctx, platform.Aliyun, ref, kinds...)
-	if err != nil {
-		return
-	}
-	settleHolding(ctx, rt, p, ref, kinds...)
-}
