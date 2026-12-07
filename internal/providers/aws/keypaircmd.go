@@ -62,6 +62,7 @@ fingerprint and the creation time of each.`,
 			}
 			kps := []keyPairInfo{}
 			var view accountView
+			fromInventory := false
 			where := region
 			if region != "" {
 				if rt.Flags.Offline {
@@ -105,18 +106,20 @@ fingerprint and the creation time of each.`,
 					kps = append(kps, k)
 				}
 				sortKeyPairs(kps)
-				if cached {
-					rt.Infof("%s via aws/%s (local inventory)", output.Count(len(kps), "key pair", "key pairs"), profName)
-				}
+				fromInventory = cached
 			}
-			if len(kps) == 0 {
-				if where != "" {
-					rt.Infof("no key pairs in %s via aws/%s", where, profName)
-				} else {
-					rt.Infof("no key pairs via aws/%s", profName)
-				}
+			title := ""
+			switch {
+			case len(kps) == 0 && where != "":
+				rt.Infof("no key pairs in %s via aws/%s", where, profName)
+			case len(kps) == 0:
+				rt.Infof("no key pairs via aws/%s", profName)
+			case region != "":
+				title = listTitle(len(kps), "key pair", "key pairs", regionWhere(profName, region), false)
+			default:
+				title = listTitle(len(kps), "key pair", "key pairs", "aws/"+profName, fromInventory)
 			}
-			return rt.Render(kps, func() output.Grid {
+			return rt.RenderTitled(title, kps, func() output.Grid {
 				accounts := make([]string, len(kps))
 				for i, k := range kps {
 					accounts[i] = k.Account
