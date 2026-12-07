@@ -118,7 +118,7 @@ func hasHeading(doc, anchor string) bool {
 func TestAuthHelpDetailsExist(t *testing.T) {
 	_, cfgPath := setup(t, false)
 	details := regexp.MustCompile(`(?m)^Details: (docs/[a-z/]+\.md)(?:#([a-z0-9-]+))?$`)
-	for _, args := range [][]string{{"auth"}, {"auth", "login"}, {"auth", "list"}, {"auth", "use"}, {"auth", "status"}, {"auth", "logout"}, {"auth", "rename"}, {"auth", "manage"}} {
+	for _, args := range [][]string{{"auth"}, {"auth", "login"}, {"auth", "list"}, {"auth", "status"}, {"auth", "logout"}, {"auth", "rename"}, {"auth", "manage"}} {
 		out, _, err := run(t, cfgPath, append(args, "--help")...)
 		if err != nil {
 			t.Fatalf("%v: %v", args, err)

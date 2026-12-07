@@ -108,7 +108,6 @@ func TestDryRunRefusedByAuthWrites(t *testing.T) {
 	_, cfgPath := setup(t, true)
 	for _, args := range [][]string{
 		{"auth", "login", string(fakePlatform), "--set", "token=x"},
-		{"auth", "use", "a"},
 		{"auth", "logout", "--profile", "a"},
 		{"auth", "rename", "a", "b"},
 	} {

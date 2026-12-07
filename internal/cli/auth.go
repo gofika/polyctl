@@ -31,14 +31,14 @@ Start here:
 
 Details: docs/accounts.md`,
 	}
-	cmd.AddCommand(newAuthLoginCmd(rt), newAuthListCmd(rt), newAuthUseCmd(rt), newAuthStatusCmd(rt), newAuthLogoutCmd(rt),
+	cmd.AddCommand(newAuthLoginCmd(rt), newAuthListCmd(rt), newAuthStatusCmd(rt), newAuthLogoutCmd(rt),
 		newAuthRenameCmd(rt), newAuthManageCmd(rt))
 	// These change local configuration and secrets, which --dry-run does
 	// not cover: rather than ignore the flag and change things anyway, they
 	// refuse it.
 	for _, c := range cmd.Commands() {
 		switch c.Name() {
-		case "login", "use", "logout", "rename", "manage":
+		case "login", "logout", "rename", "manage":
 			markNoDryRun(c)
 		}
 	}
@@ -133,9 +133,10 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "login <platform>",
 		Short: "Log in to a platform and add the account to a profile",
 		Long: "Log in to a platform and add the account to a profile.\n\n" +
-			"The credentials are verified, then stored in the system keyring, or in a\n" +
-			"file only you can read when there is no keyring. The account goes to\n" +
-			"--profile, else to the current profile, else to a profile named \"default\".\n\n" +
+			"The credentials are verified, then stored in the system keyring or in a\n" +
+			"file only you can read. The account goes to --profile, else to the only\n" +
+			"profile (a new \"default\" when there is none). Of several profiles, a\n" +
+			"terminal lists them; a script without --profile is exit code 5.\n\n" +
 			"Platforms:\n" + loginPlatforms() +
 			"\nRun \"polyctl auth login <platform> --help\" for the options of a platform.\n\n" +
 			"On a terminal:\n" +
@@ -192,16 +193,9 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 			}
 			name := rt.Flags.Profile
 			if name == "" {
-				name = cfg.CurrentProfile
-				if _, ok := cfg.Profiles[name]; name != "" && !ok {
-					// A stale current_profile (hand-edited config) must not
-					// quietly bring a profile of that name into being.
-					rt.Infof("note: the current profile %q does not exist; using profile %q", name, config.DefaultProfile)
-					name = ""
+				if name, err = loginProfile(rt, cfg, id, false); err != nil {
+					return err
 				}
-			}
-			if name == "" {
-				name = config.DefaultProfile
 			}
 			if err := validateProfileName(name); err != nil {
 				return usageErr("%v", err)
@@ -234,7 +228,7 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 				}
 				opts[k] = v
 			}
-			return loginAccount(cmd.Context(), rt, prov, name, rt.Flags.Profile != "", opts)
+			return loginAccount(cmd.Context(), rt, prov, name, opts)
 		}),
 	}
 	cmd.Flags().StringArrayVar(&sets, "set", nil, "login option of the platform, key=value (repeatable); key=- reads the value from stdin")
@@ -263,11 +257,55 @@ func validateProfileName(name string) error {
 	return nil
 }
 
+// loginProfile is the profile a login without --profile goes to: with no
+// profile yet, a new one named "default"; with one profile, that one,
+// without a question. With several (or always, when ask is set: the menu
+// of auth manage), a terminal lists them with "New profile...", and a
+// script gets an AmbiguousError (exit code 5) naming them and --profile.
+func loginProfile(rt *app.Runtime, cfg *config.Config, id platform.ID, ask bool) (string, error) {
+	names := cfg.ProfileNames()
+	switch {
+	case len(names) == 0 && !ask:
+		return config.DefaultProfile, nil
+	case len(names) == 1 && !ask:
+		return names[0], nil
+	}
+	amb := &app.AmbiguousError{What: fmt.Sprintf("profile for the %s login", id), Candidates: names,
+		Hint: "pass --profile <name> to choose; a new name creates that profile"}
+	if !rt.Interactive() {
+		return "", amb
+	}
+	name := newProfileValue
+	if opts := profileOptions(cfg); len(opts) > 0 {
+		opts = append(opts, prompt.Option{Label: "New profile...", Value: newProfileValue})
+		v, err := rt.Pick().Select(fmt.Sprintf("Log in to %s in which profile?", id), opts, "")
+		if err != nil {
+			return "", err
+		}
+		name = v
+	}
+	if name != newProfileValue {
+		return name, nil
+	}
+	def := ""
+	if len(names) == 0 {
+		def = config.DefaultProfile
+	}
+	name, err := rt.Pick().Input("Name of the new profile", def, func(s string) error { return checkNewProfileName(cfg, s) })
+	if err != nil {
+		return "", err
+	}
+	// The terminal picker validates already; an injected one may not.
+	if err := checkNewProfileName(cfg, name); err != nil {
+		return "", usageErr("%v", err)
+	}
+	return name, nil
+}
+
 // loginAccount runs a platform's login flow and stores the account in the
-// profile name, creating the profile when needed. explicit says the user
-// named the profile; without it the login refuses to add a second account
-// next to one that lives in another profile only.
-func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, name string, explicit bool, opts map[string]string) error {
+// profile name, creating the profile when needed. An account the profile
+// has on the platform is re-authenticated.
+func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, name string, opts map[string]string) error {
 	if rt.Flags.Offline {
 		return app.ErrOffline // every login flow verifies against the platform
 	}
@@ -282,26 +320,6 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 		acct = prof.Platforms[id]
 	}
 	var existing map[string]string
-	if acct == nil && !explicit {
-		// Without --profile, do not quietly create a second account
-		// next to one that lives in another profile: the user most
-		// likely wants to re-authenticate that one.
-		if others := cfg.ProfilesFor(id); len(others) > 0 {
-			if !rt.Interactive() {
-				return usageErr("%s is already configured in profile(s) %s; pass --profile <name> to re-authenticate one of them, or --profile %s to add another %s account to this profile",
-					id, strings.Join(others, ", "), name, id)
-			}
-			// The interactive flow asks which of these is meant.
-			chosen, err := pickLoginProfile(rt, cfg, id, others, name)
-			if err != nil {
-				return err
-			}
-			name = chosen
-			if prof = cfg.Profiles[name]; prof != nil {
-				acct = prof.Platforms[id]
-			}
-		}
-	}
 	if acct != nil {
 		// Never nil for a stored account: a provider tells a first login
 		// from a later one by it, and the metadata may have been removed
@@ -359,7 +377,7 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 	}
 	// What a failed save puts back, so that the config in memory keeps
 	// matching the file: a later save must not write this login after all.
-	newProfile, prevCurrent := prof == nil, cfg.CurrentProfile
+	newProfile := prof == nil
 	var before config.Account
 	if !isNew {
 		before = *acct
@@ -388,10 +406,6 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 	// record: it is the one that has to be within reach to clean up.
 	acct.SetCredentialBackend(store.Name())
 	acct.UpdatedAt = now
-	if _, ok := cfg.Profiles[cfg.CurrentProfile]; !ok {
-		// No current profile, or one that does not exist.
-		cfg.CurrentProfile = name
-	}
 	if err := cfg.Save(); err != nil {
 		// A new account that is not in the config cannot be removed
 		// with `auth logout`, so do not leave its secret behind.
@@ -407,7 +421,6 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 		} else {
 			*acct = before
 		}
-		cfg.CurrentProfile = prevCurrent
 		return fmt.Errorf("save config: %w (stored %s credentials for profile %q were %s)", err, id, name, kept)
 	}
 	if !isNew {
@@ -465,7 +478,6 @@ func forgetUncovered(ctx context.Context, rt *app.Runtime, prov platform.Provide
 type profileRow struct {
 	Name      string            `json:"name" yaml:"name"`
 	Platform  platform.ID       `json:"platform,omitempty" yaml:"platform,omitempty"`
-	Current   bool              `json:"current" yaml:"current"`
 	Backend   string            `json:"credential_backend,omitempty" yaml:"credential_backend,omitempty"`
 	Metadata  map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
 	UpdatedAt *time.Time        `json:"updated_at,omitempty" yaml:"updated_at,omitempty"`
@@ -478,10 +490,9 @@ func profileRows(cfg *config.Config) []profileRow {
 	var rows []profileRow
 	for _, n := range cfg.ProfileNames() {
 		prof := cfg.Profiles[n]
-		current := n == cfg.CurrentProfile
 		if len(prof.Platforms) == 0 {
-			// Listed too: it can be current, renamed, removed and logged in to.
-			rows = append(rows, profileRow{Name: n, Current: current})
+			// Listed too: it can be renamed, removed and logged in to.
+			rows = append(rows, profileRow{Name: n})
 			continue
 		}
 		for _, id := range prof.PlatformIDs() {
@@ -493,7 +504,7 @@ func profileRows(cfg *config.Config) []profileRow {
 				u := a.UpdatedAt
 				updated = &u
 			}
-			rows = append(rows, profileRow{Name: n, Platform: id, Current: current, Backend: a.CredentialBackend, Metadata: a.Metadata, UpdatedAt: updated})
+			rows = append(rows, profileRow{Name: n, Platform: id, Backend: a.CredentialBackend, Metadata: a.Metadata, UpdatedAt: updated})
 		}
 	}
 	return rows
@@ -603,9 +614,9 @@ func newAuthListCmd(rt *app.Runtime) *cobra.Command {
 		Short: "List every profile and its platform accounts",
 		Long: `List every profile and its platform accounts, one row per account.
 
-The current profile is marked with "*". A profile without accounts is
-listed too. The list comes from the local configuration: nothing is
-verified. "polyctl auth status" verifies the credentials.
+A profile without accounts is listed too. The list comes from the local
+configuration: nothing is verified. "polyctl auth status" verifies the
+credentials.
 
 Details: docs/accounts.md#auth-list`,
 		Example: `  polyctl auth list
@@ -640,80 +651,21 @@ func accountsTitle(rows []profileRow) string {
 // profileGrid is the table of `auth list`.
 func profileGrid(rows []profileRow) output.Grid {
 	// PROFILE and PLATFORM name the account of a row: they always show.
-	g := output.Grid{Headers: []string{"", "PROFILE", "PLATFORM", "STORE", "DETAILS"}, Empty: "no accounts configured; run `polyctl auth login <platform> [--profile <name>]`",
-		Context: []string{"STORE"}, Optional: []string{"", "DETAILS"}}
+	g := output.Grid{Headers: []string{"PROFILE", "PLATFORM", "STORE", "DETAILS"}, Empty: "no accounts configured; run `polyctl auth login <platform> [--profile <name>]`",
+		Context: []string{"STORE"}, Optional: []string{"DETAILS"}}
 	for _, r := range rows {
-		cur := ""
-		if r.Current {
-			cur = "*"
-		}
 		if r.Platform == "" {
-			g.Rows = append(g.Rows, []string{cur, r.Name, "", "", noAccounts})
+			g.Rows = append(g.Rows, []string{r.Name, "", "", noAccounts})
 			continue
 		}
-		g.Rows = append(g.Rows, []string{cur, r.Name, string(r.Platform), r.Backend, metaSummary(r.Metadata)})
+		g.Rows = append(g.Rows, []string{r.Name, string(r.Platform), r.Backend, metaSummary(r.Metadata)})
 	}
 	return g
-}
-
-func newAuthUseCmd(rt *app.Runtime) *cobra.Command {
-	return &cobra.Command{
-		Use:   "use <profile>",
-		Short: "Set the current profile",
-		Long: `Set the current profile, the one later commands default to.
-
-On a terminal, leave the profile out to choose it from a list. In scripts
-the profile is required.
-
-Details: docs/accounts.md#auth-use`,
-		Example: `  # make acme the current profile
-  polyctl auth use acme
-
-  # on a terminal: choose the profile from a list
-  polyctl auth use`,
-		Args: oneArgOrInteractive(rt, errProfileRequired),
-		ValidArgsFunction: func(cmd *cobra.Command, args []string, tc string) ([]string, cobra.ShellCompDirective) {
-			if len(args) > 0 {
-				return nil, cobra.ShellCompDirectiveNoFileComp
-			}
-			return completeProfiles(rt)(cmd, args, tc)
-		},
-		RunE: quietAbort(rt, func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 {
-				name, err := pickProfile(rt, "Switch to which profile?")
-				if err != nil {
-					return err
-				}
-				args = []string{name}
-			}
-			return useProfile(rt, args[0])
-		}),
-	}
-}
-
-// useProfile makes a profile the current one.
-func useProfile(rt *app.Runtime, name string) error {
-	cfg, err := rt.Config()
-	if err != nil {
-		return err
-	}
-	if _, err := cfg.Profile(name); err != nil {
-		return fmt.Errorf("%w: %v", platform.ErrNotFound, err)
-	}
-	prev := cfg.CurrentProfile
-	cfg.CurrentProfile = name
-	if err := cfg.Save(); err != nil {
-		cfg.CurrentProfile = prev
-		return fmt.Errorf("save config: %w", err)
-	}
-	rt.Infof("current profile set to %q", name)
-	return nil
 }
 
 type statusRow struct {
 	Name     string      `json:"name" yaml:"name"`
 	Platform platform.ID `json:"platform" yaml:"platform"`
-	Current  bool        `json:"current" yaml:"current"`
 	OK       bool        `json:"ok" yaml:"ok"`
 	// Verified is false under --offline: the credentials are present but
 	// were not checked against the platform, and Identity is empty.
@@ -800,15 +752,11 @@ func statusError(ref config.AccountRef, err error) string {
 // failures. It stops when ctx is cancelled (Ctrl-C) and returns ctx's error:
 // the accounts left would only fail with it.
 func verifyAccounts(ctx context.Context, rt *app.Runtime, refs []config.AccountRef) (rows []statusRow, failures []error, err error) {
-	cfg, err := rt.Config()
-	if err != nil {
-		return nil, nil, err
-	}
 	for _, ref := range refs {
 		if err := ctx.Err(); err != nil {
 			return rows, failures, err
 		}
-		row := statusRow{Name: ref.Profile, Platform: ref.Platform, Current: ref.Profile == cfg.CurrentProfile}
+		row := statusRow{Name: ref.Profile, Platform: ref.Platform}
 		id, err := verifyAccount(ctx, rt, ref)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -828,13 +776,9 @@ func verifyAccounts(ctx context.Context, rt *app.Runtime, refs []config.AccountR
 
 // statusGrid is the table of `auth status`.
 func statusGrid(rows []statusRow) output.Grid {
-	g := output.Grid{Headers: []string{"", "PROFILE", "PLATFORM", "STATUS", "IDENTITY"}, Empty: "no accounts configured",
-		Optional: []string{"", "IDENTITY"}}
+	g := output.Grid{Headers: []string{"PROFILE", "PLATFORM", "STATUS", "IDENTITY"}, Empty: "no accounts configured",
+		Optional: []string{"IDENTITY"}}
 	for _, r := range rows {
-		cur := ""
-		if r.Current {
-			cur = "*"
-		}
 		st, id := "ok", ""
 		switch {
 		case !r.OK:
@@ -844,7 +788,7 @@ func statusGrid(rows []statusRow) output.Grid {
 		case r.Identity != nil:
 			id = identitySummary(r.Identity)
 		}
-		g.Rows = append(g.Rows, []string{cur, r.Name, string(r.Platform), st, id})
+		g.Rows = append(g.Rows, []string{r.Name, string(r.Platform), st, id})
 	}
 	return g
 }
@@ -1024,16 +968,11 @@ func removeEmptyProfile(rt *app.Runtime, name string) error {
 		return err
 	}
 	prof, had := cfg.Profiles[name]
-	prevCurrent := cfg.CurrentProfile
 	delete(cfg.Profiles, name)
-	if cfg.CurrentProfile == name {
-		cfg.CurrentProfile = ""
-	}
 	if err := cfg.Save(); err != nil {
 		if had {
 			cfg.Profiles[name] = prof
 		}
-		cfg.CurrentProfile = prevCurrent
 		return fmt.Errorf("save config: %w", err)
 	}
 	return nil
@@ -1143,13 +1082,9 @@ func removeAccount(ctx context.Context, rt *app.Runtime, ref config.AccountRef, 
 			rt.Infof("warning: an older %s credentials entry of profile %q (stored by polyctl 0.1) is in the %s backend, which is not available now, and was not removed", id, name, legacy)
 		}
 	}
-	prevCurrent := cfg.CurrentProfile
 	delete(prof.Platforms, id)
 	if len(prof.Platforms) == 0 {
 		delete(cfg.Profiles, name)
-		if cfg.CurrentProfile == name {
-			cfg.CurrentProfile = ""
-		}
 	}
 	// Save after every account, for the same reason.
 	if err := cfg.Save(); err != nil {
@@ -1157,7 +1092,6 @@ func removeAccount(ctx context.Context, rt *app.Runtime, ref config.AccountRef, 
 		// listed there, and running the command again finishes the removal.
 		prof.Platforms[id] = a
 		cfg.Profiles[name] = prof
-		cfg.CurrentProfile = prevCurrent
 		if errors.Is(err, config.ErrChanged) {
 			// Changed between the check above and the save. Not the text of
 			// Save, which says that nothing was saved: something was removed.
@@ -1167,24 +1101,4 @@ func removeAccount(ctx context.Context, rt *app.Runtime, ref config.AccountRef, 
 		return fmt.Errorf("save config: %w (the %s credentials of profile %q were already removed, but the account is still listed; run the command again to finish)", err, id, name)
 	}
 	return nil
-}
-
-// pickLoginProfile asks where a login of platform id goes when the platform
-// is configured in other profiles only: re-authenticate the account of one
-// of them, add another account to the target profile, or a new profile
-// (its name checked as it is typed).
-func pickLoginProfile(rt *app.Runtime, cfg *config.Config, id platform.ID, others []string, target string) (string, error) {
-	var opts []prompt.Option
-	for _, o := range others {
-		opts = append(opts, prompt.Option{Label: fmt.Sprintf("Re-authenticate %s in profile %s", id, o), Value: o})
-	}
-	if _, ok := cfg.Profiles[target]; ok || target != "" {
-		opts = append(opts, prompt.Option{Label: fmt.Sprintf("Add another %s account to profile %s", id, target), Value: target})
-	}
-	opts = append(opts, prompt.Option{Label: "New profile...", Value: newProfileValue})
-	v, err := rt.Pick().Select(fmt.Sprintf("%s is already configured in profile(s) %s", id, strings.Join(others, ", ")), opts, others[0])
-	if err != nil || v != newProfileValue {
-		return v, err
-	}
-	return rt.AskInput("--profile", "Name of the new profile", "", func(s string) error { return checkNewProfileName(cfg, s) })
 }

@@ -43,12 +43,6 @@ func errPlatformRequired() error {
 	return usageErr("auth login: <platform> is required (one of: %s)", strings.Join(ids, ", "))
 }
 
-// errProfileRequired is the usage error of `auth use` without a profile in
-// the non-interactive flow.
-func errProfileRequired() error {
-	return usageErr("auth use: <profile> is required (see `polyctl auth list`)")
-}
-
 // pickPlatform asks for one of the supported platforms.
 func pickPlatform(rt *app.Runtime) (platform.ID, error) {
 	if !rt.Interactive() {
@@ -69,8 +63,8 @@ func errNoProfiles() error {
 	return nothingToDo("no profiles configured (run `polyctl auth login <platform> [--profile <name>]`)")
 }
 
-// profileOptions lists the profiles as "name  platforms  [current]": the
-// platforms separated by ", ", "-" for the current profile when it has none.
+// profileOptions lists the profiles as "name  platforms": the platforms
+// separated by ", ", "-" for a profile without accounts.
 func profileOptions(cfg *config.Config) []prompt.Option {
 	var opts []prompt.Option
 	for _, n := range cfg.ProfileNames() {
@@ -78,20 +72,15 @@ func profileOptions(cfg *config.Config) []prompt.Option {
 		for _, id := range cfg.Profiles[n].PlatformIDs() {
 			ids = append(ids, string(id))
 		}
-		current := ""
-		if n == cfg.CurrentProfile {
-			current = "[current]"
-		}
-		opts = append(opts, prompt.Option{Label: prompt.Cells(n, strings.Join(ids, ", "), current), Value: n})
+		opts = append(opts, prompt.Option{Label: prompt.Cells(n, strings.Join(ids, ", ")), Value: n})
 	}
 	return opts
 }
 
-// pickProfile asks for one of the configured profiles; the current one is
-// preselected.
+// pickProfile asks for one of the configured profiles.
 func pickProfile(rt *app.Runtime, title string) (string, error) {
 	if !rt.Interactive() {
-		return "", errProfileRequired()
+		return "", usageErr("<profile> is required (see `polyctl auth list`)")
 	}
 	cfg, err := rt.Config()
 	if err != nil {
@@ -101,7 +90,7 @@ func pickProfile(rt *app.Runtime, title string) (string, error) {
 	if len(opts) == 0 {
 		return "", errNoProfiles()
 	}
-	return rt.Pick().Select(title, opts, cfg.CurrentProfile)
+	return rt.Pick().Select(title, opts, "")
 }
 
 // accountCells renders "profile  platform  account  user  scope  method
@@ -222,11 +211,7 @@ func removeInteractive(ctx context.Context, rt *app.Runtime, only platform.ID, k
 	}
 	for _, n := range cfg.ProfileNames() {
 		if gone[n] && left[n] == 0 {
-			note := ""
-			if n == cfg.CurrentProfile {
-				note = " (the current profile)"
-			}
-			rt.Infof("  profile  %s%s", n, note)
+			rt.Infof("  profile  %s", n)
 		}
 	}
 	if !rt.Flags.Yes {
@@ -297,8 +282,7 @@ func newAuthRenameCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "rename <old> <new>",
 		Short: "Rename a profile",
 		Long: `Rename a profile. Its accounts, their stored credentials and their cached
-resources move to the new name. A current profile stays current under its
-new name.
+resources move to the new name.
 
 On a terminal, leave the names out to choose the profile from a list and
 type the new name. In scripts both names are required.
@@ -316,9 +300,8 @@ Details: docs/accounts.md#auth-rename`,
 			return completeProfiles(rt)(cmd, args, tc)
 		},
 		RunE: quietAbort(rt, func(cmd *cobra.Command, args []string) error {
-			// The interactive flow asks for what is missing: the profile
-			// (current one preselected), then the new name, checked as it
-			// is typed.
+			// The interactive flow asks for what is missing: the profile,
+			// then the new name, checked as it is typed.
 			if len(args) == 0 {
 				old, err := pickProfile(rt, "Rename which profile?")
 				if err != nil {
@@ -495,18 +478,11 @@ func renameProfile(ctx context.Context, rt *app.Runtime, oldName, newName string
 		backends[id] = a.CredentialBackend
 		a.CredentialBackend = store.Name()
 	}
-	wasCurrent := cfg.CurrentProfile == oldName
 	cfg.Profiles[newName] = prof
 	delete(cfg.Profiles, oldName)
-	if wasCurrent {
-		cfg.CurrentProfile = newName
-	}
 	if err := cfg.Save(); err != nil {
 		delete(cfg.Profiles, newName)
 		cfg.Profiles[oldName] = prof
-		if wasCurrent {
-			cfg.CurrentProfile = oldName
-		}
 		for id, b := range backends {
 			prof.Platforms[id].CredentialBackend = b
 		}
@@ -560,7 +536,7 @@ Keys:
   Esc, Ctrl-C  go back; at the top of the menu, leave it
 
 In scripts the menu is a usage error (exit code 2). Use auth list, auth
-use, auth login, auth status, auth rename and auth logout there.
+login, auth status, auth rename and auth logout there.
 
 Details: docs/accounts.md#interactive-management`,
 		Example: `  polyctl auth manage
@@ -570,7 +546,7 @@ Details: docs/accounts.md#interactive-management`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !rt.Interactive() {
-				return usageErr("auth manage is interactive only (it needs a terminal on stdin and stderr, without --non-interactive); use `polyctl auth list`, `auth use <profile>`, `auth login <platform>`, `auth status`, `auth rename <old> <new>` or `auth logout [platform] --profile <name>` instead")
+				return usageErr("auth manage is interactive only (it needs a terminal on stdin and stderr, without --non-interactive); use `polyctl auth list`, `auth login <platform>`, `auth status`, `auth rename <old> <new>` or `auth logout [platform] --profile <name>` instead")
 			}
 			return runManage(cmd.Context(), rt)
 		},
@@ -582,7 +558,6 @@ Details: docs/accounts.md#interactive-management`,
 // Menu actions of `auth manage`.
 const (
 	actDetails = "details"
-	actUse     = "use"
 	actLogin   = "login"
 	actVerify  = "verify"
 	actRename  = "rename"
@@ -599,7 +574,6 @@ const newProfileValue = "/new"
 func runManage(ctx context.Context, rt *app.Runtime) error {
 	actions := map[string]func(context.Context, *app.Runtime) error{
 		actDetails: manageDetails,
-		actUse:     manageUse,
 		actLogin:   manageLogin,
 		actVerify:  manageVerify,
 		actRename:  manageRename,
@@ -635,7 +609,6 @@ func runManage(ctx context.Context, rt *app.Runtime) error {
 			if len(cfg.Accounts("")) > 0 {
 				opts = append(opts, prompt.Option{Label: "View account details", Value: actDetails})
 			}
-			opts = append(opts, prompt.Option{Label: "Switch current profile", Value: actUse})
 		}
 		opts = append(opts, prompt.Option{Label: "Add an account (log in)", Value: actLogin})
 		if len(cfg.Profiles) > 0 {
@@ -714,10 +687,6 @@ func manageDetails(ctx context.Context, rt *app.Runtime) error {
 		return err
 	}
 	a := cfg.Profiles[ref.Profile].Platforms[ref.Platform]
-	current := "no"
-	if ref.Profile == cfg.CurrentProfile {
-		current = "yes"
-	}
 	name := string(ref.Platform)
 	if prov, err := platform.Get(ref.Platform); err == nil {
 		name = fmt.Sprintf("%s (%s)", prov.DisplayName(), ref.Platform)
@@ -736,7 +705,6 @@ func manageDetails(ctx context.Context, rt *app.Runtime) error {
 	pairs := []string{
 		"Profile", ref.Profile,
 		"Platform", name,
-		"Current profile", current,
 		"Credential store", backend,
 		"Credentials present", present,
 		"Created", formatTime(a.CreatedAt),
@@ -773,14 +741,6 @@ func manageDetails(ctx context.Context, rt *app.Runtime) error {
 	return output.RenderGrid(rt.Stderr, "", output.KV(pairs...))
 }
 
-func manageUse(ctx context.Context, rt *app.Runtime) error {
-	name, err := pickProfile(rt, "Switch to which profile?")
-	if err != nil {
-		return err
-	}
-	return useProfile(rt, name)
-}
-
 // manageLogin asks for a platform and a target profile (an existing one or a
 // new name) and runs the login flow of `auth login`.
 func manageLogin(ctx context.Context, rt *app.Runtime) error {
@@ -799,28 +759,12 @@ func manageLogin(ctx context.Context, rt *app.Runtime) error {
 	if err != nil {
 		return err
 	}
-	name := newProfileValue
-	if opts := profileOptions(cfg); len(opts) > 0 {
-		opts = append(opts, prompt.Option{Label: "New profile...", Value: newProfileValue})
-		if name, err = rt.Pick().Select("Add the account to which profile?", opts, cfg.CurrentProfile); err != nil {
-			return err
-		}
+	// The menu always asks: it has no --profile to name a new profile.
+	name, err := loginProfile(rt, cfg, id, true)
+	if err != nil {
+		return err
 	}
-	if name == newProfileValue {
-		def := ""
-		if len(cfg.Profiles) == 0 {
-			def = config.DefaultProfile
-		}
-		if name, err = rt.Pick().Input("Name of the new profile", def, func(s string) error { return checkNewProfileName(cfg, s) }); err != nil {
-			return err
-		}
-		// The terminal picker validates already; an injected one may not.
-		if err := checkNewProfileName(cfg, name); err != nil {
-			return usageErr("%v", err)
-		}
-	}
-	// The profile was chosen explicitly, like with --profile.
-	return loginAccount(ctx, rt, prov, name, true, map[string]string{})
+	return loginAccount(ctx, rt, prov, name, map[string]string{})
 }
 
 // manageVerify checks the credentials of the chosen accounts, or of all of
