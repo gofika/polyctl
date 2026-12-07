@@ -3,6 +3,7 @@ package gcp
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -204,7 +205,7 @@ func (a *gceAccess) FindGroup(ctx context.Context, name string, port int) (*app.
 	a.ruleName = ""
 	for i, fw := range found {
 		if fw != nil && lastSegment(fw.Network) == a.network {
-			return a.group(fw, name)
+			return a.group(fw, name, port)
 		}
 		if fw == nil && a.ruleName == "" {
 			a.ruleName = names[i]
@@ -217,14 +218,17 @@ func (a *gceAccess) FindGroup(ctx context.Context, name string, port int) (*app.
 }
 
 // group reads the bastion rule fw of the network; a rule polyctl did not
-// create, or one that cannot let traffic in, is refused.
-func (a *gceAccess) group(fw *compute.Firewall, name string) (*app.AccessGroup, error) {
+// create, or one that cannot let traffic in on port, is refused.
+func (a *gceAccess) group(fw *compute.Firewall, name string, port int) (*app.AccessGroup, error) {
 	if !platform.IsAccessMap(fw.Description) {
 		return nil, fmt.Errorf("firewall rule %s of network %s is not polyctl's (its description does not start with %q), so polyctl leaves it alone: rename it, or pass --access=false",
 			fw.Name, a.network, platform.FormatAccessMap(nil))
 	}
 	if fw.Direction != dirIngress || fw.Disabled || len(fw.Denied) > 0 {
 		return nil, fmt.Errorf("firewall rule %s of network %s is no longer an enabled ingress allow rule: delete it (polyctl creates it again), or pass --access=false", fw.Name, a.network)
+	}
+	if !allowsPort(fw, port) {
+		return nil, fmt.Errorf("firewall rule %s of network %s no longer allows tcp:%d: delete it (polyctl creates it again), or pass --access=false", fw.Name, a.network, port)
 	}
 	if !slices.Contains(fw.TargetTags, name) {
 		return nil, fmt.Errorf("firewall rule %s of network %s does not target the network tag %s: delete it (polyctl creates it again), or pass --access=false", fw.Name, a.network, name)
@@ -234,6 +238,18 @@ func (a *gceAccess) group(fw *compute.Firewall, name string) (*app.AccessGroup, 
 		a.priorities[name] = fw.Priority
 	}
 	return &app.AccessGroup{ID: fw.Name, Name: name, Entries: platform.AccessEntriesOf(fw.SourceRanges, fw.Description)}, nil
+}
+
+// allowsPort reports whether a rule's allowed list lets TCP traffic reach
+// port (from any source).
+func allowsPort(fw *compute.Firewall, port int) bool {
+	any4 := &compute.Firewall{Allowed: fw.Allowed, SourceRanges: []string{"0.0.0.0/0"}}
+	for _, r := range firewallGroup(any4).Ingress {
+		if platform.RuleAllows(r, port, netip.IPv4Unspecified()) {
+			return true
+		}
+	}
+	return false
 }
 
 // sourcesOf are the sources of entries, without repeats.
