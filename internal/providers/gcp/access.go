@@ -56,11 +56,18 @@ type gceAccess struct {
 	// ruleName is the name of the bastion rule of the network, chosen by
 	// FindGroup.
 	ruleName string
+	// priorities are the priorities of the network's allow rules that
+	// apply to the instance and of the bastion rule (by its role name),
+	// denies its deny rules that apply, read by InstanceGroups and
+	// FindGroup.
+	priorities map[string]int64
+	denies     []*compute.Firewall
 }
 
 var (
 	_ app.AccessBackend      = (*gceAccess)(nil)
 	_ app.AccessSourceFilter = (*gceAccess)(nil)
+	_ app.AccessDenier       = (*gceAccess)(nil)
 )
 
 func (a *gceAccess) Kind() string { return "firewall-rule" }
@@ -138,14 +145,50 @@ func (a *gceAccess) InstanceGroups(ctx context.Context) ([]platform.SecurityGrou
 		a.defaultSA = false
 	}
 	var out []platform.SecurityGroup
+	a.priorities = map[string]int64{a.role.Name(): defaultFirewallPriority}
+	a.denies = nil
 	for _, fw := range all {
-		if lastSegment(fw.Network) != a.network || fw.Direction != dirIngress || fw.Disabled || len(fw.Denied) > 0 ||
-			slices.Contains(own, fw.Name) || !a.applies(fw) {
+		if lastSegment(fw.Network) != a.network || fw.Direction != dirIngress || fw.Disabled || slices.Contains(own, fw.Name) || !a.applies(fw) {
 			continue
 		}
+		if len(fw.Denied) > 0 {
+			a.denies = append(a.denies, fw)
+			continue
+		}
+		a.priorities[fw.Name] = fw.Priority
 		out = append(out, firewallGroup(fw))
 	}
 	return out, nil
+}
+
+// DeniedBy finds a deny rule of the network that applies to the instance,
+// blocks source on port and comes before the allow rule by (the bastion
+// rule when ""): a lower priority number, or the same one (a deny wins a
+// tie).
+func (a *gceAccess) DeniedBy(port int, source, by string) string {
+	if by == "" {
+		by = a.role.Name()
+	}
+	prio, ok := a.priorities[by]
+	if !ok {
+		prio = defaultFirewallPriority
+	}
+	for _, fw := range a.denies {
+		if fw.Priority > prio {
+			continue
+		}
+		deny := *fw
+		deny.Allowed = nil
+		for _, d := range fw.Denied {
+			if d != nil {
+				deny.Allowed = append(deny.Allowed, &compute.FirewallAllowed{IPProtocol: d.IPProtocol, Ports: d.Ports})
+			}
+		}
+		if platform.AllowedBy([]platform.SecurityGroup{firewallGroup(&deny)}, port, source) != "" {
+			return fmt.Sprintf("%s (priority %d)", fw.Name, fw.Priority)
+		}
+	}
+	return ""
 }
 
 func (a *gceAccess) FindGroup(ctx context.Context, name string, port int) (*app.AccessGroup, error) {
@@ -187,6 +230,9 @@ func (a *gceAccess) group(fw *compute.Firewall, name string) (*app.AccessGroup, 
 		return nil, fmt.Errorf("firewall rule %s of network %s does not target the network tag %s: delete it (polyctl creates it again), or pass --access=false", fw.Name, a.network, name)
 	}
 	a.ruleName = fw.Name
+	if a.priorities != nil {
+		a.priorities[name] = fw.Priority
+	}
 	return &app.AccessGroup{ID: fw.Name, Name: name, Entries: platform.AccessEntriesOf(fw.SourceRanges, fw.Description)}, nil
 }
 

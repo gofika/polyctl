@@ -317,3 +317,35 @@ func TestInstanceAccessSharedVPC(t *testing.T) {
 		t.Errorf("shared VPC = %v, writes %v", err, h.gce.writes())
 	}
 }
+
+// A deny rule ahead of an allow rule: that allow rule does not count, and
+// a bastion rule behind a deny rule is refused before any write.
+func TestInstanceCreateLoginPortDenyRules(t *testing.T) {
+	allow := &compute.Firewall{Name: "default-allow-ssh", Network: "default", Priority: 65534,
+		Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"22"}}}, SourceRanges: []string{"0.0.0.0/0"}}
+	deny := func(prio int64) *compute.Firewall {
+		return &compute.Firewall{Name: "deny-ssh", Network: "default", Priority: prio,
+			Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"22"}}}, SourceRanges: []string{"0.0.0.0/0"}}
+	}
+
+	// Deny at 2000: default-allow-ssh (65534) is blocked, the bastion rule
+	// (1000) comes first.
+	h, _ := accessHarness(t, app.Flags{}, nil)
+	h.gce.addFirewall(allow)
+	h.gce.addFirewall(deny(2000))
+	if err := h.run("compute", "instance", "create", "web-1"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if got := accessRows(h.report()); !strings.Contains(got, "firewall-rule/polyctl-bastion-ssh created") {
+		t.Errorf("deny 2000:\n%s", got)
+	}
+
+	// Deny at 100: the bastion rule would let nothing in either.
+	h, _ = accessHarness(t, app.Flags{}, nil)
+	h.gce.addFirewall(allow)
+	h.gce.addFirewall(deny(100))
+	err := h.run("compute", "instance", "create", "web-1")
+	if err == nil || !strings.Contains(err.Error(), "denied by firewall rule deny-ssh (priority 100)") || len(h.gce.writes()) != 0 || len(h.gce.firewallWrites()) != 0 {
+		t.Errorf("deny 100 = %v, writes %v %v", err, h.gce.writes(), h.gce.firewallWrites())
+	}
+}
