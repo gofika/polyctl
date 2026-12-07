@@ -143,3 +143,20 @@ func TestEachProfileList(t *testing.T) {
 		t.Errorf("--profile b: %v\n%s", err, h.stdout)
 	}
 }
+
+// A domain given to a domain command settles the profile that holds it.
+func TestDomainArgSettlesProfile(t *testing.T) {
+	zones := func() {
+		clientFor("a", platform.NameCom).zones = []platform.Zone{{ID: "z1", Name: "only-a.org"}, {ID: "z3", Name: "both.org"}}
+		clientFor("b", platform.NameCom).zones = []platform.Zone{{ID: "z4", Name: "both.org"}}
+	}
+	h := newHarness(t, app.Flags{NonInteractive: true}, nil)
+	zones()
+	if args, err := h.rt.DomainArg(ctx, []string{"only-a.org"}, platform.NameCom, platform.ResZone, nil); err != nil || args[0] != "only-a.org" {
+		t.Fatalf("DomainArg = %v, %v", args, err)
+	}
+	if got, err := h.rt.ProfileFor(platform.NameCom); err != nil || got != "a" {
+		t.Errorf("ProfileFor after a domain of a = %q, %v", got, err)
+	}
+
+}
