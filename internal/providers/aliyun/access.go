@@ -40,6 +40,11 @@ type ecsAccess struct {
 	ruleIDs map[string][]string
 	// ipv6 says the instance has an IPv6 address (polyctl creates none).
 	ipv6 bool
+	// groupType is the type of the instance's groups ("normal" or
+	// "enterprise"), read by InstanceGroups; "" when it has none yet (a
+	// group this run creates is normal). ECS does not put an instance in
+	// groups of both types, so the bastion group must be of this one.
+	groupType string
 }
 
 var (
@@ -71,6 +76,9 @@ func (a *ecsAccess) InstanceGroups(ctx context.Context) ([]platform.SecurityGrou
 		return nil, err
 	}
 	for _, sg := range sgs {
+		if sg.Type != "" {
+			a.groupType = sg.Type
+		}
 		rules, err := a.s.c.securityGroupRules(ctx, a.s.region, sg.ID)
 		if err != nil {
 			return nil, err
@@ -144,6 +152,10 @@ func (a *ecsAccess) FindGroup(ctx context.Context, name string, port int) (*app.
 		return nil, fmt.Errorf("security group %s (%s) of %s is not polyctl's (no tag %s=true), so polyctl leaves it alone: rename it, or pass --access=false",
 			name, found[0].ID, vpc, managedTag)
 	}
+	if t := sgType(sg.Type); a.groupType != "" && t != sgType(a.groupType) {
+		return nil, fmt.Errorf("%w: security group %s (%s) of %s is a %s security group and the instance is in %s ones, which ECS does not mix: open the port in one of the instance's groups and pass --access=false",
+			platform.ErrNotSupported, name, sg.ID, vpc, sgTypeLabel(t), sgTypeLabel(sgType(a.groupType)))
+	}
 	storeSG(ctx, a.rt, a.s, *sg)
 	rules, err := a.s.c.securityGroupRules(ctx, a.s.region, sg.ID)
 	if err != nil {
@@ -167,7 +179,7 @@ func (a *ecsAccess) FindGroup(ctx context.Context, name string, port int) (*app.
 
 func (a *ecsAccess) CreateGroup(ctx context.Context, name string, port int, entries []platform.AccessEntry) (string, error) {
 	id, err := a.s.c.createSecurityGroupTagged(ctx, a.s.region, name, a.vpc(),
-		"polyctl: tcp "+strconv.Itoa(port)+" from the machines the rule descriptions name", true)
+		"polyctl: tcp "+strconv.Itoa(port)+" from the machines the rule descriptions name", a.groupType, true)
 	if err != nil {
 		return "", err
 	}
@@ -246,6 +258,9 @@ func newInstanceAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan
 	be := &ecsAccess{rt: rt, s: s, vpc: vpc, count: 1}
 	if group != nil {
 		be.groups = []string{group.ID}
+	} else {
+		// The group this run creates is a basic one.
+		be.groupType = "normal"
 	}
 	if len(planned) > 0 {
 		be.planned = []platform.SecurityGroup{plannedGroup(plannedName, planned)}
@@ -312,4 +327,20 @@ func instanceHasIPv6(in Instance) bool {
 		}
 	}
 	return false
+}
+
+// sgType is a group type as ECS names it, "normal" when empty.
+func sgType(t string) string {
+	if t == "" {
+		return "normal"
+	}
+	return t
+}
+
+// sgTypeLabel names a group type in a message.
+func sgTypeLabel(t string) string {
+	if t == "enterprise" {
+		return "advanced (enterprise)"
+	}
+	return "basic"
 }

@@ -341,3 +341,42 @@ func TestInstanceAccessIPv6(t *testing.T) {
 		t.Errorf("rules = %v", got)
 	}
 }
+
+// ECS does not put an instance in basic and advanced (enterprise) groups
+// at once: the bastion group is of the type of the instance's groups.
+func TestAccessEnterpriseGroups(t *testing.T) {
+	h, f, _ := accessHarness(t)
+	f.groups = append(f.groups, fakeGroup{ID: "sg-ent", Name: "ent", VPC: "vpc-1", Type: "enterprise"})
+
+	// A new instance in an enterprise group: the bastion group is one too.
+	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m2.large",
+		"--security-group", "sg-ent", "--key-pair", "ops"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	g := f.bastion("polyctl-bastion-ssh")
+	if g == nil || g.Type != "enterprise" {
+		t.Fatalf("group = %+v", g)
+	}
+	if run := h.api.callsFor("RunInstances")[0]; run.Get("SecurityGroupIds.1") != "sg-ent" || run.Get("SecurityGroupIds.2") != g.ID {
+		t.Errorf("RunInstances groups = %v", run)
+	}
+
+	// An existing instance in an enterprise group joins it.
+	in := f.addVM("i-1", "web-1", instRunning, "t", "vpc-1", "vsw-b")
+	in["SecurityGroupIds"] = map[string]any{"SecurityGroupId": []string{"sg-ent"}}
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if groups := in["SecurityGroupIds"].(map[string]any)["SecurityGroupId"].([]string); !slices.Equal(groups, []string{"sg-ent", g.ID}) {
+		t.Errorf("groups = %v", groups)
+	}
+
+	// An instance in basic groups cannot take that enterprise bastion
+	// group: refused before anything is written.
+	f.addVM("i-2", "web-2", instRunning, "t", "vpc-1", "vsw-b")
+	f.writes = nil
+	err := h.run("ecs", "instance", "access", "web-2", "--region", "cn-shanghai")
+	if !errors.Is(err, platform.ErrNotSupported) || !strings.Contains(err.Error(), "does not mix") || len(f.writes) != 0 {
+		t.Errorf("mixed = %v, writes %v", err, f.writes)
+	}
+}
