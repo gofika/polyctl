@@ -1,0 +1,194 @@
+package aws
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+)
+
+// addrDetector answers fixed addresses, or err.
+type addrDetector struct {
+	addrs []netip.Addr
+	err   error
+}
+
+func (d *addrDetector) PublicAddrs(context.Context) ([]netip.Addr, error) { return d.addrs, d.err }
+
+// accessHarness is an instance harness whose machine is at ip, with the
+// subnets of ap-east-1, the VPC's default group and a group web
+// (sg-0aaa0000) that opens port 80.
+func accessHarness(t *testing.T, flags app.Flags, defaults map[string]any) (*awsHarness, *addrDetector) {
+	t.Helper()
+	useFakeClock(t)
+	d := map[string]any{"region": "ap-east-1", "subnet_id": "subnet-0def", "key_name": "site-key"}
+	for k, v := range defaults {
+		d[k] = v
+	}
+	h := newAWSHarness(t, flags, d)
+	h.add("ap-east-1", newFakeKeyPair("site-key", genED25519(t)))
+	h.addSubnets()
+	h.addSG("ap-east-1", &fakeSG{id: "sg-0def0000", name: "default"})
+	h.addSG("ap-east-1", &fakeSG{id: "sg-0aaa0000", name: "web", rules: []fakeRule{tcpRule(80, "0.0.0.0/0", "")}})
+	det := &addrDetector{addrs: []netip.Addr{netip.MustParseAddr("203.0.113.7")}}
+	h.rt.IPDetector = det
+	return h, det
+}
+
+// rows renders the changes as "resource action detail" lines.
+func rows(rep platform.Report) string {
+	var b []string
+	for _, c := range rep.Changes {
+		if c.Resource == "key-pair/site-key" && c.Action == platform.Unchanged {
+			continue
+		}
+		d := c.Detail
+		if strings.HasPrefix(c.Resource, "instance/") {
+			d = ""
+		}
+		b = append(b, strings.TrimSpace(c.Resource+" "+string(c.Action)+" "+d))
+	}
+	return strings.Join(b, "\n")
+}
+
+func TestCreateOpensTheLoginPort(t *testing.T) {
+	h, det := accessHarness(t, app.Flags{}, nil)
+	me := platform.SourceIdentity()
+
+	// A dry run reports the group, the rule and the instance, and writes
+	// nothing.
+	h.rt.Flags.DryRun = true
+	if err := h.run("ec2", "instance", "create", "web-1", "--type", "c6a.large"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	want := "security-group/polyctl-bastion-ssh would_create login port tcp:22 of polyctl instances\n" +
+		"security-group/polyctl-bastion-ssh/rule would_create tcp:22 from 203.0.113.7/32 (" + me + ")\n" +
+		"instance/web-1 would_create"
+	if got := rows(h.report()); got != want {
+		t.Errorf("dry run:\n%s\nwant\n%s", got, want)
+	}
+	if w := h.writes(); len(w) != 0 {
+		t.Errorf("dry run wrote %v", w)
+	}
+	h.rt.Flags.DryRun = false
+
+	// Without --sg the VPC's default group is named, then the new group.
+	if err := h.run("ec2", "instance", "create", "web-1", "--type", "c6a.large"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if got := rows(h.report()); !strings.Contains(got, "security-group/polyctl-bastion-ssh created") ||
+		!strings.Contains(got, "rule created tcp:22 from 203.0.113.7/32 ("+me+")") {
+		t.Errorf("create:\n%s", got)
+	}
+	g := h.sgByName("ap-east-1", "polyctl-bastion-ssh", "vpc-0abc")
+	if g == nil || len(g.rules) != 1 || g.rules[0].source != "203.0.113.7/32" || g.rules[0].desc != me || g.rules[0].from == nil || *g.rules[0].from != 22 {
+		t.Fatalf("group = %+v", g)
+	}
+	tags := map[string]string{}
+	for _, tg := range g.tags {
+		tags[awssdk.ToString(tg.Key)] = awssdk.ToString(tg.Value)
+	}
+	if tags[managedTag] != "true" || tags["Name"] != "polyctl-bastion-ssh" {
+		t.Errorf("tags = %v", tags)
+	}
+	nic := h.ec2.inst.runs[0].NetworkInterfaces[0]
+	if strings.Join(nic.Groups, ",") != "sg-0def0000,"+g.id {
+		t.Errorf("launch groups = %v", nic.Groups)
+	}
+
+	// The same machine with a new IP: its entry is replaced, the group
+	// is reused, another machine's entry stays.
+	h.ec2.mu.Lock()
+	g.rules = append(g.rules, tcpRule(22, "198.51.100.2/32", "bob@pc"))
+	h.ec2.mu.Unlock()
+	det.addrs = []netip.Addr{netip.MustParseAddr("203.0.113.9")}
+	if err := h.run("ec2", "instance", "create", "web-2", "--type", "c6a.large", "--sg", "sg-0aaa0000"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	got := rows(h.report())
+	for _, w := range []string{"security-group/polyctl-bastion-ssh unchanged", "rule created tcp:22 from 203.0.113.9/32 (" + me + ")",
+		"rule deleted tcp:22 from 203.0.113.7/32 (" + me + "), replaced"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("replace lacks %q:\n%s", w, got)
+		}
+	}
+	var sources []string
+	for _, r := range g.rules {
+		sources = append(sources, r.source)
+	}
+	slices.Sort(sources)
+	if strings.Join(sources, ",") != "198.51.100.2/32,203.0.113.9/32" || len(h.ec2.sg.creates) != 1 {
+		t.Errorf("rules = %v, creates %d", sources, len(h.ec2.sg.creates))
+	}
+	if nic := h.ec2.inst.runs[1].NetworkInterfaces[0]; strings.Join(nic.Groups, ",") != "sg-0aaa0000,"+g.id {
+		t.Errorf("launch groups = %v", nic.Groups)
+	}
+}
+
+func TestCreateAccessSkipsAndTurnsOff(t *testing.T) {
+	h, det := accessHarness(t, app.Flags{}, nil)
+	// A --sg that opens 22 to everybody: nothing to open.
+	h.addSG("ap-east-1", &fakeSG{id: "sg-0bbb0000", name: "open", rules: []fakeRule{tcpRule(22, "0.0.0.0/0", "")}})
+	if err := h.run("ec2", "instance", "create", "a", "--type", "c6a.large", "--sg", "sg-0bbb0000"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	rep := h.report()
+	if got := rows(rep); !strings.HasPrefix(got, "security-group/polyctl-bastion-ssh skipped tcp:22 from 203.0.113.7/32 already allowed by open") {
+		t.Errorf("skip:\n%s", got)
+	}
+	if nic := h.ec2.inst.runs[0].NetworkInterfaces[0]; strings.Join(nic.Groups, ",") != "sg-0bbb0000" || h.sgByName("ap-east-1", "polyctl-bastion-ssh", "") != nil {
+		t.Errorf("launch groups = %v", nic.Groups)
+	}
+
+	// --access=false: no row, no lookup.
+	h.ec2.reset()
+	if err := h.run("ec2", "instance", "create", "b", "--type", "c6a.large", "--access=false"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); got != "instance/b created" || h.sgByName("ap-east-1", "polyctl-bastion-ssh", "") != nil {
+		t.Errorf("--access=false:\n%s", got)
+	}
+
+	// The address cannot be found: a warning, and the instance is made.
+	det.err = errors.New("timeout")
+	if err := h.run("ec2", "instance", "create", "c", "--type", "c6a.large"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); got != "instance/c created" || !strings.Contains(h.stderr.String(), "warning: cannot tell this machine's public IP: timeout") {
+		t.Errorf("no address:\n%s\n%s", got, h.stderr.String())
+	}
+
+	// defaults.aws.access: false turns it off; --access turns it on again.
+	h2, _ := accessHarness(t, app.Flags{}, map[string]any{"access": false})
+	if err := h2.run("ec2", "instance", "create", "d", "--type", "c6a.large"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h2.report()); got != "instance/d created" {
+		t.Errorf("defaults off:\n%s", got)
+	}
+	if err := h2.run("ec2", "instance", "create", "e", "--type", "c6a.large", "--access"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h2.report()); !strings.Contains(got, "polyctl-bastion-ssh created") {
+		t.Errorf("--access:\n%s", got)
+	}
+
+	// No room for the group: refused before anything is written.
+	h3, _ := accessHarness(t, app.Flags{}, nil)
+	var sgs []string
+	for _, id := range []string{"sg-01110000", "sg-02220000", "sg-03330000", "sg-04440000", "sg-05550000"} {
+		h3.addSG("ap-east-1", &fakeSG{id: id, name: id})
+		sgs = append(sgs, "--sg", id)
+	}
+	err := h3.run(append([]string{"ec2", "instance", "create", "f", "--type", "c6a.large"}, sgs...)...)
+	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--access=false") || len(h3.writes()) != 0 {
+		t.Errorf("full = %v, writes %v", err, h3.writes())
+	}
+}

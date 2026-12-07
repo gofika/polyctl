@@ -35,6 +35,7 @@ var helpLongAllowed = map[string]string{
 	"polyctl dns ensure": "the rule for each state a name can be in, and the three ways to give records",
 
 	"polyctl aws route53 record upsert": "the sections every record command shares, and the routing-policy sets of Route 53",
+	"polyctl aws ec2 instance create":   "what it needs, what it creates and opens, what a terminal and a script need, and Windows",
 
 	"polyctl gcp dns record upsert":            "the sections every record command shares, and what <zone> takes",
 	"polyctl gcp dns record delete":            "the sections every record command shares, the two ways to delete one value, and what <zone> takes",

@@ -410,6 +410,9 @@ func (f *fakeEC2) RunInstances(_ context.Context, in *ec2.RunInstancesInput, _ .
 			}
 		}
 	}
+	if len(in.NetworkInterfaces) > 0 && len(in.NetworkInterfaces[0].Groups) > 0 {
+		inst.sgs = append([]string(nil), in.NetworkInterfaces[0].Groups...)
+	}
 	fi.byRegion[f.region] = append(fi.byRegion[f.region], inst)
 	return answer(inst)
 }
