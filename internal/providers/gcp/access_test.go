@@ -212,3 +212,69 @@ func TestInstanceCreateLoginPortRuleNames(t *testing.T) {
 		t.Errorf("foreign = %v, writes %v", err, h.gce.writes())
 	}
 }
+
+func TestInstanceAccessCommand(t *testing.T) {
+	h, det := accessHarness(t, app.Flags{}, nil)
+	me := platform.SourceIdentity()
+	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "203.0.113.10")
+
+	// In scripts the instance is required; --ip must be an address.
+	if err := h.run("compute", "instance", "access"); err == nil || !strings.Contains(err.Error(), "accepts 1 arg") {
+		t.Errorf("no argument = %v", err)
+	}
+	if err := h.run("compute", "instance", "access", "web-1", "--ip", "nope"); exitClass(err) != "usage" {
+		t.Errorf("--ip nope = %v", err)
+	}
+
+	if err := h.run("compute", "instance", "access", "web-1"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	want := "firewall-rule/polyctl-bastion-ssh created login port tcp:22 of polyctl instances\n" +
+		"firewall-rule/polyctl-bastion-ssh/rule created tcp:22 from 203.0.113.7/32 (" + me + ")\n" +
+		"instance/web-1 updated polyctl-bastion-ssh attached"
+	if got := accessRows(h.report()); got != want {
+		t.Errorf("access:\n%s\nwant\n%s", got, want)
+	}
+	if tags := tagsOf(h.gce.instance("us-central1-a", "web-1")); !slices.Equal(tags, []string{"polyctl-bastion-ssh", "web"}) {
+		t.Errorf("tags = %v", tags)
+	}
+
+	// Again: nothing is written.
+	if err := h.run("compute", "instance", "access", "web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := accessRows(h.report()); !strings.Contains(got, "rule unchanged") || !strings.Contains(got, "already attached") || len(h.gce.firewallWrites()) != 0 {
+		t.Errorf("again = %v:\n%s", h.gce.firewallWrites(), got)
+	}
+
+	// --ip: that address replaces this machine's entry; an IPv6 one is refused.
+	if err := h.run("compute", "instance", "access", "web-1", "--ip", "198.51.100.4"); err != nil {
+		t.Fatal(err)
+	}
+	if fw := h.gce.firewall("polyctl-bastion-ssh"); !slices.Equal(fw.SourceRanges, []string{"198.51.100.4/32"}) {
+		t.Errorf("--ip ranges = %v", fw.SourceRanges)
+	}
+	if err := h.run("compute", "instance", "access", "web-1", "--ip", "2001:db8::9"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "IPv4") {
+		t.Errorf("--ip v6 = %v", err)
+	}
+
+	// Detection fails: an error naming --ip.
+	det.err = errors.New("timeout")
+	if err := h.run("compute", "instance", "access", "web-1"); exitClass(err) != "general" || !strings.Contains(err.Error(), "--ip") {
+		t.Errorf("no address = %v", err)
+	}
+	det.err = nil
+
+	// A Windows instance: RDP.
+	win := h.gce.addInstance("proj", "us-central1-a", "win-1", "10.128.0.6", "203.0.113.11")
+	h.gce.mu.Lock()
+	win.Disks[0].GuestOsFeatures = []*compute.GuestOsFeature{{Type: "WINDOWS"}}
+	h.gce.mu.Unlock()
+	if err := h.run("compute", "instance", "access", "win-1", "--zone", "us-central1-a"); err != nil {
+		t.Fatal(err)
+	}
+	if fw := h.gce.firewall("polyctl-bastion-rdp"); fw == nil || allowedLabel(fw.Allowed) != "tcp:3389" ||
+		!slices.Contains(tagsOf(h.gce.instance("us-central1-a", "win-1")), "polyctl-bastion-rdp") {
+		t.Errorf("rdp rule = %+v", fw)
+	}
+}

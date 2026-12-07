@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
 	"google.golang.org/api/compute/v1"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -277,4 +278,58 @@ func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *
 		return tags, err
 	}
 	return append(slices.Clone(tags), ap.Name), nil
+}
+
+// existingAccess is the backend of an instance that exists.
+func existingAccess(rt *app.Runtime, l *locatedInstance) (*gceAccess, error) {
+	if len(l.inst.NetworkInterfaces) == 0 {
+		return nil, fmt.Errorf("%w: instance %s has no network interface", platform.ErrNotSupported, l.label())
+	}
+	var tags, sas []string
+	if l.inst.Tags != nil {
+		tags = slices.Clone(l.inst.Tags.Items)
+	}
+	for _, s := range l.inst.ServiceAccounts {
+		if s != nil {
+			sas = append(sas, s.Email)
+		}
+	}
+	windows := instanceWindows(l.inst)
+	return &gceAccess{rt: rt, c: l.c, profile: l.profile, zone: l.zone, network: lastSegment(l.inst.NetworkInterfaces[0].Network),
+		role: platform.BastionRoleFor(windows), inst: l.inst, tags: tags, serviceAccounts: sas, timeout: app.DefaultWaitTimeout}, nil
+}
+
+// `gcp compute instance access` opens the login port of an existing
+// instance.
+func computeAccessCmd(rt *app.Runtime) *cobra.Command {
+	var zone string
+	return app.AccessCommand(rt, app.InstanceAccessCommand{
+		Platform: platform.GCP,
+		Tree:     computeInstanceTree,
+		Detail: `The group is a firewall rule of the instance's network that targets
+the network tag of the same name; the instance gets that tag next to
+its other tags. The rule takes IPv4 addresses only.`,
+		Flags: func(cmd *cobra.Command) {
+			cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
+		},
+		Resolve: func(ctx context.Context, arg string) (*app.AccessInstance, error) {
+			if arg == "" {
+				args, err := instanceArg(ctx, rt, nil, zone, "GCP instance", nil)
+				if err != nil {
+					return nil, err
+				}
+				arg = args[0]
+			}
+			l, err := resolveInstance(ctx, rt, arg, zone, true)
+			if err != nil {
+				return nil, err
+			}
+			be, err := existingAccess(rt, l)
+			if err != nil {
+				return nil, err
+			}
+			return &app.AccessInstance{Name: l.name(), ID: strconv.FormatUint(l.inst.Id, 10), Target: l.target(),
+				Windows: be.role == platform.BastionRDP, Backend: be}, nil
+		},
+	})
 }
