@@ -382,6 +382,9 @@ type acmCertificate struct {
 	NotAfter     *time.Time `json:"not_after,omitempty" yaml:"not_after,omitempty"`
 	CreatedAt    *time.Time `json:"created_at,omitempty" yaml:"created_at,omitempty"`
 	Region       string     `json:"region" yaml:"region"`
+	// Account is the AWS account of the row (empty in rows stored before
+	// a login covered several accounts).
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 func acmRecord(c platform.Certificate) acmCertificate {
@@ -397,7 +400,7 @@ func (a acmCertificate) certificate() platform.Certificate {
 // resource is the inventory row: keyed by the ARN, the region as parent
 // (so that a region that cannot be listed keeps its rows).
 func (a acmCertificate) resource() platform.Resource {
-	return platform.Resource{Type: platform.ResCertificate, ID: a.ARN, Name: a.Domain, ParentID: a.Region, Data: a}
+	return platform.Resource{Type: platform.ResCertificate, ID: a.ARN, Name: a.Domain, ParentID: parentOf(a.Account, a.Region), Data: a}
 }
 
 // certificateResources lists the certificates of a region, of every key

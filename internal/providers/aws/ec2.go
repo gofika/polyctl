@@ -32,6 +32,9 @@ type instanceInfo struct {
 	// Interfaces are every network interface with all its addresses
 	// (polyctl find).
 	Interfaces []netIface `json:"interfaces,omitempty" yaml:"interfaces,omitempty"`
+	// Account is the AWS account of the row (empty in rows stored before
+	// a login covered several accounts).
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 // instanceFrom converts an EC2 instance.
@@ -75,7 +78,7 @@ func instanceFrom(region string, in ec2types.Instance) instanceInfo {
 }
 
 func (i instanceInfo) resource() platform.Resource {
-	return platform.Resource{Type: platform.ResInstance, ID: i.ID, Name: i.Name, ParentID: i.Region, Data: i, IPs: i.ipSet().Refs()}
+	return platform.Resource{Type: platform.ResInstance, ID: i.ID, Name: i.Name, ParentID: parentOf(i.Account, i.Region), Data: i, IPs: i.ipSet().Refs()}
 }
 
 // describeInstances lists every instance of a region.

@@ -179,7 +179,7 @@ func dbInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.Acc
 				if r.Decode(&d) != nil || d.ID == "" {
 					continue
 				}
-				key := a.Profile + "|" + dbKey(d.Region, d.ID)
+				key := a.Profile + "|" + dbKey(d.Account, d.Region, d.ID)
 				if seen[key] || !match(d) {
 					continue
 				}
@@ -313,7 +313,7 @@ func resolveDB(ctx context.Context, rt *app.Runtime, ref, region string) (*locat
 		db, err := c.describeDB(ctx, region, strings.ToLower(ref))
 		if err != nil {
 			if errors.Is(err, platform.ErrNotFound) {
-				dropDB(ctx, rt, profile, region, strings.ToLower(ref))
+				dropDB(ctx, rt, profile, "", region, strings.ToLower(ref))
 				return nil, fmt.Errorf("%w: RDS instance %q in aws/%s/%s", platform.ErrNotFound, ref, profile, region)
 			}
 			return nil, err
@@ -345,7 +345,7 @@ func resolveDB(ctx context.Context, rt *app.Runtime, ref, region string) (*locat
 		if !errors.Is(err, platform.ErrNotFound) {
 			return nil, err
 		}
-		dropDB(ctx, rt, h.profile, h.d.Region, h.d.ID)
+		dropDB(ctx, rt, h.profile, h.d.Account, h.d.Region, h.d.ID)
 		if attempt > 0 {
 			return nil, fmt.Errorf("%w: RDS instance %q (gone from aws/%s/%s)", platform.ErrNotFound, ref, h.profile, h.d.Region)
 		}
@@ -369,15 +369,19 @@ func storeDB(ctx context.Context, rt *app.Runtime, profile, region string, db rd
 	_ = idb.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResDBInstance}, dbFrom(region, db).resource(), cfg.TTLFor(platform.ResDBInstance))
 }
 
-// dropDB removes an instance from the inventory (the row of an older
-// polyctl, keyed by the identifier alone, too).
-func dropDB(ctx context.Context, rt *app.Runtime, profile, region, id string) {
+// dropDB removes an instance of account from the inventory, and the rows
+// of an older polyctl: keyed by the region and the identifier, or by the
+// identifier alone.
+func dropDB(ctx context.Context, rt *app.Runtime, profile, account, region, id string) {
 	idb, err := rt.DB()
 	if err != nil {
 		return
 	}
 	set := inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResDBInstance}
-	_ = idb.Delete(ctx, set, platform.ResDBInstance, dbKey(region, id))
+	if account != "" {
+		_ = idb.Delete(ctx, set, platform.ResDBInstance, dbKey(account, region, id))
+	}
+	_ = idb.Delete(ctx, set, platform.ResDBInstance, dbKey("", region, id))
 	_ = idb.Delete(ctx, set, platform.ResDBInstance, id)
 }
 
@@ -542,7 +546,7 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 				if err := r.Decode(&d); err != nil {
 					return fmt.Errorf("decode cached RDS instance %s: %w", r.ID, err)
 				}
-				key := dbKey(d.Region, d.ID)
+				key := dbKey(d.Account, d.Region, d.ID)
 				if d.ID == "" || seen[key] {
 					continue
 				}
@@ -1337,7 +1341,7 @@ instance is gone.`),
 					if err := waitGone(); err != nil {
 						return fmt.Errorf("RDS instance %s is being deleted: %w", l.id(), err)
 					}
-					dropDB(ctx, rt, l.profile, l.region, l.id())
+					dropDB(ctx, rt, l.profile, l.c.account, l.region, l.id())
 					ch.Detail += "; deleted"
 				}
 				return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: []platform.Change{ch}})
@@ -1428,7 +1432,7 @@ instance is gone.`),
 				}
 				rt.Infof("RDS instance %s is deleted", l.id())
 			}
-			dropDB(ctx, rt, l.profile, l.region, l.id())
+			dropDB(ctx, rt, l.profile, l.c.account, l.region, l.id())
 			return rt.RenderReport(platform.Report{Target: target, Changes: changes})
 		},
 	}

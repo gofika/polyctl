@@ -1041,3 +1041,42 @@ func TestOpenExpiresCloudflareSetsOfVersion4(t *testing.T) {
 		t.Errorf("a set synced after the upgrade must stay fresh: %+v, %v", st, err)
 	}
 }
+
+// An AWS profile login covers every account of the shared AWS files since
+// data version 6, and its regional rows carry their account. Opening an
+// older database keeps what is cached for aws and makes its sets due; the
+// other platforms stay fresh.
+func TestOpenExpiresAWSSetsOfVersion5(t *testing.T) {
+	db, path := openDB(t)
+	inst := inventory.Set{Platform: platform.AWS, Profile: "p", Type: platform.ResInstance}
+	mustReplace(t, db, inst, time.Hour, platform.Resource{Type: platform.ResInstance, ID: "i-1", Name: "web", ParentID: "us-east-1"})
+	other := inventory.Set{Platform: platform.Cloudflare, Profile: "p", Type: platform.ResZone}
+	mustReplace(t, db, other, time.Hour, zoneRes("z1", "example.com"))
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`PRAGMA user_version = 5`); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if db, err = inventory.Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := time.Now()
+	if rows, err := db.List(ctx, inventory.Query{Platform: platform.AWS}); err != nil || len(rows) != 1 {
+		t.Errorf("aws rows after the upgrade: %+v, %v", rows, err)
+	}
+	if st, err := db.GetState(ctx, inst); err != nil || st == nil || st.Fresh(now) {
+		t.Errorf("the aws set must be due after the upgrade: %+v, %v", st, err)
+	}
+	if st, err := db.GetState(ctx, other); err != nil || !st.Fresh(now) {
+		t.Errorf("the sets of other platforms must stay fresh: %+v, %v", st, err)
+	}
+}

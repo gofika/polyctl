@@ -206,6 +206,9 @@ type loadBalancer struct {
 	Private    []string `json:"private_ips,omitempty" yaml:"private_ips,omitempty"`
 	Public     []string `json:"public_ips,omitempty" yaml:"public_ips,omitempty"`
 	Interfaces []string `json:"interfaces,omitempty" yaml:"interfaces,omitempty"`
+	// Account is the AWS account of the row (empty in rows stored before
+	// a login covered several accounts).
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 func (l loadBalancer) resource() platform.Resource {
@@ -213,7 +216,7 @@ func (l loadBalancer) resource() platform.Resource {
 	s.Add(platform.IPInternal, l.Private...)
 	s.Add(platform.IPExternal, l.Public...)
 	s.AddDNS(l.DNSName)
-	return platform.Resource{Type: platform.ResLoadBalancer, ID: l.ARN, Name: l.Name, ParentID: l.Region, Data: l, IPs: s.Refs()}
+	return platform.Resource{Type: platform.ResLoadBalancer, ID: l.ARN, Name: l.Name, ParentID: parentOf(l.Account, l.Region), Data: l, IPs: s.Refs()}
 }
 
 // loadBalancerResources lists the ELBv2 load balancers of a region with
@@ -300,6 +303,9 @@ type address struct {
 	SubnetID           string   `json:"subnet_id,omitempty" yaml:"subnet_id,omitempty"`
 	Zone               string   `json:"zone,omitempty" yaml:"zone,omitempty"`
 	Region             string   `json:"region" yaml:"region"`
+	// Account is the AWS account of the row (empty in rows stored before
+	// a login covered several accounts).
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 const (
@@ -319,7 +325,7 @@ func (a address) resource() platform.Resource {
 	if name == "" {
 		name = a.ID
 	}
-	return platform.Resource{Type: platform.ResEIP, ID: a.ID, Name: name, ParentID: a.Region, Data: a, IPs: s.Refs()}
+	return platform.Resource{Type: platform.ResEIP, ID: a.ID, Name: name, ParentID: parentOf(a.Account, a.Region), Data: a, IPs: s.Refs()}
 }
 
 // addressResources lists the elastic IP addresses of a region and the
