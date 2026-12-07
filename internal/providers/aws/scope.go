@@ -22,7 +22,9 @@ import (
 const accountFlagHelp = "AWS account of this call, by AWS profile or id; may be a disabled one"
 
 // addAccountFlag adds --account to a command and everything below it.
-func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) { app.AddAccountFlag(rt, cmd, accountFlagHelp) }
+func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) {
+	app.AddAccountFlag(rt, cmd, accountFlagHelp)
+}
 
 // loginInfo is what the config and the memo tell of a profile's AWS login,
 // without the network.
