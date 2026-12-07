@@ -130,7 +130,8 @@ polyctl domain ns set example.com ns1.cloudflare.com ns2.cloudflare.com
 #    When several accounts know the domain, say which one
 polyctl dns list example.com --profile acme --platform cloudflare
 
-# 5. Or use one platform directly
+# 5. Or use one platform directly: a list covers every profile with an
+#    account there, as one list whose rows carry their profile
 polyctl aws ec2 instance list
 polyctl cloudflare zone list --profile acme
 ```
