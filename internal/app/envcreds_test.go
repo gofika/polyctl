@@ -151,3 +151,17 @@ func TestAskEnvCredentialsAborted(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A note says beside the option that uses the credentials what a login
+// with them covers, as the other options say it.
+func TestAskEnvCredentialsNote(t *testing.T) {
+	pick := prompttest.New(t, "token")
+	in := platform.LoginInput{Interactive: true, Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Picker: pick}
+	env := app.EnvCredentials{What: "API token", Vars: []string{"TOKEN"}, Note: "every account the token sees"}
+	if _, err := app.AskEnvCredentials(in, in.IO(context.Background()), env, envOthers, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := pick.Asked[0].Options[0].Label, prompt.Cells("Use the API token from TOKEN", "every account the token sees"); got != want {
+		t.Errorf("option %q, want %q", got, want)
+	}
+}

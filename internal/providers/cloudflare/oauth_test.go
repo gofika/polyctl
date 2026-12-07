@@ -704,7 +704,8 @@ func TestLoginMethods(t *testing.T) {
 	} {
 		t.Setenv(tokenEnv, "")
 		key, opts, def := p.LoginMethods(c.existing, nil)
-		if key != metaMethod || len(opts) != 2 || opts[0].Value != methodOAuth || opts[1].Value != methodToken || def != c.want {
+		if key != metaMethod || len(opts) != 2 || opts[0].Value != methodOAuth || opts[1].Value != methodToken || def != c.want ||
+			opts[0].Label != prompt.Cells("Approve polyctl in the browser", noteOAuth) || opts[1].Label != prompt.Cells("Enter an API token", noteToken) {
 			t.Errorf("%s: key %q, options %v, default %q (want %q)", c.name, key, opts, def, c.want)
 		}
 		// The default is what the login takes without the option.
@@ -745,7 +746,7 @@ func TestLoginHelpPresentsBrowserLogin(t *testing.T) {
 		"oauth Approve polyctl in the browser, for a whole account. On a terminal only, where it is preselected. It always covers zones and DNS records. Cache purge, zone settings, zone create / delete, the rule commands and r2 each need a scope you may decline.",
 		"token An API token you create in the dashboard (the default in scripts).",
 		"method=oauth|token how to log in",
-		"On a terminal: The login asks how to log in: in the browser (preselected at a first login) or with an API token. --set method answers the question.",
+		"On a terminal: The login asks how to log in, listing every method and what it covers: in the browser (preselected at a first login) or with an API token, and the token of " + tokenEnv + " when it is set. --set method answers the question.",
 		"A later login keeps the default account and the disabled accounts, and the method unless a token or --set method is given.",
 		"In scripts: Pass the token in " + tokenEnv + " or with --set token=-; an account that was approved in the browser changes to that token.",
 	} {
