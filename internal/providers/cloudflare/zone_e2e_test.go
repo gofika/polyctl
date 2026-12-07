@@ -1297,3 +1297,23 @@ func TestZoneListCoversEveryProfile(t *testing.T) {
 		t.Errorf("table: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }
+
+// Zone completion offers the zones of every profile, two included.
+func TestZoneCompletionCoversEveryProfile(t *testing.T) {
+	e := newZoneEnv(t)
+	db, err := inventory.Open(e.dir + "/inventory.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, name := range map[string]string{"acme": "acme.example", "beta": "beta.example"} {
+		z := platform.Zone{ID: "z-" + p, Name: name}
+		if err := db.Upsert(context.Background(), inventory.Set{Platform: platform.Cloudflare, Profile: p, Type: platform.ResZone}, app.ZoneResources([]platform.Zone{z})[0], 3600e9); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	code, stdout, stderr := e.run("__complete", "cloudflare", "zone", "get", "")
+	if code != cli.ExitOK || !strings.Contains(stdout, "acme.example") || !strings.Contains(stdout, "beta.example") || !strings.Contains(stdout, ":4") {
+		t.Errorf("completion: exit %d, %q %s", code, stdout, stderr)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -257,6 +258,28 @@ func CompleteDomainArg(rt *Runtime, id platform.ID) CompletionFunc {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 		return cachedDomains(cmd, rt, id), cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+// CompleteNames completes the first argument of a platform command with
+// the names of the inventory rows of kind of every profile the command
+// covers (completionRows) that keep accepts (nil: all), each once.
+func CompleteNames(rt *Runtime, id platform.ID, kind platform.ResourceType, keep func(ctx context.Context, r inventory.Resource) bool) CompletionFunc {
+	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		if len(args) > 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		out := []string{}
+		for _, r := range completionRows(cmd, rt, id, inventory.Query{Type: kind}) {
+			if r.Name != "" && !slices.Contains(out, r.Name) && (keep == nil || keep(ctx, r)) {
+				out = append(out, r.Name)
+			}
+		}
+		return out, cobra.ShellCompDirectiveNoFileComp
 	}
 }
 

@@ -3,7 +3,6 @@ package cloudflare
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
@@ -361,33 +360,18 @@ account, or of the one --account names, with the account of each.`,
 	return cmd
 }
 
-// completeZones completes zone names from the local inventory.
-func completeZones(rt *app.Runtime) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
-	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		if len(args) > 0 {
-			return nil, cobra.ShellCompDirectiveNoFileComp
+// completeZones completes zone names from the local inventory of every
+// profile, the accounts each one covers.
+func completeZones(rt *app.Runtime) app.CompletionFunc {
+	scopes := map[string]acctScope{}
+	return app.CompleteNames(rt, platform.Cloudflare, platform.ResZone, func(ctx context.Context, r inventory.Resource) bool {
+		sc, ok := scopes[r.Profile]
+		if !ok {
+			sc = localScope(ctx, rt, r.Profile)
+			scopes[r.Profile] = sc
 		}
-		profile, err := rt.ProfileFor(platform.Cloudflare)
-		if err != nil {
-			return nil, cobra.ShellCompDirectiveError
-		}
-		db, err := rt.DB()
-		if err != nil {
-			return nil, cobra.ShellCompDirectiveError
-		}
-		rows, err := db.List(cmd.Context(), inventory.Query{Platform: platform.Cloudflare, Profile: profile, Type: platform.ResZone})
-		if err != nil {
-			return nil, cobra.ShellCompDirectiveError
-		}
-		sc := localScope(cmd.Context(), rt, profile)
-		out := make([]string, 0, len(rows))
-		for _, r := range rows {
-			if sc.keeps(rowAccount(r)) && !slices.Contains(out, r.Name) {
-				out = append(out, r.Name)
-			}
-		}
-		return out, cobra.ShellCompDirectiveNoFileComp
-	}
+		return sc.keeps(rowAccount(r))
+	})
 }
 
 // --- dns -------------------------------------------------------------------
