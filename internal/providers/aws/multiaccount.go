@@ -91,8 +91,13 @@ func (c *client) defaultClient() *client {
 // worked in with the credentials of the default profile; another account
 // with those of the profile used for it (accountsOf), or, when they are
 // refused, of the next profile that reaches it. An id the login does not
-// reach is not found.
+// reach is not found. A client bound to account id already (the one of
+// --account, which may use another profile of the account) is returned as
+// it is.
 func (c *client) inAccount(ctx context.Context, id string) (*client, error) {
+	if c.pinned && id != "" && id == c.account {
+		return c, nil
+	}
 	if id == "" || c.cov == nil || !c.cov.src.multi() {
 		if id != "" && c.cov != nil {
 			if own := c.ownerAccount(ctx); own != "" && own != id {

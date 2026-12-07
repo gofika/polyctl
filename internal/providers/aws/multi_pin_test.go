@@ -56,3 +56,30 @@ func TestKeepAccount(t *testing.T) {
 		t.Error("--account does not keep the pinned account alone")
 	}
 }
+
+func TestAccountFlagKeepsTheProfileItNames(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, "prod-admin=KEY"+acctProd+"@eu-west-1")
+	ctx := context.Background()
+	h.rt.Flags.Account = "prod-admin"
+	defer func() { h.rt.Flags.Account = "" }()
+	c, _, err := openClient(ctx, h.rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sweep, err := c.sweep(ctx)
+	if err != nil || len(sweep) != 1 {
+		t.Fatalf("sweep = %+v, %v", sweep, err)
+	}
+	ac, err := c.inAccount(ctx, sweep[0].id)
+	if err != nil || ac.awsProfile != "prod-admin" {
+		t.Errorf("inAccount of the pinned account = profile %v, %v; want prod-admin", ac.awsProfile, err)
+	}
+	scopes, err := awsScopes(ctx, h.rt)
+	if err != nil || len(scopes) != 1 || scopes[0].c.awsProfile != "prod-admin" {
+		t.Fatalf("awsScopes = %+v, %v", scopes, err)
+	}
+	got, err := sweepAccounts(ctx, c, func(_ context.Context, ac *client) ([]string, error) { return []string{ac.awsProfile}, nil })
+	if err != nil || len(got) != 1 || got[0] != "prod-admin" {
+		t.Errorf("sweepAccounts = %v, %v", got, err)
+	}
+}
