@@ -86,6 +86,48 @@ func openECSScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScop
 	return &ecsScope{c: c, profile: p.Name, region: c.regionOr(region), rt: rt}, nil
 }
 
+// openSGInDefaultVPC opens the scope of an ensure of the security group
+// name in the VPC polyctl names for the region (naming.aliyun_vpc), and
+// returns the id of that VPC: the profile and the account whose default
+// VPC holds the group, else those that hold the default VPC
+// (openDefaultVPC), where the group is created. No account is asked for
+// first.
+func openSGInDefaultVPC(ctx context.Context, rt *app.Runtime, region, name string) (*ecsScope, string, error) {
+	inDefault := func(ctx context.Context, s *ecsScope) (vpcInfo, error) {
+		ref, err := defaultVPCName(rt, s.region)
+		if err != nil {
+			return vpcInfo{}, err
+		}
+		return resolveVPC(ctx, s, ref)
+	}
+	s, err := openFinding(ctx, rt, region, "security group", name, func(ctx context.Context, s *ecsScope) error {
+		v, err := inDefault(ctx, s)
+		if err != nil {
+			return err
+		}
+		g, err := findSG(ctx, s, name, v.ID)
+		if err == nil && g == nil {
+			err = fmt.Errorf("%w: security group %q in %s", platform.ErrNotFound, name, v.ID)
+		}
+		return err
+	})
+	if err == nil {
+		// A login of one account is not asked by openFinding: its
+		// default VPC may be missing.
+		var v vpcInfo
+		if v, err = inDefault(ctx, s); err == nil {
+			return s, v.ID, nil
+		}
+	}
+	if !errors.Is(err, platform.ErrNotFound) {
+		return nil, "", err
+	}
+	s, v, err := openDefaultVPC(ctx, rt, region, func(where string) error {
+		return app.UsageErrf("no VPC for security group %q: the default VPC %s (naming.aliyun_vpc) does not exist; pass --vpc <id|name> or --instance <name|id>", name, where)
+	})
+	return s, v.ID, err
+}
+
 // openSGArg opens the scope of a command on the security group named by
 // args[0] (in the VPC vpc names when given): in the profile and the
 // account that hold it, found in the inventory, else live (openArg).
@@ -559,8 +601,13 @@ is written, so the command can be run again and again.`,
   - --instance <name|id> adds the instance to the group; it keeps the
     groups it already has.`,
 			`The VPC is that of --instance, else --vpc, else the VPC polyctl names
-for the region, <region>-vpc, which must exist. On a terminal, a
-missing name is asked for.`,
+for the region, <region>-vpc, which must exist. The group is looked
+for, and created, in the account of that VPC; a group given by id in
+the account that holds it.`,
+			`On a terminal:
+  A missing name is chosen from the groups of every enabled account,
+  or typed for a new group; a missing <region>-vpc is chosen from the
+  VPCs of every enabled account.`,
 			sgRuleHelp),
 		Example: `  # a group for a web server, with the instance in it
   polyctl aliyun ecs security-group ensure web --instance site-a \
@@ -573,15 +620,14 @@ missing name is asked for.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := app.Arg(args, 0)
+			// picked is the scope of a group picked on a terminal.
+			var picked *ecsScope
 			if name == "" {
 				if rt.Flags.Offline {
 					return app.ErrOffline
 				}
-				s, err := openECSScope(ctx, rt, region)
-				if err != nil {
-					return err
-				}
-				if name, err = sgEnsureArg(ctx, rt, s); err != nil {
+				var err error
+				if picked, name, err = sgEnsureArg(ctx, rt, region); err != nil {
 					return err
 				}
 			}
@@ -642,34 +688,27 @@ missing name is asked for.`,
 			} else if byID && vpcFlag == "" {
 				// A group given by id already has its VPC: the default VPC
 				// is not looked up (it may not exist, or be another VPC).
-				settleSelected(ctx, rt, name, platform.ResSecurityGroup)
-				if s, err = openECSScope(ctx, rt, region); err != nil {
-					return err
-				}
-			} else {
-				settleSelected(ctx, rt, name, platform.ResSecurityGroup)
-				if s, err = openECSScope(ctx, rt, region); err != nil {
-					return err
-				}
-				ref := vpcFlag
-				if ref == "" {
-					if ref, err = rt.ResourceName("aliyun_vpc", "", map[string]string{"region": s.region}); err != nil {
+				// The group finds its profile and account.
+				if s = picked; s == nil {
+					if s, err = openFinding(ctx, rt, region, "security group", name, func(ctx context.Context, s *ecsScope) error {
+						_, err := resolveSG(ctx, s, name, "")
+						return err
+					}, platform.ResSecurityGroup); err != nil {
 						return err
 					}
 				}
-				v, err := resolveVPC(ctx, s, ref)
-				if vpcFlag == "" && errors.Is(err, platform.ErrNotFound) {
-					missing := app.UsageErrf("no VPC for security group %q: the default VPC %q (naming.aliyun_vpc) does not exist in %s; pass --vpc <id|name> or --instance <name|id>", name, ref, s.region)
-					if !rt.Interactive() {
-						return missing
-					}
-					// The interactive flow offers the VPCs of the region.
-					v, err = pickVPC(ctx, rt, s, "--vpc", "", missing)
-				}
-				if err != nil {
+			} else if vpcFlag != "" {
+				// The group is looked for, or created, in the account of
+				// the VPC.
+				var v vpcInfo
+				if s, v, err = openVPC(ctx, rt, region, vpcFlag); err != nil {
 					return err
 				}
 				vpc = v.ID
+			} else {
+				if s, vpc, err = openSGInDefaultVPC(ctx, rt, region, name); err != nil {
+					return err
+				}
 			}
 
 			var sg *securityGroup
