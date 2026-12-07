@@ -236,3 +236,46 @@ func TestUnbindOrder(t *testing.T) {
 		t.Errorf("bound nowhere: handled=%t err=%v requests=%q", handled, err, requests)
 	}
 }
+
+// The account_id an earlier release stored as the default of a login of
+// several accounts does not settle the account of an R2 request: several
+// enabled accounts are ambiguous, one enabled account is that one, and
+// credentials that cannot list their accounts use the stored one.
+func TestR2AccountIgnoresAnOldDefault(t *testing.T) {
+	listed := []any{map[string]any{"id": "acc1"}, map[string]any{"id": "acc2"}}
+	forbid := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/accounts" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		if forbid {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "errors": []any{map[string]any{"code": 9109, "message": "Unauthorized to access requested resource"}}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": listed})
+	}))
+	defer srv.Close()
+	open := func(meta map[string]string) *Client {
+		t.Helper()
+		pc, err := (&provider{baseURL: srv.URL}).Open(t.Context(), platform.Profile{Name: "acme", Secret: map[string]string{secretToken: "tok"}, Metadata: meta})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pc.(*Client)
+	}
+	old := map[string]string{metaMethod: methodToken, metaAccountID: "acc1"}
+	if acc, err := open(old).r2Account(t.Context()); !errors.Is(err, platform.ErrAmbiguous) {
+		t.Errorf("old default with two accounts = %q, %v, want ambiguous", acc, err)
+	}
+	old[metaDisabledAccounts] = "acc1"
+	if acc, err := open(old).r2Account(t.Context()); err != nil || acc != "acc2" {
+		t.Errorf("one enabled account = %q, %v", acc, err)
+	}
+	delete(old, metaDisabledAccounts)
+	forbid = true
+	if acc, err := open(old).r2Account(t.Context()); err != nil || acc != "acc1" {
+		t.Errorf("credentials that cannot list = %q, %v", acc, err)
+	}
+}
