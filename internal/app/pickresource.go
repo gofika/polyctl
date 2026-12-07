@@ -150,12 +150,15 @@ func (rt *Runtime) resourceRows(ctx context.Context, id platform.ID, kind platfo
 // the profiles the command covers on platform id (--profile, else every
 // profile with an account there), as the inventory knows them (synced
 // first when stale). filter keeps the usable ones (nil: all), such as the
-// unlocked domains for lock. The profile of the domain picked is the one
-// the command then works with (ProfileFor returns it). With the argument
-// given, or in the non-interactive flow (where cobra already refused a
-// missing argument), args is returned as it is.
+// unlocked domains for lock. The profile of the domain picked, or of the
+// domain given (ProfileHolding), is the one the command then works with
+// (ProfileFor returns it). In the non-interactive flow a missing argument
+// was already refused by cobra.
 func (rt *Runtime) DomainArg(ctx context.Context, args []string, id platform.ID, kind platform.ResourceType, filter func(platform.Domain) bool) ([]string, error) {
 	if len(args) > 0 {
+		if _, err := rt.ProfileHolding(ctx, id, args[0], kind); err != nil {
+			return nil, err
+		}
 		return args, nil
 	}
 	if _, err := rt.ListProfiles(id); err != nil {
