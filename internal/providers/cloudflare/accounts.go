@@ -21,8 +21,9 @@ import (
 // "account_id" (its name as "account_name") is the one account a login
 // stores for credentials that cannot list their accounts, so that a
 // request that names no account still has one; polyctl 0.x stored it as
-// the default account of every login, and such a login still reads it so.
-// It is never the account a create goes to without asking.
+// the default account of every login, and such a login still loads, but
+// the account is used alone only when the credentials cannot list theirs
+// (r2Account). It is never the account a create goes to without asking.
 //
 // The metadata "accounts" held the accounts selected for a login while it
 // had a selection. It is not read any more, and is dropped the next time

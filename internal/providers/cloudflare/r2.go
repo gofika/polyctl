@@ -217,10 +217,14 @@ func (c *Client) SetPeers(peers func(ctx context.Context) ([]platform.Peer, erro
 
 // r2Account returns the one account an R2 request goes to when nothing
 // names it: the account the client is bound to (the one of --account, or
-// the account stored by a login whose credentials cannot list theirs), or
-// the only account the credentials see.
+// another account of the login), else the only enabled account the
+// credentials see, else, for credentials that cannot list their accounts,
+// the account the login stores. The account_id an earlier release stored
+// as the default of a login of several accounts is not one: several
+// enabled accounts are ambiguous.
 func (c *Client) r2Account(ctx context.Context) (string, error) {
-	if c.api.accountID != "" {
+	stored := c.memo != nil && c.api.accountID == c.memo.def
+	if c.api.accountID != "" && (c.api.pinned || !stored) {
 		return c.api.accountID, nil
 	}
 	if c.r2AccountID != "" {
@@ -228,17 +232,29 @@ func (c *Client) r2Account(ctx context.Context) (string, error) {
 	}
 	accounts, err := c.api.listAccounts(ctx)
 	if err != nil {
+		if c.api.accountID != "" {
+			return c.api.accountID, nil
+		}
 		return "", fmt.Errorf("cloudflare profile %q names no account and cannot list its accounts: %w", c.profile.Name, err)
 	}
-	switch len(accounts) {
+	var enabled []account
+	for _, a := range accounts {
+		if c.api.covers(a.ID) {
+			enabled = append(enabled, a)
+		}
+	}
+	switch len(enabled) {
 	case 0:
-		return "", fmt.Errorf("%w: cloudflare profile %q sees no account", platform.ErrNotFound, c.profile.Name)
+		if c.api.accountID != "" {
+			return c.api.accountID, nil
+		}
+		return "", fmt.Errorf("%w: cloudflare profile %q sees no enabled account", platform.ErrNotFound, c.profile.Name)
 	case 1:
-		c.r2AccountID = accounts[0].ID
+		c.r2AccountID = enabled[0].ID
 		return c.r2AccountID, nil
 	}
-	return "", fmt.Errorf("%w: cloudflare profile %q sees %d accounts (%s): pass --account <name|id>",
-		platform.ErrAmbiguous, c.profile.Name, len(accounts), accountNames(accounts))
+	return "", fmt.Errorf("%w: cloudflare profile %q sees %d enabled accounts (%s): pass --account <name|id>",
+		platform.ErrAmbiguous, c.profile.Name, len(enabled), accountNames(enabled))
 }
 
 // r2Unusable reports the failure of an account the credentials cannot use
