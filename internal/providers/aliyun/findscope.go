@@ -233,8 +233,9 @@ func (s *ecsScope) place() string {
 // with its place; with one, the question names it. A scope that cannot be
 // read is a warning. The scope of the thing picked is returned with its
 // value, and its profile and account are the ones the run works in from
-// then on. The non-interactive flow returns the usage error of the
-// question without reading anything.
+// then on. A value typed through the Create of the question (a new name)
+// is returned with no scope. The non-interactive flow returns the usage
+// error of the question without reading anything.
 func pickAcross(ctx context.Context, rt *app.Runtime, region string, pick argPick) (*ecsScope, string, error) {
 	ch := pick.ch
 	if !rt.Interactive() {
@@ -303,6 +304,9 @@ func pickAcross(ctx context.Context, rt *app.Runtime, region string, pick argPic
 	}
 	p, ok := byKey[key]
 	if !ok {
+		if ch.Create != nil {
+			return nil, key, nil
+		}
 		return nil, "", fmt.Errorf("%s is no longer listed", key)
 	}
 	if rt.Flags.Profile == "" {

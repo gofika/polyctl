@@ -1,6 +1,7 @@
 package aliyun
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -43,4 +44,41 @@ func TestMultiAccountCreateInAVPCFollowsItsAccount(t *testing.T) {
 			t.Errorf("%v: stdout = %s", args, h.stdout.String())
 		}
 	}
+}
+
+// An ensure of a security group that exists finds the account that holds
+// it: by id, by name in a VPC, by name in the default VPC; a new group
+// goes to the account of its VPC. No account is asked for (exit code 5 in
+// scripts before).
+func TestMultiAccountSecurityGroupEnsureFindsTheAccount(t *testing.T) {
+	for _, args := range [][]string{
+		{"ecs", "security-group", "ensure", "sg-b"},
+		{"ecs", "security-group", "ensure", "web-b", "--vpc", "vpc-b"},
+		{"ecs", "security-group", "ensure", "new-sg", "--vpc", "net-b"},
+		{"ecs", "security-group", "ensure", "web-b"},
+	} {
+		h, fakes := twoAccountNet(t, app.Flags{NonInteractive: true, DryRun: true})
+		// Each account has its default VPC; only b holds web-b in it.
+		addDefaultVPCs(fakes)
+		fakes["LTAIb"].net.addGroup("sg-db", "web-b", "vpc-db")
+		if err := h.run(args...); err != nil {
+			t.Errorf("%v: %v\n%s", args, err, h.stderr.String())
+		}
+	}
+	// A new group in the default VPC that both accounts have is a choice
+	// of the account.
+	h, fakes := twoAccountNet(t, app.Flags{NonInteractive: true, DryRun: true})
+	addDefaultVPCs(fakes)
+	var amb *app.AmbiguousError
+	if err := h.run("ecs", "security-group", "ensure", "brand-new"); !errors.As(err, &amb) {
+		t.Errorf("new group with two default VPCs = %v, want a choice", err)
+	}
+}
+
+// addDefaultVPCs gives each account of twoAccountNet the VPC
+// naming.aliyun_vpc names for its region: vpc-da (cn-beijing-vpc) and
+// vpc-db (cn-shanghai-vpc).
+func addDefaultVPCs(fakes map[string]netFakes) {
+	fakes["LTAIa"].net.addVPCFull("vpc-da", "cn-beijing-vpc", "10.1.0.0/16", false)
+	fakes["LTAIb"].net.addVPCFull("vpc-db", "cn-shanghai-vpc", "10.1.0.0/16", false)
 }

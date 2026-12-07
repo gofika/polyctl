@@ -449,6 +449,58 @@ func openVPCOrPick(ctx context.Context, rt *app.Runtime, region, ref, arg string
 	return s, v, err
 }
 
+// defaultVPCName is the name of the VPC polyctl names for region
+// (naming.aliyun_vpc).
+func defaultVPCName(rt *app.Runtime, region string) (string, error) {
+	return rt.ResourceName("aliyun_vpc", "", map[string]string{"region": region})
+}
+
+// openDefaultVPC opens the scope of the VPC polyctl names for the region
+// (naming.aliyun_vpc), in the profile and the account that hold it
+// (openFinding), each account in region, else in its own. When no
+// account holds it, missing is the error, given the default VPC of each
+// region looked in: in scripts it is returned, and on a terminal the VPC
+// is picked from the Available VPCs of every enabled account instead.
+func openDefaultVPC(ctx context.Context, rt *app.Runtime, region string, missing func(where string) error) (*ecsScope, vpcInfo, error) {
+	ref := vpcEnsureRef(rt, "", region)
+	s, err := openFinding(ctx, rt, region, "VPC", ref, func(ctx context.Context, s *ecsScope) error {
+		name, err := defaultVPCName(rt, s.region)
+		if err != nil {
+			return err
+		}
+		_, err = resolveVPC(ctx, s, name)
+		return err
+	})
+	var v vpcInfo
+	if err == nil {
+		var name string
+		if name, err = defaultVPCName(rt, s.region); err == nil {
+			v, err = resolveVPC(ctx, s, name)
+		}
+	}
+	if !errors.Is(err, platform.ErrNotFound) {
+		return s, v, err
+	}
+	// The message names the default VPC of each region looked in.
+	var where []string
+	if scopes, err := pickScopes(ctx, rt, region); err == nil {
+		for _, sc := range scopes {
+			if name, err := defaultVPCName(rt, sc.region); err == nil && !slices.Contains(where, fmt.Sprintf("%q in %s", name, sc.region)) {
+				where = append(where, fmt.Sprintf("%q in %s", name, sc.region))
+			}
+		}
+	}
+	if len(where) == 0 {
+		where = []string{fmt.Sprintf("%q", ref)}
+	}
+	miss := missing(strings.Join(where, ", "))
+	if !rt.Interactive() {
+		return nil, vpcInfo{}, miss
+	}
+	// The interactive flow offers the VPCs of every enabled account.
+	return openVPCOrPick(ctx, rt, region, "", "--vpc", miss)
+}
+
 // ---------------------------------------------------------------- vpc
 
 // vpcGrid is the table of vpc list. DEFAULT is a column only when the
@@ -1134,49 +1186,9 @@ command again changes nothing.`,
 			if vpcRef != "" {
 				s, v, err = openVPC(ctx, rt, region, vpcRef)
 			} else {
-				defaultIn := func(region string) (string, error) {
-					return rt.ResourceName("aliyun_vpc", "", map[string]string{"region": region})
-				}
-				ref := vpcEnsureRef(rt, "", region)
-				s, err = openFinding(ctx, rt, region, "VPC", ref, func(ctx context.Context, s *ecsScope) error {
-					name, err := defaultIn(s.region)
-					if err != nil {
-						return err
-					}
-					_, err = resolveVPC(ctx, s, name)
-					return err
+				s, v, err = openDefaultVPC(ctx, rt, region, func(where string) error {
+					return app.UsageErrf("the default VPC %s (naming.aliyun_vpc) does not exist; pass --vpc <id|name>, or create it with `polyctl aliyun vpc vpc ensure`", where)
 				})
-				if err == nil {
-					var name string
-					if name, err = defaultIn(s.region); err == nil {
-						v, err = resolveVPC(ctx, s, name)
-					}
-				}
-				if errors.Is(err, platform.ErrNotFound) {
-					// The message names the default VPC of each region
-					// looked in.
-					var where []string
-					if scopes, err := pickScopes(ctx, rt, region); err == nil {
-						for _, sc := range scopes {
-							if name, err := defaultIn(sc.region); err == nil && !slices.Contains(where, fmt.Sprintf("%q in %s", name, sc.region)) {
-								where = append(where, fmt.Sprintf("%q in %s", name, sc.region))
-							}
-						}
-					}
-					if len(where) == 0 {
-						where = []string{fmt.Sprintf("%q", ref)}
-					}
-					missing := app.UsageErrf("the default VPC %s (naming.aliyun_vpc) does not exist; pass --vpc <id|name>, or create it with `polyctl aliyun vpc vpc ensure`", strings.Join(where, ", "))
-					if !rt.Interactive() {
-						return missing
-					}
-					// The interactive flow offers the VPCs of every
-					// enabled account.
-					var id string
-					if s, id, err = pickAcross(ctx, rt, region, availableVPCPick(rt, "--vpc", missing)); err == nil {
-						v, err = resolveVPC(ctx, s, id)
-					}
-				}
 			}
 			if err != nil {
 				return err

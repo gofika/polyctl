@@ -1,6 +1,7 @@
 package aliyun
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -47,64 +48,36 @@ func sgPick(arg, vpcFlag string) argPick {
 const newGroupValue = "\x00new-group"
 
 // sgEnsureArg fills in a missing <name> of security-group ensure: the
-// groups of the region (chosen by id), or "Create a new security group..." for a
-// name (naming.aliyun_ecs_security_group proposed, checked as it is
-// typed).
-func sgEnsureArg(ctx context.Context, rt *app.Runtime, s *ecsScope) (string, error) {
-	groups, err := s.c.listSecurityGroups(ctx, s.region, "", "", "")
-	if err != nil {
-		return "", err
-	}
-	var opts []prompt.Option
-	for _, g := range groups {
-		opts = append(opts, prompt.Option{Label: sgLabel(g), Value: g.ID})
-	}
-	def, err := rt.ResourceName("aliyun_ecs_security_group", "", map[string]string{"region": s.region})
-	if err != nil {
-		return "", err
-	}
-	if checkSGName(def) != nil {
-		def = ""
-	}
-	return rt.Choose(app.Choice{Title: "Security group to ensure (" + s.where() + ")", Options: opts, Arg: "<name>", Required: true,
+// groups of every enabled account of every profile in one list (chosen by
+// id, with the scope that holds it), or "Create a new security group..."
+// for a name (naming.aliyun_ecs_security_group proposed, checked as it is
+// typed), returned with no scope.
+func sgEnsureArg(ctx context.Context, rt *app.Runtime, region string) (*ecsScope, string, error) {
+	// The region of the first scope read names the proposed group.
+	first := ""
+	pick := argPick{ch: app.Choice{Title: "Security group to ensure", Arg: "<name>", Required: true,
 		CreateLabel: "Create a new security group...", Create: func() (string, error) {
+			def, err := rt.ResourceName("aliyun_ecs_security_group", "", map[string]string{"region": cmp.Or(first, region, "<region>")})
+			if err != nil || checkSGName(def) != nil {
+				def = ""
+			}
 			return rt.AskInput("<name>", "Name of the security group", def, func(v string) error { return inline(checkSGName(strings.TrimSpace(v))) })
-		}})
-}
-
-// pickVPC asks for an Available VPC of the region (the default VPC marked,
-// the one named prefer preselected) for the input arg (a flag such as
-// --vpc). empty is returned when there is none (nil: a usage error naming
-// arg).
-func pickVPC(ctx context.Context, rt *app.Runtime, s *ecsScope, arg, prefer string, empty error) (vpcInfo, error) {
-	if !rt.Interactive() {
-		return vpcInfo{}, app.UsageErrf("%s is required", arg)
-	}
-	vpcs, err := s.c.listVPCs(ctx, s.region, true)
-	if err != nil {
-		return vpcInfo{}, err
-	}
-	var opts []prompt.Option
-	def := ""
-	for _, v := range vpcs {
-		if v.Status != "" && v.Status != statusAvailable {
-			continue
-		}
-		opts = append(opts, prompt.Option{Label: vpcLabel(v), Value: v.ID})
-		if prefer != "" && v.Name == prefer && def == "" {
-			def = v.ID
-		}
-	}
-	id, err := rt.Choose(app.Choice{Title: "VPC (" + s.where() + ")", Options: opts, Default: def, Arg: arg, Required: true, What: "Available VPC in " + s.region, Empty: empty})
-	if err != nil {
-		return vpcInfo{}, err
-	}
-	for _, v := range vpcs {
-		if v.ID == id {
-			return v, nil
-		}
-	}
-	return vpcInfo{}, fmt.Errorf("VPC %s is no longer listed", id)
+		}},
+		read: func(ctx context.Context, s *ecsScope) ([]prompt.Option, error) {
+			if first == "" {
+				first = s.region
+			}
+			groups, err := s.c.listSecurityGroups(ctx, s.region, "", "", "")
+			if err != nil {
+				return nil, err
+			}
+			var opts []prompt.Option
+			for _, g := range groups {
+				opts = append(opts, prompt.Option{Label: sgLabel(g), Value: g.ID})
+			}
+			return opts, nil
+		}}
+	return pickAcross(ctx, rt, region, pick)
 }
 
 // availableVPCPick is the pick of an Available VPC of an account for the

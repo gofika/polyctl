@@ -42,6 +42,7 @@ func TestMultiAccountPicksListEveryAccount(t *testing.T) {
 		{[]string{"alb", "acl", "get"}, []any{"acl-b"}, "acl-b"},
 		{[]string{"alb", "listener", "get"}, []any{"alb-b", "lsn-b"}, "lsn-b"},
 		{[]string{"alb", "listener", "list"}, []any{"alb-b"}, "lsn-b"},
+		{[]string{"ecs", "security-group", "ensure"}, []any{"sg-b"}, "sg-b"},
 	} {
 		p := prompttest.New(t, tc.answer...)
 		h.rt.Picker = p
