@@ -469,10 +469,11 @@ func sgCreateCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docSG,
 			`Create the security group <name> in a VPC. Add its rules with
 "security-group rule add", or let "security-group ensure" do both.`,
-			`A name that a group of the VPC already has is refused.`,
+			`The group goes to the account of its VPC. A name that a group of the
+VPC already has is refused.`,
 			`On a terminal:
-  A missing --vpc is chosen from the VPCs of the region, and a missing
-  name is asked for.`,
+  A missing --vpc is chosen from the VPCs of every enabled account, and
+  a missing name is asked for.`,
 			`In scripts:
   <name> and --vpc are required (exit code 2 without them).`),
 		Example: `  polyctl aliyun ecs security-group create web --vpc cn-hongkong-vpc
@@ -492,17 +493,11 @@ func sgCreateCmd(rt *app.Runtime) *cobra.Command {
 			if vpc == "" && !rt.Interactive() {
 				return app.UsageErrf("--vpc is required: a security group belongs to a VPC (pass its id or name)")
 			}
-			s, err := openECSScope(ctx, rt, region)
-			if err != nil {
-				return err
+			if rt.Flags.Offline {
+				return app.ErrOffline
 			}
-			var v vpcInfo
-			if vpc == "" {
-				prefer, _ := rt.ResourceName("aliyun_vpc", "", map[string]string{"region": s.region})
-				v, err = pickVPC(ctx, rt, s, "--vpc", prefer, nil)
-			} else {
-				v, err = resolveVPC(ctx, s, vpc)
-			}
+			// The group goes to the account of its VPC.
+			s, v, err := openVPCOrPick(ctx, rt, region, vpc, "--vpc", nil)
 			if err != nil {
 				return err
 			}

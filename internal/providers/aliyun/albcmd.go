@@ -765,14 +765,15 @@ too, with the listeners.`,
                   <zone-id>:<vswitch-id>:<eip-allocation-id>
 The two EIPs must be of the same line type (ISP).`,
 			`On a terminal:
-  A missing name is asked for, a missing --vpc is chosen from the
-  VPCs, and each missing --zone-mapping from the vSwitches and the
-  idle EIPs.`,
+  A missing --vpc is chosen from the VPCs of every enabled account, a
+  missing name is asked for, and each missing --zone-mapping is chosen
+  from the vSwitches and the idle EIPs.`,
 			`In scripts:
   <name>, --vpc and both --zone-mapping are required (exit code 2
   without them); nothing is created.`,
-			`A name that a load balancer of the region already has is refused.
---wait waits until the load balancer is active, about 45 seconds.`),
+			`The load balancer goes to the account of its VPC. A name that a load
+balancer of the region already has is refused. --wait waits until the
+load balancer is active, about 45 seconds.`),
 		Example: `  # two zones, each with its vSwitch and its EIP; wait until it is active
   polyctl aliyun alb load-balancer create lb-web --vpc vpc-0abc \
     --zone-mapping cn-hongkong-b:vsw-0b:eip-01 \
@@ -808,7 +809,17 @@ The two EIPs must be of the same line type (ISP).`,
 			if err != nil {
 				return err
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			if rt.Flags.Offline {
+				return app.ErrOffline
+			}
+			// The load balancer goes to the account of its VPC.
+			s, v, err := openVPCOrPick(ctx, rt, region, vpcID, "--vpc",
+				app.UsageErrf("--vpc is required, and there is no Available VPC; create does not create what it depends on, ensure does"))
+			if err != nil {
+				return err
+			}
+			vpcID = v.ID
+			sc, err := albScopeOf(ctx, s)
 			if err != nil {
 				return err
 			}
@@ -816,15 +827,6 @@ The two EIPs must be of the same line type (ISP).`,
 				if name, err = askLBName(ctx, rt, sc); err != nil {
 					return err
 				}
-			}
-			if vpcID == "" {
-				prefer, _ := rt.ResourceName("aliyun_vpc", "", map[string]string{"region": sc.region})
-				v, err := pickVPC(ctx, rt, sc.ecsScope, "--vpc", prefer,
-					app.UsageErrf("--vpc is required, and %s has no Available VPC; create does not create what it depends on, ensure does", sc.where()))
-				if err != nil {
-					return err
-				}
-				vpcID = v.ID
 			}
 			if len(zones) < 2 {
 				if zones, err = askZoneMappings(ctx, rt, sc, vpcID, zones); err != nil {
@@ -1783,12 +1785,13 @@ and session persistence off: "server-group update" switches them on.`,
   --vpc       the VPC of the group, <name|id>
   --protocol  HTTP or HTTPS: how the load balancer talks to the servers`,
 			`On a terminal:
-  A missing --vpc and --protocol are chosen from lists, and a missing
-  name is asked for.`,
+  A missing --vpc is chosen from the VPCs of every enabled account, a
+  missing --protocol from a list, and a missing name is asked for.`,
 			`In scripts:
   <name>, --vpc and --protocol are required (exit code 2 without
   them); nothing is created.`,
-			`A name that a server group of the VPC already has is refused.`),
+			`The group goes to the account of its VPC. A name that a server group
+of the VPC already has is refused.`),
 		Example: `  polyctl aliyun alb server-group create site-a-http \
     --vpc cn-hongkong-vpc --protocol HTTP`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
@@ -1816,17 +1819,15 @@ and session persistence off: "server-group update" switches them on.`,
 					return err
 				}
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			if rt.Flags.Offline {
+				return app.ErrOffline
+			}
+			// The group goes to the account of its VPC.
+			s, v, err := openVPCOrPick(ctx, rt, region, vpcRef, "--vpc", nil)
 			if err != nil {
 				return err
 			}
-			var v vpcInfo
-			if vpcRef == "" {
-				prefer, _ := rt.ResourceName("aliyun_vpc", "", map[string]string{"region": sc.region})
-				v, err = pickVPC(ctx, rt, sc.ecsScope, "--vpc", prefer, nil)
-			} else {
-				v, err = resolveVPC(ctx, sc.ecsScope, vpcRef)
-			}
+			sc, err := albScopeOf(ctx, s)
 			if err != nil {
 				return err
 			}
