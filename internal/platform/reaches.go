@@ -104,10 +104,12 @@ func checkWithin(ctx context.Context, name string, check ReachCheck) (ReachState
 }
 
 // ResolveReaches tells, for every profile named, the account it reaches.
-// The memo answers for a profile checked within ReachTTL; the others are
+// The memo answers for a profile checked within ReachTTL whose check
+// worked; the others, a profile whose last check failed among them, are
 // asked live with check (all of them with refresh), unless live is false
-// (--offline), several at a time. A profile whose check fails keeps the
-// account last known, with the error. The memo is written back when
+// (--offline), several at a time: a profile that failed is taken in again
+// at the first command after it works. A profile whose check fails keeps
+// the account last known, with the error. The memo is written back when
 // something was asked, without the profiles that are gone.
 func ResolveReaches(ctx context.Context, names []string, m Memo, refresh, live bool, check ReachCheck) []ReachState {
 	memo := ReadReachMemo(ctx, m)
@@ -118,7 +120,7 @@ func ResolveReaches(ctx context.Context, names []string, m Memo, refresh, live b
 		p, ok := memo[name]
 		p.Name = name
 		out[i] = p
-		if live && (refresh || !ok || now.Sub(p.CheckedAt) > ReachTTL) {
+		if live && (refresh || !ok || p.Error != "" || now.Sub(p.CheckedAt) > ReachTTL) {
 			ask = append(ask, i)
 		}
 	}
