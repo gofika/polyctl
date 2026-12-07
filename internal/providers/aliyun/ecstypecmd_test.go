@@ -263,3 +263,19 @@ func TestInstanceResizeWithSize(t *testing.T) {
 		}
 	})
 }
+
+// With two profiles, an ensure of an instance one profile holds works
+// there instead of asking for a profile.
+func TestInstanceEnsureFindsTheProfileOfTheInstance(t *testing.T) {
+	h, f, _ := sizeHarness(t, app.Flags{})
+	in := f.addVM("i-1", "site-a", instRunning, "ecs.u1-c1m2.large", "vpc-1", "vsw-b")
+	in["Cpu"], in["Memory"] = 2, 4096
+	in["EipAddress"] = map[string]any{"AllocationId": "eip-1", "IpAddress": "203.0.113.10"}
+	h.addEmptyProfile()
+	if err := h.run("ecs", "instance", "ensure", "site-a", "--type", "2H4G"); err != nil {
+		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
+	}
+	if c := changeOf(t, reportOf(t, h), "instance/site-a"); c.Action != platform.Unchanged {
+		t.Errorf("change = %+v", c)
+	}
+}
