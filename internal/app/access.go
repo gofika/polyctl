@@ -68,6 +68,14 @@ type AccessBackend interface {
 	Attach(ctx context.Context, g AccessGroup) error
 }
 
+// AccessSourceFilter is implemented by a backend whose group cannot take
+// every address family (a GCP firewall rule holds IPv4 or IPv6 ranges,
+// not both): AccessSteps passes the source through it first. An error
+// means none of the source's addresses fits.
+type AccessSourceFilter interface {
+	AccessSource(src platform.AccessSource) (platform.AccessSource, error)
+}
+
 // AccessRequest is one instance whose login port is opened.
 type AccessRequest struct {
 	Backend AccessBackend
@@ -104,6 +112,13 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 	ap := AccessPlan{Role: role, Name: role.Name(), Resource: b.Kind() + "/" + role.Name()}
 	ruleRes := ap.Resource + "/rule"
 	port := "tcp:" + strconv.Itoa(role.Port)
+	if f, ok := b.(AccessSourceFilter); ok {
+		s, err := f.AccessSource(req.Source)
+		if err != nil {
+			return nil, ap, err
+		}
+		req.Source = s
+	}
 	groups, err := b.InstanceGroups(ctx)
 	if err != nil {
 		return nil, ap, err

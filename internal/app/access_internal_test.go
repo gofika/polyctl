@@ -163,3 +163,37 @@ func TestAccessSource(t *testing.T) {
 		t.Errorf("--ip cidr = %v", err)
 	}
 }
+
+// v4Access is a fakeAccess whose group takes IPv4 ranges only.
+type v4Access struct{ *fakeAccess }
+
+func (v4Access) AccessSource(src platform.AccessSource) (platform.AccessSource, error) {
+	out := platform.AccessSource{Owner: src.Owner}
+	for _, s := range src.Sources {
+		if !strings.Contains(s, ":") {
+			out.Sources = append(out.Sources, s)
+		}
+	}
+	if len(out.Sources) == 0 {
+		return out, UsageErrf("IPv4 only")
+	}
+	return out, nil
+}
+
+func TestAccessStepsSourceFilter(t *testing.T) {
+	f := v4Access{&fakeAccess{}}
+	var plan platform.Plan
+	src := platform.AccessSource{Owner: "me@h", Sources: []string{"203.0.113.7/32", "2001:db8::1/128"}}
+	if _, err := AddAccessSteps(context.Background(), &plan, AccessRequest{Backend: f, Source: src, Instance: "instance/w", Attach: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range plan.Steps {
+		if strings.Contains(s.Desc, "2001:db8") {
+			t.Errorf("IPv6 kept: %+v", s)
+		}
+	}
+	src.Sources = []string{"2001:db8::1/128"}
+	if _, err := AddAccessSteps(context.Background(), &plan, AccessRequest{Backend: f, Source: src, Instance: "instance/w", Attach: true}); !errors.Is(err, ErrUsage) {
+		t.Errorf("IPv6 only = %v", err)
+	}
+}
