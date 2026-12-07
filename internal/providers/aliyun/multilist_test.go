@@ -307,3 +307,28 @@ func TestMultiAccountListSkipsAnAccountWithoutCredentials(t *testing.T) {
 		t.Errorf("no warning about account 1003:\n%s", h.stderr.String())
 	}
 }
+
+// A disabled account named with --account is read live by the lists that
+// cover every region too (DNS domains here), and nothing of it is cached.
+func TestMultiAccountDisabledPinnedAccountList(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, map[string]string{app.MetaDisabledAccounts: "1002"})
+	if err := h.run("dns", "domain", "list", "--account", "b"); err != nil {
+		t.Fatal(err)
+	}
+	var zones []platform.Zone
+	h.jsonOut(&zones)
+	if len(zones) != 1 || zones[0].Name != "b.example" || zones[0].Extra["account_id"] != "1002" {
+		t.Errorf("zones %+v", zones)
+	}
+	rows, err := h.db().List(t.Context(), inventory.Query{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResZone})
+	if err != nil || slices.ContainsFunc(rows, func(r inventory.Resource) bool { return rowAccount(r) == "1002" }) {
+		t.Errorf("cached %+v, %v", rows, err)
+	}
+	if err := h.run("dns", "domain", "list", "--account", "a"); err != nil {
+		t.Fatal(err)
+	}
+	h.jsonOut(&zones)
+	if len(zones) != 1 || zones[0].Name != "a.example" {
+		t.Errorf("--account a: %+v", zones)
+	}
+}
