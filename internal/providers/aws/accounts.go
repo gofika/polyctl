@@ -3,12 +3,12 @@ package aws
 import (
 	"context"
 	"slices"
-	"sort"
 	"sync"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
+	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -38,7 +38,7 @@ import (
 
 // metaDisabledAccounts is the metadata key of the disabled accounts of a
 // profile login: comma-separated account ids.
-const metaDisabledAccounts = "disabled_accounts"
+const metaDisabledAccounts = app.MetaDisabledAccounts
 
 // reach is one way to reach an AWS account: a profile of the shared files,
 // or the credentials of an sso or keys login.
@@ -140,11 +140,7 @@ func accountsOf(profiles []memoProfile) (accounts []awsAccount, unknown []memoPr
 
 // disabledAccounts returns the disabled accounts of a profile login from
 // its metadata, sorted.
-func disabledAccounts(meta map[string]string) []string {
-	out := splitAccounts(meta[metaDisabledAccounts])
-	sort.Strings(out)
-	return out
-}
+func disabledAccounts(meta map[string]string) []string { return app.DisabledAccounts(meta) }
 
 // splitAccounts splits a comma-separated list of account ids, dropping
 // blanks and repeats.

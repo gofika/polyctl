@@ -108,7 +108,7 @@ func openELBScope(ctx context.Context, rt *app.Runtime, region, ref string) (*lb
 			if rt.Flags.Profile == "" {
 				profile = profileOfAccount(ctx, rt, a.Account)
 			} else if p, err := rt.ProfileFor(platform.AWS); err == nil {
-				if l, err := loginOf(ctx, rt, p); err == nil && l.reaches(a.Account) {
+				if l, err := loginOf(ctx, rt, p); err == nil && l.Reaches(a.Account) {
 					profile = p
 				}
 			}
@@ -145,7 +145,7 @@ func profileOfAccount(ctx context.Context, rt *app.Runtime, account string) stri
 	}
 	var hits []string
 	for _, a := range accounts {
-		if l, err := loginOf(ctx, rt, a.Profile); err == nil && l.reaches(account) {
+		if l, err := loginOf(ctx, rt, a.Profile); err == nil && l.Reaches(account) {
 			hits = append(hits, a.Profile)
 		}
 	}

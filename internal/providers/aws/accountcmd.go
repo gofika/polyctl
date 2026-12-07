@@ -12,7 +12,6 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
-	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // ---------------------------------------------------------------- account
@@ -189,11 +188,11 @@ func currentAccountOf(ctx context.Context, rt *app.Runtime, profile string) (cur
 	if err != nil {
 		return currentAccount{}, l, err
 	}
-	disabled := append([]string{}, l.disabled...)
+	disabled := append([]string{}, l.Disabled...)
 	sort.Strings(disabled)
 	cur := currentAccount{Profile: profile, Method: l.method, Disabled: disabled}
 	if !l.multi() {
-		cur.Account = l.homeAccount
+		cur.Account = l.HomeAccount
 	}
 	return cur, l, nil
 }
@@ -232,61 +231,25 @@ The enabled accounts are all the others: "account list" shows them.`),
 	}
 }
 
-// accountBook is what the coverage helpers of app need to know about the
-// accounts of a profile's AWS login.
-type accountBook struct {
-	rt      *app.Runtime
-	profile string
-	rows    []accountRow
-}
+// awsAccountKind is what the shared account code needs to know of the
+// profiles an AWS login covers.
+var awsAccountKind = app.AccountKind{Platform: platform.AWS, Word: "AWS profile", Source: "the shared files",
+	Arg: "<aws-profile|account-id>", IsID: isAccountID}
 
-func (b *accountBook) Target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: b.profile}
-}
-func (*accountBook) Noun() string    { return "account" }
-func (b *accountBook) Label() string { return "aws/" + b.profile }
-func (b *accountBook) KeepOne() string {
-	return "a login needs one (to drop the login: polyctl auth logout aws --profile " + b.profile + ")"
-}
-
-// Save stores the disabled accounts in the metadata of the login.
-func (b *accountBook) Save(_ context.Context, disabled []string) error {
-	cfg, err := b.rt.ReloadConfig()
-	if err != nil {
-		return err
+// bookRows are the rows of account list as the shared account code sees
+// them.
+func bookRows(rows []accountRow) []app.AccountRow {
+	out := make([]app.AccountRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, app.AccountRow{ID: r.AccountID, Profile: r.Profile, Profiles: r.Profiles, Region: r.Region, Enabled: r.Enabled, Hidden: r.hidden})
 	}
-	a, err := cfg.Account(b.profile, platform.AWS)
-	if err != nil {
-		return fmt.Errorf("%w: %v", platform.ErrNotFound, err)
-	}
-	if a.Metadata == nil {
-		a.Metadata = map[string]string{}
-	}
-	sort.Strings(disabled)
-	if len(disabled) == 0 {
-		delete(a.Metadata, metaDisabledAccounts)
-	} else {
-		a.Metadata[metaDisabledAccounts] = strings.Join(disabled, ",")
-	}
-	if err := cfg.Save(); err != nil {
-		return err
-	}
-	_, err = b.rt.ReloadConfig()
-	return err
-}
-
-func (b *accountBook) Render(ctx context.Context) error {
-	cur, _, err := currentAccountOf(ctx, b.rt, b.profile)
-	if err != nil {
-		return err
-	}
-	return renderCurrentAccount(b.rt, cur)
+	return out
 }
 
 // accountLogin opens the profile login of a command that changes its
 // accounts, with its rows (live, or from the memo with --offline). A login
 // made with SSO or access keys has one account: nothing to choose.
-func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*accountBook, app.Coverage, error) {
+func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*app.AccountBook, app.Coverage, error) {
 	profile, err := rt.ProfileFor(platform.AWS)
 	if err != nil {
 		return nil, app.Coverage{}, err
@@ -299,63 +262,30 @@ func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*accountBo
 		return nil, app.Coverage{}, fmt.Errorf("%w: account %s: the %s login of aws/%s works on its one account; log in with an AWS profile (polyctl auth login aws --method profile) to work on several",
 			platform.ErrNotSupported, verb, l.method, profile)
 	}
-	b := &accountBook{rt: rt, profile: profile}
+	b := &app.AccountBook{Kind: awsAccountKind, RT: rt, Profile: profile, Show: func(ctx context.Context) error {
+		cur, _, err := currentAccountOf(ctx, rt, profile)
+		if err != nil {
+			return err
+		}
+		return renderCurrentAccount(rt, cur)
+	}}
 	if rt.Flags.Offline {
-		for _, a := range l.accounts {
-			b.rows = append(b.rows, accountRow{AccountID: a.ID, Profile: a.Profile, Profiles: profilesOf(a), Region: a.Region,
-				Enabled: !slices.Contains(l.disabled, a.ID)})
+		for _, a := range l.Accounts {
+			b.Rows = append(b.Rows, app.AccountRow{ID: a.ID, Profile: a.Profile, Profiles: profilesOf(a), Region: a.Region,
+				Enabled: !slices.Contains(l.Disabled, a.ID)})
 		}
 	} else {
 		c, err := openLogin(ctx, rt)
 		if err != nil {
 			return nil, app.Coverage{}, err
 		}
-		if b.rows, err = accountRows(ctx, rt, c); err != nil {
+		rows, err := accountRows(ctx, rt, c)
+		if err != nil {
 			return nil, app.Coverage{}, err
 		}
+		b.Rows = bookRows(rows)
 	}
 	return b, app.Coverage{Disabled: cur.Disabled}, nil
-}
-
-// accountRefs turns the AWS profiles and account ids a command names into
-// account ids, by the rows of the login. A name no row knows is not found;
-// an account id is taken as it is (a disabled one may be unreachable).
-func (b *accountBook) accountRefs(refs []string) ([]string, error) {
-	var out []string
-	for _, ref := range refs {
-		ref = strings.TrimSpace(ref)
-		id := ""
-		for _, r := range b.rows {
-			if r.Profile == ref || slices.Contains(r.Profiles, ref) {
-				id = r.AccountID
-			}
-		}
-		if id == "" && isAccountID(ref) {
-			id = ref
-		}
-		if id == "" {
-			return nil, fmt.Errorf("%w: %s is neither an AWS profile of the shared files that reaches an account nor an account id (polyctl aws account list shows them)", platform.ErrNotFound, ref)
-		}
-		if !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	return out, nil
-}
-
-// reachable reports whether a row of the login reaches account id.
-func (b *accountBook) reachable(id string) bool {
-	return slices.ContainsFunc(b.rows, func(r accountRow) bool { return r.AccountID == id && !r.hidden })
-}
-
-// Option is an account in a pick: its id and the AWS profile used for it.
-func (b *accountBook) Option(_ context.Context, id, detail, mark string) prompt.Option {
-	for _, r := range b.rows {
-		if detail == "" && r.AccountID == id {
-			detail = r.Profile
-		}
-	}
-	return app.PlaceOption(id, detail, mark)
 }
 
 func accountEnableCmd(rt *app.Runtime) *cobra.Command {
@@ -389,35 +319,7 @@ they are. "account disable" is the opposite.`,
 			if err != nil {
 				return err
 			}
-			if len(args) == 0 {
-				items := make([]app.CoverageItem, 0, len(b.rows))
-				for _, r := range b.rows {
-					items = append(items, app.CoverageItem{ID: r.AccountID, Detail: r.Profile, Enabled: r.Enabled, Hidden: r.hidden})
-				}
-				return app.PickCoverage(ctx, rt, b, cur, items, !rt.Flags.Offline, "<aws-profile|account-id>")
-			}
-			ids, err := b.accountRefs(args)
-			if err != nil {
-				return err
-			}
-			var on []string
-			for _, id := range ids {
-				if slices.Contains(cur.Disabled, id) {
-					on = append(on, id)
-				} else if !b.reachable(id) && !rt.Flags.Offline {
-					return fmt.Errorf("%w: no AWS profile of the shared files reaches account %s: nothing to enable", platform.ErrNotFound, id)
-				}
-			}
-			if len(on) == 0 {
-				return app.NothingToDof("%s: already enabled for aws/%s", strings.Join(ids, ", "), b.profile)
-			}
-			var disabled []string
-			for _, a := range cur.Disabled {
-				if !slices.Contains(on, a) {
-					disabled = append(disabled, a)
-				}
-			}
-			return app.FinishCoverage(ctx, rt, b, cur, disabled)
+			return app.EnableAccounts(ctx, rt, b, cur, args)
 		},
 	}
 	return cmd
@@ -442,44 +344,14 @@ list instead, run "account enable" without arguments.`,
 
   # show what would change, and change nothing
   polyctl aws account disable lab --dry-run`,
-		Args: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 {
-				return app.UsageErrf(`name the accounts to disable, or choose from the list with "polyctl aws account enable"`)
-			}
-			return cobra.RangeArgs(1, 100)(cmd, args)
-		},
+		Args: app.DisableArgs(platform.AWS),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			b, cur, err := accountLogin(ctx, rt, "disable")
 			if err != nil {
 				return err
 			}
-			ids, err := b.accountRefs(args)
-			if err != nil {
-				return err
-			}
-			disabled := append([]string(nil), cur.Disabled...)
-			var off []string
-			for _, id := range ids {
-				if !slices.Contains(disabled, id) {
-					off = append(off, id)
-					disabled = append(disabled, id)
-				}
-			}
-			if len(off) == 0 {
-				return app.NothingToDof("%s: already disabled for aws/%s", strings.Join(ids, ", "), b.profile)
-			}
-			var rest []string
-			for _, r := range b.rows {
-				if r.Enabled && !r.hidden && !slices.Contains(disabled, r.AccountID) {
-					rest = append(rest, r.AccountID)
-				}
-			}
-			sort.Strings(rest)
-			if err := app.KeepOneEnabled(b, rest, !rt.Flags.Offline); err != nil {
-				return err
-			}
-			return app.FinishCoverage(ctx, rt, b, cur, disabled)
+			return app.DisableAccounts(ctx, rt, b, cur, args)
 		},
 	}
 	return cmd
