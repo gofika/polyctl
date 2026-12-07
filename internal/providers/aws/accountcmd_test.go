@@ -3,6 +3,7 @@ package aws
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -83,8 +84,14 @@ func TestAccountWritesNeedAProfileLogin(t *testing.T) {
 	h.setMeta(metaMethod, methodKeys, metaAWSProfile, "")
 	h.rt.Flags.Profile = "lab"
 	defer func() { h.rt.Flags.Profile = "" }()
-	if err := h.run("account", "disable", acctProd); !errors.Is(err, platform.ErrNotSupported) {
+	err := h.run("account", "disable", acctProd)
+	if !errors.Is(err, platform.ErrNotSupported) {
 		t.Errorf("disable with a keys login = %v, want not supported", err)
+	}
+	// The hint names a command that runs: auth login takes the method
+	// through --set.
+	if err == nil || !strings.Contains(err.Error(), "polyctl auth login aws --set method=profile") {
+		t.Errorf("hint of %v, want the --set method=profile login", err)
 	}
 }
 
