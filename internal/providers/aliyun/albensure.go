@@ -182,13 +182,14 @@ left alone: you can run it again at any time.`,
   - the listeners http:80 and https:443, or those of --listener; an
     HTTPS listener that exists gets the certificate when it differs`,
 			`What it needs:
-  --service  the name or the id of the ECS instance
+  --service  the name or the id of the ECS instance; the load balancer
+             is in its account
   A certificate for HTTPS: --cert <id>, else the latest valid one
   uploaded to CAS for the domain. ensure never issues one: see
   "polyctl cert ensure" and "aliyun cas certificate upload".`,
 			`On a terminal:
   A missing <domain> is asked for, and a missing --service is chosen
-  from the running instances.`,
+  from the running instances of every enabled account.`,
 			`In scripts:
   <domain> and --service are required (exit code 2 without them).`,
 			`DNS is not written: the last row names the addresses to point <domain>
@@ -232,25 +233,19 @@ to, for "polyctl dns ensure".`),
 			if strings.Contains(domain, "*") {
 				return app.UsageErrf("%q: a wildcard domain makes no load balancer name; give the bare domain (%s)", args[0], strings.TrimPrefix(strings.TrimPrefix(domain, "*"), "."))
 			}
-			if service == "" {
+			picked := service == ""
+			if picked {
 				if !rt.Interactive() {
 					return app.UsageErrf("--service is required: name the ECS instance behind the load balancer")
 				}
-				// The Running instances: the load balancer follows the VPC
-				// of the one chosen.
-				prof, err := rt.ProfileFor(platform.Aliyun)
-				if err != nil {
-					return err
-				}
-				reg, err := resolveRegion(rt, prof, region)
-				if err != nil {
-					return err
-				}
-				picked, err := instanceArg(ctx, rt, nil, reg, "Running aliyun instance", statusIn(instRunning))
+				// The Running instances of every profile and enabled
+				// account: the load balancer follows the account and the
+				// VPC of the one chosen.
+				ids, err := instanceArg(ctx, rt, nil, region, "Running aliyun instance", statusIn(instRunning))
 				if err != nil {
 					return app.RequiredPick(err, "--service")
 				}
-				service = picked[0]
+				service = ids[0]
 			}
 			if eips != albEIPCount {
 				return app.UsageErrf("--eips must be %d (one per zone of a dual-zone load balancer), got %d", albEIPCount, eips)
@@ -268,7 +263,27 @@ to, for "polyctl dns ensure".`),
 			if err != nil {
 				return err
 			}
-			sc, err := openALBScope(ctx, rt, region)
+			if rt.Flags.Offline {
+				return app.ErrOffline
+			}
+			// The load balancer is in the profile, the account and the
+			// region of the instance, which hold its VPC: the one picked
+			// (its inventory row), else the one --service names, found in
+			// --region, else in the region of each account.
+			var s *ecsScope
+			var inst *Instance
+			if picked {
+				s, inst, err = openInstance(ctx, rt, region, service)
+			} else {
+				s, err = openFinding(ctx, rt, region, "instance", service, func(ctx context.Context, s *ecsScope) error {
+					_, err := resolveInstanceIn(ctx, s, service)
+					return err
+				}, platform.ResInstance)
+			}
+			if err != nil {
+				return err
+			}
+			sc, err := albScopeOf(ctx, s)
 			if err != nil {
 				return err
 			}
@@ -281,7 +296,7 @@ to, for "polyctl dns ensure".`),
 					return app.UsageErrf("--zones takes two zones (a dual-zone load balancer), got %d", len(zoneWants))
 				}
 			}
-			e := &albEnsure{rt: rt, sc: sc, domain: domain, service: service, wants: wants, certFlag: cert, groupFlag: groupFlag,
+			e := &albEnsure{rt: rt, sc: sc, domain: domain, service: service, inst: inst, wants: wants, certFlag: cert, groupFlag: groupFlag,
 				vpcRef: vpcRef, zones: zoneWants, httpsBackend: httpsBackend, wait: wait, timeout: timeout}
 			if err := e.observe(ctx); err != nil {
 				return err
@@ -376,8 +391,10 @@ func (e *albEnsure) observe(ctx context.Context) error {
 		return err
 	}
 	e.lbName = name
-	if e.inst, err = resolveInstanceIn(ctx, sc.ecsScope, e.service); err != nil {
-		return err
+	if e.inst == nil {
+		if e.inst, err = resolveInstanceIn(ctx, sc.ecsScope, e.service); err != nil {
+			return err
+		}
 	}
 	if e.inst.VpcID == "" {
 		return fmt.Errorf("instance %s is in no VPC: an ALB server group holds VPC instances only", e.inst.ID)

@@ -82,3 +82,17 @@ func addDefaultVPCs(fakes map[string]netFakes) {
 	fakes["LTAIa"].net.addVPCFull("vpc-da", "cn-beijing-vpc", "10.1.0.0/16", false)
 	fakes["LTAIb"].net.addVPCFull("vpc-db", "cn-shanghai-vpc", "10.1.0.0/16", false)
 }
+
+// load-balancer ensure works in the account of --service, which holds the
+// VPC of the load balancer: no account is asked for (exit code 5 in
+// scripts before).
+func TestMultiAccountALBEnsureFollowsTheInstance(t *testing.T) {
+	h, fakes := twoAccountNet(t, app.Flags{NonInteractive: true, DryRun: true})
+	fakes["LTAIb"].net.addInstance("i-b", "site-b", "vpc-b")
+	if err := h.run("alb", "load-balancer", "ensure", "example.com", "--service", "site-b", "--listener", "http:80"); err != nil {
+		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
+	}
+	if out := h.stdout.String(); !strings.Contains(out, "lb-example-com") {
+		t.Errorf("stdout = %s", out)
+	}
+}
