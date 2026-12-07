@@ -20,7 +20,8 @@ import (
 
 // resolveECSInstance finds the instance ref names (an id, i-..., or a
 // name) and opens the account that holds it in its region. With region,
-// the selected profile is asked directly in that region. Otherwise the
+// every enabled account of every profile is asked directly in that region
+// (openFinding). Otherwise the
 // inventory tells which account and region hold it (one sync of the stale
 // accounts when none does; several matches are ambiguous, exit code 5),
 // and the instance is then read live there: by id, or by name when the
@@ -35,7 +36,10 @@ func resolveECSInstance(ctx context.Context, rt *app.Runtime, ref, region string
 		return nil, nil, app.ErrOffline
 	}
 	if region != "" {
-		s, err := openECSScope(ctx, rt, region)
+		s, err := openFinding(ctx, rt, region, "instance", ref, func(ctx context.Context, s *ecsScope) error {
+			_, err := findInstanceIn(ctx, s, ref)
+			return err
+		})
 		if err != nil {
 			return nil, nil, err
 		}
