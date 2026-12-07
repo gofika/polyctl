@@ -355,10 +355,11 @@ records and nameservers.`,
 				res.Zones = append(res.Zones, z)
 				accounts = append(accounts, account)
 			}
-			if cached {
-				rt.Infof("%s via aws/%s (local inventory)", output.Count(len(res.Zones), "hosted zone", "hosted zones"), profName)
+			title := ""
+			if len(res.Zones) > 0 {
+				title = listTitle(len(res.Zones), "hosted zone", "hosted zones", "aws/"+profName, cached)
 			}
-			return rt.Render(res, func() output.Grid { return view.withAccounts(zoneGrid(res.Zones), accounts) })
+			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(zoneGrid(res.Zones), accounts) })
 		},
 	}
 }
@@ -959,10 +960,11 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				res.Domains = append(res.Domains, d)
 				accounts = append(accounts, account)
 			}
-			if cached {
-				rt.Infof("%s via aws/%s (local inventory)", output.Count(len(res.Domains), "registered domain", "registered domains"), profName)
+			title := ""
+			if len(res.Domains) > 0 {
+				title = listTitle(len(res.Domains), "registered domain", "registered domains", "aws/"+profName, cached)
 			}
-			return rt.Render(res, func() output.Grid { return view.withAccounts(domainGrid(res.Domains), accounts) })
+			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(domainGrid(res.Domains), accounts) })
 		},
 	}
 }
