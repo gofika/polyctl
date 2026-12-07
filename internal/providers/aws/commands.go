@@ -51,7 +51,31 @@ reads them from AWS again.`),
 			addAccountFlag(rt, sub)
 		}
 	}
+	askFlags(rt, cmd)
 	return cmd
+}
+
+// askFlags sets what a flag given without its value lists on a terminal
+// (app.BareFlags): --region the enabled regions; the flags a create asks
+// for when they are missing are asked for by the create.
+func askFlags(rt *app.Runtime, root *cobra.Command) {
+	rt.SetFlagAsker(root, "region", rt.RegionAsker(platform.AWS, func(ctx context.Context, profile string) ([]string, string, error) {
+		c, err := openProfile(ctx, rt, profile)
+		if err != nil {
+			return nil, "", err
+		}
+		regions, err := c.enabledRegions(ctx)
+		return regions, c.region, err
+	}, func(r inventory.Resource) string {
+		_, region := locationOf(r.ParentID)
+		return region
+	}))
+	app.AskFlags(root, "ec2 instance create", "region=region", "subnet=subnet_id", "type=instance_type", "key-pair=key_name")
+	app.AskFlags(root, "ec2 volume create", "az")
+	app.AskFlags(root, "ec2 security-group create", "vpc=vpc_id")
+	app.AskFlags(root, "elbv2 load-balancer create", "type", "subnet")
+	app.AskFlags(root, "elbv2 target-group create", "vpc=vpc_id")
+	app.AskFlags(root, "rds instance create", "region=region", "az")
 }
 
 // openClient opens the AWS client for the selected profile: the client of
