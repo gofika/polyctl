@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/creds"
+	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -170,5 +171,22 @@ func TestMultiAccountOneAccountCommands(t *testing.T) {
 	})
 	if err := one.run("ecs", "image", "latest"); !errors.Is(err, platform.ErrNotFound) || !slices.Equal(keys, []string{"LTAIb@cn-shanghai"}) {
 		t.Errorf("only enabled: %v, keys %v", err, keys)
+	}
+}
+
+// A disabled account named with --account is read live and not cached.
+func TestMultiAccountDisabledPinnedIsNotCached(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, map[string]string{app.MetaDisabledAccounts: "1002"})
+	if err := h.run("ecs", "instance", "list", "--account", "b"); err != nil {
+		t.Fatal(err)
+	}
+	var got instanceList
+	h.jsonOut(&got)
+	if len(got.Instances) != 1 || got.Instances[0].ID != "i-LTAIb" {
+		t.Errorf("instances %+v", got.Instances)
+	}
+	rows, err := h.db().List(t.Context(), inventory.Query{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResInstance})
+	if err != nil || len(rows) != 0 {
+		t.Errorf("cached %+v, %v", rows, err)
 	}
 }
