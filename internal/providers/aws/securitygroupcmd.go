@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gofika/polyctl/internal/app"
-	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
@@ -64,9 +63,8 @@ func (s *sgScope) where() string { return placeOf(s.c, s.profile, s.region) }
 
 // openSGScope opens the account of a command acting on an existing group.
 // For an sg- id without --region, the inventory tells which account (and
-// region) of the selected logins holds the group when exactly one does,
-// and when none does every enabled account of a login of several accounts
-// is asked live. A name is looked for in every enabled account of the
+// region) of the selected logins holds the group when exactly one does.
+// Otherwise a name or id is looked for in every enabled account of the
 // login (findAccount), each in its region (or --region); without a ref
 // the account is chosen as for a create. --account names the account.
 func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgScope, error) {
@@ -82,12 +80,7 @@ func openSGScope(ctx context.Context, rt *app.Runtime, ref, region string) (*sgS
 	if err != nil {
 		return nil, err
 	}
-	if looksLikeGroupID(ref) && region == "" && c.multi() {
-		if s := sgScopeLive(ctx, rt, prof.Name, ref); s != nil {
-			return s, nil
-		}
-	}
-	if c.multi() && !looksLikeGroupID(ref) {
+	if c.multi() {
 		if ref == "" {
 			c, err = newAccount(ctx, rt, c, "the security group")
 		} else {
@@ -169,32 +162,6 @@ func sgScopeFromInventory(ctx context.Context, rt *app.Runtime, id string) *sgSc
 		return nil
 	}
 	return &sgScope{c: sc.c, profile: hits[0].profile, region: sc.c.regionOr(hits[0].region)}
-}
-
-// sgScopeLive asks every enabled account of the login of profile, in the
-// region of each, for the group id: the account that has it, nil when
-// none (or several) does.
-func sgScopeLive(ctx context.Context, rt *app.Runtime, profile, id string) *sgScope {
-	scopes, err := scopesOf(ctx, rt, []config.AccountRef{{Profile: profile, Platform: platform.AWS}})
-	if err != nil {
-		return nil
-	}
-	var found []*sgScope
-	for _, sc := range scopes {
-		region := sc.c.regionOr("")
-		got, err := sc.c.FindSecurityGroups(ctx, region, id, "")
-		if err != nil {
-			rt.Infof("warning: looking up security group %s in %s: %v", id, sc, err)
-			continue
-		}
-		if len(got) > 0 {
-			found = append(found, &sgScope{c: sc.c, profile: profile, region: region})
-		}
-	}
-	if len(found) != 1 {
-		return nil
-	}
-	return found[0]
 }
 
 // lookupVPC is the VPC a name is looked up in: --vpc, else

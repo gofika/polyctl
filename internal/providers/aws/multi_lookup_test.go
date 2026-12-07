@@ -63,6 +63,24 @@ func TestSecurityGroupIDIsFoundInItsAccount(t *testing.T) {
 	}
 }
 
+func TestSecurityGroupIDWithRegionIsFoundInItsAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	h.prod.mu.Lock()
+	h.prod.sg.init()
+	h.prod.sg.byRegion["eu-west-1"] = append(h.prod.sg.byRegion["eu-west-1"], &fakeSG{id: "sg-0bbbbbbbbbbbbbbb2", name: "api", vpc: "vpc-0b", desc: "api"})
+	h.prod.mu.Unlock()
+	h.rt.Flags.Profile = "lab"
+	defer func() { h.rt.Flags.Profile = "" }()
+	s, err := openSGScope(context.Background(), h.rt, "sg-0bbbbbbbbbbbbbbb2", "eu-west-1")
+	if err != nil || s.target().Account != acctProd || s.region != "eu-west-1" {
+		t.Fatalf("id --region scope = %+v, %v", s, err)
+	}
+	// An id no enabled account holds is not found.
+	if _, err = openSGScope(context.Background(), h.rt, "sg-0ccccccccccccccc3", "eu-west-1"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("unknown id = %v, want not found", err)
+	}
+}
+
 func TestLoadBalancerLookupSearchesEveryAccount(t *testing.T) {
 	h := newMultiHarness(t, app.Flags{})
 	arn := "arn:aws:elasticloadbalancing:eu-west-1:" + acctProd + ":loadbalancer/app/api-lb/1"
