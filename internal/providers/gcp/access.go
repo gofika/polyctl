@@ -288,8 +288,15 @@ func existingAccess(rt *app.Runtime, l *locatedInstance) (*gceAccess, error) {
 			sas = append(sas, s.Email)
 		}
 	}
+	// A Shared VPC network belongs to its host project, whose firewall
+	// rules polyctl does not read or write from the instance's project.
+	network := l.inst.NetworkInterfaces[0].Network
+	if p := projectOfURL(network); p != "" && p != l.c.project {
+		return nil, fmt.Errorf("%w: instance %s is on network %s of project %s (Shared VPC), and polyctl opens the login port only in a network of the instance's own project %s: open it with a firewall rule of %s",
+			platform.ErrNotSupported, l.label(), lastSegment(network), p, l.c.project, p)
+	}
 	windows := instanceWindows(l.inst)
-	return &gceAccess{rt: rt, c: l.c, profile: l.profile, zone: l.zone, network: lastSegment(l.inst.NetworkInterfaces[0].Network),
+	return &gceAccess{rt: rt, c: l.c, profile: l.profile, zone: l.zone, network: lastSegment(network),
 		role: platform.BastionRoleFor(windows), inst: l.inst, tags: tags, serviceAccounts: sas, timeout: app.DefaultWaitTimeout}, nil
 }
 
@@ -326,4 +333,15 @@ its other tags. The rule takes IPv4 addresses only.`,
 				Windows: be.role == platform.BastionRDP, Backend: be}, nil
 		},
 	})
+}
+
+// projectOfURL is the project of a resource URL or path
+// (".../projects/<p>/global/networks/<n>"), "" when it names none.
+func projectOfURL(u string) string {
+	_, rest, ok := strings.Cut(u, "projects/")
+	if !ok {
+		return ""
+	}
+	p, _, _ := strings.Cut(rest, "/")
+	return p
 }

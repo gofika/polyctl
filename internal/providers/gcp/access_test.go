@@ -286,3 +286,17 @@ func TestInstanceAccessCommand(t *testing.T) {
 		t.Errorf("rdp rule = %+v", fw)
 	}
 }
+
+// An instance on a Shared VPC network of another project is refused
+// before anything is read or written in the instance's project.
+func TestInstanceAccessSharedVPC(t *testing.T) {
+	h, _ := accessHarness(t, app.Flags{}, nil)
+	in := h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "203.0.113.10")
+	h.gce.mu.Lock()
+	in.NetworkInterfaces[0].Network = apiBase + "projects/host/global/networks/default"
+	h.gce.mu.Unlock()
+	err := h.run("compute", "instance", "access", "web-1")
+	if !errors.Is(err, platform.ErrNotSupported) || !strings.Contains(err.Error(), "Shared VPC") || len(h.gce.writes()) != 0 {
+		t.Errorf("shared VPC = %v, writes %v", err, h.gce.writes())
+	}
+}
