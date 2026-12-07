@@ -2,6 +2,7 @@ package aliyun
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -145,12 +146,20 @@ func regionalRows(ctx context.Context, rt *app.Runtime, prof, flagRegion string,
 	cached = true
 	for _, s := range sets {
 		set := inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: typ, Scope: parentOf(s.account, s.region)}
-		got, fromCache, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
-			if s.c == nil {
-				return nil, app.ErrOffline
-			}
-			return s.c.stamp(fetch(ctx, s.c, s.region))
-		})
+		var got []inventory.Resource
+		fromCache := false
+		if slices.Contains(l.Disabled, s.account) {
+			// A disabled account named with --account: read live, and
+			// nothing of it is cached.
+			got, err = liveRows(ctx, prof, s, fetch)
+		} else {
+			got, fromCache, err = rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
+				if s.c == nil {
+					return nil, app.ErrOffline
+				}
+				return s.c.stamp(fetch(ctx, s.c, s.region))
+			})
+		}
 		if err != nil {
 			if errors.Is(err, prompt.ErrAborted) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return nil, false, nil, err
@@ -172,6 +181,27 @@ func regionalRows(ctx context.Context, rt *app.Runtime, prof, flagRegion string,
 		return nil, false, nil, first
 	}
 	return rows, cached && answered > 0, regions, nil
+}
+
+// liveRows reads the rows of one account and region without the
+// inventory, as rows of profile.
+func liveRows(ctx context.Context, prof string, s accountSet, fetch func(ctx context.Context, c *client, region string) ([]platform.Resource, error)) ([]inventory.Resource, error) {
+	if s.c == nil {
+		return nil, app.ErrOffline
+	}
+	res, err := s.c.stamp(fetch(ctx, s.c, s.region))
+	if err != nil && platform.AsRegionSyncError(err) == nil {
+		return nil, err
+	}
+	out := make([]inventory.Resource, 0, len(res))
+	for _, r := range res {
+		data, err := json.Marshal(r.Data)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, inventory.Resource{Platform: platform.Aliyun, Profile: prof, Type: r.Type, ID: r.ID, Name: r.Name, ParentID: r.ParentID, Data: data})
+	}
+	return out, nil
 }
 
 // accountRows reads the cached rows of an unscoped list of type typ (zones,
