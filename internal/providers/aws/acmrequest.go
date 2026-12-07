@@ -93,45 +93,90 @@ it through them. On Cloudflare they must not be proxied.`),
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
-			profile, err := rt.ProfileFor(platform.AWS)
-			if err != nil {
-				return err
-			}
-			settings, err := acmDefaults(rt, profile)
-			if err != nil {
-				return err
-			}
-			alg := settings.keyAlgorithm
-			if cmd.Flags().Changed("key-algorithm") {
-				var ok bool
-				if alg, ok = canonicalKeyAlgorithm(keyAlgorithm); !ok {
-					return app.UsageErrf("--key-algorithm %q: expected one of %s", keyAlgorithm, strings.Join(acmKeyAlgorithms, ", "))
+			// What is requested follows the defaults of the profile:
+			// the key algorithm, and whether the certificate is a
+			// wildcard one.
+			specOf := func(profile string) (alg, primary string, names []string, err error) {
+				settings, err := acmDefaults(rt, profile)
+				if err != nil {
+					return "", "", nil, err
 				}
+				alg = settings.keyAlgorithm
+				if cmd.Flags().Changed("key-algorithm") {
+					var ok bool
+					if alg, ok = canonicalKeyAlgorithm(keyAlgorithm); !ok {
+						return "", "", nil, app.UsageErrf("--key-algorithm %q: expected one of %s", keyAlgorithm, strings.Join(acmKeyAlgorithms, ", "))
+					}
+				}
+				wild := settings.wildcard
+				if cmd.Flags().Changed("wildcard") {
+					wild = wildcard
+				}
+				if starred && cmd.Flags().Changed("wildcard") && !wildcard {
+					return "", "", nil, app.UsageErrf("%s asks for a wildcard certificate, which contradicts --wildcard=false", args[0])
+				}
+				wild = wild || starred
+				primary, names = domain, []string{}
+				if wild {
+					primary, names = "*."+domain, []string{domain}
+				}
+				implicit := append([]string{primary}, names...)
+				for _, s := range sans {
+					s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
+					if err := checkCertName("--san", s); err != nil {
+						return "", "", nil, err
+					}
+					if slices.Contains(implicit, s) {
+						return "", "", nil, app.UsageErrf("--san %s is already a name of the certificate (%s)", s, strings.Join(implicit, ", "))
+					}
+					if !slices.Contains(names, s) {
+						names = append(names, s)
+					}
+				}
+				return alg, primary, names, nil
 			}
-			wild := settings.wildcard
-			if cmd.Flags().Changed("wildcard") {
-				wild = wildcard
+			// A flag or a default that does not fit stops the command
+			// before anything is read.
+			profiles, err := rt.ListProfiles(platform.AWS)
+			if err != nil {
+				return err
 			}
-			if starred && cmd.Flags().Changed("wildcard") && !wildcard {
-				return app.UsageErrf("%s asks for a wildcard certificate, which contradicts --wildcard=false", args[0])
-			}
-			wild = wild || starred
-			primary, names := domain, []string{}
-			if wild {
-				primary, names = "*."+domain, []string{domain}
-			}
-			implicit := append([]string{primary}, names...)
-			for _, s := range sans {
-				s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
-				if err := checkCertName("--san", s); err != nil {
+			for _, p := range profiles {
+				if _, _, _, err := specOf(p); err != nil {
 					return err
 				}
-				if slices.Contains(implicit, s) {
-					return app.UsageErrf("--san %s is already a name of the certificate (%s)", s, strings.Join(implicit, ", "))
+			}
+			regionFlag := region
+			// An account holds an equivalent certificate: one of primary,
+			// of alg, pending or issued.
+			holding := func(alg, primary string) func(ctx context.Context, ac *client) (bool, error) {
+				return func(ctx context.Context, ac *client) (bool, error) {
+					certs, err := ac.ListCertificates(ctx, platform.CertificateFilter{Region: ac.regionOr(regionFlag), KeyTypes: []string{alg}, Statuses: []string{acmPendingValidation, acmIssued}})
+					return slices.ContainsFunc(certs, func(e platform.Certificate) bool {
+						return e.Type == acmAmazonIssued && strings.EqualFold(e.Domain, primary)
+					}), err
 				}
-				if !slices.Contains(names, s) {
-					names = append(names, s)
+			}
+			// The certificate is reused in the profile that has one, with
+			// the defaults of that profile; a new one goes to the profile
+			// a create goes to.
+			profile, err := rt.ProfileEnsuring(ctx, platform.AWS, "certificate", domain, func(ctx context.Context) (bool, error) {
+				p, err := rt.ProfileFor(platform.AWS)
+				if err != nil {
+					return false, err
 				}
+				alg, primary, _, err := specOf(p)
+				if err != nil {
+					return false, err
+				}
+				return heldInProfile(rt, holding(alg, primary))(ctx)
+			})
+			if err != nil {
+				return err
+			}
+			alg, primary, names, err := specOf(profile)
+			if err != nil {
+				return err
 			}
 			c, err := openProfile(ctx, rt, profile)
 			if err != nil {
@@ -139,13 +184,7 @@ it through them. On Cloudflare they must not be proxied.`),
 			}
 			// An equivalent certificate is reused in the account that has
 			// one; a new one goes to the account a create goes to.
-			regionFlag := region
-			if c, err = ensureAccount(ctx, rt, c, "certificate", primary, func(ctx context.Context, ac *client) (bool, error) {
-				certs, err := ac.ListCertificates(ctx, platform.CertificateFilter{Region: ac.regionOr(regionFlag), KeyTypes: []string{alg}, Statuses: []string{acmPendingValidation, acmIssued}})
-				return slices.ContainsFunc(certs, func(e platform.Certificate) bool {
-					return e.Type == acmAmazonIssued && strings.EqualFold(e.Domain, primary)
-				}), err
-			}); err != nil {
+			if c, err = ensureAccount(ctx, rt, c, "certificate", primary, holding(alg, primary)); err != nil {
 				return err
 			}
 			region = c.regionOr(region)
