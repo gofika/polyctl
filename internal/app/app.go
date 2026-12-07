@@ -36,8 +36,9 @@ type Flags struct {
 	// Project pins the Google Cloud project of one call (--project on the
 	// gcp dns and gcp compute commands). No other platform reads it.
 	Project string
-	// Account is --account of the cloudflare resource commands (zones,
-	// dns, cache, rules, r2). No other platform reads it.
+	// Account is --account of the commands of a platform whose login
+	// covers several accounts (cloudflare zones, dns, cache, rules and r2;
+	// the aws resource commands): the account of one call.
 	Account   string
 	Refresh   bool
 	Offline   bool

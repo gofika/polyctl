@@ -22,42 +22,16 @@ import (
 // --account names. A disabled account is read live: nothing of it is stored
 // in the inventory.
 
-// accountFlag is the value of --account: an account id or name.
-type accountFlag struct{ v *string }
-
-func (f accountFlag) String() string {
-	if f.v == nil {
-		return ""
-	}
-	return *f.v
-}
-func (f accountFlag) Type() string { return "string" }
-func (f accountFlag) Set(s string) error {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return errors.New("an account id or name is required")
-	}
-	*f.v = s
-	return nil
-}
-
 // accountFlagHelp is the usage text of --account.
 const accountFlagHelp = "work in this Cloudflare account only, <name|id>; it may be a disabled one"
 
-// addAccountFlag adds --account to a command and everything below it. A
-// command tree built without a runtime (to inspect it) gets a flag nothing
-// reads.
+// addAccountFlag adds --account to a command and everything below it.
 func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) {
-	v := new(string)
-	if rt != nil {
-		rt.Flags.Account = ""
-		v = &rt.Flags.Account
-	}
-	cmd.PersistentFlags().Var(accountFlag{v}, "account", accountFlagHelp)
+	app.AddAccountFlag(rt, cmd, accountFlagHelp)
 }
 
 // pinnedAccount is the value of --account, "" when the flag was not given.
-func pinnedAccount(rt *app.Runtime) string { return strings.TrimSpace(rt.Flags.Account) }
+func pinnedAccount(rt *app.Runtime) string { return rt.PinnedAccount() }
 
 // loginAccounts returns the default account, its name and the disabled
 // accounts of a profile's Cloudflare login, from the config. The default is
