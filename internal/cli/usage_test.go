@@ -32,7 +32,7 @@ func TestAuthLoginRejectsUnknownSetKeys(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"aliyun", "--set", "from_cli=prod"}, `unknown login option "from_cli" for aliyun (valid: access_key_id, access_key_secret, region, site, aliyun_profile)`},
+		{[]string{"aliyun", "--set", "from_cli=prod"}, `unknown login option "from_cli" for aliyun (valid: method, access_key_id, access_key_secret, region, site, aliyun_profile)`},
 		{[]string{"aliyun", "--set", "access_key_id=LTAIone", "--set", "from_cli=-"}, `unknown login option "from_cli" for aliyun`},
 		{[]string{"namecom", "--set", "user=alice"}, `unknown login option "user" for namecom (valid: username, token, env)`},
 		{[]string{"aws", "--set", "profile=dev"}, `unknown login option "profile" for aws`},

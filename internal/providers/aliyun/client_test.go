@@ -743,7 +743,7 @@ func TestLoginFromCLIVerifiesAndFillsMetadata(t *testing.T) {
 	if res.Secret[secretKeyID] != "LTAIwork00000001" || res.Secret[secretKeySecret] != "s-work" {
 		t.Errorf("secret = %v", res.Secret)
 	}
-	want := map[string]string{metaMethod: "access_key", metaRegion: "cn-shenzhen", metaSite: siteIntl, metaAccountID: "42", metaPrincipal: "acs:ram::42:user/dev", metaKeyPrefix: "LTAIwork"}
+	want := map[string]string{metaMethod: methodCLIProfile, metaCLIProfile: "work", metaRegion: "cn-shenzhen", metaSite: siteIntl, metaAccountID: "42", metaPrincipal: "acs:ram::42:user/dev", metaKeyPrefix: "LTAIwork"}
 	for k, v := range want {
 		if res.Metadata[k] != v {
 			t.Errorf("metadata[%s] = %q, want %q", k, res.Metadata[k], v)
