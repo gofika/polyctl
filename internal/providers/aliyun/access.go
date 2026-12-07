@@ -38,9 +38,22 @@ type ecsAccess struct {
 	instanceID, label string
 	// ruleIDs are the rule ids of each source of the group FindGroup read.
 	ruleIDs map[string][]string
+	// ipv6 says the instance has an IPv6 address (polyctl creates none).
+	ipv6 bool
 }
 
-var _ app.AccessBackend = (*ecsAccess)(nil)
+var (
+	_ app.AccessBackend      = (*ecsAccess)(nil)
+	_ app.AccessSourceFilter = (*ecsAccess)(nil)
+)
+
+func (a *ecsAccess) AccessSource(src platform.AccessSource) (platform.AccessSource, error) {
+	label := "the new instance"
+	if a.instanceID != "" {
+		label = "instance " + a.label
+	}
+	return app.InstanceAccessSource(src, a.ipv6, label)
+}
 
 func (a *ecsAccess) Kind() string { return "security-group" }
 
@@ -255,7 +268,7 @@ func existingAccess(rt *app.Runtime, s *ecsScope, in *Instance) (*ecsAccess, err
 	}
 	vpc := in.VpcID
 	return &ecsAccess{rt: rt, s: s, vpc: func() string { return vpc }, groups: slices.Clone(in.SecurityGroupIDs),
-		count: len(in.SecurityGroupIDs), instanceID: in.ID, label: label}, nil
+		count: len(in.SecurityGroupIDs), instanceID: in.ID, label: label, ipv6: instanceHasIPv6(*in)}, nil
 }
 
 // `aliyun ecs instance access` opens the login port of an existing
@@ -289,4 +302,14 @@ polyctl:managed=true, joined next to the instance's other groups.`,
 			return &app.AccessInstance{Name: in.Name, ID: in.ID, Target: s.target(), Windows: windowsInstance(*in), Backend: be}, nil
 		},
 	})
+}
+
+// instanceHasIPv6 reports whether an instance has an IPv6 address.
+func instanceHasIPv6(in Instance) bool {
+	for _, n := range in.Interfaces {
+		if len(n.IPv6) > 0 {
+			return true
+		}
+	}
+	return false
 }

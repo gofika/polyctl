@@ -47,6 +47,7 @@ type fakeInstance struct {
 	vpc                                      string   // "" is vpc-0abc
 	sgs                                      []string // nil is [sg-0aaa]
 	nics                                     int      // network interfaces; 0 is 1
+	ipv6                                     string   // IPv6 address of the first interface
 	image, platformDetails                   string   // ImageId and PlatformDetails
 	clientToken                              string   // of the RunInstances that launched it
 }
@@ -174,7 +175,11 @@ func (in *fakeInstance) ec2() ec2types.Instance {
 		out.SecurityGroups = append(out.SecurityGroups, ec2types.GroupIdentifier{GroupId: awssdk.String(g)})
 	}
 	for i := 0; i < max(in.nics, 1); i++ {
-		out.NetworkInterfaces = append(out.NetworkInterfaces, ec2types.InstanceNetworkInterface{NetworkInterfaceId: awssdk.String(fmt.Sprintf("eni-0%d", i))})
+		ni := ec2types.InstanceNetworkInterface{NetworkInterfaceId: awssdk.String(fmt.Sprintf("eni-0%d", i))}
+		if i == 0 && in.ipv6 != "" {
+			ni.Ipv6Addresses = []ec2types.InstanceIpv6Address{{Ipv6Address: awssdk.String(in.ipv6)}}
+		}
+		out.NetworkInterfaces = append(out.NetworkInterfaces, ni)
 	}
 	if in.platform == "windows" {
 		out.Platform = ec2types.PlatformValuesWindows

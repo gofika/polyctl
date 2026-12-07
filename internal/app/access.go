@@ -76,6 +76,22 @@ type AccessSourceFilter interface {
 	AccessSource(src platform.AccessSource) (platform.AccessSource, error)
 }
 
+// InstanceAccessSource is the AccessSource of a backend whose instance
+// may have no IPv6 address (polyctl creates IPv4-only instances): without
+// one, an IPv6 entry lets nothing in and would only fill a group slot, so
+// the IPv6 addresses are dropped. instance names it in the error when
+// nothing is left (an IPv6 --ip).
+func InstanceAccessSource(src platform.AccessSource, ipv6 bool, instance string) (platform.AccessSource, error) {
+	if ipv6 {
+		return src, nil
+	}
+	out := src.WithoutIPv6()
+	if len(out.Sources) == 0 {
+		return out, UsageErrf("%s has no IPv6 address, so an IPv6 entry would let nothing in: pass an IPv4 --ip", instance)
+	}
+	return out, nil
+}
+
 // AccessRequest is one instance whose login port is opened.
 type AccessRequest struct {
 	Backend AccessBackend
