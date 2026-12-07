@@ -99,7 +99,8 @@ On a terminal:
   account): an AccessKey at a first login, the method of the account at a
   re-login. --set method, access_key_id, access_key_secret or
   aliyun_profile answers it. Then it asks for the site, the AccessKey or
-  the CLI profile (from a list), then the region.
+  the CLI profile (from a list), then the region (a CLI profile's region
+  is taken without asking).
 
 In scripts:
   Pass --set site=cn|intl and the AccessKey: with --set, in the
