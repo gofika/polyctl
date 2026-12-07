@@ -6,7 +6,13 @@
 //
 // Profile metadata keys (persisted in config.yaml, never sensitive):
 //
-//	method      always "access_key"
+//	method      "access_key" (an AccessKey typed, passed or from the
+//	            environment) or "aliyun_profile" (imported from a profile of
+//	            the aliyun CLI); configs written before the method question
+//	            hold "access_key" whatever the source of the key
+//	aliyun_profile
+//	            the aliyun CLI profile the key was imported from, with
+//	            method "aliyun_profile"
 //	region      default region id used for ECS and signing (e.g. cn-hangzhou)
 //	site        the account's site, "cn" (China site, aliyun.com) or "intl"
 //	            (international site, alibabacloud.com); chosen at login, and
@@ -47,15 +53,20 @@ const (
 	DefaultRegion = "cn-hangzhou"
 	accessKeyURL  = "https://ram.console.aliyun.com/manage/ak"
 
-	metaMethod    = "method"
-	metaRegion    = "region"
-	metaSite      = "site"
-	metaAccountID = "account_id"
-	metaPrincipal = "principal"
-	metaKeyPrefix = "key_prefix"
+	metaMethod = "method"
+	// metaCLIProfile is the aliyun CLI profile an imported key came from.
+	metaCLIProfile = optCLIProfile
+	metaRegion     = "region"
+	metaSite       = "site"
+	metaAccountID  = "account_id"
+	metaPrincipal  = "principal"
+	metaKeyPrefix  = "key_prefix"
 
 	secretKeyID     = "access_key_id"
 	secretKeySecret = "access_key_secret"
+
+	methodAccessKey  = "access_key"
+	methodCLIProfile = "aliyun_profile"
 )
 
 type provider struct{}
@@ -69,24 +80,31 @@ func (*provider) LoginSummary() string {
 
 func (*provider) LoginHelp() string {
 	return `Methods:
-  A RAM AccessKey: typed, passed with --set, or imported from a profile of
-  the aliyun CLI. Create one at ` + accessKeyURL + `
+  access_key      A RAM AccessKey, typed or passed with --set. Create one
+                  at ` + accessKeyURL + `
+  aliyun_profile  The AccessKey of a profile of the aliyun CLI
+                  (~/.aliyun/config.json); the key is copied
 
 Options (--set key=value):
+  method=access_key|aliyun_profile  how to log in
   site=cn|intl              the site of the account: cn is aliyun.com, intl
                             is alibabacloud.com; a later login keeps it
   region=<id>               default region (default ` + DefaultRegion + `)
   access_key_id=<id>        the AccessKey ID
   access_key_secret=-       read the AccessKey Secret from stdin
   aliyun_profile=<profile>  import the AccessKey of this aliyun CLI profile
-                            (~/.aliyun/config.json); the key is copied
 
 On a terminal:
-  The login asks for the site, then the AccessKey, then the region.
+  The login asks how to log in, listing both methods (each covers one
+  account): an AccessKey at a first login, the method of the account at a
+  re-login. --set method, access_key_id, access_key_secret or
+  aliyun_profile answers it. Then it asks for the site, the AccessKey or
+  the CLI profile (from a list), then the region.
 
 In scripts:
   Pass --set site=cn|intl and the AccessKey: with --set, in the
-  environment, or with --set aliyun_profile=<profile>.
+  environment, or from the aliyun CLI with --set aliyun_profile=<profile>
+  (--set method=aliyun_profile alone takes its current profile).
 
 Environment:
   ` + envKeyID + `, ` + envKeySecret + `
@@ -96,7 +114,7 @@ Environment:
 
 // LoginExample is the Example of `auth login aliyun --help`.
 func (*provider) LoginExample() string {
-	return `  # on a terminal: the login asks for the site, the AccessKey, the region
+	return `  # on a terminal: the login asks how to log in, the site, the key, the region
   polyctl auth login aliyun
 
   # in a script: the AccessKey Secret on stdin
@@ -109,7 +127,7 @@ func (*provider) LoginExample() string {
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).
 func (*provider) LoginOptions() []string {
-	return []string{secretKeyID, secretKeySecret, metaRegion, metaSite, optCLIProfile}
+	return []string{metaMethod, secretKeyID, secretKeySecret, metaRegion, metaSite, optCLIProfile}
 }
 
 // RecordTypes are the record types Alidns can write: the DNS types of its
@@ -145,14 +163,21 @@ const (
 	envKeySecret = "ALIBABA_CLOUD_ACCESS_KEY_SECRET"
 )
 
-// Login runs the AccessKey flow (or imports from the aliyun CLI). The key
-// comes from --set aliyun_profile, from --set access_key_id / access_key_secret,
-// then from the environment, which the interactive flow uses only when the
-// person chooses it (askEnvKey). After that the interactive flow asks for what
-// is missing; the non-interactive flow asks nothing: a missing value is a
-// usage error, and the region falls back to its default.
+// Login runs the AccessKey flow, or imports the key of an aliyun CLI
+// profile (method aliyun_profile, see loginMethod). The AccessKey comes
+// from --set access_key_id / access_key_secret, then from the environment,
+// which the interactive flow uses only when the person chooses it
+// (askEnvKey). After that the interactive flow asks for what is missing;
+// the non-interactive flow asks nothing: a missing value is a usage error,
+// and the region falls back to its default.
+//
+// On a terminal the method is asked for before Login (LoginMethods).
 func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
 	io := in.IO(ctx)
+	method, err := loginMethod(in)
+	if err != nil {
+		return nil, err
+	}
 	// The site comes first: it is the account's identity, asked before
 	// anything else and required up front in the non-interactive flow.
 	site, err := loginSite(in, io)
@@ -163,7 +188,7 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		// Name everything that is missing at once, before anything is
 		// read or printed.
 		envPair := strings.TrimSpace(os.Getenv(envKeyID)) != "" && strings.TrimSpace(os.Getenv(envKeySecret)) != ""
-		if in.Opt(optCLIProfile, "") == "" && (keyID == "" || keySecret == "") && !(keyID == "" && keySecret == "" && envPair) {
+		if method != methodCLIProfile && (keyID == "" || keySecret == "") && !(keyID == "" && keySecret == "" && envPair) {
 			return nil, app.UsageErrf("%v; it also needs an AccessKey: %s", err, keyHint(keyID, keySecret))
 		}
 		return nil, app.UsageErrf("%v", err)
@@ -175,12 +200,24 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 	// verified is the identity of the environment's AccessKey, when the
 	// person chose it after seeing it.
 	var verified *platform.Identity
-	if cliProfile := in.Opt(optCLIProfile, ""); cliProfile != "" {
-		cp, err := loadCLIProfile(cliConfigPath(), cliProfile)
+	// imported is the aliyun CLI profile the key comes from.
+	imported := ""
+	if method == methodCLIProfile {
+		name := strings.TrimSpace(in.Opt(optCLIProfile, ""))
+		if name == "" && in.Interactive {
+			def := ""
+			if storedMethod(in.Existing) == methodCLIProfile {
+				def = in.Existing[metaCLIProfile]
+			}
+			if name, err = askCLIProfile(in, io, cliConfigPath(), def); err != nil {
+				return nil, err
+			}
+		}
+		cp, err := loadCLIProfile(cliConfigPath(), name)
 		if err != nil {
 			return nil, err
 		}
-		keyID, keySecret = cp.AccessKeyID, cp.AccessKeySecret
+		keyID, keySecret, imported = cp.AccessKeyID, cp.AccessKeySecret, cp.Name
 		if region == "" {
 			region = cp.RegionID
 		}
@@ -258,11 +295,14 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		c.region = region
 	}
 	meta := map[string]string{
-		metaMethod:    "access_key",
+		metaMethod:    method,
 		metaRegion:    region,
 		metaAccountID: id.Account,
 		metaPrincipal: id.User,
 		metaKeyPrefix: keyPrefix(keyID),
+	}
+	if imported != "" {
+		meta[metaCLIProfile] = imported
 	}
 	meta[metaSite] = site
 	return &platform.LoginResult{
@@ -270,6 +310,69 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		Metadata: meta,
 		Label:    fmt.Sprintf("%s (account %s, region %s)", id.User, id.Account, region),
 	}, nil
+}
+
+// loginMethod is the method of the login: --set method; else the one the
+// options leave (aliyun_profile wins over a key, as it always did); else,
+// on a terminal, the method of the account at a re-login, the answer
+// LoginMethods preselects; else access_key. A --set method that the
+// options contradict is a usage error.
+func loginMethod(in platform.LoginInput) (string, error) {
+	fromCLI := strings.TrimSpace(in.Opt(optCLIProfile, "")) != ""
+	key := strings.TrimSpace(in.Opt(secretKeyID, "")) != "" || strings.TrimSpace(in.Opt(secretKeySecret, "")) != ""
+	switch m := strings.ToLower(strings.TrimSpace(in.Opt(metaMethod, ""))); m {
+	case "":
+	case methodAccessKey:
+		if fromCLI {
+			return "", app.UsageErrf("--set method=%s takes no aliyun_profile: drop one of them", methodAccessKey)
+		}
+		return m, nil
+	case methodCLIProfile:
+		if key {
+			return "", app.UsageErrf("--set method=%s takes no access_key_id or access_key_secret: drop one of them", methodCLIProfile)
+		}
+		return m, nil
+	default:
+		return "", app.UsageErrf("unknown login method %q (expected %s or %s)", m, methodAccessKey, methodCLIProfile)
+	}
+	switch {
+	case fromCLI:
+		return methodCLIProfile, nil
+	case !key && in.Interactive && storedMethod(in.Existing) == methodCLIProfile:
+		return methodCLIProfile, nil
+	}
+	return methodAccessKey, nil
+}
+
+// storedMethod is the method of a stored account: access_key unless the
+// key was imported from the aliyun CLI. Accounts logged in before the
+// method question hold access_key (or nothing) whatever the source.
+func storedMethod(existing map[string]string) string {
+	if strings.ToLower(strings.TrimSpace(existing[metaMethod])) == methodCLIProfile {
+		return methodCLIProfile
+	}
+	return methodAccessKey
+}
+
+var _ platform.LoginMethodChooser = (*provider)(nil)
+
+// LoginMethods are the two ways to log in, asked for on a terminal, each
+// with what one login of it covers (the Alibaba Cloud account the
+// AccessKey belongs to). Both are listed whatever the machine holds: a
+// CLI profile chosen without an aliyun CLI config says so then
+// (askCLIProfile). An AccessKey is preselected at a first login, the
+// method of the account at a re-login, as Login takes it. Nothing is
+// asked when --set method, the AccessKey or aliyun_profile decides.
+func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
+	for _, k := range []string{metaMethod, secretKeyID, secretKeySecret, optCLIProfile} {
+		if strings.TrimSpace(given[k]) != "" {
+			return "", nil, ""
+		}
+	}
+	return metaMethod, []prompt.Option{
+		{Label: prompt.Cells("Enter an AccessKey", "one account"), Value: methodAccessKey},
+		{Label: prompt.Cells("Import the AccessKey of an aliyun CLI profile", "one account"), Value: methodCLIProfile},
+	}, storedMethod(existing)
 }
 
 // askEnvKey decides whether the login uses the AccessKey of the environment
@@ -379,19 +482,63 @@ func cliConfigPath() string {
 	return filepath.Join(home, ".aliyun", "config.json")
 }
 
-// loadCLIProfile reads an AccessKey profile from the aliyun CLI config.
-// name "current" (or "") selects the CLI's current profile.
-func loadCLIProfile(path, name string) (*cliProfile, error) {
+// cliConfigHint is what to do when the aliyun CLI has no profile to import.
+const cliConfigHint = "create one with `aliyun configure`, or log in with an AccessKey"
+
+// readCLIConfig reads the aliyun CLI configuration file. A missing file is
+// platform.ErrNotFound.
+func readCLIConfig(path string) (*cliConfig, error) {
 	if path == "" {
 		return nil, errors.New("aliyun CLI config path is unknown")
 	}
 	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: no aliyun CLI config at %s: %s", platform.ErrNotFound, path, cliConfigHint)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read aliyun CLI config: %w", err)
 	}
 	var cfg cliConfig
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return &cfg, nil
+}
+
+// askCLIProfile asks for a profile of the aliyun CLI config at path, every
+// profile listed with its mode and region: def preselected when it is
+// there, else the CLI's current profile. A profile that cannot be imported
+// (not AK mode) is listed, and refused once chosen (loadCLIProfile).
+func askCLIProfile(in platform.LoginInput, io *prompt.IO, path, def string) (string, error) {
+	cfg, err := readCLIConfig(path)
+	if err != nil {
+		return "", err
+	}
+	if len(cfg.Profiles) == 0 {
+		return "", fmt.Errorf("%w: no profile in the aliyun CLI config %s: %s", platform.ErrNotFound, path, cliConfigHint)
+	}
+	known := false
+	var opts []prompt.Option
+	for _, cp := range cfg.Profiles {
+		mode := cp.Mode
+		if mode == "" {
+			mode = "AK"
+		}
+		known = known || (def != "" && cp.Name == def)
+		opts = append(opts, prompt.Option{Label: prompt.Cells(cp.Name, mode, cp.RegionID), Value: cp.Name})
+	}
+	if !known {
+		def = cfg.Current
+	}
+	return in.Select(io, "aliyun CLI profile (from "+path+")", opts, def)
+}
+
+// loadCLIProfile reads an AccessKey profile from the aliyun CLI config.
+// name "current" (or "") selects the CLI's current profile.
+func loadCLIProfile(path, name string) (*cliProfile, error) {
+	cfg, err := readCLIConfig(path)
+	if err != nil {
+		return nil, err
 	}
 	if name == "" || name == "current" {
 		name = cfg.Current
