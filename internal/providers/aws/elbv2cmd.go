@@ -486,6 +486,18 @@ type lbRow struct {
 	VPC     string `json:"vpc_id" yaml:"vpc_id"`
 	DNSName string `json:"dns_name" yaml:"dns_name"`
 	Region  string `json:"region" yaml:"region"`
+	// Account is the AWS account of the load balancer, when known.
+	Account string `json:"account_id,omitempty" yaml:"account_id,omitempty"`
+}
+
+// lbListGridOf is lbListGrid with the account of each load balancer when
+// the login covers several accounts.
+func lbListGridOf(v accountView, rows []lbRow) output.Grid {
+	accounts := make([]string, len(rows))
+	for i, r := range rows {
+		accounts[i] = r.Account
+	}
+	return v.withAccounts(lbListGrid(rows), accounts)
 }
 
 func lbListGrid(rows []lbRow) output.Grid {
@@ -530,6 +542,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			var rows []lbRow
 			var where string
+			var view accountView
 			cached := false
 			if region != "" {
 				if rt.Flags.Offline {
@@ -540,12 +553,21 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					return err
 				}
 				where = s.where()
-				lbs, err := s.c.ListLoadBalancers(ctx, s.region)
-				if err != nil {
-					return err
+				if s.c.multi() {
+					where = regionWhere(s.profile, s.region)
 				}
-				for _, l := range lbs {
-					rows = append(rows, lbRow{Name: l.Name, ARN: l.ID, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VPC, DNSName: l.DNSName, Region: l.Region})
+				view = viewOf(ctx, rt, s.profile, s.region)
+				// Every enabled account is asked in --region.
+				if rows, err = sweepAccounts(ctx, s.c, func(ctx context.Context, ac *client) ([]lbRow, error) {
+					lbs, err := ac.ListLoadBalancers(ctx, s.region)
+					var out []lbRow
+					for _, l := range lbs {
+						out = append(out, lbRow{Name: l.Name, ARN: l.ID, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VPC, DNSName: l.DNSName,
+							Region: l.Region, Account: ac.ownerAccount(ctx)})
+					}
+					return out, err
+				}); err != nil {
+					return err
 				}
 			} else {
 				profName, err := rt.ProfileFor(platform.AWS)
@@ -555,7 +577,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResLoadBalancer}
 				listRegion := ""
 				invRows, fromInventory, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
-					c, _, err := openClient(ctx, rt)
+					c, err := openLogin(ctx, rt)
 					if err != nil {
 						return nil, err
 					}
@@ -568,8 +590,9 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				if listRegion == "" {
 					listRegion = profileRegion(rt, profName)
 				}
+				view = viewOf(ctx, rt, profName, listRegion)
 				where = "aws/" + profName
-				if listRegion != "" {
+				if listRegion != "" && !view.multi() {
 					where += "/" + listRegion
 				}
 				for _, r := range invRows {
@@ -577,10 +600,16 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					if err := r.Decode(&l); err != nil {
 						return fmt.Errorf("decode cached load balancer %s: %w", r.ID, err)
 					}
-					if listRegion != "" && l.Region != "" && l.Region != listRegion {
+					if l.Account == "" {
+						l.Account = rowAccount(r)
+					}
+					if !view.keep(l.Account) {
 						continue
 					}
-					rows = append(rows, lbRow{Name: l.Name, ARN: l.ARN, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VpcID, DNSName: l.DNSName, Region: l.Region})
+					if want := view.regionOf(l.Account, false); want != "" && l.Region != "" && l.Region != want {
+						continue
+					}
+					rows = append(rows, lbRow{Name: l.Name, ARN: l.ARN, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VpcID, DNSName: l.DNSName, Region: l.Region, Account: l.Account})
 				}
 				cached = fromInventory
 			}
@@ -607,7 +636,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				rt.Infof("no load balancers via %s", where)
 				title = ""
 			}
-			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGrid(rows) })
+			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGridOf(view, rows) })
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only load balancers of this type: network|application")

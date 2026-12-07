@@ -439,6 +439,8 @@ number of ingress rules of each.`,
 			filter := platform.SecurityGroupFilter{VPC: vpc, Name: name}
 			var sgs []platform.SecurityGroup
 			var where string
+			var view accountView
+			accountOf := map[string]string{}
 			cached := false
 			switch {
 			case instance != "":
@@ -473,20 +475,26 @@ number of ingress rules of each.`,
 				where = "aws/" + profName
 				set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResSecurityGroup}
 				rows, fromInventory, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
-					c, _, err := openClient(ctx, rt)
+					c, err := openLogin(ctx, rt)
 					if err != nil {
 						return nil, err
 					}
-					return c.securityGroupResources(ctx, c.region)
+					return c.Sync(ctx, platform.ResSecurityGroup)
 				})
 				if err != nil {
 					return err
 				}
+				view = viewOf(ctx, rt, profName, "")
 				for _, r := range rows {
 					var sg platform.SecurityGroup
 					if err := r.Decode(&sg); err != nil {
 						return fmt.Errorf("decode cached security group %s: %w", r.ID, err)
 					}
+					account := rowAccount(r)
+					if !view.keep(account) {
+						continue
+					}
+					accountOf[sg.ID] = account
 					sgs = append(sgs, sg)
 				}
 				slices.SortFunc(sgs, func(a, b platform.SecurityGroup) int {
@@ -508,7 +516,13 @@ number of ingress rules of each.`,
 				rt.Infof("no security groups via %s", where)
 				title = ""
 			}
-			return rt.RenderTitled(title, sgs, func() output.Grid { return sgListGrid(sgs) })
+			return rt.RenderTitled(title, sgs, func() output.Grid {
+				accounts := make([]string, len(sgs))
+				for i, sg := range sgs {
+					accounts[i] = accountOf[sg.ID]
+				}
+				return view.withAccounts(sgListGrid(sgs), accounts)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "only the groups of this VPC")

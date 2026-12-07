@@ -220,11 +220,27 @@ type acmRow struct {
 	CreatedAt    *time.Time `json:"created_at" yaml:"created_at"`
 	Profile      string     `json:"profile" yaml:"profile"`
 	Region       string     `json:"region" yaml:"region"`
+	// Account is the AWS account of the certificate (from its ARN).
+	Account string `json:"account_id,omitempty" yaml:"account_id,omitempty"`
 }
 
 func acmRowOf(profile string, c platform.Certificate) acmRow {
-	return acmRow{ARN: c.ID, Domain: c.Domain, Status: c.Status, Type: c.Type, KeyAlgorithm: normalizeKeyAlgorithm(c.KeyAlgorithm), InUse: c.InUse,
+	r := acmRow{ARN: c.ID, Domain: c.Domain, Status: c.Status, Type: c.Type, KeyAlgorithm: normalizeKeyAlgorithm(c.KeyAlgorithm), InUse: c.InUse,
 		NotAfter: c.NotAfter, CreatedAt: c.CreatedAt, Profile: profile, Region: c.Region}
+	if a, ok := parseACMARN(c.ID); ok {
+		r.Account = a.Account
+	}
+	return r
+}
+
+// acmListGridOf is acmListGrid with the account of each certificate when
+// the login covers several accounts.
+func acmListGridOf(v accountView, rows []acmRow) output.Grid {
+	accounts := make([]string, len(rows))
+	for i, r := range rows {
+		accounts[i] = r.Account
+	}
+	return v.withAccounts(acmListGrid(rows), accounts)
 }
 
 func acmListGrid(rows []acmRow) output.Grid {
@@ -694,7 +710,7 @@ Give several key algorithms or states separated by commas.`),
 				set := inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResCertificate}
 				listRegion := ""
 				rows, fromCache, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
-					c, err := openProfile(ctx, rt, profile)
+					c, err := openLogin(ctx, rt)
 					if err != nil {
 						return nil, err
 					}
@@ -711,12 +727,20 @@ Give several key algorithms or states separated by commas.`),
 				if !all && listRegion != "" {
 					where += "/" + listRegion
 				}
+				view := viewOf(ctx, rt, profile, listRegion)
 				for _, r := range rows {
 					var a acmCertificate
 					if err := r.Decode(&a); err != nil {
 						return fmt.Errorf("decode cached certificate %s: %w", r.ID, err)
 					}
-					if !all && listRegion != "" && a.Region != "" && a.Region != listRegion {
+					account := a.Account
+					if p, ok := parseACMARN(r.ID); account == "" && ok {
+						account = p.Account
+					}
+					if !view.keep(account) {
+						continue
+					}
+					if want := view.regionOf(account, false); !all && want != "" && a.Region != "" && a.Region != want {
 						continue
 					}
 					c := a.certificate()
@@ -749,7 +773,8 @@ Give several key algorithms or states separated by commas.`),
 				rt.Infof("no certificates via %s", where)
 				title = ""
 			}
-			return rt.RenderTitled(title, rows, func() output.Grid { return acmListGrid(rows) })
+			v := viewOf(ctx, rt, profile, "")
+			return rt.RenderTitled(title, rows, func() output.Grid { return acmListGridOf(v, rows) })
 		},
 	}
 	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "only these key algorithms, "+certKeyTypeHint)

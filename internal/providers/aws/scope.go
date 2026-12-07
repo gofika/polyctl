@@ -266,6 +266,26 @@ func scopeOf(ctx context.Context, rt *app.Runtime, profile, account string) (sco
 	return scope{profile: profile, account: ac.ownerAccount(ctx), c: ac}, nil
 }
 
+// openLogin opens the client of the selected profile's login without
+// --account: the client that refreshes a resource set of the inventory,
+// which holds the rows of every enabled account whatever account a call
+// names (its lists then keep the rows of that account).
+func openLogin(ctx context.Context, rt *app.Runtime) (*client, error) {
+	profile, err := rt.ProfileFor(platform.AWS)
+	if err != nil {
+		return nil, err
+	}
+	c, _, err := rt.Open(ctx, profile, platform.AWS)
+	if err != nil {
+		return nil, err
+	}
+	ac, ok := c.(*client)
+	if !ok {
+		return nil, fmt.Errorf("unexpected AWS client type %T", c)
+	}
+	return ac, nil
+}
+
 // openAccount opens the client of account (an id, from an ARN or a cached
 // row) of a profile's login: that account in a login of several accounts,
 // unless --account names one; the client of openProfile otherwise.
