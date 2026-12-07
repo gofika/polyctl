@@ -7,13 +7,13 @@ import (
 	"testing"
 
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // A login on a terminal asks for the method with LoginMethods: the browser
 // at a first login of a build with the built-in client, the method of the
-// account after that. Without Application Default Credentials on the
-// machine, adc is replaced by how to create them, preselected for an adc
-// account.
+// account after that. Every method is listed, Application Default
+// Credentials also on a machine without them, each with what it covers.
 func TestLoginMethods(t *testing.T) {
 	f := newFake(t)
 	withBuiltinClient(t, testBuiltin)
@@ -23,10 +23,6 @@ func TestLoginMethods(t *testing.T) {
 			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", writeServiceAccountKey(t, f, "proj"))
 		} else {
 			withoutADC(t)
-		}
-		adc := methodADC
-		if !haveADC {
-			adc = choiceGcloud
 		}
 		for _, c := range []struct {
 			name     string
@@ -39,12 +35,12 @@ func TestLoginMethods(t *testing.T) {
 			{"oauth account, own client", map[string]string{"method": "oauth"}, methodOAuth, true},
 			{"service account", map[string]string{"method": "service_account"}, methodServiceAccount, false},
 			{"0.1.x service account", map[string]string{"method": "sa"}, methodServiceAccount, false},
-			{"adc account", map[string]string{"method": "adc"}, adc, false},
-			{"no metadata", map[string]string{}, adc, false},
+			{"adc account", map[string]string{"method": "adc"}, methodADC, false},
+			{"no metadata", map[string]string{}, methodADC, false},
 			{"unknown stored method", map[string]string{"method": "saml"}, methodOAuth, false},
 		} {
 			key, opts, def := p.LoginMethods(c.existing, map[string]string{"project": "p1"})
-			if key != "method" || len(opts) != 3 || opts[0].Value != methodOAuth || opts[1].Value != methodServiceAccount || opts[2].Value != adc || def != c.want {
+			if key != "method" || len(opts) != 3 || opts[0].Value != methodOAuth || opts[1].Value != methodServiceAccount || opts[2].Value != methodADC || def != c.want {
 				t.Errorf("adc=%v, %s: key %q, options %v, default %q (want %q)", haveADC, c.name, key, opts, def, c.want)
 				continue
 			}
@@ -53,11 +49,11 @@ func TestLoginMethods(t *testing.T) {
 			}
 		}
 		_, opts, _ := p.LoginMethods(nil, nil)
-		third := "Use the Application Default Credentials of gcloud"
-		if !haveADC {
-			third = "Show how to create Application Default Credentials with gcloud"
-		}
-		for i, want := range []string{"Sign in with your Google account in the browser", "Use the key file of a service account", third} {
+		for i, want := range []string{
+			prompt.Cells("Sign in with your Google account in the browser", "every project your Google account sees"),
+			prompt.Cells("Use the key file of a service account", "every project the service account sees"),
+			prompt.Cells("Use the Application Default Credentials of gcloud", "every project the credentials see"),
+		} {
 			if opts[i].Label != want {
 				t.Errorf("adc=%v: label %d = %q, want %q", haveADC, i, opts[i].Label, want)
 			}

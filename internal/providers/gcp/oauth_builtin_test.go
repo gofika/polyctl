@@ -23,6 +23,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // The tests of this package run without a built-in OAuth client, whatever
@@ -554,7 +555,7 @@ func TestLoginMethodWithoutBuiltinClientAndADC(t *testing.T) {
 	ctx := context.Background()
 
 	key, opts, def := p.LoginMethods(nil, nil)
-	if key != "method" || def != methodServiceAccount || len(opts) != 3 || opts[0].Label != "Sign in in the browser with an OAuth client of your own" {
+	if key != "method" || def != methodServiceAccount || len(opts) != 3 || opts[0].Label != prompt.Cells("Sign in in the browser with an OAuth client of your own", "every project your Google account sees") {
 		t.Errorf("method question: %q %v, default %q", key, opts, def)
 	}
 
@@ -581,27 +582,14 @@ func TestLoginMethodWithoutBuiltinClientAndADC(t *testing.T) {
 		t.Errorf("code exchange with client %q", form.Get("client_id"))
 	}
 
-	// The question offers how to create Application Default Credentials in
-	// place of adc: the login says how with gcloud, adds no account and
-	// fails nothing.
-	if opts[2].Value != choiceGcloud || opts[2].Label != "Show how to create Application Default Credentials with gcloud" {
+	// The question lists Application Default Credentials also without
+	// them: chosen, the login says how to create them with gcloud and fails
+	// (exit code 3), as --set method=adc does.
+	if opts[2].Value != methodADC {
 		t.Errorf("third choice %+v", opts[2])
 	}
-	for _, installed := range []bool{true, false} {
-		withLookPath(t, installed)
-		in, errBuf = loginInput("\n", map[string]string{"method": choiceGcloud})
-		res, err := p.Login(ctx, in)
-		if res != nil || !errors.Is(err, platform.ErrNothingToDo) || !strings.Contains(err.Error(), "--set method=adc") {
-			t.Errorf("gcloud choice: %v %+v", err, res)
-		}
-		s := errBuf.String()
-		if !strings.Contains(s, "    gcloud auth application-default login") || strings.Contains(s, "not installed") == installed {
-			t.Errorf("gcloud choice, gcloud installed=%v: %q", installed, s)
-		}
-	}
-
-	// --set method=adc is not asked about: without the credentials it says
-	// how to create them with gcloud and fails, as it always did.
+	// Without the credentials adc says how to create them with gcloud and
+	// fails.
 	for _, installed := range []bool{true, false} {
 		withLookPath(t, installed)
 		in, errBuf = loginInput("", map[string]string{"method": "adc"})
@@ -614,11 +602,13 @@ func TestLoginMethodWithoutBuiltinClientAndADC(t *testing.T) {
 		}
 	}
 
-	// In scripts the choice is no method.
-	in, _ = loginInput("", map[string]string{"method": choiceGcloud})
-	in.Interactive = false
-	if _, err := p.Login(ctx, in); !errors.Is(err, app.ErrUsage) {
-		t.Errorf("script, method=gcloud: %v", err)
+	// gcloud is no method, on a terminal or in scripts.
+	for _, interactive := range []bool{true, false} {
+		in, _ = loginInput("", map[string]string{"method": "gcloud"})
+		in.Interactive = interactive
+		if _, err := p.Login(ctx, in); !errors.Is(err, app.ErrUsage) {
+			t.Errorf("interactive=%v, method=gcloud: %v", interactive, err)
+		}
 	}
 }
 
