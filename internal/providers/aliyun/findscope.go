@@ -3,10 +3,13 @@ package aliyun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // A command on something that exists (a VPC, a security group, an ALB
@@ -79,7 +82,8 @@ func heldInProfile(rt *app.Runtime, region string, lookup func(ctx context.Conte
 // kinds hold it, else the enabled account lookup finds it in
 // (findAccount), in region, else in the region of that account. No
 // profile or account is asked for first; several that hold ref are a
-// choice. Without ref (a pick on a terminal follows) it is openECSScope.
+// choice. Without ref it is openECSScope: a command that picks what it
+// works on when it is not named uses openArg, which lists every account.
 func openFinding(ctx context.Context, rt *app.Runtime, region, what, ref string, lookup func(ctx context.Context, s *ecsScope) error, kinds ...platform.ResourceType) (*ecsScope, error) {
 	if ref == "" {
 		return openECSScope(ctx, rt, region)
@@ -145,6 +149,180 @@ func withAnyAccount(ctx context.Context, rt *app.Runtime, region string, fn func
 	})
 }
 
+// argPick is how a command on something that exists picks it on a
+// terminal when it is not named: the question (its Title and What without
+// a place, which pickAcross adds) and read, which lists the options of
+// one account in its scope, each valued with what the command resolves.
+type argPick struct {
+	ch   app.Choice
+	read func(ctx context.Context, s *ecsScope) ([]prompt.Option, error)
+}
+
+// albPick is an argPick whose options are read with the ALB client of the
+// scope.
+func albPick(ch app.Choice, read func(ctx context.Context, sc *albScope) ([]prompt.Option, error)) argPick {
+	return argPick{ch: ch, read: func(ctx context.Context, s *ecsScope) ([]prompt.Option, error) {
+		sc, err := albScopeOf(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		return read(ctx, sc)
+	}}
+}
+
+// pickScopes are the scopes of a pick: every enabled account of every
+// selected profile (the account of --account alone), each in region,
+// else in the region of the account. An account that cannot be opened is
+// a warning.
+func pickScopes(ctx context.Context, rt *app.Runtime, region string) ([]*ecsScope, error) {
+	profiles, err := rt.ListProfiles(platform.Aliyun)
+	if err != nil {
+		return nil, err
+	}
+	var out []*ecsScope
+	var notReached error
+	for _, p := range profiles {
+		c, err := openNamed(rt, ctx, p)
+		if err != nil {
+			// --account names an account of one login: the others are
+			// left out, unless none reaches it.
+			if rt.PinnedAccount() != "" && len(profiles) > 1 && errors.Is(err, platform.ErrNotFound) {
+				notReached = err
+				continue
+			}
+			return nil, err
+		}
+		if !c.multi() {
+			out = append(out, &ecsScope{c: c, profile: p, region: c.regionOr(region), rt: rt})
+			continue
+		}
+		accounts, err := c.enabledAccounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range accounts {
+			ac, err := c.inAccount(ctx, a.ID)
+			if err != nil {
+				rt.Infof("warning: %s account %s: %v", c.label(), a.ID, err)
+				continue
+			}
+			out = append(out, &ecsScope{c: ac, profile: p, region: ac.regionOr(region), rt: rt})
+		}
+	}
+	if len(out) == 0 && notReached != nil {
+		return nil, notReached
+	}
+	return out, nil
+}
+
+// place names the scope in the option of a pick: aliyun/<profile>/<region>,
+// with the account of a login of several accounts before the region.
+func (s *ecsScope) place() string {
+	if s.c.cov != nil && s.c.account != "" {
+		return "aliyun/" + s.profile + "/" + s.c.account + "/" + s.region
+	}
+	return s.where()
+}
+
+// pickAcross asks, on a terminal, for one of the existing things pick
+// reads, listed from every scope of pickScopes in one list: no profile or
+// account is asked first. With several scopes the label of an option ends
+// with its place; with one, the question names it. A scope that cannot be
+// read is a warning. The scope of the thing picked is returned with its
+// value, and its profile and account are the ones the run works in from
+// then on. The non-interactive flow returns the usage error of the
+// question without reading anything.
+func pickAcross(ctx context.Context, rt *app.Runtime, region string, pick argPick) (*ecsScope, string, error) {
+	ch := pick.ch
+	if !rt.Interactive() {
+		_, err := rt.Choose(ch)
+		return nil, "", err
+	}
+	if rt.Flags.Offline {
+		return nil, "", app.ErrOffline
+	}
+	scopes, err := pickScopes(ctx, rt, region)
+	if err != nil {
+		return nil, "", err
+	}
+	type picked struct {
+		s     *ecsScope
+		value string
+	}
+	byKey := map[string]picked{}
+	var failure error
+	for i, s := range scopes {
+		opts, err := pick.read(ctx, s)
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				return nil, "", err
+			}
+			rt.Infof("warning: %s: %v", s.place(), err)
+			if failure == nil {
+				failure = fmt.Errorf("%s: %w", s.place(), err)
+			}
+			continue
+		}
+		for _, o := range opts {
+			// An option's value is the thing's, unless an earlier scope
+			// has the same one: then its scope is added after a NUL.
+			key := o.Value
+			if _, dup := byKey[key]; dup {
+				key += "\x00" + strconv.Itoa(i)
+			}
+			byKey[key] = picked{s: s, value: o.Value}
+			if len(scopes) > 1 {
+				o.Label = prompt.Cells(o.Label, s.place())
+			}
+			o.Value = key
+			ch.Options = append(ch.Options, o)
+		}
+	}
+	if len(ch.Options) == 0 && failure != nil {
+		return nil, "", failure
+	}
+	if len(scopes) == 1 {
+		ch.Title += " (" + scopes[0].where() + ")"
+		if ch.What != "" {
+			ch.What += " in " + scopes[0].where()
+		}
+	}
+	key, err := rt.Choose(ch)
+	if err != nil {
+		return nil, "", err
+	}
+	p, ok := byKey[key]
+	if !ok {
+		return nil, "", fmt.Errorf("%s is no longer listed", key)
+	}
+	if rt.Flags.Profile == "" {
+		rt.SettleProfile(platform.Aliyun, p.s.profile)
+	}
+	if p.s.c.cov != nil {
+		rt.SettleAccount(platform.Aliyun, p.s.profile, p.s.c.account)
+	}
+	return p.s, p.value, nil
+}
+
+// openArg opens the scope of a command on what (a kind: "VPC") named by
+// args[0], which lookup finds by ref in the scope of one account: the
+// profile and the account that hold it (openFinding, the inventory of
+// kinds first). Without args, the thing is picked on a terminal from
+// those of every enabled account of every selected profile (pickAcross),
+// and args become its value.
+func openArg(ctx context.Context, rt *app.Runtime, region, what string, args []string, lookup func(ctx context.Context, s *ecsScope, ref string) error, pick argPick, kinds ...platform.ResourceType) (*ecsScope, []string, error) {
+	if len(args) > 0 && args[0] != "" {
+		ref := args[0]
+		s, err := openFinding(ctx, rt, region, what, ref, func(ctx context.Context, s *ecsScope) error { return lookup(ctx, s, ref) }, kinds...)
+		return s, args, err
+	}
+	s, v, err := pickAcross(ctx, rt, region, pick)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s, []string{v}, nil
+}
+
 // openALBFinding is openFinding for an ALB command: lookup reads the ALB
 // of one account.
 func openALBFinding(ctx context.Context, rt *app.Runtime, region, what, ref string, lookup func(ctx context.Context, sc *albScope) error, kinds ...platform.ResourceType) (*albScope, error) {
@@ -164,15 +342,25 @@ func openALBFinding(ctx context.Context, rt *app.Runtime, region, what, ref stri
 	return albScopeOf(ctx, s)
 }
 
-// openALBArg is openALBFinding for the thing (what: "server group") named
-// by args[0], which lookup finds by id or name; without args, a pick on a
-// terminal follows.
-func openALBArg(ctx context.Context, rt *app.Runtime, region, what string, args []string, lookup func(ctx context.Context, sc *albScope, ref string) error) (*albScope, error) {
-	ref := ""
-	if len(args) > 0 {
-		ref = args[0]
+// openALBArg is openArg for an ALB command on the thing (what: "server
+// group") named by args[0], which lookup finds by id or name; without
+// args, it is picked on a terminal (pick).
+func openALBArg(ctx context.Context, rt *app.Runtime, region, what string, args []string, lookup func(ctx context.Context, sc *albScope, ref string) error, pick argPick) (*albScope, []string, error) {
+	if rt.Flags.Offline {
+		return nil, nil, app.ErrOffline
 	}
-	return openALBFinding(ctx, rt, region, what, ref, func(ctx context.Context, sc *albScope) error { return lookup(ctx, sc, ref) })
+	s, args, err := openArg(ctx, rt, region, what, args, func(ctx context.Context, s *ecsScope, ref string) error {
+		sc, err := albScopeOf(ctx, s)
+		if err != nil {
+			return err
+		}
+		return lookup(ctx, sc, ref)
+	}, pick)
+	if err != nil {
+		return nil, nil, err
+	}
+	sc, err := albScopeOf(ctx, s)
+	return sc, args, err
 }
 
 // The lookups of openALBArg.

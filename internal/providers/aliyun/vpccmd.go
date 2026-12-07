@@ -388,19 +388,34 @@ func (p vswPlan) add(plan *platform.Plan, wants []vswWant) error {
 
 // openNetFinding opens the scope of a network command on the thing (what:
 // "VPC") named by args[0]: in the profile and the account that hold it,
-// which lookup finds in the scope of one account (openFinding). Without
-// args, a pick on a terminal follows.
-func openNetFinding(ctx context.Context, rt *app.Runtime, region, what string, args []string, lookup func(ctx context.Context, s *ecsScope, ref string) error) (*ecsScope, error) {
+// which lookup finds in the scope of one account (openArg). Without args,
+// it is picked on a terminal (pick) from those of every enabled account of
+// every selected profile.
+func openNetFinding(ctx context.Context, rt *app.Runtime, region, what string, args []string, lookup func(ctx context.Context, s *ecsScope, ref string) error, pick argPick) (*ecsScope, []string, error) {
 	if rt.Flags.Offline {
 		// These commands always ask the API: nothing about networks is
 		// kept in the local inventory.
-		return nil, app.ErrOffline
+		return nil, nil, app.ErrOffline
 	}
-	ref := ""
-	if len(args) > 0 {
-		ref = args[0]
+	return openArg(ctx, rt, region, what, args, lookup, pick)
+}
+
+// vpcLookup is the lookup of openNetFinding for a VPC.
+func vpcLookup(ctx context.Context, s *ecsScope, ref string) error {
+	_, err := resolveVPC(ctx, s, ref)
+	return err
+}
+
+// openVPC opens the scope of a command on the VPC ref names (an id or a
+// name), in the profile and the account that hold it (openNetFinding), and
+// returns the VPC.
+func openVPC(ctx context.Context, rt *app.Runtime, region, ref string) (*ecsScope, vpcInfo, error) {
+	s, _, err := openNetFinding(ctx, rt, region, "VPC", []string{ref}, vpcLookup, argPick{})
+	if err != nil {
+		return nil, vpcInfo{}, err
 	}
-	return openFinding(ctx, rt, region, what, ref, func(ctx context.Context, s *ecsScope) error { return lookup(ctx, s, ref) })
+	v, err := resolveVPC(ctx, s, ref)
+	return s, v, err
 }
 
 // ---------------------------------------------------------------- vpc
@@ -491,14 +506,8 @@ leave it out to choose the VPC from a list.`),
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			s, err := openNetFinding(ctx, rt, region, "VPC", args, func(ctx context.Context, s *ecsScope, ref string) error {
-				_, err := resolveVPC(ctx, s, ref)
-				return err
-			})
+			s, args, err := openNetFinding(ctx, rt, region, "VPC", args, vpcLookup, vpcPick())
 			if err != nil {
-				return err
-			}
-			if args, err = vpcArg(ctx, rt, s, args); err != nil {
 				return err
 			}
 			v, err := resolveVPC(ctx, s, args[0])
@@ -792,14 +801,7 @@ their VPC, zone, CIDR block and free addresses.`,
 			)
 			if vpcRef != "" {
 				// The VPC named finds its profile and account.
-				s, err := openNetFinding(ctx, rt, region, "VPC", []string{vpcRef}, func(ctx context.Context, s *ecsScope, ref string) error {
-					_, err := resolveVPC(ctx, s, ref)
-					return err
-				})
-				if err != nil {
-					return err
-				}
-				v, err := resolveVPC(ctx, s, vpcRef)
+				s, v, err := openVPC(ctx, rt, region, vpcRef)
 				if err != nil {
 					return err
 				}
@@ -909,14 +911,11 @@ vSwitch from a list.`),
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			s, err := openNetFinding(ctx, rt, region, "vSwitch", args, func(ctx context.Context, s *ecsScope, ref string) error {
+			s, args, err := openNetFinding(ctx, rt, region, "vSwitch", args, func(ctx context.Context, s *ecsScope, ref string) error {
 				_, err := resolveVSwitch(ctx, s, ref, vpcRef)
 				return err
-			})
+			}, vswPick(vpcRef))
 			if err != nil {
-				return err
-			}
-			if args, err = vswArg(ctx, rt, s, args, vpcRef); err != nil {
 				return err
 			}
 			v, err := resolveVSwitch(ctx, s, args[0], vpcRef)

@@ -49,41 +49,64 @@ func lbArg(ctx context.Context, rt *app.Runtime, args []string, region string) (
 	return []string{id}, nil
 }
 
-// pickLB asks for one of the ALBs of the scope's region for the input arg
-// ("--lb"), of one of statuses when given; it returns the id. None is
+// lbPick is the pick of one of the ALBs of an account for the input arg
+// ("--lb"), of one of statuses when given; the value is the id. None is
 // nothing to do.
-func pickLB(ctx context.Context, rt *app.Runtime, sc *albScope, arg string, statuses ...string) (string, error) {
-	if !rt.Interactive() {
-		return "", app.UsageErrf("%s is required", arg)
-	}
-	lbs, err := sc.a.listLBs(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	var opts []prompt.Option
-	for _, l := range lbs {
-		if len(statuses) > 0 && !slices.Contains(statuses, l.Status) {
-			continue
+func lbPick(arg string, statuses ...string) argPick {
+	return albPick(app.Choice{Title: "Load balancer", Arg: arg, What: "load balancer"}, func(ctx context.Context, sc *albScope) ([]prompt.Option, error) {
+		lbs, err := sc.a.listLBs(ctx, nil)
+		if err != nil {
+			return nil, err
 		}
-		opts = append(opts, prompt.Option{Label: lbOptionLabel(l), Value: l.ID})
-	}
-	return rt.Choose(app.Choice{Title: "Load balancer (" + sc.where() + ")", Options: opts, Arg: arg, What: "load balancer in " + sc.where()})
+		var opts []prompt.Option
+		for _, l := range lbs {
+			if len(statuses) > 0 && !slices.Contains(statuses, l.Status) {
+				continue
+			}
+			opts = append(opts, prompt.Option{Label: lbOptionLabel(l), Value: l.ID})
+		}
+		return opts, nil
+	})
 }
 
-// listenerArg fills in a missing <listener-id>: the load balancer of the
-// region, then its listeners (of protocols when given). None is nothing to
-// do.
-func listenerArg(ctx context.Context, rt *app.Runtime, sc *albScope, args []string, protocols ...string) ([]string, error) {
-	if len(args) > 0 {
-		return args, nil
-	}
-	lbID, err := pickLB(ctx, rt, sc, "<listener-id>")
+// pickLB asks on a terminal for one of the ALBs of every enabled account
+// of every selected profile (lbPick, pickAcross); it returns the scope of
+// the one picked and the load balancer.
+func pickLB(ctx context.Context, rt *app.Runtime, region, arg string, statuses ...string) (*albScope, *albLB, error) {
+	s, id, err := pickAcross(ctx, rt, region, lbPick(arg, statuses...))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	sc, err := albScopeOf(ctx, s)
+	if err != nil {
+		return nil, nil, err
+	}
+	lb, err := resolveLB(ctx, sc, id)
+	return sc, lb, err
+}
+
+// openListenerArg opens the scope of a command on the listener args[0]
+// names (openALBArg). Without args, a terminal asks for the load balancer,
+// from those of every enabled account of every selected profile, then for
+// one of its listeners (of protocols when given). None is nothing to do.
+func openListenerArg(ctx context.Context, rt *app.Runtime, region string, args []string, protocols ...string) (*albScope, []string, error) {
+	if len(args) > 0 {
+		return openALBArg(ctx, rt, region, "listener", args, listenerLookup, argPick{})
+	}
+	if rt.Flags.Offline {
+		return nil, nil, app.ErrOffline
+	}
+	s, lbID, err := pickAcross(ctx, rt, region, lbPick("<listener-id>"))
+	if err != nil {
+		return nil, nil, err
+	}
+	sc, err := albScopeOf(ctx, s)
+	if err != nil {
+		return nil, nil, err
 	}
 	ls, err := sc.a.listListenersOf(ctx, lbID, "")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var opts []prompt.Option
 	for _, l := range ls {
@@ -98,30 +121,25 @@ func listenerArg(ctx context.Context, rt *app.Runtime, sc *albScope, args []stri
 	}
 	id, err := rt.Choose(app.Choice{Title: "Listener of " + lbID, Options: opts, Arg: "<listener-id>", What: what})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return []string{id}, nil
+	return sc, []string{id}, nil
 }
 
-// serverGroupArg fills in a missing server group argument: the server
-// groups of the scope's region. None is nothing to do.
-func serverGroupArg(ctx context.Context, rt *app.Runtime, sc *albScope, args []string, arg string) ([]string, error) {
-	if len(args) > 0 {
-		return args, nil
-	}
-	groups, err := sc.a.listServerGroups(ctx, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	var opts []prompt.Option
-	for _, g := range groups {
-		opts = append(opts, prompt.Option{Label: serverGroupLabel(g), Value: g.ID})
-	}
-	id, err := rt.Choose(app.Choice{Title: "Server group (" + sc.where() + ")", Options: opts, Arg: arg, What: "server group in " + sc.where()})
-	if err != nil {
-		return nil, err
-	}
-	return []string{id}, nil
+// serverGroupPick is the pick of one of the server groups of an account
+// for the input arg; the value is the id. None is nothing to do.
+func serverGroupPick(arg string) argPick {
+	return albPick(app.Choice{Title: "Server group", Arg: arg, What: "server group"}, func(ctx context.Context, sc *albScope) ([]prompt.Option, error) {
+		groups, err := sc.a.listServerGroups(ctx, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		var opts []prompt.Option
+		for _, g := range groups {
+			opts = append(opts, prompt.Option{Label: serverGroupLabel(g), Value: g.ID})
+		}
+		return opts, nil
+	})
 }
 
 // pickListenerGroup asks for the server group a listener of a load
@@ -151,25 +169,20 @@ func pickListenerGroup(ctx context.Context, rt *app.Runtime, sc *albScope, vpc s
 	return rt.Choose(c)
 }
 
-// aclArg fills in a missing ACL argument: the ACLs of the scope's region.
-// None is nothing to do.
-func aclArg(ctx context.Context, rt *app.Runtime, sc *albScope, args []string, arg string) ([]string, error) {
-	if len(args) > 0 {
-		return args, nil
-	}
-	acls, err := sc.a.listACLs(ctx, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	var opts []prompt.Option
-	for _, x := range acls {
-		opts = append(opts, prompt.Option{Label: aclLabel(x), Value: x.ID})
-	}
-	id, err := rt.Choose(app.Choice{Title: "ACL (" + sc.where() + ")", Options: opts, Arg: arg, What: "ACL in " + sc.where()})
-	if err != nil {
-		return nil, err
-	}
-	return []string{id}, nil
+// aclPick is the pick of one of the ACLs of an account for the input
+// arg; the value is the id. None is nothing to do.
+func aclPick(arg string) argPick {
+	return albPick(app.Choice{Title: "ACL", Arg: arg, What: "ACL"}, func(ctx context.Context, sc *albScope) ([]prompt.Option, error) {
+		acls, err := sc.a.listACLs(ctx, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		var opts []prompt.Option
+		for _, x := range acls {
+			opts = append(opts, prompt.Option{Label: aclLabel(x), Value: x.ID})
+		}
+		return opts, nil
+	})
 }
 
 // listenerLabel: "HTTPS:443  lsn-1  Running  sgp-1,sgp-2".

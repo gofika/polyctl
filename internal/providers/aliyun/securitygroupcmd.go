@@ -86,18 +86,16 @@ func openECSScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScop
 	return &ecsScope{c: c, profile: p.Name, region: c.regionOr(region), rt: rt}, nil
 }
 
-// openSGArgScope is openECSScope for a command on the security group named
-// by args[0], when given: in the profile and the account that hold it,
-// found in the inventory, else live (openFinding).
-func openSGArgScope(ctx context.Context, rt *app.Runtime, region string, args []string) (*ecsScope, error) {
-	ref := ""
-	if len(args) > 0 {
-		ref = args[0]
-	}
-	return openFinding(ctx, rt, region, "security group", ref, func(ctx context.Context, s *ecsScope) error {
+// openSGArg opens the scope of a command on the security group named by
+// args[0] (in the VPC vpc names when given): in the profile and the
+// account that hold it, found in the inventory, else live (openArg).
+// Without args, it is picked on a terminal from the groups of every
+// enabled account of every selected profile.
+func openSGArg(ctx context.Context, rt *app.Runtime, region string, args []string, vpc string) (*ecsScope, []string, error) {
+	return openArg(ctx, rt, region, "security group", args, func(ctx context.Context, s *ecsScope, ref string) error {
 		_, err := resolveSG(ctx, s, ref, "")
 		return err
-	}, platform.ResSecurityGroup)
+	}, sgPick("<sg>", vpc), platform.ResSecurityGroup)
 }
 
 // resolveVPC returns the VPC ref names (an id or a name) in the scope's
@@ -421,11 +419,8 @@ func sgGetCmd(rt *app.Runtime) *cobra.Command {
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			s, err := openSGArgScope(ctx, rt, region, args)
+			s, args, err := openSGArg(ctx, rt, region, args, vpc)
 			if err != nil {
-				return err
-			}
-			if args, err = sgArg(ctx, rt, s, args, vpc); err != nil {
 				return err
 			}
 			sg, err := resolveSG(ctx, s, args[0], vpc)
@@ -800,11 +795,8 @@ names, is not deleted: take the instances out or remove that rule first.`),
 					return err
 				}
 			}
-			s, err := openSGArgScope(ctx, rt, region, args)
+			s, args, err := openSGArg(ctx, rt, region, args, vpc)
 			if err != nil {
-				return err
-			}
-			if args, err = sgArg(ctx, rt, s, args, vpc); err != nil {
 				return err
 			}
 			sg, err := resolveSG(ctx, s, args[0], vpc)
@@ -902,11 +894,8 @@ whatever its priority or description, is reported unchanged.`,
 			if err := checkPriority(priority); err != nil {
 				return err
 			}
-			s, err := openSGArgScope(ctx, rt, region, args)
+			s, args, err := openSGArg(ctx, rt, region, args, vpc)
 			if err != nil {
-				return err
-			}
-			if args, err = sgArg(ctx, rt, s, args, vpc); err != nil {
 				return err
 			}
 			sg, err := resolveSG(ctx, s, args[0], vpc)
@@ -984,11 +973,8 @@ the group does not have is reported unchanged.`,
 					return app.UsageErrf("--rule-id is empty")
 				}
 			}
-			s, err := openSGArgScope(ctx, rt, region, args)
+			s, args, err := openSGArg(ctx, rt, region, args, vpc)
 			if err != nil {
-				return err
-			}
-			if args, err = sgArg(ctx, rt, s, args, vpc); err != nil {
 				return err
 			}
 			sg, err := resolveSG(ctx, s, args[0], vpc)
