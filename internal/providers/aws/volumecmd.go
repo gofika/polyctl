@@ -66,11 +66,22 @@ type locatedVolume struct {
 	vol     ec2types.Volume
 }
 
+// account is the AWS account of the volume ("" when not known).
+func (l *locatedVolume) account() string {
+	if l.c == nil {
+		return ""
+	}
+	return l.c.ownerAccount(context.Background())
+}
+
+// where names the place of the volume for messages.
+func (l *locatedVolume) where() string { return placeOf(l.c, l.profile, l.region) }
+
 func (l *locatedVolume) id() string       { return awssdk.ToString(l.vol.VolumeId) }
 func (l *locatedVolume) state() string    { return string(l.vol.State) }
 func (l *locatedVolume) resource() string { return "volume/" + l.id() }
 func (l *locatedVolume) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: l.profile, Region: l.region}
+	return platform.Target{Platform: platform.AWS, Profile: l.profile, Account: l.account(), Region: l.region}
 }
 
 // reread reads the volume again; on failure it is kept as known.
@@ -85,12 +96,12 @@ func (l *locatedVolume) reread(ctx context.Context) error {
 
 // store writes the volume as known to the inventory.
 func (l *locatedVolume) store(ctx context.Context, rt *app.Runtime) {
-	storeVolume(ctx, rt, l.profile, l.region, l.vol)
+	storeVolume(ctx, rt, l.profile, l.c, l.region, l.vol)
 }
 
-// storeVolume writes a volume to the inventory.
-func storeVolume(ctx context.Context, rt *app.Runtime, profile, region string, v ec2types.Volume) {
-	if awssdk.ToString(v.VolumeId) == "" {
+// storeVolume writes a volume of the account of c to the inventory.
+func storeVolume(ctx context.Context, rt *app.Runtime, profile string, c *client, region string, v ec2types.Volume) {
+	if awssdk.ToString(v.VolumeId) == "" || !c.cacheable(ctx) {
 		return
 	}
 	db, err := rt.DB()
@@ -98,7 +109,7 @@ func storeVolume(ctx context.Context, rt *app.Runtime, profile, region string, v
 		return
 	}
 	cfg, _ := rt.Config()
-	_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResVolume}, volumeFrom(region, v).resource(), cfg.TTLFor(platform.ResVolume))
+	_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResVolume}, c.stamp(ctx, []platform.Resource{volumeFrom(region, v).resource()})[0], cfg.TTLFor(platform.ResVolume))
 }
 
 // dropVolume removes a volume from the inventory.
@@ -109,7 +120,7 @@ func dropVolume(ctx context.Context, rt *app.Runtime, profile, id string) {
 }
 
 // volumeGoneError is a volume the inventory knew that AWS no longer has.
-type volumeGoneError struct{ profile, region, id string }
+type volumeGoneError struct{ profile, account, region, id string }
 
 func (e *volumeGoneError) Error() string {
 	return fmt.Sprintf("volume %s is gone from aws/%s/%s", e.id, e.profile, e.region)
@@ -143,6 +154,12 @@ func volumeInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config
 			for _, r := range rows {
 				var v volumeInfo
 				if r.Decode(&v) != nil || v.ID == "" || !match(v) {
+					continue
+				}
+				if v.Account == "" {
+					v.Account = rowAccount(r)
+				}
+				if !keepAccount(ctx, rt, a.Profile, v.Account) {
 					continue
 				}
 				out = append(out, volumeHit{profile: a.Profile, v: v})
@@ -213,11 +230,12 @@ func pickVolumeHit(rt *app.Runtime, ref string, hits []volumeHit) (volumeHit, er
 	case 1:
 		return hits[0], nil
 	}
-	var names []string
+	var names, profiles, accounts, regions []string
 	for _, h := range hits {
-		names = append(names, fmt.Sprintf("aws/%s/%s (%s, %s)", h.profile, h.v.Region, h.v.ID, h.v.State))
+		names = append(names, fmt.Sprintf("aws/%s/%s (%s, %s)", h.profile, parentOf(h.v.Account, h.v.Region), h.v.ID, h.v.State))
+		profiles, accounts, regions = append(profiles, h.profile), append(accounts, h.v.Account), append(regions, h.v.Region)
 	}
-	amb := &app.AmbiguousError{What: fmt.Sprintf("volume %q", ref), Candidates: names, Hint: "pass --profile <name> and/or --region <r> to choose"}
+	amb := &app.AmbiguousError{What: fmt.Sprintf("volume %q", ref), Candidates: names, Hint: ambiguityHint(profiles, accounts, regions, "")}
 	// The interactive flow asks which one.
 	return app.OneOf(rt, amb, hits, func(h volumeHit) string { return volumeOptionLabel(h.profile, h.v) })
 }
@@ -260,19 +278,27 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 			if err != nil {
 				return nil, err
 			}
-			c, err := openProfile(ctx, rt, profile)
+			scopes, err := scopesOf(ctx, rt, []config.AccountRef{{Profile: profile, Platform: platform.AWS}})
 			if err != nil {
 				return nil, err
 			}
-			v, err := c.describeVolume(ctx, region, ref)
-			if err != nil {
-				if errors.Is(err, platform.ErrNotFound) {
-					dropVolume(ctx, rt, profile, ref)
-					return nil, fmt.Errorf("%w: volume %s in aws/%s/%s", platform.ErrNotFound, ref, profile, region)
+			// Volume ids are unique across accounts: the first account
+			// that has it holds it.
+			var first error
+			for _, sc := range scopes {
+				v, err := sc.c.describeVolume(ctx, region, ref)
+				switch {
+				case err == nil:
+					return &locatedVolume{c: sc.c, profile: profile, region: region, vol: v}, nil
+				case !errors.Is(err, platform.ErrNotFound) && first == nil:
+					first = err
 				}
-				return nil, err
 			}
-			return &locatedVolume{c: c, profile: profile, region: region, vol: v}, nil
+			if first != nil {
+				return nil, first
+			}
+			dropVolume(ctx, rt, profile, ref)
+			return nil, fmt.Errorf("%w: volume %s in aws/%s/%s", platform.ErrNotFound, ref, profile, region)
 		}
 		accounts, err := awsAccounts(rt)
 		if err != nil {
@@ -286,57 +312,50 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 		if err != nil {
 			return nil, err
 		}
-		c, err := openProfile(ctx, rt, h.profile)
+		sc, err := scopeOf(ctx, rt, h.profile, h.v.Account)
 		if err != nil {
 			return nil, err
 		}
-		v, err := c.describeVolume(ctx, h.v.Region, ref)
+		v, err := sc.c.describeVolume(ctx, h.v.Region, ref)
 		if err != nil {
 			if errors.Is(err, platform.ErrNotFound) {
 				dropVolume(ctx, rt, h.profile, ref)
-				return nil, &volumeGoneError{profile: h.profile, region: h.v.Region, id: ref}
+				return nil, &volumeGoneError{profile: h.profile, account: sc.account, region: h.v.Region, id: ref}
 			}
 			return nil, err
 		}
-		return &locatedVolume{c: c, profile: h.profile, region: h.v.Region, vol: v}, nil
+		return &locatedVolume{c: sc.c, profile: h.profile, region: h.v.Region, vol: v}, nil
 	}
-	accounts, err := awsAccounts(rt)
+	scopes, err := awsScopes(ctx, rt)
 	if err != nil {
 		return nil, err
 	}
 	var found []*locatedVolume
 	var failure error
-	for _, a := range accounts {
-		c, err := openProfile(ctx, rt, a.Profile)
+	for _, sc := range scopes {
+		r := sc.c.regionOr(region)
+		vols, err := sc.c.findVolumes(ctx, r, ref)
 		if err == nil {
-			r := c.regionOr(region)
-			var vols []ec2types.Volume
-			if vols, err = c.findVolumes(ctx, r, ref); err == nil {
-				for _, v := range vols {
-					found = append(found, &locatedVolume{c: c, profile: a.Profile, region: r, vol: v})
-				}
-				continue
+			for _, v := range vols {
+				found = append(found, &locatedVolume{c: sc.c, profile: sc.profile, region: r, vol: v})
 			}
+			continue
 		}
-		rt.Infof("warning: looking up volume %q in aws/%s: %v", ref, a.Profile, err)
+		rt.Infof("warning: looking up volume %q in %s: %v", ref, sc, err)
 		if failure == nil {
-			failure = fmt.Errorf("aws/%s: %w", a.Profile, err)
+			failure = fmt.Errorf("%s: %w", sc, err)
 		}
 	}
 	switch {
 	case len(found) == 1:
 		return found[0], nil
 	case len(found) > 1:
-		var names []string
-		accts := map[string]bool{}
+		var names, profiles, accounts, regions []string
 		for _, l := range found {
-			names = append(names, fmt.Sprintf("aws/%s/%s (%s, %s)", l.profile, l.region, l.id(), l.state()))
-			accts[l.profile] = true
+			names = append(names, fmt.Sprintf("%s (%s, %s)", l.where(), l.id(), l.state()))
+			profiles, accounts, regions = append(profiles, l.profile), append(accounts, l.account()), append(regions, l.region)
 		}
-		hint := "pass --profile <name> to choose"
-		if len(accts) == 1 {
-			hint = "the account holds several volumes with this name; pass the volume id"
-		}
+		hint := ambiguityHint(profiles, accounts, regions, "the volume id")
 		amb := &app.AmbiguousError{What: fmt.Sprintf("volume %q", ref), Candidates: names, Hint: hint}
 		// The interactive flow asks which one.
 		return app.OneOf(rt, amb, found, func(l *locatedVolume) string { return volumeOptionLabel(l.profile, volumeFrom(l.region, l.vol)) })
@@ -583,7 +602,7 @@ inventory.`,
 			}
 			infos := make([]volumeInfo, 0, len(vols))
 			for _, v := range vols {
-				storeVolume(ctx, rt, profile, region, v)
+				storeVolume(ctx, rt, profile, c, region, v)
 				infos = append(infos, volumeFrom(region, v))
 			}
 			names := instanceNamesOf(ctx, rt, c, region, infos...)
@@ -963,7 +982,7 @@ tag; a name that a volume of the region already has is refused.`,
 					return platform.Change{}, err
 				}
 				id := awssdk.ToString(v.VolumeId)
-				storeVolume(ctx, rt, profile, region, v)
+				storeVolume(ctx, rt, profile, c, region, v)
 				ch := platform.Change{ID: id, Detail: desc}
 				if !wait {
 					rt.Infof("volume %s is being created in %s", id, az)
@@ -971,7 +990,7 @@ tag; a name that a volume of the region already has is refused.`,
 				}
 				got, err := c.waitVolume(ctx, region, id, volAvailable, timeout, false, volumeIn(volAvailable))
 				if awssdk.ToString(got.VolumeId) != "" {
-					storeVolume(ctx, rt, profile, region, got)
+					storeVolume(ctx, rt, profile, c, region, got)
 				}
 				if err != nil {
 					return platform.Change{ID: id}, fmt.Errorf("volume %s was created but did not become available: %w", id, err)

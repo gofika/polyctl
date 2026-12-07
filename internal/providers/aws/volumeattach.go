@@ -396,7 +396,7 @@ first.`),
 				var gone *volumeGoneError
 				if errors.As(err, &gone) {
 					rt.Infof("volume %s is deleted already", gone.id)
-					return rt.RenderReport(platform.Report{Target: platform.Target{Platform: platform.AWS, Profile: gone.profile, Region: gone.region},
+					return rt.RenderReport(platform.Report{Target: platform.Target{Platform: platform.AWS, Profile: gone.profile, Account: gone.account, Region: gone.region},
 						DryRun: rt.DryRun(), Changes: []platform.Change{{Resource: "volume/" + gone.id, Action: platform.Unchanged, ID: gone.id, Detail: "deleted already"}}})
 				}
 				return err

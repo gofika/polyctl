@@ -614,6 +614,15 @@ func retrieveWindowsLogin(ctx context.Context, rt *app.Runtime, profile, locatio
 			if c, err = openProfile(ctx, rt, profile); err != nil {
 				return nil, err
 			}
+			if c.multi() {
+				// The login covers several accounts: the one that holds
+				// the instance (instance ids are unique across them).
+				l, err := resolveInstance(ctx, rt, cred.InstanceID, cred.Location, true)
+				if err != nil {
+					return nil, err
+				}
+				c = l.c
+			}
 		}
 	}
 	data, err := c.passwordData(ctx, cred.Location, cred.InstanceID)
