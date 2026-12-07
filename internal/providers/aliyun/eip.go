@@ -95,7 +95,7 @@ func (e eipAddress) resource() platform.Resource {
 		}
 		refs = append(refs, r)
 	}
-	return platform.Resource{Type: platform.ResEIP, ID: e.AllocationID, Name: e.IP, ParentID: e.Region, Data: e, IPs: refs}
+	return platform.Resource{Type: platform.ResEIP, ID: e.AllocationID, Name: e.IP, ParentID: parentOf(e.Account, e.Region), Data: e, IPs: refs}
 }
 
 // bound reports whether the EIP is bound to anything.

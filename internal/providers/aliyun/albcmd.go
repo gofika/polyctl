@@ -339,9 +339,11 @@ func resolveLB(ctx context.Context, sc *albScope, ref string) (*albLB, error) {
 func lbScope(ctx context.Context, rt *app.Runtime, ref, region string) (*albScope, *albLB, error) {
 	if region != "" {
 		// The profile whose inventory holds the name.
-		if _, err := rt.ProfileHolding(ctx, platform.Aliyun, ref, platform.ResLoadBalancer); err != nil {
+		p, err := rt.ProfileHolding(ctx, platform.Aliyun, ref, platform.ResLoadBalancer)
+		if err != nil {
 			return nil, nil, err
 		}
+		settleHolding(ctx, rt, p, ref, platform.ResLoadBalancer)
 		sc, err := openALBScope(ctx, rt, region)
 		if err != nil {
 			return nil, nil, err
@@ -349,7 +351,7 @@ func lbScope(ctx context.Context, rt *app.Runtime, ref, region string) (*albScop
 		lb, err := resolveLB(ctx, sc, ref)
 		return sc, lb, err
 	}
-	res, err := rt.ResolveResource(ctx, platform.Aliyun, platform.ResLoadBalancer, ref)
+	res, err := resolveRow(ctx, rt, platform.ResLoadBalancer, ref)
 	if err != nil {
 		if rt.Flags.Offline && errors.Is(err, platform.ErrNotFound) {
 			return nil, nil, fmt.Errorf("%w: load balancer %q is not in the local inventory", app.ErrOffline, ref)
@@ -363,9 +365,9 @@ func lbScope(ctx context.Context, rt *app.Runtime, ref, region string) (*albScop
 	_ = res.Decode(&cached)
 	lbRegion := cached.Region
 	if lbRegion == "" {
-		lbRegion = res.ParentID
+		lbRegion = regionOfRow(res)
 	}
-	c, err := openNamed(rt, ctx, res.Profile)
+	c, err := openRow(rt, ctx, res)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -510,8 +512,12 @@ func storeLB(ctx context.Context, rt *app.Runtime, profile string, l albLB) {
 		return
 	}
 	cfg, _ := rt.Config()
+	account, ok := storeAccount(ctx, rt, profile)
+	if !ok {
+		return
+	}
 	row := albLoadBalancer{ID: l.ID, Name: l.Name, DNSName: l.DNSName, AddressType: l.AddressType, Status: l.Status, VpcID: l.VpcID,
-		Region: l.Region, Public: l.ips(), AllocationIDs: l.allocationIDs()}
+		Region: l.Region, Public: l.ips(), AllocationIDs: l.allocationIDs(), Account: account}
 	for _, a := range l.Addresses {
 		row.Zones = appendNew(row.Zones, a.Zone)
 	}
@@ -559,12 +565,7 @@ the text.`),
 			if err != nil {
 				return err
 			}
-			set := inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: platform.ResLoadBalancer}
-			rows, cached, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, err := openNamed(rt, ctx, prof)
-				if err != nil {
-					return nil, err
-				}
+			rows, cached, err := accountRows(ctx, rt, prof, platform.ResLoadBalancer, func(ctx context.Context, c *client) ([]platform.Resource, error) {
 				return c.inEveryRegion(ctx, c.albResources)
 			})
 			if err != nil {
@@ -577,7 +578,7 @@ the text.`),
 					return fmt.Errorf("decode cached load balancer %s: %w", r.ID, err)
 				}
 				if l.Region == "" {
-					l.Region = r.ParentID
+					l.Region = regionOfRow(r)
 				}
 				if (region != "" && l.Region != region) || (name != "" && !strings.Contains(l.Name, name)) {
 					continue
@@ -594,7 +595,14 @@ the text.`),
 			if len(out) == 0 {
 				title = fmt.Sprintf("no load balancers in %s%s", where, cacheNote(cached))
 			}
-			return rt.RenderTitled(title, out, func() output.Grid { return albLBGrid(out, said...) })
+			view := viewOf(ctx, rt, prof)
+			return rt.RenderTitled(title, out, func() output.Grid {
+				accounts := make([]string, len(out))
+				for i, l := range out {
+					accounts[i] = l.Account
+				}
+				return view.withAccounts(albLBGrid(out, said...), accounts)
+			})
 		}),
 	}
 	cmd.Flags().StringVar(&region, "region", "", "only the load balancers of this region (default: every region)")

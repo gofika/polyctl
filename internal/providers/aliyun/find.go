@@ -280,7 +280,7 @@ func (l albLoadBalancer) resource() platform.Resource {
 	if name == "" {
 		name = l.ID
 	}
-	return platform.Resource{Type: platform.ResLoadBalancer, ID: l.ID, Name: name, ParentID: l.Region, Data: l, IPs: s.Refs()}
+	return platform.Resource{Type: platform.ResLoadBalancer, ID: l.ID, Name: name, ParentID: parentOf(l.Account, l.Region), Data: l, IPs: s.Refs()}
 }
 
 // albFromAttribute reads the addresses of an ALB. The zones come in no
@@ -500,6 +500,17 @@ func (c *client) NetworkDetail(ctx context.Context, m *platform.FindMatch) (*pla
 	var in Instance
 	if err := json.Unmarshal(m.Data, &in); err != nil {
 		return nil, err
+	}
+	if c.multi() {
+		// The instance's own account.
+		ac, err := c.inAccount(ctx, in.Account)
+		if err != nil {
+			return nil, err
+		}
+		if ac.multi() {
+			return nil, fmt.Errorf("%w: the account of instance %s is not in the inventory (run polyctl find --refresh)", platform.ErrNotSupported, in.ID)
+		}
+		return ac.NetworkDetail(ctx, m)
 	}
 	vsw := in.VSwitchID
 	if n := in.matchedIface(m); n != nil && n.VSwitchID != "" {

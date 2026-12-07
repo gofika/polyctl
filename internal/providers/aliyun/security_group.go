@@ -61,7 +61,7 @@ func (sg securityGroup) resource() platform.Resource {
 	if name == "" {
 		name = sg.ID
 	}
-	return platform.Resource{Type: platform.ResSecurityGroup, ID: sg.ID, Name: name, ParentID: sg.Region, Data: sg}
+	return platform.Resource{Type: platform.ResSecurityGroup, ID: sg.ID, Name: name, ParentID: parentOf(sg.Account, sg.Region), Data: sg}
 }
 
 func securityGroupFrom(region string, g ecs.SecurityGroup) securityGroup {

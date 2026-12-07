@@ -46,7 +46,7 @@ func resolveECSInstance(ctx context.Context, rt *app.Runtime, ref, region string
 		storeInstance(ctx, rt, s.profile, *in)
 		return s, in, nil
 	}
-	res, err := rt.ResolveResource(ctx, platform.Aliyun, platform.ResInstance, ref)
+	res, err := resolveRow(ctx, rt, platform.ResInstance, ref)
 	if err != nil {
 		if errors.Is(err, platform.ErrNotFound) {
 			return nil, nil, fmt.Errorf("%w (an instance outside the profile's region is found with --region <region>)", err)
@@ -57,9 +57,9 @@ func resolveECSInstance(ctx context.Context, rt *app.Runtime, ref, region string
 	_ = res.Decode(&cached)
 	instRegion := cached.Region
 	if instRegion == "" {
-		instRegion = res.ParentID
+		instRegion = regionOfRow(res)
 	}
-	c, err := openNamed(rt, ctx, res.Profile)
+	c, err := openRow(rt, ctx, res)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -208,7 +208,7 @@ EIP. --offline shows what the local inventory holds instead.`),
 				return err
 			}
 			if rt.Flags.Offline {
-				res, err := rt.ResolveResource(ctx, platform.Aliyun, platform.ResInstance, args[0])
+				res, err := resolveRow(ctx, rt, platform.ResInstance, args[0])
 				if errors.Is(err, platform.ErrNotFound) {
 					return fmt.Errorf("%w: instance %q is not in the local inventory", app.ErrOffline, args[0])
 				}

@@ -51,6 +51,9 @@ Certificates bought or issued in CAS are not shown.`)}
 
 // casCertView is a row of `cas certificate list`.
 type casCertView struct {
+	// Account is the account of the certificate in a login of several
+	// accounts.
+	Account      string `json:"account,omitempty" yaml:"account,omitempty"`
 	ID           string `json:"id" yaml:"id"`
 	Name         string `json:"name" yaml:"name"`
 	CommonName   string `json:"common_name" yaml:"common_name"`
@@ -88,6 +91,11 @@ func casSet(profile string) inventory.Set {
 
 // storeCAS records an uploaded certificate in the inventory.
 func storeCAS(ctx context.Context, rt *app.Runtime, profile string, ct casCertificate) {
+	account, ok := storeAccount(ctx, rt, profile)
+	if !ok {
+		return
+	}
+	ct.Account = account
 	db, err := rt.DB()
 	if err != nil {
 		return
@@ -141,11 +149,7 @@ start and end date (UTC) and the days left.`,
 			if err != nil {
 				return err
 			}
-			rows, cached, err := rt.EnsureSet(cmd.Context(), casSet(prof), func(ctx context.Context) ([]platform.Resource, error) {
-				c, err := openNamed(rt, ctx, prof)
-				if err != nil {
-					return nil, err
-				}
+			rows, cached, err := accountRows(cmd.Context(), rt, prof, platform.ResCertificate, func(ctx context.Context, c *client) ([]platform.Resource, error) {
 				return c.casResources(ctx, c.account)
 			})
 			if err != nil {
@@ -163,7 +167,7 @@ start and end date (UTC) and the days left.`,
 			now := casNow()
 			views := []casCertView{}
 			for _, ct := range certs {
-				v := casCertView{ID: ct.ID, Name: ct.Name, CommonName: ct.CommonName, StartDate: ct.StartDate, EndDate: ct.EndDate,
+				v := casCertView{Account: ct.Account, ID: ct.ID, Name: ct.Name, CommonName: ct.CommonName, StartDate: ct.StartDate, EndDate: ct.EndDate,
 					DaysToExpire: ct.daysToExpire(now), Expired: ct.expired(now), Fingerprint: ct.Fingerprint, Sans: ct.Sans}
 				switch {
 				case name != "" && !strings.Contains(v.Name, name),
@@ -181,10 +185,12 @@ start and end date (UTC) and the days left.`,
 			return rt.Render(views, func() output.Grid {
 				g := output.Grid{Headers: []string{"ID", "NAME", "COMMON_NAME", "START", "END", "DAYS"}, Empty: "no certificates",
 					Optional: []string{"NAME", "COMMON_NAME", "START", "END"}}
-				for _, v := range views {
+				accounts := make([]string, len(views))
+				for i, v := range views {
 					g.Rows = append(g.Rows, []string{v.ID, v.Name, v.CommonName, dashIfEmpty(v.StartDate), dashIfEmpty(v.EndDate), strconv.Itoa(v.DaysToExpire)})
+					accounts[i] = v.Account
 				}
-				return g
+				return viewOf(cmd.Context(), rt, prof).withAccounts(g, accounts)
 			})
 		}),
 	}
@@ -307,6 +313,12 @@ belong to the certificate, or an expired certificate, is refused.`),
 			c, p, err := openClient(rt, ctx)
 			if err != nil {
 				return err
+			}
+			if c.multi() {
+				settleHolding(ctx, rt, p.Name, name, platform.ResCertificate)
+				if c, err = oneAccount(ctx, rt, c, "the certificate"); err != nil {
+					return err
+				}
 			}
 			target := casTarget(p.Name, c)
 			end := mat.Leaf.NotAfter.UTC().Format("2006-01-02")
@@ -497,6 +509,12 @@ the check and reports what would be deleted.`),
 			c, p, err := openClient(rt, ctx)
 			if err != nil {
 				return err
+			}
+			if c.multi() {
+				settleHolding(ctx, rt, p.Name, id, platform.ResCertificate)
+				if c, err = oneAccount(ctx, rt, c, "the certificates to delete"); err != nil {
+					return err
+				}
 			}
 			certs, s, err := c.listCASCertificates(ctx)
 			if err != nil {

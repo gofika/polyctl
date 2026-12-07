@@ -120,7 +120,7 @@ func (c *client) stamp(res []platform.Resource, err error) ([]platform.Resource,
 			r.Data, r.ParentID = d, parentOf(account, d.Region)
 		case keyPairInfo:
 			d.Account = account
-			r.Data, r.ParentID, r.ID = d, parentOf(account, d.Region), account+"/"+d.Region+"/"+d.Name
+			r.Data, r.ParentID, r.ID = d, parentOf(account, d.Region), parentOf(account, d.Region)+"/"+d.Name
 		case eipAddress:
 			d.Account = account
 			r.Data, r.ParentID = d, parentOf(account, d.Region)

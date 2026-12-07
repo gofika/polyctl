@@ -28,12 +28,13 @@ Balancers and the certificates uploaded to CAS.`,
 			`Start here:
   polyctl aliyun whoami             check the login and show the account
   polyctl aliyun ecs instance list  list the instances of your region
-  polyctl aliyun dns domain list    list the DNS domains`,
+  polyctl aliyun dns domain list    list the DNS domains
+  polyctl aliyun account list       list the accounts of the login`,
 			app.PlatformAccountHelp("Alibaba Cloud account"),
 			`Region:
-  Regional commands work in the region of your login; --region names
-  another one. A command that takes the name or id of an instance or
-  of a load balancer finds its account and region itself.`,
+  Regional commands work in the region of your login (of each aliyun
+  CLI profile with the aliyun CLI); --region names another one. An
+  instance or a load balancer named finds its account and region.`,
 			`Names:
   Alibaba Cloud does not keep names unique. A name that several
   resources have is asked about on a terminal. In scripts it is exit
@@ -182,12 +183,7 @@ record count and nameservers.`,
 			if err != nil {
 				return err
 			}
-			set := inventory.Set{Platform: platform.Aliyun, Profile: name, Type: platform.ResZone}
-			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, err := openNamed(rt, ctx, name)
-				if err != nil {
-					return nil, err
-				}
+			rows, cached, err := accountRows(cmd.Context(), rt, name, platform.ResZone, func(ctx context.Context, c *client) ([]platform.Resource, error) {
 				zones, err := c.ListZones(ctx)
 				if err != nil {
 					return nil, err
@@ -198,13 +194,16 @@ record count and nameservers.`,
 				return err
 			}
 			zones := make([]platform.Zone, 0, len(rows))
+			accounts := make([]string, 0, len(rows))
 			for _, r := range rows {
 				var z platform.Zone
 				if err := r.Decode(&z); err != nil {
 					return fmt.Errorf("decode cached zone %s: %w", r.ID, err)
 				}
 				zones = append(zones, z)
+				accounts = append(accounts, rowAccount(r))
 			}
+			view := viewOf(cmd.Context(), rt, name)
 			rt.Infof("%s via aliyun/%s%s", output.Count(len(zones), "domain", "domains"), name, cacheNote(cached))
 			return rt.Render(zoneList{Profile: name, Cached: cached, Zones: zones}, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "VERSION", "RECORDS", "NAMESERVERS"}, Empty: "no domains",
@@ -212,7 +211,7 @@ record count and nameservers.`,
 				for _, z := range zones {
 					g.Rows = append(g.Rows, []string{z.Name, z.Status, output.Str(z.Extra["record_count"]), strings.Join(z.Nameservers, ",")})
 				}
-				return g
+				return view.withAccounts(g, accounts)
 			})
 		}),
 	}
@@ -264,6 +263,9 @@ status and id of each.`,
 			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
 				c, err := openNamed(rt, ctx, prof)
 				if err != nil {
+					return nil, err
+				}
+				if c, err = zoneAccount(ctx, rt, c, prof, zone); err != nil {
 					return nil, err
 				}
 				recs, err := c.ListRecords(ctx, zone)
@@ -361,6 +363,9 @@ are kept.`,
 			zone := platform.NormalizeDomain(args[0])
 			c, p, err := openClient(rt, cmd.Context())
 			if err != nil {
+				return err
+			}
+			if c, err = zoneAccount(cmd.Context(), rt, c, p.Name, zone); err != nil {
 				return err
 			}
 			if err := rt.CompleteRecord(in, app.RecordPrompt{Platform: platform.Aliyun, Zone: zone,
@@ -486,6 +491,9 @@ line the record you mean is on, and --line moves it to another line.`,
 			if err != nil {
 				return err
 			}
+			if c, err = zoneAccount(cmd.Context(), rt, c, p.Name, zone); err != nil {
+				return err
+			}
 			existing, err := c.ListRecords(cmd.Context(), zone)
 			if err != nil {
 				return err
@@ -606,6 +614,9 @@ on that line only, when records of the name differ in nothing else.`,
 			if err != nil {
 				return err
 			}
+			if c, err = zoneAccount(cmd.Context(), rt, c, p.Name, domain); err != nil {
+				return err
+			}
 			existing, err := c.ListRecords(cmd.Context(), domain)
 			if err != nil {
 				return err
@@ -723,12 +734,7 @@ their status, expiry date and nameservers.`,
 			if err != nil {
 				return err
 			}
-			set := inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: platform.ResDomain}
-			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, err := openNamed(rt, ctx, prof)
-				if err != nil {
-					return nil, err
-				}
+			rows, cached, err := accountRows(cmd.Context(), rt, prof, platform.ResDomain, func(ctx context.Context, c *client) ([]platform.Resource, error) {
 				domains, err := c.ListDomains(ctx)
 				if err != nil {
 					return nil, err
@@ -739,13 +745,16 @@ their status, expiry date and nameservers.`,
 				return err
 			}
 			domains := make([]platform.Domain, 0, len(rows))
+			accounts := make([]string, 0, len(rows))
 			for _, r := range rows {
 				var d platform.Domain
 				if err := r.Decode(&d); err != nil {
 					return fmt.Errorf("decode cached domain %s: %w", r.ID, err)
 				}
 				domains = append(domains, d)
+				accounts = append(accounts, rowAccount(r))
 			}
+			view := viewOf(cmd.Context(), rt, prof)
 			rt.Infof("%s via aliyun/%s%s", output.Count(len(domains), "domain", "domains"), prof, cacheNote(cached))
 			return rt.Render(domainList{Profile: prof, Cached: cached, Domains: domains}, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "NAMESERVERS"}, Empty: "no domains",
@@ -753,7 +762,7 @@ their status, expiry date and nameservers.`,
 				for _, d := range domains {
 					g.Rows = append(g.Rows, []string{d.Name, d.Status, d.ExpiresAt, strings.Join(d.Nameservers, ",")})
 				}
-				return g
+				return view.withAccounts(g, accounts)
 			})
 		}),
 	}
@@ -795,6 +804,9 @@ func loadDomain(rt *app.Runtime, ctx context.Context, prof, name string) (*platf
 		if err != nil {
 			return nil, false, err
 		}
+		if c, err = domainAccount(ctx, rt, c, prof, name); err != nil {
+			return nil, false, err
+		}
 		d, err := c.GetDomain(ctx, name)
 		if err != nil {
 			return nil, false, err
@@ -819,13 +831,22 @@ func loadDomain(rt *app.Runtime, ctx context.Context, prof, name string) (*platf
 
 // upsertDomain mirrors a registrar record into the inventory.
 func upsertDomain(rt *app.Runtime, ctx context.Context, prof string, d *platform.Domain) {
+	account, ok := storeAccount(ctx, rt, prof)
+	if !ok {
+		return
+	}
 	db, err := rt.DB()
 	if err != nil {
 		return
 	}
 	cfg, _ := rt.Config()
-	_ = db.Upsert(ctx, inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: platform.ResDomain},
-		app.DomainResources([]platform.Domain{*d})[0], cfg.TTLFor(platform.ResDomain))
+	row := app.DomainResources([]platform.Domain{*d})[0]
+	if account != "" {
+		dd := *d
+		dd.Extra = withAccountExtra(dd.Extra, account)
+		row.Data, row.ParentID = dd, account
+	}
+	_ = db.Upsert(ctx, inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: platform.ResDomain}, row, cfg.TTLFor(platform.ResDomain))
 }
 
 func newDomainGetCmd(rt *app.Runtime) *cobra.Command {
@@ -895,6 +916,9 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			name := platform.NormalizeDomain(args[0])
+			if c, err = domainAccount(cmd.Context(), rt, c, p.Name, name); err != nil {
+				return err
+			}
 			if done, err := rt.WouldWrite(platform.Target{Platform: platform.Aliyun, Profile: p.Name, Domain: name}, app.NameserverChange(name, ns)); done || err != nil {
 				return err
 			}
@@ -984,35 +1008,30 @@ every state.`,
 			if err != nil {
 				return err
 			}
-			region, err := resolveRegion(rt, prof, region)
-			if err != nil {
-				return err
-			}
-			// The set is always scoped to a region: instances are stored with
-			// their region as ParentID, and an unscoped read would return the
-			// instances of every region listed before.
-			set := inventory.Set{Platform: platform.Aliyun, Profile: prof, Type: platform.ResInstance, Scope: region}
-			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
-				c, err := openNamed(rt, ctx, prof)
-				if err != nil {
-					return nil, err
-				}
+			// The sets are always scoped to a region (of an account): an
+			// unscoped read would return the instances of every region
+			// listed before.
+			rows, cached, regions, err := regionalRows(cmd.Context(), rt, prof, region, platform.ResInstance, func(ctx context.Context, c *client, region string) ([]platform.Resource, error) {
 				return c.instanceResources(ctx, region)
 			})
 			if err != nil {
 				return err
 			}
 			list := make([]Instance, 0, len(rows))
+			accounts := make([]string, 0, len(rows))
 			for _, r := range rows {
 				var in Instance
 				if err := r.Decode(&in); err != nil {
 					return fmt.Errorf("decode cached instance %s: %w", r.ID, err)
 				}
 				list = append(list, in)
+				accounts = append(accounts, rowAccount(r))
 			}
-			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(list), "instance", "instances"), region, prof, cacheNote(cached))
-			return rt.RenderTitled(title, instanceList{Profile: prof, Region: region, Cached: cached, Instances: list}, func() output.Grid {
-				return instanceGrid(list)
+			where := regionsLabel(regions)
+			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(list), "instance", "instances"), where, prof, cacheNote(cached))
+			view := viewOf(cmd.Context(), rt, prof)
+			return rt.RenderTitled(title, instanceList{Profile: prof, Region: where, Cached: cached, Instances: list}, func() output.Grid {
+				return view.withAccounts(instanceGrid(list), accounts)
 			})
 		}),
 	}

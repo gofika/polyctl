@@ -152,7 +152,7 @@ func instanceOf(r inventory.Resource) Instance {
 		in.Name = r.Name
 	}
 	if in.Region == "" {
-		in.Region = r.ParentID
+		in.Region = regionOfRow(r)
 	}
 	return in
 }

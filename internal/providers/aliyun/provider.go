@@ -152,9 +152,13 @@ var _ platform.RecordTyper = (*provider)(nil)
 
 var _ platform.OwnerAccounter = (*provider)(nil)
 
-// OwnerAccount is the id of the Alibaba Cloud account of the login, which
-// holds every zone and domain it lists.
-func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, _ string, _ []byte) string {
+// OwnerAccount is the id of the Alibaba Cloud account that holds a zone or
+// a registered domain: the account of its parent in a login of several
+// accounts, else the account of the login.
+func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, parentID string, _ []byte) string {
+	if a, _ := locationOf(parentID); a != "" {
+		return a
+	}
 	return meta[metaAccountID]
 }
 

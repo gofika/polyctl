@@ -235,7 +235,7 @@ func TestCLIConfigAccounts(t *testing.T) {
 		t.Errorf("unknown account: %v", err)
 	}
 	n := len(f.callsFor("GetCallerIdentity"))
-	if _, err := c.ListZones(context.Background()); err == nil || !strings.Contains(err.Error(), "none was chosen") {
+	if _, err := c.keyPairResources(context.Background(), "cn-hangzhou"); err == nil || !strings.Contains(err.Error(), "none was chosen") {
 		t.Errorf("unbound request: %v", err)
 	}
 	// What a run learned is remembered: a second login asks nothing.

@@ -243,7 +243,7 @@ func (c casCertificate) resource() platform.Resource {
 	if name == "" {
 		name = c.ID
 	}
-	return platform.Resource{Type: platform.ResCertificate, ID: c.ID, Name: name, Data: c}
+	return platform.Resource{Type: platform.ResCertificate, ID: c.ID, Name: name, ParentID: c.Account, Data: c}
 }
 
 // daysToExpire is EndDate minus today (both UTC dates). An empty or
