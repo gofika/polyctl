@@ -245,3 +245,30 @@ func TestMultiAccountReLoginForgetsOneAccountRows(t *testing.T) {
 		t.Errorf("to an AccessKey: %d rows", len(rows))
 	}
 }
+
+// The region of every account is the region the login set: in account
+// list, in the table enable and disable end with, and offline.
+func TestMultiAccountRegionOfTheLogin(t *testing.T) {
+	for _, offline := range []bool{false, true} {
+		h := newMultiHarness(t, app.Flags{}, map[string]string{metaRegion: "ap-southeast-1"})
+		if err := h.run("account", "list"); err != nil {
+			t.Fatal(err)
+		}
+		h.rt.Flags.Offline = offline
+		for _, args := range [][]string{{"account", "disable", "b"}, {"account", "enable", "b"}} {
+			if err := h.run(args...); err != nil {
+				t.Fatal(err)
+			}
+			var rows []accountRow
+			h.jsonOut(&rows)
+			if len(rows) != 2 {
+				t.Fatalf("%v (offline %v): %+v", args, offline, rows)
+			}
+			for _, r := range rows {
+				if r.Region != "ap-southeast-1" {
+					t.Errorf("%v (offline %v): %+v", args, offline, r)
+				}
+			}
+		}
+	}
+}
