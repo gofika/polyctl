@@ -122,11 +122,9 @@ type Runtime struct {
 	// step of this run settled on, by "<platform>/<profile>"
 	// (SettleAccount).
 	settledAccount map[string]string
-	// collected, while a list runs over several profiles in json or yaml,
-	// holds what each round rendered, to be printed as one array.
-	collected *[]any
-	// collecting is the profile of the round being collected.
-	collecting string
+	// listing, while a list command runs, holds what each of its rounds
+	// rendered, to be printed as one result (EachProfileList).
+	listing *listCollector
 	// pinKnowers say, by platform, whether a profile knows the account
 	// (or project) of --account without the network (SetPinKnower).
 	pinKnowers map[platform.ID]func(ctx context.Context, profile string) bool
@@ -204,14 +202,12 @@ func (rt *Runtime) Render(value any, grid func() output.Grid) error {
 // title: what the rows are and how many ("11 zones", see output.Count).
 // The title is printed in every format; a table adds what it folded:
 // "11 zones, via cloudflare/default". An empty title prints no line of its
-// own.
+// own. While a list command runs (EachProfileList), what it renders is
+// collected and printed at the end, merged with what the other profiles
+// rendered.
 func (rt *Runtime) RenderTitled(title string, value any, grid func() output.Grid) error {
-	if rt.collected != nil && (rt.format == output.JSON || rt.format == output.YAML) {
-		*rt.collected = append(*rt.collected, ProfileResult{Profile: rt.collecting, Result: value})
-		if title != "" {
-			rt.Infof("%s", title)
-		}
-		return nil
+	if rt.listing != nil {
+		return rt.listing.add(rt, title, value, grid)
 	}
 	return output.Render(rt.Stdout, rt.Stderr, rt.format, title, value, grid)
 }

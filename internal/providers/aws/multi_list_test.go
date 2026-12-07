@@ -21,12 +21,16 @@ func TestInstanceListNamesTheAccount(t *testing.T) {
 	if err := h.run("ec2", "instance", "list"); err != nil {
 		t.Fatal(err)
 	}
-	var res instanceResult
+	var res []listedInstance
 	h.jsonOut(&res)
-	if len(res.Instances) != 2 {
-		t.Fatalf("instances = %+v", res.Instances)
+	if len(res) != 2 {
+		t.Fatalf("instances = %+v", res)
 	}
-	g := instanceGridOf(viewOf(context.Background(), h.rt, "lab", "ap-east-1"), res.Instances)
+	infos := make([]instanceInfo, 0, len(res))
+	for _, r := range res {
+		infos = append(infos, r.instanceInfo)
+	}
+	g := instanceGridOf(viewOf(context.Background(), h.rt, "lab", "ap-east-1"), infos)
 	cells := map[string]string{}
 	for _, r := range g.Rows {
 		cells[r[1]] = r[0]

@@ -34,10 +34,10 @@ func TestRowsOfDisabledProjectAreOutOfScope(t *testing.T) {
 	if err := h.run("compute", "instance", "list"); err != nil {
 		t.Fatal(err)
 	}
-	var res instanceResult
+	var res []listedInstance
 	h.jsonOut(&res)
-	if len(res.Instances) != 1 || res.Instances[0].Name != "own" {
-		t.Errorf("list = %+v, want the instance of proj alone", res.Instances)
+	if len(res) != 1 || res[0].Name != "own" {
+		t.Errorf("list = %+v, want the instance of proj alone", res)
 	}
 	h.rt.Flags.Offline = false
 	h.rt.Flags.DryRun = true
@@ -191,10 +191,10 @@ func TestDisabledProjectListToleratesAnUnreachableZone(t *testing.T) {
 	if err := h.run("compute", "instance", "list", "--project", "p3"); err != nil {
 		t.Fatalf("list = %v", err)
 	}
-	var res instanceResult
+	var res []listedInstance
 	h.jsonOut(&res)
-	if len(res.Instances) != 1 || res.Instances[0].Name != "solo" || !strings.Contains(h.stderr.String(), "p3/europe-west1-b") {
-		t.Errorf("list = %+v, stderr %q", res.Instances, h.stderr.String())
+	if len(res) != 1 || res[0].Name != "solo" || !strings.Contains(h.stderr.String(), "p3/europe-west1-b") {
+		t.Errorf("list = %+v, stderr %q", res, h.stderr.String())
 	}
 }
 

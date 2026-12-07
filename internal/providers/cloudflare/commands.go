@@ -237,6 +237,10 @@ type zoneListResult struct {
 	Zones   []platform.Zone `json:"zones" yaml:"zones"`
 }
 
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r zoneListResult) ListRows() any { return r.Zones }
+
 type zoneResult struct {
 	Profile string         `json:"profile" yaml:"profile"`
 	Zone    *platform.Zone `json:"zone" yaml:"zone"`

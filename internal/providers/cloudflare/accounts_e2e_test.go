@@ -1322,17 +1322,23 @@ func TestAccountListMarksEnabled(t *testing.T) {
 		if code != cli.ExitOK {
 			t.Fatalf("account list: exit %d, %s", code, stderr)
 		}
-		var res struct {
-			Profile  string
-			Accounts []row
+		var res []struct {
+			Profile string
+			row
 		}
-		if err := json.Unmarshal([]byte(stdout), &res); err != nil || res.Profile != profile {
+		if err := json.Unmarshal([]byte(stdout), &res); err != nil {
 			t.Fatalf("account list: %v: %s", err, stdout)
 		}
 		if strings.Contains(stdout, "selected") || strings.Contains(stdout, "default") {
 			t.Errorf("account list names a selection or a default: %s", stdout)
 		}
-		return res.Accounts, stderr
+		for _, r := range res {
+			if r.Profile != profile {
+				t.Errorf("account list: row of profile %q: %s", r.Profile, stdout)
+			}
+			rows = append(rows, r.row)
+		}
+		return rows, stderr
 	}
 	// Every account the credentials see is enabled.
 	rows, stderr := list("both")

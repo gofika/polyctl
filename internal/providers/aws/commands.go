@@ -227,6 +227,10 @@ type zoneResult struct {
 	Zones   []platform.Zone `json:"zones" yaml:"zones"`
 }
 
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r zoneResult) ListRows() any { return r.Zones }
+
 func zoneGrid(zones []platform.Zone) output.Grid {
 	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "RECORDS", "NAMESERVERS"}, Empty: "no hosted zones", Optional: []string{"NAMESERVERS"}}
 	for _, z := range zones {
@@ -818,6 +822,10 @@ type domainResult struct {
 	Domains []platform.Domain `json:"domains" yaml:"domains"`
 }
 
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r domainResult) ListRows() any { return r.Domains }
+
 func domainGrid(domains []platform.Domain) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "EXPIRES", "AUTO_RENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no registered domains",
 		Optional: []string{"EXPIRES", "AUTO_RENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}
@@ -1110,6 +1118,10 @@ type instanceResult struct {
 	Cached    bool           `json:"cached" yaml:"cached"`
 	Instances []instanceInfo `json:"instances" yaml:"instances"`
 }
+
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r instanceResult) ListRows() any { return r.Instances }
 
 // listTitle is the title of a list table, "3 volumes via
 // aws/acme/us-east-1": what the rows are, how many, and the account (and

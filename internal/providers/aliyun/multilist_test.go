@@ -91,9 +91,9 @@ func TestMultiAccountInstanceListOfOneAccount(t *testing.T) {
 	if err := h.run("ecs", "instance", "list", "--account", "b"); err != nil {
 		t.Fatal(err)
 	}
-	var got instanceList
+	var got []listedInstance
 	h.jsonOut(&got)
-	if len(got.Instances) != 1 || got.Instances[0].ID != "i-LTAIb" || got.Instances[0].Account != "1002" || got.Region != "cn-shanghai" {
+	if len(got) != 1 || got[0].ID != "i-LTAIb" || got[0].Account != "1002" || got[0].Region != "cn-shanghai" {
 		t.Errorf("--account b: %+v", got)
 	}
 }
@@ -103,18 +103,18 @@ func TestMultiAccountListLeavesDisabledOut(t *testing.T) {
 	if err := h.run("ecs", "instance", "list"); err != nil {
 		t.Fatal(err)
 	}
-	var got instanceList
+	var got []listedInstance
 	h.jsonOut(&got)
-	if len(got.Instances) != 1 || got.Instances[0].Account != "1001" {
-		t.Errorf("instances %+v", got.Instances)
+	if len(got) != 1 || got[0].Account != "1001" {
+		t.Errorf("instances %+v", got)
 	}
 	if err := h.run("dns", "domain", "list"); err != nil {
 		t.Fatal(err)
 	}
-	var zones zoneList
+	var zones []platform.Zone
 	h.jsonOut(&zones)
-	if len(zones.Zones) != 1 || zones.Zones[0].Name != "a.example" || zones.Zones[0].Extra["account_id"] != "1001" {
-		t.Errorf("zones %+v", zones.Zones)
+	if len(zones) != 1 || zones[0].Name != "a.example" || zones[0].Extra["account_id"] != "1001" {
+		t.Errorf("zones %+v", zones)
 	}
 }
 
@@ -181,10 +181,10 @@ func TestMultiAccountDisabledPinnedIsNotCached(t *testing.T) {
 	if err := h.run("ecs", "instance", "list", "--account", "b"); err != nil {
 		t.Fatal(err)
 	}
-	var got instanceList
+	var got []listedInstance
 	h.jsonOut(&got)
-	if len(got.Instances) != 1 || got.Instances[0].ID != "i-LTAIb" {
-		t.Errorf("instances %+v", got.Instances)
+	if len(got) != 1 || got[0].ID != "i-LTAIb" {
+		t.Errorf("instances %+v", got)
 	}
 	rows, err := h.db().List(t.Context(), inventory.Query{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResInstance})
 	if err != nil || len(rows) != 0 {

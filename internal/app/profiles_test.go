@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
@@ -101,10 +103,14 @@ func TestProfileHolding(t *testing.T) {
 	}
 }
 
-// A list runs once per profile: tables one after another, json one array
-// that names the profile of each result; a profile that fails is a warning
-// while another answers.
+// A list runs once per profile and prints one result of one shape: in
+// json one array of rows, each with its profile, whatever the number of
+// profiles; in a table one table, with a PROFILE column when the rows are
+// of several. A profile that fails is a warning while another answers.
 func TestEachProfileList(t *testing.T) {
+	type row struct {
+		Name string `json:"name" yaml:"name"`
+	}
 	list := func(h *harness, fail string) func() error {
 		return func() error {
 			p, err := h.rt.ProfileFor(platform.NameCom)
@@ -114,36 +120,64 @@ func TestEachProfileList(t *testing.T) {
 			if p == fail {
 				return errors.New("boom")
 			}
-			return h.rt.RenderTitled("1 thing via namecom/"+p, []string{"x-" + p}, func() output.Grid {
+			return h.rt.RenderTitled("1 thing via namecom/"+p, []row{{"x-" + p}}, func() output.Grid {
 				return output.Grid{Headers: []string{"NAME"}, Rows: [][]string{{"x-" + p}}}
 			})
 		}
+	}
+	type got struct {
+		Profile string `json:"profile"`
+		Name    string `json:"name"`
+	}
+	decode := func(h *harness) []got {
+		t.Helper()
+		var rows []got
+		if err := json.Unmarshal(h.stdout.Bytes(), &rows); err != nil {
+			t.Fatalf("json = %s (%v)", h.stdout, err)
+		}
+		return rows
 	}
 	h := newHarness(t, app.Flags{Output: "json"}, nil)
 	if err := h.rt.EachProfileList(platform.NameCom, list(h, "")); err != nil {
 		t.Fatal(err)
 	}
-	var got []struct {
-		Profile string   `json:"profile"`
-		Result  []string `json:"result"`
+	if rows := decode(h); !reflect.DeepEqual(rows, []got{{"a", "x-a"}, {"b", "x-b"}}) {
+		t.Errorf("json rows = %+v", rows)
 	}
-	if err := json.Unmarshal(h.stdout.Bytes(), &got); err != nil || len(got) != 2 || got[0].Profile != "a" || got[1].Result[0] != "x-b" {
-		t.Errorf("json = %s (%v)", h.stdout, err)
+	if errOut := h.stderr.String(); errOut != "1 thing via namecom/a; 1 thing via namecom/b\n" {
+		t.Errorf("json heading = %q", errOut)
+	}
+
+	h = newHarness(t, app.Flags{Output: "yaml"}, nil)
+	if err := h.rt.EachProfileList(platform.NameCom, list(h, "")); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.stdout.String(); out != "- profile: a\n  name: x-a\n- profile: b\n  name: x-b\n" {
+		t.Errorf("yaml = %q", out)
+	}
+
+	h = newHarness(t, app.Flags{Output: "table"}, nil)
+	if err := h.rt.EachProfileList(platform.NameCom, list(h, "")); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.stdout.String(); out != "PROFILE  NAME\na        x-a\nb        x-b\n" {
+		t.Errorf("table = %q", out)
 	}
 
 	h = newHarness(t, app.Flags{Output: "table"}, nil)
 	if err := h.rt.EachProfileList(platform.NameCom, list(h, "a")); err != nil {
 		t.Fatal(err)
 	}
-	if out, errOut := h.stdout.String(), h.stderr.String(); strings.Contains(out, "x-a") || !strings.Contains(out, "x-b") ||
-		!strings.Contains(errOut, "warning: namecom/a: boom") || !strings.Contains(errOut, "via namecom/b") {
+	if out, errOut := h.stdout.String(), h.stderr.String(); out != "NAME\nx-b\n" ||
+		!strings.Contains(errOut, "warning: namecom/a: boom") || !strings.Contains(errOut, "1 thing via namecom/b") {
 		t.Errorf("stdout:\n%s\nstderr:\n%s", out, errOut)
 	}
 	h = newHarness(t, app.Flags{Output: "table"}, nil)
 	if err := h.rt.EachProfileList(platform.NameCom, func() error { return errors.New("down") }); err == nil {
 		t.Error("no profile answered, want the error")
 	}
-	// Leaving a question or cancelling ends the list after an answer too.
+	// Leaving a question or cancelling ends the list after an answer too,
+	// and prints nothing.
 	for _, stop := range []error{prompt.ErrAborted, context.Canceled, context.DeadlineExceeded} {
 		h = newHarness(t, app.Flags{Output: "table"}, nil)
 		rounds := 0
@@ -153,14 +187,59 @@ func TestEachProfileList(t *testing.T) {
 			}
 			return fmt.Errorf("round %d: %w", rounds, stop)
 		})
-		if !errors.Is(err, stop) || rounds != 2 || strings.Contains(h.stderr.String(), "warning") {
-			t.Errorf("%v: err %v after %d rounds; stderr:\n%s", stop, err, rounds, h.stderr)
+		if !errors.Is(err, stop) || rounds != 2 || strings.Contains(h.stderr.String(), "warning") || h.stdout.Len() != 0 {
+			t.Errorf("%v: err %v after %d rounds; stdout %q; stderr:\n%s", stop, err, rounds, h.stdout, h.stderr)
 		}
 	}
-	// One profile: the list as it always was.
+	// One profile: the same shape.
 	h = newHarness(t, app.Flags{Output: "json", Profile: "b"}, nil)
-	if err := h.rt.EachProfileList(platform.NameCom, list(h, "")); err != nil || strings.TrimSpace(h.stdout.String()) != "[\n  \"x-b\"\n]" {
-		t.Errorf("--profile b: %v\n%s", err, h.stdout)
+	if err := h.rt.EachProfileList(platform.NameCom, list(h, "")); err != nil {
+		t.Fatal(err)
+	}
+	if rows := decode(h); !reflect.DeepEqual(rows, []got{{"b", "x-b"}}) {
+		t.Errorf("--profile b: %+v", rows)
+	}
+}
+
+// A result that is an object around its rows (output.Listed) prints its
+// rows, each with the profile and the scalar fields of the object.
+type listedResult struct {
+	Profile string   `json:"profile" yaml:"profile"`
+	Cached  bool     `json:"cached" yaml:"cached"`
+	Names   []string `json:"names" yaml:"names"`
+}
+
+func (r listedResult) ListRows() any {
+	rows := make([]map[string]string, 0, len(r.Names))
+	for _, n := range r.Names {
+		rows = append(rows, map[string]string{"name": n})
+	}
+	return rows
+}
+
+func TestEachProfileListObjectResult(t *testing.T) {
+	for _, format := range []string{"json", "yaml"} {
+		h := newHarness(t, app.Flags{Output: format}, nil)
+		err := h.rt.EachProfileList(platform.NameCom, func() error {
+			p, _ := h.rt.ProfileFor(platform.NameCom)
+			return h.rt.Render(listedResult{Profile: p, Cached: p == "b", Names: []string{p + "1", p + "2"}}, nil)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []map[string]any
+		if format == "json" {
+			err = json.Unmarshal(h.stdout.Bytes(), &rows)
+		} else {
+			err = yaml.Unmarshal(h.stdout.Bytes(), &rows)
+		}
+		want := []map[string]any{
+			{"profile": "a", "cached": false, "name": "a1"}, {"profile": "a", "cached": false, "name": "a2"},
+			{"profile": "b", "cached": true, "name": "b1"}, {"profile": "b", "cached": true, "name": "b2"},
+		}
+		if err != nil || !reflect.DeepEqual(rows, want) {
+			t.Errorf("%s: %v\n%s", format, err, h.stdout)
+		}
 	}
 }
 
@@ -230,5 +309,14 @@ func TestListRunEUnless(t *testing.T) {
 		if err := run(&cobra.Command{}, nil); err != nil || (routed && runs != 1) || (!routed && runs != 2) {
 			t.Errorf("routed %v: %d runs, %v", routed, runs, err)
 		}
+	}
+	// Routed, the one round prints what the list prints: rows with their
+	// profile.
+	h := newHarness(t, app.Flags{Output: "json", Profile: "b"}, nil)
+	run := app.ListRunEUnless(h.rt, platform.NameCom, func() bool { return true }, func(*cobra.Command, []string) error {
+		return h.rt.Render([]map[string]string{{"name": "x"}}, nil)
+	})
+	if err := run(&cobra.Command{}, nil); err != nil || strings.Join(strings.Fields(h.stdout.String()), "") != `[{"profile":"b","name":"x"}]` {
+		t.Errorf("routed json: %v\n%s", err, h.stdout)
 	}
 }
