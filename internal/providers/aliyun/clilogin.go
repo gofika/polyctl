@@ -118,3 +118,21 @@ func (*provider) CoverageChange(before, after map[string]string) (dropped []stri
 	}
 	return dropped, len(dropped) > 0 || len(was) != len(is) || !coversCLIConfig(before)
 }
+
+var _ app.CoverageForgetter = (*provider)(nil)
+
+// ForgetUncovered drops, after a re-login that moved between a login of one
+// account and a login of the aliyun CLI config (either way), everything the
+// inventory cached of the profile: the parents of the rows change shape
+// (a region alone, or "<account>/<region>"), so the old rows would name no
+// account, or accounts the login no longer covers.
+func (*provider) ForgetUncovered(ctx context.Context, rt *app.Runtime, profile string, before, after map[string]string) error {
+	if coversCLIConfig(before) == coversCLIConfig(after) {
+		return nil
+	}
+	db, err := rt.DB()
+	if err != nil {
+		return err
+	}
+	return db.Purge(ctx, platform.Aliyun, profile)
+}
