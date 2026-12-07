@@ -314,6 +314,56 @@ func locateProject(ctx context.Context, rt *app.Runtime, c *client, profile, wha
 	})
 }
 
+// heldInProfile is the live lookup of app.Runtime.ProfileFinding on GCP:
+// whether an enabled project of the profile ProfileFor gives (or the one
+// of --project) holds what exists tells.
+func heldInProfile(rt *app.Runtime, exists func(ctx context.Context, pc *client) (bool, error)) func(ctx context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) {
+		c, _, err := openGCP(ctx, rt)
+		if err != nil {
+			return false, err
+		}
+		found, err := sweepProjects(ctx, c, func(ctx context.Context, pc *client) ([]bool, error) {
+			if ok, err := exists(ctx, pc); err != nil || !ok {
+				return nil, err
+			}
+			return []bool{true}, nil
+		})
+		return len(found) > 0, err
+	}
+}
+
+// openHolder is openGCP for a command on what named name, which exists
+// tells for one project (kinds: the inventory kinds that may hold it):
+// the profile is the one that holds it (rt.ProfileFinding), so that with
+// several profiles nothing asks for one. Without a name it is openGCP's.
+func openHolder(ctx context.Context, rt *app.Runtime, what, name string, exists func(ctx context.Context, pc *client) (bool, error), kinds ...platform.ResourceType) (*client, string, error) {
+	if rt.Flags.Offline {
+		return nil, "", app.ErrOffline
+	}
+	if name != "" {
+		if _, err := rt.ProfileFinding(ctx, platform.GCP, what, name, heldInProfile(rt, exists), kinds...); err != nil {
+			return nil, "", err
+		}
+	}
+	return openGCP(ctx, rt)
+}
+
+// openEnsuring is openHolder for an ensure: when no profile holds what
+// named name, the profile is the one a create goes to
+// (rt.ProfileEnsuring).
+func openEnsuring(ctx context.Context, rt *app.Runtime, what, name string, exists func(ctx context.Context, pc *client) (bool, error), kinds ...platform.ResourceType) (*client, string, error) {
+	if rt.Flags.Offline {
+		return nil, "", app.ErrOffline
+	}
+	if name != "" {
+		if _, err := rt.ProfileEnsuring(ctx, platform.GCP, what, name, heldInProfile(rt, exists), kinds...); err != nil {
+			return nil, "", err
+		}
+	}
+	return openGCP(ctx, rt)
+}
+
 // notFoundIs turns a "not found" of get into "does not exist" for
 // locateProject: (false, nil).
 func notFoundIs(err error) (bool, error) {

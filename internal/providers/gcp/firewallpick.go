@@ -80,10 +80,7 @@ func firewallOptions(ctx context.Context, c *client, withProject bool, keep func
 func firewallArg(ctx context.Context, rt *app.Runtime, c *client, profile string, args []string) (*client, string, error) {
 	if len(args) > 0 {
 		name := args[0]
-		pc, err := locateProject(ctx, rt, c, profile, "firewall rule", name, func(ctx context.Context, pc *client) (bool, error) {
-			_, err := pc.getFirewall(ctx, name)
-			return notFoundIs(err)
-		})
+		pc, err := locateProject(ctx, rt, c, profile, "firewall rule", name, firewallNamed(name))
 		return pc, name, err
 	}
 	if !rt.Interactive() {
@@ -99,6 +96,21 @@ func firewallArg(ctx context.Context, rt *app.Runtime, c *client, profile string
 	}
 	pc, name := pickedFirewall(clients, v)
 	return pc, name, nil
+}
+
+// firewallNamed tells whether a project has the firewall rule name.
+func firewallNamed(name string) func(ctx context.Context, pc *client) (bool, error) {
+	return func(ctx context.Context, pc *client) (bool, error) {
+		_, err := pc.getFirewall(ctx, name)
+		return notFoundIs(err)
+	}
+}
+
+// openFirewallArg is openGCP for a command on the firewall rule of args:
+// in the profile that holds it (openHolder).
+func openFirewallArg(ctx context.Context, rt *app.Runtime, args []string) (*client, string, error) {
+	name := app.Arg(args, 0)
+	return openHolder(ctx, rt, "firewall rule", name, firewallNamed(name))
 }
 
 // firewallProjectOptions lists the rules of every enabled project as

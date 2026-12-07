@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -463,7 +464,7 @@ A certificate that holds the new content already is reported unchanged.`,
 					return err
 				}
 			}
-			c, profile, err := openGCP(ctx, rt)
+			c, profile, err := openCertHolder(ctx, rt, name, region, all)
 			if err != nil {
 				return err
 			}
@@ -586,7 +587,7 @@ update" or "load-balancer cert set".`,
 			if err != nil {
 				return err
 			}
-			c, profile, err := openGCP(ctx, rt)
+			c, profile, err := openCertHolder(ctx, rt, name, region, all)
 			if err != nil {
 				return err
 			}
@@ -659,22 +660,30 @@ func certProject(ctx context.Context, rt *app.Runtime, c *client, profile, name,
 	switch {
 	case name == "":
 		return chooseListProject(ctx, rt, c, profile)
-	case all:
-		return locateProject(ctx, rt, c, profile, "certificate", name, func(ctx context.Context, pc *client) (bool, error) {
+	}
+	return locateProject(ctx, rt, c, profile, "certificate", name, certNamed(name, region, all))
+}
+
+// certNamed tells whether a project has the certificate name: in region
+// (global when ""), or in any scope with all.
+func certNamed(name, region string, all bool) func(ctx context.Context, pc *client) (bool, error) {
+	if all {
+		return func(ctx context.Context, pc *client) (bool, error) {
 			certs, _, err := pc.listAllCerts(ctx)
 			if err != nil {
 				return false, err
 			}
-			for _, sc := range certs {
-				if sc.Name == name {
-					return true, nil
-				}
-			}
-			return false, nil
-		})
+			return slices.ContainsFunc(certs, func(sc *compute.SslCertificate) bool { return sc.Name == name }), nil
+		}
 	}
-	return locateProject(ctx, rt, c, profile, "certificate", name, func(ctx context.Context, pc *client) (bool, error) {
+	return func(ctx context.Context, pc *client) (bool, error) {
 		_, err := (certScope{c: pc, region: region}).getCert(ctx, name)
 		return notFoundIs(err)
-	})
+	}
+}
+
+// openCertHolder is openGCP for a command on the certificate name: in the
+// profile that holds it (openHolder, the inventory first).
+func openCertHolder(ctx context.Context, rt *app.Runtime, name, region string, all bool) (*client, string, error) {
+	return openHolder(ctx, rt, "certificate", name, certNamed(name, region, all), platform.ResCertificate)
 }

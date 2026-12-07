@@ -197,7 +197,7 @@ protocols, ranges and target tags.`,
   polyctl gcp compute firewall get allow-ssh-internal -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, profile, err := openGCP(cmd.Context(), rt)
+			c, profile, err := openFirewallArg(cmd.Context(), rt, args)
 			if err != nil {
 				return err
 			}
@@ -527,7 +527,7 @@ rule and create it again.`,
 					return app.UsageErrf("--target-tag \"\" clears the target tags and takes no other value")
 				}
 			}
-			c, profile, err := openGCP(ctx, rt)
+			c, profile, err := openFirewallArg(ctx, rt, args)
 			if err != nil {
 				return err
 			}
@@ -710,7 +710,7 @@ create it again.`,
 			if err != nil {
 				return err
 			}
-			c, profile, err := openGCP(ctx, rt)
+			c, profile, err := openFirewallArg(ctx, rt, args)
 			if err != nil {
 				return err
 			}
