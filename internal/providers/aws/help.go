@@ -69,7 +69,7 @@ func regionListHelp(what, asks string) string {
 
 // The descriptions of the --region flag the EC2 commands share.
 const (
-	instanceRegionFlag = "look for the instance in this region only, in the account of the profile"
+	instanceRegionFlag = "look for the instance in this region only, in every enabled account of every profile"
 	volumeRegionFlag   = "region of the volume; needed for a name outside your default region"
 	sgRegionFlag       = "region of the group, instead of your default region"
 	listRegionFlag     = "region to list, instead of your default region"
@@ -133,7 +133,7 @@ func changeFlagHelp(asked string) string {
 
 // The descriptions of the flags the load balancer commands share.
 const (
-	lbRegionFlag       = "look for the load balancer in this region only, in the account of the profile"
+	lbRegionFlag       = "look for the load balancer in this region only, in every enabled account of every profile"
 	tgRegionFlag       = "region of the target group, instead of your default region"
 	elbProtocolValues  = "TCP|TLS|UDP|TCP_UDP|HTTP|HTTPS"
 	healthProtocolFlag = "protocol of the health check: TCP|HTTP|HTTPS"

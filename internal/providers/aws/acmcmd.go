@@ -1037,7 +1037,7 @@ of the request, and keep them: ACM renews the certificate through them.`),
 	}
 	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "key algorithms to look a domain up in, "+certKeyTypeHint)
 	app.FlagValue(cmd.Flags(), "key-type", "types")
-	cmd.Flags().StringVar(&region, "region", "", "look the domain up in this region only, in the account of the profile")
+	cmd.Flags().StringVar(&region, "region", "", "look the domain up in this region only, in every enabled account of every profile")
 	cmd.Flags().BoolVar(&withRecords, "validation-records", false, "show the DNS validation records, even of a certificate that is issued")
 	return cmd
 }

@@ -50,8 +50,8 @@ func sameNameHelp(things, pass string) string {
 // The descriptions of the --region flags.
 const (
 	regionFlag         = "region id, such as cn-hongkong (default: the region of your login)"
-	instanceRegionFlag = "look for the instance in this region only, in every enabled account"
-	lbRegionFlag       = "look for the load balancer in this region only, in the account of the profile"
+	instanceRegionFlag = "look for the instance in this region only, in every enabled account of every profile"
+	lbRegionFlag       = "look for the load balancer in this region only, in every enabled account of every profile"
 )
 
 // resourceGroupFlag is the description of the --resource-group of the
