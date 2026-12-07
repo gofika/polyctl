@@ -12,6 +12,7 @@ import (
 	"github.com/aliyun/alibaba-cloud-sdk-go/services/alb"
 	"github.com/aliyun/alibaba-cloud-sdk-go/services/ecs"
 
+	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -427,8 +428,13 @@ func (in Instance) matchedIface(m *platform.FindMatch) *netIface {
 	return primary
 }
 
-// DescribeMatch fills a find match from the stored data.
-func (*provider) DescribeMatch(_ map[string]string, m *platform.FindMatch) error {
+// DescribeMatch fills a find match from the stored data. The match of a
+// login made with the aliyun CLI, which covers several accounts, names the
+// account that holds it.
+func (*provider) DescribeMatch(meta map[string]string, m *platform.FindMatch) error {
+	if coversCLIConfig(meta) {
+		m.Account = rowAccount(inventory.Resource{ParentID: m.Parent, Data: m.Data})
+	}
 	switch m.Type {
 	case platform.ResInstance:
 		var in Instance
