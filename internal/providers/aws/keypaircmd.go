@@ -13,6 +13,7 @@ import (
 	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // keyPairCmd is `aws ec2 key-pair`: list, import and ensure. There is no
@@ -298,7 +299,8 @@ func keyPairEnsureCmd(rt *app.Runtime) *cobra.Command {
 			`Make sure a key pair holds your SSH public key, without importing the
 key twice. Running the command again changes nothing.`,
 			`With a key (--ssh-key-file <path>, or --ssh-key with the key itself):
-  - A key pair that already holds the key is used, under its own name.
+  - A key pair that already holds the key is used, under its own name,
+    in the enabled account that has it.
   - Otherwise the key is imported as the key pair <name>.`,
 			`With <name> alone, the key pair of that name is used if it exists.`,
 			`On a terminal:
@@ -343,9 +345,12 @@ fails.`),
 			if err != nil {
 				return err
 			}
-			if in.Name != "" {
+			switch {
+			case in.Name != "":
 				c, err = ensureAccount(cmd.Context(), rt, c, "key pair", in.Name, keyPairNamed(in.Name, region))
-			} else {
+			case in.Key != nil:
+				c, err = keyHolderAccount(cmd.Context(), rt, c, in, region)
+			default:
 				c, err = newAccount(cmd.Context(), rt, c, "the key pair")
 			}
 			if err != nil {
@@ -464,6 +469,43 @@ func askImport(ctx context.Context, rt *app.Runtime, c *client, region string, k
 		}
 	}
 	return key, name, nil, nil
+}
+
+// keyHolderAccount moves c to the account of an ensure given a key but no
+// name: the enabled account whose key pairs (in region, else the region of
+// the account) hold the key; several are a pick on a terminal and exit
+// code 5 in scripts, naming --account; none is the account a new key pair
+// goes to (newAccount).
+func keyHolderAccount(ctx context.Context, rt *app.Runtime, c *client, in platform.KeyInput, region string) (*client, error) {
+	if !c.multi() {
+		return c, nil
+	}
+	found, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]*client, error) {
+		pairs, err := (&keyPairLister{c: ac, region: ac.regionOr(region)}).ListKeyPairs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, kp := range pairs {
+			if in.Match.Match(in.Key, kp) {
+				return []*client{ac}, nil
+			}
+		}
+		return nil, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
+		return newAccount(ctx, rt, c, "the key pair")
+	}
+	cands := make([]string, 0, len(found))
+	for _, f := range found {
+		cands = append(cands, c.label()+" account "+f.awsProfile+" ("+f.ownerAccount(ctx)+")")
+	}
+	amb := &app.AmbiguousError{What: "the key pair holding the key", Candidates: cands, Hint: "pass --account <aws-profile|account-id> to choose"}
+	return app.OneOf(rt, amb, found, func(f *client) string {
+		return prompt.Cells("account "+f.awsProfile, f.ownerAccount(ctx), c.label())
+	})
 }
 
 // keyPairNamed tells whether the account of a client has a key pair named
