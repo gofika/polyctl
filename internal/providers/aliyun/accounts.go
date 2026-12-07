@@ -230,6 +230,23 @@ func (cov *coverage) resolve(ctx context.Context, refresh, live bool) ([]platfor
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
+	// The region of a profile is read from the CLI config, which is local:
+	// a remembered one may be older. The memo follows it.
+	moved := false
+	for i := range states {
+		j := slices.IndexFunc(cfg.Profiles, func(p cliProfile) bool { return p.Name == states[i].Name })
+		if j >= 0 && states[i].Region != cfg.Profiles[j].RegionID {
+			states[i].Region = cfg.Profiles[j].RegionID
+			moved = true
+		}
+	}
+	if moved {
+		keep := make(map[string]platform.ReachState, len(states))
+		for _, p := range states {
+			keep[p.Name] = p
+		}
+		platform.WriteReachMemo(ctx, cov.memo, keep)
+	}
 	cov.accounts, cov.unknown = platform.GroupReaches(states)
 	cov.resolved = true
 	return cov.accounts, cov.unknown, nil

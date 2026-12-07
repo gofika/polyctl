@@ -353,3 +353,29 @@ func TestOldCLIProfileLoginStaysOneAccount(t *testing.T) {
 		t.Errorf("no change %v %v", dropped, changed)
 	}
 }
+
+// The region of an account follows the region_id of its CLI profile while
+// the account it reaches is still remembered: the config is read each run,
+// STS is not asked again, and the memo follows.
+func TestCLIConfigRegionFollowsTheProfile(t *testing.T) {
+	f := multiFake(t)
+	c := openMulti(t, nil)
+	if ac, err := c.inAccount(context.Background(), "1001"); err != nil || ac.region != "cn-beijing" {
+		t.Fatalf("before: %+v, %v", ac, err)
+	}
+	memo := c.cov.memo
+	n := len(f.callsFor("GetCallerIdentity"))
+	t.Setenv("ALIBABA_CLOUD_CLI_CONFIG", writeCLIConfig(t, strings.Replace(multiConfigJSON,
+		`"access_key_id":"LTAIa","access_key_secret":"s","region_id":"cn-beijing"`, `"access_key_id":"LTAIa","access_key_secret":"s","region_id":"ap-southeast-1"`, 1)))
+	c2 := openMulti(t, nil)
+	c2.SetMemo(memo)
+	if ac, err := c2.inAccount(context.Background(), "1001"); err != nil || ac.region != "ap-southeast-1" {
+		t.Errorf("after: %+v, %v", ac, err)
+	}
+	if len(f.callsFor("GetCallerIdentity")) != n {
+		t.Errorf("asked STS again")
+	}
+	if got := platform.ReadReachMemo(context.Background(), memo)["a"]; got.Region != "ap-southeast-1" || got.Account != "1001" {
+		t.Errorf("memo %+v", got)
+	}
+}
