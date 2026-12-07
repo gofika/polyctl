@@ -336,6 +336,10 @@ type zoneResult struct {
 	Zones   []platform.Zone `json:"zones" yaml:"zones"`
 }
 
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r zoneResult) ListRows() any { return r.Zones }
+
 func zoneGrid(zones []platform.Zone) output.Grid {
 	g := output.Grid{Headers: []string{"ZONE", headerProject, "DNS_NAME", "VISIBILITY", "NAMESERVERS", "DESCRIPTION"}, Empty: "no managed zones",
 		Context: []string{headerProject}, Optional: []string{"NAMESERVERS", "DESCRIPTION"}}
@@ -989,6 +993,10 @@ type instanceResult struct {
 	Cached    bool       `json:"cached" yaml:"cached"`
 	Instances []Instance `json:"instances" yaml:"instances"`
 }
+
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r instanceResult) ListRows() any { return r.Instances }
 
 // cachedInstances serves the instance list through the inventory: the
 // instances of every enabled project, or of the project of --project

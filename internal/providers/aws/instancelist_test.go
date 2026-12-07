@@ -25,9 +25,9 @@ func TestInstanceListFilters(t *testing.T) {
 	if got := h.stderr.String(); got != "1 instance via aws/lab/ap-east-1\n" {
 		t.Errorf("heading of a live list = %q", got)
 	}
-	var res instanceResult
+	var res []listedInstance
 	h.jsonOut(&res)
-	if len(res.Instances) != 1 || res.Instances[0].Name != "web-01" || res.Region != "ap-east-1" {
+	if len(res) != 1 || res[0].Name != "web-01" || res[0].Region != "ap-east-1" || res[0].Profile != "lab" || res[0].Cached {
 		t.Fatalf("filtered list = %+v", res)
 	}
 	flt := h.ec2.inst.filters[0]
@@ -45,8 +45,8 @@ func TestInstanceListFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.jsonOut(&res)
-	if len(res.Instances) != 2 || h.ec2.count("DescribeInstances") != 2 {
-		t.Errorf("--name web = %+v in %d page(s)", res.Instances, h.ec2.count("DescribeInstances"))
+	if len(res) != 2 || h.ec2.count("DescribeInstances") != 2 {
+		t.Errorf("--name web = %+v in %d page(s)", res, h.ec2.count("DescribeInstances"))
 	}
 
 	// Nothing matches: an empty list, a note, exit code 0.
@@ -54,7 +54,7 @@ func TestInstanceListFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.jsonOut(&res)
-	if len(res.Instances) != 0 || !strings.Contains(h.stdout.String(), `"instances": []`) || !strings.Contains(h.stderr.String(), "no matching instances") {
+	if len(res) != 0 || strings.TrimSpace(h.stdout.String()) != "[]" || !strings.Contains(h.stderr.String(), "no matching instances") {
 		t.Errorf("empty list: %s / %s", h.stdout.String(), h.stderr.String())
 	}
 
@@ -128,4 +128,12 @@ func TestInstanceStopError(t *testing.T) {
 	if st, _ := h.instState("ap-east-1", "i-0aaaaaaaaaaaaaaa1"); st != stateRunning {
 		t.Errorf("state = %s", st)
 	}
+}
+
+// listedInstance is a row of instance list in json: the instance, with
+// the profile and whether the inventory answered.
+type listedInstance struct {
+	Profile string `json:"profile"`
+	Cached  bool   `json:"cached"`
+	instanceInfo
 }

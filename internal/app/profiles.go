@@ -170,15 +170,27 @@ func holds(r inventory.Resource, ref, norm string) bool {
 
 // EachProfileList runs a list command once for every profile of
 // ListProfiles; run is the command written for one profile, which reads
-// its profile from ProfileFor. With one profile, run is all there is. With
-// several, each round prints its table under its own heading, which names
-// the profile, and json and yaml print one array of ProfileResult: the
-// profile of each round with what it rendered. A profile that fails is a
-// warning while another one answers; when none answers, the first error is
-// returned. A call that names an account covers the profiles that know
-// it (SetPinKnower). A question left (prompt.ErrAborted) or a cancelled command
-// ends the list with that error at once.
+// its profile from ProfileFor, and renders its rows with RenderTitled.
+// What the rounds render is printed once, at the end, as one result of
+// one shape however many profiles are covered (one, with --profile):
+// the rows of every profile, in the order of the profiles, each carrying
+// its profile. In json and yaml it is one array of rows, each with a
+// "profile" field (output.Rows); a result that is an object around its
+// rows (output.Listed) gives its rows. A table is one table, with a
+// PROFILE column when the rows are of several profiles (output.MergeGrids),
+// under the titles of the rounds joined by "; ".
+//
+// A profile that fails is a warning while another one answers; when none
+// answers, the first error is returned, after what was rendered. A call
+// that names an account covers the profiles that know it (SetPinKnower). A
+// question left (prompt.ErrAborted) or a cancelled command ends the list
+// with that error at once, and nothing is printed.
 func (rt *Runtime) EachProfileList(id platform.ID, run func() error) error {
+	return rt.collectList(id, func() error { return rt.eachListRound(id, run) })
+}
+
+// eachListRound runs the rounds of EachProfileList.
+func (rt *Runtime) eachListRound(id platform.ID, run func() error) error {
 	if rt.Flags.Profile != "" {
 		// The command checks --profile as it always did.
 		return run()
@@ -189,24 +201,15 @@ func (rt *Runtime) EachProfileList(id platform.ID, run func() error) error {
 	}
 	names = rt.knowingPin(id, names)
 	if len(names) == 1 {
+		rt.listing.profile = names[0]
 		return rt.withProfile(id, names[0], run)
-	}
-	var values []any
-	if rt.collected == nil {
-		rt.collected = &values
-		defer func() { rt.collected = nil }()
 	}
 	var first error
 	answered := 0
 	for _, p := range names {
-		if answered > 0 && rt.format != output.JSON && rt.format != output.YAML {
-			fmt.Fprintln(rt.Stdout)
-		}
-		rt.collecting = p
+		rt.listing.profile = p
 		if err := rt.withProfile(id, p, run); err != nil {
-			// Leaving a question or the command ends the list: no other
-			// profile is asked about, and the exit code says so.
-			if errors.Is(err, prompt.ErrAborted) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if stopsList(err) {
 				return err
 			}
 			if first == nil {
@@ -220,11 +223,92 @@ func (rt *Runtime) EachProfileList(id platform.ID, run func() error) error {
 	if answered == 0 {
 		return first
 	}
-	if rt.collected == &values && (rt.format == output.JSON || rt.format == output.YAML) {
-		rt.collected = nil
-		return output.Render(rt.Stdout, rt.Stderr, rt.format, "", values, nil)
-	}
 	return nil
+}
+
+// stopsList reports whether err ends a list over several profiles at once:
+// a question left or the command cancelled. No other profile is asked
+// about, and the exit code says so.
+func stopsList(err error) bool {
+	return errors.Is(err, prompt.ErrAborted) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// collectList runs rounds, a list command on platform id, collecting what
+// it renders, and prints it as one result (see EachProfileList). A round
+// whose profile was not set beforehand (--profile, or a filter that finds
+// its own profile) is of the profile ProfileFor settled.
+func (rt *Runtime) collectList(id platform.ID, rounds func() error) error {
+	if rt.listing != nil {
+		// A list inside a list renders into the outer one.
+		return rounds()
+	}
+	c := &listCollector{id: id}
+	rt.listing = c
+	err := rounds()
+	rt.listing = nil
+	if err != nil && stopsList(err) {
+		return err
+	}
+	if rerr := rt.renderList(c); rerr != nil && err == nil {
+		err = rerr
+	}
+	return err
+}
+
+// listCollector holds the rounds of a list command (collectList).
+type listCollector struct {
+	id platform.ID
+	// profile is the profile of the round running, "" when ProfileFor
+	// says it.
+	profile string
+	rounds  []listRound
+}
+
+// listRound is what one round of a list rendered.
+type listRound struct {
+	profile string
+	title   string
+	value   any
+	grid    func() output.Grid
+}
+
+// add records what a round renders.
+func (c *listCollector) add(rt *Runtime, title string, value any, grid func() output.Grid) error {
+	p := c.profile
+	if p == "" {
+		var err error
+		if p, err = rt.ProfileFor(c.id); err != nil {
+			return err
+		}
+	}
+	c.rounds = append(c.rounds, listRound{profile: p, title: title, value: value, grid: grid})
+	return nil
+}
+
+// renderList prints the rounds of a list as one result.
+func (rt *Runtime) renderList(c *listCollector) error {
+	if len(c.rounds) == 0 {
+		return nil
+	}
+	var titles []string
+	rows := make(output.Rows, 0, len(c.rounds))
+	for _, r := range c.rounds {
+		if r.title != "" {
+			titles = append(titles, r.title)
+		}
+		rows = append(rows, output.Part{Fields: []output.Field{{Key: "profile", Value: r.profile}}, Value: r.value})
+	}
+	return output.Render(rt.Stdout, rt.Stderr, rt.format, strings.Join(titles, "; "), rows, func() output.Grid {
+		parts := make([]output.GridPart, 0, len(c.rounds))
+		for _, r := range c.rounds {
+			var g output.Grid
+			if r.grid != nil {
+				g = r.grid()
+			}
+			parts = append(parts, output.GridPart{Value: r.profile, Grid: g})
+		}
+		return output.MergeGrids(output.HeaderProfile, parts)
+	})
 }
 
 // SetPinKnower tells the lists of platform id which profiles to cover when
@@ -258,13 +342,6 @@ func (rt *Runtime) knowingPin(id platform.ID, names []string) []string {
 	return kept
 }
 
-// ProfileResult is one element of a list over several profiles in json and
-// yaml: the profile and what the list printed for it.
-type ProfileResult struct {
-	Profile string `json:"profile" yaml:"profile"`
-	Result  any    `json:"result" yaml:"result"`
-}
-
 // ListRunE is EachProfileList for the RunE of a cobra list command.
 func ListRunE(rt *Runtime, id platform.ID, run func(cmd *cobra.Command, args []string) error) func(cmd *cobra.Command, args []string) error {
 	return func(cmd *cobra.Command, args []string) error {
@@ -279,7 +356,9 @@ func ListRunEUnless(rt *Runtime, id platform.ID, routed func() bool, run func(cm
 	list := ListRunE(rt, id, run)
 	return func(cmd *cobra.Command, args []string) error {
 		if routed() {
-			return run(cmd, args)
+			// One round, of the profile the resource settles; it prints
+			// what the list prints.
+			return rt.collectList(id, func() error { return run(cmd, args) })
 		}
 		return list(cmd, args)
 	}

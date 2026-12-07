@@ -1279,19 +1279,17 @@ func TestZoneEnsureFindsTheProfile(t *testing.T) {
 	}
 }
 
-// zone list covers both profiles: one table each, one json array naming
-// the profile of each result.
+// zone list covers both profiles: one json array of the zones of both,
+// each naming its profile, and one table.
 func TestZoneListCoversEveryProfile(t *testing.T) {
 	e := newZoneEnv(t)
 	e.f.addZone("example.net", "acc2", "free", "active")
 	code, stdout, stderr := e.run("cloudflare", "zone", "list", "-o", "json")
 	var got []struct {
 		Profile string `json:"profile"`
-		Result  struct {
-			Profile string `json:"profile"`
-		} `json:"result"`
+		Name    string `json:"name"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &got); code != cli.ExitOK || err != nil || len(got) != 2 || got[0].Profile != "acme" || got[1].Result.Profile != "beta" {
+	if err := json.Unmarshal([]byte(stdout), &got); code != cli.ExitOK || err != nil || len(got) != 1 || got[0].Profile != "beta" || got[0].Name != "example.net" {
 		t.Errorf("json: exit %d, %v\n%s\n%s", code, err, stdout, stderr)
 	}
 	code, stdout, stderr = e.run("cloudflare", "zone", "list")

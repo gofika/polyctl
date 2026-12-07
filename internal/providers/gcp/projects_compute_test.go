@@ -108,17 +108,17 @@ func TestInstanceRowsCarryTheirProject(t *testing.T) {
 	if err := h.run("compute", "instance", "list"); err != nil {
 		t.Fatal(err)
 	}
-	var res instanceResult
+	var res []listedInstance
 	h.jsonOut(&res)
-	if len(res.Instances) != 2 || res.Instances[0].Project != "p2" || res.Instances[0].Name != "b" || res.Instances[1].Project != "proj" {
-		t.Errorf("list = %+v", res.Instances)
+	if len(res) != 2 || res[0].Project != "p2" || res[0].Name != "b" || res[1].Project != "proj" || res[0].Profile != "lab" {
+		t.Errorf("list = %+v", res)
 	}
 	if err := h.run("compute", "instance", "list", "--project", "p2"); err != nil {
 		t.Fatal(err)
 	}
 	h.jsonOut(&res)
-	if len(res.Instances) != 1 || res.Instances[0].Name != "b" {
-		t.Errorf("list --project p2 = %+v", res.Instances)
+	if len(res) != 1 || res[0].Name != "b" {
+		t.Errorf("list --project p2 = %+v", res)
 	}
 	h.rt.Flags.DryRun = true
 	if err := h.run("compute", "instance", "stop", "b", "--yes"); err != nil {
@@ -719,4 +719,12 @@ func TestStoredPasswordAcrossProjects(t *testing.T) {
 	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "project proj") || !strings.Contains(l, "project p2") {
 		t.Errorf("offered:\n%s", l)
 	}
+}
+
+// listedInstance is a row of instance list in json: the instance, with
+// the profile and whether the inventory answered.
+type listedInstance struct {
+	Profile string `json:"profile"`
+	Cached  bool   `json:"cached"`
+	Instance
 }

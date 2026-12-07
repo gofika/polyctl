@@ -58,6 +58,10 @@ type accountListResult struct {
 	Accounts []accountRow `json:"accounts" yaml:"accounts"`
 }
 
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r accountListResult) ListRows() any { return r.Accounts }
+
 // accountRows are the accounts the credentials list, each enabled unless
 // it is disabled. The disabled accounts the list does not show are
 // appended without a type, as hidden.

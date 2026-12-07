@@ -216,6 +216,10 @@ type domainListResult struct {
 	Domains []platform.Domain `json:"domains" yaml:"domains"`
 }
 
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r domainListResult) ListRows() any { return r.Domains }
+
 type domainResult struct {
 	Profile string           `json:"profile" yaml:"profile"`
 	Cached  bool             `json:"cached" yaml:"cached"`

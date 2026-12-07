@@ -94,6 +94,10 @@ type domainResult struct {
 	Domains []platform.Domain `json:"domains" yaml:"domains"`
 }
 
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r domainResult) ListRows() any { return r.Domains }
+
 func domainGrid(domains []platform.Domain) output.Grid {
 	g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains",
 		Optional: []string{"AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}

@@ -193,14 +193,15 @@ func TestECSListScopesToProfileRegion(t *testing.T) {
 		t.Errorf("unexpected RegionId %q", q.Get("RegionId"))
 		return 400, apiErr("InvalidRegionId.NotFound", "")
 	})
-	var out instanceList
+	var rows []listedInstance
 
 	if err := h.run("ecs", "instance", "list", "--region", "cn-beijing"); err != nil {
 		t.Fatal(err)
 	}
-	h.jsonOut(&out)
-	if out.Region != "cn-beijing" || len(out.Instances) != 1 || out.Instances[0].ID != "i-bj" || out.Cached {
-		t.Errorf("explicit region list = %+v", out)
+	rows = nil
+	h.jsonOut(&rows)
+	if len(rows) != 1 || rows[0].Region != "cn-beijing" || rows[0].ID != "i-bj" || rows[0].Cached || rows[0].Profile != "ali" {
+		t.Errorf("explicit region list = %+v", rows)
 	}
 
 	// Without --region: the profile region only, labelled as such, even
@@ -208,9 +209,10 @@ func TestECSListScopesToProfileRegion(t *testing.T) {
 	if err := h.run("ecs", "instance", "list"); err != nil {
 		t.Fatal(err)
 	}
-	h.jsonOut(&out)
-	if out.Region != "cn-shanghai" || len(out.Instances) != 1 || out.Instances[0].ID != "i-sh" || out.Cached {
-		t.Errorf("unscoped list = %+v, want only the cn-shanghai instance", out)
+	rows = nil
+	h.jsonOut(&rows)
+	if len(rows) != 1 || rows[0].Region != "cn-shanghai" || rows[0].ID != "i-sh" || rows[0].Cached {
+		t.Errorf("unscoped list = %+v, want only the cn-shanghai instance", rows)
 	}
 	if !strings.Contains(h.stderr.String(), "in cn-shanghai via aliyun/ali") {
 		t.Errorf("status line should name the resolved region: %s", h.stderr.String())
@@ -221,9 +223,10 @@ func TestECSListScopesToProfileRegion(t *testing.T) {
 	if err := h.run("ecs", "instance", "list"); err != nil {
 		t.Fatal(err)
 	}
-	h.jsonOut(&out)
-	if !out.Cached || out.Region != "cn-shanghai" || len(out.Instances) != 1 || out.Instances[0].ID != "i-sh" {
-		t.Errorf("cached list = %+v", out)
+	rows = nil
+	h.jsonOut(&rows)
+	if len(rows) != 1 || !rows[0].Cached || rows[0].Region != "cn-shanghai" || rows[0].ID != "i-sh" {
+		t.Errorf("cached list = %+v", rows)
 	}
 	if len(h.api.callsFor("DescribeInstances")) != n {
 		t.Error("cached read must not call the API")
@@ -241,9 +244,10 @@ func TestECSListScopesToProfileRegion(t *testing.T) {
 	if err := h.run("ecs", "instance", "list"); err != nil {
 		t.Fatal(err)
 	}
-	h.jsonOut(&out)
-	if !out.Cached || len(out.Instances) != 1 || out.Instances[0].ID != "i-sh" || len(h.api.callsFor("DescribeInstances")) != n {
-		t.Errorf("after sync: list = %+v (api calls %d -> %d)", out, n, len(h.api.callsFor("DescribeInstances")))
+	rows = nil
+	h.jsonOut(&rows)
+	if len(rows) != 1 || !rows[0].Cached || rows[0].ID != "i-sh" || len(h.api.callsFor("DescribeInstances")) != n {
+		t.Errorf("after sync: list = %+v (api calls %d -> %d)", rows, n, len(h.api.callsFor("DescribeInstances")))
 	}
 }
 
@@ -491,4 +495,12 @@ type unreadStdin struct{ t *testing.T }
 func (r unreadStdin) Read([]byte) (int, error) {
 	r.t.Error("stdin was read")
 	return 0, io.EOF
+}
+
+// listedInstance is a row of instance list in json: the instance, with
+// the profile and whether the inventory answered.
+type listedInstance struct {
+	Profile string `json:"profile"`
+	Cached  bool   `json:"cached"`
+	Instance
 }

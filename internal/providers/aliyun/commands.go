@@ -139,6 +139,10 @@ type zoneList struct {
 	Zones   []platform.Zone `json:"zones" yaml:"zones"`
 }
 
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r zoneList) ListRows() any { return r.Zones }
+
 type recordList struct {
 	Profile string            `json:"profile" yaml:"profile"`
 	Zone    string            `json:"zone" yaml:"zone"`
@@ -660,6 +664,10 @@ type domainList struct {
 	Domains []platform.Domain `json:"domains" yaml:"domains"`
 }
 
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r domainList) ListRows() any { return r.Domains }
+
 func newDomainCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{Use: "domain", Short: "Inspect registered domains and set their nameservers",
 		Long: help(docDNS,
@@ -955,6 +963,10 @@ type instanceList struct {
 	Cached    bool       `json:"cached" yaml:"cached"`
 	Instances []Instance `json:"instances" yaml:"instances"`
 }
+
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r instanceList) ListRows() any { return r.Instances }
 
 func instanceGrid(list []Instance) output.Grid {
 	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "TYPE", "ZONE", "PRIVATE IP", "PUBLIC IP"}, Empty: "no instances",
