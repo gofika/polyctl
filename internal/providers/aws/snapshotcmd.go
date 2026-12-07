@@ -65,7 +65,7 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
   # the newest completed snapshot of a volume, as JSON
   polyctl aws ec2 snapshot list --volume vol-0222 --latest -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunEUnless(rt, platform.AWS, func() bool { return volume != "" }, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if state != "" && !slices.Contains(snapshotStates, state) {
 				return app.UsageErrf("--state %q: expected one of %s", state, strings.Join(snapshotStates, ", "))
@@ -163,7 +163,7 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 				rt.Infof("no matching snapshots in %s via aws/%s", region, profile)
 			}
 			return rt.Render(rows, func() output.Grid { return view.withAccounts(snapshotListGrid(rows), accounts) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&volume, "volume", "", "only the snapshots of this volume, <vol-id|name>")
 	cmd.Flags().StringVar(&state, "state", "", "only snapshots in this state: "+strings.Join(snapshotStates, "|"))

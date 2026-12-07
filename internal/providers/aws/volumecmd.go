@@ -559,7 +559,7 @@ inventory.`,
   # the volumes attached to nothing, as JSON
   polyctl aws ec2 volume list --state available -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunEUnless(rt, platform.AWS, func() bool { return instance != "" }, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if state != "" && !slices.Contains(volumeStates, state) {
 				return app.UsageErrf("--state %q: expected one of %s", state, strings.Join(volumeStates, ", "))
@@ -641,7 +641,7 @@ inventory.`,
 				title = listTitle(len(rows), "volume", "volumes", where, false)
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&instance, "instance", "", "only the volumes attached to this instance, <name|id>")
 	cmd.Flags().StringVar(&state, "state", "", "only volumes in this state: "+strings.Join(volumeStates, "|"))

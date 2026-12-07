@@ -443,7 +443,7 @@ number of ingress rules of each.`,
   # the groups attached to an instance
   polyctl aws ec2 security-group list --instance web-01`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunEUnless(rt, platform.AWS, func() bool { return instance != "" }, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			filter := platform.SecurityGroupFilter{VPC: vpc, Name: name}
 			var sgs []platform.SecurityGroup
@@ -547,7 +547,7 @@ number of ingress rules of each.`,
 				}
 				return view.withAccounts(sgListGrid(sgs), accounts)
 			})
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "only the groups of this VPC")
 	cmd.Flags().StringVar(&name, "name", "", "only the groups of this name (* is a wildcard)")
