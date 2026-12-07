@@ -256,7 +256,8 @@ func volumeMatcher(ref, region string) func(volumeInfo) bool {
 }
 
 // resolveVolume finds the volume ref names and reads it live. An id with
-// --region is asked of the selected profile's account directly; an id
+// --region is asked in that region of the profile whose inventory holds
+// it, else of every enabled account of every profile; an id
 // without it is looked up in the inventory (synced once on a miss). A
 // Name tag is looked up live in the region of every selected account (the
 // profile's region, or --region). A volume the inventory knew that AWS no
@@ -274,7 +275,15 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 	}
 	if isVolumeID(ref) {
 		if region != "" {
-			profile, err := rt.ProfileHolding(ctx, platform.AWS, ref, platform.ResVolume)
+			// The profile whose inventory holds it, else the one whose
+			// accounts have it in region: no profile is asked for.
+			profile, err := rt.ProfileFinding(ctx, platform.AWS, "volume", ref, heldInProfile(rt, func(ctx context.Context, ac *client) (bool, error) {
+				_, err := ac.describeVolume(ctx, region, ref)
+				if errors.Is(err, platform.ErrNotFound) {
+					return false, nil
+				}
+				return err == nil, err
+			}), platform.ResVolume)
 			if err != nil {
 				return nil, err
 			}

@@ -326,3 +326,30 @@ func TestListByInstanceWithTwoProfiles(t *testing.T) {
 		}
 	}
 }
+
+// A volume id with --region that no inventory holds is looked up in that
+// region of every profile: with several profiles none is asked for, and
+// one that does not have it is no answer.
+func TestVolumeIDWithRegionSearchesEveryProfile(t *testing.T) {
+	h := newVolumeHarness(t, app.Flags{})
+	h.addProfile(t)
+	h.ec2.find.regions = []string{"ap-east-1"}
+	prod := &fakeEC2s{regions: map[string][]*fakeKeyPair{}}
+	prod.find.regions = []string{"ap-east-1"}
+	routeFakes(t, map[string]*fakeEC2s{"AKIATESTFAKEKEY00001": prod}, h.ec2)
+	lab := h.ec2
+	h.ec2 = prod
+	h.addVolume("eu-central-1", &fakeVol{id: "vol-0999", size: 8})
+	h.ec2 = lab
+	if err := h.run("ec2", "volume", "get", "vol-0999", "--region", "eu-central-1"); err != nil {
+		t.Fatalf("get: %v\n%s", err, h.stderr.String())
+	}
+	var d volumeDetail
+	h.jsonOut(&d)
+	if d.Profile != "prod" || d.Region != "eu-central-1" {
+		t.Errorf("detail = %+v", d)
+	}
+	if err := h.run("ec2", "volume", "get", "vol-0998", "--region", "eu-central-1"); !errors.Is(err, platform.ErrNotFound) || isAmbiguous(err) {
+		t.Errorf("held nowhere = %v, want not found", err)
+	}
+}
