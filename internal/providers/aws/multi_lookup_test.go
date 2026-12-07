@@ -11,6 +11,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
 func TestInstanceLookupSearchesEveryAccount(t *testing.T) {
@@ -185,5 +186,45 @@ func TestELBARNOpensItsAccountBeforeAnyLookup(t *testing.T) {
 	other := "arn:aws:elasticloadbalancing:eu-west-1:333333333333:loadbalancer/app/api-lb/1"
 	if _, _, err := resolveLB(ctx, h.rt, other, ""); !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "333333333333") {
 		t.Errorf("ARN of an unreached account = %v, want not found naming it", err)
+	}
+}
+
+// Picking an existing security group or target group on a terminal lists
+// those of every enabled account, with no question of an account first.
+func TestGroupPicksCoverEveryAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{NonInteractive: false, NonInteractiveSet: true})
+	h.addSG("ap-east-1", &fakeSG{id: "sg-0aaa0000", name: "web", vpc: "vpc-0abc", desc: "main group"})
+	tgARN := "arn:aws:elasticloadbalancing:eu-west-1:" + acctProd + ":targetgroup/api/1"
+	h.prod.mu.Lock()
+	h.prod.sg.init()
+	h.prod.sg.byRegion["eu-west-1"] = append(h.prod.sg.byRegion["eu-west-1"], &fakeSG{id: "sg-0bbb0000", name: "api", vpc: "vpc-0b", desc: "prod group"})
+	h.prod.elb.init()
+	h.prod.elb.tgs["eu-west-1"] = append(h.prod.elb.tgs["eu-west-1"], &fakeTG{tg: elbtypes.TargetGroup{
+		TargetGroupArn: awssdk.String(tgARN), TargetGroupName: awssdk.String("api"),
+		Protocol: "TCP", Port: awssdk.Int32(80), VpcId: awssdk.String("vpc-0b"), TargetType: "instance"}})
+	h.prod.mu.Unlock()
+
+	p := prompttest.New(t, "sg-0bbb0000")
+	h.rt.Picker = p
+	if err := h.run("ec2", "security-group", "get"); err != nil {
+		t.Fatalf("security-group get: %v\n%s", err, h.stderr.String())
+	}
+	if len(p.Asked) != 1 {
+		t.Errorf("asked %+v, want the group alone", p.Asked)
+	}
+	if v := prompttest.Values(p.Find("Security group").Options); v != "sg-0aaa0000 sg-0bbb0000" {
+		t.Errorf("offered %q, want the groups of both accounts", v)
+	}
+	if !strings.Contains(h.stdout.String(), "sg-0bbb0000") {
+		t.Errorf("get printed:\n%s", h.stdout.String())
+	}
+
+	p = prompttest.New(t, tgARN)
+	h.rt.Picker = p
+	if err := h.run("elbv2", "target-group", "get"); err != nil {
+		t.Fatalf("target-group get: %v\n%s", err, h.stderr.String())
+	}
+	if v := prompttest.Values(p.Find("Target group").Options); v != tgARN {
+		t.Errorf("offered %q, want the group of prod", v)
 	}
 }

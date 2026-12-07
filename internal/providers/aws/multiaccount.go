@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // accountConcurrency bounds the accounts read at the same time.
@@ -324,4 +326,75 @@ func heldInProfile(rt *app.Runtime, exists func(ctx context.Context, ac *client)
 		})
 		return len(found) > 0, err
 	}
+}
+
+// pickInScopes asks, in the interactive flow, for one of the existing
+// things read lists in the scopes of the call (awsScopes: every enabled
+// account of every selected login, or the account of --account), each
+// read in region, else in the region of its account: no profile or
+// account is asked first. option makes the option of a thing (its value
+// is what the command resolves); with several scopes the label ends with
+// the place of each. A scope that cannot be read is a warning. The scope
+// of the pick is returned with its value, and its profile is the one
+// ProfileFor returns from then on. The non-interactive flow returns the
+// usage error "<Arg> is required" without reading anything.
+func pickInScopes[T any](ctx context.Context, rt *app.Runtime, region string, ch app.Choice,
+	read func(ctx context.Context, sc scope, region string) ([]T, error), option func(T) prompt.Option) (scope, string, error) {
+	if !rt.Interactive() {
+		return scope{}, "", app.UsageErrf("%s is required", ch.Arg)
+	}
+	if rt.Flags.Offline {
+		return scope{}, "", app.ErrOffline
+	}
+	scopes, err := awsScopes(ctx, rt)
+	if err != nil {
+		return scope{}, "", err
+	}
+	var failure error
+	type picked struct {
+		sc    scope
+		value string
+	}
+	byKey := map[string]picked{}
+	for i, sc := range scopes {
+		r := sc.c.regionOr(region)
+		things, err := read(ctx, sc, r)
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				return scope{}, "", err
+			}
+			rt.Infof("warning: %s: %v", sc, err)
+			if failure == nil {
+				failure = fmt.Errorf("%s: %w", sc, err)
+			}
+			continue
+		}
+		for _, t := range things {
+			o := option(t)
+			// An option's value is the thing's, unless an earlier scope
+			// has the same one: then its scope is added after a NUL.
+			key := o.Value
+			if _, dup := byKey[key]; dup {
+				key += "\x00" + strconv.Itoa(i)
+			}
+			byKey[key] = picked{sc: sc, value: o.Value}
+			if len(scopes) > 1 {
+				o.Label = prompt.Cells(o.Label, placeOf(sc.c, sc.profile, r))
+			}
+			o.Value = key
+			ch.Options = append(ch.Options, o)
+		}
+	}
+	if len(ch.Options) == 0 && failure != nil {
+		return scope{}, "", failure
+	}
+	key, err := rt.Choose(ch)
+	if err != nil {
+		return scope{}, "", err
+	}
+	p := byKey[key]
+	if rt.Flags.Profile == "" {
+		rt.SettleProfile(platform.AWS, p.sc.profile)
+	}
+	return p.sc, p.value, nil
 }

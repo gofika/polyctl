@@ -34,28 +34,42 @@ func sgOptions(ctx context.Context, s *sgScope, vpc string, keep func(platform.S
 
 // sgTarget opens the account of a command acting on an existing group and
 // resolves the group: args[0], or in the interactive flow a pick among the
-// groups of the region (of --vpc or defaults.aws.vpc_id when set) that keep
-// accepts; none is nothing to do.
+// groups that keep accepts of every enabled account of every selected
+// login (pickInScopes), each in --region or its own region, and of --vpc
+// or the defaults.aws.vpc_id of its profile when set; none is nothing to
+// do.
 func sgTarget(ctx context.Context, rt *app.Runtime, args []string, region, vpcFlag string, keep func(platform.SecurityGroup) bool) (*sgScope, *platform.SecurityGroup, error) {
 	ref := app.Arg(args, 0)
-	s, err := openSGScope(ctx, rt, ref, region)
-	if err != nil {
-		return nil, nil, err
-	}
+	var s *sgScope
 	if ref == "" {
-		vpc, err := lookupVPC(rt, s.profile, vpcFlag)
+		sc, id, err := pickInScopes(ctx, rt, region, app.Choice{Title: "Security group", Arg: "<sg-id|name>", What: "security group"},
+			func(ctx context.Context, sc scope, region string) ([]platform.SecurityGroup, error) {
+				vpc, err := lookupVPC(rt, sc.profile, vpcFlag)
+				if err != nil {
+					return nil, err
+				}
+				sgs, err := sc.c.ListSecurityGroups(ctx, region, platform.SecurityGroupFilter{VPC: vpc})
+				if err != nil {
+					return nil, err
+				}
+				kept := sgs[:0]
+				for _, g := range sgs {
+					if keep == nil || keep(g) {
+						kept = append(kept, g)
+					}
+				}
+				return kept, nil
+			},
+			func(g platform.SecurityGroup) prompt.Option {
+				return prompt.Option{Label: sgOptionLabel(g), Value: g.ID}
+			})
 		if err != nil {
 			return nil, nil, err
 		}
-		opts, err := sgOptions(ctx, s, vpc, keep)
-		if err != nil {
-			return nil, nil, err
-		}
-		what := "security group in " + s.where()
-		if vpc != "" {
-			what += " (" + vpc + ")"
-		}
-		if ref, err = rt.Choose(app.Choice{Title: "Security group", Options: opts, Arg: "<sg-id|name>", What: what}); err != nil {
+		s, ref = &sgScope{c: sc.c, profile: sc.profile, region: sc.c.regionOr(region)}, id
+	} else {
+		var err error
+		if s, err = openSGScope(ctx, rt, ref, region); err != nil {
 			return nil, nil, err
 		}
 	}
