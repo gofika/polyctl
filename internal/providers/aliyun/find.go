@@ -254,16 +254,16 @@ func (c *client) instanceResources(ctx context.Context, region string) ([]platfo
 
 // albLoadBalancer is the inventory form of an ALB instance.
 type albLoadBalancer struct {
-	ID            string   `json:"id" yaml:"id"`
-	Name          string   `json:"name" yaml:"name"`
-	DNSName       string   `json:"dns_name,omitempty" yaml:"dns_name,omitempty"`
-	AddressType   string   `json:"address_type,omitempty" yaml:"address_type,omitempty"`
-	IPVersion     string   `json:"address_ip_version,omitempty" yaml:"address_ip_version,omitempty"`
-	Status        string   `json:"status,omitempty" yaml:"status,omitempty"`
-	VpcID         string   `json:"vpc_id,omitempty" yaml:"vpc_id,omitempty"`
-	Region        string   `json:"region" yaml:"region"`
+	ID          string `json:"id" yaml:"id"`
+	Name        string `json:"name" yaml:"name"`
+	DNSName     string `json:"dns_name,omitempty" yaml:"dns_name,omitempty"`
+	AddressType string `json:"address_type,omitempty" yaml:"address_type,omitempty"`
+	IPVersion   string `json:"address_ip_version,omitempty" yaml:"address_ip_version,omitempty"`
+	Status      string `json:"status,omitempty" yaml:"status,omitempty"`
+	VpcID       string `json:"vpc_id,omitempty" yaml:"vpc_id,omitempty"`
+	Region      string `json:"region" yaml:"region"`
 	// Account is the Alibaba Cloud account of a login of several accounts.
-	Account string `json:"account,omitempty" yaml:"account,omitempty"`
+	Account       string   `json:"account,omitempty" yaml:"account,omitempty"`
 	Zones         []string `json:"zones,omitempty" yaml:"zones,omitempty"`
 	Public        []string `json:"public_ips,omitempty" yaml:"public_ips,omitempty"`
 	Private       []string `json:"private_ips,omitempty" yaml:"private_ips,omitempty"`
