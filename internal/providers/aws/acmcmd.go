@@ -445,7 +445,7 @@ type certHit struct {
 // --refresh, none with --offline) are synced once and the lookup repeated;
 // an account that could not be synced is returned as the error when still
 // nothing matches (it may hold the certificate).
-func certInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.AccountRef, what string, match func(acmCertificate) bool) ([]certHit, error) {
+func certInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.AccountRef, what string, match func(profile string, c acmCertificate) bool) ([]certHit, error) {
 	db, err := rt.DB()
 	if err != nil {
 		return nil, err
@@ -472,7 +472,7 @@ func certInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.A
 				if p, ok := parseACMARN(c.ARN); account == "" && ok {
 					account = p.Account
 				}
-				if match(c) && keepAccount(ctx, rt, a.Profile, account) {
+				if match(a.Profile, c) && keepAccount(ctx, rt, a.Profile, account) {
 					out = append(out, certHit{profile: a.Profile, account: account, cert: c.certificate()})
 				}
 			}
@@ -852,7 +852,7 @@ of the request, and keep them: ACM renews the certificate through them.`),
 					if err != nil {
 						return err
 					}
-					hits, err := certInventoryHits(ctx, rt, accounts, "certificate "+ref, func(c acmCertificate) bool { return c.ARN == ref })
+					hits, err := certInventoryHits(ctx, rt, accounts, "certificate "+ref, func(_ string, c acmCertificate) bool { return c.ARN == ref })
 					if err != nil {
 						return err
 					}
@@ -937,21 +937,26 @@ of the request, and keep them: ACM renews the certificate through them.`),
 					if err != nil {
 						return err
 					}
-					p := accounts[0].Profile
-					if len(accounts) > 1 {
-						p, _ = rt.ProfileFor(platform.AWS)
-					}
-					if settings, err = acmDefaults(rt, p); err != nil {
-						return err
-					}
-					kt := settings.keyTypes
-					if len(keyTypes) > 0 {
-						if kt, err = parseKeyTypes("--key-type", keyTypes); err != nil {
+					// The key types of each login, from its own defaults
+					// unless --key-type names them.
+					kts := map[string][]string{}
+					for _, a := range accounts {
+						if _, ok := kts[a.Profile]; ok {
+							continue
+						}
+						if settings, err = acmDefaults(rt, a.Profile); err != nil {
 							return err
 						}
+						kt := settings.keyTypes
+						if len(keyTypes) > 0 {
+							if kt, err = parseKeyTypes("--key-type", keyTypes); err != nil {
+								return err
+							}
+						}
+						kts[a.Profile] = kt
 					}
-					hits, err = certInventoryHits(ctx, rt, accounts, "the certificate of "+domain, func(c acmCertificate) bool {
-						return certMatchesDomain(c.certificate(), domain) && slices.Contains(kt, normalizeKeyAlgorithm(c.KeyAlgorithm))
+					hits, err = certInventoryHits(ctx, rt, accounts, "the certificate of "+domain, func(profile string, c acmCertificate) bool {
+						return certMatchesDomain(c.certificate(), domain) && slices.Contains(kts[profile], normalizeKeyAlgorithm(c.KeyAlgorithm))
 					})
 					if err != nil {
 						return err

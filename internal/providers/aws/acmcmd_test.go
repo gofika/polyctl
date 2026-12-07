@@ -322,3 +322,31 @@ func TestACMGetByDomainWithRegionSearchesEveryProfile(t *testing.T) {
 		t.Fatalf("--profile prod: %v", err)
 	}
 }
+
+// A certificate looked up by domain without --region, with several
+// profiles, is matched with the key types of the profile whose inventory
+// holds it: no profile is asked for, and none is read for another.
+func TestACMGetUsesTheKeyTypesOfEachProfile(t *testing.T) {
+	h, _ := newACMHarness(t, app.Flags{NonInteractive: true}, nil)
+	h.addProfile(t)
+	cfg, err := config.Load(h.dir + "/config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Profiles["lab"].Defaults = config.Defaults{"aws": {"acm": map[string]any{"default_key_types": []any{"RSA_4096"}}}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.rt.ReloadConfig(); err != nil {
+		t.Fatal(err)
+	}
+	big := h.addCert(&fakeCert{region: "ap-east-1", domain: "big.example.org", status: acmIssued, keyAlg: "RSA_4096"})
+	if err := h.run("acm", "certificate", "get", "big.example.org"); err != nil {
+		t.Fatalf("get: %v\n%s", err, h.stderr.String())
+	}
+	var d acmDetail
+	h.jsonOut(&d)
+	if d.ARN != big.arn || d.Profile != "lab" {
+		t.Errorf("detail = %+v", d)
+	}
+}
