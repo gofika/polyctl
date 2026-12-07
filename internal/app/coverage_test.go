@@ -18,10 +18,12 @@ type fakeBook struct {
 	disabled []string
 }
 
-func (*fakeBook) Target() platform.Target { return platform.Target{Platform: platform.AWS, Profile: "p"} }
-func (*fakeBook) Noun() string            { return "account" }
-func (*fakeBook) Label() string           { return "aws/p" }
-func (*fakeBook) KeepOne() string         { return "drop the login instead" }
+func (*fakeBook) Target() platform.Target {
+	return platform.Target{Platform: platform.AWS, Profile: "p"}
+}
+func (*fakeBook) Noun() string    { return "account" }
+func (*fakeBook) Label() string   { return "aws/p" }
+func (*fakeBook) KeepOne() string { return "drop the login instead" }
 func (b *fakeBook) Save(_ context.Context, def string, disabled []string) error {
 	b.saved, b.def, b.disabled = true, def, disabled
 	return nil
