@@ -3,7 +3,7 @@
 How to log in to each platform and organise accounts into profiles.
 
 - [Profiles](#profiles)
-- [Enabled, disabled and default](#enabled-disabled-and-default)
+- [Enabled and disabled](#enabled-and-disabled)
 - [Commands](#commands)
 - [Interactive management](#interactive-management)
 - [Login flows per platform](#login-flows-per-platform)
@@ -31,18 +31,18 @@ polyctl auth logout --profile acme-prod          # drop the whole profile
 
 Secrets go to the system keyring, or a 0600 file when no keyring is available; see [Configuration](configuration.md) for credential storage and exit codes.
 
-## Enabled, disabled and default
+## Enabled and disabled
 
-One GCP account reaches several Google Cloud projects, one Cloudflare login several Cloudflare accounts, and one AWS login made with an AWS profile every AWS account the profiles of the shared AWS files reach. polyctl treats them in the same way, with three words:
+One GCP account reaches several Google Cloud projects, one Cloudflare login several Cloudflare accounts, and one AWS login made with an AWS profile every AWS account the profiles of the shared AWS files reach. polyctl treats them in the same way:
 
-- **Enabled.** Every project (account) the credentials see is enabled, the ones created or shared later included. Nothing has to be added. A sync, the inventory, the lists, the name lookups and the platform-neutral commands that route by domain or address (`dns`, `domain`, `find`, `cert deploy`, ...) cover every enabled one, not only the default.
+- **Enabled.** Every project (account) the credentials see is enabled, the ones created or shared later included. Nothing has to be added. A sync, the inventory, the lists, the name lookups and the platform-neutral commands that route by domain or address (`dns`, `domain`, `find`, `cert deploy`, ...) cover every enabled one.
 - **Disabled.** A disabled project (account) is kept out of every sync, list, lookup and routing, and what the inventory cached of it is dropped: disable the ones that are certainly not used. `polyctl gcp project enable`, `polyctl cloudflare account enable` and `polyctl aws account enable` manage which ones are enabled: on a terminal, without arguments, they open one list of everything visible with the enabled ones ticked, and what is ticked at the end is enabled and the rest disabled. `enable <id>...` and `disable <id>...` change the ones named, for scripts; `disable` always needs them (exit code 2 without). Only the disabled ones are stored (`disabled_projects`, `disabled_accounts` in `config.yaml`).
-- **Default.** The default project (account) is only what a command works on when nothing names one: where a new instance, firewall rule, certificate or zone is created. It is always enabled. A login chooses it, and `polyctl gcp project use <id>` / `polyctl cloudflare account use <account>` / `polyctl aws account use <aws-profile|account-id>` change it.
+- **No default.** None of them is a default, and a login asks nothing about them. A command that creates something (an instance, a firewall rule, a certificate, a zone, a bucket) puts it in the project (account) `--project` / `--account` names, else in the only enabled one. With several enabled, a terminal lists them to choose from, with a note naming the flag that skips the question; the non-interactive flow exits with code 5, naming the candidates and the flag. `--dry-run` follows the same rule. A lookup by name looks in every enabled one; a name several of them hold is asked about on a terminal and exit code 5 in scripts.
 
 `--project <id>` on the `gcp` commands, `--account <id or name>` on the `cloudflare` commands and `--account <aws-profile|account-id>` on the `aws` resource commands name one for a single call. A disabled one can be named too: it is read live and nothing of it is cached.
 
 ```sh
-polyctl gcp project list                 # every visible project, ENABLED yes or no, * the default
+polyctl gcp project list                 # every visible project, ENABLED yes or no
 polyctl gcp project enable               # on a terminal: tick the projects that stay enabled
 polyctl gcp project disable acme-lab     # the shortcut: never synced or searched again, until enabled
 polyctl cf account enable                # the same list for the Cloudflare accounts
@@ -92,7 +92,7 @@ Runs the platform's login flow, verifies the credentials, stores the secret and 
 
 ### auth list
 
-One row per account: profile, platform, current marker (`*`), credential backend (`STORE`), metadata summary. A GCP account shows its default project and a Cloudflare login its default account, each with the number of disabled ones when there are any (`project=acme-prod (2 disabled)`, `account_id=0123456789abcdef0123456789abcdef (1 disabled)`). A Cloudflare login without a default account shows `no default account (2 disabled)` when it holds disabled accounts. The enabled ones are not counted: that needs the platform, and `auth list` reads the local configuration only. A profile without accounts shows as `(no accounts)` (in JSON/YAML: `name` and `current` only).
+One row per account: profile, platform, current marker (`*`), credential backend (`STORE`), metadata summary. A GCP account shows its home project (the one its login checked the credentials against) and a Cloudflare login its stored account when it has one, each with the number of disabled ones when there are any (`project=acme-prod (2 disabled)`, `account_id=0123456789abcdef0123456789abcdef (1 disabled)`). A Cloudflare login without a stored account shows `2 disabled accounts` when it holds disabled accounts. The enabled ones are not counted: that needs the platform, and `auth list` reads the local configuration only. A profile without accounts shows as `(no accounts)` (in JSON/YAML: `name` and `current` only).
 
 ### auth use
 
@@ -100,7 +100,7 @@ Sets `current_profile`. An unknown profile exits with code 4. Interactively, wit
 
 ### auth status
 
-Verifies the stored credentials of every account (or of `--profile`) against the platform and prints the resolved identity (account, user, email, ARN, project...; for GCP the default project and for Cloudflare the default account, with `(N disabled)` when projects or accounts are disabled; a Cloudflare login without a default account says `no default account (N disabled)`). Exits with code 3 when every failing account failed for its credentials or permissions, and with code 1 when one failed for another reason (network, timeout, platform outage); each row keeps its own error. Ctrl-C stops it before the accounts left. With `--offline` it only checks that credentials are present.
+Verifies the stored credentials of every account (or of `--profile`) against the platform and prints the resolved identity (account, user, email, ARN, project...; for GCP the home project and for Cloudflare the stored account, with `(N disabled)` when projects or accounts are disabled; a Cloudflare login without a stored account says `N disabled accounts`). Exits with code 3 when every failing account failed for its credentials or permissions, and with code 1 when one failed for another reason (network, timeout, platform outage); each row keeps its own error. Ctrl-C stops it before the accounts left. With `--offline` it only checks that credentials are present.
 
 ### auth rename
 
@@ -195,25 +195,24 @@ Each option says what it covers, as in the question above: every account the tok
 
 The way the login takes without the variable is preselected, so Enter never logs in to the token's account: the browser at a first login and for an account authorized in the browser, entering a token for an account that logged in with one or with `--set method=token`. Choosing the variable's token reuses its verification.
 
-A login works on every account its credentials see ([Enabled, disabled and default](#enabled-disabled-and-default)). It chooses the default account only, where new zones are created. Credentials that see one account use it and nothing is asked.
+A login works on every account its credentials see ([Enabled and disabled](#enabled-and-disabled)) and asks nothing about them: none is a default.
 
-- When the credentials see several accounts, a first login in the interactive flow asks which one is the default; in the non-interactive flow it is a usage error listing them (pass `--set account_id=<id>`). No list is ticked at a login.
-- `account_id=<id>` names the default account. It must be visible to the credentials, when they can list their accounts.
-- A later login keeps the default account stored before (said on stderr when several are visible). One the credentials no longer see: a token fails until `--set account_id` names another; a browser login says so and asks again.
-- `disabled_accounts=<id>,<id>,...` sets the disabled accounts; given empty, none is disabled. Without it a later login keeps the stored list. The ids are not checked against what the credentials see (an account may become visible later); naming the default account is a usage error.
+- `account_id=<id>` names an account the credentials reach; it must be one they see, when they can list their accounts. It is stored only where one account is all the login knows: credentials that see one account (stored without the option too), a token that cannot list its accounts, and an account-owned token (its own account). Credentials that list several accounts store none, and a note says the option was not stored: a create there asks for its account (`--account` names it).
+- A later login of a token that cannot list its accounts keeps the account stored before.
+- `disabled_accounts=<id>,<id>,...` sets the disabled accounts; given empty, none is disabled. Without it a later login keeps the stored list. The ids are not checked against what the credentials see (an account may become visible later). Disabling every account the credentials list is a usage error.
 - `accounts=...` is not an option (it existed only in unreleased builds): it is answered by the usage error for an unknown login option.
-- A token that cannot list accounts (no `Account:Read`) takes `account_id` as given, and without it the login has no default account: it works on every zone it sees, and a new zone or R2 needs `--account`. An account-owned token sees its own account only.
-- Stored as the metadata `account_id`, `account_name` (the default account) and `disabled_accounts` (absent when none is disabled).
+- A token that cannot list accounts (no `Account:Read`) takes `account_id` as given; without it the login works on every zone it sees, and a new zone or R2 needs `--account`. An account-owned token sees its own account only.
+- Stored as the metadata `account_id`, `account_name` (the stored account, when there is one) and `disabled_accounts` (absent when none is disabled). A `config.yaml` written by an earlier release, whose `account_id` named the default account, keeps loading; that account is no longer a default.
 - A login that disables more accounts drops their cached zones, records and R2 buckets at once; one that enables accounts again makes the cached sets of the login due: the next online command that reads a set syncs it, and the commands that route by domain sync the zone set before their lookup ([routing rule 5](commands.md#routing-rules)).
-- When several accounts are enabled the login says so and names `polyctl cloudflare account enable`, which chooses the ones that stay enabled. `polyctl cloudflare account use`, `enable` and `disable` change the default and the disabled accounts without a new login; `account current` shows them. See [Cloudflare: Accounts](platforms/cloudflare.md#accounts).
+- When several accounts are enabled the login says so and names `polyctl cloudflare account enable`, which chooses the ones that stay enabled. `polyctl cloudflare account enable` and `disable` change the disabled accounts without a new login; `account current` shows them. See [Cloudflare: Accounts](platforms/cloudflare.md#accounts).
 
 **Non-interactive:** export `CLOUDFLARE_API_TOKEN`, or `--set token=-` with the token on stdin (`--set token` wins). A token piped without `--set token=-` is ignored.
 
 ```sh
 polyctl auth login cloudflare                                                  # on a terminal: browser login
 polyctl auth login cloudflare --set method=token                               # on a terminal: asks for an API token
-CLOUDFLARE_API_TOKEN=... polyctl auth login cloudflare --profile acme --set account_id=<id>                    # the default account, when the token sees several
-CLOUDFLARE_API_TOKEN=... polyctl auth login cloudflare --profile acme --set account_id=<id> --set disabled_accounts=<id>,<id>   # and accounts kept out of every sync
+CLOUDFLARE_API_TOKEN=... polyctl auth login cloudflare --profile acme --set account_id=<id>                    # the account of a token that cannot list its accounts
+CLOUDFLARE_API_TOKEN=... polyctl auth login cloudflare --profile acme --set disabled_accounts=<id>,<id>         # accounts kept out of every sync
 echo "$TOKEN" | polyctl auth login cloudflare --profile acme --set token=-
 ```
 
@@ -266,7 +265,7 @@ Keys: `method`, `region`, `start_url`, `sso_region`, `account_id`, `role_name`, 
 | --- | --- |
 | `sso` (default) | IAM Identity Center device-code login. Asks for `start_url`, `sso_region`, `account_id`, `role_name` when not given, opens the verification URL and waits for approval. Role credentials are exchanged again before they expire, also during a long wait in one command (the access token is refreshed with the refresh token when it has expired); when the SSO session itself expires (after 8 hours by default; IAM Identity Center sets the duration, see the [FAQ](faq.md#aws-why-does-the-iam-identity-center-login-expire-and-how-long-does-it-last)), log in again. |
 | `keys` | Static access key id, secret access key and optional session token: asked, passed with `--set`, or taken from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` when neither key is given with `--set` (on a terminal only when chosen, see below). |
-| `profile` | References a profile in `~/.aws/config` / `~/.aws/credentials` (`aws_profile`). Nothing is copied; the AWS SDK resolves it. On a terminal the profile is chosen from the profiles those files hold (region and kind of credentials shown, the previous login's preselected), never typed; files without a profile are exit code 4 naming them. The login works on every AWS account the profiles of those files reach; the chosen profile is the default, its account the one new resources go to ([AWS: Accounts](platforms/aws.md#accounts)). `disabled_accounts=<id>,<id>` keeps accounts out (a re-login keeps the ones it had). |
+| `profile` | Uses the profiles in `~/.aws/config` / `~/.aws/credentials`. Nothing is copied; the AWS SDK resolves them. Nothing is asked: the login works on every AWS account the profiles of those files reach, and none is a default ([AWS: Accounts](platforms/aws.md#accounts)). It checks the credentials with one profile, its home profile: `aws_profile=<name>` when given, else the previous login's, else `default`, else the others by name, the first that works. Files without a profile are exit code 4 naming them. `disabled_accounts=<id>,<id>` keeps accounts out (a re-login keeps the ones it had), the home profile's account included. |
 
 `region` is the default region for EC2 and other regional services; Route 53 and Route 53 Domains are global.
 
@@ -281,14 +280,14 @@ Which method a login takes without `--set method`, on a terminal:
 
 - `sso`: `start_url` required (`sso_region` defaults to `us-east-1`); the URL and code are printed and polyctl waits until the code expires. `account_id` and `role_name` are required when several are accessible.
 - `keys`: `--set` keys or the environment variables; the session token is never asked.
-- `profile`: without `aws_profile`, the previous login's profile, else `default`.
+- `profile`: nothing more; the home profile is chosen as above.
 
 ```sh
 polyctl auth login aws --profile acme --set method=sso --set start_url=https://acme.awsapps.com/start \
   --set sso_region=us-east-1 --set account_id=123456789012 --set role_name=AdministratorAccess --set region=eu-west-1
 polyctl auth login aws --profile lab --set method=keys
 printf '%s\n' "$SECRET" | polyctl auth login aws --profile ci --set method=keys --set access_key_id=AKIA... --set secret_access_key=-
-polyctl auth login aws --profile legacy --set method=profile --set aws_profile=default
+polyctl auth login aws --profile legacy --set method=profile
 ```
 
 ### GCP
@@ -318,18 +317,17 @@ The built-in client:
 - Its id and secret are part of the program (Google does not treat the secret of a desktop client as confidential) and are never stored: the account records `oauth_client: builtin` in `config.yaml` and its refresh token in the credential store, and takes the client from the polyctl binary in use.
 - A polyctl build without a built-in client behaves as follows instead: on a terminal the question lists the browser login as `Sign in in the browser with an OAuth client of your own`, and preselects `adc` when Application Default Credentials exist, else the service account key file. `--set method=adc` without the credentials prints how to create them with gcloud and exits with code 3. `method=oauth` then needs `client_id` and `client_secret`, and an account of the built-in client cannot be used (exit code 3) until you log in again.
 
-Projects. One account works on every project its credentials see ([Enabled, disabled and default](#enabled-disabled-and-default)). A login chooses the default project only, where new resources are created. See [GCP: Projects](platforms/gcp.md#projects).
+Projects. One account works on every project its credentials see ([Enabled and disabled](#enabled-and-disabled)) and asks nothing about them: none is a default. See [GCP: Projects](platforms/gcp.md#projects).
 
-- `project=<id>` sets the default project without a question.
-- On a terminal, without it: a re-login keeps the default project it had (said on stderr), unless the credentials list projects and it is not among them; then, and at a first login, the only visible project is used, several are offered in a list (the project of the Application Default Credentials proposed), and when the projects cannot be listed the id of one project is asked. No list is ticked at a login. A service account login asks nothing: its default project is the previous login's, else the key's `project_id`, and it is asked only when the key names none.
-- `disabled_projects=<id>,<id>,...` sets the disabled projects; given empty, none is disabled. Without it a re-login keeps the stored list (without the new default). Naming the default project is a usage error.
-- `projects=<id>,<id>,...`, which chose the projects of an account in 0.4.0, is accepted and no longer used: a note on stderr says so. Without `project` it still names the default project (the stored one when it is listed, else its first id), so a 0.4.0 command line keeps working.
-- The default project must be reachable (exit code 3 otherwise). The other projects are not probed at a login: a sync skips the ones that hold nothing ([GCP: Projects](platforms/gcp.md#projects)).
-- Stored in `config.yaml` as `project` (the default) and `disabled_projects` (comma-separated; absent when none is disabled).
-- When the credentials list more than one enabled project the login says how many and names `polyctl gcp project enable`, which chooses the ones that stay enabled. `polyctl gcp project use`, `enable` and `disable` change the default and the disabled projects without a new login.
-- A login that disables more projects drops what the inventory cached of them (stored instance passwords stay); one that changes the default or enables projects again makes the cached inventory of the account due: the next online command that reads a set syncs it, and the commands that route by domain sync the zone set before their lookup ([routing rule 5](commands.md#routing-rules)).
+- The login checks the credentials against one project, the home project of the account: `project=<id>` when given; else the one stored before, when the credentials list it or cannot list projects; else the project of the Application Default Credentials or of the service account key, when listed; else the first project the credentials list. Credentials that list no project take the project of the credentials or the one stored before; without either, a terminal asks for the id and the non-interactive flow is a usage error naming `--set project=<id>`.
+- The home project must be reachable (exit code 3 otherwise). The other projects are not probed at a login: a sync skips the ones that hold nothing ([GCP: Projects](platforms/gcp.md#projects)). It is not where new resources go: a create asks for its project like any other command ([Enabled and disabled](#enabled-and-disabled)).
+- `disabled_projects=<id>,<id>,...` sets the disabled projects, the home project among them if you like; given empty, none is disabled. Without it a re-login keeps the stored list. Disabling every project the credentials list is a usage error.
+- `projects=<id>,<id>,...`, which chose the projects of an account in 0.4.0, is accepted and no longer used: a note on stderr says so. Without `project` its first id (or the stored home project, when it is listed) is the home project, so a 0.4.0 command line keeps working.
+- Stored in `config.yaml` as `project` (the home project) and `disabled_projects` (comma-separated; absent when none is disabled). A `config.yaml` written by an earlier release, whose `project` was the default project, keeps loading; that project is no longer a default.
+- When the credentials list more than one enabled project the login says how many and names `polyctl gcp project enable`, which chooses the ones that stay enabled. `polyctl gcp project enable` and `disable` change the disabled projects without a new login.
+- A login that disables more projects drops what the inventory cached of them (stored instance passwords stay); one that changes the home project or enables projects again makes the cached inventory of the account due: the next online command that reads a set syncs it, and the commands that route by domain sync the zone set before their lookup ([routing rule 5](commands.md#routing-rules)).
 
-**Non-interactive:** nothing is asked, no browser is opened, and the default method is `adc`. `service_account` needs `key_file` (and `project` if the key names none). `oauth` needs `project` (and `client_id`, `client_secret=-` for your own client, or in a build without a built-in one); it prints the consent URL and waits up to 5 minutes for the browser to return. The default project otherwise falls back to the previous login's, the ADC project, or the only visible one; several and no default is a usage error. The disabled projects of the previous login are kept.
+**Non-interactive:** nothing is asked, no browser is opened, and the default method is `adc`. `service_account` needs `key_file` (and `project` if the key names none). `oauth` needs `client_id` and `client_secret=-` for your own client, or in a build without a built-in one; it prints the consent URL and waits up to 5 minutes for the browser to return. The disabled projects of the previous login are kept.
 
 `--no-browser` prints the consent URL instead of opening a browser; open it in a browser on the same machine, as the code returns to `127.0.0.1`.
 
