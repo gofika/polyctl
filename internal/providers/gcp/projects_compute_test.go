@@ -178,7 +178,7 @@ func (h *gcpHarness) addFirewallIn(project, name string) {
 // Firewall rules: the list covers every enabled project and names the
 // project of each rule; a rule one project holds is found without a flag;
 // a name two projects hold is a pick in the interactive flow and exit code
-// 5 otherwise; a create goes to the default project, or to --project.
+// 5 otherwise; a create goes to --project, or to the only enabled project.
 func TestFirewallAcrossProjects(t *testing.T) {
 	h := twoProjects(t)
 	h.gce.addVPCs()
@@ -284,6 +284,59 @@ func TestFirewallAcrossProjects(t *testing.T) {
 	}
 	if rep := h.report(); rep.Target.Project != "p2" {
 		t.Errorf("create target = %+v", rep.Target)
+	}
+}
+
+// firewall ensure without <name> offers the rules of every enabled
+// project, not those of the disabled home project, and works on the
+// picked rule in its project; a new rule's name must be new in every
+// enabled project.
+func TestFirewallEnsurePickAcrossProjects(t *testing.T) {
+	h, _ := interactiveGCP(t, nil)
+	h.enableProjects("proj", "proj", "p2", "p3")
+	h.disableProjects("proj")
+	h.gce.addVPCs()
+	h.gce.mu.Lock()
+	for _, pr := range []string{"p2", "p3"} {
+		net := *h.gce.networks["proj/default"]
+		h.gce.networks[pr+"/default"] = &net
+	}
+	h.gce.mu.Unlock()
+	h.addFirewallIn("proj", "home-only")
+	h.addFirewallIn("p2", "web")
+	h.addFirewallIn("p3", "taken")
+	p := h.answer(prompttest.Label("project p2"), []string{"tcp:443"}, []string{})
+	if err := h.run("compute", "firewall", "ensure"); err != nil {
+		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
+	}
+	p.Done()
+	l := prompttest.Labels(p.Asked[0].Options)
+	if strings.Contains(l, "home-only") || !strings.Contains(l, "web") || !strings.Contains(l, "project p3") {
+		t.Errorf("rules offered:\n%s", l)
+	}
+	if rep := h.report(); rep.Target.Project != "p2" {
+		t.Errorf("ensure target = %+v", rep.Target)
+	}
+	h.gce.mu.Lock()
+	fw := h.gce.firewalls["p2/web"]
+	h.gce.mu.Unlock()
+	if fw == nil || !strings.Contains(allowedLabel(fw.Allowed), "443") {
+		t.Errorf("rule of p2 = %+v", fw)
+	}
+
+	// A new rule's name taken in p3 is refused as it is typed.
+	p = h.answer(prompttest.Label("Create a new rule..."), "taken", prompttest.Abort{})
+	if err := h.run("compute", "firewall", "ensure"); err == nil {
+		t.Fatal("abort = nil")
+	}
+	inputs := 0
+	for _, a := range p.Asked {
+		if a.Kind == "input" {
+			inputs++
+		}
+	}
+	if inputs != 2 {
+		t.Errorf("a name taken in p3 was accepted: asked %v", p.Titles())
 	}
 }
 
