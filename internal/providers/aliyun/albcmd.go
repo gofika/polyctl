@@ -330,13 +330,18 @@ func resolveLB(ctx context.Context, sc *albScope, ref string) (*albLB, error) {
 }
 
 // lbScope finds a load balancer named by the user and opens its account:
-// with --region, the selected profile in that region; without, through the
+// with --region, the profile whose inventory holds it (else the selected
+// one) in that region; without, through the
 // inventory of every selected account (synced once when it does not know
 // the name), which only tells the account and region: a name is then
 // looked up live there, since the cached name may belong to another load
 // balancer now.
 func lbScope(ctx context.Context, rt *app.Runtime, ref, region string) (*albScope, *albLB, error) {
 	if region != "" {
+		// The profile whose inventory holds the name.
+		if _, err := rt.ProfileHolding(ctx, platform.Aliyun, ref, platform.ResLoadBalancer); err != nil {
+			return nil, nil, err
+		}
 		sc, err := openALBScope(ctx, rt, region)
 		if err != nil {
 			return nil, nil, err
@@ -1133,16 +1138,21 @@ it out to choose the load balancer from a list.`),
 			if p != "" && p != "HTTP" && p != "HTTPS" && p != "QUIC" {
 				return app.UsageErrf("--protocol must be HTTP, HTTPS or QUIC, got %q", protocol)
 			}
-			sc, err := openALBScope(ctx, rt, region)
-			if err != nil {
-				return err
-			}
+			var sc *albScope
+			var lb *albLB
+			var err error
 			if lbRef == "" {
+				if sc, err = openALBScope(ctx, rt, region); err != nil {
+					return err
+				}
 				if lbRef, err = pickLB(ctx, rt, sc, "--lb"); err != nil {
 					return err
 				}
+				lb, err = resolveLB(ctx, sc, lbRef)
+			} else {
+				// The load balancer named finds its profile and region.
+				sc, lb, err = lbScope(ctx, rt, lbRef, region)
 			}
-			lb, err := resolveLB(ctx, sc, lbRef)
 			if err != nil {
 				return err
 			}
