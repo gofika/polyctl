@@ -170,12 +170,12 @@ An expired certificate is refused.`),
 			} else if profile, err = rt.ProfileFor(platform.AWS); err != nil {
 				return err
 			}
-			c, err := openProfile(ctx, rt, profile)
+			c, err := openAccount(ctx, rt, profile, arnRef.Account)
 			if err != nil {
 				return err
 			}
 			region = c.regionOr(region)
-			target := platform.Target{Platform: platform.AWS, Profile: profile, Region: region, Domain: domain}
+			target := platform.Target{Platform: platform.AWS, Profile: profile, Account: c.ownerAccount(ctx), Region: region, Domain: domain}
 			resource := "certificate/" + domain
 			serial := b.Serial
 			desc := fmt.Sprintf("serial %s, %s, expires %s", serial, alg, b.NotAfter.Format(time.RFC3339))

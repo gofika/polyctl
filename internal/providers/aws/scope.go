@@ -72,7 +72,8 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 				l.defAccount = acc.id
 			}
 		}
-	case methodSSO:
+	default:
+		// sso, and keys whose account was recorded.
 		l.defAccount = a.Metadata[metaAccountID]
 	}
 	return l, nil
@@ -263,6 +264,30 @@ func scopeOf(ctx context.Context, rt *app.Runtime, profile, account string) (sco
 		return scope{}, err
 	}
 	return scope{profile: profile, account: ac.ownerAccount(ctx), c: ac}, nil
+}
+
+// openAccount opens the client of account (an id, from an ARN or a cached
+// row) of a profile's login: that account in a login of several accounts,
+// unless --account names one; the client of openProfile otherwise.
+func openAccount(ctx context.Context, rt *app.Runtime, profile, account string) (*client, error) {
+	if account == "" || rt.PinnedAccount() != "" {
+		return openProfile(ctx, rt, profile)
+	}
+	if l, err := loginOf(ctx, rt, profile); err != nil || !l.multi() {
+		return openProfile(ctx, rt, profile)
+	}
+	sc, err := scopeOf(ctx, rt, profile, account)
+	if err != nil {
+		return nil, err
+	}
+	return sc.c, nil
+}
+
+// accountDisabled reports whether account is a disabled account of a
+// profile's login: its rows are not stored.
+func accountDisabled(ctx context.Context, rt *app.Runtime, profile, account string) bool {
+	l, err := loginOf(ctx, rt, profile)
+	return err == nil && account != "" && slices.Contains(l.disabled, account)
 }
 
 // ambiguityHint names the flags that choose among candidates that differ

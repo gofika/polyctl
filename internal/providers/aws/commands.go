@@ -133,6 +133,28 @@ func pickZone(rt *app.Runtime, zones []platform.Zone, arg string) (*platform.Zon
 	return nil, false, nil
 }
 
+// storeZones writes the zones a client listed to the inventory: they replace
+// the set when the client covers the accounts the syncs cover, and are
+// added to it when the client is bound to one account (--account), whose
+// list leaves the zones of the other accounts out. A disabled account's
+// zones are not stored.
+func storeZones(ctx context.Context, rt *app.Runtime, profile string, c *client, zones []platform.Zone) {
+	db, err := rt.DB()
+	if err != nil || !c.cacheable(ctx) {
+		return
+	}
+	cfg, _ := rt.Config()
+	set := inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResZone}
+	res := c.stamp(ctx, zoneResources(zones))
+	if c.cov != nil && c.cov.src.multi() && !c.multi() {
+		for _, r := range res {
+			_ = db.Upsert(ctx, set, r, cfg.TTLFor(platform.ResZone))
+		}
+		return
+	}
+	_ = db.Replace(ctx, set, res, cfg.TTLFor(platform.ResZone))
+}
+
 // resolveZone turns a zone name or id into a zone, consulting the local
 // inventory first and the platform when needed and allowed.
 func resolveZone(ctx context.Context, rt *app.Runtime, arg string) (*platform.Zone, error) {
@@ -152,7 +174,7 @@ func resolveZone(ctx context.Context, rt *app.Runtime, arg string) (*platform.Zo
 	var cached []platform.Zone
 	for _, r := range rows {
 		var z platform.Zone
-		if err := r.Decode(&z); err == nil {
+		if err := r.Decode(&z); err == nil && keepAccount(ctx, rt, profName, extraAccount(z.Extra, r.ParentID)) {
 			cached = append(cached, z)
 		}
 	}
@@ -175,8 +197,7 @@ func resolveZone(ctx context.Context, rt *app.Runtime, arg string) (*platform.Zo
 	if err != nil {
 		return nil, err
 	}
-	cfg, _ := rt.Config()
-	_ = db.Replace(ctx, inventory.Set{Platform: platform.AWS, Profile: prof.Name, Type: platform.ResZone}, c.stamp(ctx, zoneResources(zones)), cfg.TTLFor(platform.ResZone))
+	storeZones(ctx, rt, prof.Name, c, zones)
 	if z, found, err := pickZone(rt, zones, arg); found {
 		return z, err
 	}
@@ -936,14 +957,22 @@ func cachedDomain(ctx context.Context, rt *app.Runtime, profName, name string) (
 	if err := r.Decode(&d); err != nil {
 		return nil, err
 	}
+	if !keepAccount(ctx, rt, profName, extraAccount(d.Extra, r.ParentID)) {
+		return nil, fmt.Errorf("%w: domain %q is not in the local inventory of the accounts of this call", platform.ErrNotFound, name)
+	}
 	return &d, nil
 }
 
+// storeDomain writes a domain to the inventory, as a row of the account
+// that holds it; not for a disabled account.
 func storeDomain(ctx context.Context, rt *app.Runtime, profName string, d *platform.Domain) {
+	if accountDisabled(ctx, rt, profName, extraAccount(d.Extra, "")) {
+		return
+	}
 	if db, err := rt.DB(); err == nil {
 		cfg, _ := rt.Config()
 		_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResDomain},
-			app.DomainResources([]platform.Domain{*d})[0], cfg.TTLFor(platform.ResDomain))
+			stampRows("", app.DomainResources([]platform.Domain{*d}))[0], cfg.TTLFor(platform.ResDomain))
 	}
 }
 

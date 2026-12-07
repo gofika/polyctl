@@ -390,16 +390,25 @@ func noteDNSEnsure(rt *app.Runtime, domain string, c *platform.Certificate) {
 
 // ------------------------------------------------------------ inventory
 
+// storeCert writes a certificate to the inventory, as a row of the account
+// its ARN names; not for a disabled account.
 func storeCert(ctx context.Context, rt *app.Runtime, profile string, c platform.Certificate) {
 	if c.ID == "" || c.ID == platform.Pending {
 		return
+	}
+	res := acmRecord(c).resource()
+	if a, ok := parseACMARN(c.ID); ok && a.Account != "" {
+		if accountDisabled(ctx, rt, profile, a.Account) {
+			return
+		}
+		res = stampRows(a.Account, []platform.Resource{res})[0]
 	}
 	db, err := rt.DB()
 	if err != nil {
 		return
 	}
 	cfg, _ := rt.Config()
-	_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResCertificate}, acmRecord(c).resource(), cfg.TTLFor(platform.ResCertificate))
+	_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResCertificate}, res, cfg.TTLFor(platform.ResCertificate))
 }
 
 func dropCert(ctx context.Context, rt *app.Runtime, profile, arn string) {
@@ -411,6 +420,7 @@ func dropCert(ctx context.Context, rt *app.Runtime, profile, arn string) {
 // certHit is a certificate of the inventory and the profile that holds it.
 type certHit struct {
 	profile string
+	account string
 	cert    platform.Certificate
 }
 
@@ -439,8 +449,15 @@ func certInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.A
 				if c.ARN == "" {
 					c.ARN = r.ID
 				}
-				if match(c) {
-					out = append(out, certHit{profile: a.Profile, cert: c.certificate()})
+				account := c.Account
+				if account == "" {
+					account = rowAccount(r)
+				}
+				if p, ok := parseACMARN(c.ARN); account == "" && ok {
+					account = p.Account
+				}
+				if match(c) && keepAccount(ctx, rt, a.Profile, account) {
+					out = append(out, certHit{profile: a.Profile, account: account, cert: c.certificate()})
 				}
 			}
 		}
@@ -527,7 +544,7 @@ func acmProfileForAccount(ctx context.Context, rt *app.Runtime, account string) 
 	}
 	var hits []string
 	for _, a := range accounts {
-		if acc, err := cfg.Account(a.Profile, platform.AWS); err == nil && acc.Metadata[metaAccountID] == account {
+		if l, err := loginOf(ctx, rt, a.Profile); err == nil && l.reaches(account) {
 			hits = append(hits, a.Profile)
 		}
 	}
@@ -831,7 +848,7 @@ of the request, and keep them: ACM renews the certificate through them.`),
 					if profile, err = acmProfileForAccount(ctx, rt, a.Account); err != nil {
 						return err
 					}
-					c, err := openProfile(ctx, rt, profile)
+					c, err := openAccount(ctx, rt, profile, a.Account)
 					if err != nil {
 						return err
 					}
@@ -866,18 +883,20 @@ of the request, and keep them: ACM renews the certificate through them.`),
 							return err
 						}
 					}
-					c, err := openProfile(ctx, rt, profile)
+					scopes, err := scopesOf(ctx, rt, []config.AccountRef{{Profile: profile, Platform: platform.AWS}})
 					if err != nil {
 						return err
 					}
-					certs, err := c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: kt})
-					if err != nil {
-						return err
-					}
-					for _, cert := range certs {
-						storeCert(ctx, rt, profile, cert)
-						if certMatchesDomain(cert, domain) {
-							hits = append(hits, certHit{profile: profile, cert: cert})
+					for _, sc := range scopes {
+						certs, err := sc.c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: kt})
+						if err != nil {
+							return err
+						}
+						for _, cert := range certs {
+							storeCert(ctx, rt, profile, cert)
+							if certMatchesDomain(cert, domain) {
+								hits = append(hits, certHit{profile: profile, account: sc.account, cert: cert})
+							}
 						}
 					}
 				} else {
@@ -909,31 +928,35 @@ of the request, and keep them: ACM renews the certificate through them.`),
 					return fmt.Errorf("%w: no certificate of domain %s in the selected AWS accounts (ACM certificates belong to one region: check --region; other key types need --key-type)", platform.ErrNotFound, domain)
 				}
 				groups := map[string]bool{}
-				var names []string
+				var names, profiles, accts, regions []string
 				for _, h := range hits {
-					key := h.profile + "/" + h.cert.Region
-					if !groups[key] {
-						groups[key] = true
-					}
-					names = append(names, fmt.Sprintf("aws/%s/%s (%s)", h.profile, h.cert.Region, h.cert.ID))
+					groups[h.profile+"/"+h.account+"/"+h.cert.Region] = true
+					names = append(names, fmt.Sprintf("aws/%s/%s (%s)", h.profile, parentOf(h.account, h.cert.Region), h.cert.ID))
+					profiles, accts, regions = append(profiles, h.profile), append(accts, h.account), append(regions, h.cert.Region)
 				}
 				best := pickCertificate(certsOf(hits))
 				profile = hits[0].profile
+				account := hits[0].account
+				for _, h := range hits {
+					if h.cert.ID == best.ID {
+						profile, account = h.profile, h.account
+					}
+				}
 				if len(groups) > 1 {
 					slices.Sort(names)
-					amb := &app.AmbiguousError{What: "certificate of " + domain, Candidates: names, Hint: "pass --profile <name> and/or --region <region> to choose"}
+					amb := &app.AmbiguousError{What: "certificate of " + domain, Candidates: names, Hint: ambiguityHint(profiles, accts, regions, "")}
 					// The interactive flow asks which one.
 					h, err := app.OneOf(rt, amb, hits, func(h certHit) string {
-						return certOptionLabel(h.cert, "aws/"+h.profile+"/"+h.cert.Region)
+						return certOptionLabel(h.cert, "aws/"+h.profile+"/"+parentOf(h.account, h.cert.Region))
 					})
 					if err != nil {
 						return err
 					}
-					best, profile = h.cert, h.profile
+					best, profile, account = h.cert, h.profile, h.account
 				}
 				found = &best
 				if !rt.Flags.Offline {
-					c, err := openProfile(ctx, rt, profile)
+					c, err := openAccount(ctx, rt, profile, account)
 					if err != nil {
 						return err
 					}

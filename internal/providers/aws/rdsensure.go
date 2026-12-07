@@ -275,7 +275,7 @@ In scripts:
 					return e.err
 				}
 				if e.l != nil {
-					key := e.l.profile + "|" + dbKey(e.l.c.account, e.l.region, e.l.id())
+					key := e.l.profile + "|" + dbKey(e.l.c.ownerAccount(ctx), e.l.region, e.l.id())
 					if seen[key] {
 						continue
 					}
