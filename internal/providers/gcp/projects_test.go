@@ -863,9 +863,9 @@ func TestProjectListMarksEnabled(t *testing.T) {
 	if err := h.run("project", "current"); err != nil {
 		t.Fatal(err)
 	}
-	var cur currentProject
+	var cur []currentProject
 	h.jsonOut(&cur)
-	if strings.Join(cur.Disabled, ",") != "p2,p3" || strings.Contains(h.stdout.String(), `"projects"`) || strings.Contains(h.stdout.String(), "default") {
+	if len(cur) != 1 || strings.Join(cur[0].Disabled, ",") != "p2,p3" || strings.Contains(h.stdout.String(), `"projects"`) || strings.Contains(h.stdout.String(), "default") {
 		t.Errorf("current = %+v\n%s", cur, h.stdout.String())
 	}
 	// With nothing disabled the field is an empty list, never null.

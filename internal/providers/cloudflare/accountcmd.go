@@ -178,18 +178,25 @@ func renderCurrent(rt *app.Runtime, cur currentAccount) error {
 	})
 }
 
+// currentGrid is the table of account current: one row per login.
+func currentGrid(cur currentAccount) output.Grid {
+	return output.Grid{Headers: []string{"PROFILE", "METHOD", "EMAIL", "DISABLED_ACCOUNTS"}, Optional: []string{"EMAIL"},
+		Rows: [][]string{{cur.Profile, cur.Method, cur.Email, app.DisabledCell(cur.Disabled)}}}
+}
+
 func newAccountCurrentCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "current",
-		Short: "Show the disabled Cloudflare accounts of the login",
-		Long: help("accounts", `Show the login method and the disabled accounts of the profile's
-Cloudflare login, as the local configuration holds them. Nothing is
-asked of Cloudflare, so the command works with --offline.`,
+		Short: "Show the disabled Cloudflare accounts of your logins",
+		Long: help("accounts", `Show the login method and the disabled accounts of the Cloudflare
+login of every profile (of --profile alone when given), one row per
+profile, as the local configuration holds them. Nothing is asked of
+Cloudflare, so the command works with --offline.`,
 			`Every other account the credentials see is enabled:
 "polyctl cloudflare account list" shows them.`),
 		Example: `  polyctl cloudflare account current`,
 		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Cloudflare, func(cmd *cobra.Command, args []string) error {
 			name, err := rt.ProfileFor(platform.Cloudflare)
 			if err != nil {
 				return err
@@ -198,8 +205,8 @@ asked of Cloudflare, so the command works with --offline.`,
 			if err != nil {
 				return err
 			}
-			return renderCurrent(rt, cur)
-		},
+			return rt.Render(cur, func() output.Grid { return currentGrid(cur) })
+		}),
 	}
 }
 

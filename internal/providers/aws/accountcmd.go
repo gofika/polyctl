@@ -203,12 +203,19 @@ func renderCurrentAccount(rt *app.Runtime, cur currentAccount) error {
 	})
 }
 
+// currentGrid is the table of account current: one row per login.
+func currentGrid(cur currentAccount) output.Grid {
+	return output.Grid{Headers: []string{"PROFILE", "METHOD", "ACCOUNT_ID", "DISABLED_ACCOUNTS"}, Optional: []string{"ACCOUNT_ID"},
+		Rows: [][]string{{cur.Profile, cur.Method, cur.Account, app.DisabledCell(cur.Disabled)}}}
+}
+
 func accountCurrentCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
 		Use:   "current",
-		Short: "Show the disabled AWS accounts of your login",
+		Short: "Show the disabled AWS accounts of your logins",
 		Long: help(docAccounts,
-			`Show the login method and the disabled accounts of your AWS login, and
+			`Show the login method and the disabled accounts of the AWS login of
+every profile (of --profile alone when given), one row per profile, and
 the account of a login made with SSO or access keys.`,
 			`This reads the local configuration only, so it works with --offline too.
 The enabled accounts are all the others: "account list" shows them.`),
@@ -217,7 +224,7 @@ The enabled accounts are all the others: "account list" shows them.`),
   # as JSON, for a script
   polyctl aws account current -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			profile, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
 				return err
@@ -226,8 +233,8 @@ The enabled accounts are all the others: "account list" shows them.`),
 			if err != nil {
 				return err
 			}
-			return renderCurrentAccount(rt, cur)
-		},
+			return rt.Render(cur, func() output.Grid { return currentGrid(cur) })
+		}),
 	}
 }
 
