@@ -306,18 +306,23 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 }
 
 // loginMethod is the method of the login: --set method; else the one the
-// options leave (aliyun_profile wins over a key, as it always did); else,
-// on a terminal, the method of the account at a re-login, the answer
+// options leave (aliyun_profile wins over a key, as it always did;
+// disabled_accounts is taken by aliyun_profile alone); else, on a
+// terminal, the method of the account at a re-login, the answer
 // LoginMethods preselects; else access_key. A --set method that the
-// options contradict is a usage error.
+// options contradict, and disabled_accounts with a key, are usage errors.
 func loginMethod(in platform.LoginInput) (string, error) {
-	fromCLI := strings.TrimSpace(in.Opt(optCLIProfile, "")) != ""
+	disabled := strings.TrimSpace(in.Opt(app.MetaDisabledAccounts, "")) != ""
+	fromCLI := strings.TrimSpace(in.Opt(optCLIProfile, "")) != "" || disabled
 	key := strings.TrimSpace(in.Opt(secretKeyID, "")) != "" || strings.TrimSpace(in.Opt(secretKeySecret, "")) != ""
+	if disabled && key {
+		return "", app.UsageErrf("--set %s is taken by --set method=%s, which takes no access_key_id or access_key_secret: drop one of them", app.MetaDisabledAccounts, methodCLIProfile)
+	}
 	switch m := strings.ToLower(strings.TrimSpace(in.Opt(metaMethod, ""))); m {
 	case "":
 	case methodAccessKey:
 		if fromCLI {
-			return "", app.UsageErrf("--set method=%s takes no aliyun_profile: drop one of them", methodAccessKey)
+			return "", app.UsageErrf("--set method=%s takes no aliyun_profile or %s: drop one of them", methodAccessKey, app.MetaDisabledAccounts)
 		}
 		return m, nil
 	case methodCLIProfile:
@@ -355,9 +360,9 @@ var _ platform.LoginMethodChooser = (*provider)(nil)
 // the machine holds: the CLI method without an aliyun CLI config says so
 // then. An AccessKey is preselected at a first login, the method of the
 // account at a re-login, as Login takes it. Nothing is asked when --set
-// method, the AccessKey or aliyun_profile decides.
+// method, the AccessKey, aliyun_profile or disabled_accounts decides.
 func (*provider) LoginMethods(existing, given map[string]string) (key string, opts []prompt.Option, def string) {
-	for _, k := range []string{metaMethod, secretKeyID, secretKeySecret, optCLIProfile} {
+	for _, k := range []string{metaMethod, secretKeyID, secretKeySecret, optCLIProfile, app.MetaDisabledAccounts} {
 		if strings.TrimSpace(given[k]) != "" {
 			return "", nil, ""
 		}

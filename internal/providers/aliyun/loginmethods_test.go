@@ -1,8 +1,11 @@
 package aliyun
 
 import (
+	"errors"
 	"testing"
 
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
 
@@ -33,8 +36,8 @@ func TestLoginMethods(t *testing.T) {
 	}
 }
 
-// Nothing is asked when --set method, the AccessKey or aliyun_profile
-// decides; an option given empty decides nothing.
+// Nothing is asked when --set method, the AccessKey, aliyun_profile or
+// disabled_accounts decides; an option given empty decides nothing.
 func TestLoginMethodsNothingToAsk(t *testing.T) {
 	p := &provider{}
 	for _, given := range []map[string]string{
@@ -42,6 +45,7 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 		{secretKeyID: "LTAI"},
 		{secretKeySecret: "-"},
 		{optCLIProfile: "work"},
+		{app.MetaDisabledAccounts: "1002"},
 	} {
 		for _, existing := range []map[string]string{nil, {metaMethod: methodCLIProfile}} {
 			if key, opts, _ := p.LoginMethods(existing, given); key != "" || len(opts) != 0 {
@@ -51,5 +55,23 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 	}
 	if key, _, _ := p.LoginMethods(nil, map[string]string{optCLIProfile: " "}); key != metaMethod {
 		t.Error("an empty aliyun_profile answers the question")
+	}
+}
+
+// disabled_accounts is taken by the aliyun CLI method alone: it chooses
+// that method, and with a key or --set method=access_key it is a usage
+// error instead of being dropped.
+func TestLoginMethodOfDisabledAccounts(t *testing.T) {
+	in := func(opts map[string]string) platform.LoginInput { return platform.LoginInput{Options: opts} }
+	if m, err := loginMethod(in(map[string]string{app.MetaDisabledAccounts: "1002"})); err != nil || m != methodCLIProfile {
+		t.Errorf("disabled_accounts alone: %q, %v", m, err)
+	}
+	for _, opts := range []map[string]string{
+		{app.MetaDisabledAccounts: "1002", secretKeyID: "LTAI", secretKeySecret: "-"},
+		{app.MetaDisabledAccounts: "1002", metaMethod: methodAccessKey},
+	} {
+		if _, err := loginMethod(in(opts)); !errors.Is(err, app.ErrUsage) {
+			t.Errorf("%v: %v, want a usage error", opts, err)
+		}
 	}
 }
