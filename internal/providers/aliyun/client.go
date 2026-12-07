@@ -347,8 +347,9 @@ func isNotFoundCode(code string, status int) bool {
 }
 
 // Verify calls STS GetCallerIdentity. A login of several accounts that is
-// not bound to one answers for its first enabled account, and says how
-// many it works on and which ones are disabled.
+// not bound to one answers for its first enabled account that answers,
+// and says how many it works on, which ones are disabled and which ones
+// failed; it fails only when every enabled account fails.
 func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 	if c.multi() {
 		accounts, err := c.enabledAccounts(ctx)
@@ -358,15 +359,38 @@ func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 		if len(accounts) == 0 {
 			return nil, c.noAccounts()
 		}
-		ac, err := c.inAccount(ctx, accounts[0].ID)
-		if err != nil {
-			return nil, err
+		// The first enabled account that answers is the identity; one
+		// whose credentials fail is named in extra.failed_accounts and
+		// fails the login only when every account fails.
+		var (
+			id     *platform.Identity
+			ac     *client
+			first  error
+			failed []string
+		)
+		for _, a := range accounts {
+			ac, err = c.inAccount(ctx, a.ID)
+			if err == nil {
+				id, err = ac.Verify(ctx)
+			}
+			if err == nil {
+				break
+			}
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, cerr
+			}
+			if first == nil {
+				first = err
+			}
+			failed = append(failed, a.ID)
 		}
-		id, err := ac.Verify(ctx)
-		if err != nil {
-			return nil, err
+		if id == nil {
+			return nil, first
 		}
 		id.Extra["cli_profile"] = ac.cliProfile
+		if len(failed) > 0 {
+			id.Extra["failed_accounts"] = strings.Join(failed, ",")
+		}
 		if len(accounts) > 1 {
 			id.Extra["accounts"] = fmt.Sprintf("%d enabled (polyctl aliyun account list)", len(accounts))
 		}

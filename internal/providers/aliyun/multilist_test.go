@@ -332,3 +332,39 @@ func TestMultiAccountDisabledPinnedAccountList(t *testing.T) {
 		t.Errorf("--account a: %+v", zones)
 	}
 }
+
+// whoami of a login of several accounts answers for the first enabled
+// account that works: one whose key is refused is named in
+// extra.failed_accounts, and the login fails only when every account
+// fails.
+func TestMultiAccountVerifySkipsAFailingAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, nil)
+	if err := h.run("account", "list"); err != nil {
+		t.Fatal(err)
+	}
+	refused := map[string]bool{"LTAIa": true}
+	h.api.on("GetCallerIdentity", func(q url.Values) (int, any) {
+		key := q.Get("AccessKeyId")
+		if refused[key] {
+			return 400, apiErr("InvalidAccessKeyId.Inactive", "Specified access key is disabled.")
+		}
+		id := map[string]string{"LTAIa": "1001", "LTAIb": "1002"}[key]
+		return 200, map[string]any{"AccountId": id, "Arn": "acs:ram::" + id + ":user/dev", "IdentityType": "RAMUser"}
+	})
+	c, _, err := h.rt.Open(t.Context(), "ali", platform.Aliyun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := c.Verify(t.Context())
+	if err != nil || id.Account != "1002" || id.Extra["failed_accounts"] != "1001" || id.Extra["cli_profile"] != "b" {
+		t.Fatalf("one account refused: %+v, %v", id, err)
+	}
+	refused["LTAIb"] = true
+	c, _, err = h.rt.Open(t.Context(), "ali", platform.Aliyun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Verify(t.Context()); err == nil || !strings.Contains(err.Error(), "InvalidAccessKeyId.Inactive") {
+		t.Errorf("every account refused: %v", err)
+	}
+}
