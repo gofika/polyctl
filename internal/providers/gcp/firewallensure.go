@@ -683,7 +683,15 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 			return err
 		}
 	}
-	c, profile, err := openGCP(ctx, rt)
+	var c *client
+	var profile string
+	var err error
+	if picked != nil {
+		c, profile, err = openGCP(ctx, rt)
+	} else {
+		// The profile that holds the rule, else the one a new rule goes to.
+		c, profile, err = openEnsuring(ctx, rt, "firewall rule", name, firewallNamed(name))
+	}
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/api/compute/v1"
 
+	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/cert"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
@@ -727,4 +728,54 @@ type listedInstance struct {
 	Profile string `json:"profile"`
 	Cached  bool   `json:"cached"`
 	Instance
+}
+
+// With two profiles, a command on a firewall rule finds the profile that
+// holds it live (no inventory keeps firewall rules), and an ensure of it
+// works there too; a rule no profile holds is not found.
+func TestFirewallCommandsFindTheProfileOfTheRule(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	h.addProfile()
+	h.addFirewallIn("other", "only-p2")
+	net := *h.gce.networks["proj/default"]
+	h.gce.networks["other/vpc-p2"] = &net
+	if err := h.run("compute", "network", "get", "vpc-p2"); err != nil {
+		t.Fatalf("network get: %v\n%s", err, h.stderr.String())
+	}
+	if err := h.run("compute", "firewall", "get", "only-p2"); err != nil {
+		t.Fatalf("get: %v\n%s", err, h.stderr.String())
+	}
+	h.gce.networks["other/default"] = &net
+	if err := h.run("compute", "firewall", "ensure", "only-p2", "--allow", "tcp:22", "--source-range", "10.0.0.0/8"); err != nil {
+		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
+	}
+	if err := h.run("compute", "firewall", "delete", "only-p2", "--yes"); err != nil {
+		t.Fatalf("delete: %v\n%s", err, h.stderr.String())
+	}
+	if h.gce.firewalls["other/only-p2"] != nil {
+		t.Error("the rule of prod is still there")
+	}
+	if err := h.run("compute", "firewall", "get", "nope"); exitClass(err) != "notfound" {
+		t.Errorf("get of a rule nowhere = %v, want not found", err)
+	}
+	h2 := newGCPHarness(t, app.Flags{}, nil)
+	h2.addProfile()
+	if err := h2.run("compute", "firewall", "ensure", "new-rule", "--allow", "tcp:22", "--source-range", "10.0.0.0/8"); exitClass(err) != "ambiguous" || !strings.Contains(err.Error(), "profile for gcp") {
+		t.Errorf("ensure of a new rule = %v, want the choice of a profile", err)
+	}
+}
+
+// With two profiles, deleting a certificate goes to the profile that holds
+// it.
+func TestSSLCertificateDeleteFindsTheProfile(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	h.addProfile()
+	p := newPair(t, []string{"example.com"}, 90)
+	h.addCertIn("other", "global", "web", p.chain)
+	if err := h.run("compute", "ssl-certificate", "delete", "web", "--global", "--yes"); err != nil {
+		t.Fatalf("delete: %v\n%s", err, h.stderr.String())
+	}
+	if rep := h.report(); rep.Target.Profile != "prod" || rep.Target.Project != "other" {
+		t.Errorf("target = %+v", rep.Target)
+	}
 }

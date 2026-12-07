@@ -391,16 +391,17 @@ project first.`),
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			c, profile, err := openGCP(ctx, rt)
+			name := app.Arg(args, 0)
+			exists := func(ctx context.Context, pc *client) (bool, error) {
+				_, err := pc.network(ctx, name)
+				return notFoundIs(err)
+			}
+			c, profile, err := openHolder(ctx, rt, "VPC network", name, exists)
 			if err != nil {
 				return err
 			}
-			name := app.Arg(args, 0)
 			if name != "" {
-				c, err = locateProject(ctx, rt, c, profile, "VPC network", name, func(ctx context.Context, pc *client) (bool, error) {
-					_, err := pc.network(ctx, name)
-					return notFoundIs(err)
-				})
+				c, err = locateProject(ctx, rt, c, profile, "VPC network", name, exists)
 			} else {
 				c, err = chooseListProject(ctx, rt, c, profile)
 			}
