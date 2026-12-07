@@ -10,6 +10,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
 // Lists cover every profile with an account on the platform, or the one of
@@ -144,7 +145,9 @@ func TestEachProfileList(t *testing.T) {
 	}
 }
 
-// A domain given to a domain command settles the profile that holds it.
+// A domain given to a domain command settles the profile that holds it; a
+// domain picked settles the profile of the row picked, and the same name
+// in two profiles is not asked about again.
 func TestDomainArgSettlesProfile(t *testing.T) {
 	zones := func() {
 		clientFor("a", platform.NameCom).zones = []platform.Zone{{ID: "z1", Name: "only-a.org"}, {ID: "z3", Name: "both.org"}}
@@ -159,4 +162,17 @@ func TestDomainArgSettlesProfile(t *testing.T) {
 		t.Errorf("ProfileFor after a domain of a = %q, %v", got, err)
 	}
 
+	h = newHarness(t, app.Flags{}, nil)
+	zones()
+	p := prompttest.New(t, "both.org\x00namecom/b")
+	h.rt.Picker = p
+	if args, err := h.rt.DomainArg(ctx, nil, platform.NameCom, platform.ResZone, nil); err != nil || len(args) != 1 || args[0] != "both.org" {
+		t.Fatalf("DomainArg picked = %v, %v", args, err)
+	}
+	if got, err := h.rt.ProfileFor(platform.NameCom); err != nil || got != "b" {
+		t.Errorf("ProfileFor after the row of b = %q, %v", got, err)
+	}
+	if len(p.Asked) != 1 {
+		t.Errorf("asked %d questions, want the pick only: %+v", len(p.Asked), p.Asked)
+	}
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/gofika/polyctl/internal/config"
@@ -40,17 +41,28 @@ type ResourcePick struct {
 // them: the same rows ResolveResource searches, so the answer resolves to
 // exactly the row picked. Sets that are missing or expired are synced first
 // (not with --offline). The value returned is the row's id unless
-// p.Value says otherwise. The non-interactive flow returns the usage error
-// "<Arg> is required" without reading anything.
+// p.Value says otherwise. The profile of the row picked is the one the
+// command then works with on its platform (ProfileFor returns it), so two
+// rows of the same value in two profiles are not asked about again. The
+// non-interactive flow returns the usage error "<Arg> is required" without
+// reading anything.
 func (rt *Runtime) PickResource(ctx context.Context, p ResourcePick) (string, error) {
 	if !rt.Interactive() {
 		return "", UsageErrf("%s is required", p.Arg)
 	}
-	opts, what, err := rt.resourceOptions(ctx, p)
+	opts, rows, what, err := rt.resourceOptions(ctx, p)
 	if err != nil {
 		return "", err
 	}
-	return rt.Choose(Choice{Title: p.Title, Options: opts, Arg: p.Arg, Required: p.Required, What: what})
+	v, err := rt.Choose(Choice{Title: p.Title, Options: opts, Arg: p.Arg, Required: p.Required, What: what})
+	if err != nil {
+		return "", err
+	}
+	r := rows[v]
+	if rt.Flags.Profile == "" {
+		rt.settleProfile(r.Platform, r.Profile)
+	}
+	return p.value(r), nil
 }
 
 // PickResources is PickResource for several resources (multiple choice);
@@ -59,21 +71,41 @@ func (rt *Runtime) PickResources(ctx context.Context, p ResourcePick) ([]string,
 	if !rt.Interactive() {
 		return nil, UsageErrf("%s is required", p.Arg)
 	}
-	opts, what, err := rt.resourceOptions(ctx, p)
+	opts, rows, what, err := rt.resourceOptions(ctx, p)
 	if err != nil {
 		return nil, err
 	}
-	return rt.ChooseMany(Choice{Title: p.Title, Options: opts, Arg: p.Arg, Required: p.Required, What: what})
+	keys, err := rt.ChooseMany(Choice{Title: p.Title, Options: opts, Arg: p.Arg, Required: p.Required, What: what})
+	if err != nil {
+		return nil, err
+	}
+	vs := make([]string, 0, len(keys))
+	for _, k := range keys {
+		vs = append(vs, p.value(rows[k]))
+	}
+	return vs, nil
 }
 
-// resourceOptions lists the rows of p as options, and what names them for
-// the message of an empty list.
-func (rt *Runtime) resourceOptions(ctx context.Context, p ResourcePick) ([]prompt.Option, string, error) {
+// value is what the command resolves a row picked with.
+func (p ResourcePick) value(r inventory.Resource) string {
+	if p.Value != nil {
+		return p.Value(r)
+	}
+	return r.ID
+}
+
+// resourceOptions lists the rows of p as options, what names them for the
+// message of an empty list, and the row of each option by its value. The
+// value of an option is the row's (p.Value), unless an earlier row has the
+// same one (one domain in two profiles): then the option's value tells the
+// rows apart.
+func (rt *Runtime) resourceOptions(ctx context.Context, p ResourcePick) ([]prompt.Option, map[string]inventory.Resource, string, error) {
 	rows, err := rt.resourceRows(ctx, p.Platform, p.Kind)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	var opts []prompt.Option
+	byKey := map[string]inventory.Resource{}
 	for _, r := range rows {
 		if p.Filter != nil && !p.Filter(r) {
 			continue
@@ -82,11 +114,20 @@ func (rt *Runtime) resourceOptions(ctx context.Context, p ResourcePick) ([]promp
 		if p.Label != nil {
 			label = p.Label(r)
 		}
-		v := r.ID
-		if p.Value != nil {
-			v = p.Value(r)
+		// An option's value is the row's value; a row whose value an
+		// earlier row has already got its profile added after a NUL.
+		key := p.value(r)
+		if _, dup := byKey[key]; dup {
+			key += "\x00" + string(r.Platform) + "/" + r.Profile
+			for n := 2; ; n++ {
+				if _, dup := byKey[key]; !dup {
+					break
+				}
+				key = p.value(r) + "\x00" + string(r.Platform) + "/" + r.Profile + "\x00" + strconv.Itoa(n)
+			}
 		}
-		opts = append(opts, prompt.Option{Label: label, Value: v})
+		byKey[key] = r
+		opts = append(opts, prompt.Option{Label: label, Value: key})
 	}
 	what := string(p.Kind)
 	if p.Platform != "" {
@@ -95,7 +136,7 @@ func (rt *Runtime) resourceOptions(ctx context.Context, p ResourcePick) ([]promp
 	if p.What != "" {
 		what = p.What
 	}
-	return opts, what, nil
+	return opts, byKey, what, nil
 }
 
 // resourceRows lists the inventory rows of kind of the selected accounts,
@@ -185,11 +226,6 @@ func (rt *Runtime) DomainArg(ctx context.Context, args []string, id platform.ID,
 			return r.ID
 		}})
 	if err != nil {
-		return nil, err
-	}
-	// The profile that holds the domain picked is the one the command
-	// works with.
-	if _, err := rt.ProfileHolding(ctx, id, v, kind); err != nil {
 		return nil, err
 	}
 	return []string{v}, nil
