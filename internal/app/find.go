@@ -309,7 +309,7 @@ func (rt *Runtime) findLookup(ctx context.Context, cfg *config.Config, db *inven
 			return err
 		}
 		m := platform.FindMatch{Platform: h.Platform, Profile: h.Profile, Type: h.Type, ID: r.ID, Name: r.Name,
-			MatchedField: platform.MatchedField(h.Kind, h.Type), Data: r.Data, Matched: h.IP}
+			MatchedField: platform.MatchedField(h.Kind, h.Type), Data: r.Data, Matched: h.IP, Parent: r.ParentID}
 		rt.describeMatch(cfg, &m)
 		if h.Kind == platform.IPReserved {
 			reserved = append(reserved, &m)
@@ -321,12 +321,13 @@ func (rt *Runtime) findLookup(ctx context.Context, cfg *config.Config, db *inven
 	// annotates that resource (the ones it names as its users, when they
 	// are among the matches; else every match of the account); it is a
 	// match of its own only when nothing else of the account holds the
-	// address.
+	// address. The account is the login, and within a login that covers
+	// several accounts the one that holds the address.
 	for _, r := range reserved {
 		var account, users []int
 		for i := range res.Matches {
 			m := &res.Matches[i]
-			if m.Platform != r.Platform || m.Profile != r.Profile || m.Type == platform.ResEIP {
+			if m.Platform != r.Platform || m.Profile != r.Profile || m.Account != r.Account || m.Type == platform.ResEIP {
 				continue
 			}
 			account = append(account, i)
@@ -402,7 +403,7 @@ func (rt *Runtime) findByName(ctx context.Context, cfg *config.Config, db *inven
 				}
 				seen[k] = true
 				m := platform.FindMatch{Platform: r.Platform, Profile: r.Profile, Type: r.Type, ID: r.ID, Name: r.Name,
-					MatchedField: field, Match: how, MatchedName: matched, Data: r.Data}
+					MatchedField: field, Match: how, MatchedName: matched, Data: r.Data, Parent: r.ParentID}
 				rt.describeMatch(cfg, &m)
 				res.Matches = append(res.Matches, m)
 			}
