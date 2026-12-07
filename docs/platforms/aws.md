@@ -84,7 +84,7 @@ aws route53domains list | get <domain> | ns get <domain> | ns set <domain> <name
 
 aws ec2 instance list [--state <s>,...] [--type <t>,...] [--name <substring|pattern>] [--region <r>]
 aws ec2 instance get <name|id> [--field <name>] [--include-terminated]
-aws ec2 instance create <name> [--type <type|size>] [--ami <id> | --os al2023|windows] [--arch x86_64|arm64]
+aws ec2 instance create <name> [--region <r>] [--type <type|size>] [--ami <id> | --os al2023|windows] [--arch x86_64|arm64]
                         [--subnet <id>] [--sg <id>]... [--key-pair <name>] [--ssh-key <key> | --ssh-key-file <path>]
                         [--disk <GB> [--disk-device /dev/sdb] [--disk-type gp3] [--disk-iops 3000] [--disk-throughput 125]]
                         [--public-ip[=false]] [--tag k=v]... [--key-file <rsa key>] [--password-timeout 20m]
@@ -138,13 +138,15 @@ The lookup covers the AWS account of every profile (`--profile` limits it to one
 **create `<name>`**
 
 ```sh
-polyctl aws ec2 instance create site-new --type 2H4G --ssh-key-file ~/.ssh/id_ed25519.pub --key-pair ops
+polyctl aws ec2 instance create site-new --region eu-west-1 --type 2H4G --ssh-key-file ~/.ssh/id_ed25519.pub --key-pair ops
 polyctl aws ec2 instance create win-1 --os windows --type t3.large
-polyctl aws ec2 instance create site-new --type c6a.xlarge --disk 400 --dry-run
+polyctl aws ec2 instance create site-new --region eu-west-1 --subnet subnet-0def --type c6a.xlarge --disk 400 --dry-run
 ```
 
 - A name used by a non-terminated instance in the region is exit code 1.
-- Defaults: `--type`, `--subnet`, `--sg`, `--key-pair` come from `defaults.aws.instance_type`, `subnet_id`, `security_group_ids`, `key_name`. A terminal asks for a missing name (checked as it is typed), subnet (the available subnets of the region) and type (the T3 sizes offered in the subnet's zone, or a size or type typed in); the non-interactive flow is exit code 2. No security group means the VPC's default group.
+- **Region**: `--region`, else `defaults.aws.region`; the region of the login is not used, because the subnets, zones and sizes all depend on the region. A terminal asks for it among the enabled regions of the account (the region most of the profile's instances are in preselected, else the login's; an account with one region is not asked); the non-interactive flow is exit code 2.
+- **Subnet**: `--subnet` or `defaults.aws.subnet_id`. Without one the instance goes to a default subnet (of the default VPC) in a zone that offers the type, the one with the most free addresses, as the console's "No preference"; the report names it. A region without a default subnet, or whose zones with one do not offer the type, is exit code 2 naming `--subnet`. A terminal lists `No preference` (preselected, when the region has default subnets) and the available subnets of the region; pick a subnet to place the instance next to another one.
+- Defaults: `--type`, `--sg`, `--key-pair` come from `defaults.aws.instance_type`, `security_group_ids`, `key_name`. A terminal asks for a missing name (checked as it is typed) and type (the T3 sizes offered in the subnet's zone, or in the region with `No preference`, or a size or type typed in); the non-interactive flow is exit code 2. No security group means the VPC's default group.
 - **A key pair is required for Linux**: polyctl never sets a password. Give `--key-pair`, `--ssh-key` or `--ssh-key-file` (or set `defaults.aws.key_name`); a terminal otherwise offers the region's key pairs or importing one, the non-interactive flow is exit code 2. `--ssh-key` / `--ssh-key-file` reuse the key pair holding that key, or import it under `--key-pair` (the rules of `key-pair ensure`).
 - Image: `--ami`, or the latest Amazon Linux 2023 for `--arch` (x86_64 by default; arm64 only for types that run nothing else, such as `t4g.small`). `--os windows` uses the newest Windows Server English Full Base (x86_64; arm64 is exit code 2). Mac types need `--ami` (exit code 7). No suitable image is exit code 4. An `--ami` whose platform is `windows` makes a Windows instance too.
   - The Amazon Linux image is the one the SSM parameter `al2023-ami-kernel-default-<arch>` names. When the parameter cannot be read or its image is not available, it is the newest standard Amazon image named `al2023-ami-2023.*-kernel-*-<arch>` of any kernel line (highest release, then latest creation time; minimal images excluded), so the two may use different kernels. A default image is always available and not deprecated.
@@ -336,6 +338,7 @@ RDS_PW=... polyctl aws rds instance create db-test-01 --size 50 --az eu-west-1a 
 - Required: `--size <GB>`, `--az` (use the zone of the instances that use the database: cross-zone traffic costs money), and the master password from `--password-stdin` or `--password-env <VAR>` (at least 8 characters; never taken as an argument, never printed or stored).
 - Identifier: starts with a letter, ASCII letters, digits and hyphens, at most 63 characters.
 - Version: `--engine-version`, or `latest` (default) = newest of `--major` (default `8.0` or `defaults.aws.rds.default_major`), compared number by number; a plain version wins over an `-rds.<date>` build of the same version.
+- Region: `--region`, else `defaults.aws.region`, else the region of `--az` (`eu-west-1a` is of `eu-west-1`); the login's region is not used. Without any, a terminal asks for it among the enabled regions (the region most of the profile's databases are in preselected), and the non-interactive flow is exit code 2.
 - On a terminal a missing `<id>`, `--size` and `--az` are asked for (the zones that offer the class with the storage type), and without a password flag the password is typed twice without echo.
 - Defaults: `--class` (`defaults.aws.rds.default_class`, else `db.m5.large`), `--master-user admin`, `--storage-type` (`defaults.aws.rds.default_storage_type`, else `gp3`; minimum 5 GB for gp2/standard, 20 GB for gp3, 100 GB for io1/io2), `--max-size 1000` (autoscaling limit; 0 turns it off), `--subnet-group`, `--security-group`, `--parameter-group` (from `defaults.aws.rds.subnet_group`, `security_group_ids`, `parameter_group`; without them AWS uses the default VPC), `--backup-retention 7`, `--backup-window 03:00-04:00`, `--maintenance-window sun:04:00-sun:05:00` (UTC), not public unless `--public`.
 - Tags: `Name=<id>`, `defaults.aws.tags`, `defaults.aws.rds.default_tags`, `--tag`.
