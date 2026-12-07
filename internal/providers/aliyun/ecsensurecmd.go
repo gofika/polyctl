@@ -49,10 +49,13 @@ public address. What is there already is left alone.`,
     --rule rules (default: ecs_security_group_rules of defaults.aliyun
     in config.yaml, else ICMP, 80 and 443); rules are only added
   - the instance in zone b, and its EIP: an idle one, else a new one
+  - unless --access=false, SSH (RDP on Windows) opened to your public
+    IP through the security group polyctl-bastion-ssh (-rdp)
   Nothing is rolled back when a step fails: run ensure again.`,
 			`An instance that exists, in any enabled account, is used as it is: a
 --type or --disk that differs is reported skipped (use "instance
-resize"), and so is a stopped instance (start it).`,
+resize"), and so is a stopped instance (start it). Its login port is
+opened to your public IP like that of a new one.`,
 			`What it needs:
   A key pair for a Linux instance. It, the type, the image, the disk
   and Windows work as in "instance create"; without --type or its
@@ -168,7 +171,11 @@ resize"), and so is a stopped instance (start it).`,
 			if err != nil {
 				return err
 			}
-			e := &instanceEnsure{rt: rt, s: s, name: name, f: &f, wait: wait, timeout: timeout}
+			access, err := rt.AccessEnabled(cmd, s.profile, platform.Aliyun, f.access)
+			if err != nil {
+				return err
+			}
+			e := &instanceEnsure{rt: rt, s: s, name: name, f: &f, wait: wait, timeout: timeout, access: access}
 			switch len(found) {
 			case 0:
 				// A new instance of an --image: the image tells whether it
@@ -254,6 +261,8 @@ type instanceEnsure struct {
 	// win is the login of a new Windows instance (nil otherwise: an
 	// existing instance keeps its password).
 	win *windowsLogin
+	// access opens the login port to this machine (--access).
+	access bool
 }
 
 func (e *instanceEnsure) id() string { return e.instID }
@@ -312,6 +321,9 @@ func (e *instanceEnsure) planExisting(ctx context.Context, cmd *cobra.Command, i
 		}
 		e.plan.Add(platform.Step{Resource: statusRes, Action: platform.Skipped, ID: in.ID, Desc: in.Status + hint})
 	}
+	if err := e.planAccessExisting(ctx, in); err != nil {
+		return err
+	}
 	if !e.f.eip {
 		return nil
 	}
@@ -335,6 +347,27 @@ func (e *instanceEnsure) planExisting(ctx context.Context, cmd *cobra.Command, i
 		e.plan.Add(step)
 	}
 	return nil
+}
+
+// planAccessExisting plans the login port of an existing instance: the
+// bastion group of its VPC gets this machine's entry and joins the
+// instance. An address that cannot be found is a warning.
+func (e *instanceEnsure) planAccessExisting(ctx context.Context, in *Instance) error {
+	if !e.access {
+		return nil
+	}
+	be, err := existingAccess(e.rt, e.s, in)
+	if err != nil {
+		e.plan.Add(platform.Step{Resource: "security-group/" + platform.BastionRoleFor(windowsInstance(*in)).Name(), Action: platform.Skipped, Desc: err.Error()})
+		return nil
+	}
+	src, ok := e.rt.CreateAccessSource(ctx, ecsInstanceTree)
+	if !ok {
+		return nil
+	}
+	_, err = app.AddAccessSteps(ctx, &e.plan, app.AccessRequest{Backend: be, Windows: windowsInstance(*in), Source: src,
+		Instance: "instance/" + e.name, Attach: true})
+	return err
 }
 
 // planNew plans the whole chain: key pair, VPC, vSwitches, security
@@ -516,9 +549,18 @@ func (e *instanceEnsure) planNew(ctx context.Context, cmd *cobra.Command, host s
 	}
 	addRuleSteps(&e.plan, rt, s, sgRes+"/rule", func() string { return groupID }, func() bool { return groupCreated }, missing, present, sgPriorityDefault, "")
 
+	// The login port: the bastion group is created or updated before the
+	// instance, which is launched with it.
+	var extra func() []string
+	if e.access {
+		if extra, err = newInstanceAccess(ctx, rt, &e.plan, s, func() string { return vpcID }, sg, sgLabel, missing, e.f.windows()); err != nil {
+			return err
+		}
+	}
+
 	// The instance.
 	e.plan.Add(runStep(rt, s, e.name, host, e.f, image, func() string { return groupID }, func() string { return vswID },
-		func() string { return kp.Name }, func() bool { return groupCreated || vswFresh }, e.win, &e.instID))
+		func() string { return kp.Name }, extra, func() bool { return groupCreated || vswFresh || extra != nil }, e.win, &e.instID))
 	if e.wait {
 		e.plan.Add(waitStep(rt, s, e.name, e.id, e.timeout))
 	}

@@ -3,6 +3,7 @@ package aliyun
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -56,10 +57,13 @@ var _ platform.ComputeService = (*client)(nil)
 type runSpec struct {
 	Name, HostName, Type, Image string
 	SecurityGroup, VSwitch      string
-	KeyPair                     string
-	DiskGiB                     int
-	DiskCategory                string
-	ClientToken                 string
+	// ExtraGroups join the instance besides SecurityGroup (the bastion
+	// group of the login port).
+	ExtraGroups  []string
+	KeyPair      string
+	DiskGiB      int
+	DiskCategory string
+	ClientToken  string
 	// Password is the Administrator password of a Windows instance ("" for
 	// a Linux instance, which logs in with its key pair only). It is sent
 	// in the form body, never in the query, so that it is in no URL: not
@@ -78,10 +82,25 @@ type runSpec struct {
 func (s runSpec) token(profile, region string) string {
 	parts := []any{"aliyun.ecs.RunInstances", profile, region, s.Name, s.HostName, s.Type, s.Image,
 		s.SecurityGroup, s.VSwitch, s.KeyPair, s.DiskGiB, s.DiskCategory}
+	if len(s.ExtraGroups) > 0 {
+		parts = append(parts, strings.Join(s.ExtraGroups, ","))
+	}
 	if s.Password != "" {
 		parts = append(parts, s.Password)
 	}
 	return platform.ClientToken(parts...)
+}
+
+// groups are the security groups of the instance, SecurityGroup first,
+// none twice.
+func (s runSpec) groups() []string {
+	out := []string{s.SecurityGroup}
+	for _, g := range s.ExtraGroups {
+		if g != "" && !slices.Contains(out, g) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // runInstance creates one instance and returns its id.
@@ -101,7 +120,12 @@ func (c *client) runInstance(ctx context.Context, region string, s runSpec) (str
 	req.InternetChargeType = instanceInternetCharge
 	req.InternetMaxBandwidthOut = requests.NewInteger(instanceBandwidthOut)
 	req.ImageId = s.Image
-	req.SecurityGroupId = s.SecurityGroup
+	if groups := s.groups(); len(groups) > 1 {
+		// SecurityGroupId and SecurityGroupIds exclude each other.
+		req.SecurityGroupIds = &groups
+	} else {
+		req.SecurityGroupId = s.SecurityGroup
+	}
 	req.VSwitchId = s.VSwitch
 	req.KeyPairName = s.KeyPair
 	req.SystemDiskCategory = s.DiskCategory

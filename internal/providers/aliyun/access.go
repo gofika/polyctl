@@ -1,0 +1,257 @@
+package aliyun
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+)
+
+// maxInstanceGroups is the default quota of security groups an ECS
+// instance (its primary network interface) joins.
+const maxInstanceGroups = 5
+
+// ecsAccess is the app.AccessBackend of one ECS instance: the bastion
+// security group of its VPC (polyctl-bastion-ssh / -rdp), tagged
+// polyctl:managed=true, one ingress rule per machine, the machine named in
+// the rule's description.
+type ecsAccess struct {
+	rt *app.Runtime
+	s  *ecsScope
+	// vpc is the instance's VPC; "" while this run is still to create it.
+	vpc func() string
+	// groups are the ids of the instance's groups that exist; planned
+	// are the rules this run gives its group (a group it creates, or the
+	// rules it adds to one), as the instance will have them.
+	groups  []string
+	planned []platform.SecurityGroup
+	// count is how many groups the instance has (at create: will have).
+	count int
+	// instanceID is "" at create; label names an existing one.
+	instanceID, label string
+	// ruleIDs are the rule ids of each source of the group FindGroup read.
+	ruleIDs map[string][]string
+}
+
+var _ app.AccessBackend = (*ecsAccess)(nil)
+
+func (a *ecsAccess) Kind() string { return "security-group" }
+
+func (a *ecsAccess) InstanceGroups(ctx context.Context) ([]platform.SecurityGroup, error) {
+	out := slices.Clone(a.planned)
+	if len(a.groups) == 0 {
+		return out, nil
+	}
+	ids, err := json.Marshal(a.groups)
+	if err != nil {
+		return nil, err
+	}
+	sgs, err := a.s.c.listSecurityGroups(ctx, a.s.region, "", "", string(ids))
+	if err != nil {
+		return nil, err
+	}
+	for _, sg := range sgs {
+		rules, err := a.s.c.securityGroupRules(ctx, a.s.region, sg.ID)
+		if err != nil {
+			return nil, err
+		}
+		g := platform.SecurityGroup{ID: sg.ID, Name: sg.Name, VPC: sg.VPC, Region: a.s.region}
+		for _, r := range rules {
+			if pr, ok := platformRule(r); ok {
+				g.Ingress = append(g.Ingress, pr)
+			}
+		}
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+// platformRule maps a stored rule that lets traffic in; a drop rule or one
+// polyctl cannot read maps nothing.
+func platformRule(r sgRule) (platform.SecurityGroupRule, bool) {
+	if r.Policy != "accept" {
+		return platform.SecurityGroupRule{}, false
+	}
+	proto := r.Protocol
+	if proto == "icmpv6" {
+		proto = "icmp"
+	}
+	src, kind, err := platform.ParseRuleSource(r.Source)
+	if err != nil {
+		return platform.SecurityGroupRule{}, false
+	}
+	from, to := -1, -1
+	switch proto {
+	case "tcp", "udp":
+		var ok bool
+		if from, to, ok = parsePortRange(r.Port); !ok {
+			return platform.SecurityGroupRule{}, false
+		}
+	case "icmp", "all":
+	default:
+		return platform.SecurityGroupRule{}, false
+	}
+	return platform.SecurityGroupRule{Protocol: proto, FromPort: from, ToPort: to, Source: src, SourceType: kind, Description: r.Description}, true
+}
+
+// plannedGroup is a group as the rules this run gives it make it.
+func plannedGroup(name string, rules []platform.IngressRule) platform.SecurityGroup {
+	g := platform.SecurityGroup{Name: name}
+	for _, r := range rules {
+		g.Ingress = append(g.Ingress, platform.SecurityGroupRule{Protocol: r.Protocol, FromPort: r.FromPort, ToPort: r.ToPort,
+			Source: r.Source, SourceType: r.SourceKind})
+	}
+	return g
+}
+
+func (a *ecsAccess) FindGroup(ctx context.Context, name string, port int) (*app.AccessGroup, error) {
+	vpc := a.vpc()
+	if vpc == "" {
+		return nil, nil
+	}
+	found, err := a.s.c.findSecurityGroups(ctx, a.s.region, name, vpc)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	var sg *securityGroup
+	for i := range found {
+		if found[i].managed {
+			sg = &found[i]
+			break
+		}
+	}
+	if sg == nil {
+		return nil, fmt.Errorf("security group %s (%s) of %s is not polyctl's (no tag %s=true), so polyctl leaves it alone: rename it, or pass --access=false",
+			name, found[0].ID, vpc, managedTag)
+	}
+	storeSG(ctx, a.rt, a.s, *sg)
+	rules, err := a.s.c.securityGroupRules(ctx, a.s.region, sg.ID)
+	if err != nil {
+		return nil, err
+	}
+	g := &app.AccessGroup{ID: sg.ID, Name: sg.Name}
+	a.ruleIDs = map[string][]string{}
+	for _, r := range rules {
+		pr, ok := platformRule(r)
+		if !ok || pr.Protocol != "tcp" || pr.FromPort != port || pr.ToPort != port ||
+			(pr.SourceType != platform.SourceIPv4 && pr.SourceType != platform.SourceIPv6) {
+			continue
+		}
+		if _, dup := a.ruleIDs[pr.Source]; !dup {
+			g.Entries = append(g.Entries, platform.AccessEntry{Source: pr.Source, Owner: platform.AccessOwner(r.Description)})
+		}
+		a.ruleIDs[pr.Source] = append(a.ruleIDs[pr.Source], r.ID)
+	}
+	return g, nil
+}
+
+func (a *ecsAccess) CreateGroup(ctx context.Context, name string, port int, entries []platform.AccessEntry) (string, error) {
+	id, err := a.s.c.createSecurityGroupTagged(ctx, a.s.region, name, a.vpc(),
+		"polyctl: tcp "+strconv.Itoa(port)+" from the machines the rule descriptions name", true)
+	if err != nil {
+		return "", err
+	}
+	err = a.add(ctx, id, port, entries, true)
+	refreshSG(ctx, a.rt, a.s, id)
+	return id, err
+}
+
+func (a *ecsAccess) UpdateGroup(ctx context.Context, g app.AccessGroup, port int, add, remove []platform.AccessEntry) error {
+	if err := a.add(ctx, g.ID, port, add, false); err != nil {
+		return err
+	}
+	var ids []string
+	for _, e := range remove {
+		ids = append(ids, a.ruleIDs[e.Source]...)
+	}
+	return a.s.c.revokeIngress(ctx, a.s.region, g.ID, ids)
+}
+
+// add authorizes entries, each with its owner as the description.
+func (a *ecsAccess) add(ctx context.Context, id string, port int, entries []platform.AccessEntry, justCreated bool) error {
+	role := platform.BastionRole{Port: port}
+	for _, e := range entries {
+		r, err := role.Rule(e.Source)
+		if err != nil {
+			return err
+		}
+		if err := a.s.c.authorizeIngress(ctx, a.s.region, id, []platform.IngressRule{r}, sgPriorityDefault, e.Owner, justCreated); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *ecsAccess) Attachment(g app.AccessGroup) (bool, error) {
+	if g.ID != "" && slices.Contains(a.groups, g.ID) {
+		return true, nil
+	}
+	if a.instanceID == "" {
+		if a.count+1 > maxInstanceGroups {
+			return false, app.UsageErrf("the new instance would have %d security groups, more than the default quota of %d: pass --access=false",
+				a.count+1, maxInstanceGroups)
+		}
+		return false, nil
+	}
+	if a.count >= maxInstanceGroups {
+		return false, fmt.Errorf("instance %s already has %d security groups (%s), the default quota, so %s cannot be added: take it out of one in Alibaba Cloud first or raise the quota",
+			a.label, a.count, strings.Join(a.groups, ", "), g.Name)
+	}
+	return false, nil
+}
+
+func (a *ecsAccess) Attach(ctx context.Context, g app.AccessGroup) error {
+	if err := a.s.c.joinSecurityGroup(ctx, a.s.region, a.instanceID, g.ID); err != nil {
+		return err
+	}
+	a.groups = append(a.groups, g.ID)
+	a.count++
+	refreshInstance(a.rt, ctx, a.s.c, a.s.profile, a.s.region, a.instanceID)
+	return nil
+}
+
+// newInstanceAccess adds to plan the steps that open the login port of a
+// new instance in vpc (read when the steps run: this run may create it)
+// whose group is group (nil: this run creates it) and gets the rules
+// planned from this run, named plannedName. It returns the groups the
+// instance joins besides its group once the steps ran; nil when it needs
+// none (the port is open to this machine already, or the address is not
+// known).
+func newInstanceAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, s *ecsScope, vpc func() string, group *securityGroup,
+	plannedName string, planned []platform.IngressRule, windows bool) (func() []string, error) {
+	src, ok := rt.CreateAccessSource(ctx, ecsInstanceTree)
+	if !ok {
+		return nil, nil
+	}
+	be := &ecsAccess{rt: rt, s: s, vpc: vpc, count: 1}
+	if group != nil {
+		be.groups = []string{group.ID}
+	}
+	if len(planned) > 0 {
+		be.planned = []platform.SecurityGroup{plannedGroup(plannedName, planned)}
+	}
+	ap, err := app.AddAccessSteps(ctx, plan, app.AccessRequest{Backend: be, Windows: windows, Source: src})
+	if err != nil || !ap.Needed {
+		return nil, err
+	}
+	return func() []string { return []string{plan.ID(ap.Resource)} }, nil
+}
+
+// existingAccess is the backend of an existing instance.
+func existingAccess(rt *app.Runtime, s *ecsScope, in *Instance) (*ecsAccess, error) {
+	label := nameOr(in.Name, in.ID)
+	if in.Name != "" && in.Name != in.ID {
+		label += " (" + in.ID + ")"
+	}
+	if in.VpcID == "" {
+		return nil, fmt.Errorf("%w: instance %s is not in a VPC, and polyctl opens the login port through a security group of the VPC", platform.ErrNotSupported, label)
+	}
+	vpc := in.VpcID
+	return &ecsAccess{rt: rt, s: s, vpc: func() string { return vpc }, groups: slices.Clone(in.SecurityGroupIDs),
+		count: len(in.SecurityGroupIDs), instanceID: in.ID, label: label}, nil
+}

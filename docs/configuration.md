@@ -159,6 +159,7 @@ defaults:                         # defaults.<platform>.<key>
     ecs_instance_type: ecs.u1-c1m1.large   # aliyun ecs instance create / ensure --type
     ecs_key_pair: ops             # key pair used without a key flag (if it exists in the region)
     ecs_security_group_rules: ["icmp:all:0.0.0.0/0", "tcp:80:0.0.0.0/0", "tcp:443:0.0.0.0/0"]   # aliyun ecs instance ensure --rule
+    access: true                  # ecs instance create / ensure open SSH / RDP to this machine's IP (--access)
     cas_region: ap-southeast-1    # default: ap-southeast-1 for a cn-hongkong profile, the central store otherwise
     cas_endpoint: cas.ap-southeast-1.aliyuncs.com   # default: the endpoint of cas_region
   cloudflare:
