@@ -279,6 +279,17 @@ func (b projectBook) Render(context.Context) error {
 	return renderCurrent(b.rt, cur)
 }
 
+// Resolve takes a project id (--default).
+func (projectBook) Resolve(_ context.Context, ref string) (string, error) {
+	if err := checkProjectID(ref); err != nil {
+		return "", app.UsageErrf("--default: %v", err)
+	}
+	return ref, nil
+}
+
+// Detail is nothing: a project is named by its id.
+func (projectBook) Detail(context.Context, string) string { return "" }
+
 // coverageOf is the coverage of the account as cur says it.
 func coverageOf(cur currentProject) app.Coverage {
 	return app.Coverage{Default: cur.Project, Disabled: cur.Disabled}
@@ -292,8 +303,8 @@ func finishProjects(ctx context.Context, rt *app.Runtime, profile string, cur cu
 
 // newDefaultProject tells the default project of an account whose
 // disabled projects become disabled (app.NewCoverageDefault).
-func newDefaultProject(rt *app.Runtime, profile string, cur currentProject, disabled, rest []string, newDefault string) (string, error) {
-	return app.NewCoverageDefault(rt, projectBook{rt, profile}, coverageOf(cur), disabled, rest, newDefault, checkProjectID)
+func newDefaultProject(ctx context.Context, rt *app.Runtime, profile string, cur currentProject, disabled, rest []string, newDefault string) (string, error) {
+	return app.NewCoverageDefault(ctx, rt, projectBook{rt, profile}, coverageOf(cur), disabled, rest, !rt.Flags.Offline, newDefault)
 }
 
 // pickProjects is enable without arguments on a terminal
@@ -308,7 +319,7 @@ func pickProjects(ctx context.Context, rt *app.Runtime, profile string, cur curr
 	for _, r := range rows {
 		items = append(items, app.CoverageItem{ID: r.ProjectID, Detail: r.Name, Enabled: r.Enabled, Default: r.Default, Hidden: r.hidden})
 	}
-	return app.PickCoverage(ctx, rt, projectBook{rt, profile}, coverageOf(cur), items, newDefault, "<project-id>", checkProjectID)
+	return app.PickCoverage(ctx, rt, projectBook{rt, profile}, coverageOf(cur), items, true, newDefault, "<project-id>")
 }
 
 // visibleRows reads the project rows of the profile's account for a
@@ -639,7 +650,7 @@ a list instead, run "project enable" without arguments.`,
 				}
 			}
 			sort.Strings(rest)
-			def, err := newDefaultProject(rt, profile, cur, disabled, rest, newDefault)
+			def, err := newDefaultProject(ctx, rt, profile, cur, disabled, rest, newDefault)
 			if err != nil {
 				return err
 			}

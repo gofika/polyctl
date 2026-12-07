@@ -48,6 +48,21 @@ type CoverageBook interface {
 	Save(ctx context.Context, def string, disabled []string) error
 	// Render prints the login as its current command does.
 	Render(ctx context.Context) error
+	// Resolve turns what --default names (an id, or a name the platform
+	// takes for a place) into the id of a place; the error says why it
+	// cannot (exit code 2 for what cannot name a place, 4 for a name no
+	// place has, 5 for one several have).
+	Resolve(ctx context.Context, ref string) (string, error)
+	// Detail is what a pick shows next to the id of a place (its name, the
+	// profile used for it), "" when nothing is known without a request.
+	Detail(ctx context.Context, id string) string
+}
+
+// CoverageBookForgetter is a CoverageBook whose places hold inventory rows
+// outside of their trees (rows stored before the rows had their place as
+// parent): Forget drops those of the places that are disabled now.
+type CoverageBookForgetter interface {
+	Forget(ctx context.Context, off []string) error
 }
 
 // Coverage is what a login covers now: its default and its disabled
@@ -134,6 +149,11 @@ func SaveCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Coverage
 			return err
 		}
 	}
+	if f, ok := b.(CoverageBookForgetter); ok && len(off) > 0 {
+		if err := f.Forget(ctx, off); err != nil {
+			return err
+		}
+	}
 	if len(on) == 0 && def == cur.Default {
 		return nil
 	}
@@ -152,16 +172,17 @@ func Listed(names []string) string {
 
 // NewCoverageDefault tells the default of a login whose disabled places
 // become disabled: the one it has, unless that is among them or --default
-// (newDefault) names another. rest are the places that stay enabled, as
-// far as the credentials tell. A default that is disabled is replaced by
-// --default, by the only place left or by the answer on a terminal, and is
-// a usage error otherwise, as is disabling every place. check refuses what
-// cannot name a place.
-func NewCoverageDefault(rt *Runtime, b CoverageBook, cur Coverage, disabled, rest []string, newDefault string, check func(string) error) (string, error) {
+// (newDefault, any name b.Resolve takes) names another. rest are the places
+// that stay enabled as far as the credentials tell, and complete says they
+// tell all of them (not with --offline, nor with credentials that cannot
+// list their places). A default that is disabled is replaced by --default,
+// by the only place left or by the answer on a terminal, and is a usage
+// error otherwise, as is disabling every place.
+func NewCoverageDefault(ctx context.Context, rt *Runtime, b CoverageBook, cur Coverage, disabled, rest []string, complete bool, newDefault string) (string, error) {
 	def := cur.Default
 	noun := b.Noun()
 	newDefault = strings.TrimSpace(newDefault)
-	gone := slices.Contains(disabled, def)
+	gone := def != "" && slices.Contains(disabled, def)
 	needDefault := func() error {
 		if len(rest) == 0 {
 			return UsageErrf("%s is the default %s of %s: pass --default <id> to name the one that replaces it", cur.Default, noun, b.Label())
@@ -169,28 +190,27 @@ func NewCoverageDefault(rt *Runtime, b CoverageBook, cur Coverage, disabled, res
 		return UsageErrf("%s is the default %s of %s: pass --default <id> to name the one that replaces it (one of: %s)", cur.Default, noun, b.Label(), strings.Join(rest, ", "))
 	}
 	switch {
-	case gone && !rt.Flags.Offline && len(rest) == 0:
+	case complete && len(rest) == 0 && (gone || def == ""):
 		return "", UsageErrf("this would disable every %s of %s; %s", noun, b.Label(), b.KeepOne())
 	case newDefault != "":
-		if check != nil {
-			if err := check(newDefault); err != nil {
-				return "", UsageErrf("--default: %v", err)
-			}
+		id, err := b.Resolve(ctx, newDefault)
+		if err != nil {
+			return "", err
 		}
-		// With --offline the enabled places are not known: any place that
-		// is not disabled is taken.
-		if slices.Contains(disabled, newDefault) || (!rt.Flags.Offline && !slices.Contains(rest, newDefault)) {
+		// A list that is not complete does not tell every enabled place:
+		// any place that is not disabled is taken then.
+		if slices.Contains(disabled, id) || (complete && !slices.Contains(rest, id)) {
 			return "", UsageErrf("--default %s: not one of the %ss that stay enabled%s", newDefault, noun, Listed(rest))
 		}
-		return newDefault, nil
+		return id, nil
 	case gone && len(rest) == 0:
 		return "", needDefault()
-	case gone && len(rest) == 1 && rt.Interactive():
+	case gone && len(rest) == 1 && complete && rt.Interactive():
 		return rest[0], nil
 	case gone:
 		var opts []prompt.Option
 		for _, p := range rest {
-			opts = append(opts, prompt.Option{Label: p, Value: p})
+			opts = append(opts, prompt.Option{Label: prompt.Cells(p, b.Detail(ctx, p)), Value: p})
 		}
 		return rt.Choose(Choice{Title: "New default " + noun, Options: opts, Arg: "--default", Missing: needDefault})
 	}
@@ -201,9 +221,10 @@ func NewCoverageDefault(rt *Runtime, b CoverageBook, cur Coverage, disabled, res
 // every place the credentials reach, and of the disabled ones they do not
 // show, in which the enabled ones are ticked. What is ticked at the end is
 // enabled and the rest disabled; a default that was unticked is replaced
-// as NewCoverageDefault says. arg names the argument the non-interactive
-// flow takes instead ("<project-id>").
-func PickCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Coverage, items []CoverageItem, newDefault, arg string, check func(string) error) error {
+// as NewCoverageDefault says; complete says that items are every place
+// the credentials reach. arg names the argument the non-interactive flow
+// takes instead ("<project-id>").
+func PickCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Coverage, items []CoverageItem, complete bool, newDefault, arg string) error {
 	var opts []prompt.Option
 	var ticked []string
 	for _, r := range items {
@@ -235,8 +256,9 @@ func PickCoverage(ctx context.Context, rt *Runtime, b CoverageBook, cur Coverage
 			rest = append(rest, r.ID)
 		}
 	}
+	sort.Strings(disabled)
 	sort.Strings(rest)
-	def, err := NewCoverageDefault(rt, b, cur, disabled, rest, newDefault, check)
+	def, err := NewCoverageDefault(ctx, rt, b, cur, disabled, rest, complete, newDefault)
 	if err != nil {
 		return err
 	}

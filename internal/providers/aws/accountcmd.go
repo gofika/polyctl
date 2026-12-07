@@ -396,12 +396,27 @@ func (b *accountBook) reachable(id string) bool {
 	return slices.ContainsFunc(b.rows, func(r accountRow) bool { return r.AccountID == id && !r.hidden })
 }
 
-// checkAccount refuses an id the login does not reach (--default).
-func (b *accountBook) checkAccount(id string) error {
-	if !isAccountID(id) {
-		return fmt.Errorf("%s is not an AWS account id (12 digits)", id)
+// Resolve turns what --default names, an AWS profile or an account id,
+// into the account id. A profile named is the one stored for the default.
+func (b *accountBook) Resolve(_ context.Context, ref string) (string, error) {
+	ids, err := b.accountRefs([]string{ref})
+	if err != nil {
+		return "", err
 	}
-	return nil
+	if ref = strings.TrimSpace(ref); !isAccountID(ref) {
+		b.defProfile = ref
+	}
+	return ids[0], nil
+}
+
+// Detail is the AWS profile used for an account.
+func (b *accountBook) Detail(_ context.Context, id string) string {
+	for _, r := range b.rows {
+		if r.AccountID == id {
+			return r.Profile
+		}
+	}
+	return ""
 }
 
 // accountOptions are the rows as the options of a pick.
@@ -505,7 +520,8 @@ they are. "account disable" is the opposite.`,
   Without arguments, every account your login reaches is listed, the
   enabled ones ticked. What is ticked when you confirm is enabled; the
   rest is disabled. If you untick the default account, you are asked
-  for the new default, unless --default <id> names it.`,
+  for the new default, unless --default <aws-profile|account-id> names
+  it.`,
 			`In scripts:
   At least one argument is required (exit code 2 without one).`,
 			`Only the local configuration changes. --dry-run shows what would change.`),
@@ -529,7 +545,7 @@ they are. "account disable" is the opposite.`,
 				for _, r := range b.rows {
 					items = append(items, app.CoverageItem{ID: r.AccountID, Detail: r.Profile, Enabled: r.Enabled, Default: r.Default, Hidden: r.hidden})
 				}
-				return app.PickCoverage(ctx, rt, b, cur, items, newDefault, "<aws-profile|account-id>", b.checkAccount)
+				return app.PickCoverage(ctx, rt, b, cur, items, !rt.Flags.Offline, newDefault, "<aws-profile|account-id>")
 			}
 			ids, err := b.accountRefs(args)
 			if err != nil {
@@ -555,7 +571,7 @@ they are. "account disable" is the opposite.`,
 			return app.FinishCoverage(ctx, rt, b, cur, cur.Default, disabled)
 		},
 	}
-	cmd.Flags().StringVar(&newDefault, "default", "", "new default account id, when you untick the default account in the list")
+	cmd.Flags().StringVar(&newDefault, "default", "", "new default, <aws-profile|account-id>, when you untick the default account in the list")
 	return cmd
 }
 
@@ -570,16 +586,17 @@ them. Nothing changes in AWS, and "account enable" takes them back.`,
 			`What it changes:
   - The local configuration, and what the inventory cached of the
     accounts, which is dropped.
-  - Disabling the default account needs a new one: --default <id> names
-    an enabled account. On a terminal it is asked for; in scripts it is
-    a usage error (exit code 2) without it.`,
+  - Disabling the default account needs a new one: --default
+    <aws-profile|account-id> names an enabled account. On a terminal it
+    is asked for; in scripts it is a usage error (exit code 2) without
+    it.`,
 			`At least one argument is required, on a terminal too. To choose from a
 list instead, run "account enable" without arguments.`,
 			`No confirmation is asked. --dry-run shows what would change.`),
 		Example: `  polyctl aws account disable lab 210987654321
 
   # disabling the default account names its successor
-  polyctl aws account disable prod --default 123456789012
+  polyctl aws account disable prod --default staging
 
   # show what would change, and change nothing
   polyctl aws account disable lab --dry-run`,
@@ -620,13 +637,13 @@ list instead, run "account enable" without arguments.`,
 				}
 			}
 			sort.Strings(rest)
-			def, err := app.NewCoverageDefault(rt, b, cur, disabled, rest, newDefault, b.checkAccount)
+			def, err := app.NewCoverageDefault(ctx, rt, b, cur, disabled, rest, !rt.Flags.Offline, newDefault)
 			if err != nil {
 				return err
 			}
 			return app.FinishCoverage(ctx, rt, b, cur, def, disabled)
 		},
 	}
-	cmd.Flags().StringVar(&newDefault, "default", "", "enabled account id that becomes the default; needed when you disable the default")
+	cmd.Flags().StringVar(&newDefault, "default", "", "new default, <aws-profile|account-id>; needed when you disable the default account")
 	return cmd
 }
