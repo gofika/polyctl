@@ -164,19 +164,33 @@ An expired certificate is refused.`),
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
+			// An account holds a certificate imported before for the
+			// domain, which is re-imported.
+			regionFlag := region
+			imported := func(ctx context.Context, ac *client) (bool, error) {
+				certs, err := ac.ListCertificates(ctx, platform.CertificateFilter{Region: ac.regionOr(regionFlag), KeyTypes: acmSyncKeyTypes})
+				return slices.ContainsFunc(certs, func(e platform.Certificate) bool {
+					return e.Type == acmImported && e.Status != acmExpired && certMatchesDomain(e, domain)
+				}), err
+			}
 			var profile string
-			if arn != "" {
-				if profile, err = acmProfileForAccount(ctx, rt, arnRef.Account); err != nil {
-					return err
-				}
-			} else if profile, err = rt.ProfileFor(platform.AWS); err != nil {
+			switch {
+			case arn != "":
+				profile, err = acmProfileForAccount(ctx, rt, arnRef.Account)
+			case asNew:
+				profile, err = rt.ProfileFor(platform.AWS)
+			default:
+				// The profile that holds it, else the one a create goes to.
+				profile, err = rt.ProfileEnsuring(ctx, platform.AWS, "imported certificate", domain, heldInProfile(rt, imported))
+			}
+			if err != nil {
 				return err
 			}
 			c, err := openAccount(ctx, rt, profile, arnRef.Account)
 			if err != nil {
 				return err
 			}
-			switch regionFlag := region; {
+			switch {
 			case arn != "":
 			case asNew:
 				c, err = newAccount(ctx, rt, c, "the new certificate")
@@ -184,12 +198,7 @@ An expired certificate is refused.`),
 				// A certificate imported before for the domain is
 				// re-imported in its account; a new one goes to the account
 				// a create goes to.
-				c, err = ensureAccount(ctx, rt, c, "imported certificate", domain, func(ctx context.Context, ac *client) (bool, error) {
-					certs, err := ac.ListCertificates(ctx, platform.CertificateFilter{Region: ac.regionOr(regionFlag), KeyTypes: acmSyncKeyTypes})
-					return slices.ContainsFunc(certs, func(e platform.Certificate) bool {
-						return e.Type == acmImported && e.Status != acmExpired && certMatchesDomain(e, domain)
-					}), err
-				})
+				c, err = ensureAccount(ctx, rt, c, "imported certificate", domain, imported)
 			}
 			if err != nil {
 				return err
