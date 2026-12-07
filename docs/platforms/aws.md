@@ -4,6 +4,7 @@ Commands of the `polyctl aws` tree: Route 53, Route 53 Domains, EC2 (instances, 
 
 - [Login and permissions](#login-and-permissions)
 - [Common behavior](#common-behavior)
+- [Accounts](#accounts)
 - [Command overview](#command-overview)
 - [Route 53 and Route 53 Domains](#route-53-and-route-53-domains)
 - [EC2 instances](#ec2-instances)
@@ -36,14 +37,31 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 - **Waiting**: commands with `--wait` also accept `--no-wait`; `--timeout <duration>` bounds the wait. A wait that runs out of time is exit code 1 with the resource's last status.
 - **Confirmations**: destructive commands show what they will do and ask (default no). `--yes` skips the question; the non-interactive flow needs `--yes` (exit code 2 without). A declined confirmation is exit code 0. See [Confirmations](../interactive.md#confirmations).
 - **Dry runs and reports**: write commands print a change report and support `--dry-run`; see [Dry runs and change reports](../configuration.md#dry-runs-and-change-reports). `ensure` commands are idempotent: they create or change only what differs, report `unchanged` for the rest, and never delete.
-- **Empty results**: a list with no match prints an empty list (`[]` with `-o json`), a note on stderr, and exits 0. Nothing found by a `get` or by name is exit code 4; several matches are exit code 5 (pass `--profile`, `--region` or the id).
+- **Empty results**: a list with no match prints an empty list (`[]` with `-o json`), a note on stderr, and exits 0. Nothing found by a `get` or by name is exit code 4; several matches are exit code 5 (pass `--profile`, `--account`, `--region` or the id).
 - Tags of `defaults.aws.tags` go on every resource polyctl creates.
 - **Retries**: AWS calls are retried by the SDK (3 attempts, 5 for ACM). The creates that have no idempotency token (`CreateKeyPair` of a Windows instance, `ImportCertificate` of a new certificate, `CreateSnapshot`) are retried only when AWS refused the request for its rate; after a server-side error or a broken connection the request may have been carried out, so it is not sent again and the command fails (exit code 1) saying what may have been created: a key pair whose private key never reached polyctl (delete it before running create again), a certificate or a snapshot (list them before creating another).
+
+## Accounts
+
+A login made with an AWS profile (`--set method=profile`) works on **every AWS account** that the profiles of your shared AWS files (`~/.aws/config` and `~/.aws/credentials`) reach, not only on the account of the profile you logged in with. That profile, stored as `aws_profile`, is the **default**: its account is the **default account**, where `create` and the other commands that make something new work when nothing names an account. A login made with IAM Identity Center or access keys works on its one account.
+
+- **Which account a profile reaches** is asked of AWS (`sts:GetCallerIdentity`) and remembered for a day in the local inventory. Several profiles that reach one account count once: the account is worked on with the credentials of the default profile when it is one of them, else of the first by name; when those are refused, the next profile of the account is tried. A profile whose credentials fail (an expired SSO session, for one) is left out with a note, and taken in again once it works. `polyctl aws account list --refresh` asks AWS again.
+- **Disabled accounts**: `aws account disable <aws-profile|account-id>...` leaves accounts out of every sync, list and lookup, and drops what the inventory cached of them; `aws account enable` takes them back (on a terminal, without arguments, it lists every account with the enabled ones ticked). They are stored as `disabled_accounts` in the login, which `auth login --set disabled_accounts=<id>,<id>` also sets. The default account cannot be disabled without naming another (`--default <id>`).
+- **The default**: `aws account use <aws-profile|account-id>` makes another account the default; naming a profile also says whose credentials are used for that account. `aws account current` shows the default and the disabled accounts from the configuration alone.
+- **`--account <aws-profile|account-id>`** on a `route53`, `route53domains`, `ec2`, `elbv2`, `acm` or `rds` command works on that one account for that call, a disabled one too: lookups search it alone, lists show its rows alone, and a create goes there. A name that is neither a profile that reaches an account nor an account id the login reaches is exit code 4.
+- **Syncs** read every enabled account, several at a time. An account that fails keeps what the inventory held for it and is reported with the command that disables it; a sync fails only when every account failed.
+- **Lists** show the rows of every enabled account, each in the region of its profile (or in `--region`), with an `ACCOUNT` column naming the profile used for the account; the column leaves the table when every row has the same account. In JSON a row carries the account id (`account_id`, or `account` on the instance rows).
+- **Lookups** by name or id search every enabled account; the same name in two accounts is exit code 5, with a hint to pass `--account`. An ARN names its account, and the command works there. Route 53 calls go to the account that holds the hosted zone or the registered domain, remembered for the run.
+- `cert deploy` finds and prunes the imported ACM certificates of every enabled account.
+- With an IAM Identity Center or access-key login, `aws account use`, `enable` and `disable` are exit code 7 (`list` and `current` show the one account).
 
 ## Command overview
 
 ```text
 aws whoami                                        # account, ARN, user id
+aws account list [--refresh] | current            # the accounts of the login; * marks the default
+aws account use <aws-profile|account-id>
+aws account enable [<aws-profile|account-id>...] [--default <id>] | disable <aws-profile|account-id>... [--default <id>]
 aws route53 zone list | zone get <zone-id|name>
 aws route53 record list <zone> [--type] [--name]
 aws route53 record upsert <zone> <name> <type> <value>... [--ttl 300] [--priority <n>] [--set-identifier <id>]
