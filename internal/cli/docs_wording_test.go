@@ -63,12 +63,12 @@ func TestDocsDescribeEnabledProjectsAndAccounts(t *testing.T) {
 		{
 			doc:  "docs/interactive.md",
 			gone: []string{"`enable` and `disable` without", "in both commands"},
-			has:  []string{"`gcp project disable` never opens the list", "`cloudflare account disable` never opens the list", "`aws account disable` never opens the list"},
+			has:  []string{"`gcp project disable` never opens the list", "`cloudflare account disable` never opens the list", "`aws account disable` never opens the list", "`aliyun account disable` never opens the list"},
 		},
 		{
 			doc:  "docs/accounts.md",
 			gone: []string{"both commands open one list"},
-			has:  []string{"`polyctl gcp project enable`, `polyctl cloudflare account enable` and `polyctl aws account enable` manage which ones are enabled", "`disable` always needs them (exit code 2 without)"},
+			has:  []string{"`polyctl gcp project enable`, `polyctl cloudflare account enable`, `polyctl aws account enable` and `polyctl aliyun account enable` manage which ones are enabled", "`disable` always needs them (exit code 2 without)"},
 		},
 	} {
 		text := readDoc(t, tc.doc)

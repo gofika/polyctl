@@ -4,6 +4,7 @@ Commands under `polyctl aliyun`: Alidns, the domain registrar, ECS, VPC, EIP, AL
 
 - [Login and permissions](#login-and-permissions)
 - [Common behaviour](#common-behaviour)
+- [Accounts](#accounts)
 - [Command reference](#command-reference)
 - [DNS and domains](#dns-and-domains)
 - [ECS instances](#ecs-instances)
@@ -22,10 +23,10 @@ Commands under `polyctl aliyun`: Alidns, the domain registrar, ECS, VPC, EIP, AL
 ```sh
 polyctl auth login aliyun --profile acme --set region=cn-hangzhou
 printf '%s\n' "$AK_SECRET" | polyctl auth login aliyun --profile ci --set site=intl --set access_key_id=LTAI... --set access_key_secret=-
-polyctl auth login aliyun --profile acme --set site=cn --set aliyun_profile=default   # import from an aliyun CLI profile
+polyctl auth login aliyun --profile acme --set site=cn --set method=aliyun_profile   # every account the aliyun CLI reaches
 ```
 
-polyctl uses a RAM AccessKey pair, typed or imported from an aliyun CLI profile (on a terminal the login asks which and lists the CLI profiles), and needs the account's site (`cn` or `intl`). The full login flow is in [Accounts](../accounts.md).
+polyctl uses a RAM AccessKey pair (`--set method=access_key`, one account) or the profiles of the aliyun CLI (`--set method=aliyun_profile`, every account they reach: see [Accounts](#accounts)); on a terminal the login asks which. Either way it needs the account's site (`cn` or `intl`). The full login flow is in [Accounts](../accounts.md#alibaba-cloud).
 
 Grant the RAM user what the commands you use need:
 
@@ -55,6 +56,32 @@ A RAM denial (`Forbidden.RAM`) exits with code 3. The RAM actions of `ecs instan
 - **`ensure`** is idempotent: it changes only what differs, reports `unchanged` for the rest, never deletes anything and never rolls back. If a step fails, run it again to continue. `--dry-run` reads everything and reports what would change, with `(pending)` for ids that do not exist yet.
 - Errors carry the Alibaba Cloud code and message.
 - **Resent requests.** A request whose answer is lost (timeout, connection error, HTTP 5xx) is sent again up to twice. A write that Alibaba Cloud makes idempotent with a client token (creates, security group rules, Cloud Assistant commands, type changes, ALB, EIP, VPC) is resent with the same token, so it never acts twice. A write without one (DNS records, deletes, start, stop, reboot, key pair imports, joining a group, certificate uploads and deletes, nameserver changes) is sent once: a lost answer is an error (exit code 1) although the platform may have carried it out; check with the matching list or get command, or run an `ensure` again.
+
+## Accounts
+
+A login made with the aliyun CLI (`--set method=aliyun_profile`) works on **every Alibaba Cloud account** that the profiles of the aliyun CLI config reach (`~/.aliyun/config.json`, or the file `ALIBABA_CLOUD_CLI_CONFIG` names), and none of them is a default. The config is read when it is used, so a profile added later is covered without a new login, and the login copies no key. The login asks nothing more than the site: it says how many profiles and accounts it covers, and which profiles it leaves out and why. A login made with an AccessKey works on its one account. The model is the one of AWS profile logins: [AWS: Accounts](aws.md#accounts).
+
+| | Covers |
+| --- | --- |
+| Inventory sync (`polyctl sync`, automatic refreshes), `find`, `inventory list` | every enabled account |
+| Domain routing of the platform-neutral `dns`, `domain` and `cert` commands | every enabled account |
+| The `list` of `dns`, `domain`, `ecs`, `eip`, `alb` and `cas` | every enabled account, named in the `ACCOUNT` column |
+| Looking a resource up by name or id (a DNS zone, a registered domain, an instance, a security group, a key pair, an EIP, a load balancer, a certificate) | every enabled account |
+| Creating something, and the commands the inventory does not hold (`vpc`, the ALB server groups, ACLs and listeners, images, instance sizes) | the account of `--account`, else the account settled earlier in the run, else the only enabled one; with several, a list on a terminal and exit code 5 in scripts |
+
+`--account <cli-profile|account-id>` replaces either column for one call: that account alone.
+
+- **Profile modes.** polyctl uses the profiles of mode `AK`, `StsToken`, `RamRoleArn`, `ChainableRamRoleArn` (up to 5 profiles in a chain), `EcsRamRole` and `OIDC`. A `CloudSSO` profile signs in with a browser, which polyctl does not do, and other modes (`External`, `CredentialsURI`, …) are not supported: `account list` shows such a profile without an account, with the reason in `UNUSABLE`.
+- **Which account a profile reaches** is asked of Alibaba Cloud (`sts:GetCallerIdentity`) and remembered for a day in the local inventory. Several profiles that reach one account count once: the account is worked on with the credentials of the first of them by name whose last check worked. A profile whose credentials fail is left out with a note, and taken in again once it works. `polyctl aliyun account list --refresh` asks again.
+- **Region.** Each account works in the region of the profile used for it (`region_id`), else `cn-hangzhou`; `--set region=<id>` at the login replaces it for every account, and `--region` for one call.
+- **Disabled accounts**: `aliyun account disable <cli-profile|account-id>...` leaves accounts out of every sync, list and lookup, and drops what the inventory cached of them; `aliyun account enable` takes them back (on a terminal, without arguments, it lists every account with the enabled ones ticked). They are stored as `disabled_accounts` in the login, which `auth login --set disabled_accounts=<id>,<id>` also sets; a re-login keeps them. Disabling every account is exit code 2.
+- **`--account <cli-profile|account-id>`** on a `dns`, `domain`, `ecs`, `vpc`, `eip`, `alb` or `cas` command works on that one account for that call, a disabled one too. Another profile of the account than the one polyctl uses is accepted, and its credentials are then used. A name that is neither a profile that reaches an account nor an account id is exit code 4.
+- **Syncs** read every enabled account, several at a time. An account that fails keeps what the inventory held for it and is reported with the command that disables it; a sync fails only when every account failed.
+- **Lists** show the rows of every enabled account with an `ACCOUNT` column naming the profile used for the account. In JSON a row carries the account id (`account` on instances, security groups, key pairs, EIPs, load balancers and certificates, `account_id` in the `extra` of zones and domains).
+- `account list` needs the network (exit code 6 with `--offline`). Columns: `ACCOUNT_ID`, `CLI_PROFILE` (the profile used for the account), `OTHER_PROFILES`, `REGION`, `ENABLED` (`yes` / `no`) and `UNUSABLE`; JSON is a list of `{"account_id", "cli_profile", "cli_profiles", "region", "enabled", "unusable"}`. A disabled account no profile reaches any more is listed without a profile, with a note naming `polyctl aliyun account enable <id>`, which forgets it.
+- With `--offline`, `enable` and `disable` work on the remembered accounts. Both support `--dry-run`.
+- **Earlier logins.** A login of an earlier release that copied the key of one aliyun CLI profile (`--set aliyun_profile=<name>`) keeps working on that one account until you log in again. `--set aliyun_profile=<name>` is still accepted as `--set method=aliyun_profile`; the name is not used.
+- With an AccessKey login, `aliyun account enable` and `disable` are exit code 7 (`list` shows the one account).
 
 ## Command reference
 
