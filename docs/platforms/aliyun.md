@@ -67,7 +67,8 @@ A login made with the aliyun CLI (`--set method=aliyun_profile`) works on **ever
 | Domain routing of the platform-neutral `dns`, `domain` and `cert` commands | every enabled account |
 | The `list` of `dns`, `domain`, `ecs`, `vpc`, `eip`, `alb` and `cas` | every enabled account, named in the `ACCOUNT` column |
 | Looking a resource up by name or id (a DNS zone, a registered domain, an instance, a security group, a key pair, an EIP, a VPC, a vSwitch, a load balancer, an ALB server group, ACL or listener, a certificate) | every enabled account (several that hold it: a list on a terminal, exit code 5 in scripts) |
-| Creating something, choosing from a list on a terminal what a command works on when it is not named, and the commands that read no resource of an account (images, instance sizes) | the account of `--account`, else the account settled earlier in the run, else the only enabled one; with several, a list on a terminal and exit code 5 in scripts |
+| The public images (`ecs image latest`), the same in every account | the account of `--account`, else an enabled account of any profile, the next when the credentials of one are refused; nothing is asked |
+| Creating something, and choosing from a list on a terminal what a command works on when it is not named | the account of `--account`, else the account settled earlier in the run, else the only enabled one; with several, a list on a terminal and exit code 5 in scripts |
 
 `--account <cli-profile|account-id>` replaces either column for one call: that account alone.
 

@@ -102,6 +102,49 @@ func openFinding(ctx context.Context, rt *app.Runtime, region, what, ref string,
 	return &ecsScope{c: c, profile: p.Name, region: c.regionOr(region), rt: rt}, nil
 }
 
+// withAnyAccount runs fn, a read-only command whose answer belongs to no
+// account (the public images of a region), in the scope of one account,
+// in region, else in the region of that account: the account of
+// --account, else an enabled account of a profile that is let in
+// (rt.AnyProfile), in order, the next one when the credentials of one are
+// refused. No profile or account is asked for.
+func withAnyAccount(ctx context.Context, rt *app.Runtime, region string, fn func(s *ecsScope) error) error {
+	return rt.AnyProfile(platform.Aliyun, func() error {
+		c, p, err := openClient(rt, ctx)
+		if err != nil {
+			return err
+		}
+		run := func(c *client) error {
+			return fn(&ecsScope{c: c, profile: p.Name, region: c.regionOr(region), rt: rt})
+		}
+		if !c.multi() {
+			return run(c)
+		}
+		accounts, err := c.enabledAccounts(ctx)
+		if err != nil {
+			return err
+		}
+		if len(accounts) == 0 {
+			return c.noAccounts()
+		}
+		var first error
+		for _, a := range accounts {
+			ac, err := c.inAccount(ctx, a.ID)
+			if err == nil {
+				err = run(ac)
+			}
+			if !errors.Is(err, platform.ErrUnauthorized) && !errors.Is(err, platform.ErrForbidden) {
+				return err
+			}
+			if first == nil {
+				first = err
+			}
+			rt.Infof("warning: %s account %s: %v", c.label(), a.ID, err)
+		}
+		return first
+	})
+}
+
 // openALBFinding is openFinding for an ALB command: lookup reads the ALB
 // of one account.
 func openALBFinding(ctx context.Context, rt *app.Runtime, region, what, ref string, lookup func(ctx context.Context, sc *albScope) error, kinds ...platform.ResourceType) (*albScope, error) {
