@@ -53,4 +53,3 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 		t.Error("an empty aliyun_profile answers the question")
 	}
 }
-

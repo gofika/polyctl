@@ -43,12 +43,12 @@ var sgRetryClock platform.Clock
 
 // securityGroup is the inventory and output form of an ECS security group.
 type securityGroup struct {
-	Name        string `json:"name" yaml:"name"`
-	ID          string `json:"id" yaml:"id"`
-	VPC         string `json:"vpc_id" yaml:"vpc_id"`
-	Region      string `json:"region" yaml:"region"`
+	Name   string `json:"name" yaml:"name"`
+	ID     string `json:"id" yaml:"id"`
+	VPC    string `json:"vpc_id" yaml:"vpc_id"`
+	Region string `json:"region" yaml:"region"`
 	// Account is the Alibaba Cloud account of a login of several accounts.
-	Account string `json:"account,omitempty" yaml:"account,omitempty"`
+	Account     string `json:"account,omitempty" yaml:"account,omitempty"`
 	Type        string `json:"type" yaml:"type"`
 	Description string `json:"description" yaml:"description"`
 	// RuleCount counts the rules of both directions, as ECS reports it.
