@@ -452,8 +452,8 @@ func loginProfile(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 				return nil, app.UsageErrf("--set disabled_accounts: %q is not an AWS account id (12 digits)", a)
 			}
 		}
-		if profiles <= 1 && slices.Contains(ids, id.Account) {
-			return nil, app.UsageErrf("--set disabled_accounts: %s is the one account the AWS profiles reach: a login needs one enabled", id.Account)
+		if slices.Contains(ids, id.Account) && !reachesEnabled(ctx, name, region, regionSet, ids) {
+			return nil, app.UsageErrf("--set disabled_accounts disables every account the AWS profiles reach: a login needs one enabled")
 		}
 	}
 	if len(ids) > 0 {
@@ -474,6 +474,25 @@ func loginProfile(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 		Metadata: meta,
 		Label:    identityLabel(id),
 	}, nil
+}
+
+// reachesEnabled reports whether a profile of the shared files other than
+// home reaches an account that is not in disabled. The profiles whose
+// credentials do not work are passed over.
+func reachesEnabled(ctx context.Context, home, region string, regionSet bool, disabled []string) bool {
+	for _, p := range sharedProfiles() {
+		if p.name == home {
+			continue
+		}
+		cfg, err := loadSharedConfig(ctx, p.name, region, regionSet)
+		if err != nil {
+			continue
+		}
+		if id, err := verifyLogin(ctx, cfg); err == nil && id.Account != "" && !slices.Contains(disabled, id.Account) {
+			return true
+		}
+	}
+	return false
 }
 
 // loadSharedConfig loads the named profile from the shared AWS files. The

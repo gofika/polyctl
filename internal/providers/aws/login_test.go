@@ -209,9 +209,26 @@ func TestLoginProfileAsksNothing(t *testing.T) {
 		res.Metadata[metaDisabledAccounts] != "111122223333,222222222222" || strings.Contains(stderr, "enabled again") {
 		t.Errorf("re-login with the home account disabled: %v %+v (stderr %q)", err, res, stderr)
 	}
+	// Both profiles reach 111122223333: disabling it disables every account.
+	if _, _, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile", metaDisabledAccounts: "111122223333"}, nil); !errors.Is(err, app.ErrUsage) {
+		t.Errorf("--set disabled_accounts with every account = %v, want a usage error", err)
+	}
+	// Another profile reaching another account leaves one enabled.
+	old := verifyLogin
+	verifyLogin = func(ctx context.Context, cfg awssdk.Config) (*platform.Identity, error) {
+		c, err := cfg.Credentials.Retrieve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if c.AccessKeyID == "AKIAWORK" {
+			return &platform.Identity{Account: "444455556666"}, nil
+		}
+		return &platform.Identity{Account: "111122223333"}, nil
+	}
 	if res, _, _, err = login(t, false, refusingReader{t}, map[string]string{"method": "profile", metaDisabledAccounts: "111122223333"}, nil); err != nil || res.Metadata[metaDisabledAccounts] != "111122223333" {
 		t.Errorf("--set disabled_accounts with the home account: %v %+v", err, res)
 	}
+	verifyLogin = old
 	// Interactive: nothing is asked either.
 	if res, stderr, _, err = login(t, true, refusingReader{t}, map[string]string{"method": "profile"}, nil); err != nil || res.Metadata[metaAWSProfile] != "default" ||
 		strings.Contains(stderr, "eu-central-1") {
