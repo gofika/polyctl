@@ -14,7 +14,7 @@ func TestInstanceEnsureCreatesTheChain(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	f.images = realImages()
 	key := testKey(t, "ed25519")
-	if err := h.run("ecs", "instance", "ensure", "site_a", "--ssh-key", key, "--key-pair", "ops"); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site_a", "--ssh-key", key, "--key-pair", "ops"); err != nil {
 		t.Fatalf("ensure: %v\n%s", err, h.stderr.String())
 	}
 	want := []string{"ImportKeyPair", "CreateVpc", "CreateVSwitch", "CreateVSwitch", "CreateSecurityGroup", "AuthorizeSecurityGroup",
@@ -67,7 +67,7 @@ func TestInstanceEnsureCreatesTheChain(t *testing.T) {
 
 	// Again: every row unchanged, nothing written.
 	f.writes = nil
-	if err := h.run("ecs", "instance", "ensure", "site_a", "--ssh-key", key, "--key-pair", "ops"); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site_a", "--ssh-key", key, "--key-pair", "ops"); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.writes) != 0 {
@@ -88,7 +88,7 @@ func TestInstanceEnsureCreatesTheChain(t *testing.T) {
 func TestInstanceEnsureNonInteractiveNeedsKeyPairName(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	siteNet(f)
-	err := h.run("ecs", "instance", "ensure", "site-a", "--ssh-key", testKey(t, "ed25519"))
+	err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--ssh-key", testKey(t, "ed25519"))
 	if !errors.Is(err, platform.ErrInvalidInput) && !errors.Is(err, app.ErrUsage) {
 		t.Errorf("err = %v", err)
 	}
@@ -101,7 +101,8 @@ func TestInstanceEnsureExistingWithoutEIP(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	f.addVM("i-1", "site-a", instRunning, "ecs.u1-c1m1.large", "vpc-1", "vsw-b")
 	f.addEIP("eip-idle", "203.0.113.10", "Available", "", "", 0, "BGP_PRO")
-	// No key, no network: an existing instance needs none of them.
+	// No key, no network, no region: an existing instance of the login's
+	// region needs none of them.
 	if err := h.run("ecs", "instance", "ensure", "site-a"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
@@ -118,7 +119,7 @@ func TestInstanceEnsureExistingWithoutEIP(t *testing.T) {
 	}
 	// Bound now: nothing more to do.
 	f.writes = nil
-	if err := h.run("ecs", "instance", "ensure", "site-a"); err != nil || len(f.writes) != 0 {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a"); err != nil || len(f.writes) != 0 {
 		t.Fatalf("%v, writes %v", err, f.writes)
 	}
 }
@@ -127,7 +128,7 @@ func TestInstanceEnsureAllocatesWithoutIdleEIP(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	f.addVM("i-1", "site-a", instRunning, "t", "vpc-1", "vsw-b")
 	f.associateFails = 2
-	if err := h.run("ecs", "instance", "ensure", "site-a"); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	if !slices.Equal(f.writes, []string{"AllocateEipAddress", "AssociateEipAddress", "AssociateEipAddress", "AssociateEipAddress"}) {
@@ -139,7 +140,7 @@ func TestInstanceEnsureAddsOnlyTheMissingVSwitch(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	siteNet(f)
 	f.vswitches = f.vswitches[:1] // switch-c is missing
-	if err := h.run("ecs", "instance", "ensure", "site-a", "--key-pair", "ops", "--ssh-key", testKey(t, "ed25519"), "--eip=false"); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--key-pair", "ops", "--ssh-key", testKey(t, "ed25519"), "--eip=false"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	if !slices.Equal(f.writes, []string{"ImportKeyPair", "CreateVSwitch", "RunInstances"}) {
@@ -156,7 +157,7 @@ func TestInstanceEnsureAddsOnlyTheMissingVSwitch(t *testing.T) {
 func TestInstanceEnsureDryRun(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{DryRun: true})
 	f.images = realImages()
-	if err := h.run("ecs", "instance", "ensure", "site-a", "--key-pair", "ops", "--ssh-key", testKey(t, "ed25519")); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--key-pair", "ops", "--ssh-key", testKey(t, "ed25519")); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	if len(f.writes) != 0 {
@@ -185,7 +186,7 @@ func TestInstanceEnsureTypeDiffersIsSkipped(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	in := f.addVM("i-1", "site-a", instRunning, "ecs.u1-c1m1.large", "vpc-1", "vsw-b")
 	in["EipAddress"] = map[string]any{"AllocationId": "eip-1", "IpAddress": "203.0.113.10"}
-	if err := h.run("ecs", "instance", "ensure", "site-a", "--type", "ecs.u1-c1m2.large", "--disk", "40"); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--type", "ecs.u1-c1m2.large", "--disk", "40"); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.writes) != 0 {
@@ -204,7 +205,7 @@ func TestInstanceEnsureDuplicateNames(t *testing.T) {
 	f.addVM("i-1", "site-a", instRunning, "t", "vpc-1", "vsw-b")
 	f.addVM("i-2", "site-a", instRunning, "t", "vpc-1", "vsw-b")
 	var amb *app.AmbiguousError
-	if err := h.run("ecs", "instance", "ensure", "site-a"); !errors.As(err, &amb) {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a"); !errors.As(err, &amb) {
 		t.Errorf("err = %v", err)
 	}
 	if len(f.writes) != 0 {
@@ -216,7 +217,7 @@ func TestInstanceEnsureNoWaitSkipsEIP(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	siteNet(f)
 	f.addKeyPair("ops", "aa", "2026-11-17T16:10Z")
-	if err := h.run("ecs", "instance", "ensure", "site-a", "--key-pair", "ops", "--no-wait"); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--key-pair", "ops", "--no-wait"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	if !slices.Equal(f.writes, []string{"RunInstances"}) {
@@ -245,7 +246,7 @@ func TestInstanceEnsureAsksForTheKeyPairName(t *testing.T) {
 	siteNet(f)
 	p := &namePicker{terminalStub: terminalStub{t}, name: "laptop"}
 	h.rt.Picker = p
-	if err := h.run("ecs", "instance", "ensure", "site-a", "--ssh-key", testKey(t, "ed25519")); err != nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a", "--ssh-key", testKey(t, "ed25519")); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	if len(p.asked) != 1 || !strings.Contains(p.asked[0], "key pair") {
@@ -262,7 +263,7 @@ func TestInstanceEnsureFailedBindingHasNoAddress(t *testing.T) {
 	f.addVM("i-1", "site-a", instRunning, "ecs.u1-c1m1.large", "vpc-1", "vsw-b")
 	f.addEIP("eip-idle", "203.0.113.10", "Available", "", "", 0, "BGP_PRO")
 	f.associateFails = 100
-	if err := h.run("ecs", "instance", "ensure", "site-a"); err == nil {
+	if err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site-a"); err == nil {
 		t.Fatal("the binding did not fail")
 	}
 	var out instanceEnsureReport
@@ -277,7 +278,7 @@ func TestInstanceEnsureFailedBindingHasNoAddress(t *testing.T) {
 func TestInstanceEnsureNewNeedsAKeyPair(t *testing.T) {
 	h, f, _ := computeHarness(t, app.Flags{})
 	f.images = realImages()
-	err := h.run("ecs", "instance", "ensure", "site_a")
+	err := h.run("ecs", "instance", "ensure", "--region", "cn-shanghai", "site_a")
 	if !errors.Is(err, platform.ErrInvalidInput) && !errors.Is(err, app.ErrUsage) {
 		t.Fatalf("no key = %v", err)
 	}
