@@ -485,8 +485,8 @@ func cliConfigPath() string {
 // cliConfigHint is what to do when the aliyun CLI has no profile to import.
 const cliConfigHint = "create one with `aliyun configure`, or log in with an AccessKey"
 
-// readCLIConfig reads the aliyun CLI configuration file. A missing file is
-// platform.ErrNotFound.
+// readCLIConfig reads the aliyun CLI configuration file. A missing file, or
+// one without a profile, is platform.ErrNotFound.
 func readCLIConfig(path string) (*cliConfig, error) {
 	if path == "" {
 		return nil, errors.New("aliyun CLI config path is unknown")
@@ -502,6 +502,9 @@ func readCLIConfig(path string) (*cliConfig, error) {
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
+	if len(cfg.Profiles) == 0 {
+		return nil, fmt.Errorf("%w: no profile in the aliyun CLI config %s: %s", platform.ErrNotFound, path, cliConfigHint)
+	}
 	return &cfg, nil
 }
 
@@ -513,9 +516,6 @@ func askCLIProfile(in platform.LoginInput, io *prompt.IO, path, def string) (str
 	cfg, err := readCLIConfig(path)
 	if err != nil {
 		return "", err
-	}
-	if len(cfg.Profiles) == 0 {
-		return "", fmt.Errorf("%w: no profile in the aliyun CLI config %s: %s", platform.ErrNotFound, path, cliConfigHint)
 	}
 	known := false
 	var opts []prompt.Option
@@ -544,9 +544,14 @@ func loadCLIProfile(path, name string) (*cliProfile, error) {
 		name = cfg.Current
 	}
 	var names []string
+	for _, cp := range cfg.Profiles {
+		names = append(names, cp.Name)
+	}
+	if name == "" {
+		return nil, fmt.Errorf("%w: the aliyun CLI config %s has no current profile: pass --set %s=<profile> (available: %s)", platform.ErrNotFound, path, optCLIProfile, strings.Join(names, ", "))
+	}
 	for i := range cfg.Profiles {
 		cp := &cfg.Profiles[i]
-		names = append(names, cp.Name)
 		if cp.Name != name {
 			continue
 		}

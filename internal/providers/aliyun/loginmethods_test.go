@@ -152,9 +152,6 @@ func TestLoginCLIProfileWithoutConfig(t *testing.T) {
 	empty := writeCLIConfig(t, `{"current":"","profiles":[]}`)
 	for _, path := range []string{missing, empty} {
 		for _, interactive := range []bool{true, false} {
-			if !interactive && path == empty {
-				continue
-			}
 			_, _, err := cliLogin(t, path, interactive, prompttest.New(t), map[string]string{metaMethod: methodCLIProfile}, nil)
 			if !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "aliyun configure") || !strings.Contains(err.Error(), "log in with an AccessKey") {
 				t.Errorf("%s (interactive %v): %v", path, interactive, err)
@@ -211,5 +208,16 @@ func TestLoginCLIProfileSkipsEnvKey(t *testing.T) {
 	res, err := (&provider{}).Login(context.Background(), in)
 	if err != nil || len(pick.Asked) != 1 || res.Secret[secretKeyID] != "LTAIwork00000001" || len(*seen) != 1 {
 		t.Errorf("%v, %v, asked %+v, verified %v", res, err, pick.Asked, *seen)
+	}
+}
+
+// In scripts, method=aliyun_profile alone with a CLI config that names no
+// current profile is not found, saying which profile to pass.
+func TestLoginCLIProfileWithoutCurrent(t *testing.T) {
+	cliLoginFake(t)
+	path := writeCLIConfig(t, `{"current":"","profiles":[{"name":"work","mode":"AK","access_key_id":"LTAIwork00000001","access_key_secret":"s"}]}`)
+	_, _, err := cliLogin(t, path, false, nil, map[string]string{metaMethod: methodCLIProfile}, nil)
+	if !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "has no current profile: pass --set aliyun_profile=<profile> (available: work)") {
+		t.Errorf("err %v", err)
 	}
 }
