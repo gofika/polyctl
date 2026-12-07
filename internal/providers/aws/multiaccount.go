@@ -6,16 +6,14 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
-	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // accountConcurrency bounds the accounts read at the same time.
-const accountConcurrency = 4
+const accountConcurrency = app.AccountConcurrency
 
 // notef prints a note (stderr). Tests replace it to capture the output.
 var notef = output.Notef
@@ -213,79 +211,40 @@ func accountIDs(accounts []awsAccount) []string {
 	return out
 }
 
+// scopeOver is the shared account scope (app.AccountScope) of the accounts
+// given, whose clients are those of c (inAccount).
+func (c *client) scopeOver(accounts []awsAccount) app.AccountScope[*client] {
+	return app.AccountScope[*client]{
+		Label: c.label(), Flag: "--account <aws-profile|account-id>", Accounts: accounts,
+		Open: c.inAccount,
+		Who:  func(ac *client) (string, string) { return ac.awsProfile, ac.ownerAccount(context.Background()) },
+		Warn: notef,
+	}
+}
+
 // eachAccount runs fn with the client of every account the client covers
 // (sweep) and returns the rows of all of them, for the inventory
-// (platform.SyncTrees): an account that fails keeps the rows stored for
-// it, a region of an account that fails the rows of that region, and when
-// every account fails nothing is replaced.
+// (app.SyncAccounts).
 func (c *client) eachAccount(ctx context.Context, fn func(ctx context.Context, ac *client) ([]platform.Resource, error)) ([]platform.Resource, error) {
 	accounts, err := c.sweep(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(accounts) == 0 {
-		return nil, fmt.Errorf("%w: no AWS profile of %s reaches an account", platform.ErrUnauthorized, c.label())
-	}
-	return platform.SyncTrees(ctx, accountIDs(accounts), platform.TreeSync{
-		What: "account", Noun: "account or region", Concurrency: accountConcurrency,
-		Hint: func(id string, err error) error {
+	return app.SyncAccounts(ctx, c.scopeOver(accounts),
+		fmt.Errorf("%w: no AWS profile of %s reaches an account", platform.ErrUnauthorized, c.label()),
+		func(id string, err error) error {
 			return fmt.Errorf("%w (if the account is not to be used any more: polyctl aws account disable %s%s)", err, id, profileFlagOf(c))
-		},
-	}, func(ctx context.Context, id string) ([]platform.Resource, error) {
-		ac, err := c.inAccount(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		return fn(ctx, ac)
-	})
+		}, fn)
 }
 
-// sweepAccounts is a list read live: it runs fn with the client of every
-// account c covers (sweep), several at a time, and returns their rows in
-// the order of the accounts. An account that fails is told in a warning
-// and left out; the sweep fails when every account failed. fn runs on
-// several goroutines: it returns what it found and leaves printing to its
-// caller.
+// sweepAccounts is a list read live over every account c covers (sweep):
+// app.SweepAccounts.
 func sweepAccounts[T any](ctx context.Context, c *client, fn func(ctx context.Context, ac *client) ([]T, error)) ([]T, error) {
 	accounts, err := c.sweep(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(accounts) == 1 {
-		ac, err := c.inAccount(ctx, accounts[0].ID)
-		if err != nil {
-			return nil, err
-		}
-		return fn(ctx, ac)
-	}
-	results := platform.RunEach(ctx, accountIDs(accounts), accountConcurrency, func(ctx context.Context, id string) ([]T, error) {
-		ac, err := c.inAccount(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		return fn(ctx, ac)
-	})
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	var out []T
-	var first error
-	failed := 0
-	for _, r := range results {
-		if r.Err != nil {
-			failed++
-			if first == nil {
-				first = fmt.Errorf("account %s: %w", r.Scope, r.Err)
-			}
-			notef("warning: %s: account %s: %v", c.label(), r.Scope, r.Err)
-			continue
-		}
-		out = append(out, r.Res...)
-	}
-	if failed == len(results) && first != nil {
-		return nil, first
-	}
-	return out, nil
+	return app.SweepAccounts(ctx, c.scopeOver(accounts), fn)
 }
 
 // profileFlagOf is " --profile <name>" for the login of the client, so that
@@ -297,21 +256,13 @@ func profileFlagOf(c *client) string {
 	return " --profile " + c.cov.profile
 }
 
-// accountNames abbreviates a list of accounts for a message: "a, b, c", or
-// "7 accounts" beyond three.
-func accountNames(ids []string) string {
-	if len(ids) > 3 {
-		return fmt.Sprintf("%d accounts", len(ids))
-	}
-	return strings.Join(ids, ", ")
-}
+// accountNames abbreviates a list of accounts for a message.
+func accountNames(ids []string) string { return app.AccountNames(ids) }
 
 // newAccount moves c to the account something new is created in (what:
-// "the new instance"), app.ChoosePlace: c as it is when it is bound to one
-// account (--account, or a login of one account), else the only enabled
-// account of the login, else the one chosen from a list on a terminal;
-// several in scripts are exit code 5. An account is named by the AWS
-// profile used for it.
+// "the new instance"): c as it is when it is bound to one account
+// (--account, or a login of one account), else app.NewAccount over the
+// enabled accounts of the login.
 func newAccount(ctx context.Context, rt *app.Runtime, c *client, what string) (*client, error) {
 	if !c.multi() {
 		return c, nil
@@ -320,24 +271,13 @@ func newAccount(ctx context.Context, rt *app.Runtime, c *client, what string) (*
 	if err != nil {
 		return nil, err
 	}
-	places := make([]app.Place, 0, len(accounts))
-	for _, a := range accounts {
-		places = append(places, app.Place{ID: a.ID, Name: a.Profile})
-	}
-	p, err := rt.ChoosePlace(app.PlaceChoice{Noun: "account", Login: c.label(), Flag: "--account <aws-profile|account-id>", For: what, Places: places,
-		Empty: fmt.Errorf("%w: no AWS profile of %s reaches an enabled account", platform.ErrUnauthorized, c.label())})
-	if err != nil {
-		return nil, err
-	}
-	return c.inAccount(ctx, p.ID)
+	return app.NewAccount(ctx, rt, c.scopeOver(accounts), what,
+		fmt.Errorf("%w: no AWS profile of %s reaches an enabled account", platform.ErrUnauthorized, c.label()))
 }
 
 // findAccount moves c to the enabled account that holds what (a kind:
 // "key pair") named ref, which exists tells: c as it is when it is bound
-// to one account, the account itself when the login has one enabled, else
-// every enabled account is asked, several at a time. One holder is used,
-// several are ambiguous (a pick on a terminal, exit code 5 in scripts,
-// naming --account), none is not found (exit code 4).
+// to one account, else app.FindAccount over the enabled accounts.
 func findAccount(ctx context.Context, rt *app.Runtime, c *client, what, ref string, exists func(ctx context.Context, ac *client) (bool, error)) (*client, error) {
 	if !c.multi() {
 		return c, nil
@@ -346,41 +286,20 @@ func findAccount(ctx context.Context, rt *app.Runtime, c *client, what, ref stri
 	if err != nil {
 		return nil, err
 	}
-	if len(accounts) == 1 {
-		return c.inAccount(ctx, accounts[0].ID)
-	}
-	found, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]*client, error) {
-		if ok, err := exists(ctx, ac); err != nil || !ok {
-			return nil, err
-		}
-		return []*client{ac}, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	switch len(found) {
-	case 0:
-		return nil, fmt.Errorf("%w: %s %q in the enabled accounts of %s (%s)", platform.ErrNotFound, what, ref, c.label(), accountNames(accountIDs(accounts)))
-	case 1:
-		return found[0], nil
-	}
-	cands := make([]string, 0, len(found))
-	for _, f := range found {
-		cands = append(cands, c.label()+" account "+f.awsProfile+" ("+f.ownerAccount(ctx)+")")
-	}
-	amb := &app.AmbiguousError{What: fmt.Sprintf("%s %q", what, ref), Candidates: cands, Hint: "pass --account <aws-profile|account-id> to choose"}
-	return app.OneOf(rt, amb, found, func(f *client) string {
-		return prompt.Cells(ref, "account "+f.awsProfile, f.ownerAccount(ctx), c.label())
-	})
+	return app.FindAccount(ctx, rt, c.scopeOver(accounts), what, ref, exists)
 }
 
 // ensureAccount moves c to the account of an ensure: the enabled account
-// that holds what named ref (findAccount), else, for something that does
-// not exist yet, the account a create goes to (newAccount).
+// that holds what named ref, else the account a create goes to
+// (app.EnsureAccount).
 func ensureAccount(ctx context.Context, rt *app.Runtime, c *client, what, ref string, exists func(ctx context.Context, ac *client) (bool, error)) (*client, error) {
-	ac, err := findAccount(ctx, rt, c, what, ref, exists)
-	if errors.Is(err, platform.ErrNotFound) && c.multi() {
-		return newAccount(ctx, rt, c, "the new "+what)
+	if !c.multi() {
+		return c, nil
 	}
-	return ac, err
+	accounts, err := c.enabledAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return app.EnsureAccount(ctx, rt, c.scopeOver(accounts), what, ref,
+		fmt.Errorf("%w: no AWS profile of %s reaches an enabled account", platform.ErrUnauthorized, c.label()), exists)
 }
