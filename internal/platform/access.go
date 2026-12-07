@@ -88,6 +88,17 @@ func (s AccessSource) Entries() []AccessEntry {
 	return out
 }
 
+// WithoutIPv6 is the source without its IPv6 addresses.
+func (s AccessSource) WithoutIPv6() AccessSource {
+	out := AccessSource{Owner: s.Owner}
+	for _, src := range s.Sources {
+		if isIPv4CIDR(src) {
+			out.Sources = append(out.Sources, src)
+		}
+	}
+	return out
+}
+
 // NewAccessSource builds the source of owner from addresses: each becomes
 // a /32 or /128, IPv4 first, repeated ones dropped.
 func NewAccessSource(owner string, addrs []netip.Addr) AccessSource {

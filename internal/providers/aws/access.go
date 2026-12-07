@@ -35,9 +35,22 @@ type ec2Access struct {
 	instanceID string
 	label      string
 	nics       int
+	// ipv6 says the instance has (at create: gets) an IPv6 address.
+	ipv6 bool
 }
 
-var _ app.AccessBackend = (*ec2Access)(nil)
+var (
+	_ app.AccessBackend      = (*ec2Access)(nil)
+	_ app.AccessSourceFilter = (*ec2Access)(nil)
+)
+
+func (a *ec2Access) AccessSource(src platform.AccessSource) (platform.AccessSource, error) {
+	label := "the new instance"
+	if a.instanceID != "" {
+		label = "instance " + a.label
+	}
+	return app.InstanceAccessSource(src, a.ipv6, label)
+}
 
 func (a *ec2Access) Kind() string { return "security-group" }
 
@@ -150,19 +163,32 @@ func (a *ec2Access) Attach(ctx context.Context, g app.AccessGroup) error {
 	return nil
 }
 
-// subnetVPC returns the VPC of a subnet.
-func (c *client) subnetVPC(ctx context.Context, region, subnet string) (string, error) {
+// describeSubnet returns a subnet.
+func (c *client) describeSubnet(ctx context.Context, region, subnet string) (ec2types.Subnet, error) {
 	region = c.regionOr(region)
 	out, err := c.ec2For(region).DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{SubnetIds: []string{subnet}})
 	if err != nil {
-		return "", ec2Err("DescribeSubnets", region, err)
+		return ec2types.Subnet{}, ec2Err("DescribeSubnets", region, err)
 	}
 	for _, sn := range out.Subnets {
 		if awssdk.ToString(sn.SubnetId) == subnet {
-			return awssdk.ToString(sn.VpcId), nil
+			return sn, nil
 		}
 	}
-	return "", fmt.Errorf("%w: subnet %s in %s", platform.ErrNotFound, subnet, region)
+	return ec2types.Subnet{}, fmt.Errorf("%w: subnet %s in %s", platform.ErrNotFound, subnet, region)
+}
+
+// instanceHasIPv6 reports whether an instance has an IPv6 address.
+func instanceHasIPv6(in ec2types.Instance) bool {
+	if awssdk.ToString(in.Ipv6Address) != "" {
+		return true
+	}
+	for _, n := range in.NetworkInterfaces {
+		if len(n.Ipv6Addresses) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // createAccess adds to plan the steps that open the login port of a new
@@ -176,10 +202,12 @@ func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *
 	if !ok {
 		return nil, "", nil
 	}
-	vpc, err := c.subnetVPC(ctx, region, subnet)
+	sn, err := c.describeSubnet(ctx, region, subnet)
 	if err != nil {
 		return nil, "", err
 	}
+	// polyctl asks for no IPv6 address; a subnet may give one by itself.
+	vpc, ipv6 := awssdk.ToString(sn.VpcId), awssdk.ToBool(sn.AssignIpv6AddressOnCreation)
 	groups := slices.Clone(sgs)
 	if len(groups) == 0 {
 		// The default group is what AWS gives an instance launched with
@@ -193,7 +221,7 @@ func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *
 		}
 		groups = []string{def[0].ID}
 	}
-	ap, err := app.AddAccessSteps(ctx, plan, app.AccessRequest{Backend: &ec2Access{rt: rt, c: c, profile: profile, region: region, vpc: vpc, groups: groups},
+	ap, err := app.AddAccessSteps(ctx, plan, app.AccessRequest{Backend: &ec2Access{rt: rt, c: c, profile: profile, region: region, vpc: vpc, groups: groups, ipv6: ipv6},
 		Windows: windows, Source: src})
 	if err != nil || !ap.Needed || ap.Attached {
 		return nil, "", err
@@ -234,7 +262,8 @@ polyctl:managed=true, added to the instance's other groups.`,
 					platform.ErrNotSupported, instanceLabel(l.inst), instanceState(l.inst))
 			}
 			be := &ec2Access{rt: rt, c: l.c, profile: l.profile, region: l.region, vpc: vpc,
-				groups: instanceGroupIDs(l.inst), instanceID: l.id(), label: instanceLabel(l.inst), nics: len(l.inst.NetworkInterfaces)}
+				groups: instanceGroupIDs(l.inst), instanceID: l.id(), label: instanceLabel(l.inst), nics: len(l.inst.NetworkInterfaces),
+				ipv6: instanceHasIPv6(l.inst)}
 			return &app.AccessInstance{Name: l.name(), ID: l.id(), Target: l.target(),
 				Windows: l.inst.Platform == ec2types.PlatformValuesWindows, Backend: be}, nil
 		},

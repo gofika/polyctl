@@ -303,3 +303,57 @@ func TestCreateWithTheBastionGroupAsSG(t *testing.T) {
 		t.Errorf("launch groups = %v", nic.Groups)
 	}
 }
+
+func TestAccessIPv6(t *testing.T) {
+	h, det := accessHarness(t, app.Flags{}, nil)
+	me := platform.SourceIdentity()
+	det.addrs = append(det.addrs, netip.MustParseAddr("2001:db8::7"))
+
+	// A --sg that opens 22 to every IPv4 address: nothing to open, also
+	// when this machine has an IPv6 address (the instance gets none).
+	h.addSG("ap-east-1", &fakeSG{id: "sg-0bbb0000", name: "open", rules: []fakeRule{tcpRule(22, "0.0.0.0/0", "")}})
+	if err := h.run("ec2", "instance", "create", "a", "--type", "c6a.large", "--sg", "sg-0bbb0000"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if nic := h.ec2.inst.runs[0].NetworkInterfaces[0]; strings.Join(nic.Groups, ",") != "sg-0bbb0000" || h.sgByName("ap-east-1", "polyctl-bastion-ssh", "") != nil {
+		t.Errorf("launch groups = %v\n%s", nic.Groups, rows(h.report()))
+	}
+
+	// A subnet that gives instances an IPv6 address: both are let in.
+	h.ec2.mu.Lock()
+	sn := h.ec2.find.subnets["ap-east-1/subnet-0def"]
+	sn.AssignIpv6AddressOnCreation = awssdk.Bool(true)
+	h.ec2.find.subnets["ap-east-1/subnet-0def"] = sn
+	h.ec2.mu.Unlock()
+	if err := h.run("ec2", "instance", "create", "b", "--type", "c6a.large"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if got := rows(h.report()); !strings.Contains(got, "rule created tcp:22 from 2001:db8::7/128 ("+me+")") {
+		t.Errorf("IPv6 subnet:\n%s", got)
+	}
+
+	// An existing IPv4-only instance: the IPv6 address is left out, and an
+	// IPv6 --ip is refused before anything is written.
+	h2, det2 := accessHarness(t, app.Flags{}, nil)
+	det2.addrs = append(det2.addrs, netip.MustParseAddr("2001:db8::7"))
+	h2.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa1", name: "web-1", typ: "t3.small", state: stateRunning, sgs: []string{"sg-0aaa0000"}})
+	h2.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa2", name: "web-6", typ: "t3.small", state: stateRunning, sgs: []string{"sg-0aaa0000"}, ipv6: "2406:da1e::6"})
+	if err := h2.run("ec2", "instance", "access", "web-1"); err != nil {
+		t.Fatalf("%v\n%s", err, h2.stderr.String())
+	}
+	g := h2.sgByName("ap-east-1", "polyctl-bastion-ssh", "vpc-0abc")
+	if g == nil || len(g.rules) != 1 || g.rules[0].source != "203.0.113.7/32" {
+		t.Fatalf("group = %+v", g)
+	}
+	h2.ec2.reset()
+	if err := h2.run("ec2", "instance", "access", "web-1", "--ip", "2001:db8::9"); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "no IPv6 address") || len(h2.writes()) != 0 {
+		t.Errorf("IPv6 --ip = %v, writes %v", err, h2.writes())
+	}
+	// An instance with an IPv6 address: its entry is added too.
+	if err := h2.run("ec2", "instance", "access", "web-6"); err != nil {
+		t.Fatalf("%v\n%s", err, h2.stderr.String())
+	}
+	if len(g.rules) != 2 || g.rules[1].source != "2001:db8::7/128" {
+		t.Errorf("rules = %+v", g.rules)
+	}
+}

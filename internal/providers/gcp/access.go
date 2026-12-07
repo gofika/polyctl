@@ -3,7 +3,6 @@ package gcp
 import (
 	"context"
 	"fmt"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,12 +69,7 @@ func (a *gceAccess) ruleNames() []string {
 // AccessSource keeps the IPv4 addresses: a firewall rule holds IPv4 or
 // IPv6 ranges, not both, and polyctl creates IPv4-only instances.
 func (a *gceAccess) AccessSource(src platform.AccessSource) (platform.AccessSource, error) {
-	out := platform.AccessSource{Owner: src.Owner}
-	for _, s := range src.Sources {
-		if p, err := netip.ParsePrefix(s); err == nil && p.Addr().Is4() {
-			out.Sources = append(out.Sources, s)
-		}
-	}
+	out := src.WithoutIPv6()
 	if len(out.Sources) == 0 {
 		return out, app.UsageErrf("the firewall rule %s takes IPv4 addresses only (a GCP firewall rule holds IPv4 or IPv6 ranges, not both): pass an IPv4 --ip", a.role.Name())
 	}

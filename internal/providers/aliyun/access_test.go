@@ -147,7 +147,9 @@ func TestInstanceCreateOpensTheLoginPort(t *testing.T) {
 
 func TestInstanceCreateAccessSkipsAndTurnsOff(t *testing.T) {
 	h, f, det := accessHarness(t)
-	// A group that opens 22 to everybody: nothing to open.
+	// A group that opens 22 to every IPv4 address: nothing to open, also
+	// when this machine has an IPv6 address (the instance has none).
+	det.addrs = append(det.addrs, netip.MustParseAddr("2001:db8::7"))
 	f.addGroup("sg-open", "open", "vpc-1")
 	f.addRule("sg-open", "tcp", "22/22", "0.0.0.0/0", "Accept")
 	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "aa", "--type", "t", "--security-group", "open", "--key-pair", "ops"); err != nil {
@@ -159,6 +161,7 @@ func TestInstanceCreateAccessSkipsAndTurnsOff(t *testing.T) {
 	if run := h.api.callsFor("RunInstances")[0]; run.Get("SecurityGroupId") != "sg-open" || f.bastion("polyctl-bastion-ssh") != nil {
 		t.Errorf("RunInstances = %v", run)
 	}
+	det.addrs = det.addrs[:1]
 
 	// --access=false: no row, no group.
 	if err := h.run("ecs", "instance", "create", "--region", "cn-shanghai", "bb", "--type", "t", "--security-group", "sg-common", "--key-pair", "ops",
@@ -207,7 +210,8 @@ func TestInstanceEnsureOpensTheLoginPort(t *testing.T) {
 	if g == nil || !strings.HasPrefix(g.VPC, "vpc-") || g.Tags[managedTag] != "true" {
 		t.Fatalf("group = %+v (groups %+v)", g, f.groups)
 	}
-	if got := f.ruleSources(g.ID, "22"); !slices.Equal(got, []string{"2001:db8::7/128=" + me, "203.0.113.7/32=" + me}) {
+	// The new instance has no IPv6 address: the IPv6 one is not let in.
+	if got := f.ruleSources(g.ID, "22"); !slices.Equal(got, []string{"203.0.113.7/32=" + me}) {
 		t.Errorf("rules = %v", got)
 	}
 	run := h.api.callsFor("RunInstances")[0]
@@ -302,5 +306,38 @@ func TestInstanceAccessCommand(t *testing.T) {
 	f.writes = nil
 	if err := h.run("ecs", "instance", "access", "web-2", "--region", "cn-shanghai"); err == nil || !strings.Contains(err.Error(), "quota") || len(f.writes) != 0 {
 		t.Errorf("full = %v, writes %v", err, f.writes)
+	}
+}
+
+func TestInstanceAccessIPv6(t *testing.T) {
+	h, f, det := accessHarness(t)
+	me := platform.SourceIdentity()
+	det.addrs = append(det.addrs, netip.MustParseAddr("2001:db8::7"))
+	f.addVM("i-1", "web-1", instRunning, "t", "vpc-1", "vsw-b")
+	v6 := f.addVM("i-2", "web-6", instRunning, "t", "vpc-1", "vsw-b")
+	v6["NetworkInterfaces"] = map[string]any{"NetworkInterface": []map[string]any{{"Type": "Primary", "PrimaryIpAddress": "172.16.0.11",
+		"NetworkInterfaceId": "eni-2", "Ipv6Sets": map[string]any{"Ipv6Set": []map[string]any{{"Ipv6Address": "2408:4000::11"}}}}}}
+
+	// An IPv4-only instance: the IPv6 address is left out; an IPv6 --ip
+	// is refused before anything is written.
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	g := f.bastion("polyctl-bastion-ssh")
+	if got := f.ruleSources(g.ID, "22"); !slices.Equal(got, []string{"203.0.113.7/32=" + me}) {
+		t.Errorf("rules = %v", got)
+	}
+	f.writes = nil
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai", "--ip", "2001:db8::9"); !errors.Is(err, app.ErrUsage) ||
+		!strings.Contains(err.Error(), "no IPv6 address") || len(f.writes) != 0 {
+		t.Errorf("IPv6 --ip = %v, writes %v", err, f.writes)
+	}
+
+	// An instance with an IPv6 address: both are let in.
+	if err := h.run("ecs", "instance", "access", "web-6", "--region", "cn-shanghai"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if got := f.ruleSources(g.ID, "22"); !slices.Equal(got, []string{"2001:db8::7/128=" + me, "203.0.113.7/32=" + me}) {
+		t.Errorf("rules = %v", got)
 	}
 }
