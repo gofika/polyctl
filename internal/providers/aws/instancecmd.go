@@ -66,9 +66,9 @@ func placeOf(c *client, profile, region string) string {
 }
 
 // resolveInstance finds the instance ref names (a Name tag or an instance
-// id) without the user naming the account. With region, every account of
-// the selected login (or the account of --account) is asked directly in
-// that region. Otherwise the inventory tells which accounts hold an
+// id) without the user naming the profile or the account. With region,
+// every account of every login (or the account of --account) is asked
+// directly in that region. Otherwise the inventory tells which accounts hold an
 // instance of that name or id (one sync of the stale logins when none
 // does), and each of them is asked live: an inventory row may be stale,
 // and terminated instances stay visible for a while. When none of them
@@ -99,12 +99,12 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, region string, a
 			failure = fmt.Errorf("%s: %w", s, err)
 		}
 	}
+	logins, err := awsAccounts(rt)
+	if err != nil {
+		return nil, err
+	}
 	if region != "" {
-		profile, err := rt.ProfileFor(platform.AWS)
-		if err != nil {
-			return nil, err
-		}
-		scopes, err := scopesOf(ctx, rt, []config.AccountRef{{Profile: profile, Platform: platform.AWS}})
+		scopes, err := scopesOf(ctx, rt, logins)
 		if err != nil {
 			return nil, err
 		}
@@ -112,10 +112,6 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, region string, a
 			ask(s, region)
 		}
 		return pickInstance(rt, ref, found, failure, allowTerminated)
-	}
-	logins, err := awsAccounts(rt)
-	if err != nil {
-		return nil, err
 	}
 	hits, err := inventoryHits(ctx, rt, logins, ref)
 	if err != nil {

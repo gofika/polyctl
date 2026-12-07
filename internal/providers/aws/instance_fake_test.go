@@ -949,3 +949,26 @@ func TestWaitInstanceStateTransientErrors(t *testing.T) {
 		t.Errorf("auth failure = %v", err)
 	}
 }
+
+// An instance lookup with --region asks every profile in that region: it
+// does not ask which profile first.
+func TestInstanceRegionLookupSearchesEveryProfile(t *testing.T) {
+	h := newInstanceHarness(t, app.Flags{})
+	h.addProfile(t)
+	h.addInstance("ap-east-1", running("i-0aaaaaaaaaaaaaaa1", "web"))
+	// Nowhere in us-west-2: not found, not a question of profile.
+	if err := h.run("ec2", "instance", "get", "web", "--region", "us-west-2"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("get in a region without it = %v, want not found", err)
+	}
+	// lab and prod are one fake account: both hold it, and the choice is
+	// between the instances, by profile.
+	var amb *app.AmbiguousError
+	err := h.run("ec2", "instance", "get", "web", "--region", "ap-east-1")
+	if !errors.As(err, &amb) || !strings.Contains(amb.What, `instance "web"`) || len(amb.Candidates) != 2 {
+		t.Fatalf("get in its region = %v", err)
+	}
+	h.rt.Flags.Profile = "prod"
+	if err := h.run("ec2", "instance", "get", "web", "--region", "ap-east-1"); err != nil {
+		t.Fatalf("--profile prod: %v", err)
+	}
+}
