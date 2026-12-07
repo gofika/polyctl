@@ -381,13 +381,15 @@ func domainAccount(ctx context.Context, rt *app.Runtime, c *client, profile, dom
 	})
 }
 
-// settleSelected is settleHolding in the selected profile: an ensure that
-// names something an enabled account holds works in that account.
+// settleSelected settles the profile whose inventory holds ref
+// (rt.ProfileHolding) and, in it, the account (settleHolding): an ensure
+// that names something one profile and one enabled account hold works
+// there. When no profile holds it, the profile is left to the create.
 func settleSelected(ctx context.Context, rt *app.Runtime, ref string, kinds ...platform.ResourceType) {
 	if ref == "" {
 		return
 	}
-	p, err := rt.ProfileFor(platform.Aliyun)
+	p, err := rt.ProfileHolding(ctx, platform.Aliyun, ref, kinds...)
 	if err != nil {
 		return
 	}
