@@ -61,7 +61,8 @@ type AccessBackend interface {
 	UpdateGroup(ctx context.Context, g AccessGroup, port int, add, remove []platform.AccessEntry) error
 	// Attachment reports whether the instance carries g; when it does not
 	// and cannot take it (the group limit), the error says why. g.ID is
-	// "" for a group this run creates.
+	// "" for a group this run creates. At create it checks that the new
+	// instance can take the group besides the others.
 	Attachment(g AccessGroup) (attached bool, err error)
 	// Attach adds the group to the instance, keeping its other groups.
 	Attach(ctx context.Context, g AccessGroup) error
@@ -138,9 +139,6 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 	createdID := ""
 	if g == nil {
 		want := src.Entries()
-		if _, err := b.Attachment(group); err != nil {
-			return nil, ap, err
-		}
 		steps = append(steps, platform.Step{Resource: ap.Resource, Action: platform.Created,
 			Desc: fmt.Sprintf("login port %s of polyctl instances", port),
 			Apply: func(ctx context.Context) (platform.Change, error) {
@@ -177,12 +175,14 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 			steps = append(steps, platform.Step{Resource: ruleRes, Action: platform.Unchanged, Desc: entryDesc(e) + ", the entry of another machine"})
 		}
 	}
-	if !req.Attach {
-		return steps, ap, nil
-	}
+	// Before any write: an instance without room for the group fails
+	// here, at create too.
 	attached, err := b.Attachment(group)
 	if err != nil {
 		return nil, ap, err
+	}
+	if !req.Attach {
+		return steps, ap, nil
 	}
 	if attached {
 		steps = append(steps, platform.Step{Resource: req.Instance, Action: platform.Unchanged, Desc: ap.Name + " already attached"})
@@ -205,9 +205,10 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 // login port off.
 const AccessFlag = "access"
 
-// AddAccessFlag registers --access on an instance create or ensure.
-func AddAccessFlag(cmd *cobra.Command, v *bool) {
-	cmd.Flags().BoolVar(v, AccessFlag, true, "open the login port to this machine's public IP (--access=false for none; default: defaults.<platform>.access)")
+// AddAccessFlag registers --access on an instance create or ensure of
+// platform id.
+func AddAccessFlag(cmd *cobra.Command, v *bool, id platform.ID) {
+	cmd.Flags().BoolVar(v, AccessFlag, true, "open SSH or RDP to this machine's public IP (default: defaults."+string(id)+".access, else true)")
 }
 
 // AccessEnabled says whether a create or ensure opens the login port:
