@@ -222,22 +222,6 @@ func flowCases() []flowCase {
 			},
 		},
 		{
-			name: "auth use: profile", setup: setupMulti, args: []string{"auth", "use"},
-			answers: []any{"b"},
-			interactive: func(t *testing.T, dir string, r flowResult, p *scriptedPicker) {
-				if cfg := loadConfig(t, filepath.Join(dir, "config.yaml")); r.err != nil || cfg.CurrentProfile != "b" {
-					t.Errorf("auth use with the profile picked: %v, current %q", r.err, cfg.CurrentProfile)
-				}
-			},
-			piped: "b\n", wantCode: ExitUsage, wantMsg: []string{"auth use: <profile> is required"},
-			complete: []string{"auth", "use", "b"},
-			completed: func(t *testing.T, dir string, r flowResult) {
-				if cfg := loadConfig(t, filepath.Join(dir, "config.yaml")); cfg.CurrentProfile != "b" {
-					t.Errorf("auth use b: current %q", cfg.CurrentProfile)
-				}
-			},
-		},
-		{
 			name: "auth logout: accounts and confirmations", setup: setupMulti, args: []string{"auth", "logout"},
 			answers: []any{[]string{"b/" + p2}, true, false},
 			interactive: func(t *testing.T, dir string, r flowResult, p *scriptedPicker) {
@@ -282,7 +266,7 @@ func flowCases() []flowCase {
 					t.Errorf("auth manage: %v, prompts %v", r.err, p.Titles())
 				}
 			},
-			piped: "q\n", wantCode: ExitUsage, wantMsg: []string{"auth manage is interactive only", "auth list", "auth use <profile>", "auth logout [platform] --profile <name>"},
+			piped: "q\n", wantCode: ExitUsage, wantMsg: []string{"auth manage is interactive only", "auth list", "auth rename <old> <new>", "auth logout [platform] --profile <name>"},
 			// Its scriptable counterparts never ask.
 			complete: []string{"auth", "list"},
 			completed: func(t *testing.T, dir string, r flowResult) {
@@ -546,7 +530,7 @@ func TestLoginReadsSeveralStdinValues(t *testing.T) {
 func TestNonInteractiveEnvInvalid(t *testing.T) {
 	_, cfgPath := setupMulti(t)
 	t.Setenv(app.EnvNonInteractive, "maybe")
-	for _, args := range [][]string{{"auth", "list"}, {"auth", "login"}, {"auth", "use"}, {"auth", "manage"}} {
+	for _, args := range [][]string{{"auth", "list"}, {"auth", "login"}, {"auth", "rename"}, {"auth", "manage"}} {
 		p := &scriptedPicker{T: t}
 		r := runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), args...)
 		if r.code != ExitUsage || len(p.Asked) != 0 {
@@ -556,7 +540,7 @@ func TestNonInteractiveEnvInvalid(t *testing.T) {
 	// The message names the variable and its value, also where the argument
 	// check runs before Init: a person on a terminal must learn why the
 	// picker did not open, not be told to pass an argument.
-	for _, args := range [][]string{{"auth", "list"}, {"auth", "login"}, {"auth", "use"}} {
+	for _, args := range [][]string{{"auth", "list"}, {"auth", "login"}, {"auth", "rename"}} {
 		for _, p := range []*scriptedPicker{nil, {T: t}} {
 			r := runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), args...)
 			if r.code != ExitUsage || r.err == nil || !strings.Contains(r.err.Error(), app.EnvNonInteractive) || !strings.Contains(r.err.Error(), `"maybe"`) || strings.Contains(r.err.Error(), "is required") {
@@ -565,7 +549,7 @@ func TestNonInteractiveEnvInvalid(t *testing.T) {
 		}
 	}
 	// Help and shell completion ask nothing: the bad value does not break them.
-	for _, args := range [][]string{{"help", "auth"}, {"completion", "zsh"}, {cobra.ShellCompRequestCmd, "auth", "use", ""}, {cobra.ShellCompNoDescRequestCmd, "auth", "use", ""}} {
+	for _, args := range [][]string{{"help", "auth"}, {"completion", "zsh"}, {cobra.ShellCompRequestCmd, "auth", "rename", ""}, {cobra.ShellCompNoDescRequestCmd, "auth", "rename", ""}} {
 		if r := runFlow(t, context.Background(), cfgPath, nil, strings.NewReader(""), args...); r.err != nil || r.code != 0 {
 			t.Errorf("%v with an invalid %s: exit %d (%v); want it to work", args, app.EnvNonInteractive, r.code, r.err)
 		}
@@ -573,8 +557,9 @@ func TestNonInteractiveEnvInvalid(t *testing.T) {
 	// The values that switch it off leave the interactive flow alone.
 	for _, off := range []string{"0", "false", "no", ""} {
 		t.Setenv(app.EnvNonInteractive, off)
-		p := &scriptedPicker{T: t, Answers: []any{"b"}}
-		if r := runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), "auth", "use"); r.err != nil || len(p.Asked) != 1 {
+		_, cfgPath := setupMulti(t)
+		p := &scriptedPicker{T: t, Answers: []any{"b", "b2"}}
+		if r := runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), "auth", "rename"); r.err != nil || len(p.Asked) != 2 {
 			t.Errorf("POLYCTL_NON_INTERACTIVE=%q: %v, prompts %v; want the profile asked for", off, r.err, p.Titles())
 		}
 	}
@@ -634,7 +619,7 @@ func TestCompletionIgnoresBadSettings(t *testing.T) {
 	_, cfgPath := setupMulti(t)
 	dir := filepath.Dir(cfgPath)
 	scripts := [][]string{{"completion", "zsh"}, {"completion", "bash"}}
-	requests := [][]string{{cobra.ShellCompRequestCmd, "auth", "use", ""}, {cobra.ShellCompNoDescRequestCmd, "dns", "list", ""}}
+	requests := [][]string{{cobra.ShellCompRequestCmd, "auth", "rename", ""}, {cobra.ShellCompNoDescRequestCmd, "dns", "list", ""}}
 	check := func(what string, extra ...string) {
 		t.Helper()
 		for _, args := range append(scripts, requests...) {

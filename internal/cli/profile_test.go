@@ -141,9 +141,6 @@ func TestAuthLoginCreatesDefaultProfile(t *testing.T) {
 	if got := accountNames(cfg); got != "default/"+string(fakePlatform) {
 		t.Fatalf("accounts = %q", got)
 	}
-	if config.DefaultProfile != "default" || cfg.CurrentProfile != "default" {
-		t.Errorf("current_profile = %q, want default", cfg.CurrentProfile)
-	}
 	acct := cfg.Profiles["default"].Platforms[fakePlatform]
 	if acct.CredentialBackend != "file" || acct.Metadata["account"] != "acct-1" || acct.LegacySecret || acct.CreatedAt.IsZero() || acct.UpdatedAt.IsZero() {
 		t.Errorf("account = %+v", acct)
@@ -155,7 +152,7 @@ func TestAuthLoginCreatesDefaultProfile(t *testing.T) {
 		t.Error("secret stored under a bare profile or platform name")
 	}
 
-	// A second platform joins the current profile instead of opening a
+	// A second platform joins the only profile instead of opening a
 	// profile of its own.
 	_, stderr, err = run(t, cfgPath, "auth", "login", string(fakePlatform2))
 	if err != nil {
@@ -168,8 +165,8 @@ func TestAuthLoginCreatesDefaultProfile(t *testing.T) {
 	if got := accountNames(cfg); got != "default/"+string(fakePlatform)+" default/"+string(fakePlatform2) {
 		t.Fatalf("accounts = %q", got)
 	}
-	if len(cfg.Profiles) != 1 || cfg.CurrentProfile != "default" {
-		t.Errorf("profiles = %d, current = %q", len(cfg.Profiles), cfg.CurrentProfile)
+	if len(cfg.Profiles) != 1 {
+		t.Errorf("profiles = %d", len(cfg.Profiles))
 	}
 	if token(t, dir, creds.Key("default", string(fakePlatform2))) != "fake" || token(t, dir, creds.Key("default", string(fakePlatform))) != "fake" {
 		t.Error("both accounts must keep their own secret")
@@ -209,9 +206,6 @@ func TestAuthLoginWithProfileFlag(t *testing.T) {
 	if got := accountNames(cfg); got != "default/"+string(fakePlatform)+" x/"+string(fakePlatform) {
 		t.Fatalf("accounts = %q", got)
 	}
-	if cfg.CurrentProfile != "default" {
-		t.Errorf("--profile must not change current_profile, got %q", cfg.CurrentProfile)
-	}
 	if cfg.Profiles["x"].Platforms[fakePlatform].Metadata["account"] != "acct-x" {
 		t.Errorf("x account = %+v", cfg.Profiles["x"].Platforms[fakePlatform])
 	}
@@ -219,17 +213,17 @@ func TestAuthLoginWithProfileFlag(t *testing.T) {
 		t.Error("secret of profile x missing")
 	}
 
-	// --profile on an empty config creates that profile and makes it current.
+	// --profile on an empty config creates that profile.
 	_, cfgPath2 := setup(t, false)
 	if _, _, err := run(t, cfgPath2, "auth", "login", string(fakePlatform2), "-p", "proj"); err != nil {
 		t.Fatal(err)
 	}
 	cfg = loadConfig(t, cfgPath2)
-	if got := accountNames(cfg); got != "proj/"+string(fakePlatform2) || cfg.CurrentProfile != "proj" {
-		t.Errorf("accounts = %q, current = %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "proj/"+string(fakePlatform2) {
+		t.Errorf("accounts = %q", got)
 	}
-	// Without --profile the next account lands in the current profile, not
-	// in "default".
+	// Without --profile the next account lands in the only profile, not in
+	// "default".
 	if _, _, err := run(t, cfgPath2, "auth", "login", string(fakePlatform)); err != nil {
 		t.Fatal(err)
 	}
@@ -295,9 +289,6 @@ func TestAuthLoginAgainUpdatesAccount(t *testing.T) {
 
 func TestAuthListRowsPerAccount(t *testing.T) {
 	_, cfgPath := setupMulti(t)
-	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err != nil {
-		t.Fatal(err)
-	}
 
 	stdout, stderr, err := run(t, cfgPath, "auth", "list")
 	if err != nil {
@@ -312,8 +303,8 @@ func TestAuthListRowsPerAccount(t *testing.T) {
 		t.Errorf("heading = %q, headers %q", stderr, lines[0])
 	}
 	want := [][]string{
-		{"*", "a", string(fakePlatform), "account=acct-a"},
-		{"*", "a", string(fakePlatform2), "account=acct-a2"},
+		{"a", string(fakePlatform), "account=acct-a"},
+		{"a", string(fakePlatform2), "account=acct-a2"},
 		{"b", string(fakePlatform2), "account=acct-b"},
 	}
 	for i, w := range want {
@@ -336,17 +327,16 @@ func TestAuthListRowsPerAccount(t *testing.T) {
 	type key struct {
 		name     string
 		platform platform.ID
-		current  bool
 		account  string
 	}
 	wantRows := []key{
-		{"a", fakePlatform, true, "acct-a"},
-		{"a", fakePlatform2, true, "acct-a2"},
-		{"b", fakePlatform2, false, "acct-b"},
+		{"a", fakePlatform, "acct-a"},
+		{"a", fakePlatform2, "acct-a2"},
+		{"b", fakePlatform2, "acct-b"},
 	}
 	for i, w := range wantRows {
 		r := rows[i]
-		if got := (key{r.Name, r.Platform, r.Current, r.Metadata["account"]}); got != w || r.Backend != "file" {
+		if got := (key{r.Name, r.Platform, r.Metadata["account"]}); got != w || r.Backend != "file" {
 			t.Errorf("row %d = %+v, want %+v", i, r, w)
 		}
 	}
@@ -354,9 +344,6 @@ func TestAuthListRowsPerAccount(t *testing.T) {
 
 func TestAuthStatusRowsPerAccount(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
-	if _, _, err := run(t, cfgPath, "auth", "use", "b"); err != nil {
-		t.Fatal(err)
-	}
 
 	stdout, stderr, err := run(t, cfgPath, "auth", "status", "-o", "json")
 	if err != nil {
@@ -372,7 +359,7 @@ func TestAuthStatusRowsPerAccount(t *testing.T) {
 	wantRefs := []config.AccountRef{{Profile: "a", Platform: fakePlatform}, {Profile: "a", Platform: fakePlatform2}, {Profile: "b", Platform: fakePlatform2}}
 	for i, ref := range wantRefs {
 		r := rows[i]
-		if r.Name != ref.Profile || r.Platform != ref.Platform || !r.OK || !r.Verified || r.Identity == nil || r.Error != "" || r.Current != (ref.Profile == "b") {
+		if r.Name != ref.Profile || r.Platform != ref.Platform || !r.OK || !r.Verified || r.Identity == nil || r.Error != "" {
 			t.Errorf("row %d = %+v, want ok %s", i, r, ref)
 		}
 		if clientOn(ref.Profile, ref.Platform).count("Verify") != 1 {
@@ -396,7 +383,7 @@ func TestAuthStatusRowsPerAccount(t *testing.T) {
 	want := [][]string{
 		{"a", string(fakePlatform), "ok", "fake-account"},
 		{"a", string(fakePlatform2), "ok", "fake-account"},
-		{"*", "b", string(fakePlatform2), "ok", "fake-account"},
+		{"b", string(fakePlatform2), "ok", "fake-account"},
 	}
 	for i, w := range want {
 		if got := strings.Fields(lines[i+1]); strings.Join(got, "|") != strings.Join(w, "|") {
@@ -444,9 +431,6 @@ func TestAuthStatusRowsPerAccount(t *testing.T) {
 
 func TestAuthLogoutPlatformRemovesOnlyThatAccount(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
-	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err != nil {
-		t.Fatal(err)
-	}
 	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform}, "one.example")
 	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform2}, "two.example")
 	seedZone(t, dir, config.AccountRef{Profile: "b", Platform: fakePlatform2}, "three.example")
@@ -494,9 +478,6 @@ func TestAuthLogoutPlatformRemovesOnlyThatAccount(t *testing.T) {
 	if got := accountNames(cfg); got != "a/"+string(fakePlatform)+" b/"+string(fakePlatform2) {
 		t.Errorf("accounts = %q", got)
 	}
-	if cfg.CurrentProfile != "a" {
-		t.Errorf("current_profile = %q, the profile still exists", cfg.CurrentProfile)
-	}
 	if token(t, dir, creds.Key("a", string(fakePlatform2))) != "" {
 		t.Error("secret of the removed account survived")
 	}
@@ -520,8 +501,8 @@ func TestAuthLogoutPlatformRemovesOnlyThatAccount(t *testing.T) {
 		t.Errorf("stderr = %q", stderr)
 	}
 	cfg = loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "b/"+string(fakePlatform2) || len(cfg.Profiles) != 1 || cfg.CurrentProfile != "" {
-		t.Errorf("accounts = %q, profiles = %d, current = %q", got, len(cfg.Profiles), cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "b/"+string(fakePlatform2) || len(cfg.Profiles) != 1 {
+		t.Errorf("accounts = %q, profiles = %d", got, len(cfg.Profiles))
 	}
 	if token(t, dir, creds.Key("a", string(fakePlatform))) != "" {
 		t.Error("secret of the last account survived")
@@ -534,9 +515,6 @@ func TestAuthLogoutPlatformRemovesOnlyThatAccount(t *testing.T) {
 
 func TestAuthLogoutProfileRemovesEveryAccount(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
-	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err != nil {
-		t.Fatal(err)
-	}
 	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform}, "one.example")
 	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform2}, "two.example")
 	seedZone(t, dir, config.AccountRef{Profile: "b", Platform: fakePlatform2}, "three.example")
@@ -549,8 +527,8 @@ func TestAuthLogoutProfileRemovesEveryAccount(t *testing.T) {
 		t.Errorf("stderr = %q", stderr)
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "b/"+string(fakePlatform2) || len(cfg.Profiles) != 1 || cfg.CurrentProfile != "" {
-		t.Errorf("accounts = %q, profiles = %d, current = %q", got, len(cfg.Profiles), cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "b/"+string(fakePlatform2) || len(cfg.Profiles) != 1 {
+		t.Errorf("accounts = %q, profiles = %d", got, len(cfg.Profiles))
 	}
 	if token(t, dir, creds.Key("a", string(fakePlatform))) != "" || token(t, dir, creds.Key("a", string(fakePlatform2))) != "" {
 		t.Error("a secret of the removed profile survived")
@@ -740,8 +718,8 @@ func TestLegacyConfigEndToEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &list); err != nil || len(list) != 2 {
 		t.Fatalf("auth list = %q, %v", stdout, err)
 	}
-	if list[0].Name != "old" || list[0].Platform != platform.Cloudflare || !list[0].Current || list[0].Metadata["account"] != "acct-old" ||
-		list[1].Name != "reg" || list[1].Platform != platform.GoDaddy || list[1].Current {
+	if list[0].Name != "old" || list[0].Platform != platform.Cloudflare || list[0].Metadata["account"] != "acct-old" ||
+		list[1].Name != "reg" || list[1].Platform != platform.GoDaddy {
 		t.Errorf("auth list rows = %+v", list)
 	}
 
@@ -767,8 +745,8 @@ func TestLegacyConfigEndToEnd(t *testing.T) {
 		t.Errorf("config was not rewritten in the current layout:\n%s", raw)
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "old/cloudflare reg/godaddy" || cfg.CurrentProfile != "old" || cfg.CredentialStore != "file" {
-		t.Errorf("accounts = %q, current = %q, store = %q", got, cfg.CurrentProfile, cfg.CredentialStore)
+	if got := accountNames(cfg); got != "old/cloudflare reg/godaddy" || cfg.CredentialStore != "file" {
+		t.Errorf("accounts = %q, store = %q", got, cfg.CredentialStore)
 	}
 	acct := cfg.Profiles["old"].Platforms[platform.Cloudflare]
 	if acct.LegacySecret || acct.Metadata["account"] != "acct-old" || acct.CredentialBackend != "file" ||
@@ -791,9 +769,8 @@ func TestLegacyConfigEndToEnd(t *testing.T) {
 	if _, _, err := run(t, cfgPath, "auth", "status"); err != nil {
 		t.Errorf("auth status after migration: %v", err)
 	}
-	// godaddy is configured in profile reg only: without --profile the login
-	// must not quietly add a second godaddy account to the current profile.
-	if _, _, err := run(t, cfgPath, "auth", "login", "godaddy"); ExitCodeFor(err) != ExitUsage {
+	// Two profiles: a login without --profile does not guess which one.
+	if _, _, err := run(t, cfgPath, "auth", "login", "godaddy"); ExitCodeFor(err) != ExitAmbiguous {
 		t.Fatalf("login of a platform held by another profile = %v (exit %d)", err, ExitCodeFor(err))
 	}
 	if got := accountNames(loadConfig(t, cfgPath)); got != "old/cloudflare reg/godaddy" {
@@ -827,7 +804,7 @@ func TestLegacyConfigOtherEntryPoints(t *testing.T) {
 
 	// Re-login of a legacy account replaces the secret and drops the bare key.
 	dir, cfgPath = writeLegacy(t)
-	if _, _, err := run(t, cfgPath, "auth", "login", "cloudflare", "--set", "token=new"); err != nil {
+	if _, _, err := run(t, cfgPath, "auth", "login", "cloudflare", "--profile", "old", "--set", "token=new"); err != nil {
 		t.Fatal(err)
 	}
 	if token(t, dir, "old") != "" || token(t, dir, creds.Key("old", "cloudflare")) != "new" {
@@ -847,8 +824,8 @@ func TestLegacyConfigOtherEntryPoints(t *testing.T) {
 		t.Error("logout left a secret of the legacy profile behind")
 	}
 	cfg = loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "reg/godaddy" || cfg.CurrentProfile != "" {
-		t.Errorf("accounts = %q, current = %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "reg/godaddy" {
+		t.Errorf("accounts = %q", got)
 	}
 	if token(t, dir, creds.Key("reg", "godaddy")) != "legacy-reg" {
 		t.Error("the other legacy profile lost its secret")
@@ -1055,7 +1032,9 @@ func TestInvalidPlatformFlagIsUsageError(t *testing.T) {
 	}
 }
 
-func TestAuthLoginRequiresProfileWhenPlatformLivesElsewhere(t *testing.T) {
+// With several profiles a login without --profile is ambiguous in a script
+// (exit code 5): nothing is guessed, whether a profile has the platform or not.
+func TestAuthLoginRequiresProfileWithSeveralProfiles(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
 	p1, p2 := string(fakePlatform), string(fakePlatform2)
 	all := "a/" + p1 + " a/" + p2 + " b/" + p2
@@ -1063,20 +1042,19 @@ func TestAuthLoginRequiresProfileWhenPlatformLivesElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// No current profile: the target would be "default", which lacks the
-	// platform while a and b have it.
-	code, stdout, stderr := mainRun(cfgPath, "auth", "login", p2)
-	if code != ExitUsage {
-		t.Fatalf("login without --profile: exit %d, want %d (stderr %q)", code, ExitUsage, stderr)
-	}
-	for _, want := range []string{"usage error", p2 + " is already configured in profile(s) a, b", "--profile <name>", "--profile default"} {
-		if !strings.Contains(stderr, want) {
-			t.Errorf("stderr lacks %q: %q", want, stderr)
+	for _, id := range []string{p1, p2} {
+		code, stdout, stderr := mainRun(cfgPath, "auth", "login", id)
+		if code != ExitAmbiguous {
+			t.Fatalf("login %s without --profile: exit %d, want %d (stderr %q)", id, code, ExitAmbiguous, stderr)
 		}
-	}
-	if stdout != "" {
-		t.Errorf("stdout = %q", stdout)
+		for _, want := range []string{"profile for the " + id + " login", "[a b]", "--profile <name>", "a new name creates that profile"} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("stderr lacks %q: %q", want, stderr)
+			}
+		}
+		if stdout != "" {
+			t.Errorf("stdout = %q", stdout)
+		}
 	}
 	if after, _ := os.ReadFile(cfgPath); !bytes.Equal(before, after) {
 		t.Errorf("a refused login rewrote the config:\n%s", after)
@@ -1084,26 +1062,17 @@ func TestAuthLoginRequiresProfileWhenPlatformLivesElsewhere(t *testing.T) {
 	if token(t, dir, creds.Key("default", p2)) != "" {
 		t.Error("a refused login stored a secret")
 	}
-
-	// The current profile lacks the platform that another profile has.
-	if _, _, err := run(t, cfgPath, "auth", "use", "b"); err != nil {
-		t.Fatal(err)
-	}
-	code, _, stderr = mainRun(cfgPath, "auth", "login", p1)
-	if code != ExitUsage || !strings.Contains(stderr, p1+" is already configured in profile(s) a;") || !strings.Contains(stderr, "--profile b") {
-		t.Errorf("login of a platform the current profile lacks: exit %d (stderr %q)", code, stderr)
-	}
 	if got := accountNames(loadConfig(t, cfgPath)); got != all {
 		t.Errorf("accounts after refused logins = %q", got)
 	}
 
-	// The current profile has the platform: plain re-authentication.
-	_, stderr, err = run(t, cfgPath, "auth", "login", p2, "--set", "token=rotated")
+	// A profile that has the platform: plain re-authentication.
+	_, stderr, err := run(t, cfgPath, "auth", "login", p2, "--profile", "b", "--set", "token=rotated")
 	if err != nil || !strings.Contains(stderr, "re-authenticating the "+p2+` account of profile "b"`) {
-		t.Fatalf("re-login of the current profile: %v (stderr %q)", err, stderr)
+		t.Fatalf("re-login of profile b: %v (stderr %q)", err, stderr)
 	}
 	if token(t, dir, creds.Key("b", p2)) != "rotated" || token(t, dir, creds.Key("a", p2)) != "secret-a/"+p2 {
-		t.Error("re-login must replace the secret of the current profile only")
+		t.Error("re-login must replace the secret of profile b only")
 	}
 
 	// --profile makes the intent explicit: add to the named profile...
@@ -1124,9 +1093,6 @@ func TestAuthLoginRequiresProfileWhenPlatformLivesElsewhere(t *testing.T) {
 	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" b/"+p1+" b/"+p2+" default/"+p2 {
 		t.Errorf("accounts = %q", got)
 	}
-	if cfg.CurrentProfile != "b" {
-		t.Errorf("current_profile = %q", cfg.CurrentProfile)
-	}
 	if token(t, dir, creds.Key("default", p2)) != "fake" || token(t, dir, creds.Key("b", p1)) != "fake" {
 		t.Error("the new accounts have no secret")
 	}
@@ -1138,9 +1104,6 @@ func TestAuthLoginRequiresProfileWhenPlatformLivesElsewhere(t *testing.T) {
 func TestAuthLogoutSavesAfterEachAccount(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
 	p1, p2 := string(fakePlatform), string(fakePlatform2)
-	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err != nil {
-		t.Fatal(err)
-	}
 	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform}, "one.example")
 	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform2}, "two.example")
 
@@ -1166,9 +1129,6 @@ func TestAuthLogoutSavesAfterEachAccount(t *testing.T) {
 	if got := accountNames(cfg); got != "a/"+p2+" b/"+p2 {
 		t.Errorf("accounts on disk after the failure = %q, want the first account gone and the second kept", got)
 	}
-	if cfg.CurrentProfile != "a" {
-		t.Errorf("current_profile = %q, profile a still exists", cfg.CurrentProfile)
-	}
 	if token(t, dir, creds.Key("a", p1)) != "" {
 		t.Error("the secret of the removed account survived")
 	}
@@ -1187,8 +1147,8 @@ func TestAuthLogoutSavesAfterEachAccount(t *testing.T) {
 		t.Fatalf("second logout: %v (stderr %q)", err, stderr)
 	}
 	cfg = loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "b/"+p2 || cfg.CurrentProfile != "" {
-		t.Errorf("accounts = %q, current = %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "b/"+p2 {
+		t.Errorf("accounts = %q", got)
 	}
 	if got := inventoryOwners(t, dir); got != "" {
 		t.Errorf("inventory = %q", got)

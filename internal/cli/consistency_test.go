@@ -23,34 +23,20 @@ import (
 
 // addHollow adds a profile without accounts, as a hand-edited config or a
 // removed last account may leave one.
-func addHollow(t *testing.T, cfgPath string, current bool) {
+func addHollow(t *testing.T, cfgPath string) {
 	t.Helper()
 	cfg := loadConfig(t, cfgPath)
 	cfg.Profiles["hollow"] = &config.Profile{Platforms: map[platform.ID]*config.Account{}}
-	if current {
-		cfg.CurrentProfile = "hollow"
-	}
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// currentRows returns the profile names of the table rows marked current.
-func currentRows(table string) []string {
-	var out []string
-	for _, line := range strings.Split(table, "\n") {
-		if f := strings.Fields(line); len(f) >= 2 && f[0] == "*" {
-			out = append(out, f[1])
-		}
-	}
-	return out
-}
-
-// A profile without accounts can be current, renamed and removed, so the
-// listing must show it, and with it the current marker.
+// A profile without accounts can be logged in to, renamed and removed, so
+// the listing must show it.
 func TestAuthListShowsProfilesWithoutAccounts(t *testing.T) {
 	_, cfgPath := setup(t, true)
-	addHollow(t, cfgPath, true)
+	addHollow(t, cfgPath)
 
 	stdout, _, err := run(t, cfgPath, "auth", "list")
 	if err != nil {
@@ -62,11 +48,8 @@ func TestAuthListShowsProfilesWithoutAccounts(t *testing.T) {
 			hollow = line
 		}
 	}
-	if f := strings.Fields(hollow); len(f) < 2 || f[0] != "*" || f[1] != "hollow" || !strings.Contains(hollow, "(no accounts)") {
+	if f := strings.Fields(hollow); len(f) < 2 || f[0] != "hollow" || !strings.Contains(hollow, "(no accounts)") {
 		t.Errorf("row of the profile without accounts = %q in:\n%s", hollow, stdout)
-	}
-	if got := currentRows(stdout); len(got) != 1 || got[0] != "hollow" {
-		t.Errorf("rows marked current = %v", got)
 	}
 
 	for _, format := range []string{"json", "yaml"} {
@@ -75,7 +58,7 @@ func TestAuthListShowsProfilesWithoutAccounts(t *testing.T) {
 			t.Fatal(err)
 		}
 		if format == "yaml" {
-			if !strings.Contains(stdout, "name: hollow\n  current: true\n") || strings.Contains(stdout, "0001-01-01") {
+			if !strings.Contains(stdout, "- name: hollow\n") || strings.Contains(stdout, "current") || strings.Contains(stdout, "0001-01-01") {
 				t.Errorf("yaml = %s", stdout)
 			}
 			continue
@@ -88,17 +71,17 @@ func TestAuthListShowsProfilesWithoutAccounts(t *testing.T) {
 			t.Fatalf("json rows = %v, want the account and the empty profile", rows)
 		}
 		acct, empty := rows[0], rows[1]
-		if acct["name"] != "a" || acct["platform"] != p1 || acct["current"] != false {
+		if _, ok := acct["current"]; ok || acct["name"] != "a" || acct["platform"] != p1 {
 			t.Errorf("account row = %v", acct)
 		}
 		// The account has no timestamp: none is printed, as in YAML.
 		if _, ok := acct["updated_at"]; ok || strings.Contains(stdout, "0001-01-01") {
 			t.Errorf("json prints a zero timestamp: %s", stdout)
 		}
-		if empty["name"] != "hollow" || empty["current"] != true {
+		if empty["name"] != "hollow" {
 			t.Errorf("empty profile row = %v", empty)
 		}
-		for _, k := range []string{"platform", "updated_at", "credential_backend"} {
+		for _, k := range []string{"platform", "updated_at", "credential_backend", "current"} {
 			if _, ok := empty[k]; ok {
 				t.Errorf("empty profile row has %q: %v", k, empty)
 			}
@@ -107,7 +90,7 @@ func TestAuthListShowsProfilesWithoutAccounts(t *testing.T) {
 
 	// Only such a profile: it is listed, not reported as nothing configured.
 	_, cfgPath = setup(t, false)
-	addHollow(t, cfgPath, false)
+	addHollow(t, cfgPath)
 	stdout, _, err = run(t, cfgPath, "auth", "list")
 	if err != nil || !strings.Contains(stdout, "hollow") || strings.Contains(stdout, "no accounts configured") {
 		t.Errorf("auth list with only an empty profile = %q, %v", stdout, err)
@@ -123,7 +106,7 @@ func TestAuthListShowsProfilesWithoutAccounts(t *testing.T) {
 // The table of `auth manage` shows what its menu can act on.
 func TestAuthManageShowsProfilesWithoutAccounts(t *testing.T) {
 	_, cfgPath := setup(t, false)
-	addHollow(t, cfgPath, true)
+	addHollow(t, cfgPath)
 	_, stderr, err, p := runPick(t, cfgPath, []any{actQuit}, "auth", "manage")
 	if err != nil {
 		t.Fatal(err)
@@ -131,51 +114,33 @@ func TestAuthManageShowsProfilesWithoutAccounts(t *testing.T) {
 	if strings.Contains(stderr, "no accounts configured") || !strings.Contains(stderr, "(no accounts)") {
 		t.Errorf("table = %q", stderr)
 	}
-	if got := currentRows(stderr); len(got) != 1 || got[0] != "hollow" {
-		t.Errorf("rows marked current = %v in %q", got, stderr)
-	}
-	if got := values(p.Asked[0].Options); got != strings.Join([]string{actUse, actLogin, actRename, actRemove, actQuit}, " ") {
+	if got := values(p.Asked[0].Options); got != strings.Join([]string{actLogin, actRename, actRemove, actQuit}, " ") {
 		t.Errorf("menu = %q", got)
 	}
 }
 
-// A current_profile that names no profile (hand-edited config) must not make
-// `auth login` create a profile of that name.
-func TestAuthLoginIgnoresStaleCurrentProfile(t *testing.T) {
+// A config.yaml written before current_profile was dropped still loads. The
+// key chooses nothing: with one profile the login goes to it, and the key
+// is gone from the file once the config is saved.
+func TestAuthLoginIgnoresAnOldCurrentProfile(t *testing.T) {
 	dir, cfgPath := setup(t, true)
-	cfg := loadConfig(t, cfgPath)
-	cfg.CurrentProfile = "ghost"
-	if err := cfg.Save(); err != nil {
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, append([]byte("current_profile: ghost\n"), raw...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	code, _, stderr := mainRun(cfgPath, "auth", "login", p2)
-	if code != ExitOK {
+	if code != ExitOK || !strings.Contains(stderr, `in profile "a"`) {
 		t.Fatalf("auth login: exit %d (stderr %q)", code, stderr)
 	}
-	if !strings.Contains(stderr, `the current profile "ghost" does not exist`) || !strings.Contains(stderr, `in profile "default"`) {
-		t.Errorf("stderr = %q", stderr)
+	cfg := loadConfig(t, cfgPath)
+	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2 {
+		t.Errorf("accounts = %q, want the account in the only profile", got)
 	}
-	cfg = loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "a/"+p1+" default/"+p2 {
-		t.Errorf("accounts = %q, want the account in profile default and no profile ghost", got)
-	}
-	if cfg.CurrentProfile != "default" {
-		t.Errorf("current_profile = %q, want the stale value replaced by default", cfg.CurrentProfile)
-	}
-	if token(t, dir, creds.Key("ghost", p2)) != "" || token(t, dir, creds.Key("default", p2)) != "fake" {
-		t.Error("the secret was stored under the stale name")
-	}
-
-	// With --profile the name is the user's choice, stale current or not.
-	cfg.CurrentProfile = "ghost"
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, stderr := mainRun(cfgPath, "auth", "login", p2, "--profile", "ghost"); code != ExitOK || strings.Contains(stderr, "does not exist") {
-		t.Fatalf("auth login --profile ghost: exit %d (stderr %q)", code, stderr)
-	}
-	if cfg = loadConfig(t, cfgPath); cfg.Profiles["ghost"] == nil || cfg.CurrentProfile != "ghost" {
-		t.Errorf("profiles = %v, current = %q", cfg.ProfileNames(), cfg.CurrentProfile)
+	if token(t, dir, creds.Key("ghost", p2)) != "" || token(t, dir, creds.Key("a", p2)) != "fake" {
+		t.Error("the secret was stored under another name")
 	}
 }
 
@@ -219,11 +184,10 @@ func TestFailedSaveIsUndoneInMemory(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return loginAccount(ctx, rt, prov, profile, true, map[string]string{"token": "new", "account": "changed"})
+			return loginAccount(ctx, rt, prov, profile, map[string]string{"token": "new", "account": "changed"})
 		}
 	}
 	for name, change := range map[string]func(*app.Runtime) error{
-		"use":                  func(rt *app.Runtime) error { return useProfile(rt, "b") },
 		"remove empty profile": func(rt *app.Runtime) error { return removeEmptyProfile(rt, "hollow") },
 		"remove account": func(rt *app.Runtime) error {
 			return removeAccount(ctx, rt, config.AccountRef{Profile: "a", Platform: fakePlatform2}, false)
@@ -237,7 +201,7 @@ func TestFailedSaveIsUndoneInMemory(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, cfgPath := setupMulti(t)
-			addHollow(t, cfgPath, true)
+			addHollow(t, cfgPath)
 			before, err := os.ReadFile(cfgPath)
 			if err != nil {
 				t.Fatal(err)
@@ -263,8 +227,8 @@ func TestFailedSaveIsUndoneInMemory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := accountNames(cfg), "a/"+p1+" a/"+p2+" b/"+p2; got != want || cfg.CurrentProfile != "hollow" || cfg.Profiles["hollow"] == nil {
-				t.Errorf("config in memory: accounts %q, current %q, profiles %v", got, cfg.CurrentProfile, cfg.ProfileNames())
+			if got, want := accountNames(cfg), "a/"+p1+" a/"+p2+" b/"+p2; got != want || cfg.Profiles["hollow"] == nil {
+				t.Errorf("config in memory: accounts %q, profiles %v", got, cfg.ProfileNames())
 			}
 			// The next save writes exactly what the file held before.
 			if err := cfg.Save(); err != nil {
@@ -284,31 +248,28 @@ func TestFailedSaveIsUndoneInMemory(t *testing.T) {
 }
 
 // In `auth manage` a failed action must not be shown as done.
-func TestAuthManageDoesNotShowAFailedSwitch(t *testing.T) {
+func TestAuthManageDoesNotShowAFailedRename(t *testing.T) {
 	_, cfgPath := setupMulti(t)
-	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err != nil {
-		t.Fatal(err)
-	}
 	var restore func()
 	_, stderr, err, _ := runPick(t, cfgPath, []any{
-		actUse,
+		actRename,
 		// The config becomes unwritable while the profile list is open, and
 		// writable again while the menu is shown the next time.
-		then{Do: func() { restore = breakSaves(t, cfgPath) }, Answer: "b"},
+		then{Do: func() { restore = breakSaves(t, cfgPath) }, Answer: "b"}, "b2",
 		then{Do: func() { restore() }, Answer: actQuit},
 	}, "auth", "manage")
 	if err != nil {
 		t.Fatalf("auth manage: %v (stderr %q)", err, stderr)
 	}
 	i := strings.Index(stderr, "error: save config")
-	if i < 0 || strings.Contains(stderr, `current profile set to "b"`) {
+	if i < 0 || strings.Contains(stderr, `renamed to "b2"`) {
 		t.Fatalf("stderr = %q, want the failed save reported", stderr)
 	}
-	if got := currentRows(stderr[i:]); len(got) != 2 || got[0] != "a" || got[1] != "a" {
-		t.Errorf("rows marked current after the failed switch = %v in %q", got, stderr[i:])
+	if tail := stderr[i:]; strings.Contains(tail, "b2") || !strings.Contains(tail, "acct-b") {
+		t.Errorf("table after the failed rename = %q", tail)
 	}
-	if cfg := loadConfig(t, cfgPath); cfg.CurrentProfile != "a" {
-		t.Errorf("current_profile on disk = %q", cfg.CurrentProfile)
+	if got := accountNames(loadConfig(t, cfgPath)); got != "a/"+p1+" a/"+p2+" b/"+p2 {
+		t.Errorf("accounts on disk = %q", got)
 	}
 }
 
@@ -318,10 +279,9 @@ func TestAuthManageDoesNotShowAFailedSwitch(t *testing.T) {
 func TestAuthManageKeepsChangesOfOtherProcesses(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
 	elsewhere := func() {
-		// What `auth login` and `auth use` in another terminal do.
+		// What `auth login` in another terminal does.
 		cfg := loadConfig(t, cfgPath)
 		cfg.Profiles["added"] = &config.Profile{Platforms: map[platform.ID]*config.Account{fakePlatform: {CredentialBackend: "file"}}}
-		cfg.CurrentProfile = "added"
 		if err := cfg.Save(); err != nil {
 			t.Fatal(err)
 		}
@@ -340,8 +300,8 @@ func TestAuthManageKeepsChangesOfOtherProcesses(t *testing.T) {
 		t.Errorf("stderr = %q", stderr)
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" added/"+p1+" b2/"+p2 || cfg.CurrentProfile != "added" {
-		t.Errorf("accounts = %q, current = %q; the other process's changes were lost", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" added/"+p1+" b2/"+p2 {
+		t.Errorf("accounts = %q; the other process's changes were lost", got)
 	}
 	// The profile list offered for the rename already shows the new profile.
 	if got := values(p.Find("Rename which profile?").Options); got != "a added b" {
@@ -360,7 +320,7 @@ func TestAuthManageKeepsChangesOfOtherProcesses(t *testing.T) {
 		}
 	}
 	_, stderr, err, _ = runPick(t, cfgPath, []any{
-		actUse, then{Do: removeB, Answer: "b"},
+		actRename, then{Do: removeB, Answer: "b"}, "b3",
 		actQuit,
 	}, "auth", "manage")
 	if err != nil {
@@ -370,8 +330,8 @@ func TestAuthManageKeepsChangesOfOtherProcesses(t *testing.T) {
 		t.Errorf("stderr = %q, want the save refused", stderr)
 	}
 	cfg = loadConfig(t, cfgPath)
-	if _, ok := cfg.Profiles["b"]; ok || cfg.Profiles["added"] == nil || cfg.CurrentProfile == "b" {
-		t.Errorf("profiles = %v, current = %q; the other process's changes were undone", cfg.ProfileNames(), cfg.CurrentProfile)
+	if _, ok := cfg.Profiles["b"]; ok || cfg.Profiles["added"] == nil {
+		t.Errorf("profiles = %v; the other process's changes were undone", cfg.ProfileNames())
 	}
 	// The table drawn after the error comes from the file again.
 	if tail := stderr[strings.Index(stderr, "error: save config"):]; !strings.Contains(tail, "added") || strings.Contains(tail, "acct-b") {
@@ -503,7 +463,6 @@ func TestAuthLoginKeepsConcurrentConfigChanges(t *testing.T) {
 		cfg.Profiles["other"] = &config.Profile{Platforms: map[platform.ID]*config.Account{
 			fakePlatform2: {CredentialBackend: "file"},
 		}}
-		cfg.CurrentProfile = "other"
 		if err := cfg.Save(); err != nil {
 			t.Error(err)
 		}
@@ -516,9 +475,6 @@ func TestAuthLoginKeepsConcurrentConfigChanges(t *testing.T) {
 	cfg := loadConfig(t, cfgPath)
 	if _, err := cfg.Account("other", fakePlatform2); err != nil {
 		t.Errorf("the profile saved by the other process is gone: %v", err)
-	}
-	if cfg.CurrentProfile != "other" {
-		t.Errorf("current_profile = %q, want the other process's choice kept", cfg.CurrentProfile)
 	}
 	if a, err := cfg.Account("fresh", fakePlatform); err != nil || a.Metadata["account"] != "acct-fresh" {
 		t.Errorf("the new account was not saved: %+v, %v", a, err)
@@ -754,7 +710,9 @@ func TestRemoveAccountChecksForChangesFirst(t *testing.T) {
 	if _, err := rt.Creds(); err != nil {
 		t.Fatal(err)
 	}
-	otherProcessSaves(t, cfgPath, func(cfg *config.Config) { cfg.CurrentProfile = "b" })
+	otherProcessSaves(t, cfgPath, func(cfg *config.Config) {
+		cfg.Profiles["c"] = &config.Profile{Platforms: map[platform.ID]*config.Account{}}
+	})
 
 	err := removeAccount(context.Background(), rt, ref, false)
 	if !errors.Is(err, config.ErrChanged) || !strings.Contains(err.Error(), "nothing was removed") || strings.Contains(err.Error(), "nothing was saved") {
@@ -767,8 +725,8 @@ func TestRemoveAccountChecksForChangesFirst(t *testing.T) {
 		t.Errorf("the cached resources were purged: owners %q", got)
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" b/"+p2 || cfg.CurrentProfile != "b" {
-		t.Errorf("config on disk: accounts %q, current %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" b/"+p2 {
+		t.Errorf("config on disk: accounts %q", got)
 	}
 
 	// With the config read again the same removal goes through.
@@ -779,8 +737,8 @@ func TestRemoveAccountChecksForChangesFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg = loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "a/"+p1+" b/"+p2 || cfg.CurrentProfile != "b" || token(t, dir, creds.Key("a", p2)) != "" {
-		t.Errorf("after the retry: accounts %q, current %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "a/"+p1+" b/"+p2 || token(t, dir, creds.Key("a", p2)) != "" {
+		t.Errorf("after the retry: accounts %q", got)
 	}
 }
 
@@ -820,10 +778,9 @@ func TestAuthLogoutOnAConfigChangedSinceStart(t *testing.T) {
 // nothing is half removed by a refused save.
 func TestInteractiveRemovalAfterAChangeDuringThePrompts(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
-	addHollow(t, cfgPath, false)
+	addHollow(t, cfgPath)
 	change := func() {
 		otherProcessSaves(t, cfgPath, func(cfg *config.Config) {
-			cfg.CurrentProfile = "b"
 			// One chosen account and the chosen empty profile are gone.
 			delete(cfg.Profiles["a"].Platforms, fakePlatform)
 			delete(cfg.Profiles, "hollow")
@@ -882,8 +839,8 @@ func TestAuthRenameLegacyAccountWithoutSecret(t *testing.T) {
 		t.Fatalf("auth rename: exit %d (stderr %q)", code, stderr)
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "found/"+p1 || cfg.CurrentProfile != "found" || cfg.Profiles["found"].Platforms[fakePlatform].LegacySecret {
-		t.Errorf("accounts %q, current %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "found/"+p1 || cfg.Profiles["found"].Platforms[fakePlatform].LegacySecret {
+		t.Errorf("accounts %q", got)
 	}
 	if token(t, dir, creds.Key("found", p1)) != "" || token(t, dir, "lost") != "" {
 		t.Error("a secret appeared")
@@ -1006,12 +963,11 @@ func TestAuthManageNothingToDoIsANote(t *testing.T) {
 	empty := func() {
 		otherProcessSaves(t, cfgPath, func(cfg *config.Config) {
 			cfg.Profiles = map[string]*config.Profile{}
-			cfg.CurrentProfile = ""
 		})
 	}
 	stdout, stderr, err, p := runPick(t, cfgPath, []any{
 		then{Do: hollow, Answer: actDetails},
-		then{Do: empty, Answer: actUse},
+		then{Do: empty, Answer: actRename},
 		actQuit,
 	}, "auth", "manage")
 	if err != nil || stdout != "" {

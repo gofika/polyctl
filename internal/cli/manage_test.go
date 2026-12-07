@@ -115,12 +115,10 @@ func TestNonInteractiveNeverPrompts(t *testing.T) {
 		want string
 	}{
 		{[]string{"auth", "manage"}, "auth manage is interactive only"},
-		{[]string{"auth", "use"}, "auth use: <profile> is required"},
 		{[]string{"auth", "login"}, "auth login: <platform> is required (one of: "},
 		{[]string{"auth", "logout"}, "--profile <name> is required"},
 		{[]string{"auth", "logout", p1}, "--profile <name> is required"},
 		{[]string{"auth", "logout", "--yes"}, "--profile <name> is required"},
-		{[]string{"auth", "use", "a", "b"}, "accepts 1 arg(s), received 2"},
 		{[]string{"auth", "login", p1, p2}, "accepts 1 arg(s), received 2"},
 		{[]string{"auth", "rename", "a"}, "accepts 2 arg(s), received 1"},
 	} {
@@ -130,7 +128,7 @@ func TestNonInteractiveNeverPrompts(t *testing.T) {
 		}
 	}
 	_, _, stderr := mainRun(cfgPath, "auth", "manage")
-	for _, alt := range []string{"auth list", "auth use <profile>", "auth login <platform>", "auth status", "auth rename <old> <new>", "auth logout [platform] --profile <name>"} {
+	for _, alt := range []string{"auth list", "auth login <platform>", "auth status", "auth rename <old> <new>", "auth logout [platform] --profile <name>"} {
 		if !strings.Contains(stderr, alt) {
 			t.Errorf("the auth manage usage error does not name %q: %q", alt, stderr)
 		}
@@ -151,59 +149,14 @@ func TestNonInteractiveNeverPrompts(t *testing.T) {
 // consulted when the arguments are complete.
 func TestInteractiveOnlyWhenArgumentMissing(t *testing.T) {
 	_, cfgPath := setupMulti(t)
-	if _, stderr, err, _ := runPick(t, cfgPath, nil, "auth", "use", "b"); err != nil || !strings.Contains(stderr, `current profile set to "b"`) {
-		t.Errorf("auth use b: %v (stderr %q)", err, stderr)
-	}
 	if _, stderr, err, _ := runPick(t, cfgPath, nil, "auth", "login", p1, "--profile", "b"); err != nil || !strings.Contains(stderr, "logged in to") {
 		t.Errorf("auth login: %v (stderr %q)", err, stderr)
 	}
 	if _, stderr, err, _ := runPick(t, cfgPath, nil, "auth", "logout", p1, "--profile", "b"); err != nil || !strings.Contains(stderr, "account removed") {
 		t.Errorf("auth logout: %v (stderr %q)", err, stderr)
 	}
-	if _, _, err, _ := runPick(t, cfgPath, nil, "auth", "use", "a", "b"); ExitCodeFor(err) != ExitUsage {
-		t.Errorf("auth use with two arguments = %v, want a usage error", err)
-	}
-}
-
-func TestAuthUsePicksProfile(t *testing.T) {
-	_, cfgPath := setupMulti(t)
-	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err != nil {
-		t.Fatal(err)
-	}
-	stdout, stderr, err, p := runPick(t, cfgPath, []any{"b"}, "auth", "use")
-	if err != nil || stdout != "" || !strings.Contains(stderr, `current profile set to "b"`) {
-		t.Fatalf("auth use: %v (stdout %q, stderr %q)", err, stdout, stderr)
-	}
-	q := p.Asked[0]
-	if q.Kind != "select" || values(q.Options) != "a b" || q.Default != "a" {
-		t.Errorf("prompt = %+v, want a select of a and b with the current profile preselected", q)
-	}
-	if !strings.Contains(q.Options[0].Label, p1) || !strings.Contains(q.Options[0].Label, "[current]") {
-		t.Errorf("label of the current profile = %q", q.Options[0].Label)
-	}
-	if got := loadConfig(t, cfgPath).CurrentProfile; got != "b" {
-		t.Errorf("current_profile = %q, want b", got)
-	}
-
-	// Leaving the prompt changes nothing and is not an error.
-	stdout, stderr, err, _ = runPick(t, cfgPath, []any{abort{}}, "auth", "use")
-	if err != nil || stdout != "" || strings.TrimSpace(stderr) != "cancelled" {
-		t.Errorf("aborted auth use: %v (stdout %q, stderr %q)", err, stdout, stderr)
-	}
-	if got := loadConfig(t, cfgPath).CurrentProfile; got != "b" {
-		t.Errorf("current_profile after an abort = %q, want b", got)
-	}
-}
-
-func TestAuthUsePickWithoutProfiles(t *testing.T) {
-	_, cfgPath := setup(t, false)
-	stdout, _, err, p := runPick(t, cfgPath, nil, "auth", "use")
-	if !errors.Is(err, errNothingToDo) || ExitCodeFor(err) != ExitOK || stdout != "" ||
-		err.Error() != "nothing to do: no profiles configured (run `polyctl auth login <platform> [--profile <name>]`)" {
-		t.Errorf("auth use without profiles = %v (exit %d, stdout %q), want nothing to do", err, ExitCodeFor(err), stdout)
-	}
-	if len(p.Asked) != 0 {
-		t.Errorf("prompted with nothing to choose: %v", p.Titles())
+	if _, _, err, _ := runPick(t, cfgPath, nil, "auth", "rename", "a", "b", "c"); ExitCodeFor(err) != ExitUsage {
+		t.Errorf("auth rename with three arguments = %v, want a usage error", err)
 	}
 }
 
@@ -227,8 +180,8 @@ func TestAuthLoginPicksPlatform(t *testing.T) {
 		t.Errorf("label of %s = %q, want the provider display name", p2, label)
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "default/"+p2 || cfg.CurrentProfile != "default" {
-		t.Errorf("accounts = %q, current = %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "default/"+p2 {
+		t.Errorf("accounts = %q", got)
 	}
 	if cfg.Profiles["default"].Platforms[fakePlatform2].Metadata["account"] != "acct-x" {
 		t.Error("--set options were not passed to the login flow")
@@ -237,34 +190,39 @@ func TestAuthLoginPicksPlatform(t *testing.T) {
 		t.Error("the secret was not stored")
 	}
 
-	// The normal rules still apply after the choice: p2 now lives in
-	// "default" only, so another profile needs --profile.
+	// One profile: the next login goes to it without a question.
+	if _, _, err, pk := runPick(t, cfgPath, []any{p1}, "auth", "login"); err != nil || len(pk.Asked) != 1 {
+		t.Fatalf("login with one profile = %v, asked %v", err, pk.Titles())
+	}
+	if got := accountNames(loadConfig(t, cfgPath)); got != "default/"+p1+" default/"+p2 {
+		t.Errorf("accounts after the login with one profile = %q", got)
+	}
+	// Several profiles: the interactive flow lists them and "New
+	// profile..."; leaving the question logs in nowhere.
 	if _, _, err := run(t, cfgPath, "auth", "login", p1, "--profile", "other"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := run(t, cfgPath, "auth", "use", "other"); err != nil {
-		t.Fatal(err)
-	}
-	// The interactive flow asks where the login goes: re-authenticate it
-	// in default, add another account to the current profile, or a new
-	// profile; leaving the question logs in nowhere.
 	_, stderr, err, pk := runPick(t, cfgPath, []any{p2, abort{}}, "auth", "login")
 	if err != nil || strings.TrimSpace(stderr) != "cancelled" {
-		t.Errorf("login of a platform that lives elsewhere = %v (stderr %q)", err, stderr)
+		t.Errorf("login with two profiles = %v (stderr %q)", err, stderr)
 	}
-	if a := pk.Find(p2 + " is already configured in profile(s) default"); values(a.Options) != "default other /new" || a.Default != "default" {
+	if a := pk.Find("Log in to " + p2 + " in which profile?"); values(a.Options) != "default other /new" || a.Default != "" {
 		t.Errorf("login target options %+v (default %q)", a.Options, a.Default)
+	}
+	// The profile picked: a re-login there, or a first login.
+	if _, stderr, err, _ := runPick(t, cfgPath, []any{p2, "other"}, "auth", "login"); err != nil || !strings.Contains(stderr, `in profile "other"`) {
+		t.Fatalf("login into the profile picked: %v (stderr %q)", err, stderr)
 	}
 	// A new profile: its name is checked as it is typed.
 	if _, _, err, _ := runPick(t, cfgPath, []any{p2, prompttest.Label("New profile"), "default", "fresh"}, "auth", "login"); err != nil {
 		t.Fatalf("login into a new profile: %v", err)
 	}
-	if got := accountNames(loadConfig(t, cfgPath)); !strings.Contains(got, "fresh/"+p2) {
-		t.Errorf("accounts after the login into a new profile = %q", got)
+	if got := accountNames(loadConfig(t, cfgPath)); !strings.Contains(got, "fresh/"+p2) || !strings.Contains(got, "other/"+p2) {
+		t.Errorf("accounts after the logins = %q", got)
 	}
-	// Non-interactive: unchanged.
-	if _, _, err := run(t, cfgPath, "auth", "login", p2); ExitCodeFor(err) != ExitUsage || !strings.Contains(err.Error(), "already configured in profile(s)") {
-		t.Errorf("non-interactive login of a platform that lives elsewhere = %v, want the usage error", err)
+	// Non-interactive: exit code 5 naming the profiles and --profile.
+	if _, _, err := run(t, cfgPath, "auth", "login", p2); ExitCodeFor(err) != ExitAmbiguous || !strings.Contains(err.Error(), "[default fresh other]") || !strings.Contains(err.Error(), "--profile") {
+		t.Errorf("non-interactive login with several profiles = %v, want exit code 5", err)
 	}
 
 	_, stderr, err, _ = runPick(t, cfgPath, []any{abort{}}, "auth", "login")
@@ -275,9 +233,6 @@ func TestAuthLoginPicksPlatform(t *testing.T) {
 
 func TestAuthLogoutPicksAccounts(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
-	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err != nil {
-		t.Fatal(err)
-	}
 	for _, ref := range loadConfig(t, cfgPath).Accounts("") {
 		seedZone(t, dir, ref, strings.ReplaceAll(ref.String(), "/", "-")+".example")
 	}
@@ -330,8 +285,8 @@ func TestAuthLogoutPicksAccounts(t *testing.T) {
 		t.Errorf("stderr = %q", stderr)
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "a/"+p1+" b/"+p2 || cfg.CurrentProfile != "a" {
-		t.Errorf("accounts = %q, current = %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "a/"+p1+" b/"+p2 {
+		t.Errorf("accounts = %q", got)
 	}
 	if token(t, dir, creds.Key("a", p2)) != "" || token(t, dir, creds.Key("a", p1)) == "" {
 		t.Error("exactly the secret of the removed account must be gone")
@@ -341,7 +296,7 @@ func TestAuthLogoutPicksAccounts(t *testing.T) {
 	}
 
 	// A platform argument narrows the list; answering yes keeps the inventory.
-	// Removing the last account removes the (current) profile too.
+	// Removing the last account removes the profile too.
 	_, stderr, err, p = runPick(t, cfgPath, []any{[]string{"a/" + p1}, true, true}, "auth", "logout", p1)
 	if err != nil {
 		t.Fatalf("logout %s: %v (stderr %q)", p1, err, stderr)
@@ -349,12 +304,12 @@ func TestAuthLogoutPicksAccounts(t *testing.T) {
 	if got := values(p.Find(removeTitle).Options); got != "a/"+p1 {
 		t.Errorf("options with a platform argument = %q", got)
 	}
-	if !strings.Contains(stderr, "profile  a (the current profile)") || !strings.Contains(stderr, `profile "a" removed`) {
+	if !strings.Contains(stderr, "profile  a\n") || !strings.Contains(stderr, `profile "a" removed`) {
 		t.Errorf("stderr = %q", stderr)
 	}
 	cfg = loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "b/"+p2 || cfg.CurrentProfile != "" {
-		t.Errorf("accounts = %q, current = %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "b/"+p2 {
+		t.Errorf("accounts = %q", got)
 	}
 	if got := inventoryOwners(t, dir); got != "a/"+p1+" b/"+p2 {
 		t.Errorf("inventory = %q, want the rows of a/%s kept", got, p1)
@@ -421,7 +376,6 @@ func TestAuthLogoutPicksEmptyProfile(t *testing.T) {
 	_, cfgPath := setup(t, true)
 	cfg := loadConfig(t, cfgPath)
 	cfg.Profiles["hollow"] = &config.Profile{Platforms: map[platform.ID]*config.Account{}}
-	cfg.CurrentProfile = "hollow"
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -436,25 +390,20 @@ func TestAuthLogoutPicksEmptyProfile(t *testing.T) {
 		t.Errorf("prompts = %v, want no inventory question for a profile without accounts", p.Titles())
 	}
 	cfg = loadConfig(t, cfgPath)
-	if _, ok := cfg.Profiles["hollow"]; ok || cfg.CurrentProfile != "" || accountNames(cfg) != "a/"+p1 {
-		t.Errorf("profiles = %v, current = %q", cfg.ProfileNames(), cfg.CurrentProfile)
+	if _, ok := cfg.Profiles["hollow"]; ok || accountNames(cfg) != "a/"+p1 {
+		t.Errorf("profiles = %v", cfg.ProfileNames())
 	}
 }
 
 // TestAuthManageMenu walks through every action of the menu in one session.
 func TestAuthManageMenu(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
-	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err != nil {
-		t.Fatal(err)
-	}
 	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform2}, "two.example")
 	seedZone(t, dir, config.AccountRef{Profile: "b", Platform: fakePlatform2}, "bee.example")
 
 	stdout, stderr, err, p := runPick(t, cfgPath, []any{
 		actDetails, "a/" + p2,
-		actUse, "b",
-		// p1 lives in profile a only; the profile is chosen explicitly, so
-		// the "configured in another profile" guard must not fire.
+		// p1 lives in profile a only; the menu asks for the profile.
 		actLogin, p1, "b",
 		actLogin, p1, newProfileValue, "bad name", "a", "c",
 		actVerify, []string{"b/" + p2},
@@ -474,18 +423,17 @@ func TestAuthManageMenu(t *testing.T) {
 	}
 
 	menu := p.Find(menuTitle)
-	if got := values(menu.Options); got != strings.Join([]string{actDetails, actUse, actLogin, actVerify, actRename, actRemove, actQuit}, " ") {
+	if got := values(menu.Options); got != strings.Join([]string{actDetails, actLogin, actVerify, actRename, actRemove, actQuit}, " ") {
 		t.Errorf("menu = %q", got)
 	}
-	if n := strings.Count(stderr, "PROFILE  PLATFORM"); n < 9 {
-		t.Errorf("the account table was printed %d times, want once per menu (9) plus the status tables", n)
+	if n := strings.Count(stderr, "PROFILE  PLATFORM"); n < 8 {
+		t.Errorf("the account table was printed %d times, want once per menu (8) plus the status tables", n)
 	}
 
 	// Details.
 	for _, want := range []string{
 		"Profile              a\n",
 		"Platform             Fake Registrar (" + p2 + ")",
-		"Current profile      yes",
 		"Credential store     file",
 		"Credentials present  yes",
 		"Created              unknown",
@@ -500,17 +448,13 @@ func TestAuthManageMenu(t *testing.T) {
 		t.Error("details printed a secret")
 	}
 
-	// Switch.
-	if q := p.Find("Switch to which profile?"); q.Default != "a" || values(q.Options) != "a b" {
-		t.Errorf("switch prompt = %+v", q)
-	}
-	if !strings.Contains(stderr, `current profile set to "b"`) {
-		t.Errorf("stderr lacks the switch: %q", stderr)
+	if strings.Contains(stderr, "Current profile") {
+		t.Errorf("details name a current profile:\n%s", stderr)
 	}
 
 	// Logins.
-	q := p.Find("Add the account to which profile?")
-	if values(q.Options) != "a b "+newProfileValue || q.Default != "b" {
+	q := p.Find("Log in to " + p1 + " in which profile?")
+	if values(q.Options) != "a b "+newProfileValue || q.Default != "" {
 		t.Errorf("target profile prompt = %+v", q)
 	}
 	for _, want := range []string{`logged in to Fake DNS in profile "b"`, `logged in to Fake DNS in profile "c"`} {
@@ -549,9 +493,6 @@ func TestAuthManageMenu(t *testing.T) {
 	cfg := loadConfig(t, cfgPath)
 	if got := accountNames(cfg); got != "a/"+p1+" b2/"+p1+" b2/"+p2 {
 		t.Errorf("accounts = %q", got)
-	}
-	if cfg.CurrentProfile != "b2" {
-		t.Errorf("current_profile = %q, want b2 (it followed the rename)", cfg.CurrentProfile)
 	}
 	for key, want := range map[string]string{
 		creds.Key("a", p1):  "secret",
@@ -602,8 +543,8 @@ func TestAuthManageEmptyConfig(t *testing.T) {
 		}
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "default/"+p1 || cfg.CurrentProfile != "default" {
-		t.Errorf("accounts = %q, current = %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "default/"+p1 {
+		t.Errorf("accounts = %q", got)
 	}
 	if token(t, dir, creds.Key("default", p1)) != "fake" {
 		t.Error("the secret was not stored")
@@ -624,7 +565,7 @@ func TestAuthManageAbortAndErrors(t *testing.T) {
 
 	// Leaving a prompt of an action returns to the menu.
 	_, stderr, err, p := runPick(t, cfgPath, []any{
-		actUse, abort{},
+		actRename, abort{},
 		actRename, "a", abort{},
 		actLogin, p1, abort{},
 		actLogin, p1, newProfileValue, abort{},
@@ -646,8 +587,8 @@ func TestAuthManageAbortAndErrors(t *testing.T) {
 		t.Errorf("the menu was shown %d times, want 8", menus)
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" b/"+p2 || cfg.CurrentProfile != "" {
-		t.Errorf("aborted actions changed the config: accounts %q, current %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" b/"+p2 {
+		t.Errorf("aborted actions changed the config: accounts %q", got)
 	}
 
 	// A failing action is reported and the menu goes on. The inventory
@@ -656,7 +597,7 @@ func TestAuthManageAbortAndErrors(t *testing.T) {
 	_, stderr, err, _ = runPick(t, cfgPath, []any{
 		actDetails, "a/" + p1,
 		actRemove, []string{"a/" + p1}, true, false,
-		actUse, "b",
+		actLogin, p1, "b",
 		actQuit,
 	}, "auth", "manage")
 	if err != nil {
@@ -666,8 +607,8 @@ func TestAuthManageAbortAndErrors(t *testing.T) {
 		t.Errorf("%d errors reported, want 2: %q", n, stderr)
 	}
 	cfg = loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" b/"+p2 || cfg.CurrentProfile != "b" {
-		t.Errorf("accounts %q, current %q; want nothing removed and b current", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" b/"+p1+" b/"+p2 {
+		t.Errorf("accounts %q; want nothing removed and the login into b done", got)
 	}
 	if token(t, dir, creds.Key("a", p1)) == "" {
 		t.Error("the failed removal deleted the secret")
@@ -688,21 +629,17 @@ func TestAuthManageDetailsSingleAccount(t *testing.T) {
 	if len(p.Asked) != 2 {
 		t.Errorf("prompts = %v, want only the two menus", p.Titles())
 	}
-	for _, want := range []string{"Current profile      no", "Credentials present  no", "Cached resources     none (never synced)"} {
+	for _, want := range []string{"Credentials present  no", "Cached resources     none (never synced)"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("details lack %q in:\n%s", want, stderr)
 		}
 	}
 }
 
-// seedRename prepares setupMulti with inventory rows for every account and
-// profile a as the current one.
+// seedRename prepares setupMulti with inventory rows for every account.
 func seedRename(t *testing.T) (dir, cfgPath string) {
 	t.Helper()
 	dir, cfgPath = setupMulti(t)
-	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err != nil {
-		t.Fatal(err)
-	}
 	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform}, "one.example")
 	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform2}, "two.example")
 	seedZone(t, dir, config.AccountRef{Profile: "b", Platform: fakePlatform2}, "bee.example")
@@ -744,9 +681,6 @@ func TestAuthRename(t *testing.T) {
 	if got := accountNames(cfg); got != "acme/"+p1+" acme/"+p2+" b/"+p2 {
 		t.Errorf("accounts = %q", got)
 	}
-	if cfg.CurrentProfile != "acme" {
-		t.Errorf("current_profile = %q, want it to follow the rename", cfg.CurrentProfile)
-	}
 	after := cfg.Profiles["acme"].Platforms[fakePlatform2]
 	if !reflect.DeepEqual(after.Metadata, before.Metadata) || after.CredentialBackend != "file" {
 		t.Errorf("account after the rename = %+v, before = %+v", after, before)
@@ -782,13 +716,13 @@ func TestAuthRename(t *testing.T) {
 		t.Errorf("status of the renamed profile: %v (stderr %q)", err, stderr)
 	}
 
-	// A profile that is not current leaves current_profile alone.
+	// Another profile is renamed on its own.
 	if _, _, err := run(t, cfgPath, "auth", "rename", "b", "bee"); err != nil {
 		t.Fatal(err)
 	}
 	cfg = loadConfig(t, cfgPath)
-	if cfg.CurrentProfile != "acme" || accountNames(cfg) != "acme/"+p1+" acme/"+p2+" bee/"+p2 {
-		t.Errorf("accounts = %q, current = %q", accountNames(cfg), cfg.CurrentProfile)
+	if accountNames(cfg) != "acme/"+p1+" acme/"+p2+" bee/"+p2 {
+		t.Errorf("accounts = %q", accountNames(cfg))
 	}
 }
 
@@ -872,8 +806,8 @@ func TestAuthRenameRefusesLegacySecret(t *testing.T) {
 		}
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "old/"+p1 || cfg.CurrentProfile != "old" {
-		t.Errorf("accounts = %q, current = %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "old/"+p1 {
+		t.Errorf("accounts = %q", got)
 	}
 	if !cfg.Profiles["old"].Platforms[fakePlatform].LegacySecret {
 		t.Error("the legacy mark was dropped")
@@ -969,8 +903,8 @@ func TestAuthRenameRollsBackWhenSaveFails(t *testing.T) {
 		t.Fatalf("rename with a config that cannot be saved = %v", err)
 	}
 	cfg, _ := rt.Config()
-	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" b/"+p2 || cfg.CurrentProfile != "a" {
-		t.Errorf("config in memory: accounts %q, current %q", got, cfg.CurrentProfile)
+	if got := accountNames(cfg); got != "a/"+p1+" a/"+p2+" b/"+p2 {
+		t.Errorf("config in memory: accounts %q", got)
 	}
 	for key, want := range map[string]string{
 		creds.Key("a", p1):    "secret",
@@ -1003,13 +937,6 @@ func TestAuthRenameCompletion(t *testing.T) {
 	}
 	if strings.Contains(stdout, "b\t") {
 		t.Errorf("the new name must not complete existing profiles: %q", stdout)
-	}
-	stdout, _, err = run(t, cfgPath, "__complete", "auth", "use", "a", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(stdout, "b\t") {
-		t.Errorf("auth use takes one profile: %q", stdout)
 	}
 	stdout, _, err = run(t, cfgPath, "__complete", "auth", "")
 	if err != nil {
@@ -1346,10 +1273,10 @@ func TestAuthRenameAsks(t *testing.T) {
 	}
 }
 
-// The profile and account lists keep every fact in its cell: the current
-// marker and the details do not slide left in a row without platforms.
+// The profile and account lists keep every fact in its cell: the details do
+// not slide left in a row without platforms.
 func TestProfileAndAccountLabelsKeepTheirCells(t *testing.T) {
-	cfg := &config.Config{CurrentProfile: "hollow", Profiles: map[string]*config.Profile{
+	cfg := &config.Config{Profiles: map[string]*config.Profile{
 		"a":      {Platforms: map[platform.ID]*config.Account{"godaddy": {Metadata: map[string]string{"account": "acct-a"}}, "namecom": {}}},
 		"hollow": {},
 	}}
@@ -1364,12 +1291,8 @@ func TestProfileAndAccountLabelsKeepTheirCells(t *testing.T) {
 	for _, o := range profileOptions(cfg) {
 		got = append(got, o.Label)
 	}
-	if want := "a  godaddy, namecom\nhollow  -  [current]"; strings.Join(got, "\n") != want {
+	if want := "a  godaddy, namecom\nhollow"; strings.Join(got, "\n") != want {
 		t.Errorf("profile labels:\n%s\nwant:\n%s", strings.Join(got, "\n"), want)
-	}
-	cfg.CurrentProfile = "a"
-	if l := profileOptions(cfg); l[0].Label != "a  godaddy, namecom  [current]" || l[1].Label != "hollow" {
-		t.Errorf("profile labels with a current: %+v", l)
 	}
 	cfg.Profiles["cells"] = cells
 	for ref, want := range map[config.AccountRef]string{

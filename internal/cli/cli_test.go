@@ -149,24 +149,17 @@ func TestAuthListWithProfiles(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &rows); err != nil {
 		t.Fatalf("json %q: %v", stdout, err)
 	}
-	if len(rows) != 1 || rows[0].Name != "a" || rows[0].Platform != fakePlatform || rows[0].Backend != "file" || rows[0].Current {
+	if len(rows) != 1 || rows[0].Name != "a" || rows[0].Platform != fakePlatform || rows[0].Backend != "file" || strings.Contains(stdout, "current") {
 		t.Errorf("rows = %+v", rows)
 	}
 }
 
-func TestAuthUseAndLogout(t *testing.T) {
+// auth use is gone with current_profile.
+func TestAuthLogout(t *testing.T) {
 	dir, cfgPath := setup(t, true)
-	if _, _, err := run(t, cfgPath, "auth", "use", "nope"); ExitCodeFor(err) != ExitNotFound {
-		t.Fatalf("auth use nope = %v", err)
+	if _, _, err := run(t, cfgPath, "auth", "use", "a"); err == nil {
+		t.Fatal("auth use still runs")
 	}
-	if _, stderr, err := run(t, cfgPath, "auth", "use", "a"); err != nil || !strings.Contains(stderr, `current profile set to "a"`) {
-		t.Fatalf("auth use a: %v %q", err, stderr)
-	}
-	cfg, _ := config.Load(cfgPath)
-	if cfg.CurrentProfile != "a" {
-		t.Errorf("current_profile = %q", cfg.CurrentProfile)
-	}
-
 	seed(t, dir, []platform.Zone{{ID: "z1", Name: "example.com"}}, nil)
 	if _, _, err := run(t, cfgPath, "auth", "logout"); ExitCodeFor(err) != ExitUsage {
 		t.Fatalf("logout without --profile = %v", err)
@@ -174,8 +167,8 @@ func TestAuthUseAndLogout(t *testing.T) {
 	if _, _, err := run(t, cfgPath, "auth", "logout", "--profile", "a"); err != nil {
 		t.Fatalf("logout: %v", err)
 	}
-	cfg, _ = config.Load(cfgPath)
-	if len(cfg.Profiles) != 0 || cfg.CurrentProfile != "" {
+	cfg, _ := config.Load(cfgPath)
+	if len(cfg.Profiles) != 0 {
 		t.Errorf("config after logout = %+v", cfg)
 	}
 	if _, err := creds.NewFile(dir).Get(creds.Key("a", string(fakePlatform))); !errors.Is(err, creds.ErrNotFound) {
@@ -685,7 +678,7 @@ func TestCobraErrorsAreUsageErrors(t *testing.T) {
 	cases := [][]string{
 		{"dns", "list"},                        // missing argument
 		{"dns", "list", "a.com", "b.com"},      // too many arguments
-		{"auth", "use"},                        // missing argument
+		{"auth", "rename"},                     // missing argument
 		{"auth", "list", "--bogus"},            // unknown flag
 		{"nosuchcmd"},                          // unknown command
 		{"dns", "nosuchcmd"},                   // unknown command of a group
