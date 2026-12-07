@@ -88,6 +88,18 @@ func (l loginInfo) accountOfProfile(name string) (string, bool) {
 	return "", false
 }
 
+// reaches reports whether the login reaches account id, by what the config
+// and the memo know.
+func (l loginInfo) reaches(id string) bool {
+	if id == "" {
+		return false
+	}
+	if id == l.defAccount {
+		return true
+	}
+	return slices.ContainsFunc(l.accounts, func(a awsAccount) bool { return a.id == id })
+}
+
 // cell names an account in a table: the profile used for it, else its id.
 func (l loginInfo) cell(account string) string {
 	if account == "" {

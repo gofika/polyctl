@@ -122,7 +122,7 @@ func sortKeyPairs(kps []keyPairInfo) {
 // storeKeyPair records a new key pair in the inventory, when it belongs to
 // the region the inventory holds (the profile's region).
 func storeKeyPair(ctx context.Context, rt *app.Runtime, c *client, profName string, k keyPairInfo) {
-	if k.Region != c.region || k.KeyPairID == "" {
+	if k.Region != c.region || k.KeyPairID == "" || !c.cacheable(ctx) {
 		return
 	}
 	db, err := rt.DB()
@@ -130,7 +130,7 @@ func storeKeyPair(ctx context.Context, rt *app.Runtime, c *client, profName stri
 		return
 	}
 	cfg, _ := rt.Config()
-	_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResKeyPair}, k.resource(), cfg.TTLFor(platform.ResKeyPair))
+	_ = db.Upsert(ctx, inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResKeyPair}, c.stamp(ctx, []platform.Resource{k.resource()})[0], cfg.TTLFor(platform.ResKeyPair))
 }
 
 // keyPairTags are the tags of a new key pair: defaults.aws.tags.

@@ -83,33 +83,48 @@ type lbScope struct {
 }
 
 func (s *lbScope) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: s.profile, Region: s.region}
+	return platform.Target{Platform: platform.AWS, Profile: s.profile, Account: s.c.ownerAccount(context.Background()), Region: s.region}
 }
 
-func (s *lbScope) where() string { return "aws/" + s.profile + "/" + s.region }
+func (s *lbScope) where() string { return placeOf(s.c, s.profile, s.region) }
 
 // openELBScope opens the account and region of a command: the region of an
 // ARN ref (another --region is a usage error), else --region, else the
-// profile's. The account of an ARN is the one whose inventory holds load
-// balancers of that account id, unless --profile is given.
+// profile's. The account of an ARN is the one it names, in the login that
+// reaches it (unless --profile or --account is given); otherwise the
+// default account of the selected profile, or the account of --account.
 func openELBScope(ctx context.Context, rt *app.Runtime, region, ref string) (*lbScope, error) {
 	if rt.Flags.Offline {
 		return nil, app.ErrOffline
 	}
-	profile := ""
+	profile, account := "", ""
 	if a, ok := parseELBARN(ref); ok {
 		if region != "" && region != a.Region {
 			return nil, app.UsageErrf("--region %s differs from the region of %s (%s)", region, ref, a.Region)
 		}
 		region = a.Region
-		if rt.Flags.Profile == "" && a.Account != "" {
-			profile = profileOfAccount(ctx, rt, a.Account)
+		if rt.PinnedAccount() == "" && a.Account != "" {
+			if rt.Flags.Profile == "" {
+				profile = profileOfAccount(ctx, rt, a.Account)
+			} else if p, err := rt.ProfileFor(platform.AWS); err == nil {
+				if l, err := loginOf(ctx, rt, p); err == nil && l.reaches(a.Account) {
+					profile = p
+				}
+			}
+			if profile != "" {
+				account = a.Account
+			}
 		}
 	}
 	if profile == "" {
 		var err error
 		if profile, err = rt.ProfileFor(platform.AWS); err != nil {
 			return nil, err
+		}
+	}
+	if account != "" {
+		if sc, err := scopeOf(ctx, rt, profile, account); err == nil {
+			return &lbScope{c: sc.c, profile: profile, region: sc.c.regionOr(region)}, nil
 		}
 	}
 	c, err := openProfile(ctx, rt, profile)
@@ -119,18 +134,30 @@ func openELBScope(ctx context.Context, rt *app.Runtime, region, ref string) (*lb
 	return &lbScope{c: c, profile: profile, region: c.regionOr(region)}, nil
 }
 
-// profileOfAccount returns the AWS profile whose cached load balancers
-// belong to the account id, when exactly one does.
+// profileOfAccount returns the AWS login that reaches the account id, when
+// exactly one of the selected ones does: by its config and memo, else by
+// its cached load balancers.
 func profileOfAccount(ctx context.Context, rt *app.Runtime, account string) string {
 	accounts, err := awsAccounts(rt)
-	if err != nil || len(accounts) < 2 {
+	if err != nil {
+		return ""
+	}
+	var hits []string
+	for _, a := range accounts {
+		if l, err := loginOf(ctx, rt, a.Profile); err == nil && l.reaches(account) {
+			hits = append(hits, a.Profile)
+		}
+	}
+	if len(hits) == 1 {
+		return hits[0]
+	}
+	if len(hits) > 1 || len(accounts) < 2 {
 		return ""
 	}
 	db, err := rt.DB()
 	if err != nil {
 		return ""
 	}
-	var hits []string
 	for _, a := range accounts {
 		rows, err := db.List(ctx, inventory.Query{Platform: platform.AWS, Profile: a.Profile, Type: platform.ResLoadBalancer})
 		if err != nil {
@@ -190,45 +217,48 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string) (*lbSco
 		}
 		return s, lb, nil
 	}
-	accounts, err := awsAccounts(rt)
+	logins, err := awsAccounts(rt)
 	if err != nil {
 		return nil, nil, err
 	}
-	hits, err := lbInventoryHits(ctx, rt, accounts, ref)
+	hits, err := lbInventoryHits(ctx, rt, logins, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	scopes, err := scopesOf(ctx, rt, logins)
 	if err != nil {
 		return nil, nil, err
 	}
 	var found []lbCandidate
 	var failure error
 	asked := map[string]bool{}
-	ask := func(profile, region string) {
-		c, err := openProfile(ctx, rt, profile)
-		if err == nil {
-			s := &lbScope{c: c, profile: profile, region: c.regionOr(region)}
-			key := profile + "|" + s.region
-			if asked[key] {
-				return
-			}
-			asked[key] = true
-			var lb *platform.LoadBalancer
-			if lb, err = find(s); err == nil {
-				if lb != nil {
-					found = append(found, lbCandidate{s: s, lb: *lb})
-				}
-				return
-			}
+	ask := func(sc scope, region string) {
+		s := &lbScope{c: sc.c, profile: sc.profile, region: sc.c.regionOr(region)}
+		key := sc.profile + "|" + sc.account + "|" + s.region
+		if asked[key] {
+			return
 		}
-		rt.Infof("warning: looking up load balancer %q in aws/%s: %v", ref, profile, err)
+		asked[key] = true
+		lb, err := find(s)
+		if err == nil {
+			if lb != nil {
+				found = append(found, lbCandidate{s: s, lb: *lb})
+			}
+			return
+		}
+		rt.Infof("warning: looking up load balancer %q in %s: %v", ref, sc, err)
 		if failure == nil {
-			failure = fmt.Errorf("aws/%s: %w", profile, err)
+			failure = fmt.Errorf("%s: %w", sc, err)
 		}
 	}
 	for _, h := range hits {
-		ask(h.profile, h.region)
+		if i := hitScope(scopes, h.profile, h.account); i >= 0 {
+			ask(scopes[i], h.region)
+		}
 	}
 	if len(found) == 0 {
-		for _, a := range accounts {
-			ask(a.Profile, dnsRegion(ref))
+		for _, sc := range scopes {
+			ask(sc, dnsRegion(ref))
 		}
 	}
 	switch len(found) {
@@ -240,16 +270,14 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string) (*lbSco
 		}
 		return nil, nil, fmt.Errorf("%w: load balancer %q in the selected AWS accounts (pass --region for a load balancer outside the profile's region)", platform.ErrNotFound, ref)
 	}
-	var names []string
-	profiles := map[string]bool{}
+	var names, profiles, accts, regions []string
 	for _, f := range found {
 		names = append(names, fmt.Sprintf("%s (%s)", f.s.where(), f.lb.ID))
-		profiles[f.s.profile] = true
+		profiles = append(profiles, f.s.profile)
+		accts = append(accts, f.s.c.ownerAccount(ctx))
+		regions = append(regions, f.s.region)
 	}
-	hint := "pass --profile <name> to choose"
-	if len(profiles) == 1 {
-		hint = "the account holds load balancers of this name in several regions; pass --region or the ARN"
-	}
+	hint := ambiguityHint(profiles, accts, regions, "the ARN")
 	amb := &app.AmbiguousError{What: fmt.Sprintf("load balancer %q", ref), Candidates: names, Hint: hint}
 	// The interactive flow asks which one.
 	f, err := app.OneOf(rt, amb, found, func(f lbCandidate) string {
@@ -280,7 +308,10 @@ func lbInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.Acc
 				var l loadBalancer
 				_ = r.Decode(&l)
 				if r.ID == ref || r.Name == ref || l.DNSName != "" && normalizeDNS(l.DNSName) == normalizeDNS(ref) {
-					out = append(out, inventoryHit{profile: a.Profile, region: l.Region})
+					account := rowAccount(r)
+					if keepAccount(ctx, rt, a.Profile, account) {
+						out = append(out, inventoryHit{profile: a.Profile, account: account, region: l.Region})
+					}
 				}
 			}
 		}
@@ -325,10 +356,11 @@ func lbInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.Acc
 // storeLB writes a load balancer to the inventory. The addresses the
 // inventory holds for it (found through its network interfaces by a sync)
 // are kept unless ips replaces them.
-func storeLB(ctx context.Context, rt *app.Runtime, profile string, lb platform.LoadBalancer, ips []string) {
-	if lb.ID == "" || lb.ID == platform.Pending {
+func storeLB(ctx context.Context, rt *app.Runtime, s *lbScope, lb platform.LoadBalancer, ips []string) {
+	if lb.ID == "" || lb.ID == platform.Pending || !s.c.cacheable(ctx) {
 		return
 	}
+	profile := s.profile
 	db, err := rt.DB()
 	if err != nil {
 		return
@@ -357,7 +389,7 @@ func storeLB(ctx context.Context, rt *app.Runtime, profile string, lb platform.L
 		}
 	}
 	cfg, _ := rt.Config()
-	_ = db.Upsert(ctx, set, l.resource(), cfg.TTLFor(platform.ResLoadBalancer))
+	_ = db.Upsert(ctx, set, s.c.stamp(ctx, []platform.Resource{l.resource()})[0], cfg.TTLFor(platform.ResLoadBalancer))
 }
 
 // dropLB removes a load balancer from the inventory.
@@ -726,7 +758,7 @@ listeners, and its target groups with the health of every target.`,
 			if err != nil {
 				return err
 			}
-			storeLB(ctx, rt, s.profile, *lb, nil)
+			storeLB(ctx, rt, s, *lb, nil)
 			d := lbDetail{LoadBalancer: *lb, Profile: s.profile, Listeners: []lbListenerView{}}
 			attrs, err := s.c.LoadBalancerAttributes(ctx, s.region, lb.ID)
 			if err != nil {
@@ -848,14 +880,14 @@ its target groups and listeners, use "load-balancer ensure".`),
 					if err != nil {
 						return platform.Change{}, err
 					}
-					storeLB(ctx, rt, s.profile, lb, nil)
+					storeLB(ctx, rt, s, lb, nil)
 					detail := fmt.Sprintf("%s %s, %s", typ, scheme, lb.DNSName)
 					if wait {
 						rt.Infof("waiting for load balancer %s to become active (up to %s)...", name, timeout)
 						if lb, err = s.c.waitLoadBalancerActive(ctx, s.region, lb.ID, name, timeout); err != nil {
 							return platform.Change{ID: lb.ID}, err
 						}
-						storeLB(ctx, rt, s.profile, lb, nil)
+						storeLB(ctx, rt, s, lb, nil)
 						detail += ", active"
 					}
 					return platform.Change{ID: lb.ID, Detail: detail}, nil
@@ -1015,7 +1047,7 @@ an IPv6 block.`,
 			err = rt.Ensure(ctx, "aws.elbv2.load-balancer.update", s.target(), &plan)
 			if err == nil && !rt.DryRun() {
 				if again, ferr := s.c.FindLoadBalancer(ctx, s.region, lb.ID); ferr == nil && again != nil {
-					storeLB(ctx, rt, s.profile, *again, nil)
+					storeLB(ctx, rt, s, *again, nil)
 				}
 			}
 			return err

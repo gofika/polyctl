@@ -2,9 +2,11 @@ package aws
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/config"
@@ -83,7 +85,16 @@ func routeFakes(t *testing.T, byKey map[string]*fakeEC2s, fallback *fakeEC2s) {
 		}
 		return fallback
 	}
-	oldEC2, oldSSM, oldELB, oldRDS, oldACM := newEC2, newSSM, newELB, newRDS, newACM
+	oldEC2, oldSSM, oldELB, oldRDS, oldACM, oldSTS := newEC2, newSSM, newELB, newRDS, newACM, newSTS
+	// The caller of a static key "KEY<account>" is that account.
+	newSTS = func(cfg awssdk.Config) stsAPI {
+		if cfg.Credentials != nil {
+			if c, err := cfg.Credentials.Retrieve(context.Background()); err == nil && strings.HasPrefix(c.AccessKeyID, "KEY") {
+				return &fakeSTS{out: &sts.GetCallerIdentityOutput{Account: awssdk.String(strings.TrimPrefix(c.AccessKeyID, "KEY"))}}
+			}
+		}
+		return &fakeSTS{err: &fakeAPIError{"AccessDenied", "x"}}
+	}
 	newEC2 = func(cfg awssdk.Config) ec2API {
 		f := pick(cfg)
 		f.mu.Lock()
@@ -99,5 +110,7 @@ func routeFakes(t *testing.T, byKey map[string]*fakeEC2s, fallback *fakeEC2s) {
 	newELB = func(cfg awssdk.Config) elbAPI { return &fakeELB{shared: pick(cfg), region: cfg.Region} }
 	newRDS = func(cfg awssdk.Config) rdsAPI { return &fakeRDS{shared: pick(cfg), region: cfg.Region} }
 	newACM = func(cfg awssdk.Config) acmAPI { return &fakeACM{shared: pick(cfg), region: cfg.Region} }
-	t.Cleanup(func() { newEC2, newSSM, newELB, newRDS, newACM = oldEC2, oldSSM, oldELB, oldRDS, oldACM })
+	t.Cleanup(func() {
+		newEC2, newSSM, newELB, newRDS, newACM, newSTS = oldEC2, oldSSM, oldELB, oldRDS, oldACM, oldSTS
+	})
 }
