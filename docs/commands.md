@@ -405,11 +405,11 @@ matched 4 resource(s) (local inventory, synced 4m ago)
 
 Platform coverage:
 
-- **AWS**: EC2 instances, ELBv2 load balancers, elastic IPs and unattached network interfaces (NAT gateways, ...), RDS instances. Every enabled region is synced.
+- **AWS**: EC2 instances, ELBv2 load balancers, elastic IPs and unattached network interfaces (NAT gateways, ...), RDS instances. Every enabled region is synced, and with a login made with an AWS profile every enabled account: each match names its account id in the `ACCOUNT` column and in `account` of `-o json`, and `--detail` reads the subnet in that account.
 - **GCP**: instances, forwarding rules (regional and global), reserved addresses, of every enabled project of an account. JSON matches carry `project`, and the console link opens the resource in its own project.
 - **Alibaba Cloud**: ECS instances, ALB load balancers, EIPs. Every region is synced; a failing region is reported and the others are kept.
 
-`-o json` fields: `query`, `kind`, `cached`, `synced_at`, `matches`, `errors` and, when there is one, `hint`. `kind` is how the query was read: `ip`, `dns` (it can be a DNS name; names and ids are searched as well) or `name` (it cannot be a DNS name: a space, a colon, a letter outside ASCII). Each match has `platform`, `profile`, `type`, `id`, `name`, `region`, `zone`, `state`, `matched_field`, `internal_ips`, `external_ips`, `network`, `url` and, where they apply, `match`, `matched_name`, `project` (GCP), `dns_names`, `subnet`, `note`, `addresses` and `detail`. `matched_field` is `internal_ip`, `external_ip`, `dns_name`, `endpoint`, `name` or `id`; a match by `name` or `id` carries `match`, `exact` or `partial`, and `matched_name` when the name that matched is not `name`:
+`-o json` fields: `query`, `kind`, `cached`, `synced_at`, `matches`, `errors` and, when there is one, `hint`. `kind` is how the query was read: `ip`, `dns` (it can be a DNS name; names and ids are searched as well) or `name` (it cannot be a DNS name: a space, a colon, a letter outside ASCII). Each match has `platform`, `profile`, `type`, `id`, `name`, `region`, `zone`, `state`, `matched_field`, `internal_ips`, `external_ips`, `network`, `url` and, where they apply, `match`, `matched_name`, `project` (GCP), `account` (AWS, a login made with an AWS profile), `dns_names`, `subnet`, `note`, `addresses` and `detail`. `matched_field` is `internal_ip`, `external_ip`, `dns_name`, `endpoint`, `name` or `id`; a match by `name` or `id` carries `match`, `exact` or `partial`, and `matched_name` when the name that matched is not `name`:
 
 ```json
 {"platform": "aws", "profile": "acme", "type": "instance", "id": "i-0abc1234def567890", "name": "prod-web-10",
