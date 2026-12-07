@@ -121,9 +121,9 @@ These keys configure commands that create resources. None holds a secret. Values
 ```yaml
 defaults:                         # defaults.<platform>.<key>
   aws:
-    region: eu-west-1
+    region: eu-west-1             # the region of new instances and databases (else --region or asked for)
     vpc_id: vpc-0123456789abcdef0
-    subnet_id: subnet-0123456789abcdef0
+    subnet_id: subnet-0123456789abcdef0   # without it: a default subnet of a zone that offers the type
     security_group_ids: [sg-0123456789abcdef0]
     key_name: ops
     instance_type: t3.small       # aws ec2 instance create --type (type or size such as 2H4G)
@@ -150,7 +150,7 @@ defaults:                         # defaults.<platform>.<key>
     lb_network_tag: lb-health-check   # built-in default
     ssh_keys: []
   aliyun:
-    region: cn-hongkong
+    region: cn-hongkong           # the region of new ECS instances (else --region or asked for)
     resource_group: rg-0123456789 # name or rg- id (aliyun eip, aliyun alb)
     eip:
       bandwidth: 200              # Mbps
