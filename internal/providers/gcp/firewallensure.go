@@ -557,11 +557,12 @@ missing is written, so the command can be run again and again.`,
 					return err
 				}
 				c, profile = located.c, located.profile
-			} else if c, profile, err = openGCP(ctx, rt); err != nil {
-				return err
-			} else if c, err = newProject(ctx, rt, c, "the firewall rule"); err != nil {
+			} else if c, profile, err = openEnsuring(ctx, rt, "firewall rule", lbHealthCheckPreset, presetRuleIn(rt, name, rf.network, region)); err != nil {
+				// The profile that holds the rule of the preset, else the
+				// one a new rule goes to.
 				return err
 			}
+			placed := located != nil
 			network := rf.network
 			if network == "" && located != nil && len(located.inst.NetworkInterfaces) > 0 {
 				network = lastSegment(located.inst.NetworkInterfaces[0].Network)
@@ -582,15 +583,17 @@ missing is written, so the command can be run again and again.`,
 				region = located.region()
 			}
 			if region == "" {
-				z, err := rt.Setting(profile, platform.GCP, "zone", "")
-				if err != nil {
+				if region, err = presetRegion(rt, profile, ""); err != nil {
 					return err
-				}
-				if z != "" {
-					region = regionOf(z)
 				}
 			}
 			if region == "" && rt.Interactive() {
+				// The subnetworks of the network tell the regions: in the
+				// project a new rule goes to.
+				if c, err = newProject(ctx, rt, c, "the firewall rule"); err != nil {
+					return err
+				}
+				placed = true
 				if region, err = pickHealthCheckRegion(ctx, rt, c, network); err != nil {
 					return err
 				}
@@ -608,16 +611,18 @@ missing is written, so the command can be run again and again.`,
 			if tag, err = rt.Setting(profile, platform.GCP, "lb_network_tag", tag); err != nil {
 				return err
 			}
+			if name, err = presetRuleName(rt, name, network, region); err != nil {
+				return err
+			}
+			if !placed {
+				// The project that holds the rule, else the one a new rule
+				// goes to.
+				if c, err = ensureProject(ctx, rt, c, profile, "firewall rule", name, firewallFound(name)); err != nil {
+					return err
+				}
+			}
 			if _, err := c.network(ctx, network); err != nil {
 				return fmt.Errorf("%w (gcp/%s)", err, profile)
-			}
-			rendered, err := rt.ResourceName("gcp_lb_firewall", name, map[string]string{"network": network, "region": region})
-			if err != nil {
-				return app.UsageErrf("%v", err)
-			}
-			name = fitName(rendered)
-			if err := checkFirewallName(name); err != nil {
-				return err
 			}
 			desc := ""
 			if fl.Changed("description") {
@@ -646,6 +651,68 @@ missing is written, so the command can be run again and again.`,
 	fl.StringVar(&zone, "zone", "", "zone of --instance; only an instance in this zone is used")
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
+}
+
+// presetRegion is the region of --preset lb-health-check when --region
+// (flag) is not given: the region of the profile's defaults.gcp.zone, ""
+// when none is set.
+func presetRegion(rt *app.Runtime, profile, flag string) (string, error) {
+	if flag != "" {
+		return flag, nil
+	}
+	z, err := rt.Setting(profile, platform.GCP, "zone", "")
+	if err != nil || z == "" {
+		return "", err
+	}
+	return regionOf(z), nil
+}
+
+// presetRuleName is the name of the rule of --preset lb-health-check on
+// network in region: explicit when given, else naming.gcp_lb_firewall,
+// shortened to fit.
+func presetRuleName(rt *app.Runtime, explicit, network, region string) (string, error) {
+	rendered, err := rt.ResourceName("gcp_lb_firewall", explicit, map[string]string{"network": network, "region": region})
+	if err != nil {
+		return "", app.UsageErrf("%v", err)
+	}
+	name := fitName(rendered)
+	return name, checkFirewallName(name)
+}
+
+// presetRuleIn is the lookup of openEnsuring for --preset lb-health-check
+// without --instance: whether a project has the rule the preset names in
+// the profile looked in (its defaults.gcp.network and zone serve when the
+// flags are not given). A profile where the region is not known holds no
+// rule.
+func presetRuleIn(rt *app.Runtime, explicit, networkFlag, regionFlag string) func(ctx context.Context, pc *client) (bool, error) {
+	return func(ctx context.Context, pc *client) (bool, error) {
+		profile, err := rt.ProfileFor(platform.GCP)
+		if err != nil {
+			return false, err
+		}
+		network, err := defaultNetwork(rt, profile, networkFlag)
+		if err != nil {
+			return false, err
+		}
+		region, err := presetRegion(rt, profile, regionFlag)
+		if err != nil || region == "" {
+			return false, err
+		}
+		name, err := presetRuleName(rt, explicit, network, region)
+		if err != nil {
+			return false, err
+		}
+		return firewallFound(name)(ctx, pc)
+	}
+}
+
+// firewallFound tells whether a project has the firewall rule name, for
+// ensureProject.
+func firewallFound(name string) func(ctx context.Context, pc *client) (bool, error) {
+	return func(ctx context.Context, pc *client) (bool, error) {
+		fw, err := pc.findFirewall(ctx, name)
+		return fw != nil, err
+	}
 }
 
 // refuseEnsure reports what ensure does not do to the existing rule fw:
@@ -699,10 +766,7 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 		// The rule picked from the list, in its project.
 		c = picked
 	} else if name != "" {
-		if c, err = ensureProject(ctx, rt, c, profile, "firewall rule", name, func(ctx context.Context, pc *client) (bool, error) {
-			fw, err := pc.findFirewall(ctx, name)
-			return fw != nil, err
-		}); err != nil {
+		if c, err = ensureProject(ctx, rt, c, profile, "firewall rule", name, firewallFound(name)); err != nil {
 			return err
 		}
 	} else if c, err = newProject(ctx, rt, c, "the new firewall rule"); err != nil {
