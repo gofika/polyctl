@@ -54,7 +54,15 @@ type securityGroup struct {
 	// RuleCount counts the rules of both directions, as ECS reports it.
 	RuleCount int    `json:"rule_count" yaml:"rule_count"`
 	Created   string `json:"created,omitempty" yaml:"created,omitempty"`
+
+	// managed says the group carries the tag polyctl:managed=true: a group
+	// polyctl created by itself (the bastion groups).
+	managed bool
 }
+
+// managedTag marks the security groups polyctl created by itself; the
+// bastion groups are found by name and this tag.
+const managedTag = "polyctl:managed"
 
 func (sg securityGroup) resource() platform.Resource {
 	name := sg.Name
@@ -69,8 +77,18 @@ func securityGroupFrom(region string, g ecs.SecurityGroup) securityGroup {
 	if typ == "" {
 		typ = "normal"
 	}
-	return securityGroup{Name: g.SecurityGroupName, ID: g.SecurityGroupId, VPC: g.VpcId, Region: region, Type: typ,
+	out := securityGroup{Name: g.SecurityGroupName, ID: g.SecurityGroupId, VPC: g.VpcId, Region: region, Type: typ,
 		Description: g.Description, RuleCount: g.RuleCount, Created: g.CreationTime}
+	for _, t := range g.Tags.Tag {
+		k, v := t.TagKey, t.TagValue
+		if k == "" {
+			k, v = t.Key, t.Value
+		}
+		if k == managedTag && v == "true" {
+			out.managed = true
+		}
+	}
+	return out
 }
 
 // sgRule is an ingress rule as ECS stores it. Protocol and Policy are shown
@@ -398,6 +416,12 @@ func (c *client) securityGroupRules(ctx context.Context, region, id string) ([]s
 // sends a request without a VPC: ECS then creates a default VPC nobody
 // asked for.
 func (c *client) createSecurityGroup(ctx context.Context, region, name, vpc, desc string) (string, error) {
+	return c.createSecurityGroupTagged(ctx, region, name, vpc, desc, false)
+}
+
+// createSecurityGroupTagged is createSecurityGroup; managed tags the group
+// polyctl:managed=true.
+func (c *client) createSecurityGroupTagged(ctx context.Context, region, name, vpc, desc string, managed bool) (string, error) {
 	if vpc == "" {
 		return "", fmt.Errorf("%w: a security group needs a VPC", platform.ErrInvalidInput)
 	}
@@ -413,6 +437,9 @@ func (c *client) createSecurityGroup(ctx context.Context, region, name, vpc, des
 	req.VpcId = vpc
 	req.Description = desc
 	req.ClientToken = clientToken()
+	if managed {
+		req.Tag = &[]ecs.CreateSecurityGroupTag{{Key: managedTag, Value: "true"}}
+	}
 	resp, err := cl.CreateSecurityGroup(req)
 	if err != nil {
 		return "", wrapErr("ecs CreateSecurityGroup "+name, err)

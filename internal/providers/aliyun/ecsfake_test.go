@@ -79,6 +79,8 @@ type fakeECS struct {
 
 type fakeGroup struct {
 	ID, Name, VPC, Desc string
+	// Tags are the tags CreateSecurityGroup was given.
+	Tags map[string]string
 }
 
 func newFakeECS(t *testing.T, api *fakeAPI) *fakeECS {
@@ -188,8 +190,12 @@ func (f *fakeECS) describeGroups(q url.Values) (int, any) {
 		if len(ids) > 0 && !contains(ids, g.ID) {
 			continue
 		}
+		var tags []map[string]any
+		for k, v := range g.Tags {
+			tags = append(tags, map[string]any{"TagKey": k, "TagValue": v})
+		}
 		out = append(out, map[string]any{"SecurityGroupId": g.ID, "SecurityGroupName": g.Name, "VpcId": g.VPC, "Description": g.Desc,
-			"SecurityGroupType": "normal", "RuleCount": len(f.rules[g.ID])})
+			"SecurityGroupType": "normal", "RuleCount": len(f.rules[g.ID]), "Tags": map[string]any{"Tag": tags}})
 	}
 	s, e := page(q, len(out))
 	return 200, map[string]any{"TotalCount": len(out), "SecurityGroups": map[string]any{"SecurityGroup": out[s:e]}}
@@ -244,7 +250,14 @@ func (f *fakeECS) createGroup(q url.Values) (int, any) {
 		return 400, apiErr("IncorrectVpcStatus", "no vpc")
 	}
 	id := f.id("sg-new")
-	f.groups = append(f.groups, fakeGroup{ID: id, Name: q.Get("SecurityGroupName"), VPC: q.Get("VpcId"), Desc: q.Get("Description")})
+	g := fakeGroup{ID: id, Name: q.Get("SecurityGroupName"), VPC: q.Get("VpcId"), Desc: q.Get("Description")}
+	for n := 1; q.Get(fmt.Sprintf("Tag.%d.Key", n)) != ""; n++ {
+		if g.Tags == nil {
+			g.Tags = map[string]string{}
+		}
+		g.Tags[q.Get(fmt.Sprintf("Tag.%d.Key", n))] = q.Get(fmt.Sprintf("Tag.%d.Value", n))
+	}
+	f.groups = append(f.groups, g)
 	return 200, map[string]any{"SecurityGroupId": id, "RequestId": "r"}
 }
 
