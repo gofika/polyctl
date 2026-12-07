@@ -259,7 +259,7 @@ func accountLogin(ctx context.Context, rt *app.Runtime, verb string) (*app.Accou
 		return nil, app.Coverage{}, err
 	}
 	if !l.multi() {
-		return nil, app.Coverage{}, fmt.Errorf("%w: account %s: the %s login of aws/%s works on its one account; log in with an AWS profile (polyctl auth login aws --method profile) to work on several",
+		return nil, app.Coverage{}, fmt.Errorf("%w: account %s: the %s login of aws/%s works on its one account; log in with an AWS profile (polyctl auth login aws --set method=profile) to work on several",
 			platform.ErrNotSupported, verb, l.method, profile)
 	}
 	b := &app.AccountBook{Kind: awsAccountKind, RT: rt, Profile: profile, Show: func(ctx context.Context) error {
