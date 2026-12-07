@@ -276,6 +276,13 @@ func TestInstanceAccessCommand(t *testing.T) {
 	if err := h3.run("ec2", "instance", "access", "web-1"); err == nil || !strings.Contains(err.Error(), "quota") || len(h3.writes()) != 0 {
 		t.Errorf("full = %v, writes %v", err, h3.writes())
 	}
+	// An instance that reports no VPC: refused, not matched to the group
+	// of whichever VPC has one.
+	h4, _ := accessHarness(t, app.Flags{}, nil)
+	h4.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa1", name: "web-1", typ: "t3.small", state: stateStopping, vpc: "none"})
+	if err := h4.run("ec2", "instance", "access", "web-1"); !errors.Is(err, platform.ErrNotSupported) || !strings.Contains(err.Error(), "no VPC") || len(h4.writes()) != 0 {
+		t.Errorf("no VPC = %v, writes %v", err, h4.writes())
+	}
 }
 
 func TestCreateWithTheBastionGroupAsSG(t *testing.T) {

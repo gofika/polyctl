@@ -226,7 +226,14 @@ polyctl:managed=true, added to the instance's other groups.`,
 			if err != nil {
 				return nil, err
 			}
-			be := &ec2Access{rt: rt, c: l.c, profile: l.profile, region: l.region, vpc: awssdk.ToString(l.inst.VpcId),
+			vpc := awssdk.ToString(l.inst.VpcId)
+			if vpc == "" {
+				// Without it the bastion group of any VPC of the region
+				// could match by name.
+				return nil, fmt.Errorf("%w: instance %s (%s) reports no VPC, and polyctl opens the login port through a security group of the VPC",
+					platform.ErrNotSupported, instanceLabel(l.inst), instanceState(l.inst))
+			}
+			be := &ec2Access{rt: rt, c: l.c, profile: l.profile, region: l.region, vpc: vpc,
 				groups: instanceGroupIDs(l.inst), instanceID: l.id(), label: instanceLabel(l.inst), nics: len(l.inst.NetworkInterfaces)}
 			return &app.AccessInstance{Name: l.name(), ID: l.id(), Target: l.target(),
 				Windows: l.inst.Platform == ec2types.PlatformValuesWindows, Backend: be}, nil
