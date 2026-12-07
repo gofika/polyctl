@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 )
 
 func TestInstanceListNamesTheAccount(t *testing.T) {
@@ -47,3 +48,30 @@ func TestInstanceListNamesTheAccount(t *testing.T) {
 		t.Errorf("live list:\n%s", out)
 	}
 }
+
+func TestFindNamesTheAccountOfEachMatch(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	h.addInstance("ap-east-1", running("i-0aaaaaaaaaaaaaaa1", "web"))
+	h.addProdInstance("eu-west-1", running("i-0bbbbbbbbbbbbbbb2", "web"))
+	if _, err := h.syncInstances(); err != nil {
+		t.Fatal(err)
+	}
+	h.rt.Flags.Profile = "lab"
+	defer func() { h.rt.Flags.Profile = "" }()
+	q, err := platform.ParseFindQuery("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.rt.Find(context.Background(), app.FindRequest{Query: q})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, m := range res.Matches {
+		got[m.ID] = m.Account
+	}
+	if got["i-0aaaaaaaaaaaaaaa1"] != acctMain || got["i-0bbbbbbbbbbbbbbb2"] != acctProd {
+		t.Errorf("accounts of the matches = %v", got)
+	}
+}
+

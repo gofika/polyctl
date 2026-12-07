@@ -341,7 +341,10 @@ type FindMatch struct {
 	Project string `json:"project,omitempty" yaml:"project,omitempty"`
 	// Account is the account of the resource, for a login that covers
 	// several (the AWS account id of an AWS profile login).
-	Account      string `json:"account,omitempty" yaml:"account,omitempty"`
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
+	// Parent is the inventory parent of the row the match was read from,
+	// for the provider that describes it.
+	Parent       string `json:"-" yaml:"-"`
 	Region       string `json:"region" yaml:"region"`
 	Zone         string `json:"zone,omitempty" yaml:"zone,omitempty"`
 	State        string `json:"state" yaml:"state"`

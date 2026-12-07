@@ -13,6 +13,7 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 
+	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -407,8 +408,13 @@ func (i instanceInfo) matchedIface(m *platform.FindMatch) *netIface {
 	return nil
 }
 
-// DescribeMatch fills a find match from the stored data.
-func (*provider) DescribeMatch(_ map[string]string, m *platform.FindMatch) error {
+// DescribeMatch fills a find match from the stored data. The match of a
+// login made with an AWS profile, which covers several accounts, names the
+// account that holds it.
+func (*provider) DescribeMatch(meta map[string]string, m *platform.FindMatch) error {
+	if meta[metaMethod] == methodProfile {
+		m.Account = matchAccount(m)
+	}
 	switch m.Type {
 	case platform.ResInstance:
 		var i instanceInfo
@@ -473,6 +479,13 @@ func (*provider) DescribeMatch(_ map[string]string, m *platform.FindMatch) error
 		return fmt.Errorf("%s: %w", m.Type, platform.ErrNotSupported)
 	}
 	return nil
+}
+
+// matchAccount is the account of the row of a match: the account its data
+// carries, else the one of its parent ("" for a row stored before rows
+// carried it).
+func matchAccount(m *platform.FindMatch) string {
+	return rowAccount(inventory.Resource{ParentID: m.Parent, Data: m.Data})
 }
 
 // commercialRegion reports a region of the commercial partition, the only
