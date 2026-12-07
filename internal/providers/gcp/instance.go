@@ -276,6 +276,16 @@ func (c *client) projectMetadata(ctx context.Context) (*compute.Metadata, error)
 	return p.CommonInstanceMetadata, nil
 }
 
+// defaultServiceAccount is the e-mail of the project's default compute
+// service account.
+func (c *client) defaultServiceAccount(ctx context.Context) (string, error) {
+	p, err := c.compute.Projects.Get(c.project).Context(ctx).Do()
+	if err != nil {
+		return "", computeErr(err)
+	}
+	return p.DefaultServiceAccount, nil
+}
+
 // network reads a VPC network.
 func (c *client) network(ctx context.Context, name string) (*compute.Network, error) {
 	n, err := c.compute.Networks.Get(c.project, name).Context(ctx).Do()

@@ -1225,7 +1225,7 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 	// The login port: the bastion rule of the network is created or
 	// updated before the instance, which is created with its tag.
 	if accessOn {
-		if tags, err = createAccess(ctx, rt, &plan, c, profile, zone, o.network, tags, windows); err != nil {
+		if tags, err = createAccess(ctx, rt, &plan, c, profile, zone, o.network, tags, o.serviceAccount, windows); err != nil {
 			return err
 		}
 	}

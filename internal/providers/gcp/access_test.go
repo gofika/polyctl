@@ -180,6 +180,23 @@ func TestInstanceCreateLoginPortSettings(t *testing.T) {
 		t.Errorf("tagged = %v", err)
 	}
 
+	// A rule that targets the instance's service account counts, the
+	// project's default one or the one --service-account names.
+	h, _ = accessHarness(t, app.Flags{}, nil)
+	h.gce.addFirewall(&compute.Firewall{Name: "sa-ssh", Network: "default", Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"22"}}},
+		SourceRanges: []string{"0.0.0.0/0"}, TargetServiceAccounts: []string{"123-compute@developer.gserviceaccount.com", "sa@proj.iam.gserviceaccount.com"}})
+	if err := h.run("compute", "instance", "create", "web-1"); err != nil || !strings.Contains(accessRows(h.report()), "already allowed by sa-ssh") {
+		t.Errorf("default service account = %v:\n%s", err, accessRows(h.report()))
+	}
+	if err := h.run("compute", "instance", "create", "web-2", "--service-account", "sa@proj.iam.gserviceaccount.com"); err != nil ||
+		!strings.Contains(accessRows(h.report()), "already allowed by sa-ssh") {
+		t.Errorf("--service-account = %v:\n%s", err, accessRows(h.report()))
+	}
+	if err := h.run("compute", "instance", "create", "web-3", "--service-account", "other@proj.iam.gserviceaccount.com"); err != nil ||
+		h.gce.firewall("polyctl-bastion-ssh") == nil {
+		t.Errorf("another service account = %v:\n%s", err, accessRows(h.report()))
+	}
+
 	// Dry run: the same rows as would_..., nothing written.
 	h, _ = accessHarness(t, app.Flags{DryRun: true}, nil)
 	if err := h.run("compute", "instance", "create", "web-1"); err != nil {

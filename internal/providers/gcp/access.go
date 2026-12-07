@@ -48,7 +48,11 @@ type gceAccess struct {
 	// will have), serviceAccounts the e-mails of its service accounts.
 	tags            []string
 	serviceAccounts []string
-	timeout         time.Duration
+	// defaultSA says the new instance gets the project's default compute
+	// service account (--service-account default), whose e-mail
+	// InstanceGroups reads when a rule targets service accounts.
+	defaultSA bool
+	timeout   time.Duration
 	// ruleName is the name of the bastion rule of the network, chosen by
 	// FindGroup.
 	ruleName string
@@ -125,6 +129,14 @@ func (a *gceAccess) InstanceGroups(ctx context.Context) ([]platform.SecurityGrou
 		return nil, err
 	}
 	own := a.ruleNames()
+	if a.defaultSA && slices.ContainsFunc(all, func(fw *compute.Firewall) bool { return len(fw.TargetServiceAccounts) > 0 }) {
+		sa, err := a.c.defaultServiceAccount(ctx)
+		if err != nil {
+			return nil, err
+		}
+		a.serviceAccounts = append(a.serviceAccounts, sa)
+		a.defaultSA = false
+	}
 	var out []platform.SecurityGroup
 	for _, fw := range all {
 		if lastSegment(fw.Network) != a.network || fw.Direction != dirIngress || fw.Disabled || len(fw.Denied) > 0 ||
@@ -258,15 +270,21 @@ func (a *gceAccess) Attach(ctx context.Context, g app.AccessGroup) error {
 }
 
 // createAccess adds to plan the steps that open the login port of a new
-// instance on network with tags, and returns the tags it is created with:
+// instance on network with tags and the service account sa ("default":
+// the project's default one), and returns the tags it is created with:
 // tags plus the bastion rule's target tag when it needs it.
-func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *client, profile, zone, network string, tags []string, windows bool) ([]string, error) {
+func createAccess(ctx context.Context, rt *app.Runtime, plan *platform.Plan, c *client, profile, zone, network string, tags []string, sa string, windows bool) ([]string, error) {
 	src, ok := rt.CreateAccessSource(ctx, computeInstanceTree)
 	if !ok {
 		return tags, nil
 	}
 	be := &gceAccess{rt: rt, c: c, profile: profile, zone: zone, network: network, role: platform.BastionRoleFor(windows),
 		tags: tags, timeout: app.DefaultWaitTimeout}
+	if sa = strings.TrimSpace(sa); sa == "default" {
+		be.defaultSA = true
+	} else if sa != "" {
+		be.serviceAccounts = []string{sa}
+	}
 	ap, err := app.AddAccessSteps(ctx, plan, app.AccessRequest{Backend: be, Windows: windows, Source: src})
 	if err != nil || !ap.Needed || ap.Attached {
 		return tags, err
