@@ -1,8 +1,10 @@
 package app_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -137,6 +140,20 @@ func TestEachProfileList(t *testing.T) {
 	h = newHarness(t, app.Flags{Output: "table"}, nil)
 	if err := h.rt.EachProfileList(platform.NameCom, func() error { return errors.New("down") }); err == nil {
 		t.Error("no profile answered, want the error")
+	}
+	// Leaving a question or cancelling ends the list after an answer too.
+	for _, stop := range []error{prompt.ErrAborted, context.Canceled, context.DeadlineExceeded} {
+		h = newHarness(t, app.Flags{Output: "table"}, nil)
+		rounds := 0
+		err := h.rt.EachProfileList(platform.NameCom, func() error {
+			if rounds++; rounds == 1 {
+				return list(h, "")()
+			}
+			return fmt.Errorf("round %d: %w", rounds, stop)
+		})
+		if !errors.Is(err, stop) || rounds != 2 || strings.Contains(h.stderr.String(), "warning") {
+			t.Errorf("%v: err %v after %d rounds; stderr:\n%s", stop, err, rounds, h.stderr)
+		}
 	}
 	// One profile: the list as it always was.
 	h = newHarness(t, app.Flags{Output: "json", Profile: "b"}, nil)

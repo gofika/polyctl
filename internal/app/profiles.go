@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // No profile is the current one. Which profile a platform command works
@@ -158,7 +160,8 @@ func holds(r inventory.Resource, ref, norm string) bool {
 // the profile, and json and yaml print one array of ProfileResult: the
 // profile of each round with what it rendered. A profile that fails is a
 // warning while another one answers; when none answers, the first error is
-// returned.
+// returned. A question left (prompt.ErrAborted) or a cancelled command
+// ends the list with that error at once.
 func (rt *Runtime) EachProfileList(id platform.ID, run func() error) error {
 	if rt.Flags.Profile != "" {
 		// The command checks --profile as it always did.
@@ -184,6 +187,11 @@ func (rt *Runtime) EachProfileList(id platform.ID, run func() error) error {
 		}
 		rt.collecting = p
 		if err := rt.withProfile(id, p, run); err != nil {
+			// Leaving a question or the command ends the list: no other
+			// profile is asked about, and the exit code says so.
+			if errors.Is(err, prompt.ErrAborted) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
 			if first == nil {
 				first = err
 			}
