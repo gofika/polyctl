@@ -390,7 +390,7 @@ reads it from Google Cloud again.`,
   polyctl gcp dns zone get example.com -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			profile, err := rt.ProfileFor(platform.GCP)
+			profile, err := zoneProfile(cmd.Context(), rt, args)
 			if err != nil {
 				return err
 			}
@@ -601,7 +601,7 @@ what "record delete --id" takes.`,
   polyctl gcp dns record list example-zone --refresh -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			profile, err := rt.ProfileFor(platform.GCP)
+			profile, err := zoneProfile(cmd.Context(), rt, args)
 			if err != nil {
 				return err
 			}
@@ -674,7 +674,7 @@ and SPF values are quoted for you.`,
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
-			profile, err := rt.ProfileFor(platform.GCP)
+			profile, err := zoneProfile(cmd.Context(), rt, args)
 			if err != nil {
 				return err
 			}
@@ -804,7 +804,7 @@ nothing.`),
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
-			profile, err := rt.ProfileFor(platform.GCP)
+			profile, err := zoneProfile(cmd.Context(), rt, args)
 			if err != nil {
 				return err
 			}
@@ -1220,4 +1220,14 @@ func cacheNote(cached bool) string {
 		return " (local inventory)"
 	}
 	return ""
+}
+
+// zoneProfile is the profile of a command on a managed zone: the one whose
+// inventory holds the zone args name, else ProfileFor.
+func zoneProfile(ctx context.Context, rt *app.Runtime, args []string) (string, error) {
+	ref := ""
+	if len(args) > 0 {
+		ref = args[0]
+	}
+	return rt.ProfileHolding(ctx, platform.GCP, ref, platform.ResZone)
 }
