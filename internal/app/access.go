@@ -92,6 +92,17 @@ func InstanceAccessSource(src platform.AccessSource, ipv6 bool, instance string)
 	return out, nil
 }
 
+// AccessDenier is implemented by a backend whose rules can also deny, in
+// an order (GCP firewall rules by priority): an allow rule lets an address
+// in only when no deny rule comes before it. InstanceGroups and FindGroup
+// run first.
+type AccessDenier interface {
+	// DeniedBy names the rule ("deny-ssh (priority 100)") that blocks
+	// source on port ahead of the allow group named by, or ahead of the
+	// bastion group when by is ""; "" when none does.
+	DeniedBy(port int, source, by string) string
+}
+
 // AccessRequest is one instance whose login port is opened.
 type AccessRequest struct {
 	Backend AccessBackend
@@ -142,18 +153,24 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 	if err != nil {
 		return nil, ap, err
 	}
+	denier, _ := b.(AccessDenier)
 	// Addresses another group already lets in need no entry.
 	var src platform.AccessSource
 	src.Owner = req.Source.Owner
 	var allowed []string
 	for _, s := range req.Source.Sources {
-		var others []platform.SecurityGroup
+		by := ""
 		for _, g := range groups {
-			if g.Name != ap.Name {
-				others = append(others, g)
+			if g.Name == ap.Name {
+				continue
+			}
+			n := platform.AllowedBy([]platform.SecurityGroup{g}, role.Port, s)
+			if n != "" && (denier == nil || denier.DeniedBy(role.Port, s, n) == "") {
+				by = n
+				break
 			}
 		}
-		if by := platform.AllowedBy(others, role.Port, s); by != "" {
+		if by != "" {
 			allowed = append(allowed, fmt.Sprintf("%s from %s already allowed by %s", port, s, by))
 			continue
 		}
@@ -166,6 +183,14 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 	g, err := b.FindGroup(ctx, ap.Name, role.Port)
 	if err != nil {
 		return nil, ap, err
+	}
+	if denier != nil {
+		// An entry behind a deny rule would let nothing in.
+		for _, s := range src.Sources {
+			if d := denier.DeniedBy(role.Port, s, ""); d != "" {
+				return nil, ap, fmt.Errorf("%s from %s is denied by firewall rule %s, ahead of %s: change that rule, or pass --access=false", port, s, d, ap.Name)
+			}
+		}
 	}
 	var steps []platform.Step
 	entryDesc := func(e platform.AccessEntry) string { return port + " from " + e.String() }
