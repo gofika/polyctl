@@ -424,3 +424,28 @@ func TestAccessWeighsDropRules(t *testing.T) {
 		t.Errorf("not dropped:\n%s", got)
 	}
 }
+
+func TestAccessReplacesOnlyItsOwnRuleOfASharedSource(t *testing.T) {
+	h, f, det := accessHarness(t)
+	me := platform.SourceIdentity()
+	f.addVM("i-1", "web-1", instRunning, "t", "vpc-1", "vsw-b")
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai"); err != nil {
+		t.Fatal(err)
+	}
+	g := f.bastion("polyctl-bastion-ssh")
+	// Another rule of the same source at another priority, listed first.
+	f.addRule(g.ID, "tcp", "22/22", "203.0.113.7/32", "Accept")
+	rules := f.rules[g.ID]
+	office := rules[len(rules)-1]
+	office["Priority"], office["Description"] = "50", "office"
+	f.rules[g.ID] = append([]map[string]any{office}, rules[:len(rules)-1]...)
+
+	// This machine's IP changes: its rule is replaced, the office rule stays.
+	det.addrs = []netip.Addr{netip.MustParseAddr("203.0.113.9")}
+	if err := h.run("ecs", "instance", "access", "web-1", "--region", "cn-shanghai"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.ruleSources(g.ID, "22"); !slices.Equal(got, []string{"203.0.113.7/32=office", "203.0.113.9/32=" + me}) {
+		t.Errorf("rules = %v\n%s", got, accessRows(reportOf(t, h)))
+	}
+}

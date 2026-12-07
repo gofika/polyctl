@@ -37,8 +37,10 @@ type ecsAccess struct {
 	count int
 	// instanceID is "" at create; label names an existing one.
 	instanceID, label string
-	// ruleIDs are the rule ids of each source of the group FindGroup read.
-	ruleIDs map[string][]string
+	// ruleIDs are the rule ids of each entry (source and owner) of the
+	// group FindGroup read: ECS keeps two rules of one source at different
+	// priorities, and revoking one machine's entry leaves the other's.
+	ruleIDs map[platform.AccessEntry][]string
 	// ipv6 says the instance has an IPv6 address (polyctl creates none).
 	ipv6 bool
 	// groupType is the type of the instance's groups ("normal" or
@@ -236,17 +238,18 @@ func (a *ecsAccess) FindGroup(ctx context.Context, name string, port int) (*app.
 		return nil, err
 	}
 	g := &app.AccessGroup{ID: sg.ID, Name: sg.Name}
-	a.ruleIDs = map[string][]string{}
+	a.ruleIDs = map[platform.AccessEntry][]string{}
 	for _, r := range rules {
 		pr, ok := platformRule(r)
 		if !ok || pr.Protocol != "tcp" || pr.FromPort != port || pr.ToPort != port ||
 			(pr.SourceType != platform.SourceIPv4 && pr.SourceType != platform.SourceIPv6) {
 			continue
 		}
-		if _, dup := a.ruleIDs[pr.Source]; !dup {
-			g.Entries = append(g.Entries, platform.AccessEntry{Source: pr.Source, Owner: platform.AccessOwner(r.Description)})
+		e := platform.AccessEntry{Source: pr.Source, Owner: platform.AccessOwner(r.Description)}
+		if _, dup := a.ruleIDs[e]; !dup {
+			g.Entries = append(g.Entries, e)
 		}
-		a.ruleIDs[pr.Source] = append(a.ruleIDs[pr.Source], r.ID)
+		a.ruleIDs[e] = append(a.ruleIDs[e], r.ID)
 	}
 	return g, nil
 }
@@ -268,7 +271,7 @@ func (a *ecsAccess) UpdateGroup(ctx context.Context, g app.AccessGroup, port int
 	}
 	var ids []string
 	for _, e := range remove {
-		ids = append(ids, a.ruleIDs[e.Source]...)
+		ids = append(ids, a.ruleIDs[e]...)
 	}
 	return a.s.c.revokeIngress(ctx, a.s.region, g.ID, ids)
 }
