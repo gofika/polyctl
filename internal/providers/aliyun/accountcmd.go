@@ -113,7 +113,7 @@ func pinTo(ctx context.Context, c *client, ref, profile string) (*client, error)
 		}
 		return nil, fmt.Errorf("%w: --account %s: the login of aliyun/%s reaches one account (%s); name it, or leave --account out", platform.ErrNotFound, ref, profile, c.account)
 	}
-	accounts, _, err := c.cov.resolve(ctx, false, true)
+	accounts, unknown, err := c.cov.resolve(ctx, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +127,16 @@ func pinTo(ctx context.Context, c *client, ref, profile string) (*client, error)
 			// call.
 			return c.cov.open(ctx, platform.ReachAccount{ID: a.ID, Profile: ref, Profiles: []string{ref}, Region: a.Region})
 		}
+	}
+	c.cov.mu.Lock()
+	off := append(append([]platform.ReachState(nil), c.cov.unusable...), unknown...)
+	c.cov.mu.Unlock()
+	if i := slices.IndexFunc(off, func(p platform.ReachState) bool { return p.Name == ref }); i >= 0 {
+		why := off[i].Error
+		if why == "" {
+			why = "its account is not known yet"
+		}
+		return nil, fmt.Errorf("%w: --account %s: aliyun CLI profile %s cannot be used: %s", platform.ErrNotFound, ref, ref, why)
 	}
 	if isAccountID(ref) {
 		return c.inAccount(ctx, ref)

@@ -318,8 +318,18 @@ func TestPinAccount(t *testing.T) {
 		}
 	}
 	rt.Flags.Account = "nobody"
-	if _, err := pinAccount(context.Background(), rt, c, "ali"); !errors.Is(err, platform.ErrNotFound) {
+	if _, err := pinAccount(context.Background(), rt, c, "ali"); !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "no aliyun CLI profile is named so") {
 		t.Errorf("unknown: %v", err)
+	}
+	// A profile polyctl cannot use is named with the reason.
+	rt.Flags.Account = "sso"
+	if _, err := pinAccount(context.Background(), rt, c, "ali"); !errors.Is(err, platform.ErrNotFound) ||
+		!strings.Contains(err.Error(), "aliyun CLI profile sso cannot be used: mode CloudSSO signs in with a browser") {
+		t.Errorf("unusable: %v", err)
+	}
+	rt.Flags.Account = "ext"
+	if _, err := pinAccount(context.Background(), rt, c, "ali"); !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "mode External is not supported") {
+		t.Errorf("unsupported: %v", err)
 	}
 	single := newClient("cn-hangzhou", "k", "s")
 	single.account = "77"
