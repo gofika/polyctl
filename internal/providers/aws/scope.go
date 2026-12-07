@@ -39,7 +39,7 @@ func addAccountFlag(rt *app.Runtime, cmd *cobra.Command) {
 // loginInfo is what the config and the memo tell of a profile's AWS login,
 // without the network (app.LoginAccounts). home is the home profile of a
 // profile login (see accounts.go); HomeAccount is its account when known,
-// and the account of an sso or keys login.
+// and the account of a console or keys login.
 type loginInfo struct {
 	app.LoginAccounts
 	profile string
@@ -79,7 +79,7 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 			l.HomeAccount = p.Account
 		}
 	default:
-		// sso, and keys whose account was recorded.
+		// console, and keys whose account was recorded.
 		l.HomeAccount = a.Metadata[metaAccountID]
 	}
 	return l, nil
@@ -98,7 +98,7 @@ func keepAccount(ctx context.Context, rt *app.Runtime, profile, account string) 
 // pinAccount binds the client of a login to the account --account names:
 // an AWS profile of the shared files (names win over ids), whose
 // credentials are then used, or an account id. A name or id the login
-// does not reach is not found (exit code 4); a login of one account (sso,
+// does not reach is not found (exit code 4); a login of one account (console,
 // keys) only takes its own account.
 func pinAccount(ctx context.Context, rt *app.Runtime, c *client, profile string) (*client, error) {
 	ref := rt.PinnedAccount()

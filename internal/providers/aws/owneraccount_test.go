@@ -12,11 +12,11 @@ import (
 )
 
 // The account of a hosted zone or a registered domain is the parent of its
-// row, else the account of an SSO login; a row synced before, by a login
+// row, else the account of a console login; a row synced before, by a login
 // with access keys, names none.
 func TestOwnerAccount(t *testing.T) {
 	p := &provider{}
-	sso := map[string]string{metaMethod: methodSSO, metaAccountID: "111111111111"}
+	console := map[string]string{metaMethod: methodConsole, metaAccountID: "111111111111"}
 	keys := map[string]string{metaMethod: methodKeys, metaRegion: "us-east-1"}
 	for _, tc := range []struct {
 		meta   map[string]string
@@ -24,8 +24,8 @@ func TestOwnerAccount(t *testing.T) {
 		want   string
 	}{
 		{keys, "123456789012", "123456789012"},
-		{sso, "123456789012", "123456789012"},
-		{sso, "", "111111111111"},
+		{console, "123456789012", "123456789012"},
+		{console, "", "111111111111"},
 		{keys, "", ""},
 	} {
 		if got := p.OwnerAccount(tc.meta, platform.ResZone, "Z1", tc.parent, nil); got != tc.want {

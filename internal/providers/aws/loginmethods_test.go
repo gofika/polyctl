@@ -12,7 +12,7 @@ import (
 	"github.com/gofika/polyctl/internal/prompt"
 )
 
-// A login on a terminal asks for the method with LoginMethods: sso at a
+// A login on a terminal asks for the method with LoginMethods: console at a
 // first login, the method of the account after that.
 func TestLoginMethods(t *testing.T) {
 	p := &provider{}
@@ -22,21 +22,22 @@ func TestLoginMethods(t *testing.T) {
 		existing map[string]string
 		want     string
 	}{
-		{"first login", nil, methodSSO},
-		{"sso account", map[string]string{metaMethod: methodSSO}, methodSSO},
+		{"first login", nil, methodConsole},
+		{"console account", map[string]string{metaMethod: methodConsole}, methodConsole},
+		{"removed sso account", map[string]string{metaMethod: methodSSO}, methodConsole},
 		{"keys account", map[string]string{metaMethod: methodKeys}, methodKeys},
 		{"profile account", map[string]string{metaMethod: "Profile"}, methodProfile},
-		{"no metadata", map[string]string{}, methodSSO},
-		{"unknown stored method", map[string]string{metaMethod: "saml"}, methodSSO},
+		{"no metadata", map[string]string{}, methodConsole},
+		{"unknown stored method", map[string]string{metaMethod: "saml"}, methodConsole},
 	} {
 		key, opts, def := p.LoginMethods(c.existing, map[string]string{metaRegion: "eu-west-1"})
-		if key != metaMethod || len(opts) != 3 || opts[0].Value != methodSSO || opts[1].Value != methodKeys || opts[2].Value != methodProfile || def != c.want {
+		if key != metaMethod || len(opts) != 3 || opts[0].Value != methodConsole || opts[1].Value != methodKeys || opts[2].Value != methodProfile || def != c.want {
 			t.Errorf("%s: key %q, options %v, default %q (want %q)", c.name, key, opts, def, c.want)
 		}
 	}
 	_, opts, _ := p.LoginMethods(nil, nil)
 	for i, want := range []string{
-		prompt.Cells("Log in with IAM Identity Center in the browser", "one account"),
+		prompt.Cells("Sign in to the AWS console in the browser", "one account"),
 		prompt.Cells("Enter an access key", "one account"),
 		prompt.Cells("Use a profile of ~/.aws/config", "every account the ~/.aws profiles reach"),
 	} {
@@ -54,9 +55,9 @@ func TestLoginMethodsWithoutSharedProfile(t *testing.T) {
 	for _, c := range []struct {
 		existing map[string]string
 		want     string
-	}{{nil, methodSSO}, {map[string]string{metaMethod: methodProfile}, methodProfile}} {
+	}{{nil, methodConsole}, {map[string]string{metaMethod: methodProfile}, methodProfile}} {
 		_, opts, def := (&provider{}).LoginMethods(c.existing, nil)
-		if len(opts) != 3 || opts[0].Value != methodSSO || opts[1].Value != methodKeys || opts[2].Value != methodProfile || def != c.want {
+		if len(opts) != 3 || opts[0].Value != methodConsole || opts[1].Value != methodKeys || opts[2].Value != methodProfile || def != c.want {
 			t.Errorf("%v: options %v, default %q", c.existing, opts, def)
 		}
 	}
@@ -91,11 +92,9 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 		{map[string]string{"method": "profile"}, ""},
 		{map[string]string{secretAccessKeyID: "AKIA", secretSecretAccessKey: "s"}, methodKeys},
 		{map[string]string{secretSessionToken: "t"}, methodKeys},
-		{map[string]string{metaStartURL: "https://x.awsapps.com/start"}, methodSSO},
-		{map[string]string{metaAccountID: "111122223333", metaRegion: "us-west-2"}, methodSSO},
 		{map[string]string{metaAWSProfile: "work"}, methodProfile},
 	} {
-		for _, existing := range []map[string]string{nil, {metaMethod: methodSSO}} {
+		for _, existing := range []map[string]string{nil, {metaMethod: methodConsole}} {
 			if key, opts, _ := p.LoginMethods(existing, c.given); key != "" || len(opts) != 0 {
 				t.Errorf("%v: asks for %q with %v", c.given, key, opts)
 			}
@@ -107,7 +106,7 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 	if key, _, _ := p.LoginMethods(nil, map[string]string{secretAccessKeyID: "AKIA", metaAWSProfile: "work"}); key != metaMethod {
 		t.Errorf("values of two methods do not leave the question")
 	}
-	for _, k := range []string{metaStartURL, secretSessionToken, metaAWSProfile} {
+	for _, k := range []string{secretAccessKeyID, secretSessionToken, metaAWSProfile} {
 		given := map[string]string{k: " "}
 		if key, _, _ := p.LoginMethods(map[string]string{metaMethod: methodKeys}, given); key != metaMethod || impliedMethod(given) != "" {
 			t.Errorf("--set %s= empty answers the question", k)

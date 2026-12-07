@@ -350,10 +350,9 @@ func flowCases() []flowCase {
 		// Login flows of the real providers: each is refused before its
 		// first request, naming the --set keys. Their interactive rows, and
 		// the rows that complete, run against fakes in the provider packages.
-		refusedLogin("auth login aws: method", []string{"--set method=sso", "--set method=keys", "--set method=profile"}, "aws"),
+		refusedLogin("auth login aws: method", []string{"--set method=console", "--set method=keys", "--set method=profile"}, "aws"),
 		refusedLogin("auth login aws keys: access key", []string{"--set access_key_id=<id>", "--set secret_access_key=-", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"}, "aws", "--set", "method=keys"),
 		refusedLogin("auth login aws keys: secret", []string{"--set secret_access_key=-"}, "aws", "--set", "method=keys", "--set", "access_key_id=AKIAONE"),
-		refusedLogin("auth login aws sso: start URL", []string{"--set start_url=<url>"}, "aws", "--set", "method=sso"),
 		refusedLogin("auth login gcp service account: key file", []string{"--set key_file="}, "gcp", "--set", "method=service_account"),
 		// The project is missing with or without a built-in OAuth client;
 		// that the client is named too when the binary has none is tested

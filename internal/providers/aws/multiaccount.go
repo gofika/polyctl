@@ -36,7 +36,7 @@ func (c *client) label() string {
 
 // enabledAccounts are the accounts the syncs, lists and lookups of the
 // login cover, by id: every account a profile of the shared files reaches
-// but the disabled ones. For a login of one account (sso, keys) it is that
+// but the disabled ones. For a login of one account (console, keys) it is that
 // account. The profiles whose account is not known are left out, with a
 // note once per run.
 func (c *client) enabledAccounts(ctx context.Context) ([]awsAccount, error) {

@@ -32,16 +32,15 @@ import (
 // the first by name whose last check succeeded (accountsOf), whatever the
 // home profile is.
 //
-// The logins with method=sso and method=keys reach one account. They are
-// a source of one reach (singleSource); a later source could list the
-// accounts and roles of an Identity Center session the same way.
+// The logins with method=console and method=keys reach one account. They
+// are a source of one reach (singleSource).
 
 // metaDisabledAccounts is the metadata key of the disabled accounts of a
 // profile login: comma-separated account ids.
 const metaDisabledAccounts = app.MetaDisabledAccounts
 
 // reach is one way to reach an AWS account: a profile of the shared files,
-// or the credentials of an sso or keys login.
+// or the credentials of a console or keys login.
 type reach struct {
 	// name is the profile name (empty for a login without profiles).
 	name string
@@ -80,7 +79,7 @@ func (s profileSource) reaches(context.Context) ([]reach, error) {
 
 func (profileSource) multi() bool { return true }
 
-// singleSource is the one reach of an sso or keys login.
+// singleSource is the one reach of a console or keys login.
 type singleSource struct{ r reach }
 
 func (s singleSource) reaches(context.Context) ([]reach, error) { return []reach{s.r}, nil }

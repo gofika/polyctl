@@ -232,7 +232,7 @@ All take `--profile` and `--platform`.
 
   It is `-` (`""` in json and yaml) when nothing stored says it:
 
-  - An AWS zone or domain synced by an earlier version with access keys or a shared profile. `polyctl domain index`, `polyctl sync` or `--refresh` reads the account and stores it. An SSO login always knows its account. Once stored, the account stays when a later sync cannot read it.
+  - An AWS zone or domain synced by an earlier version with access keys or a shared profile. `polyctl domain index`, `polyctl sync` or `--refresh` reads the account and stores it. A console login always knows its account. Once stored, the account stays when a later sync cannot read it.
   - An Alibaba Cloud, name.com or GoDaddy login that stored no account. `polyctl auth login` for that platform stores it.
 
   A missing account is never an error and is never fetched by `domain list` or `domain which` themselves.

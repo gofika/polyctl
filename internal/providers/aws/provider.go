@@ -1,19 +1,18 @@
-// Package aws implements the Amazon Web Services provider: IAM Identity
-// Center (SSO), access-key and shared-profile authentication, Route 53
+// Package aws implements the Amazon Web Services provider: console
+// (`aws login`), access-key and shared-profile authentication, Route 53
 // hosted zones and records, Route 53 Domains, EC2 instances, Elastic Load
 // Balancing v2, EBS volumes and snapshots, AWS Certificate Manager
 // certificates and RDS instances.
 //
 // Profile metadata keys (stored in plaintext in config.yaml, never sensitive):
 //
-//	method       "sso" | "keys" | "profile"
-//	region       default region for regional API calls; only written when
-//	             given explicitly for method=profile, whose region otherwise
-//	             comes from ~/.aws/config (default us-east-1)
-//	start_url    (sso) IAM Identity Center start URL
-//	sso_region   (sso) region of the Identity Center instance
-//	account_id   (sso) selected AWS account id
-//	role_name    (sso) selected permission set / role name
+//	method        "console" | "keys" | "profile"
+//	region        default region for regional API calls; only written when
+//	              given explicitly for method=profile, whose region otherwise
+//	              comes from ~/.aws/config (default us-east-1)
+//	signin_region (console) region of AWS Sign-In the login was made in,
+//	              where its refresh token is renewed
+//	account_id    (console) the AWS account of the login
 //	aws_profile  (profile) the home profile: the profile of the shared
 //	             files the login checked the credentials with, which
 //	             opens the client. It is no default: a new resource goes
@@ -22,27 +21,23 @@
 //
 // Secret keys (stored in the credential store):
 //
-//	sso:      client_id, client_secret, access_token, refresh_token (optional),
-//	          token_expires_at (RFC3339)
+//	console:  access_key_id, secret_access_key, session_token, expires_at
+//	          (RFC3339), refresh_token, client_id, dpop_key (PEM)
 //	keys:     access_key_id, secret_access_key, session_token (optional)
 //	profile:  none (credentials are resolved from the shared AWS files)
 package aws
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/sso"
-	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -53,25 +48,21 @@ import (
 func init() { platform.Register(&provider{}) }
 
 const (
-	methodSSO     = "sso"
+	methodConsole = "console"
 	methodKeys    = "keys"
 	methodProfile = "profile"
+	// methodSSO is the IAM Identity Center login of releases before the
+	// console login replaced it: a stored one has to log in again.
+	methodSSO = "sso"
 
 	defaultRegion = "us-east-1"
 
-	metaMethod     = "method"
-	metaRegion     = "region"
-	metaStartURL   = "start_url"
-	metaSSORegion  = "sso_region"
-	metaAccountID  = "account_id"
-	metaRoleName   = "role_name"
-	metaAWSProfile = "aws_profile"
+	metaMethod       = "method"
+	metaRegion       = "region"
+	metaSigninRegion = "signin_region"
+	metaAccountID    = "account_id"
+	metaAWSProfile   = "aws_profile"
 
-	secretClientID        = "client_id"
-	secretClientSecret    = "client_secret"
-	secretAccessToken     = "access_token"
-	secretRefreshToken    = "refresh_token"
-	secretTokenExpiresAt  = "token_expires_at"
 	secretAccessKeyID     = "access_key_id"
 	secretSecretAccessKey = "secret_access_key"
 	secretSessionToken    = "session_token"
@@ -82,22 +73,20 @@ type provider struct{}
 func (*provider) ID() platform.ID     { return platform.AWS }
 func (*provider) DisplayName() string { return "Amazon Web Services" }
 func (*provider) LoginSummary() string {
-	return "IAM Identity Center, access keys or an ~/.aws/config profile"
+	return "the AWS console, access keys or an ~/.aws/config profile"
 }
 
 func (*provider) LoginHelp() string {
 	return `Methods:
-  sso      IAM Identity Center: you approve a code in the browser.
+  console  Sign in to the AWS Management Console in the browser, as
+           ` + "`aws login`" + ` does: the root user or an IAM user.
   keys     An access key id and secret, with an optional session token.
   profile  The profiles of ~/.aws/config: every account they reach.
 
 Options (--set key=value):
-  method=sso|keys|profile  how to log in
-  region=<region>          default region (default ` + defaultRegion + `)
-  start_url=<url>          sso: the start URL of IAM Identity Center
-  sso_region=<region>      sso: the region of IAM Identity Center
-  account_id=<id>          sso: the AWS account
-  role_name=<name>         sso: the role in that account
+  method=<method>          console, keys or profile: how to log in
+  region=<region>          default region (default ` + defaultRegion + `, or the
+                           home region of the account for console)
   access_key_id=<id>       keys: the access key id
   secret_access_key=-      keys: read the secret access key from stdin
   session_token=-          keys: read the session token from stdin
@@ -106,16 +95,17 @@ Options (--set key=value):
 
 On a terminal:
   The login asks how to log in, listing every method and what it covers:
-  sso is preselected at a first login, the method of the account at a
+  console is preselected at a first login, the method of the account at a
   later one. --set method, or an option only one method takes, answers
   the question. Then it asks what the method needs.
+  console opens the browser and takes the sign-in back on 127.0.0.1.
+  With --no-browser it prints the URL to open on any device and asks for
+  the authorization code the browser shows (over SSH).
 
 In scripts:
   - A first login needs --set method=<method>.
-  - sso needs start_url. It prints a URL and a code, then waits until
-    you approve the code in a browser.
-  - sso needs account_id and role_name when the login reaches several
-    accounts or roles.
+  - console prints the URL and waits up to 10 minutes for the sign-in
+    in a browser on this machine.
   - keys needs access_key_id and secret_access_key.
 
 Environment:
@@ -129,8 +119,8 @@ func (*provider) LoginExample() string {
 	return `  # on a terminal: choose the method and answer the questions
   polyctl auth login aws
 
-  # IAM Identity Center over SSH: print the URL, open no browser
-  polyctl auth login aws --set method=sso --no-browser
+  # the AWS console over SSH: open the URL on any device, paste the code
+  polyctl auth login aws --set method=console --no-browser
 
   # in a script: access keys, the secret on stdin
   echo "$SECRET" | polyctl auth login aws --set method=keys \
@@ -139,7 +129,7 @@ func (*provider) LoginExample() string {
 
 // LoginOptions lists the --set keys of the login (see LoginHelp).
 func (*provider) LoginOptions() []string {
-	return []string{"method", metaRegion, metaStartURL, metaSSORegion, metaAccountID, metaRoleName, metaAWSProfile, metaDisabledAccounts, secretAccessKeyID, secretSecretAccessKey, secretSessionToken}
+	return []string{"method", metaRegion, metaAWSProfile, metaDisabledAccounts, secretAccessKeyID, secretSecretAccessKey, secretSessionToken}
 }
 
 // RecordTypes are the record types Route 53 can write: the types of its
@@ -155,7 +145,7 @@ var _ platform.OwnerAccounter = (*provider)(nil)
 
 // OwnerAccount is the id of the AWS account that holds a hosted zone or a
 // registered domain: the parent of the row, which a sync sets from sts
-// GetCallerIdentity, else the account of an SSO login.
+// GetCallerIdentity, else the account of a console login.
 func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, parentID string, _ []byte) string {
 	if parentID != "" {
 		return parentID
@@ -203,39 +193,41 @@ const (
 //
 // On a terminal the method is asked for before Login (LoginMethods). When
 // nothing was asked, the interactive flow takes the method the options
-// leave, else the stored one, else sso, the answer the question
+// leave, else the stored one, else console, the answer the question
 // preselects. The non-interactive flow takes --set method, else the stored
-// method.
+// method. A stored IAM Identity Center login (sso, removed) is no method.
 func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
 	io := in.IO(ctx)
 	method := in.Opt("method", "")
 	if method == "" && in.Interactive {
 		method = impliedMethod(in.Options)
 	}
-	if method == "" && in.Existing != nil {
+	if method == "" && in.Existing != nil && !strings.EqualFold(in.Existing[metaMethod], methodSSO) {
 		method = in.Existing[metaMethod]
 	}
 	if method == "" && !in.Interactive {
-		return nil, app.UsageErrf("aws login needs a method: pass --set method=sso, --set method=keys or --set method=profile")
+		return nil, app.UsageErrf("aws login needs a method: pass --set method=console, --set method=keys or --set method=profile")
 	}
 	if method == "" {
-		method = methodSSO
+		method = methodConsole
 	}
 	region := in.Opt(metaRegion, existingOr(in.Existing, metaRegion, defaultRegion))
 	switch strings.ToLower(method) {
+	case methodConsole:
+		return loginConsole(ctx, in, io, region)
 	case methodSSO:
-		return loginSSO(ctx, in, io, region)
+		return nil, app.UsageErrf("the IAM Identity Center login (method=sso) was replaced by the AWS console login: pass --set method=console, or method=profile for a profile of ~/.aws/config made with `aws configure sso`")
 	case methodKeys:
 		return loginKeys(ctx, in, io, region)
 	case methodProfile:
 		return loginProfile(ctx, in, io, region)
 	}
-	return nil, fmt.Errorf("unknown login method %q (expected sso, keys or profile)", method)
+	return nil, app.UsageErrf("unknown login method %q (expected console, keys or profile)", method)
 }
 
 var _ platform.LoginMethodChooser = (*provider)(nil)
 
-// LoginMethods are the ways to log in, asked for on a terminal: sso is
+// LoginMethods are the ways to log in, asked for on a terminal: console is
 // preselected at a first login, and an account that is logged in again has
 // its method preselected. Every method is listed whatever the machine
 // holds, each with what one login of it covers: a profile chosen without a
@@ -246,13 +238,13 @@ func (*provider) LoginMethods(existing, given map[string]string) (key string, op
 	if strings.TrimSpace(given["method"]) != "" || impliedMethod(given) != "" {
 		return "", nil, ""
 	}
-	def = methodSSO
+	def = methodConsole
 	switch m := strings.ToLower(strings.TrimSpace(existing[metaMethod])); m {
-	case methodSSO, methodKeys, methodProfile:
+	case methodConsole, methodKeys, methodProfile:
 		def = m
 	}
 	return metaMethod, []prompt.Option{
-		{Label: prompt.Cells("Log in with IAM Identity Center in the browser", "one account"), Value: methodSSO},
+		{Label: prompt.Cells("Sign in to the AWS console in the browser", "one account"), Value: methodConsole},
 		{Label: prompt.Cells("Enter an access key", "one account"), Value: methodKeys},
 		{Label: prompt.Cells("Use a profile of ~/.aws/config", "every account the ~/.aws profiles reach"), Value: methodProfile},
 	}, def
@@ -260,10 +252,6 @@ func (*provider) LoginMethods(existing, given map[string]string) (key string, op
 
 // methodOptions are the --set keys that only one method takes.
 var methodOptions = map[string]string{
-	metaStartURL:          methodSSO,
-	metaSSORegion:         methodSSO,
-	metaAccountID:         methodSSO,
-	metaRoleName:          methodSSO,
 	secretAccessKeyID:     methodKeys,
 	secretSecretAccessKey: methodKeys,
 	secretSessionToken:    methodKeys,
@@ -574,20 +562,22 @@ func (p *provider) Open(ctx context.Context, prof platform.Profile) (platform.Cl
 		c.cov = &coverage{profile: prof.Name, src: profileSource{region: region, override: region != ""}, def: name,
 			disabled: disabledAccounts(prof.Metadata), region: region, defClient: c}
 		return c, nil
-	case methodSSO:
+	case methodConsole:
 		region = regionOrDefault(region)
-		creds, err := ssoRoleCredentials(ctx, prof)
+		creds, err := consoleCredentials(ctx, prof)
 		if err != nil {
 			return nil, err
 		}
 		cfg = awssdk.Config{Region: region, Credentials: creds}
+	case methodSSO:
+		return nil, fmt.Errorf("%w: the IAM Identity Center login of profile %q is no longer supported; log in again with `polyctl auth login aws --profile %s` (the AWS console in the browser, an access key or a profile of ~/.aws/config)", platform.ErrUnauthorized, prof.Name, prof.Name)
 	default:
 		return nil, fmt.Errorf("%w: profile %q has no AWS login method recorded; run `polyctl auth login aws --profile %s`", platform.ErrUnauthorized, prof.Name, prof.Name)
 	}
 	c := newClient(cfg, region)
 	// One account: the one of the credentials.
 	c.cov = &coverage{profile: prof.Name, src: singleSource{r: reach{account: prof.Meta(metaAccountID)}}, defClient: c}
-	if prof.Meta(metaMethod) == methodSSO {
+	if prof.Meta(metaMethod) == methodConsole {
 		c.account = prof.Meta(metaAccountID)
 	}
 	return c, nil
@@ -608,143 +598,4 @@ func regionOrDefault(region string) string {
 		return defaultRegion
 	}
 	return region
-}
-
-// ssoRoleAPI and ssoTokenAPI are the Identity Center calls the SSO
-// credentials need; tests replace the clients.
-type ssoRoleAPI interface {
-	GetRoleCredentials(ctx context.Context, in *sso.GetRoleCredentialsInput, opts ...func(*sso.Options)) (*sso.GetRoleCredentialsOutput, error)
-}
-
-type ssoTokenAPI interface {
-	CreateToken(ctx context.Context, in *ssooidc.CreateTokenInput, opts ...func(*ssooidc.Options)) (*ssooidc.CreateTokenOutput, error)
-}
-
-var (
-	newSSORoleClient  = func(cfg awssdk.Config) ssoRoleAPI { return sso.NewFromConfig(cfg) }
-	newSSOTokenClient = func(cfg awssdk.Config) ssoTokenAPI { return ssooidc.NewFromConfig(cfg) }
-)
-
-// ssoCredentialsExpiryWindow is how long before they expire role
-// credentials are exchanged again.
-const ssoCredentialsExpiryWindow = 5 * time.Minute
-
-// ssoRoleCredentials returns the role credentials of the stored Identity
-// Center session as a provider that exchanges the access token again once
-// they are about to expire, so a long wait outlives the role session. When
-// the access token has expired and a refresh token is present, a fresh
-// token is obtained and persisted through Profile.UpdateSecret when
-// available; the user must run `polyctl auth login` again once the refresh
-// token itself expires. The first credentials are fetched here, so a
-// broken session fails before any API call.
-func ssoRoleCredentials(ctx context.Context, prof platform.Profile) (awssdk.CredentialsProvider, error) {
-	ssoRegion := prof.Meta(metaSSORegion)
-	if ssoRegion == "" {
-		ssoRegion = defaultRegion
-	}
-	accountID, roleName := prof.Meta(metaAccountID), prof.Meta(metaRoleName)
-	if prof.Secret[secretAccessToken] == "" || accountID == "" || roleName == "" {
-		return nil, fmt.Errorf("%w: SSO session is incomplete; run `polyctl auth login aws --profile %s`", platform.ErrUnauthorized, prof.Name)
-	}
-	secret := make(map[string]string, len(prof.Secret))
-	for k, v := range prof.Secret {
-		secret[k] = v
-	}
-	sess := &ssoSession{prof: prof, secret: secret, accountID: accountID, roleName: roleName,
-		anon: awssdk.Config{Region: ssoRegion, Credentials: awssdk.AnonymousCredentials{}}}
-	cache := awssdk.NewCredentialsCache(awssdk.CredentialsProviderFunc(sess.retrieve), func(o *awssdk.CredentialsCacheOptions) {
-		o.ExpiryWindow = ssoCredentialsExpiryWindow
-	})
-	if _, err := cache.Retrieve(ctx); err != nil {
-		// The cache puts "failed to refresh cached credentials" in front
-		// of the error of retrieve, which says what failed on its own.
-		if inner := errors.Unwrap(err); inner != nil {
-			err = inner
-		}
-		return nil, err
-	}
-	return cache, nil
-}
-
-// ssoSession is the Identity Center session behind SSO role credentials.
-// The credentials cache calls retrieve one at a time.
-type ssoSession struct {
-	prof                platform.Profile
-	secret              map[string]string
-	accountID, roleName string
-	anon                awssdk.Config
-}
-
-// retrieve exchanges the access token (refreshed first when it has
-// expired) for role credentials that expire when the role session does.
-func (s *ssoSession) retrieve(ctx context.Context) (awssdk.Credentials, error) {
-	name := s.prof.Name
-	token := s.secret[secretAccessToken]
-	expired := false
-	if exp := s.secret[secretTokenExpiresAt]; exp != "" {
-		if t, err := time.Parse(time.RFC3339, exp); err == nil && time.Now().After(t.Add(-time.Minute)) {
-			expired = true
-		}
-	}
-	if expired {
-		rt, cid, csec := s.secret[secretRefreshToken], s.secret[secretClientID], s.secret[secretClientSecret]
-		if rt == "" || cid == "" || csec == "" {
-			return awssdk.Credentials{}, fmt.Errorf("%w: the SSO session has expired; run `polyctl auth login aws --profile %s`", platform.ErrUnauthorized, name)
-		}
-		out, err := newSSOTokenClient(s.anon).CreateToken(ctx, &ssooidc.CreateTokenInput{
-			ClientId:     awssdk.String(cid),
-			ClientSecret: awssdk.String(csec),
-			GrantType:    awssdk.String("refresh_token"),
-			RefreshToken: awssdk.String(rt),
-		})
-		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return awssdk.Credentials{}, err
-			}
-			// An answer of Identity Center means the session is over:
-			// its code is enough, the request id and the HTTP status of
-			// the SDK text say nothing more. Anything else (no network,
-			// an outage) says nothing about the session.
-			var ae apiError
-			if errors.As(err, &ae) {
-				return awssdk.Credentials{}, fmt.Errorf("%w: the SSO session has expired (%s); run `polyctl auth login aws --profile %s`", platform.ErrUnauthorized, ae.ErrorCode(), name)
-			}
-			return awssdk.Credentials{}, fmt.Errorf("refresh the SSO session: %w", err)
-		}
-		token = awssdk.ToString(out.AccessToken)
-		s.secret[secretAccessToken] = token
-		if out.RefreshToken != nil && *out.RefreshToken != "" {
-			s.secret[secretRefreshToken] = *out.RefreshToken
-		}
-		s.secret[secretTokenExpiresAt] = time.Now().Add(time.Duration(out.ExpiresIn) * time.Second).UTC().Format(time.RFC3339)
-		if s.prof.UpdateSecret != nil {
-			saved := make(map[string]string, len(s.secret))
-			for k, v := range s.secret {
-				saved[k] = v
-			}
-			_ = s.prof.UpdateSecret(saved) // best effort: a failure only means re-login sooner
-		}
-	}
-	out, err := newSSORoleClient(s.anon).GetRoleCredentials(ctx, &sso.GetRoleCredentialsInput{
-		AccessToken: awssdk.String(token),
-		AccountId:   awssdk.String(s.accountID),
-		RoleName:    awssdk.String(s.roleName),
-	})
-	if err != nil {
-		err = mapErr(err)
-		if errors.Is(err, platform.ErrUnauthorized) {
-			return awssdk.Credentials{}, fmt.Errorf("%w; run `polyctl auth login aws --profile %s`", err, name)
-		}
-		return awssdk.Credentials{}, fmt.Errorf("get SSO role credentials: %w", err)
-	}
-	rc := out.RoleCredentials
-	if rc == nil || rc.AccessKeyId == nil {
-		return awssdk.Credentials{}, fmt.Errorf("%w: Identity Center returned no role credentials", platform.ErrUnauthorized)
-	}
-	creds := awssdk.Credentials{AccessKeyID: awssdk.ToString(rc.AccessKeyId), SecretAccessKey: awssdk.ToString(rc.SecretAccessKey),
-		SessionToken: awssdk.ToString(rc.SessionToken), Source: "polyctl SSO"}
-	if rc.Expiration > 0 {
-		creds.CanExpire, creds.Expires = true, time.UnixMilli(rc.Expiration)
-	}
-	return creds, nil
 }
