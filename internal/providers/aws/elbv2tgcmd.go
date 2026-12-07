@@ -134,7 +134,7 @@ every time.`,
   # those of one VPC in another region, as JSON
   polyctl aws elbv2 target-group list --vpc vpc-0abc --region ap-east-1 -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunEUnless(rt, platform.AWS, func() bool { return lbRef != "" }, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			var s *lbScope
 			lbID := ""
@@ -193,7 +193,7 @@ every time.`,
 				}
 				return view.withAccounts(tgListGrid(kept), accounts)
 			})
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&lbRef, "lb", "", "only the target groups of this load balancer, <name|arn|dns-name>")
 	cmd.Flags().StringVar(&vpc, "vpc", "", "only the target groups of this VPC")

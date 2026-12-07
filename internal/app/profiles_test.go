@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
@@ -211,6 +213,22 @@ func TestEachProfileListNamedAccount(t *testing.T) {
 		})
 		if err != nil || !slices.Equal(ran, tc.want) {
 			t.Errorf("known to %q: ran %v, %v; want %v", tc.knower, ran, err, tc.want)
+		}
+	}
+}
+
+// A list whose filter names one resource runs once: the resource finds its
+// profile; without the filter it covers every profile.
+func TestListRunEUnless(t *testing.T) {
+	for _, routed := range []bool{true, false} {
+		h := newHarness(t, app.Flags{Output: "table"}, nil)
+		runs := 0
+		run := app.ListRunEUnless(h.rt, platform.NameCom, func() bool { return routed }, func(*cobra.Command, []string) error {
+			runs++
+			return nil
+		})
+		if err := run(&cobra.Command{}, nil); err != nil || (routed && runs != 1) || (!routed && runs != 2) {
+			t.Errorf("routed %v: %d runs, %v", routed, runs, err)
 		}
 	}
 }

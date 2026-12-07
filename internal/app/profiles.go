@@ -256,3 +256,16 @@ func ListRunE(rt *Runtime, id platform.ID, run func(cmd *cobra.Command, args []s
 		return rt.EachProfileList(id, func() error { return run(cmd, args) })
 	}
 }
+
+// ListRunEUnless is ListRunE for a list with a filter that names one
+// resource (--instance, --volume, --lb): while routed reports true, that
+// resource finds its own profile and run runs once.
+func ListRunEUnless(rt *Runtime, id platform.ID, routed func() bool, run func(cmd *cobra.Command, args []string) error) func(cmd *cobra.Command, args []string) error {
+	list := ListRunE(rt, id, run)
+	return func(cmd *cobra.Command, args []string) error {
+		if routed() {
+			return run(cmd, args)
+		}
+		return list(cmd, args)
+	}
+}

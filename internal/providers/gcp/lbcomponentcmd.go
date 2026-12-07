@@ -370,7 +370,7 @@ func componentListCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 			"  # one scope, as JSON\n" +
 			"  polyctl gcp compute " + spec.use + " list " + spec.scope() + " -o json",
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			q, err := query()
 			if err != nil {
@@ -427,7 +427,7 @@ func componentListCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 				return output.Grid{Headers: headers, Rows: cells, Empty: "no " + spec.plural,
 					Context: []string{headerProject, headerRegion, headerZone, headerNetwork}, Said: said, Optional: spec.optional}
 			})
-		},
+		}),
 	}
 	query = queryFlags(cmd, spec, true)
 	return cmd
