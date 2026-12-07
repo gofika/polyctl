@@ -1,6 +1,6 @@
 # Instance login
 
-How polyctl handles the logins of the instances it creates: Windows passwords and the SSH keys of Linux instances.
+How polyctl handles the logins of the instances it creates: Windows passwords, the SSH keys of Linux instances, and the login port it opens to the machine that runs polyctl.
 
 - [Linux: SSH keys only](#linux-ssh-keys-only)
 - [Windows passwords](#windows-passwords)
