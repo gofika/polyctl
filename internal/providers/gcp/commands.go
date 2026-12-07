@@ -359,7 +359,7 @@ DNS name, visibility and nameservers.`,
   # read from Google Cloud again, as JSON
   polyctl gcp dns zone list --refresh -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			profile, err := rt.ProfileFor(platform.GCP)
 			if err != nil {
 				return err
@@ -370,7 +370,7 @@ DNS name, visibility and nameservers.`,
 			}
 			title := fmt.Sprintf("%s via gcp/%s%s", output.Count(len(zones), "managed zone", "managed zones"), profile, cacheNote(cached))
 			return rt.RenderTitled(title, zoneResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
-		},
+		}),
 	}
 }
 
@@ -1074,7 +1074,7 @@ zone and status, with their machine type and addresses.`,
   # the instances of one project
   polyctl gcp compute instance list --project acme-prod`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			profile, err := rt.ProfileFor(platform.GCP)
 			if err != nil {
 				return err
@@ -1101,7 +1101,7 @@ zone and status, with their machine type and addresses.`,
 				}
 				return g
 			})
-		},
+		}),
 	}
 }
 

@@ -186,7 +186,7 @@ left.`,
   # what expires within 30 days, as JSON
   polyctl gcp compute ssl-certificate list --expiring-in 30 -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			region, all, err := sf.resolve(false)
 			if err != nil {
@@ -301,7 +301,7 @@ left.`,
 				}
 				return g
 			})
-		},
+		}),
 	}
 	sf.registerList(cmd, "certificates")
 	cmd.Flags().IntVar(&expiring, "expiring-in", 0, "only certificates with at most this many whole days left")

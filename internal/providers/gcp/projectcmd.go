@@ -106,7 +106,7 @@ network.`),
   # as JSON, for a script
   polyctl gcp project list -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			c, prof, err := openClient(cmd.Context(), rt)
 			if err != nil {
 				return err
@@ -125,7 +125,7 @@ network.`),
 			}
 			rt.Infof("%s via gcp/%s, %d enabled, %d disabled", output.Count(len(rows), "project", "projects"), prof.Name, enabled, len(rows)-enabled)
 			return rt.Render(rows, func() output.Grid { return projectGrid(rows) })
-		},
+		}),
 	}
 }
 

@@ -75,7 +75,7 @@ in each project: the rule with the lower number wins.`,
   # the rules of one network, as JSON
   polyctl gcp compute firewall list --network default -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			c, profile, err := openGCP(cmd.Context(), rt)
 			if err != nil {
 				return err
@@ -142,7 +142,7 @@ in each project: the rule with the lower number wins.`,
 				}
 				return g
 			})
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&network, "network", "", "only the rules of this VPC network (exact name)")
 	return cmd

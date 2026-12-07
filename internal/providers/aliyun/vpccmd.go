@@ -430,7 +430,7 @@ pass --all.`),
   # another region, the default VPC included, as JSON
   polyctl aliyun vpc vpc list --region cn-hongkong --all -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			s, err := netReadScope(ctx, rt, region)
 			if err != nil {
@@ -449,7 +449,7 @@ pass --all.`),
 				rt.Infof("%s in %s", output.Count(len(vpcs), "VPC", "VPCs"), s.where())
 			}
 			return rt.Render(vpcs, func() output.Grid { return vpcGrid(vpcs, all) })
-		},
+		}),
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "include the default VPC")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
@@ -766,7 +766,7 @@ their VPC, zone, CIDR block and free addresses.`,
   # the vSwitches of one VPC
   polyctl aliyun vpc vswitch list --vpc cn-hongkong-vpc`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			s, err := netReadScope(ctx, rt, region)
 			if err != nil {
@@ -794,7 +794,7 @@ their VPC, zone, CIDR block and free addresses.`,
 				title = "no vSwitches in " + where
 			}
 			return rt.RenderTitled(title, list, func() output.Grid { return vswGrid(list, said...) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&vpcRef, "vpc", "", "only the vSwitches of this VPC, <name|id>")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)

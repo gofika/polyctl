@@ -109,7 +109,7 @@ browser login the account-settings.read scope.`),
   # the accounts of the profile acme, as JSON
   polyctl cloudflare account list --profile acme -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Cloudflare, func(cmd *cobra.Command, args []string) error {
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
@@ -136,7 +136,7 @@ browser login the account-settings.read scope.`),
 			}
 			title := fmt.Sprintf("%s via cloudflare/%s, %d enabled, %d disabled", output.Count(len(rows), "account", "accounts"), s.profile, enabled, len(rows)-enabled)
 			return rt.RenderTitled(title, accountListResult{Profile: s.profile, Accounts: rows}, func() output.Grid { return accountGrid(rows) })
-		},
+		}),
 	}
 }
 

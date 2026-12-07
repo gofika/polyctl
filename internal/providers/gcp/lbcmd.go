@@ -320,7 +320,7 @@ instances of the backend services that pass their health check.`,
   # the load balancers of one region, as JSON
   polyctl gcp compute load-balancer list --region us-central1 -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.GCP, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			region, all, err := sf.resolve(false)
 			if err != nil {
@@ -376,7 +376,7 @@ instances of the backend services that pass their health check.`,
 				title, said = c.listTitle(ctx, output.Count(len(rows), "forwarding rule", "forwarding rules"), profile)
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGrid(rows, said) })
-		},
+		}),
 	}
 	sf.registerList(cmd, "load balancers")
 	return cmd

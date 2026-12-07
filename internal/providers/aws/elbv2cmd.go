@@ -536,7 +536,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
   # another region
   polyctl aws elbv2 load-balancer list --region ap-east-1`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if typ != "" {
 				var err error
@@ -646,7 +646,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				title = ""
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGridOf(view, rows) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only load balancers of this type: network|application")
 	cmd.Flags().StringVar(&name, "name", "", "only load balancers of this name; * and ? make it a pattern")

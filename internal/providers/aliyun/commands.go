@@ -140,7 +140,7 @@ record count and nameservers.`,
   # read from Alibaba Cloud again, as JSON
   polyctl aliyun dns domain list --refresh -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			name, err := rt.ProfileFor(platform.Aliyun)
 			if err != nil {
 				return err
@@ -177,7 +177,7 @@ record count and nameservers.`,
 				}
 				return g
 			})
-		},
+		}),
 	}
 }
 
@@ -681,7 +681,7 @@ their status, expiry date and nameservers.`,
   # read from Alibaba Cloud again, as JSON
   polyctl aliyun domain list --refresh -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			prof, err := rt.ProfileFor(platform.Aliyun)
 			if err != nil {
 				return err
@@ -718,7 +718,7 @@ their status, expiry date and nameservers.`,
 				}
 				return g
 			})
-		},
+		}),
 	}
 }
 
@@ -942,7 +942,7 @@ every state.`,
   # another region, as JSON
   polyctl aliyun ecs instance list --region cn-hongkong -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			prof, err := rt.ProfileFor(platform.Aliyun)
 			if err != nil {
 				return err
@@ -977,7 +977,7 @@ every state.`,
 			return rt.RenderTitled(title, instanceList{Profile: prof, Region: region, Cached: cached, Instances: list}, func() output.Grid {
 				return instanceGrid(list)
 			})
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)
 	return cmd

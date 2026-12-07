@@ -320,7 +320,7 @@ RULES counts the rules of both directions.`,
   # the groups of one VPC, as JSON
   polyctl aliyun ecs security-group list --vpc vpc-0abc -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if vpc != "" && !looksLikeVPCID(vpc) {
 				// The list is served from the inventory, which knows VPC ids
@@ -374,7 +374,7 @@ RULES counts the rules of both directions.`,
 				title = fmt.Sprintf("no security groups in %s%s", where, cacheNote(cached))
 			}
 			return rt.RenderTitled(title, sgs, func() output.Grid { return sgListGrid(sgs, said...) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "only the groups of this VPC, by its id")
 	cmd.Flags().StringVar(&region, "region", "", regionFlag)

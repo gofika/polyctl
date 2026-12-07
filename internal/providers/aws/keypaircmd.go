@@ -57,7 +57,7 @@ fingerprint and the creation time of each.`,
   # another region, as JSON
   polyctl aws ec2 key-pair list --region eu-west-1 -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			profName, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
 				return err
@@ -142,7 +142,7 @@ fingerprint and the creation time of each.`,
 				}
 				return view.withAccounts(keyPairGrid(kps), accounts)
 			})
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
 	return cmd

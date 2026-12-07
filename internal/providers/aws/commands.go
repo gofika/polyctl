@@ -323,7 +323,7 @@ records and nameservers.`,
   # read from AWS again, as JSON
   polyctl aws route53 zone list --refresh -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			profName, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
 				return err
@@ -361,7 +361,7 @@ records and nameservers.`,
 				title = listTitle(len(res.Zones), "hosted zone", "hosted zones", "aws/"+profName, cached)
 			}
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(zoneGrid(res.Zones), accounts) })
-		},
+		}),
 	}
 }
 
@@ -928,7 +928,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
   # read from AWS again, as JSON
   polyctl aws route53domains list --refresh -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			profName, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
 				return err
@@ -966,7 +966,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				title = listTitle(len(res.Domains), "registered domain", "registered domains", "aws/"+profName, cached)
 			}
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(domainGrid(res.Domains), accounts) })
-		},
+		}),
 	}
 }
 
@@ -1207,7 +1207,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
   # another region
   polyctl aws ec2 instance list --region eu-west-1`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			for _, s := range filters.States {
 				if !slices.Contains(instanceStates, s) {
 					return app.UsageErrf("--state %q: expected one of %s", s, strings.Join(instanceStates, ", "))
@@ -1301,7 +1301,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				title = listTitle(len(res.Instances), "instance", "instances", where, cached)
 			}
 			return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
 	cmd.Flags().StringSliceVar(&filters.States, "state", nil, "only instances in these states, comma-separated, such as running,stopped")

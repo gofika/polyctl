@@ -120,7 +120,7 @@ for a day; --refresh asks AWS again. The command needs the network.`),
   # ask AWS again which account each profile reaches, as JSON
   polyctl aws account list --refresh -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
@@ -142,7 +142,7 @@ for a day; --refresh asks AWS again. The command needs the network.`),
 			}
 			rt.Infof("%s via aws/%s, %d enabled, %d disabled", output.Count(len(rows), "account", "accounts"), profile, enabled, len(rows)-enabled)
 			return rt.Render(rows, func() output.Grid { return accountGrid(rows) })
-		},
+		}),
 	}
 }
 

@@ -632,7 +632,7 @@ Give several key algorithms or states separated by commas.`),
   # the certificates of one domain, in every region
   polyctl aws acm certificate list --domain example.com --region all`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			profile, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
@@ -767,7 +767,7 @@ Give several key algorithms or states separated by commas.`),
 			}
 			v := viewOf(ctx, rt, profile, "")
 			return rt.RenderTitled(title, rows, func() output.Grid { return acmListGridOf(v, rows) })
-		},
+		}),
 	}
 	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "only these key algorithms, "+certKeyTypeHint)
 	app.FlagValue(cmd.Flags(), "key-type", "types")

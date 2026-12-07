@@ -132,7 +132,7 @@ start and end date (UTC) and the days left.`,
   # those that expire within 30 days, as JSON
   polyctl aliyun cas certificate list --expires-within 30 -o json`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			filterWithin := cmd.Flags().Changed("expires-within")
 			if filterWithin && within < 0 {
 				return app.UsageErrf("--expires-within must not be negative, got %d", within)
@@ -186,7 +186,7 @@ start and end date (UTC) and the days left.`,
 				}
 				return g
 			})
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&name, "name", "", "only the certificates whose name contains this text")
 	cmd.Flags().BoolVar(&expired, "expired", false, "only the expired certificates")
