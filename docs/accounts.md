@@ -33,13 +33,13 @@ Secrets go to the system keyring, or a 0600 file when no keyring is available; s
 
 ## Enabled, disabled and default
 
-One GCP account reaches several Google Cloud projects, and one Cloudflare login several Cloudflare accounts. polyctl treats both in the same way, with three words:
+One GCP account reaches several Google Cloud projects, one Cloudflare login several Cloudflare accounts, and one AWS login made with an AWS profile every AWS account the profiles of the shared AWS files reach. polyctl treats them in the same way, with three words:
 
 - **Enabled.** Every project (account) the credentials see is enabled, the ones created or shared later included. Nothing has to be added. A sync, the inventory, the lists, the name lookups and the platform-neutral commands that route by domain or address (`dns`, `domain`, `find`, `cert deploy`, ...) cover every enabled one, not only the default.
-- **Disabled.** A disabled project (account) is kept out of every sync, list, lookup and routing, and what the inventory cached of it is dropped: disable the ones that are certainly not used. `polyctl gcp project enable` and `polyctl cloudflare account enable` manage which ones are enabled: on a terminal, without arguments, they open one list of everything visible with the enabled ones ticked, and what is ticked at the end is enabled and the rest disabled. `enable <id>...` and `disable <id>...` change the ones named, for scripts; `disable` always needs them (exit code 2 without). Only the disabled ones are stored (`disabled_projects`, `disabled_accounts` in `config.yaml`).
-- **Default.** The default project (account) is only what a command works on when nothing names one: where a new instance, firewall rule, certificate or zone is created. It is always enabled. A login chooses it, and `polyctl gcp project use <id>` / `polyctl cloudflare account use <account>` change it.
+- **Disabled.** A disabled project (account) is kept out of every sync, list, lookup and routing, and what the inventory cached of it is dropped: disable the ones that are certainly not used. `polyctl gcp project enable`, `polyctl cloudflare account enable` and `polyctl aws account enable` manage which ones are enabled: on a terminal, without arguments, they open one list of everything visible with the enabled ones ticked, and what is ticked at the end is enabled and the rest disabled. `enable <id>...` and `disable <id>...` change the ones named, for scripts; `disable` always needs them (exit code 2 without). Only the disabled ones are stored (`disabled_projects`, `disabled_accounts` in `config.yaml`).
+- **Default.** The default project (account) is only what a command works on when nothing names one: where a new instance, firewall rule, certificate or zone is created. It is always enabled. A login chooses it, and `polyctl gcp project use <id>` / `polyctl cloudflare account use <account>` / `polyctl aws account use <aws-profile|account-id>` change it.
 
-`--project <id>` on the `gcp` commands and `--account <id or name>` on the `cloudflare` commands name one for a single call. A disabled one can be named too: it is read live and nothing of it is cached.
+`--project <id>` on the `gcp` commands, `--account <id or name>` on the `cloudflare` commands and `--account <aws-profile|account-id>` on the `aws` resource commands name one for a single call. A disabled one can be named too: it is read live and nothing of it is cached.
 
 ```sh
 polyctl gcp project list                 # every visible project, ENABLED yes or no, * the default
@@ -50,7 +50,7 @@ polyctl cf account disable "Acme Lab"
 polyctl sync                             # every enabled project and account of every profile
 ```
 
-Because everything visible is enabled, a sync touches every project and account the credentials reach: disable what is not used to keep it short. Details, exit codes and what credentials that cannot list their projects or accounts cover are in [GCP: Projects](platforms/gcp.md#projects) and [Cloudflare: Accounts](platforms/cloudflare.md#accounts).
+Because everything visible is enabled, a sync touches every project and account the credentials reach: disable what is not used to keep it short. Details, exit codes and what credentials that cannot list their projects or accounts cover are in [GCP: Projects](platforms/gcp.md#projects), [Cloudflare: Accounts](platforms/cloudflare.md#accounts) and [AWS: Accounts](platforms/aws.md#accounts).
 
 ## Commands
 
@@ -257,19 +257,19 @@ polyctl auth login godaddy --profile legacy --set api_key=... --set api_secret=-
 
 ### AWS
 
-Keys: `method`, `region`, `start_url`, `sso_region`, `account_id`, `role_name`, `aws_profile`, `access_key_id`, `secret_access_key`, `session_token`.
+Keys: `method`, `region`, `start_url`, `sso_region`, `account_id`, `role_name`, `aws_profile`, `disabled_accounts`, `access_key_id`, `secret_access_key`, `session_token`.
 
 | `method` | Flow |
 | --- | --- |
 | `sso` (default) | IAM Identity Center device-code login. Asks for `start_url`, `sso_region`, `account_id`, `role_name` when not given, opens the verification URL and waits for approval. Role credentials are exchanged again before they expire, also during a long wait in one command (the access token is refreshed with the refresh token when it has expired); when the SSO session itself expires (after 8 hours by default; IAM Identity Center sets the duration, see the [FAQ](faq.md#aws-why-does-the-iam-identity-center-login-expire-and-how-long-does-it-last)), log in again. |
 | `keys` | Static access key id, secret access key and optional session token: asked, passed with `--set`, or taken from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` when neither key is given with `--set` (on a terminal only when chosen, see below). |
-| `profile` | References a profile in `~/.aws/config` / `~/.aws/credentials` (`aws_profile`). Nothing is copied; the AWS SDK resolves it. On a terminal the profile is chosen from the profiles those files hold (region and kind of credentials shown, the previous login's preselected), never typed; files without a profile are exit code 4 naming them. |
+| `profile` | References a profile in `~/.aws/config` / `~/.aws/credentials` (`aws_profile`). Nothing is copied; the AWS SDK resolves it. On a terminal the profile is chosen from the profiles those files hold (region and kind of credentials shown, the previous login's preselected), never typed; files without a profile are exit code 4 naming them. The login works on every AWS account the profiles of those files reach; the chosen profile is the default, its account the one new resources go to ([AWS: Accounts](platforms/aws.md#accounts)). `disabled_accounts=<id>,<id>` keeps accounts out (a re-login keeps the ones it had). |
 
 `region` is the default region for EC2 and other regional services; Route 53 and Route 53 Domains are global.
 
 Which method a login takes without `--set method`, on a terminal:
 
-- An option only one method takes, given a value, selects that method: `start_url`, `sso_region`, `account_id` or `role_name` selects `sso`; `access_key_id`, `secret_access_key` or `session_token` selects `keys`; `aws_profile` selects `profile`. It wins over the stored method. Options of two methods select none.
+- An option only one method takes, given a value, selects that method: `start_url`, `sso_region`, `account_id` or `role_name` selects `sso`; `access_key_id`, `secret_access_key` or `session_token` selects `keys`; `aws_profile` or `disabled_accounts` selects `profile`. It wins over the stored method. Options of two methods select none.
 - Else polyctl asks `How do you want to log in?` with `Log in with IAM Identity Center in the browser`, `Enter an access key` and, when `~/.aws/config` or `~/.aws/credentials` holds a profile, `Use a profile of ~/.aws/config`. `sso` is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
 
 **Keys from the environment:** on a terminal `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are never used without asking, at a first login and a re-login alike. Once `method=keys` is chosen (how the method is chosen does not change) and neither key is given with `--set`, polyctl verifies the key and asks `AWS_ACCESS_KEY_ID is set (AKIA..., account 123456789012). How do you want to log in?` (the access key id is not a secret; a key AWS refuses reads `..., but the access key is not valid: <error code>`, see [auth login](#auth-login)), with the options `Use the access key from AWS_ACCESS_KEY_ID` and `Enter another access key`, which is preselected. `AWS_SESSION_TOKEN` goes with the key of the environment only; another key is asked for with its own optional session token. `--set session_token` alone does not decide which key is used.
