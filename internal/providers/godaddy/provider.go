@@ -82,9 +82,8 @@ need a billing method on file.
 On a terminal:
   The login asks how to log in, listing both methods and what they cover:
   a Personal Access Token is preselected at a first login, the method of
-  the account at a later one. --set method,
-  token, api_key or api_secret answers the question. Then it asks for the
-  credential.
+  the account at a later one. --set method, token, api_key or api_secret
+  answers the question. Then it asks for the credential.
 
 In scripts:
   Pass --set token=-, or --set api_key=<key> --set api_secret=-.`
