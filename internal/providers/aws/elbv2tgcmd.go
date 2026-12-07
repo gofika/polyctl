@@ -31,7 +31,17 @@ func resolveTG(ctx context.Context, s *lbScope, ref string) (*platform.LBTargetG
 }
 
 // openTG opens the scope of a target group command and finds the group.
+// A name is looked up in every profile (the inventory keeps no target
+// group), in --region or else in the region of each account.
 func openTG(ctx context.Context, rt *app.Runtime, ref, region string) (*lbScope, *platform.LBTargetGroup, error) {
+	if !isELBARN(ref, "targetgroup") && strings.TrimSpace(ref) != "" && !rt.Flags.Offline {
+		if _, err := rt.ProfileFinding(ctx, platform.AWS, "target group", ref, heldInProfile(rt, func(ctx context.Context, ac *client) (bool, error) {
+			tg, err := ac.FindTargetGroup(ctx, ac.regionOr(region), ref)
+			return tg != nil, err
+		})); err != nil {
+			return nil, nil, err
+		}
+	}
 	s, err := openELBScope(ctx, rt, region, ref)
 	if err != nil {
 		return nil, nil, err
