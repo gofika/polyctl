@@ -120,6 +120,69 @@ func TestProfileHoldingOfTwoResources(t *testing.T) {
 	}
 }
 
+// A lookup of something the inventory may not keep asks every profile
+// live when no inventory holds it.
+func TestProfileFinding(t *testing.T) {
+	h := newHarness(t, app.Flags{}, nil)
+	clientFor("a", platform.NameCom).zones = []platform.Zone{{ID: "z1", Name: "a.example"}}
+	held := map[string]map[string]bool{"a": {"fw-a": true, "fw-both": true}, "b": {"fw-b": true, "fw-both": true}}
+	broken := ""
+	var asked []string
+	find := func(ref string) func(context.Context) (bool, error) {
+		return func(context.Context) (bool, error) {
+			p, err := h.rt.ProfileFor(platform.NameCom)
+			if err != nil {
+				return false, err
+			}
+			asked = append(asked, p)
+			if p == broken {
+				return false, errors.New("credentials expired")
+			}
+			return held[p][ref], nil
+		}
+	}
+	if got, err := h.rt.ProfileFinding(ctx, platform.NameCom, "firewall rule", "fw-b", find("fw-b")); err != nil || got != "b" || !slices.Equal(asked, []string{"a", "b"}) {
+		t.Errorf("fw-b = %q, %v, asked %v", got, err, asked)
+	}
+	// Settled for the run: not asked again.
+	asked = nil
+	if got, err := h.rt.ProfileFinding(ctx, platform.NameCom, "firewall rule", "fw-b", find("fw-b")); err != nil || got != "b" || asked != nil {
+		t.Errorf("fw-b again = %q, %v, asked %v", got, err, asked)
+	}
+	// The inventory answers first.
+	if got, err := h.rt.ProfileFinding(ctx, platform.NameCom, "zone", "a.example", find("a.example"), platform.ResZone); err != nil || got != "a" || asked != nil {
+		t.Errorf("a.example = %q, %v, asked %v", got, err, asked)
+	}
+	var amb *app.AmbiguousError
+	if _, err := h.rt.ProfileFinding(ctx, platform.NameCom, "firewall rule", "fw-both", find("fw-both")); !errors.As(err, &amb) || !slices.Equal(amb.Candidates, []string{"a", "b"}) {
+		t.Errorf("two holders = %v", err)
+	}
+	// Nowhere is not found, not a question of profile.
+	if _, err := h.rt.ProfileFinding(ctx, platform.NameCom, "firewall rule", "nope", find("nope")); !errors.Is(err, platform.ErrNotFound) || errors.As(err, &amb) {
+		t.Errorf("nowhere = %v, want not found", err)
+	}
+	// An ensure of something that exists nowhere is ProfileFor's choice.
+	h = newHarness(t, app.Flags{}, nil)
+	if _, err := h.rt.ProfileEnsuring(ctx, platform.NameCom, "firewall rule", "nope", find("nope")); !errors.As(err, &amb) || !strings.Contains(err.Error(), "profile for namecom") {
+		t.Errorf("ensure of something new = %v, want the choice of a profile", err)
+	}
+	// A profile that cannot be asked: found elsewhere is found, nowhere is
+	// that profile's error.
+	broken = "b"
+	if got, err := h.rt.ProfileFinding(ctx, platform.NameCom, "firewall rule", "fw-a", find("fw-a")); err != nil || got != "a" {
+		t.Errorf("fw-a with b failing = %q, %v", got, err)
+	}
+	if _, err := h.rt.ProfileEnsuring(ctx, platform.NameCom, "firewall rule", "other", find("other")); err == nil || !strings.Contains(err.Error(), "credentials expired") || errors.As(err, &amb) {
+		t.Errorf("ensure with b failing = %v, want b's error", err)
+	}
+	// One profile, or --profile, asks nothing.
+	asked = nil
+	h2 := newHarness(t, app.Flags{Profile: "a"}, nil)
+	if got, err := h2.rt.ProfileFinding(ctx, platform.NameCom, "firewall rule", "fw-b", find("fw-b")); err != nil || got != "a" || asked != nil {
+		t.Errorf("--profile = %q, %v, asked %v", got, err, asked)
+	}
+}
+
 // A list runs once per profile and prints one result of one shape: in
 // json one array of rows, each with its profile, whatever the number of
 // profiles; in a table one table, with a PROFILE column when the rows are

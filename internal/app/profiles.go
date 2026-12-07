@@ -22,7 +22,8 @@ import (
 //   - A list covers every profile that has an account on the platform:
 //     ListProfiles, EachProfile.
 //   - A lookup of something that exists goes to the profile that holds it:
-//     ProfileHolding, then ProfileFor.
+//     ProfileHolding when the inventory keeps it, ProfileFinding when it
+//     may not (a live lookup in every profile).
 //
 // --profile always names the one profile, and a platform with an account in
 // one profile only never asks.
@@ -192,6 +193,86 @@ func (rt *Runtime) ProfileHolding(ctx context.Context, id platform.ID, ref strin
 		return rt.ProfileFor(id)
 	}
 	return rt.chooseHolder(id, ref, hits)
+}
+
+// ProfileFinding settles the profile of a command that works on something
+// that exists and that the inventory may not keep (a firewall rule, a
+// listener, a VPC, or a resource the inventory does not know yet): what
+// (a kind, "firewall rule") named ref on platform id. With --profile, in a
+// round of EachProfile or a list, or with one profile on the platform, it
+// is that profile and nothing is read. Otherwise the inventory of kinds
+// answers first, as in ProfileHolding; when it holds ref nowhere, find, a
+// lookup written for one profile (it reads its profile from ProfileFor and
+// reports whether ref exists there, searching every enabled account or
+// project of it), runs in every profile. A profile where find is
+// ambiguous holds ref. One holder is used, several are a choice as in
+// ProfileHolding. A profile whose find fails is a warning; when none holds
+// ref, the first such error is returned, since whether ref exists is not
+// known, else ErrNotFound (exit code 4). A question left or a cancelled
+// command stops the search at once.
+func (rt *Runtime) ProfileFinding(ctx context.Context, id platform.ID, what, ref string, find func(ctx context.Context) (bool, error), kinds ...platform.ResourceType) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return rt.ProfileFor(id)
+	}
+	p, names, ok, err := rt.fixedProfile(id)
+	if ok || err != nil {
+		return p, err
+	}
+	if p, ok := rt.heldBy[heldKey(id, ref)]; ok {
+		return p, nil
+	}
+	hits, err := rt.inventoryHolders(ctx, id, ref, kinds)
+	if err != nil {
+		return "", err
+	}
+	if len(hits) > 0 {
+		return rt.chooseHolder(id, ref, hits)
+	}
+	var first error
+	for _, p := range names {
+		var found bool
+		err := rt.withProfile(id, p, func() error {
+			var err error
+			found, err = find(ctx)
+			return err
+		})
+		var amb *AmbiguousError
+		switch {
+		case err == nil:
+		case errors.As(err, &amb):
+			found = true
+		case stopsList(err):
+			return "", err
+		case errors.Is(err, platform.ErrNotFound):
+		default:
+			if first == nil {
+				first = fmt.Errorf("%s/%s: %w", id, p, err)
+			}
+			rt.Infof("warning: %s/%s: %v", id, p, err)
+		}
+		if found {
+			hits = append(hits, p)
+		}
+	}
+	switch {
+	case len(hits) > 0:
+		return rt.chooseHolder(id, ref, hits)
+	case first != nil:
+		return "", fmt.Errorf("%w; cannot tell whether %s %q exists", first, what, ref)
+	}
+	return "", fmt.Errorf("%w: %s %q in the %s profiles %s", platform.ErrNotFound, what, ref, id, strings.Join(names, ", "))
+}
+
+// ProfileEnsuring is the profile of an ensure of what named ref: the
+// profile that holds it (ProfileFinding), else, for something that exists
+// in no profile, ProfileFor's choice, the one of a create.
+func (rt *Runtime) ProfileEnsuring(ctx context.Context, id platform.ID, what, ref string, find func(ctx context.Context) (bool, error), kinds ...platform.ResourceType) (string, error) {
+	p, err := rt.ProfileFinding(ctx, id, what, ref, find, kinds...)
+	if errors.Is(err, platform.ErrNotFound) {
+		return rt.ProfileFor(id)
+	}
+	return p, err
 }
 
 // SettleProfile makes profile the answer of ProfileFor(id) for the rest of
