@@ -45,19 +45,32 @@ func (m *memMemo) Put(_ context.Context, key, value string) error {
 
 // sharedFilesFor writes shared AWS files holding the profiles given as
 // "name=keyid" (static keys whose key id says which fake account they
-// reach) and points the SDK at them.
+// reach), in a new home, and points the SDK at them.
 func sharedFilesFor(t *testing.T, profiles ...string) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
+	writeSharedFiles(t, profiles...)
+}
+
+// writeSharedFiles writes the shared AWS files of the profiles given as
+// "name=keyid" or "name=keyid@region" (region eu-west-1 by default) in a
+// temporary directory and points the SDK at them.
+func writeSharedFiles(t *testing.T, profiles ...string) {
+	t.Helper()
+	dir := t.TempDir()
 	var cfg, creds strings.Builder
 	for _, p := range profiles {
 		name, key, _ := strings.Cut(p, "=")
+		key, region, ok := strings.Cut(key, "@")
+		if !ok {
+			region = "eu-west-1"
+		}
 		if name == "default" {
-			fmt.Fprintf(&cfg, "[default]\nregion = us-east-1\n")
+			fmt.Fprintf(&cfg, "[default]\nregion = %s\n", region)
 		} else {
-			fmt.Fprintf(&cfg, "[profile %s]\nregion = eu-west-1\n", name)
+			fmt.Fprintf(&cfg, "[profile %s]\nregion = %s\n", name, region)
 		}
 		fmt.Fprintf(&creds, "[%s]\naws_access_key_id = %s\naws_secret_access_key = x\n", name, key)
 	}
@@ -73,6 +86,8 @@ func sharedFilesFor(t *testing.T, profiles ...string) {
 	t.Setenv("AWS_PROFILE", "")
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
+	t.Setenv("AWS_REGION", "")
+	t.Setenv("AWS_DEFAULT_REGION", "")
 }
 
 // fakeAccounts makes callerAccount answer from the static key id of the

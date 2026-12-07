@@ -304,6 +304,14 @@ func accountsOf(profiles []memoProfile, def string) (accounts []awsAccount, unkn
 	return accounts, unknown
 }
 
+// disabledAccounts returns the disabled accounts of a profile login from
+// its metadata, sorted.
+func disabledAccounts(meta map[string]string) []string {
+	out := splitAccounts(meta[metaDisabledAccounts])
+	sort.Strings(out)
+	return out
+}
+
 // splitAccounts splits a comma-separated list of account ids, dropping
 // blanks and repeats.
 func splitAccounts(s string) []string {
@@ -331,6 +339,8 @@ type coverage struct {
 	// applies to every account. "" uses the region of each profile.
 	region string
 	memo   platform.Memo
+	// defClient is the client of the default profile, which Open returns.
+	defClient *client
 
 	mu sync.Mutex
 	// resolved, accounts and unknown are what resolve found, once per

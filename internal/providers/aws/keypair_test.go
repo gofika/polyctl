@@ -290,6 +290,11 @@ func newAWSHarness(t *testing.T, flags app.Flags, defaults map[string]any) *awsH
 	oldACM := newACM
 	newACM = func(cfg awssdk.Config) acmAPI { return &fakeACM{shared: fakes, region: cfg.Region} }
 	t.Cleanup(func() { newEC2, newSSM, newELB, newRDS, newACM = old, oldSSM, oldELB, oldRDS, oldACM })
+	// sts never answers with an account here: the rows keep the parents
+	// of a login that does not know its account.
+	oldSTS := newSTS
+	newSTS = func(awssdk.Config) stsAPI { return &fakeSTS{err: &fakeAPIError{"AccessDenied", "x"}} }
+	t.Cleanup(func() { newSTS = oldSTS })
 
 	dir := t.TempDir()
 	t.Setenv(config.EnvConfigDir, dir)

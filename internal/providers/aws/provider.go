@@ -479,7 +479,13 @@ func (p *provider) Open(ctx context.Context, prof platform.Profile) (platform.Cl
 		if err != nil {
 			return nil, err
 		}
-		region = cfg.Region
+		// The login covers every account the profiles of the shared files
+		// reach; the client returned works in the default one.
+		c := newClient(cfg, cfg.Region)
+		c.awsProfile = name
+		c.cov = &coverage{profile: prof.Name, src: profileSource{region: region, override: region != ""}, def: name,
+			disabled: disabledAccounts(prof.Metadata), region: region, defClient: c}
+		return c, nil
 	case methodSSO:
 		region = regionOrDefault(region)
 		creds, err := ssoRoleCredentials(ctx, prof)
@@ -490,7 +496,23 @@ func (p *provider) Open(ctx context.Context, prof platform.Profile) (platform.Cl
 	default:
 		return nil, fmt.Errorf("%w: profile %q has no AWS login method recorded; run `polyctl auth login aws --profile %s`", platform.ErrUnauthorized, prof.Name, prof.Name)
 	}
-	return newClient(cfg, region), nil
+	c := newClient(cfg, region)
+	// One account: the one of the credentials.
+	c.cov = &coverage{profile: prof.Name, src: singleSource{r: reach{account: prof.Meta(metaAccountID)}}, defClient: c}
+	if prof.Meta(metaMethod) == methodSSO {
+		c.account = prof.Meta(metaAccountID)
+	}
+	return c, nil
+}
+
+var _ platform.MemoAware = (*client)(nil)
+
+// SetMemo hands the client the memo of its login, where a profile login
+// remembers which account each profile reaches.
+func (c *client) SetMemo(m platform.Memo) {
+	if c.cov != nil {
+		c.cov.memo = m
+	}
 }
 
 func regionOrDefault(region string) string {
