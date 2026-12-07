@@ -400,6 +400,19 @@ func openNetFinding(ctx context.Context, rt *app.Runtime, region, what string, a
 	return openArg(ctx, rt, region, what, args, lookup, pick)
 }
 
+// vpcEnsureRef names the VPC of an ensure in messages: name, else the
+// name polyctl gives the VPC of region, else that of any region
+// ("<region>-vpc").
+func vpcEnsureRef(rt *app.Runtime, name, region string) string {
+	if region == "" {
+		region = "<region>"
+	}
+	if ref, err := rt.ResourceName("aliyun_vpc", name, map[string]string{"region": region}); err == nil {
+		return ref
+	}
+	return name
+}
+
 // vpcLookup is the lookup of openNetFinding for a VPC.
 func vpcLookup(ctx context.Context, s *ecsScope, ref string) error {
 	_, err := resolveVPC(ctx, s, ref)
@@ -673,7 +686,29 @@ skipped: run the command again.`),
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
-			s, err := openECSScope(ctx, rt, region)
+			given := ""
+			if len(args) == 1 {
+				given = args[0]
+			}
+			// The name of the VPC in a region: <name>, else the one
+			// polyctl gives the VPC of the region.
+			nameIn := func(region string) (string, error) {
+				name, err := rt.ResourceName("aliyun_vpc", given, map[string]string{"region": region})
+				if err != nil {
+					return "", err
+				}
+				return name, checkNetName("VPC", "vpc-", name)
+			}
+			// The VPC is ensured where it exists: the profile and the
+			// account that hold it, else those a create goes to.
+			s, err := openEnsuring(ctx, rt, region, "VPC", vpcEnsureRef(rt, given, region), func(ctx context.Context, s *ecsScope) error {
+				name, err := nameIn(s.region)
+				if err != nil {
+					return err
+				}
+				_, err = resolveVPC(ctx, s, name)
+				return err
+			})
 			if err != nil {
 				return err
 			}
@@ -681,14 +716,8 @@ skipped: run the command again.`),
 			if err != nil {
 				return err
 			}
-			name := ""
-			if len(args) == 1 {
-				name = args[0]
-			}
-			if name, err = rt.ResourceName("aliyun_vpc", name, map[string]string{"region": s.region}); err != nil {
-				return err
-			}
-			if err := checkNetName("VPC", "vpc-", name); err != nil {
+			name, err := nameIn(s.region)
+			if err != nil {
 				return err
 			}
 			var wants []vswWant
@@ -981,7 +1010,19 @@ A name that a vSwitch of the VPC has in that zone is refused:
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
-			s, err := openECSScope(ctx, rt, region)
+			// The vSwitch goes to the account of its VPC: the one named,
+			// else the one picked from those of every enabled account.
+			var s *ecsScope
+			var v vpcInfo
+			var err error
+			if vpcRef == "" {
+				var id string
+				if s, id, err = pickAcross(ctx, rt, region, availableVPCPick(rt, "--vpc", nil)); err == nil {
+					v, err = resolveVPC(ctx, s, id)
+				}
+			} else {
+				s, v, err = openVPC(ctx, rt, region, vpcRef)
+			}
 			if err != nil {
 				return err
 			}
@@ -990,16 +1031,6 @@ A name that a vSwitch of the VPC has in that zone is refused:
 				if z, err = parseZone(s.region, zone, "zone"); err != nil {
 					return err
 				}
-			}
-			var v vpcInfo
-			if vpcRef == "" {
-				prefer, _ := rt.ResourceName("aliyun_vpc", "", map[string]string{"region": s.region})
-				v, err = pickVPC(ctx, rt, s, "--vpc", prefer, nil)
-			} else {
-				v, err = resolveVPC(ctx, s, vpcRef)
-			}
-			if err != nil {
-				return err
 			}
 			existing, err := s.c.listVSwitches(ctx, s.region, v.ID, "", "")
 			if err != nil {
@@ -1087,7 +1118,58 @@ command again changes nothing.`,
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
-			s, err := openECSScope(ctx, rt, region)
+			// The VPC finds its profile and account: --vpc, else the VPC
+			// polyctl names for the region.
+			var s *ecsScope
+			var v vpcInfo
+			var err error
+			if vpcRef != "" {
+				s, v, err = openVPC(ctx, rt, region, vpcRef)
+			} else {
+				defaultIn := func(region string) (string, error) {
+					return rt.ResourceName("aliyun_vpc", "", map[string]string{"region": region})
+				}
+				ref := vpcEnsureRef(rt, "", region)
+				s, err = openFinding(ctx, rt, region, "VPC", ref, func(ctx context.Context, s *ecsScope) error {
+					name, err := defaultIn(s.region)
+					if err != nil {
+						return err
+					}
+					_, err = resolveVPC(ctx, s, name)
+					return err
+				})
+				if err == nil {
+					var name string
+					if name, err = defaultIn(s.region); err == nil {
+						v, err = resolveVPC(ctx, s, name)
+					}
+				}
+				if errors.Is(err, platform.ErrNotFound) {
+					// The message names the default VPC of each region
+					// looked in.
+					var where []string
+					if scopes, err := pickScopes(ctx, rt, region); err == nil {
+						for _, sc := range scopes {
+							if name, err := defaultIn(sc.region); err == nil && !slices.Contains(where, fmt.Sprintf("%q in %s", name, sc.region)) {
+								where = append(where, fmt.Sprintf("%q in %s", name, sc.region))
+							}
+						}
+					}
+					if len(where) == 0 {
+						where = []string{fmt.Sprintf("%q", ref)}
+					}
+					missing := app.UsageErrf("the default VPC %s (naming.aliyun_vpc) does not exist; pass --vpc <id|name>, or create it with `polyctl aliyun vpc vpc ensure`", strings.Join(where, ", "))
+					if !rt.Interactive() {
+						return missing
+					}
+					// The interactive flow offers the VPCs of every
+					// enabled account.
+					var id string
+					if s, id, err = pickAcross(ctx, rt, region, availableVPCPick(rt, "--vpc", missing)); err == nil {
+						v, err = resolveVPC(ctx, s, id)
+					}
+				}
+			}
 			if err != nil {
 				return err
 			}
@@ -1102,24 +1184,6 @@ command again changes nothing.`,
 					return err
 				}
 				wants = append(wants, vswWant{Name: n, Zone: z})
-			}
-			ref := vpcRef
-			if ref == "" {
-				if ref, err = rt.ResourceName("aliyun_vpc", "", map[string]string{"region": s.region}); err != nil {
-					return err
-				}
-			}
-			v, err := resolveVPC(ctx, s, ref)
-			if vpcRef == "" && errors.Is(err, platform.ErrNotFound) {
-				missing := app.UsageErrf("the default VPC %q (naming.aliyun_vpc) does not exist in %s; pass --vpc <id|name>, or create it with `polyctl aliyun vpc vpc ensure`", ref, s.region)
-				if !rt.Interactive() {
-					return missing
-				}
-				// The interactive flow offers the VPCs of the region.
-				v, err = pickVPC(ctx, rt, s, "--vpc", "", missing)
-			}
-			if err != nil {
-				return err
 			}
 			existing, err := s.c.listVSwitches(ctx, s.region, v.ID, "", "")
 			if err != nil {

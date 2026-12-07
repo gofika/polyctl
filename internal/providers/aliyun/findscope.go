@@ -156,6 +156,9 @@ func withAnyAccount(ctx context.Context, rt *app.Runtime, region string, fn func
 type argPick struct {
 	ch   app.Choice
 	read func(ctx context.Context, s *ecsScope) ([]prompt.Option, error)
+	// def, when set, is the value preselected in a scope ("" for none):
+	// the first scope that offers its own is the one preselected.
+	def func(s *ecsScope) string
 }
 
 // albPick is an argPick whose options are read with the ALB client of the
@@ -263,6 +266,10 @@ func pickAcross(ctx context.Context, rt *app.Runtime, region string, pick argPic
 			}
 			continue
 		}
+		def := ""
+		if pick.def != nil && ch.Default == "" {
+			def = pick.def(s)
+		}
 		for _, o := range opts {
 			// An option's value is the thing's, unless an earlier scope
 			// has the same one: then its scope is added after a NUL.
@@ -271,6 +278,9 @@ func pickAcross(ctx context.Context, rt *app.Runtime, region string, pick argPic
 				key += "\x00" + strconv.Itoa(i)
 			}
 			byKey[key] = picked{s: s, value: o.Value}
+			if def != "" && o.Value == def && ch.Default == "" {
+				ch.Default = key
+			}
 			if len(scopes) > 1 {
 				o.Label = prompt.Cells(o.Label, s.place())
 			}
@@ -321,6 +331,44 @@ func openArg(ctx context.Context, rt *app.Runtime, region, what string, args []s
 		return nil, nil, err
 	}
 	return s, []string{v}, nil
+}
+
+// openEnsuring opens the scope of an ensure of what (a kind: "VPC") named
+// ref, which lookup finds in the scope of one account (it returns
+// ErrNotFound, or an AmbiguousError for a name several things share): the
+// profile and the account that hold it (rt.ProfileEnsuring,
+// app.EnsureAccount), each account in region, else in its own; for
+// something no account holds, the profile and the account a create goes
+// to. An account that cannot be asked while no other holds ref stops the
+// ensure: whether ref exists is not known.
+func openEnsuring(ctx context.Context, rt *app.Runtime, region, what, ref string, lookup func(ctx context.Context, s *ecsScope) error, kinds ...platform.ResourceType) (*ecsScope, error) {
+	if _, err := rt.ProfileEnsuring(ctx, platform.Aliyun, what, ref, heldInProfile(rt, region, lookup), kinds...); err != nil {
+		return nil, err
+	}
+	c, p, err := openClient(rt, ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c.multi() {
+		if id := rt.SettledAccount(platform.Aliyun, p.Name); id != "" {
+			c, err = c.inAccount(ctx, id)
+		} else {
+			var accounts []platform.ReachAccount
+			if accounts, err = c.enabledAccounts(ctx); err != nil {
+				return nil, err
+			}
+			c, err = app.EnsureAccount(ctx, rt, c.scopeOver(accounts), what, ref, c.noAccounts(), func(ctx context.Context, ac *client) (bool, error) {
+				return found(lookup(ctx, accountScope(ac, p.Name, region)))
+			})
+			if err == nil {
+				rt.SettleAccount(platform.Aliyun, p.Name, c.account)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &ecsScope{c: c, profile: p.Name, region: c.regionOr(region), rt: rt}, nil
 }
 
 // openALBFinding is openFinding for an ALB command: lookup reads the ALB

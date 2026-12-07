@@ -107,6 +107,37 @@ func pickVPC(ctx context.Context, rt *app.Runtime, s *ecsScope, arg, prefer stri
 	return vpcInfo{}, fmt.Errorf("VPC %s is no longer listed", id)
 }
 
+// availableVPCPick is the pick of an Available VPC of an account for the
+// input arg (a flag such as --vpc), the VPC naming.aliyun_vpc names for
+// the region preselected. empty is returned when there is none (nil: a
+// usage error naming arg).
+func availableVPCPick(rt *app.Runtime, arg string, empty error) argPick {
+	// The VPC of the name of each scope, found as its VPCs are read.
+	prefer := map[*ecsScope]string{}
+	return argPick{
+		ch: app.Choice{Title: "VPC", Arg: arg, Required: true, What: "Available VPC", Empty: empty},
+		read: func(ctx context.Context, s *ecsScope) ([]prompt.Option, error) {
+			vpcs, err := s.c.listVPCs(ctx, s.region, true)
+			if err != nil {
+				return nil, err
+			}
+			name, _ := rt.ResourceName("aliyun_vpc", "", map[string]string{"region": s.region})
+			var opts []prompt.Option
+			for _, v := range vpcs {
+				if v.Status != "" && v.Status != statusAvailable {
+					continue
+				}
+				opts = append(opts, prompt.Option{Label: vpcLabel(v), Value: v.ID})
+				if name != "" && v.Name == name && prefer[s] == "" {
+					prefer[s] = v.ID
+				}
+			}
+			return opts, nil
+		},
+		def: func(s *ecsScope) string { return prefer[s] },
+	}
+}
+
 // The common ingress rules rule add offers, from anywhere.
 var presetRules = []string{"tcp:ssh:0.0.0.0/0", "tcp:http:0.0.0.0/0", "tcp:https:0.0.0.0/0", "icmp:all:0.0.0.0/0"}
 
