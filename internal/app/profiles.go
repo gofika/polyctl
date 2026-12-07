@@ -275,6 +275,35 @@ func (rt *Runtime) ProfileEnsuring(ctx context.Context, id platform.ID, what, re
 	return p, err
 }
 
+// AnyProfile runs fn, a read-only command whose answer belongs to no
+// account (a check of whether a domain can be registered), with one
+// profile of platform id, which ProfileFor returns while fn runs: the one
+// of --profile, of the round running, or the only one; else the profiles
+// in order until one is let in. A profile whose credentials are refused
+// is a warning and the next one is tried; any other error is fn's answer.
+// When every profile is refused, the first refusal is returned.
+func (rt *Runtime) AnyProfile(id platform.ID, fn func() error) error {
+	_, names, ok, err := rt.fixedProfile(id)
+	if err != nil {
+		return err
+	}
+	if ok {
+		return fn()
+	}
+	var first error
+	for _, p := range names {
+		err := rt.withProfile(id, p, fn)
+		if !errors.Is(err, platform.ErrUnauthorized) && !errors.Is(err, platform.ErrForbidden) {
+			return err
+		}
+		if first == nil {
+			first = err
+		}
+		rt.Infof("warning: %s/%s: %v", id, p, err)
+	}
+	return first
+}
+
 // SettleProfile makes profile the answer of ProfileFor(id) for the rest of
 // the run: a command that found which profile holds what it names (the
 // one resource a routed list works on, ListRunEUnless) uses that profile

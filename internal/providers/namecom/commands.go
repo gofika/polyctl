@@ -544,15 +544,22 @@ name, and what the purchase and the renewal cost.`,
 			if err != nil {
 				return err
 			}
-			c, p, err := open(cmd.Context(), rt)
+			// Availability belongs to no account: any profile answers.
+			var profile string
+			var results []Availability
+			err = rt.AnyProfile(platform.NameCom, func() error {
+				c, p, err := open(cmd.Context(), rt)
+				if err != nil {
+					return err
+				}
+				profile = p.Name
+				results, err = c.CheckAvailability(cmd.Context(), args)
+				return err
+			})
 			if err != nil {
 				return err
 			}
-			results, err := c.CheckAvailability(cmd.Context(), args)
-			if err != nil {
-				return err
-			}
-			return rt.Render(availabilityResult{Profile: p.Name, Results: results}, func() output.Grid {
+			return rt.Render(availabilityResult{Profile: profile, Results: results}, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "PURCHASABLE", "PREMIUM", "PRICE", "RENEWAL", "TYPE"}, Empty: "no results",
 					Optional: []string{"PRICE", "RENEWAL", "TYPE"}}
 				for _, r := range results {

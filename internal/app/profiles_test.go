@@ -183,6 +183,43 @@ func TestProfileFinding(t *testing.T) {
 	}
 }
 
+// A command whose answer belongs to no account runs with one profile, the
+// first that is let in, and never asks which.
+func TestAnyProfile(t *testing.T) {
+	h := newHarness(t, app.Flags{}, nil)
+	refused := map[string]bool{"a": true}
+	var ran []string
+	fn := func() error {
+		p, err := h.rt.ProfileFor(platform.NameCom)
+		if err != nil {
+			return err
+		}
+		ran = append(ran, p)
+		if refused[p] {
+			return fmt.Errorf("%w: token revoked", platform.ErrUnauthorized)
+		}
+		return nil
+	}
+	if err := h.rt.AnyProfile(platform.NameCom, fn); err != nil || !slices.Equal(ran, []string{"a", "b"}) {
+		t.Errorf("AnyProfile = %v, ran %v", err, ran)
+	}
+	if !strings.Contains(h.stderr.String(), "warning: namecom/a:") {
+		t.Errorf("stderr = %s", h.stderr.String())
+	}
+	// Another error is the answer: no other profile is tried.
+	ran = nil
+	boom := errors.New("bad name")
+	if err := h.rt.AnyProfile(platform.NameCom, func() error { ran = append(ran, "x"); return boom }); !errors.Is(err, boom) || len(ran) != 1 {
+		t.Errorf("other error = %v, ran %v", err, ran)
+	}
+	// Every profile refused: the first refusal.
+	refused["b"] = true
+	ran = nil
+	if err := h.rt.AnyProfile(platform.NameCom, fn); !errors.Is(err, platform.ErrUnauthorized) || len(ran) != 2 {
+		t.Errorf("all refused = %v, ran %v", err, ran)
+	}
+}
+
 // A list runs once per profile and prints one result of one shape: in
 // json one array of rows, each with its profile, whatever the number of
 // profiles; in a table one table, with a PROFILE column when the rows are
