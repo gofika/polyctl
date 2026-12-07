@@ -73,6 +73,43 @@ func (d acmDeployer) Discover(ctx context.Context, acct *platform.DeployAccount,
 	if err != nil {
 		return nil, nil, err
 	}
+	// Every enabled account of the login is scanned, each in the regions
+	// of the call or the region of its profile.
+	found, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]acmDiscovered, error) {
+		targets, skipped, err := d.discoverIn(ctx, ac, acct)
+		out := make([]acmDiscovered, 0, len(targets)+len(skipped))
+		for i := range targets {
+			out = append(out, acmDiscovered{target: &targets[i]})
+		}
+		for i := range skipped {
+			out = append(out, acmDiscovered{skipped: &skipped[i]})
+		}
+		return out, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	var targets []platform.DeployTarget
+	var skipped []platform.Change
+	for _, f := range found {
+		if f.target != nil {
+			targets = append(targets, *f.target)
+		} else {
+			skipped = append(skipped, *f.skipped)
+		}
+	}
+	return targets, skipped, nil
+}
+
+// acmDiscovered is a target or a skipped certificate of one account.
+type acmDiscovered struct {
+	target  *platform.DeployTarget
+	skipped *platform.Change
+}
+
+// discoverIn is Discover in the account of c.
+func (d acmDeployer) discoverIn(ctx context.Context, c *client, acct *platform.DeployAccount) ([]platform.DeployTarget, []platform.Change, error) {
+	account := c.ownerAccount(ctx)
 	var targets []platform.DeployTarget
 	var skipped []platform.Change
 	for _, region := range acmDeployRegions(acct, c) {
@@ -84,6 +121,9 @@ func (d acmDeployer) Discover(ctx context.Context, acct *platform.DeployAccount,
 			name := region + "/" + s.ID
 			res := platform.DeployResource(acmDeployerID, acct.Profile, name)
 			attrs := map[string]string{"deployer": acmDeployerID, "platform": string(platform.AWS), "profile": acct.Profile, "region": region}
+			if account != "" {
+				attrs["account"] = account
+			}
 			if root, err := platform.RegisteredDomain(platform.CertDomain(append([]string{s.Domain}, s.Names...), "")); err == nil {
 				attrs["domain"] = root
 			}
@@ -114,7 +154,7 @@ func (d acmDeployer) Discover(ctx context.Context, acct *platform.DeployAccount,
 			targets = append(targets, platform.DeployTarget{Deployer: acmDeployerID, Platform: platform.AWS, Profile: acct.Profile, Region: region,
 				Kind: "acm-certificate", ID: s.ID, Name: name, CurrentCertID: s.ID, CurrentDomains: nameSet(append([]string{full.Domain}, full.Names...)...),
 				CurrentNotAfter: notAfter, CurrentSerial: full.Serial,
-				Attrs: map[string]string{"key_algorithm": normalizeKeyAlgorithm(full.KeyAlgorithm), "in_use_by": strings.Join(full.InUseBy, ",")}})
+				Attrs: map[string]string{"key_algorithm": normalizeKeyAlgorithm(full.KeyAlgorithm), "in_use_by": strings.Join(full.InUseBy, ","), "account": account}})
 		}
 	}
 	return targets, skipped, nil
@@ -130,6 +170,12 @@ func (d acmDeployer) Plan(ctx context.Context, acct *platform.DeployAccount, t p
 	c, err := deployClient(acct)
 	if err != nil {
 		return nil, err
+	}
+	// The target is worked on in the account its ARN names.
+	if a, ok := parseACMARN(t.ID); ok && c.multi() && a.Account != "" {
+		if c, err = c.inAccount(ctx, a.Account); err != nil {
+			return nil, err
+		}
 	}
 	res := t.Resource()
 	if cert.Pending {
@@ -293,6 +339,13 @@ func (d acmDeployer) Prune(ctx context.Context, acct *platform.DeployAccount, o 
 	if err != nil {
 		return nil, err
 	}
+	return sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]platform.Step, error) {
+		return pruneIn(ctx, ac, acct)
+	})
+}
+
+// pruneIn is Prune in the account of c.
+func pruneIn(ctx context.Context, c *client, acct *platform.DeployAccount) ([]platform.Step, error) {
 	var steps []platform.Step
 	for _, region := range acmDeployRegions(acct, c) {
 		certs, err := c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: acmSyncKeyTypes, Statuses: []string{acmExpired}})
