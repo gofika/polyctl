@@ -2,6 +2,7 @@ package aliyun
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,36 +14,33 @@ import (
 
 // The interactive picks of the security group and VPC commands.
 
-// sgArg fills in a missing <name|id> / <sg> of a security group command in
-// the interactive flow: the groups of the region (of --vpc when given),
-// labelled with their VPC and description; the value is the group id. No
-// group is nothing to do. With the argument given, args is returned as it
-// is.
-func sgArg(ctx context.Context, rt *app.Runtime, s *ecsScope, args []string, vpcFlag string) ([]string, error) {
-	if len(args) > 0 {
-		return args, nil
-	}
-	vpc := ""
-	if vpcFlag != "" {
-		v, err := resolveVPC(ctx, s, vpcFlag)
+// sgPick is the pick of a security group of an account, of the VPC
+// vpcFlag names when given, labelled with its VPC and description; the
+// value is the group id. None is nothing to do.
+func sgPick(arg, vpcFlag string) argPick {
+	return argPick{ch: app.Choice{Title: "Security group", Arg: arg, What: "security group"}, read: func(ctx context.Context, s *ecsScope) ([]prompt.Option, error) {
+		vpc := ""
+		if vpcFlag != "" {
+			v, err := resolveVPC(ctx, s, vpcFlag)
+			if errors.Is(err, platform.ErrNotFound) {
+				// Another account holds the VPC.
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			vpc = v.ID
+		}
+		groups, err := s.c.listSecurityGroups(ctx, s.region, vpc, "", "")
 		if err != nil {
 			return nil, err
 		}
-		vpc = v.ID
-	}
-	groups, err := s.c.listSecurityGroups(ctx, s.region, vpc, "", "")
-	if err != nil {
-		return nil, err
-	}
-	var opts []prompt.Option
-	for _, g := range groups {
-		opts = append(opts, prompt.Option{Label: sgLabel(g), Value: g.ID})
-	}
-	id, err := rt.Choose(app.Choice{Title: "Security group (" + s.where() + ")", Options: opts, Arg: "<sg>", What: "security group in " + s.where()})
-	if err != nil {
-		return nil, err
-	}
-	return []string{id}, nil
+		var opts []prompt.Option
+		for _, g := range groups {
+			opts = append(opts, prompt.Option{Label: sgLabel(g), Value: g.ID})
+		}
+		return opts, nil
+	}}
 }
 
 // newGroupValue is the value of "Create a new security group...".
@@ -191,61 +189,54 @@ func pickRuleIDs(rt *app.Runtime, sg *securityGroup, have []sgRule) ([]string, e
 		Empty: app.NothingToDof("security group %s has no ingress rules", sg.ID)})
 }
 
-// vpcArg fills in a missing <name|id> of vpc get in the interactive flow:
-// every VPC of the region; none is nothing to do.
-func vpcArg(ctx context.Context, rt *app.Runtime, s *ecsScope, args []string) ([]string, error) {
-	if len(args) > 0 {
-		return args, nil
-	}
-	vpcs, err := s.c.listVPCs(ctx, s.region, true)
-	if err != nil {
-		return nil, err
-	}
-	var opts []prompt.Option
-	for _, v := range vpcs {
-		opts = append(opts, prompt.Option{Label: vpcLabel(v), Value: v.ID})
-	}
-	id, err := rt.Choose(app.Choice{Title: "VPC (" + s.where() + ")", Options: opts, Arg: "<name|id>", What: "VPC in " + s.where()})
-	if err != nil {
-		return nil, err
-	}
-	return []string{id}, nil
-}
-
-// vswArg fills in a missing <name|id> of vswitch get in the interactive
-// flow: every vSwitch of the region (of --vpc when given); none is nothing
-// to do.
-func vswArg(ctx context.Context, rt *app.Runtime, s *ecsScope, args []string, vpcRef string) ([]string, error) {
-	if len(args) > 0 {
-		return args, nil
-	}
-	vpc := ""
-	if vpcRef != "" {
-		v, err := resolveVPC(ctx, s, vpcRef)
+// vpcPick is the pick of a VPC of an account; the value is the id. None
+// is nothing to do.
+func vpcPick() argPick {
+	return argPick{ch: app.Choice{Title: "VPC", Arg: "<name|id>", What: "VPC"}, read: func(ctx context.Context, s *ecsScope) ([]prompt.Option, error) {
+		vpcs, err := s.c.listVPCs(ctx, s.region, true)
 		if err != nil {
 			return nil, err
 		}
-		vpc = v.ID
-	}
-	list, err := s.c.listVSwitches(ctx, s.region, vpc, "", "")
-	if err != nil {
-		return nil, err
-	}
-	names := map[string]string{}
-	if vpcs, err := s.c.listVPCs(ctx, s.region, true); err == nil {
+		var opts []prompt.Option
 		for _, v := range vpcs {
-			names[v.ID] = v.Name
+			opts = append(opts, prompt.Option{Label: vpcLabel(v), Value: v.ID})
 		}
-	}
-	var opts []prompt.Option
-	for _, v := range list {
-		opts = append(opts, prompt.Option{Label: vswLabel(v, names, v.Status), Value: v.ID})
-	}
-	id, err := rt.Choose(app.Choice{Title: "vSwitch (" + s.where() + ")", Options: opts, Arg: "<name|id>", What: "vSwitch in " + s.where()})
-	if err != nil {
-		return nil, err
-	}
-	return []string{id}, nil
+		return opts, nil
+	}}
+}
+
+// vswPick is the pick of a vSwitch of an account, of the VPC vpcRef names
+// when given; the value is the id. None is nothing to do.
+func vswPick(vpcRef string) argPick {
+	return argPick{ch: app.Choice{Title: "vSwitch", Arg: "<name|id>", What: "vSwitch"}, read: func(ctx context.Context, s *ecsScope) ([]prompt.Option, error) {
+		vpc := ""
+		if vpcRef != "" {
+			v, err := resolveVPC(ctx, s, vpcRef)
+			if errors.Is(err, platform.ErrNotFound) {
+				// Another account holds the VPC.
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			vpc = v.ID
+		}
+		list, err := s.c.listVSwitches(ctx, s.region, vpc, "", "")
+		if err != nil {
+			return nil, err
+		}
+		names := map[string]string{}
+		if vpcs, err := s.c.listVPCs(ctx, s.region, true); err == nil {
+			for _, v := range vpcs {
+				names[v.ID] = v.Name
+			}
+		}
+		var opts []prompt.Option
+		for _, v := range list {
+			opts = append(opts, prompt.Option{Label: vswLabel(v, names, v.Status), Value: v.ID})
+		}
+		return opts, nil
+	}}
 }
 
 // askNetName asks for the name of a new VPC or vSwitch, proposal (when

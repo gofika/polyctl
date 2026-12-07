@@ -68,7 +68,8 @@ A login made with the aliyun CLI (`--set method=aliyun_profile`) works on **ever
 | The `list` of `dns`, `domain`, `ecs`, `vpc`, `eip`, `alb` and `cas` | every enabled account, named in the `ACCOUNT` column |
 | Looking a resource up by name or id (a DNS zone, a registered domain, an instance, a security group, a key pair, an EIP, a VPC, a vSwitch, a load balancer, an ALB server group, ACL or listener, a certificate) | every enabled account (several that hold it: a list on a terminal, exit code 5 in scripts) |
 | The public images (`ecs image latest`), the same in every account | the account of `--account`, else an enabled account of any profile, the next when the credentials of one are refused; nothing is asked |
-| Creating something, and choosing from a list on a terminal what a command works on when it is not named | the account of `--account`, else the account settled earlier in the run, else the only enabled one; with several, a list on a terminal and exit code 5 in scripts |
+| Choosing from a list on a terminal what a command works on when it is not named (a security group, a VPC, a vSwitch, a load balancer, an ALB server group, ACL or listener) | every enabled account of every profile (or the account of `--account`), in one list whose options name their account; no account is asked first |
+| Creating something | the account of `--account`, else the account settled earlier in the run, else the only enabled one; with several, a list on a terminal and exit code 5 in scripts |
 
 `--account <cli-profile|account-id>` replaces either column for one call: that account alone.
 
@@ -330,7 +331,7 @@ Always read live, except `load-balancer list` (inventory, every region). A liste
 
 - Certificate ids: in `cn-hongkong` listeners need `<id>-ap-southeast-1`; elsewhere polyctl uses the bare id. `--cert` takes either form. `defaults.aliyun.cas_region` overrides the store. Only the `cn-hongkong` rule is verified: in another region outside the Chinese mainland (such as `ap-southeast-1` or `us-east-1`), if a listener reports the certificate not found or refuses it, set `defaults.aliyun.cas_region` to `ap-southeast-1`.
 - `list --lb` (required) shows `ID`, `PROTOCOL`, `PORT`, `STATUS`, `SERVER_GROUPS`; `get` adds certificates.
-- `create` needs `--lb`, `--listener` and `--server-group`; HTTPS needs `--cert`, HTTP takes none. A port already in use is exit code 1. `create`, `update` and `cert set` wait up to a minute for the listener to be `Running` (a listener that is still `Configuring` refuses the next write). On a terminal what is missing is chosen from the load balancers, the `Available` server groups of the load balancer's VPC and the uploaded certificates.
+- `create` needs `--lb`, `--listener` and `--server-group`; HTTPS needs `--cert`, HTTP takes none. A port already in use is exit code 1. `create`, `update` and `cert set` wait up to a minute for the listener to be `Running` (a listener that is still `Configuring` refuses the next write). The listener goes to the account of the load balancer. On a terminal what is missing is chosen from the load balancers of every enabled account, the `Available` server groups of the load balancer's VPC and the uploaded certificates.
 - `update` changes `--server-group` and/or `--cert`. `cert set` sets the default certificate of an HTTPS listener; a value the listener holds already is `unchanged`. `delete` asks first.
 
 **Server groups**
