@@ -154,3 +154,13 @@ func TestAuthReloginReplacesCreatedKey(t *testing.T) {
 		t.Errorf("same key: exit %d, revoked %v, stderr %q", code, revokedGrants(), stderr)
 	}
 }
+
+// On a terminal a flag of one platform's login names the platform: the
+// list of platforms is not asked.
+func TestAuthLoginFlagNamesPlatform(t *testing.T) {
+	_, cfgPath := setupMulti(t)
+	_, stderr, err, p := runPick(t, cfgPath, nil, "auth", "login", "--fake-rotate", "--profile", "a")
+	if err != nil || fakeAfterStores != 1 || len(p.Titles()) != 0 || !strings.Contains(stderr, "Fake Registrar") {
+		t.Errorf("err %v, after-stores %d, questions %v, stderr %q", err, fakeAfterStores, p.Titles(), stderr)
+	}
+}
