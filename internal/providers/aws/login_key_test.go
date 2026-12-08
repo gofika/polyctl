@@ -27,7 +27,8 @@ type keyLogin struct {
 	fails    int
 	verified []string // access key ids verify saw
 	signedIn int
-	yes      bool // --yes
+	yes      bool          // --yes
+	stderr   *bytes.Buffer // of the last run
 }
 
 func newKeyLogin(t *testing.T, caller string) *keyLogin {
@@ -72,6 +73,7 @@ func (k *keyLogin) userOf(keyID string) string {
 func (k *keyLogin) run(interactive bool, pick *prompttest.Picker, existing map[string]string) (*platform.LoginResult, string, error) {
 	k.t.Helper()
 	var stderr bytes.Buffer
+	k.stderr = &stderr
 	in := platform.LoginInput{Interactive: interactive, Options: map[string]string{"method": methodConsoleKey}, Existing: existing,
 		Stdin: refusingReader{k.t}, Stdout: &bytes.Buffer{}, Stderr: &stderr, NoBrowser: !interactive,
 		Owner: func() string { return "akira@dev box" }, Yes: k.yes}
@@ -327,21 +329,26 @@ func TestCreateKeyRotates(t *testing.T) {
 	k := newKeyLogin(t, "arn:aws:iam::111122223333:user/dev")
 	k.f.users["dev"] = &fakeIAMUser{tags: map[string]string{}, inline: map[string]string{}, keys: []fakeIAMKey{{id: "AKIAPOLY", created: time.Now()}}}
 	existing := map[string]string{metaMethod: methodKeys, metaAccountID: "111122223333", metaKeyID: "AKIAPOLY", metaIAMUser: "dev", metaKeyCreatedBy: keyCreatedByConsole}
-	_, stderr, err := k.run(false, nil, existing)
+	res, _, err := k.run(false, nil, existing)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Not before the login is stored: the old key stays until AfterStore.
+	if got := k.f.keyIDs("dev"); !slices.Equal(got, []string{"AKIAPOLY", "AKIANEW1"}) || res.AfterStore == nil {
+		t.Fatalf("keys before the login is stored %v", got)
+	}
+	stderr := afterStore(t, k, res)
 	if got := k.f.keyIDs("dev"); !slices.Equal(got, []string{"AKIANEW1"}) || !strings.Contains(stderr, "deleted the access key AKIAPOLY") {
 		t.Errorf("keys %v, stderr %q", got, stderr)
 	}
-	if i, j := slices.Index(k.f.calls, "CreateAccessKey"), slices.Index(k.f.calls, "DeleteAccessKey"); i < 0 || j < i {
-		t.Errorf("calls %v", k.f.calls)
-	}
 
 	existing[metaIAMUser] = "other"
-	_, stderr, err = k.run(false, nil, existing)
-	if err != nil || !strings.Contains(stderr, "AKIAPOLY polyctl created earlier for IAM user other") {
-		t.Errorf("other user: %v, stderr %q", err, stderr)
+	res, _, err = k.run(false, nil, existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stderr := afterStore(t, k, res); !strings.Contains(stderr, "AKIAPOLY polyctl created earlier for IAM user other") {
+		t.Errorf("other user: stderr %q", stderr)
 	}
 	// A key the person entered is never deleted.
 	k.f.users["dev"].keys, k.f.writes = nil, nil
@@ -374,6 +381,15 @@ func TestCreateKeyRotatesAtLimit(t *testing.T) {
 	if _, _, err := k.run(false, nil, existing); !errors.Is(err, platform.ErrForbidden) || !strings.Contains(err.Error(), "AKIAPOLY of the stored login was deleted to make room: log in again") {
 		t.Errorf("create refused: %v", err)
 	}
+}
+
+// afterStore runs what the login runs once it is stored, and returns what
+// it wrote.
+func afterStore(t *testing.T, k *keyLogin, res *platform.LoginResult) string {
+	t.Helper()
+	n := k.stderr.Len()
+	res.AfterStore(context.Background())
+	return k.stderr.String()[n:]
 }
 
 // A key that never works is deleted, and the login fails.

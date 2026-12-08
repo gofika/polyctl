@@ -229,11 +229,15 @@ func loginConsoleKey(ctx context.Context, in platform.LoginInput, io *prompt.IO,
 		return nil, lost(fmt.Errorf("the new access key %s of IAM user %s does not work: %w", keyID, user, err))
 	}
 	fmt.Fprintf(io.Err, "created the access key %s of IAM user %s; the console sign-in is not stored\n", keyID, user)
+	// The key of the stored login goes once this login is stored
+	// (rotation); makeRoom may have deleted it already.
+	after := func(context.Context) {}
 	if freed == "" {
-		k.rotate(ctx, user, keyID)
+		after = func(ctx context.Context) { k.rotate(ctx, user, keyID) }
 	}
 	return &platform.LoginResult{
-		Secret: map[string]string{secretAccessKeyID: keyID, secretSecretAccessKey: secret},
+		AfterStore: after,
+		Secret:     map[string]string{secretAccessKeyID: keyID, secretSecretAccessKey: secret},
 		Metadata: map[string]string{
 			metaMethod:       methodKeys,
 			metaRegion:       s.apiRegion,
@@ -718,7 +722,7 @@ func dateOrNever(t time.Time) string {
 }
 
 // rotate deletes the access key polyctl created at the login before this
-// one, now that the new key works. A key of another IAM user or account is
+// one, now that the new key works and the login is stored. A key of another IAM user or account is
 // left, with a note.
 func (k keyMaker) rotate(ctx context.Context, user, newID string) {
 	old := k.in.Existing

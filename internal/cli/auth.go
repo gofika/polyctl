@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -432,6 +433,10 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 	}
 	key := creds.Key(name, string(id))
 	isNew := acct == nil
+	var replaced *platform.Profile
+	if !isNew {
+		replaced = createdByLogin(rt, prov, name, res)
+	}
 	if err := store.Set(key, res.Secret); err != nil {
 		if isNew {
 			// Set may fail after writing the primary backend; an
@@ -490,6 +495,12 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 	}
 	if !isNew {
 		forgetUncovered(ctx, rt, prov, name, before.Metadata, res.Metadata)
+	}
+	switch {
+	case res.AfterStore != nil:
+		res.AfterStore(ctx)
+	case replaced != nil:
+		revokeReplaced(ctx, rt, prov, *replaced)
 	}
 	label := res.Label
 	if label != "" {
@@ -1046,6 +1057,65 @@ func removeEmptyProfile(rt *app.Runtime, name string) error {
 	return nil
 }
 
+// createdByLogin is the stored login of profile name when it holds what
+// it created on the platform (platform.RevokeAsker: an access key) and the
+// new login res does not hold the same: a re-login with another method
+// would otherwise leave it on the platform without a record. It is read
+// before the new secret replaces the stored one.
+func createdByLogin(rt *app.Runtime, prov platform.Provider, name string, res *platform.LoginResult) *platform.Profile {
+	rv, ok := prov.(platform.Revoker)
+	ra, asks := prov.(platform.RevokeAsker)
+	if !ok || !asks || res.AfterStore != nil {
+		return nil
+	}
+	p, err := rt.LoadProfile(name, prov.ID())
+	if err != nil || !rv.CanRevoke(p) || ra.RevokeWhat(p) == "" || maps.Equal(p.Secret, res.Secret) {
+		return nil
+	}
+	return &p
+}
+
+// revokeReplaced offers to withdraw what the replaced login p created on
+// the platform, now that the new login is stored: --yes deletes it, a
+// terminal asks, a script keeps it with a note. A failure is a warning.
+func revokeReplaced(ctx context.Context, rt *app.Runtime, prov platform.Provider, p platform.Profile) {
+	rv := prov.(platform.Revoker)
+	what := prov.(platform.RevokeAsker).RevokeWhat(p)
+	if !askRevoke(rt, what, "which the earlier login created", "pass --yes at the login to delete it") {
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, revokeTimeout)
+	defer cancel()
+	if err := rv.Revoke(rctx, p); err != nil {
+		rt.Infof("warning: %s could not be deleted (%v); it stays valid on the platform until it is deleted there", what, err)
+		return
+	}
+	rt.Infof("deleted %s", what)
+}
+
+// askRevoke reports whether what a login created on the platform is to be
+// deleted: yes with --yes; on a terminal the answer to "Also delete <what>
+// <why>?"; a script keeps it, with a note that ends in hint.
+func askRevoke(rt *app.Runtime, what, why, hint string) bool {
+	switch {
+	case rt.Flags.Yes:
+		return true
+	case rt.Interactive():
+		q := "Also delete " + what
+		if why != "" {
+			q += ", " + why
+		}
+		ok, err := rt.Pick().Confirm(output.Clean(q+"?"), false)
+		if err != nil || !ok {
+			rt.Infof("note: %s is kept", what)
+			return false
+		}
+		return true
+	}
+	rt.Infof("note: %s is kept: %s", what, hint)
+	return false
+}
+
 // revokeTimeout bounds the call that withdraws an authorization on the
 // platform while an account is removed.
 const revokeTimeout = 20 * time.Second
@@ -1076,19 +1146,8 @@ func revokeAuthorization(ctx context.Context, rt *app.Runtime, ref config.Accoun
 			what, asks = w, true
 		}
 	}
-	if asks {
-		switch {
-		case rt.Flags.Yes:
-		case rt.Interactive():
-			ok, err := rt.Pick().Confirm(output.Clean("Also delete "+what+"?"), false)
-			if err != nil || !ok {
-				rt.Infof("note: %s is kept", what)
-				return
-			}
-		default:
-			rt.Infof("note: %s is kept: pass --yes to delete it with the account", what)
-			return
-		}
+	if asks && !askRevoke(rt, what, "", "pass --yes to delete it with the account") {
+		return
 	}
 	note := "note: %s could not be revoked (%v); the account is removed here, but the authorization stays valid on the platform until it is withdrawn there"
 	if asks {
