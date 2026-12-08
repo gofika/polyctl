@@ -273,14 +273,21 @@ func (k keyMaker) ensureLoginUser(ctx context.Context, name string) (string, err
 		return "", err
 	}
 	if !exists {
-		_, err := k.iam.CreateUser(ctx, &iam.CreateUserInput{UserName: awssdk.String(name),
-			Tags: []iamtypes.Tag{{Key: awssdk.String(managedTag), Value: awssdk.String("true")}}})
+		// The boundary goes with the user: an account may allow
+		// iam:CreateUser only with a permissions boundary
+		// (iam:PermissionsBoundary condition).
+		in := &iam.CreateUserInput{UserName: awssdk.String(name),
+			Tags: []iamtypes.Tag{{Key: awssdk.String(managedTag), Value: awssdk.String("true")}}}
+		if rights.boundary != "" {
+			in.PermissionsBoundary = awssdk.String(rights.boundary)
+		}
+		_, err := k.iam.CreateUser(ctx, in)
 		if err != nil {
 			return "", iamErr(err, "create IAM user "+name, iamActionsUser)
 		}
 		fmt.Fprintf(k.io.Err, "created IAM user %s, tagged %s=true\n", name, managedTag)
 	}
-	if err := rights.grant(ctx, k.iam, name); err != nil {
+	if err := rights.grant(ctx, k.iam, name, !exists); err != nil {
 		return "", err
 	}
 	fmt.Fprintf(k.io.Err, "IAM user %s has the rights of %s: %s\n", name, k.callerWords(), rights)
@@ -354,8 +361,9 @@ func (k keyMaker) rights(ctx context.Context) (userRights, error) {
 	return r, nil
 }
 
-// grant gives the rights to IAM user name.
-func (r userRights) grant(ctx context.Context, c iamAPI, name string) error {
+// grant gives the rights to IAM user name. created is a user CreateUser
+// made just now, with the boundary.
+func (r userRights) grant(ctx context.Context, c iamAPI, name string, created bool) error {
 	user := awssdk.String(name)
 	what := "give IAM user " + name + " the rights of the console sign-in"
 	for _, p := range r.managed {
@@ -368,7 +376,7 @@ func (r userRights) grant(ctx context.Context, c iamAPI, name string) error {
 			return iamErr(err, what, iamActionsCopy)
 		}
 	}
-	if r.boundary != "" {
+	if r.boundary != "" && !created {
 		if _, err := c.PutUserPermissionsBoundary(ctx, &iam.PutUserPermissionsBoundaryInput{UserName: user, PermissionsBoundary: awssdk.String(r.boundary)}); err != nil {
 			return iamErr(err, what, iamActionsCopy)
 		}
