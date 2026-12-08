@@ -7,6 +7,14 @@
 #   plus a check that tests moving the home directory also set USERPROFILE;
 # - go test in a temporary worktree checked out with CRLF line endings,
 #   as actions/checkout does on windows-latest (core.autocrlf=true);
+# - go test with TMPDIR at a path holding a backslash sequence ("\U"), a
+#   space and a non-ASCII letter, so a test that writes a t.TempDir() path
+#   unescaped into JSON, YAML, a shell command or a glob pattern fails here
+#   as it does with the C:\Users\... paths of windows-latest;
+# - a check that every package whose tests reach the inventory database has
+#   a TestMain calling inventorytest.Main, which fails a test run that
+#   leaves an inventory open (Windows cannot remove an open file when the
+#   test's temporary directory is removed; macOS and Linux can);
 # - a build of the polyctl binary for every .goreleaser.yaml target;
 # - shellcheck of the install scripts, and a parse of install.ps1 when
 #   pwsh is installed.
@@ -62,6 +70,32 @@ check_crlf() {
 	(cd "$crlf" && go test ./...)
 }
 
+# check_paths runs the tests with TMPDIR at a path that breaks wherever a
+# test splices a temporary path into a text without escaping it: "\U" is an
+# invalid escape in JSON and a Go string, the space splits a shell word, the
+# backslash is an escape in a glob pattern. Windows paths hold backslashes;
+# this path makes the same mistakes fail on macOS.
+check_paths() {
+	local tmp
+	tmp="$logs/paths/win\\Users dir é"
+	mkdir -p "$tmp" || return 1
+	TMPDIR=$tmp go test ./...
+}
+
+# check_testmain fails when a package whose tests reach the inventory has no
+# TestMain calling inventorytest.Main (see internal/inventory/inventorytest).
+check_testmain() {
+	local ip dir inv missing=0
+	while IFS='|' read -r ip dir inv; do
+		[ -n "$inv" ] || continue
+		if ! grep -qs 'inventorytest\.Main(' "$dir"/*_test.go; then
+			echo "${ip%.test}: its tests reach the inventory but no TestMain calls inventorytest.Main"
+			missing=1
+		fi
+	done < <(go list -test -f '{{if eq .Name "main"}}{{.ImportPath}}|{{.Dir}}|{{range .Deps}}{{if eq . "github.com/gofika/polyctl/internal/inventory"}}inv{{end}}{{end}}{{end}}' ./... | grep '\.test|')
+	return "$missing"
+}
+
 # check_release builds the binary for every target of .goreleaser.yaml
 # (CGO off, as the release builds it), so a release tag cannot fail to build.
 check_release() {
@@ -92,7 +126,7 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 fi
 crlf="$logs/crlf"
 
-names=(host linux darwin windows crlf release scripts)
+names=(host linux darwin windows crlf paths testmain release scripts)
 check_host >"$logs/host.log" 2>&1 &
 pids=($!)
 for goos in linux darwin windows; do
@@ -100,6 +134,10 @@ for goos in linux darwin windows; do
 	pids+=($!)
 done
 check_crlf >"$logs/crlf.log" 2>&1 &
+pids+=($!)
+check_paths >"$logs/paths.log" 2>&1 &
+pids+=($!)
+check_testmain >"$logs/testmain.log" 2>&1 &
 pids+=($!)
 check_release >"$logs/release.log" 2>&1 &
 pids+=($!)
