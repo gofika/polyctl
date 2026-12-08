@@ -185,6 +185,33 @@ type LoginInput struct {
 	// NoBrowser disables automatic browser launching. It is always set in
 	// the non-interactive flow.
 	NoBrowser bool
+	// Owner names this machine and its user, "<user>@<hostname>", as the
+	// bastion entries do (app.Runtime.AccessOwner). Nil (tests) means
+	// SourceIdentity.
+	Owner func() string
+}
+
+// MachineOwner is the name of this machine of the login (Owner).
+func (in LoginInput) MachineOwner() string {
+	if in.Owner != nil {
+		if o := in.Owner(); o != "" {
+			return o
+		}
+	}
+	return SourceIdentity()
+}
+
+// LoginFlag is a flag of auth login that one platform takes: it gives the
+// login option Option the value Value, as --set Option=Value would.
+type LoginFlag struct {
+	Name, Usage   string
+	Option, Value string
+}
+
+// LoginFlagger is implemented by providers that take flags of their own
+// on auth login (LoginFlag). Another platform refuses such a flag.
+type LoginFlagger interface {
+	LoginFlags() []LoginFlag
 }
 
 // LoginMethodChooser is implemented by providers whose login has several
@@ -359,6 +386,16 @@ type Revoker interface {
 	CanRevoke(p Profile) bool
 	// Revoke withdraws the authorization of the profile on the platform.
 	Revoke(ctx context.Context, p Profile) error
+}
+
+// RevokeAsker is implemented by Revokers whose authorization is withdrawn
+// only on request: something the login created on the platform (an access
+// key), which the account may want to keep. RevokeWhat names it ("the
+// access key AKIA... of IAM user x"); removing the account asks before it
+// is withdrawn, on a terminal, and withdraws it with --yes. An empty name
+// is an authorization withdrawn without asking.
+type RevokeAsker interface {
+	RevokeWhat(p Profile) string
 }
 
 // Client is an authenticated session with a platform. Clients may also
