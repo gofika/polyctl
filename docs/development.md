@@ -230,8 +230,12 @@ It runs locally, in parallel, what `.github/workflows/ci.yml` runs on GitHub, an
 | `host` | `gofmt -l`, `go vet ./...`, `go test ./...` on this machine |
 | `linux`, `darwin`, `windows` | `go vet` and compiled (not run) tests for each OS; on windows also fails a test that sets `HOME` without `USERPROFILE` |
 | `crlf` | `go test ./...` in a temporary worktree checked out with CRLF line endings, as on `windows-latest` (tests `HEAD`, not uncommitted changes) |
+| `paths` | `go test ./...` with `TMPDIR` at a path holding `\U`, a space and `é`: a test that writes a `t.TempDir()` path unescaped into JSON, YAML, a shell command or a glob pattern fails here as it does with the `C:\Users\...` paths of `windows-latest` |
+| `testmain` | Fails a package whose tests reach the inventory database but have no `TestMain` calling `inventorytest.Main` |
 | `release` | Builds the binary for every `.goreleaser.yaml` target with `CGO_ENABLED=0` |
 | `scripts` | `shellcheck` of `install.sh` and `scripts/*.sh`; parses `install.ps1` when `pwsh` is installed |
+
+Windows cannot remove an open file, so a test that leaves its inventory database open fails there when `t.TempDir()` is removed, while macOS and Linux remove it silently. `internal/inventory/inventorytest` makes that fail everywhere: `inventorytest.Main` (the `TestMain` of each package whose tests reach the inventory) fails the run when a database is still open after the tests, and the test harnesses take their config directory from `inventorytest.TempDir(t)`, which fails the test that left a database under it open. A harness that replaces its `Runtime` closes each one it made (capture it in the cleanup, not `h.rt`). Write a path into a JSON text with `json.Marshal` and into a hook command with `app.HookArg`.
 
 Other `make` targets: `build` (writes `bin/polyctl`), `install`, `test`, `vet`, `fmt`, `lint`, `clean`.
 
