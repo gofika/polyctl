@@ -146,7 +146,16 @@ func PublicKeyFiles() []string {
 	if err != nil {
 		return nil
 	}
-	matches, _ := filepath.Glob(filepath.Join(home, ".ssh", "*.pub"))
+	// Not filepath.Glob: the home directory would be read as a pattern, and
+	// a [ or a \ in its path would match nothing.
+	dir := filepath.Join(home, ".ssh")
+	entries, _ := os.ReadDir(dir)
+	var matches []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".pub") && !e.IsDir() {
+			matches = append(matches, filepath.Join(dir, e.Name()))
+		}
+	}
 	sort.Strings(matches)
 	return matches
 }
