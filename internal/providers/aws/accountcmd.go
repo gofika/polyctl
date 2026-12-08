@@ -181,6 +181,11 @@ type currentAccount struct {
 	// when known.
 	Account  string   `json:"account_id,omitempty" yaml:"account_id,omitempty"`
 	Disabled []string `json:"disabled_accounts" yaml:"disabled_accounts"`
+	// The access key polyctl created with a console sign-in
+	// (--create-key), and its IAM user.
+	AccessKey string `json:"access_key_id,omitempty" yaml:"access_key_id,omitempty"`
+	IAMUser   string `json:"iam_user,omitempty" yaml:"iam_user,omitempty"`
+	CreatedBy string `json:"key_created_by,omitempty" yaml:"key_created_by,omitempty"`
 }
 
 func currentAccountOf(ctx context.Context, rt *app.Runtime, profile string) (currentAccount, loginInfo, error) {
@@ -190,7 +195,8 @@ func currentAccountOf(ctx context.Context, rt *app.Runtime, profile string) (cur
 	}
 	disabled := append([]string{}, l.Disabled...)
 	sort.Strings(disabled)
-	cur := currentAccount{Profile: profile, Method: l.method, Disabled: disabled}
+	cur := currentAccount{Profile: profile, Method: l.method, Disabled: disabled,
+		AccessKey: l.key, IAMUser: l.iamUser, CreatedBy: l.keyCreatedBy}
 	if !l.multi() {
 		cur.Account = l.HomeAccount
 	}
@@ -199,14 +205,24 @@ func currentAccountOf(ctx context.Context, rt *app.Runtime, profile string) (cur
 
 func renderCurrentAccount(rt *app.Runtime, cur currentAccount) error {
 	return rt.Render(cur, func() output.Grid {
-		return output.KV("profile", cur.Profile, "method", cur.Method, "account", cur.Account, "disabled", strings.Join(cur.Disabled, ", "))
+		return output.KV("profile", cur.Profile, "method", cur.Method, "account", cur.Account, "disabled", strings.Join(cur.Disabled, ", "),
+			"access key", cur.keyCell(), "IAM user", cur.IAMUser)
 	})
+}
+
+// keyCell is the access key polyctl created, and that it did.
+func (cur currentAccount) keyCell() string {
+	if cur.AccessKey == "" {
+		return ""
+	}
+	return cur.AccessKey + " (created by polyctl)"
 }
 
 // currentGrid is the table of account current: one row per login.
 func currentGrid(cur currentAccount) output.Grid {
-	return output.Grid{Headers: []string{"PROFILE", "METHOD", "ACCOUNT_ID", "DISABLED_ACCOUNTS"}, Optional: []string{"ACCOUNT_ID"},
-		Rows: [][]string{{cur.Profile, cur.Method, cur.Account, app.DisabledCell(cur.Disabled)}}}
+	return output.Grid{Headers: []string{"PROFILE", "METHOD", "ACCOUNT_ID", "DISABLED_ACCOUNTS", "ACCESS_KEY", "IAM_USER"},
+		Optional: []string{"ACCOUNT_ID", "ACCESS_KEY", "IAM_USER"},
+		Rows:     [][]string{{cur.Profile, cur.Method, cur.Account, app.DisabledCell(cur.Disabled), cur.keyCell(), cur.IAMUser}}}
 }
 
 func accountCurrentCmd(rt *app.Runtime) *cobra.Command {
