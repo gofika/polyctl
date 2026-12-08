@@ -45,6 +45,9 @@ type loginInfo struct {
 	profile string
 	method  string
 	home    string
+	// The access key polyctl created with a console sign-in, its IAM user
+	// and keyCreatedByConsole.
+	key, iamUser, keyCreatedBy string
 }
 
 // multi reports whether the login covers several accounts.
@@ -81,6 +84,9 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 	default:
 		// console, and keys whose account was recorded.
 		l.HomeAccount = a.Metadata[metaAccountID]
+		if a.Metadata[metaKeyCreatedBy] == keyCreatedByConsole {
+			l.key, l.iamUser, l.keyCreatedBy = a.Metadata[metaKeyID], a.Metadata[metaIAMUser], keyCreatedByConsole
+		}
 	}
 	return l, nil
 }
