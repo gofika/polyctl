@@ -3,6 +3,7 @@ package aliyun
 import (
 	"errors"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -286,7 +287,7 @@ func withBrokenAccount(t *testing.T, h *harness) {
 	t.Setenv("ALIBABA_CLOUD_CLI_CONFIG", writeCLIConfig(t, `{"profiles":[
  {"name":"a","mode":"AK","access_key_id":"LTAIa","access_key_secret":"s","region_id":"cn-beijing"},
  {"name":"b","mode":"AK","access_key_id":"LTAIb","access_key_secret":"s","region_id":"cn-shanghai"},
- {"name":"o","mode":"OIDC","oidc_token_file":"`+t.TempDir()+`/gone","oidc_provider_arn":"acs:ram::1003:oidc-provider/x","ram_role_arn":"acs:ram::1003:role/x","region_id":"cn-hangzhou"}]}`))
+ {"name":"o","mode":"OIDC","oidc_token_file":`+jsonString(t, filepath.Join(t.TempDir(), "gone"))+`,"oidc_provider_arn":"acs:ram::1003:oidc-provider/x","ram_role_arn":"acs:ram::1003:role/x","region_id":"cn-hangzhou"}]}`))
 	now := time.Now()
 	platform.WriteReachMemo(t.Context(), h.rt.Memo(platform.Aliyun, "ali"), map[string]platform.ReachState{
 		"a": {Name: "a", Account: "1001", Region: "cn-beijing", CheckedAt: now},

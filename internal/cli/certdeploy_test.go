@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/cert"
 	"github.com/gofika/polyctl/internal/cert/certtest"
 	"github.com/gofika/polyctl/internal/config"
@@ -151,7 +152,7 @@ func TestCertDeployDryRunAndFailures(t *testing.T) {
 	// A failing target: exit code 1, the hook told once; not in a dry run.
 	marker := filepath.Join(dir, "hook.json")
 	cfg := loadConfig(t, cfgPath)
-	cfg.Hooks.OnFailure = "cat > " + marker
+	cfg.Hooks.OnFailure = "cat > " + app.HookArg(marker)
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}

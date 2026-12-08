@@ -16,3 +16,8 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: shellCmdLine(command)}
 	return cmd
 }
+
+// HookArg is s as one argument of a hook command, for the shell hooks run
+// in (cmd.exe here): in double quotes, which a Windows path cannot hold.
+// Tests write the path of a file into a hook with it.
+func HookArg(s string) string { return `"` + s + `"` }

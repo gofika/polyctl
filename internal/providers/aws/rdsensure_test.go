@@ -126,7 +126,7 @@ func TestRDSEnsureFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Hooks.OnFailure = "cat > " + hook
+	cfg.Hooks.OnFailure = "cat > " + app.HookArg(hook)
 
 	// A missing and a creating instance fail; the others go on.
 	err = h.run("rds", "instance", "ensure", "db-missing", "db-new", "db-a", "--state", "stopped")
