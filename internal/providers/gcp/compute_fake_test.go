@@ -25,6 +25,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/creds"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -910,7 +911,7 @@ func newGCPHarness(t *testing.T, flags app.Flags, defaults map[string]any) *gcpH
 	instanceClock = clk
 	t.Cleanup(func() { extraOptions, instanceClock, dialTCP = old, oldClock, oldDial })
 
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	t.Setenv("POLYCTL_INVENTORY_DB", "")

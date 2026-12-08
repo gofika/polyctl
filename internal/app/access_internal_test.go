@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -170,7 +171,7 @@ func TestAccessSource(t *testing.T) {
 // hostname that changes later (DHCP, another network) keeps replacing the
 // same entries.
 func TestAccessOwnerIsStored(t *testing.T) {
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	rt := New(Flags{ConfigDir: dir}, strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
 	if got := rt.AccessOwner(); got != platform.SourceIdentity() {
 		t.Fatalf("first = %q", got)

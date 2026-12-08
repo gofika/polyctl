@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/creds"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -57,7 +58,7 @@ type migrateEnv struct {
 
 func newMigrateEnv(t *testing.T) *migrateEnv {
 	t.Helper()
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_OUTPUT", "")
 	cfgPath := filepath.Join(dir, "config.yaml")
