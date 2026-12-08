@@ -576,7 +576,7 @@ func profileRows(cfg *config.Config) []profileRow {
 }
 
 func metaSummary(m map[string]string) string {
-	keys := []string{"account", "account_id", "email", "user", "username", "project", "region", "site", "method"}
+	keys := []string{"account", "account_id", "email", "user", "username", "iam_user", "project", "region", "site", "method"}
 	var parts []string
 	for _, k := range keys {
 		if v := metaFact(m, k); v != "" {
@@ -917,6 +917,9 @@ the local inventory holds of them.
 A Cloudflare browser login is also revoked at Cloudflare. When that is not
 possible (no network, --offline), a note says so and the account is removed
 all the same.
+
+The access key an AWS login made with --create-key is deleted too, after
+a confirmation on a terminal, or with --yes in scripts. The IAM user stays.
 
 On a terminal:
   Leave --profile out to tick the accounts to remove in a list. You confirm

@@ -1,0 +1,526 @@
+package aws
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/arn"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
+	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
+)
+
+// The console login with --create-key: the person signs in to the AWS
+// console once, and polyctl uses that sign-in to create an IAM access key,
+// which the login stores and uses from then on (method keys). The key has
+// the rights of the console identity: an IAM user gets a key of its own;
+// for a role or the root user polyctl creates (or reuses) the IAM user
+// polyctl-login-<user>@<hostname> with the rights of the sign-in.
+const (
+	// methodConsoleKey is the value of the method option --create-key
+	// stands for. The login it makes is stored as method keys.
+	methodConsoleKey = "console-key"
+	// createKeyFlag is the flag of auth login that asks for it.
+	createKeyFlag = "create-key"
+
+	// Metadata of a key polyctl created (method keys).
+	metaKeyID        = "access_key_id"
+	metaIAMUser      = "iam_user"
+	metaKeyCreatedBy = "key_created_by"
+	// keyCreatedByConsole is the value of metaKeyCreatedBy: polyctl created
+	// the key with a console sign-in.
+	keyCreatedByConsole = "console"
+
+	// loginUserScope is the scope of the name of the IAM user polyctl
+	// creates (platform.ManagedName).
+	loginUserScope = "login"
+	// iamUserNameMax is the longest name of an IAM user.
+	iamUserNameMax = 64
+	// iamKeysMax is the number of access keys IAM keeps per user.
+	iamKeysMax = 2
+)
+
+// iamAPI is the part of IAM the key login uses; tests replace it.
+type iamAPI interface {
+	GetUser(ctx context.Context, in *iam.GetUserInput, optFns ...func(*iam.Options)) (*iam.GetUserOutput, error)
+	CreateUser(ctx context.Context, in *iam.CreateUserInput, optFns ...func(*iam.Options)) (*iam.CreateUserOutput, error)
+	GetRole(ctx context.Context, in *iam.GetRoleInput, optFns ...func(*iam.Options)) (*iam.GetRoleOutput, error)
+	ListAttachedRolePolicies(ctx context.Context, in *iam.ListAttachedRolePoliciesInput, optFns ...func(*iam.Options)) (*iam.ListAttachedRolePoliciesOutput, error)
+	ListRolePolicies(ctx context.Context, in *iam.ListRolePoliciesInput, optFns ...func(*iam.Options)) (*iam.ListRolePoliciesOutput, error)
+	GetRolePolicy(ctx context.Context, in *iam.GetRolePolicyInput, optFns ...func(*iam.Options)) (*iam.GetRolePolicyOutput, error)
+	AttachUserPolicy(ctx context.Context, in *iam.AttachUserPolicyInput, optFns ...func(*iam.Options)) (*iam.AttachUserPolicyOutput, error)
+	PutUserPolicy(ctx context.Context, in *iam.PutUserPolicyInput, optFns ...func(*iam.Options)) (*iam.PutUserPolicyOutput, error)
+	PutUserPermissionsBoundary(ctx context.Context, in *iam.PutUserPermissionsBoundaryInput, optFns ...func(*iam.Options)) (*iam.PutUserPermissionsBoundaryOutput, error)
+	ListAccessKeys(ctx context.Context, in *iam.ListAccessKeysInput, optFns ...func(*iam.Options)) (*iam.ListAccessKeysOutput, error)
+	GetAccessKeyLastUsed(ctx context.Context, in *iam.GetAccessKeyLastUsedInput, optFns ...func(*iam.Options)) (*iam.GetAccessKeyLastUsedOutput, error)
+	CreateAccessKey(ctx context.Context, in *iam.CreateAccessKeyInput, optFns ...func(*iam.Options)) (*iam.CreateAccessKeyOutput, error)
+	DeleteAccessKey(ctx context.Context, in *iam.DeleteAccessKeyInput, optFns ...func(*iam.Options)) (*iam.DeleteAccessKeyOutput, error)
+}
+
+// newIAM is the IAM client of a configuration; tests replace it.
+var newIAM = func(cfg awssdk.Config) iamAPI { return iam.NewFromConfig(cfg) }
+
+// consoleSignInFor runs the console sign-in of the key login; tests
+// replace it.
+var consoleSignInFor = consoleSignIn
+
+// keyPropagation is how a new access key is waited for: IAM takes some
+// seconds before a new key signs requests. Tests make it fast.
+var keyPropagation = struct {
+	tries int
+	delay time.Duration
+}{tries: 15, delay: 2 * time.Second}
+
+// The IAM actions each step needs, named when IAM refuses one.
+var (
+	iamActionsUser = []string{"iam:GetUser", "iam:CreateUser", "iam:TagUser"}
+	iamActionsRole = []string{"iam:GetRole", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:GetRolePolicy"}
+	iamActionsCopy = []string{"iam:AttachUserPolicy", "iam:PutUserPolicy", "iam:PutUserPermissionsBoundary"}
+	iamActionsKeys = []string{"iam:ListAccessKeys", "iam:GetAccessKeyLastUsed", "iam:CreateAccessKey", "iam:DeleteAccessKey"}
+)
+
+// iamErr is the error of an IAM call that failed: a refusal (AccessDenied)
+// is exit code 3 and names the actions the console identity needs.
+func iamErr(err error, what string, actions []string) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	if platform.HasErrorCode(err, "AccessDenied", "AccessDeniedException", "UnauthorizedOperation") {
+		return fmt.Errorf("%w: %s: the console identity is not allowed to (an access key needs the IAM actions %s): %v",
+			platform.ErrForbidden, what, strings.Join(actions, ", "), err)
+	}
+	return fmt.Errorf("%s: %w", what, mapErr(err))
+}
+
+// noSuchEntity reports whether IAM answered that the user, role or key
+// does not exist.
+func noSuchEntity(err error) bool {
+	var nse *iamtypes.NoSuchEntityException
+	return errors.As(err, &nse) || platform.HasErrorCode(err, "NoSuchEntity")
+}
+
+// callerKind is what the console sign-in is.
+type callerKind int
+
+const (
+	callerUser callerKind = iota
+	callerRole
+	callerRoot
+)
+
+// consoleCaller is the identity of the sign-in, from its ARN.
+type consoleCaller struct {
+	kind      callerKind
+	name      string // the IAM user, or the role
+	partition string
+	account   string
+}
+
+// parseCaller reads the ARN sts GetCallerIdentity returned.
+func parseCaller(raw string) (consoleCaller, error) {
+	a, err := arn.Parse(raw)
+	if err != nil {
+		return consoleCaller{}, fmt.Errorf("the console sign-in names no identity polyctl knows (%q)", raw)
+	}
+	c := consoleCaller{partition: a.Partition, account: a.AccountID}
+	switch {
+	case a.Service == "iam" && a.Resource == "root":
+		c.kind = callerRoot
+	case a.Service == "iam" && strings.HasPrefix(a.Resource, "user/"):
+		parts := strings.Split(a.Resource, "/")
+		c.kind, c.name = callerUser, parts[len(parts)-1]
+	case a.Service == "sts" && strings.HasPrefix(a.Resource, "assumed-role/"):
+		parts := strings.Split(a.Resource, "/")
+		if len(parts) < 3 || parts[1] == "" {
+			return consoleCaller{}, fmt.Errorf("the console sign-in names no role polyctl knows (%q)", raw)
+		}
+		c.kind, c.name = callerRole, parts[1]
+	default:
+		return consoleCaller{}, fmt.Errorf("polyctl cannot create an access key for the console identity %s: sign in as the root user, an IAM user or a role", raw)
+	}
+	return c, nil
+}
+
+// loginUserName is the name of the IAM user polyctl creates for owner
+// ("<user>@<hostname>"): polyctl-login-<owner>, the characters IAM does
+// not take replaced with "-", at most 64 characters.
+func loginUserName(owner string) string {
+	var b strings.Builder
+	for _, r := range owner {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("_+=,.@-", r):
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	name := platform.ManagedName(loginUserScope, b.String())
+	if len(name) > iamUserNameMax {
+		name = name[:iamUserNameMax]
+	}
+	return name
+}
+
+// loginConsoleKey signs in to the console and creates the access key the
+// login stores.
+func loginConsoleKey(ctx context.Context, in platform.LoginInput, io *prompt.IO, region string) (*platform.LoginResult, error) {
+	s, err := consoleSignInFor(ctx, in, io, region)
+	if err != nil {
+		return nil, err
+	}
+	caller, err := parseCaller(s.id.User)
+	if err != nil {
+		return nil, err
+	}
+	if caller.account == "" {
+		caller.account = s.account
+	}
+	k := keyMaker{iam: newIAM(s.config()), in: in, io: io, caller: caller}
+	user := caller.name
+	if caller.kind != callerUser {
+		if user, err = k.ensureLoginUser(ctx, loginUserName(in.MachineOwner())); err != nil {
+			return nil, err
+		}
+	}
+	if err := k.makeRoom(ctx, user); err != nil {
+		return nil, err
+	}
+	out, err := k.iam.CreateAccessKey(ctx, &iam.CreateAccessKeyInput{UserName: awssdk.String(user)})
+	if err != nil {
+		return nil, iamErr(err, "create an access key of IAM user "+user, iamActionsKeys)
+	}
+	if out.AccessKey == nil || out.AccessKey.AccessKeyId == nil || out.AccessKey.SecretAccessKey == nil {
+		return nil, errors.New("IAM returned no access key")
+	}
+	keyID, secret := awssdk.ToString(out.AccessKey.AccessKeyId), awssdk.ToString(out.AccessKey.SecretAccessKey)
+	id, err := waitForKey(ctx, s.apiRegion, keyID, secret)
+	if err != nil {
+		// The key is of no use to anyone: nobody else has its secret.
+		if _, derr := k.iam.DeleteAccessKey(context.WithoutCancel(ctx), &iam.DeleteAccessKeyInput{UserName: awssdk.String(user), AccessKeyId: awssdk.String(keyID)}); derr != nil {
+			warnf("the access key %s of IAM user %s could not be deleted (%v): delete it in the IAM console", keyID, user, derr)
+		}
+		return nil, fmt.Errorf("the new access key %s of IAM user %s does not work: %w", keyID, user, err)
+	}
+	fmt.Fprintf(io.Err, "created the access key %s of IAM user %s; the console sign-in is not stored\n", keyID, user)
+	k.rotate(ctx, user, keyID)
+	return &platform.LoginResult{
+		Secret: map[string]string{secretAccessKeyID: keyID, secretSecretAccessKey: secret},
+		Metadata: map[string]string{
+			metaMethod:       methodKeys,
+			metaRegion:       s.apiRegion,
+			metaAccountID:    caller.account,
+			metaKeyID:        keyID,
+			metaIAMUser:      user,
+			metaKeyCreatedBy: keyCreatedByConsole,
+		},
+		Label: identityLabel(id),
+	}, nil
+}
+
+// waitForKey verifies a new access key, retrying while IAM has not
+// spread it yet (the key is refused as invalid).
+func waitForKey(ctx context.Context, region, keyID, secret string) (*platform.Identity, error) {
+	for i := 1; ; i++ {
+		id, err := verifyLogin(ctx, keysConfig(region, keyID, secret, ""))
+		if err == nil || !errors.Is(err, platform.ErrUnauthorized) || i >= keyPropagation.tries {
+			return id, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(keyPropagation.delay):
+		}
+	}
+}
+
+// keyMaker makes the access key of a key login with the credentials of
+// the console sign-in.
+type keyMaker struct {
+	iam    iamAPI
+	in     platform.LoginInput
+	io     *prompt.IO
+	caller consoleCaller
+}
+
+// ensureLoginUser creates the IAM user name, or reuses the one polyctl
+// created, and gives it the rights of the console sign-in. A user of that
+// name that polyctl did not create is refused before anything is written.
+func (k keyMaker) ensureLoginUser(ctx context.Context, name string) (string, error) {
+	got, err := k.iam.GetUser(ctx, &iam.GetUserInput{UserName: awssdk.String(name)})
+	exists := err == nil
+	switch {
+	case exists:
+		if got.User == nil || !slices.ContainsFunc(got.User.Tags, func(t iamtypes.Tag) bool {
+			return awssdk.ToString(t.Key) == managedTag && awssdk.ToString(t.Value) == "true"
+		}) {
+			return "", fmt.Errorf("IAM user %s is not polyctl's (no tag %s=true), so polyctl leaves it alone: rename it, or log in without --%s",
+				name, managedTag, createKeyFlag)
+		}
+	case !noSuchEntity(err):
+		return "", iamErr(err, "read IAM user "+name, iamActionsUser)
+	}
+	// What the sign-in may do, read before anything is written.
+	rights, err := k.rights(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !exists {
+		_, err := k.iam.CreateUser(ctx, &iam.CreateUserInput{UserName: awssdk.String(name),
+			Tags: []iamtypes.Tag{{Key: awssdk.String(managedTag), Value: awssdk.String("true")}}})
+		if err != nil {
+			return "", iamErr(err, "create IAM user "+name, iamActionsUser)
+		}
+		fmt.Fprintf(k.io.Err, "created IAM user %s, tagged %s=true\n", name, managedTag)
+	}
+	if err := rights.grant(ctx, k.iam, name); err != nil {
+		return "", err
+	}
+	fmt.Fprintf(k.io.Err, "IAM user %s has the rights of %s: %s\n", name, k.callerWords(), rights)
+	return name, nil
+}
+
+func (k keyMaker) callerWords() string {
+	if k.caller.kind == callerRoot {
+		return "the root user"
+	}
+	return "role " + k.caller.name
+}
+
+// userRights are the rights polyctl gives its IAM user.
+type userRights struct {
+	managed  []string          // ARNs of managed policies
+	inline   map[string]string // name: document
+	names    []string          // the inline names, in order
+	boundary string            // ARN of the permissions boundary
+}
+
+// rights are the rights of the console sign-in: those of its role, or
+// AdministratorAccess for the root user.
+func (k keyMaker) rights(ctx context.Context) (userRights, error) {
+	if k.caller.kind == callerRoot {
+		return userRights{managed: []string{"arn:" + k.caller.partition + ":iam::aws:policy/AdministratorAccess"}}, nil
+	}
+	role := awssdk.String(k.caller.name)
+	what := "read the policies of role " + k.caller.name
+	r := userRights{inline: map[string]string{}}
+	attached := iam.NewListAttachedRolePoliciesPaginator(k.iam, &iam.ListAttachedRolePoliciesInput{RoleName: role})
+	for attached.HasMorePages() {
+		page, err := attached.NextPage(ctx)
+		if err != nil {
+			return userRights{}, iamErr(err, what, iamActionsRole)
+		}
+		for _, p := range page.AttachedPolicies {
+			r.managed = append(r.managed, awssdk.ToString(p.PolicyArn))
+		}
+	}
+	inline := iam.NewListRolePoliciesPaginator(k.iam, &iam.ListRolePoliciesInput{RoleName: role})
+	for inline.HasMorePages() {
+		page, err := inline.NextPage(ctx)
+		if err != nil {
+			return userRights{}, iamErr(err, what, iamActionsRole)
+		}
+		r.names = append(r.names, page.PolicyNames...)
+	}
+	for _, n := range r.names {
+		out, err := k.iam.GetRolePolicy(ctx, &iam.GetRolePolicyInput{RoleName: role, PolicyName: awssdk.String(n)})
+		if err != nil {
+			return userRights{}, iamErr(err, what, iamActionsRole)
+		}
+		// IAM returns the document URL-encoded.
+		doc := awssdk.ToString(out.PolicyDocument)
+		if d, err := url.QueryUnescape(doc); err == nil {
+			doc = d
+		}
+		r.inline[n] = doc
+	}
+	out, err := k.iam.GetRole(ctx, &iam.GetRoleInput{RoleName: role})
+	if err != nil {
+		return userRights{}, iamErr(err, what, iamActionsRole)
+	}
+	if out.Role != nil && out.Role.PermissionsBoundary != nil {
+		r.boundary = awssdk.ToString(out.Role.PermissionsBoundary.PermissionsBoundaryArn)
+	}
+	if len(r.managed) == 0 && len(r.names) == 0 {
+		return userRights{}, fmt.Errorf("role %s has no policy polyctl can copy to an IAM user: give the console identity a policy, or log in without --%s", k.caller.name, createKeyFlag)
+	}
+	return r, nil
+}
+
+// grant gives the rights to IAM user name.
+func (r userRights) grant(ctx context.Context, c iamAPI, name string) error {
+	user := awssdk.String(name)
+	what := "give IAM user " + name + " the rights of the console sign-in"
+	for _, p := range r.managed {
+		if _, err := c.AttachUserPolicy(ctx, &iam.AttachUserPolicyInput{UserName: user, PolicyArn: awssdk.String(p)}); err != nil {
+			return iamErr(err, what, iamActionsCopy)
+		}
+	}
+	for _, n := range r.names {
+		if _, err := c.PutUserPolicy(ctx, &iam.PutUserPolicyInput{UserName: user, PolicyName: awssdk.String(n), PolicyDocument: awssdk.String(r.inline[n])}); err != nil {
+			return iamErr(err, what, iamActionsCopy)
+		}
+	}
+	if r.boundary != "" {
+		if _, err := c.PutUserPermissionsBoundary(ctx, &iam.PutUserPermissionsBoundaryInput{UserName: user, PermissionsBoundary: awssdk.String(r.boundary)}); err != nil {
+			return iamErr(err, what, iamActionsCopy)
+		}
+	}
+	return nil
+}
+
+// String names what grant attaches.
+func (r userRights) String() string {
+	var parts []string
+	for _, p := range r.managed {
+		parts = append(parts, "policy "+policyName(p))
+	}
+	for _, n := range r.names {
+		parts = append(parts, "inline policy "+n)
+	}
+	if r.boundary != "" {
+		parts = append(parts, "permissions boundary "+policyName(r.boundary))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// policyName is the name of a policy ARN.
+func policyName(a string) string {
+	return a[strings.LastIndex(a, "/")+1:]
+}
+
+// accessKey is an access key of an IAM user.
+type accessKey struct {
+	id       string
+	created  time.Time
+	lastUsed time.Time
+}
+
+// makeRoom deletes an access key of user when it has as many as IAM keeps:
+// on a terminal the person picks the key to delete and confirms; a script
+// is refused, naming the keys.
+func (k keyMaker) makeRoom(ctx context.Context, user string) error {
+	out, err := k.iam.ListAccessKeys(ctx, &iam.ListAccessKeysInput{UserName: awssdk.String(user)})
+	if err != nil {
+		return iamErr(err, "list the access keys of IAM user "+user, iamActionsKeys)
+	}
+	if len(out.AccessKeyMetadata) < iamKeysMax {
+		return nil
+	}
+	keys := make([]accessKey, 0, len(out.AccessKeyMetadata))
+	ids := make([]string, 0, len(out.AccessKeyMetadata))
+	for _, m := range out.AccessKeyMetadata {
+		key := accessKey{id: awssdk.ToString(m.AccessKeyId), created: awssdk.ToTime(m.CreateDate)}
+		if lu, err := k.iam.GetAccessKeyLastUsed(ctx, &iam.GetAccessKeyLastUsedInput{AccessKeyId: m.AccessKeyId}); err == nil && lu.AccessKeyLastUsed != nil {
+			key.lastUsed = awssdk.ToTime(lu.AccessKeyLastUsed.LastUsedDate)
+		}
+		keys = append(keys, key)
+		ids = append(ids, key.id)
+	}
+	full := fmt.Sprintf("IAM user %s has %d access keys (%s), as many as IAM keeps", user, len(keys), strings.Join(ids, ", "))
+	if !k.in.Interactive {
+		return fmt.Errorf("%s: delete one in the IAM console, or log in on a terminal to choose one to delete", full)
+	}
+	opts := make([]prompt.Option, 0, len(keys))
+	for _, key := range keys {
+		opts = append(opts, prompt.Option{Label: prompt.Cells(key.id, "created "+dateOrNever(key.created), "last used "+dateOrNever(key.lastUsed)), Value: key.id})
+	}
+	fmt.Fprintln(k.io.Err, full+".")
+	victim, err := k.in.Select(k.io, "Delete which access key to make room for the new one?", opts, "")
+	if err != nil {
+		return err
+	}
+	ok, err := k.confirm(fmt.Sprintf("Delete the access key %s of IAM user %s? Whatever uses it stops working", victim, user))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: no access key was deleted", platform.ErrLoginCancelled)
+	}
+	if _, err := k.iam.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{UserName: awssdk.String(user), AccessKeyId: awssdk.String(victim)}); err != nil {
+		return iamErr(err, "delete the access key "+victim+" of IAM user "+user, iamActionsKeys)
+	}
+	fmt.Fprintf(k.io.Err, "deleted the access key %s of IAM user %s\n", victim, user)
+	return nil
+}
+
+// confirm asks a yes/no question of the login, no by default.
+func (k keyMaker) confirm(question string) (bool, error) {
+	if k.in.Picker != nil {
+		return k.in.Picker.Confirm(question, false)
+	}
+	return k.io.Confirm(question, false)
+}
+
+func dateOrNever(t time.Time) string {
+	if t.IsZero() {
+		return "never"
+	}
+	return t.UTC().Format("2006-01-02")
+}
+
+// rotate deletes the access key polyctl created at the login before this
+// one, now that the new key works. A key of another IAM user or account is
+// left, with a note.
+func (k keyMaker) rotate(ctx context.Context, user, newID string) {
+	old := k.in.Existing
+	oldID := old[metaKeyID]
+	if old[metaKeyCreatedBy] != keyCreatedByConsole || oldID == "" || oldID == newID {
+		return
+	}
+	oldUser := old[metaIAMUser]
+	if oldUser != user || old[metaAccountID] != k.caller.account {
+		fmt.Fprintf(k.io.Err, "note: the access key %s polyctl created earlier for IAM user %s (account %s) is kept: delete it in the IAM console when nothing uses it\n",
+			oldID, oldUser, old[metaAccountID])
+		return
+	}
+	_, err := k.iam.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{UserName: awssdk.String(user), AccessKeyId: awssdk.String(oldID)})
+	switch {
+	case err == nil:
+		fmt.Fprintf(k.io.Err, "deleted the access key %s polyctl created at the earlier login\n", oldID)
+	case noSuchEntity(err):
+	default:
+		warnf("the access key %s polyctl created at the earlier login could not be deleted (%v): delete it in the IAM console", oldID, err)
+	}
+}
+
+var _ platform.Revoker = (*provider)(nil)
+var _ platform.RevokeAsker = (*provider)(nil)
+
+// CanRevoke reports whether the login holds an access key polyctl created,
+// which removing the account may delete.
+func (*provider) CanRevoke(p platform.Profile) bool {
+	return p.Meta(metaMethod) == methodKeys && p.Meta(metaKeyCreatedBy) == keyCreatedByConsole && p.Meta(metaIAMUser) != "" &&
+		p.Secret[secretAccessKeyID] != "" && p.Secret[secretSecretAccessKey] != ""
+}
+
+// RevokeWhat names the access key polyctl created.
+func (*provider) RevokeWhat(p platform.Profile) string {
+	return fmt.Sprintf("the access key %s polyctl created for IAM user %s", p.Secret[secretAccessKeyID], p.Meta(metaIAMUser))
+}
+
+// Revoke deletes the access key polyctl created, with the key itself. The
+// IAM user stays.
+func (*provider) Revoke(ctx context.Context, p platform.Profile) error {
+	c := newIAM(keysConfig(regionOrDefault(p.Meta(metaRegion)), p.Secret[secretAccessKeyID], p.Secret[secretSecretAccessKey], ""))
+	_, err := c.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{UserName: awssdk.String(p.Meta(metaIAMUser)), AccessKeyId: awssdk.String(p.Secret[secretAccessKeyID])})
+	if err != nil && !noSuchEntity(err) {
+		return fmt.Errorf("delete the access key (it needs iam:DeleteAccessKey): %w", mapErr(err))
+	}
+	return nil
+}
+
+var _ platform.LoginFlagger = (*provider)(nil)
+
+// LoginFlags is --create-key.
+func (*provider) LoginFlags() []platform.LoginFlag {
+	return []platform.LoginFlag{{Name: createKeyFlag, Option: "method", Value: methodConsoleKey,
+		Usage: "aws: sign in to the AWS console once, then create and use an access key (recommended)"}}
+}

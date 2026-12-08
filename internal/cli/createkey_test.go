@@ -73,3 +73,17 @@ func TestAuthLogoutCreatedKeyAsks(t *testing.T) {
 		}
 	}
 }
+
+// --create-key is a flag of the AWS login: another platform refuses it,
+// and so does a --set method it contradicts, before anything is asked.
+func TestAuthLoginCreateKeyFlag(t *testing.T) {
+	_, cfgPath := setup(t, true)
+	code, _, stderr := mainRun(cfgPath, "auth", "login", p1, "--profile", "a", "--create-key")
+	if code != ExitUsage || !strings.Contains(stderr, "--create-key is a flag of the aws login") {
+		t.Errorf("other platform: exit %d, stderr %q", code, stderr)
+	}
+	code, _, stderr = mainRun(cfgPath, "auth", "login", "aws", "--profile", "a", "--create-key", "--set", "method=keys")
+	if code != ExitUsage || !strings.Contains(stderr, "contradict") || loginCalls() != 0 {
+		t.Errorf("contradiction: exit %d, stderr %q", code, stderr)
+	}
+}

@@ -1,5 +1,6 @@
 // Package aws implements the Amazon Web Services provider: console
-// (`aws login`), access-key and shared-profile authentication, Route 53
+// (`aws login`), console then a created access key (--create-key),
+// access-key and shared-profile authentication, Route 53
 // hosted zones and records, Route 53 Domains, EC2 instances, Elastic Load
 // Balancing v2, EBS volumes and snapshots, AWS Certificate Manager
 // certificates and RDS instances.
@@ -12,7 +13,11 @@
 //	              comes from ~/.aws/config (default us-east-1)
 //	signin_region (console) region of AWS Sign-In the login was made in,
 //	              where its refresh token is renewed
-//	account_id    (console) the AWS account of the login
+//	account_id    (console, and keys polyctl created) the AWS account of
+//	              the login
+//	access_key_id, iam_user, key_created_by=console
+//	              (keys polyctl created with --create-key) the key, its IAM
+//	              user, and that polyctl created it from a console sign-in
 //	aws_profile  (profile) the home profile: the profile of the shared
 //	             files the login checked the credentials with, which
 //	             opens the client. It is no default: a new resource goes
@@ -73,13 +78,15 @@ type provider struct{}
 func (*provider) ID() platform.ID     { return platform.AWS }
 func (*provider) DisplayName() string { return "Amazon Web Services" }
 func (*provider) LoginSummary() string {
-	return "the AWS console, access keys or an ~/.aws/config profile"
+	return "the AWS console (recommended: --create-key), keys or profile"
 }
 
 func (*provider) LoginHelp() string {
 	return `Methods:
   console  Sign in to the AWS Management Console in the browser, as
-           ` + "`aws login`" + ` does: the root user or an IAM user.
+           ` + "`aws login`" + ` does; it ends with the sign-in session (12 h).
+  console with --create-key (recommended): sign in once, then polyctl
+           creates an IAM access key that does not expire and uses it.
   keys     An access key id and secret, with an optional session token.
   profile  The profiles of ~/.aws/config: every account they reach.
 
@@ -94,18 +101,17 @@ Options (--set key=value):
   disabled_accounts=<ids>  profile: account ids left out, comma-separated
 
 On a terminal:
-  The login asks how to log in, listing every method and what it covers:
-  console is preselected at a first login, the method of the account at a
-  later one. --set method, or an option only one method takes, answers
-  the question. Then it asks what the method needs.
-  console opens the browser and takes the sign-in back on 127.0.0.1.
-  With --no-browser it prints the URL to open on any device and asks for
-  the authorization code the browser shows (over SSH).
+  The login lists every way to log in and what it covers: --create-key
+  is preselected at a first login, the way of the account at a later one.
+  --set method, --create-key or an option only one method takes answers
+  the question. console opens the browser and takes the sign-in back on
+  127.0.0.1; with --no-browser it prints the URL to open on any device
+  and asks for the authorization code the browser shows (over SSH).
 
 In scripts:
-  - A first login needs --set method=<method>.
-  - console prints the URL and waits up to 10 minutes for the sign-in
-    in a browser on this machine.
+  - A first login needs --set method=<method> or --create-key.
+  - console and --create-key print the URL and wait up to 10 minutes
+    for the sign-in in a browser on this machine.
   - keys needs access_key_id and secret_access_key.
 
 Environment:
@@ -119,8 +125,11 @@ func (*provider) LoginExample() string {
 	return `  # on a terminal: choose the method and answer the questions
   polyctl auth login aws
 
+  # sign in to the AWS console once, then log in with an access key
+  polyctl auth login aws --create-key
+
   # the AWS console over SSH: open the URL on any device, paste the code
-  polyctl auth login aws --set method=console --no-browser
+  polyctl auth login aws --create-key --no-browser
 
   # in a script: access keys, the secret on stdin
   echo "$SECRET" | polyctl auth login aws --set method=keys \
@@ -193,8 +202,8 @@ const (
 //
 // On a terminal the method is asked for before Login (LoginMethods). When
 // nothing was asked, the interactive flow takes the method the options
-// leave, else the stored one, else console, the answer the question
-// preselects. The non-interactive flow takes --set method, else the stored
+// leave, else the stored one, else the console sign-in with a key
+// (--create-key), the answer the question preselects. The non-interactive flow takes --set method, else the stored
 // method. A stored IAM Identity Center login (sso, removed) is no method.
 func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
 	io := in.IO(ctx)
@@ -203,18 +212,20 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		method = impliedMethod(in.Options)
 	}
 	if method == "" && in.Existing != nil && !strings.EqualFold(in.Existing[metaMethod], methodSSO) {
-		method = in.Existing[metaMethod]
+		method = storedMethod(in.Existing)
 	}
 	if method == "" && !in.Interactive {
 		return nil, app.UsageErrf("aws login needs a method: pass --set method=console, --set method=keys or --set method=profile")
 	}
 	if method == "" {
-		method = methodConsole
+		method = methodConsoleKey
 	}
 	region := in.Opt(metaRegion, existingOr(in.Existing, metaRegion, defaultRegion))
 	switch strings.ToLower(method) {
 	case methodConsole:
 		return loginConsole(ctx, in, io, region)
+	case methodConsoleKey:
+		return loginConsoleKey(ctx, in, io, region)
 	case methodSSO:
 		return nil, app.UsageErrf("the IAM Identity Center login (method=sso) was replaced by the AWS console login: pass --set method=console, or method=profile for a profile of ~/.aws/config made with `aws configure sso`")
 	case methodKeys:
@@ -222,14 +233,15 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 	case methodProfile:
 		return loginProfile(ctx, in, io, region)
 	}
-	return nil, app.UsageErrf("unknown login method %q (expected console, keys or profile)", method)
+	return nil, app.UsageErrf("unknown login method %q (expected console, keys or profile, or --create-key)", method)
 }
 
 var _ platform.LoginMethodChooser = (*provider)(nil)
 
-// LoginMethods are the ways to log in, asked for on a terminal: console is
-// preselected at a first login, and an account that is logged in again has
-// its method preselected. Every method is listed whatever the machine
+// LoginMethods are the ways to log in, asked for on a terminal: the
+// console sign-in that creates an access key (--create-key) is preselected
+// at a first login, and an account that is logged in again has its way
+// preselected. Every method is listed whatever the machine
 // holds, each with what one login of it covers: a profile chosen without a
 // profile in the shared files says so then (homeCandidates). Nothing is
 // asked when --set method decides, or when the options give values that
@@ -238,16 +250,27 @@ func (*provider) LoginMethods(existing, given map[string]string) (key string, op
 	if strings.TrimSpace(given["method"]) != "" || impliedMethod(given) != "" {
 		return "", nil, ""
 	}
-	def = methodConsole
-	switch m := strings.ToLower(strings.TrimSpace(existing[metaMethod])); m {
-	case methodConsole, methodKeys, methodProfile:
+	def = methodConsoleKey
+	switch m := storedMethod(existing); m {
+	case methodConsole, methodConsoleKey, methodKeys, methodProfile:
 		def = m
 	}
 	return metaMethod, []prompt.Option{
-		{Label: prompt.Cells("Sign in to the AWS console in the browser", "one account"), Value: methodConsole},
+		{Label: prompt.Cells("Sign in to the AWS console, then create an access key", "one account, no expiry"), Value: methodConsoleKey},
+		{Label: prompt.Cells("Sign in to the AWS console in the browser", "one account, ends with the sign-in session"), Value: methodConsole},
 		{Label: prompt.Cells("Enter an access key", "one account"), Value: methodKeys},
 		{Label: prompt.Cells("Use a profile of ~/.aws/config", "every account the ~/.aws profiles reach"), Value: methodProfile},
 	}, def
+}
+
+// storedMethod is the way an account was logged in, from its metadata: a
+// key polyctl created with a console sign-in is the way of --create-key.
+func storedMethod(existing map[string]string) string {
+	m := strings.ToLower(strings.TrimSpace(existing[metaMethod]))
+	if m == methodKeys && existing[metaKeyCreatedBy] == keyCreatedByConsole {
+		return methodConsoleKey
+	}
+	return m
 }
 
 // methodOptions are the --set keys that only one method takes.
