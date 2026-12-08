@@ -54,5 +54,7 @@ func (h *awsHarness) newRun() {
 	if err := h.rt.Init(); err != nil {
 		h.t.Fatal(err)
 	}
-	h.t.Cleanup(func() { _ = h.rt.Close() })
+	// The cleanup closes this runtime, not the one h.rt names at the end.
+	rt := h.rt
+	h.t.Cleanup(func() { _ = rt.Close() })
 }
