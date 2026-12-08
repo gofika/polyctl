@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 
+	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -63,6 +64,11 @@ type iamAPI interface {
 	AttachUserPolicy(ctx context.Context, in *iam.AttachUserPolicyInput, optFns ...func(*iam.Options)) (*iam.AttachUserPolicyOutput, error)
 	PutUserPolicy(ctx context.Context, in *iam.PutUserPolicyInput, optFns ...func(*iam.Options)) (*iam.PutUserPolicyOutput, error)
 	PutUserPermissionsBoundary(ctx context.Context, in *iam.PutUserPermissionsBoundaryInput, optFns ...func(*iam.Options)) (*iam.PutUserPermissionsBoundaryOutput, error)
+	ListAttachedUserPolicies(ctx context.Context, in *iam.ListAttachedUserPoliciesInput, optFns ...func(*iam.Options)) (*iam.ListAttachedUserPoliciesOutput, error)
+	ListUserPolicies(ctx context.Context, in *iam.ListUserPoliciesInput, optFns ...func(*iam.Options)) (*iam.ListUserPoliciesOutput, error)
+	DetachUserPolicy(ctx context.Context, in *iam.DetachUserPolicyInput, optFns ...func(*iam.Options)) (*iam.DetachUserPolicyOutput, error)
+	DeleteUserPolicy(ctx context.Context, in *iam.DeleteUserPolicyInput, optFns ...func(*iam.Options)) (*iam.DeleteUserPolicyOutput, error)
+	DeleteUserPermissionsBoundary(ctx context.Context, in *iam.DeleteUserPermissionsBoundaryInput, optFns ...func(*iam.Options)) (*iam.DeleteUserPermissionsBoundaryOutput, error)
 	ListAccessKeys(ctx context.Context, in *iam.ListAccessKeysInput, optFns ...func(*iam.Options)) (*iam.ListAccessKeysOutput, error)
 	GetAccessKeyLastUsed(ctx context.Context, in *iam.GetAccessKeyLastUsedInput, optFns ...func(*iam.Options)) (*iam.GetAccessKeyLastUsedOutput, error)
 	CreateAccessKey(ctx context.Context, in *iam.CreateAccessKeyInput, optFns ...func(*iam.Options)) (*iam.CreateAccessKeyOutput, error)
@@ -87,7 +93,8 @@ var keyPropagation = struct {
 var (
 	iamActionsUser = []string{"iam:GetUser", "iam:CreateUser", "iam:TagUser"}
 	iamActionsRole = []string{"iam:GetRole", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:GetRolePolicy"}
-	iamActionsCopy = []string{"iam:AttachUserPolicy", "iam:PutUserPolicy", "iam:PutUserPermissionsBoundary"}
+	iamActionsCopy = []string{"iam:AttachUserPolicy", "iam:PutUserPolicy", "iam:PutUserPermissionsBoundary",
+		"iam:ListAttachedUserPolicies", "iam:ListUserPolicies", "iam:DetachUserPolicy", "iam:DeleteUserPolicy", "iam:DeleteUserPermissionsBoundary"}
 	iamActionsKeys = []string{"iam:ListAccessKeys", "iam:GetAccessKeyLastUsed", "iam:CreateAccessKey", "iam:DeleteAccessKey"}
 )
 
@@ -255,8 +262,10 @@ type keyMaker struct {
 }
 
 // ensureLoginUser creates the IAM user name, or reuses the one polyctl
-// created, and gives it the rights of the console sign-in. A user of that
-// name that polyctl did not create is refused before anything is written.
+// created, and gives it the rights of the console sign-in, exactly: what a
+// reused user has beyond them (from an earlier sign-in) is removed. A user
+// of that name that polyctl did not create is refused before anything is
+// written.
 func (k keyMaker) ensureLoginUser(ctx context.Context, name string) (string, error) {
 	got, err := k.iam.GetUser(ctx, &iam.GetUserInput{UserName: awssdk.String(name)})
 	exists := err == nil
@@ -276,7 +285,19 @@ func (k keyMaker) ensureLoginUser(ctx context.Context, name string) (string, err
 	if err != nil {
 		return "", err
 	}
-	if !exists {
+	var stale userRights
+	if exists {
+		have, err := userRightsOf(ctx, k.iam, name, got.User)
+		if err != nil {
+			return "", err
+		}
+		if !have.same(rights) {
+			if err := k.confirmRightsChange(ctx, name, have, rights); err != nil {
+				return "", err
+			}
+		}
+		stale = have.beyond(rights)
+	} else {
 		// The boundary goes with the user: an account may allow
 		// iam:CreateUser only with a permissions boundary
 		// (iam:PermissionsBoundary condition).
@@ -291,11 +312,59 @@ func (k keyMaker) ensureLoginUser(ctx context.Context, name string) (string, err
 		}
 		fmt.Fprintf(k.io.Err, "created IAM user %s, tagged %s=true\n", name, managedTag)
 	}
+	// Stale policies go first: they count toward the quotas of the user.
+	if err := stale.revokePolicies(ctx, k.iam, name); err != nil {
+		return "", err
+	}
 	if err := rights.grant(ctx, k.iam, name, !exists); err != nil {
 		return "", err
 	}
+	if err := stale.revokeBoundary(ctx, k.iam, name); err != nil {
+		return "", err
+	}
 	fmt.Fprintf(k.io.Err, "IAM user %s has the rights of %s: %s\n", name, k.callerWords(), rights)
+	if !stale.empty() {
+		fmt.Fprintf(k.io.Err, "removed from IAM user %s what an earlier sign-in gave it: %s\n", name, stale)
+	}
 	return name, nil
+}
+
+// confirmRightsChange asks before the rights of a reused IAM user change
+// while it has access keys of other logins (another profile, another
+// sign-in), which change with it: on a terminal, or with --yes; a script
+// without --yes is refused before anything is written.
+func (k keyMaker) confirmRightsChange(ctx context.Context, name string, have, want userRights) error {
+	out, err := k.iam.ListAccessKeys(ctx, &iam.ListAccessKeysInput{UserName: awssdk.String(name)})
+	if err != nil {
+		return iamErr(err, "list the access keys of IAM user "+name, iamActionsKeys)
+	}
+	replaced := k.replacedKey(name)
+	var others []string
+	for _, m := range out.AccessKeyMetadata {
+		if id := awssdk.ToString(m.AccessKeyId); id != replaced {
+			others = append(others, id)
+		}
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	what := fmt.Sprintf("IAM user %s has the rights of an earlier sign-in (%s), and its access keys %s (of other logins) change with it to the rights of %s (%s)",
+		name, orNone(have.String()), strings.Join(others, ", "), k.callerWords(), want)
+	switch {
+	case k.in.Yes:
+		return nil
+	case !k.in.Interactive:
+		return app.UsageErrf("confirmation required: pass --yes to proceed (%s)", what)
+	}
+	fmt.Fprintln(k.io.Err, what+".")
+	ok, err := k.confirm("Change the rights of IAM user " + name + "?")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: the rights of IAM user %s are unchanged", platform.ErrLoginCancelled, name)
+	}
+	return nil
 }
 
 func (k keyMaker) callerWords() string {
@@ -433,6 +502,110 @@ func (r userRights) String() string {
 	return strings.Join(parts, ", ")
 }
 
+func (r userRights) empty() bool {
+	return len(r.managed) == 0 && len(r.names) == 0 && r.boundary == ""
+}
+
+// same reports whether r and o are the same rights: the same managed
+// policies, inline policies of the same names and the same boundary.
+func (r userRights) same(o userRights) bool {
+	if r.boundary != o.boundary || len(r.managed) != len(o.managed) || len(r.names) != len(o.names) {
+		return false
+	}
+	for _, p := range r.managed {
+		if !slices.Contains(o.managed, p) {
+			return false
+		}
+	}
+	for _, n := range r.names {
+		if !slices.Contains(o.names, n) {
+			return false
+		}
+	}
+	return true
+}
+
+// beyond is what r has that want does not: managed and inline policies
+// want lacks, and a boundary when want has none (one of want replaces it).
+func (r userRights) beyond(want userRights) userRights {
+	var out userRights
+	for _, p := range r.managed {
+		if !slices.Contains(want.managed, p) {
+			out.managed = append(out.managed, p)
+		}
+	}
+	for _, n := range r.names {
+		if _, ok := want.inline[n]; !ok {
+			out.names = append(out.names, n)
+		}
+	}
+	if want.boundary == "" {
+		out.boundary = r.boundary
+	}
+	return out
+}
+
+// revokePolicies takes the managed and inline policies of r from IAM user
+// name.
+func (r userRights) revokePolicies(ctx context.Context, c iamAPI, name string) error {
+	user := awssdk.String(name)
+	what := "remove from IAM user " + name + " the rights of an earlier sign-in"
+	for _, n := range r.names {
+		if _, err := c.DeleteUserPolicy(ctx, &iam.DeleteUserPolicyInput{UserName: user, PolicyName: awssdk.String(n)}); err != nil && !noSuchEntity(err) {
+			return iamErr(err, what, iamActionsCopy)
+		}
+	}
+	for _, p := range r.managed {
+		if _, err := c.DetachUserPolicy(ctx, &iam.DetachUserPolicyInput{UserName: user, PolicyArn: awssdk.String(p)}); err != nil && !noSuchEntity(err) {
+			return iamErr(err, what, iamActionsCopy)
+		}
+	}
+	return nil
+}
+
+// revokeBoundary takes the permissions boundary of r from IAM user name.
+func (r userRights) revokeBoundary(ctx context.Context, c iamAPI, name string) error {
+	if r.boundary == "" {
+		return nil
+	}
+	if _, err := c.DeleteUserPermissionsBoundary(ctx, &iam.DeleteUserPermissionsBoundaryInput{UserName: awssdk.String(name)}); err != nil && !noSuchEntity(err) {
+		return iamErr(err, "remove the permissions boundary of IAM user "+name, iamActionsCopy)
+	}
+	return nil
+}
+
+// userRightsOf are the rights IAM user name has (u is what GetUser
+// returned).
+func userRightsOf(ctx context.Context, c iamAPI, name string, u *iamtypes.User) (userRights, error) {
+	user := awssdk.String(name)
+	what := "read the policies of IAM user " + name
+	r := userRights{inline: map[string]string{}}
+	attached := iam.NewListAttachedUserPoliciesPaginator(c, &iam.ListAttachedUserPoliciesInput{UserName: user})
+	for attached.HasMorePages() {
+		page, err := attached.NextPage(ctx)
+		if err != nil {
+			return userRights{}, iamErr(err, what, iamActionsCopy)
+		}
+		for _, p := range page.AttachedPolicies {
+			r.managed = append(r.managed, awssdk.ToString(p.PolicyArn))
+		}
+	}
+	inline := iam.NewListUserPoliciesPaginator(c, &iam.ListUserPoliciesInput{UserName: user})
+	for inline.HasMorePages() {
+		page, err := inline.NextPage(ctx)
+		if err != nil {
+			return userRights{}, iamErr(err, what, iamActionsCopy)
+		}
+		r.names = append(r.names, page.PolicyNames...)
+	}
+	// The documents are not read: an inline policy of the same name is
+	// put again anyway, so its name decides what is stale.
+	if u != nil && u.PermissionsBoundary != nil {
+		r.boundary = awssdk.ToString(u.PermissionsBoundary.PermissionsBoundaryArn)
+	}
+	return r, nil
+}
+
 // policyName is the name of a policy ARN.
 func policyName(a string) string {
 	return a[strings.LastIndex(a, "/")+1:]
@@ -491,6 +664,16 @@ func (k keyMaker) makeRoom(ctx context.Context, user string) error {
 	}
 	fmt.Fprintf(k.io.Err, "deleted the access key %s of IAM user %s\n", victim, user)
 	return nil
+}
+
+// replacedKey is the access key polyctl created for IAM user user at the
+// login this one replaces (same account), or "".
+func (k keyMaker) replacedKey(user string) string {
+	old := k.in.Existing
+	if old[metaKeyCreatedBy] != keyCreatedByConsole || old[metaIAMUser] != user || old[metaAccountID] != k.caller.account {
+		return ""
+	}
+	return old[metaKeyID]
 }
 
 // confirm asks a yes/no question of the login, no by default.

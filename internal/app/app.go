@@ -815,6 +815,7 @@ func (rt *Runtime) LoginInput(profileName string, opts map[string]string, existi
 		Stderr:      rt.Stderr,
 		OpenBrowser: browser.Open,
 		NoBrowser:   rt.Flags.NoBrowser || !interactive,
+		Yes:         rt.Flags.Yes,
 		Owner:       rt.AccessOwner,
 	}
 }

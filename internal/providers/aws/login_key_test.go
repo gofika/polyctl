@@ -12,6 +12,7 @@ import (
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 
+	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
@@ -26,6 +27,7 @@ type keyLogin struct {
 	fails    int
 	verified []string // access key ids verify saw
 	signedIn int
+	yes      bool // --yes
 }
 
 func newKeyLogin(t *testing.T, caller string) *keyLogin {
@@ -72,7 +74,7 @@ func (k *keyLogin) run(interactive bool, pick *prompttest.Picker, existing map[s
 	var stderr bytes.Buffer
 	in := platform.LoginInput{Interactive: interactive, Options: map[string]string{"method": methodConsoleKey}, Existing: existing,
 		Stdin: refusingReader{k.t}, Stdout: &bytes.Buffer{}, Stderr: &stderr, NoBrowser: !interactive,
-		Owner: func() string { return "akira@dev box" }}
+		Owner: func() string { return "akira@dev box" }, Yes: k.yes}
 	if pick != nil {
 		in.Picker = pick
 	}
@@ -165,6 +167,54 @@ func TestCreateKeyRole(t *testing.T) {
 	}
 	if slices.Contains(k.f.writes, "CreateUser") || len(k.f.users) != 1 {
 		t.Errorf("writes %v", k.f.writes)
+	}
+}
+
+// A reused IAM user gets exactly the rights of the new sign-in: what an
+// earlier sign-in gave it is removed and reported. When access keys of
+// other logins change with it, a script needs --yes.
+func TestCreateKeyReusedUserRights(t *testing.T) {
+	const name = "polyctl-login-akira@dev-box"
+	k := newKeyLogin(t, "arn:aws:iam::111122223333:root")
+	admin, _, err := k.run(false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.f.roles["AWSReservedSSO_ReadOnly_0123"] = &fakeIAMRole{attached: []string{"arn:aws:iam::aws:policy/ReadOnlyAccess"},
+		boundary: "arn:aws:iam::111122223333:policy/Boundary"}
+	k.caller = "arn:aws:sts::111122223333:assumed-role/AWSReservedSSO_ReadOnly_0123/akira"
+	// Another profile: the key of the root login is another login's.
+	k.f.writes = nil
+	_, _, err = k.run(false, nil, nil)
+	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--yes") || !strings.Contains(err.Error(), admin.Metadata[metaKeyID]) || len(k.f.writes) != 0 {
+		t.Fatalf("script without --yes: %v, writes %v", err, k.f.writes)
+	}
+	// No on a terminal changes nothing.
+	if _, _, err := k.run(true, prompttest.New(t, false), nil); !errors.Is(err, platform.ErrLoginCancelled) || len(k.f.writes) != 0 {
+		t.Fatalf("declined: %v, writes %v", err, k.f.writes)
+	}
+	k.yes = true
+	ro, stderr, err := k.run(false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := k.f.users[name]
+	if !slices.Equal(u.attached, []string{"arn:aws:iam::aws:policy/ReadOnlyAccess"}) || u.boundary != "arn:aws:iam::111122223333:policy/Boundary" {
+		t.Errorf("user %+v", u)
+	}
+	if !strings.Contains(stderr, "removed from IAM user "+name+" what an earlier sign-in gave it: policy AdministratorAccess") {
+		t.Errorf("stderr %q", stderr)
+	}
+	// Back to the root user: the boundary of the role goes too.
+	k.caller = "arn:aws:iam::111122223333:root"
+	k.f.users[name].keys = k.f.users[name].keys[1:] // the root login's key is gone: only the replaced one is left
+	k.yes = false
+	if _, stderr, err = k.run(false, nil, ro.Metadata); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(u.attached, []string{"arn:aws:iam::aws:policy/AdministratorAccess"}) || u.boundary != "" ||
+		!strings.Contains(stderr, "policy ReadOnlyAccess, permissions boundary Boundary") {
+		t.Errorf("user %+v, stderr %q", u, stderr)
 	}
 }
 
