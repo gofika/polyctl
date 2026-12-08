@@ -133,6 +133,8 @@ func TestCreateKeyRole(t *testing.T) {
 		inline:   map[string]string{"AwsSSOInlinePolicy": doc},
 		boundary: "arn:aws:iam::111122223333:policy/Boundary",
 	}
+	// The account allows iam:CreateUser only with the role's boundary.
+	k.f.createBoundary = "arn:aws:iam::111122223333:policy/Boundary"
 	res, stderr, err := k.run(true, prompttest.New(t), nil)
 	if err != nil {
 		t.Fatalf("login: %v (stderr %q)", err, stderr)
@@ -144,6 +146,9 @@ func TestCreateKeyRole(t *testing.T) {
 	}
 	if u.tags[managedTag] != "true" || len(u.attached) != 2 || u.inline["AwsSSOInlinePolicy"] != doc || u.boundary != "arn:aws:iam::111122223333:policy/Boundary" {
 		t.Errorf("user %+v", u)
+	}
+	if slices.Contains(k.f.writes, "PutUserPermissionsBoundary") {
+		t.Errorf("boundary set apart from CreateUser: writes %v", k.f.writes)
 	}
 	if res.Metadata[metaIAMUser] != name || res.Metadata[metaKeyID] != "AKIANEW1" {
 		t.Errorf("metadata %v", res.Metadata)

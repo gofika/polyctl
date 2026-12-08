@@ -38,12 +38,15 @@ type fakeIAMRole struct {
 // the calls refused with AccessDenied; calls records every call, writes
 // the calls that change something.
 type fakeIAM struct {
-	users  map[string]*fakeIAMUser
-	roles  map[string]*fakeIAMRole
-	deny   map[string]bool
-	calls  []string
-	writes []string
-	next   int
+	users map[string]*fakeIAMUser
+	roles map[string]*fakeIAMRole
+	deny  map[string]bool
+	// createBoundary, when set, is the permissions boundary CreateUser
+	// must be given (an iam:PermissionsBoundary condition).
+	createBoundary string
+	calls          []string
+	writes         []string
+	next           int
 	// creds are the access key ids of the clients newIAM made.
 	creds []string
 }
@@ -120,10 +123,13 @@ func (f *fakeIAM) CreateUser(_ context.Context, in *iam.CreateUserInput, _ ...fu
 		return nil, err
 	}
 	name := awssdk.ToString(in.UserName)
+	if f.createBoundary != "" && awssdk.ToString(in.PermissionsBoundary) != f.createBoundary {
+		return nil, &fakeAPIError{"AccessDenied", "User is not authorized to perform: iam:CreateUser"}
+	}
 	if f.users[name] != nil {
 		return nil, &fakeAPIError{"EntityAlreadyExists", "User with name " + name + " already exists."}
 	}
-	u := &fakeIAMUser{tags: map[string]string{}, inline: map[string]string{}}
+	u := &fakeIAMUser{tags: map[string]string{}, inline: map[string]string{}, boundary: awssdk.ToString(in.PermissionsBoundary)}
 	for _, t := range in.Tags {
 		u.tags[awssdk.ToString(t.Key)] = awssdk.ToString(t.Value)
 	}
