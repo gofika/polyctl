@@ -339,6 +339,13 @@ type LoginResult struct {
 	Metadata map[string]string
 	// Label is a short human description shown after login (e.g. the account email).
 	Label string
+	// AfterStore, when set, runs once the login is stored, and only then:
+	// it withdraws what the login this one replaces created on the
+	// platform (an access key rotated out), which must outlive a login
+	// that fails to be stored. A login that sets it deals with what the
+	// replaced login created itself; otherwise a re-login offers to
+	// withdraw it (RevokeAsker), as removing the account does.
+	AfterStore func(ctx context.Context)
 }
 
 // Identity describes the authenticated principal, as returned by Verify.

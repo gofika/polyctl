@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -85,5 +87,70 @@ func TestAuthLoginCreateKeyFlag(t *testing.T) {
 	code, _, stderr = mainRun(cfgPath, "auth", "login", "aws", "--profile", "a", "--create-key", "--set", "method=keys")
 	if code != ExitUsage || !strings.Contains(stderr, "contradict") || loginCalls() != 0 {
 		t.Errorf("contradiction: exit %d, stderr %q", code, stderr)
+	}
+}
+
+// What a login does once it is stored (AfterStore, the rotation of an
+// access key) runs after the login is stored, and never when storing
+// fails.
+func TestAuthLoginAfterStore(t *testing.T) {
+	dir, cfgPath := setupCreatedKey(t)
+	code, _, stderr := mainRun(cfgPath, "auth", "login", p1, "--profile", "a", "--set", "rotate=1", "--set", "created_key=AKIANEW")
+	if code != ExitOK || fakeAfterStores != 1 || len(revokedGrants()) != 0 {
+		t.Errorf("stored: exit %d, after-stores %d, revoked %v, stderr %q", code, fakeAfterStores, revokedGrants(), stderr)
+	}
+
+	resetFake()
+	fakeLoginHook = func() {
+		// The credential store breaks while the login runs.
+		path := filepath.Join(dir, "credentials.json")
+		if err := os.Remove(path); err != nil {
+			t.Error(err)
+		}
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Error(err)
+		}
+	}
+	code, _, stderr = mainRun(cfgPath, "auth", "login", p1, "--profile", "a", "--set", "rotate=1")
+	if code == ExitOK || fakeAfterStores != 0 || !strings.Contains(stderr, "store credentials") {
+		t.Errorf("not stored: exit %d, after-stores %d, stderr %q", code, fakeAfterStores, stderr)
+	}
+}
+
+// A re-login that no longer holds the access key the stored login created
+// offers to delete it: kept with a note in scripts, deleted with --yes,
+// asked on a terminal. Re-entering the same key offers nothing.
+func TestAuthReloginReplacesCreatedKey(t *testing.T) {
+	_, cfgPath := setupCreatedKey(t)
+	code, _, stderr := mainRun(cfgPath, "auth", "login", p1, "--profile", "a", "--set", "token=other")
+	if code != ExitOK || len(revokedGrants()) != 0 || !strings.Contains(stderr, "note: the access key AKIAK is kept: pass --yes at the login to delete it") {
+		t.Errorf("script: exit %d, revoked %v, stderr %q", code, revokedGrants(), stderr)
+	}
+
+	resetFake()
+	_, cfgPath = setupCreatedKey(t)
+	code, _, stderr = mainRun(cfgPath, "auth", "login", p1, "--profile", "a", "--set", "token=other", "--yes")
+	if code != ExitOK || !reflect.DeepEqual(revokedGrants(), []string{"a/" + p1 + ":k"}) || !strings.Contains(stderr, "deleted the access key AKIAK") {
+		t.Errorf("--yes: exit %d, revoked %v, stderr %q", code, revokedGrants(), stderr)
+	}
+
+	resetFake()
+	_, cfgPath = setupCreatedKey(t)
+	_, stderr, err, p := runPick(t, cfgPath, []any{true}, "auth", "login", p1, "--profile", "a", "--set", "token=other")
+	if err != nil || !reflect.DeepEqual(revokedGrants(), []string{"a/" + p1 + ":k"}) {
+		t.Errorf("terminal: %v, revoked %v, stderr %q", err, revokedGrants(), stderr)
+	}
+	if titles := p.Titles(); len(titles) != 1 || titles[0] != "confirm:Also delete the access key AKIAK, which the earlier login created?" {
+		t.Errorf("questions %v", titles)
+	}
+
+	resetFake()
+	dir, cfgPath := setupCreatedKey(t)
+	if err := creds.NewFile(dir).Set(creds.Key("a", p1), map[string]string{"token": "access-k", "grant": "AKIAK", "key": "AKIAK"}); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = mainRun(cfgPath, "auth", "login", p1, "--profile", "a", "--set", "token=access-k", "--set", "created_key=AKIAK", "--yes")
+	if code != ExitOK || len(revokedGrants()) != 0 {
+		t.Errorf("same key: exit %d, revoked %v, stderr %q", code, revokedGrants(), stderr)
 	}
 }

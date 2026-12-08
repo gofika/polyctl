@@ -34,6 +34,9 @@ var (
 	// ("<profile>/<platform>:<grant>"); fakeRevokeErr fails those calls.
 	fakeRevoked   []string
 	fakeRevokeErr error
+	// fakeAfterStores counts the AfterStore calls of logins given
+	// --set rotate=1.
+	fakeAfterStores int
 	// fakeRecordTypes, when set, are the record types the fake providers
 	// can write (nil: any).
 	fakeRecordTypes []string
@@ -54,6 +57,7 @@ func resetFake() {
 	fakeLoginHook = nil
 	fakeRevoked = nil
 	fakeRevokeErr = nil
+	fakeAfterStores = 0
 	fakeRecordTypes = nil
 	fakeCoverage = false
 }
@@ -145,7 +149,7 @@ func (*fakeProvider) LoginHelp() string     { return "fake login" }
 func (*fakeProvider) LoginExample() string  { return "  polyctl auth login fake" }
 func (*fakeProvider) LoginSummary() string  { return "fake" }
 func (*fakeProvider) LoginOptions() []string {
-	return []string{"token", "account", "api_key", "api_secret"}
+	return []string{"token", "account", "api_key", "api_secret", "created_key", "rotate"}
 }
 func (*fakeProvider) ResourceTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResZone, platform.ResDNSRecord, platform.ResDomain}
@@ -170,6 +174,20 @@ func (p *fakeProvider) Login(ctx context.Context, in platform.LoginInput) (*plat
 		account = in.Existing["account"]
 	}
 	res := &platform.LoginResult{Secret: map[string]string{"token": token}, Label: in.ProfileName}
+	// --set created_key=<id>: the login creates an access key on the platform,
+	// which it holds as its grant (RevokeWhat).
+	if k := in.Options["created_key"]; k != "" {
+		res.Secret["grant"], res.Secret["key"] = k, k
+	}
+	// --set rotate=1: the login deals with what the replaced one created
+	// once it is stored (AfterStore).
+	if in.Options["rotate"] == "1" {
+		res.AfterStore = func(context.Context) {
+			fakeMu.Lock()
+			fakeAfterStores++
+			fakeMu.Unlock()
+		}
+	}
 	if account != "" {
 		res.Metadata = map[string]string{"account": account}
 	}
