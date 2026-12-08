@@ -88,7 +88,7 @@ check_testmain() {
 	local ip dir inv missing=0
 	while IFS='|' read -r ip dir inv; do
 		[ -n "$inv" ] || continue
-		if ! grep -qs 'inventorytest\.Main(' "$dir"/*_test.go; then
+		if ! grep -Eqs '^[[:space:]]*(func TestMain\(m \*testing\.M\) \{ )?os\.Exit\(inventorytest\.Main\(m\)\)' "$dir"/*_test.go; then
 			echo "${ip%.test}: its tests reach the inventory but no TestMain calls inventorytest.Main"
 			missing=1
 		fi
