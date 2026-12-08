@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -72,6 +74,22 @@ var openDBs = struct {
 	sync.Mutex
 	paths map[string]int
 }{paths: map[string]int{}}
+
+// removedOpen lists the databases whose file was gone when they were
+// closed: removed while open, which Windows refuses.
+var removedOpen = struct {
+	sync.Mutex
+	paths []string
+}{}
+
+// RemovedWhileOpen returns the path of every database closed after its
+// file was removed (a test that closes its inventory after its temporary
+// directory is removed passes on macOS and Linux and fails on Windows).
+func RemovedWhileOpen() []string {
+	removedOpen.Lock()
+	defer removedOpen.Unlock()
+	return append([]string(nil), removedOpen.paths...)
+}
 
 // OpenPaths returns the path of every database opened in this process and
 // not closed yet, once per handle. Tests use it to fail on a database left
@@ -280,6 +298,11 @@ func (d *DB) Close() error {
 		defer openDBs.Unlock()
 		if openDBs.paths[d.path]--; openDBs.paths[d.path] <= 0 {
 			delete(openDBs.paths, d.path)
+		}
+		if _, err := os.Stat(d.path); errors.Is(err, fs.ErrNotExist) {
+			removedOpen.Lock()
+			removedOpen.paths = append(removedOpen.paths, d.path)
+			removedOpen.Unlock()
 		}
 	})
 	return d.sql.Close()
