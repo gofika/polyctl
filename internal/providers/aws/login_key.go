@@ -201,15 +201,23 @@ func loginConsoleKey(ctx context.Context, in platform.LoginInput, io *prompt.IO,
 			return nil, err
 		}
 	}
-	if err := k.makeRoom(ctx, user); err != nil {
+	freed, err := k.makeRoom(ctx, user)
+	if err != nil {
 		return nil, err
+	}
+	// lost says that the stored login lost its key to makeRoom.
+	lost := func(err error) error {
+		if freed == "" {
+			return err
+		}
+		return fmt.Errorf("%w (the access key %s of the stored login was deleted to make room: log in again)", err, freed)
 	}
 	out, err := k.iam.CreateAccessKey(ctx, &iam.CreateAccessKeyInput{UserName: awssdk.String(user)})
 	if err != nil {
-		return nil, iamErr(err, "create an access key of IAM user "+user, iamActionsKeys)
+		return nil, lost(iamErr(err, "create an access key of IAM user "+user, iamActionsKeys))
 	}
 	if out.AccessKey == nil || out.AccessKey.AccessKeyId == nil || out.AccessKey.SecretAccessKey == nil {
-		return nil, errors.New("IAM returned no access key")
+		return nil, lost(errors.New("IAM returned no access key"))
 	}
 	keyID, secret := awssdk.ToString(out.AccessKey.AccessKeyId), awssdk.ToString(out.AccessKey.SecretAccessKey)
 	id, err := waitForKey(ctx, s.apiRegion, keyID, secret)
@@ -218,10 +226,12 @@ func loginConsoleKey(ctx context.Context, in platform.LoginInput, io *prompt.IO,
 		if _, derr := k.iam.DeleteAccessKey(context.WithoutCancel(ctx), &iam.DeleteAccessKeyInput{UserName: awssdk.String(user), AccessKeyId: awssdk.String(keyID)}); derr != nil {
 			warnf("the access key %s of IAM user %s could not be deleted (%v): delete it in the IAM console", keyID, user, derr)
 		}
-		return nil, fmt.Errorf("the new access key %s of IAM user %s does not work: %w", keyID, user, err)
+		return nil, lost(fmt.Errorf("the new access key %s of IAM user %s does not work: %w", keyID, user, err))
 	}
 	fmt.Fprintf(io.Err, "created the access key %s of IAM user %s; the console sign-in is not stored\n", keyID, user)
-	k.rotate(ctx, user, keyID)
+	if freed == "" {
+		k.rotate(ctx, user, keyID)
+	}
 	return &platform.LoginResult{
 		Secret: map[string]string{secretAccessKeyID: keyID, secretSecretAccessKey: secret},
 		Metadata: map[string]string{
@@ -618,51 +628,67 @@ type accessKey struct {
 	lastUsed time.Time
 }
 
-// makeRoom deletes an access key of user when it has as many as IAM keeps:
-// on a terminal the person picks the key to delete and confirms; a script
-// is refused, naming the keys.
-func (k keyMaker) makeRoom(ctx context.Context, user string) error {
+// makeRoom deletes an access key of user when it has as many as IAM keeps,
+// and returns the key of the stored login it deleted. That key, which
+// polyctl created at the login this one replaces, goes without asking:
+// rotation deletes it anyway. Otherwise a terminal lists the keys to pick
+// the one to delete, with a confirmation; a script is refused, naming them.
+func (k keyMaker) makeRoom(ctx context.Context, user string) (string, error) {
 	out, err := k.iam.ListAccessKeys(ctx, &iam.ListAccessKeysInput{UserName: awssdk.String(user)})
 	if err != nil {
-		return iamErr(err, "list the access keys of IAM user "+user, iamActionsKeys)
+		return "", iamErr(err, "list the access keys of IAM user "+user, iamActionsKeys)
 	}
 	if len(out.AccessKeyMetadata) < iamKeysMax {
-		return nil
+		return "", nil
 	}
 	keys := make([]accessKey, 0, len(out.AccessKeyMetadata))
 	ids := make([]string, 0, len(out.AccessKeyMetadata))
 	for _, m := range out.AccessKeyMetadata {
 		key := accessKey{id: awssdk.ToString(m.AccessKeyId), created: awssdk.ToTime(m.CreateDate)}
-		if lu, err := k.iam.GetAccessKeyLastUsed(ctx, &iam.GetAccessKeyLastUsedInput{AccessKeyId: m.AccessKeyId}); err == nil && lu.AccessKeyLastUsed != nil {
-			key.lastUsed = awssdk.ToTime(lu.AccessKeyLastUsed.LastUsedDate)
-		}
 		keys = append(keys, key)
 		ids = append(ids, key.id)
 	}
+	if old := k.replacedKey(user); old != "" && slices.Contains(ids, old) {
+		if err := k.deleteKey(ctx, user, old); err != nil {
+			return "", err
+		}
+		fmt.Fprintf(k.io.Err, "deleted the access key %s polyctl created at the earlier login, to make room for the new one\n", old)
+		return old, nil
+	}
 	full := fmt.Sprintf("IAM user %s has %d access keys (%s), as many as IAM keeps", user, len(keys), strings.Join(ids, ", "))
 	if !k.in.Interactive {
-		return fmt.Errorf("%s: delete one in the IAM console, or log in on a terminal to choose one to delete", full)
+		return "", fmt.Errorf("%s: delete one in the IAM console, or log in on a terminal to choose one to delete", full)
 	}
 	opts := make([]prompt.Option, 0, len(keys))
 	for _, key := range keys {
+		if lu, err := k.iam.GetAccessKeyLastUsed(ctx, &iam.GetAccessKeyLastUsedInput{AccessKeyId: awssdk.String(key.id)}); err == nil && lu.AccessKeyLastUsed != nil {
+			key.lastUsed = awssdk.ToTime(lu.AccessKeyLastUsed.LastUsedDate)
+		}
 		opts = append(opts, prompt.Option{Label: prompt.Cells(key.id, "created "+dateOrNever(key.created), "last used "+dateOrNever(key.lastUsed)), Value: key.id})
 	}
 	fmt.Fprintln(k.io.Err, full+".")
 	victim, err := k.in.Select(k.io, "Delete which access key to make room for the new one?", opts, "")
 	if err != nil {
-		return err
+		return "", err
 	}
 	ok, err := k.confirm(fmt.Sprintf("Delete the access key %s of IAM user %s? Whatever uses it stops working", victim, user))
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !ok {
-		return fmt.Errorf("%w: no access key was deleted", platform.ErrLoginCancelled)
+		return "", fmt.Errorf("%w: no access key was deleted", platform.ErrLoginCancelled)
 	}
-	if _, err := k.iam.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{UserName: awssdk.String(user), AccessKeyId: awssdk.String(victim)}); err != nil {
-		return iamErr(err, "delete the access key "+victim+" of IAM user "+user, iamActionsKeys)
+	if err := k.deleteKey(ctx, user, victim); err != nil {
+		return "", err
 	}
 	fmt.Fprintf(k.io.Err, "deleted the access key %s of IAM user %s\n", victim, user)
+	return "", nil
+}
+
+func (k keyMaker) deleteKey(ctx context.Context, user, id string) error {
+	if _, err := k.iam.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{UserName: awssdk.String(user), AccessKeyId: awssdk.String(id)}); err != nil && !noSuchEntity(err) {
+		return iamErr(err, "delete the access key "+id+" of IAM user "+user, iamActionsKeys)
+	}
 	return nil
 }
 

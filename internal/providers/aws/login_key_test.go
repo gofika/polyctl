@@ -350,6 +350,32 @@ func TestCreateKeyRotates(t *testing.T) {
 	}
 }
 
+// At the limit of two keys, the key polyctl created at the stored login
+// makes room without asking, in a script too: rotation deletes it anyway.
+// A failure after that says that the stored login lost its key.
+func TestCreateKeyRotatesAtLimit(t *testing.T) {
+	setup := func() (*keyLogin, map[string]string) {
+		k := newKeyLogin(t, "arn:aws:iam::111122223333:user/alice")
+		k.f.users["alice"] = &fakeIAMUser{tags: map[string]string{}, inline: map[string]string{},
+			keys: []fakeIAMKey{{id: "AKIAOWN", created: time.Now()}, {id: "AKIAPOLY", created: time.Now()}}}
+		return k, map[string]string{metaMethod: methodKeys, metaAccountID: "111122223333", metaKeyID: "AKIAPOLY", metaIAMUser: "alice", metaKeyCreatedBy: keyCreatedByConsole}
+	}
+	k, existing := setup()
+	_, stderr, err := k.run(false, nil, existing)
+	if err != nil {
+		t.Fatalf("script: %v (stderr %q)", err, stderr)
+	}
+	if got := k.f.keyIDs("alice"); !slices.Equal(got, []string{"AKIAOWN", "AKIANEW1"}) || !strings.Contains(stderr, "deleted the access key AKIAPOLY polyctl created at the earlier login, to make room") {
+		t.Errorf("keys %v, stderr %q", got, stderr)
+	}
+
+	k, existing = setup()
+	k.f.deny["CreateAccessKey"] = true
+	if _, _, err := k.run(false, nil, existing); !errors.Is(err, platform.ErrForbidden) || !strings.Contains(err.Error(), "AKIAPOLY of the stored login was deleted to make room: log in again") {
+		t.Errorf("create refused: %v", err)
+	}
+}
+
 // A key that never works is deleted, and the login fails.
 func TestCreateKeyNeverWorks(t *testing.T) {
 	k := newKeyLogin(t, "arn:aws:iam::111122223333:user/dev")
