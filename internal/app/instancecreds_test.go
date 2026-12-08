@@ -344,7 +344,9 @@ func newHarnessIn(t *testing.T, dir string, flags app.Flags) *harness {
 	if err := h.rt.Init(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = h.rt.Close() })
+	// The cleanup closes this runtime, not the one h.rt names at the end.
+	rt := h.rt
+	t.Cleanup(func() { _ = rt.Close() })
 	return h
 }
 

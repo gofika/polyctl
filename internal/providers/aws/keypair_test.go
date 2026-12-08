@@ -333,7 +333,9 @@ func newAWSHarness(t *testing.T, flags app.Flags, defaults map[string]any) *awsH
 	if err := h.rt.Init(); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
-	t.Cleanup(func() { _ = h.rt.Close() })
+	// The cleanup closes this runtime, not the one h.rt names at the end.
+	rt := h.rt
+	t.Cleanup(func() { _ = rt.Close() })
 	t.Cleanup(func() {
 		fakes.retryMu.Lock()
 		defer fakes.retryMu.Unlock()

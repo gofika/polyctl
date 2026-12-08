@@ -391,7 +391,9 @@ func TestMultiAccountEnabledPinnedAccountListUsesTheInventory(t *testing.T) {
 	if err := h.rt.Init(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = h.rt.Close() })
+	// The cleanup closes this runtime, not the one h.rt names at the end.
+	rt := h.rt
+	t.Cleanup(func() { _ = rt.Close() })
 	if err := h.run("dns", "domain", "list", "--account", "b"); err != nil {
 		t.Fatalf("--account b with fresh rows: %v", err)
 	}
