@@ -678,6 +678,17 @@ func TestVerifyAndContextCancel(t *testing.T) {
 	}
 }
 
+// jsonString is s as a JSON string, quotes included, to write a path into
+// a JSON text: a Windows path holds backslashes.
+func jsonString(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func writeCLIConfig(t *testing.T, body string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "config.json")
