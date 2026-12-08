@@ -153,7 +153,7 @@ func TestLoginNonInteractiveMethodUnchanged(t *testing.T) {
 	clearKeyEnv(t)
 	seen := stubVerify(t)
 	_, _, _, err := login(t, false, refusingReader{t}, map[string]string{secretAccessKeyID: "AKIA", secretSecretAccessKey: "s"}, nil)
-	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set method=keys") {
+	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set method=keys") || !strings.Contains(err.Error(), "--create-key (recommended)") {
 		t.Errorf("first login with keys and no method = %v, want the usage error", err)
 	}
 	res, _, _, err := login(t, false, refusingReader{t}, map[string]string{secretAccessKeyID: "AKIA", secretSecretAccessKey: "s"}, map[string]string{metaMethod: methodKeys})

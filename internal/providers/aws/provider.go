@@ -215,7 +215,7 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		method = storedMethod(in.Existing)
 	}
 	if method == "" && !in.Interactive {
-		return nil, app.UsageErrf("aws login needs a method: pass --set method=console, --set method=keys or --set method=profile")
+		return nil, app.UsageErrf("aws login needs a method: pass --create-key (recommended), --set method=console, --set method=keys or --set method=profile")
 	}
 	if method == "" {
 		method = methodConsoleKey
