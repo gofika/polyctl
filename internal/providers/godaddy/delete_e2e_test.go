@@ -10,6 +10,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/cli"
 	"github.com/gofika/polyctl/internal/config"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 	"github.com/gofika/polyctl/internal/providers/godaddy"
 )
@@ -24,7 +25,7 @@ type deleteEnv struct {
 // records and one TXT record for www.example.com.
 func newDeleteEnv(t *testing.T) *deleteEnv {
 	t.Helper()
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	t.Setenv("POLYCTL_INVENTORY_DB", "")

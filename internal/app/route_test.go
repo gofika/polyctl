@@ -13,6 +13,7 @@ import (
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/creds"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
@@ -34,7 +35,7 @@ func newHarness(t *testing.T, flags app.Flags, mutate func(*config.Config)) *har
 	t.Helper()
 	registerFakes()
 	resetFakes()
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	t.Setenv("POLYCTL_INVENTORY_DB", "")
@@ -769,7 +770,7 @@ func TestResourceConverters(t *testing.T) {
 
 func TestInitRejectsRefreshWithOffline(t *testing.T) {
 	registerFakes()
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	rt := app.New(app.Flags{ConfigDir: dir, Refresh: true, Offline: true}, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 	if err := rt.Init(); err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
 		t.Fatalf("Init = %v", err)

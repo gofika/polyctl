@@ -19,6 +19,7 @@ import (
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/creds"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 	"github.com/gofika/polyctl/internal/secrets"
@@ -408,7 +409,7 @@ func legacyRuntime(t *testing.T, flags app.Flags, secrets map[string]string) (*a
 	t.Helper()
 	registerFakes()
 	resetFakes()
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	t.Setenv("POLYCTL_INVENTORY_DB", "")
@@ -786,7 +787,7 @@ func TestInteractiveDecision(t *testing.T) {
 		{name: "no terminal, env invalid", env: "2", initErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := inventorytest.TempDir(t)
 			t.Setenv(config.EnvConfigDir, dir)
 			t.Setenv(app.EnvNonInteractive, tc.env)
 			stdin, stub := &unreadStdin{}, &terminalStub{}
@@ -1084,7 +1085,7 @@ func TestResolveDomainPlatformFlagLimitsIndexing(t *testing.T) {
 // the files but nothing in memory.
 func TestLegacySecretMigrationInParallel(t *testing.T) {
 	const accounts, processes = 40, 4
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	t.Setenv("POLYCTL_OUTPUT", "")
@@ -1217,7 +1218,7 @@ func TestUpdateSecretRecordsTheBackend(t *testing.T) {
 	keyring.MockInit()
 	registerFakes()
 	resetFakes()
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "auto")
 	t.Setenv("POLYCTL_OUTPUT", "")
@@ -1271,7 +1272,7 @@ func TestNonDefaultDirAdoptsSharedKeyringEntries(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "auto")
 	t.Setenv("POLYCTL_OUTPUT", "")
@@ -1340,7 +1341,7 @@ func TestNonDefaultDirAdoptsTheDataKeyWithTheInventoryElsewhere(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_INVENTORY_DB", filepath.Join(t.TempDir(), "inv.db"))
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "auto")
@@ -1682,7 +1683,7 @@ func TestReloadConfig(t *testing.T) {
 func TestRefreshSecret(t *testing.T) {
 	registerFakes()
 	resetFakes()
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	t.Setenv("POLYCTL_OUTPUT", "")

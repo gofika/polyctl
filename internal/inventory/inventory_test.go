@@ -14,6 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -21,13 +22,47 @@ var ctx = context.Background()
 
 func openDB(t *testing.T) (*inventory.DB, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "inventory.db")
+	path := filepath.Join(inventorytest.TempDir(t), "inventory.db")
 	db, err := inventory.Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db, path
+}
+
+// OpenPaths names each open handle once, and a handle closed twice once.
+func TestOpenPathsCountsOpenHandles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "inventory.db")
+	count := func() int {
+		n := 0
+		for _, p := range inventory.OpenPaths() {
+			if p == path {
+				n++
+			}
+		}
+		return n
+	}
+	a, err := inventory.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := inventory.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(); n != 2 {
+		t.Fatalf("open handles of %s = %d, want 2", path, n)
+	}
+	_ = a.Close()
+	_ = a.Close()
+	if n := count(); n != 1 {
+		t.Fatalf("after closing one handle twice: %d, want 1", n)
+	}
+	_ = b.Close()
+	if n := count(); n != 0 {
+		t.Fatalf("after closing both: %d, want 0", n)
+	}
 }
 
 func zoneRes(id, name string) platform.Resource {

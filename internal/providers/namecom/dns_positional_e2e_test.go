@@ -11,6 +11,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/cli"
 	"github.com/gofika/polyctl/internal/config"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 	"github.com/gofika/polyctl/internal/providers/namecom"
 )
@@ -25,7 +26,7 @@ type recordEnv struct {
 // domain example.com without records.
 func newRecordEnv(t *testing.T) *recordEnv {
 	t.Helper()
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	t.Setenv("POLYCTL_INVENTORY_DB", "")

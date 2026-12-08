@@ -20,6 +20,7 @@ import (
 	"github.com/gofika/polyctl/internal/cli"
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/providers/cloudflare"
 )
@@ -491,7 +492,7 @@ type r2Env struct {
 
 func newR2Env(t *testing.T) *r2Env {
 	t.Helper()
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	t.Setenv("POLYCTL_INVENTORY_DB", "")

@@ -19,6 +19,7 @@ import (
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/creds"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -28,7 +29,7 @@ func setup(t *testing.T, profiles bool) (dir, cfgPath string) {
 	t.Helper()
 	registerFake()
 	resetFake()
-	dir = t.TempDir()
+	dir = inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	t.Setenv("POLYCTL_INVENTORY_DB", "")

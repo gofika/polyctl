@@ -22,6 +22,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/creds"
+	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -1313,7 +1314,7 @@ func TestOAuthConcurrentRefreshAcrossProcesses(t *testing.T) {
 	e.as.refreshDelay = 80 * time.Millisecond
 	st := e.grant(nil, time.Now().Add(-time.Minute))
 
-	dir := t.TempDir()
+	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
 	cfgYAML := "credential_store: file\nprofiles:\n  work:\n    platforms:\n      cloudflare:\n        credential_backend: file\n        metadata:\n          method: oauth\n          account_id: acc1\n"

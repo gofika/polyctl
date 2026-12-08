@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -59,8 +61,33 @@ CREATE TABLE IF NOT EXISTS sync_state (
 
 // DB wraps the SQLite connection.
 type DB struct {
-	sql *sql.DB
-	now func() time.Time
+	sql  *sql.DB
+	now  func() time.Time
+	path string
+	once sync.Once
+}
+
+// openDBs counts the databases opened and not closed yet, by path.
+var openDBs = struct {
+	sync.Mutex
+	paths map[string]int
+}{paths: map[string]int{}}
+
+// OpenPaths returns the path of every database opened in this process and
+// not closed yet, once per handle. Tests use it to fail on a database left
+// open: Windows cannot remove an open file, so a test that leaves one open
+// fails there when its temporary directory is removed.
+func OpenPaths() []string {
+	openDBs.Lock()
+	defer openDBs.Unlock()
+	var out []string
+	for p, n := range openDBs.paths {
+		for range n {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Open opens (and migrates) the inventory database at path.
@@ -79,7 +106,10 @@ func Open(path string) (*DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate inventory db: %w", err)
 	}
-	return &DB{sql: db, now: time.Now}, nil
+	openDBs.Lock()
+	openDBs.paths[path]++
+	openDBs.Unlock()
+	return &DB{sql: db, now: time.Now, path: path}, nil
 }
 
 // dataVersion is the version of the stored data, kept in PRAGMA
@@ -244,7 +274,16 @@ func migrateData(db *sql.DB) error {
 }
 
 // Close closes the database.
-func (d *DB) Close() error { return d.sql.Close() }
+func (d *DB) Close() error {
+	d.once.Do(func() {
+		openDBs.Lock()
+		defer openDBs.Unlock()
+		if openDBs.paths[d.path]--; openDBs.paths[d.path] <= 0 {
+			delete(openDBs.paths, d.path)
+		}
+	})
+	return d.sql.Close()
+}
 
 // Resource is a stored row.
 type Resource struct {
