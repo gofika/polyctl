@@ -185,6 +185,9 @@ type LoginInput struct {
 	// NoBrowser disables automatic browser launching. It is always set in
 	// the non-interactive flow.
 	NoBrowser bool
+	// Yes is --yes: a confirmation the login needs is answered yes, in
+	// both flows. Without it a script is refused where the login would ask.
+	Yes bool
 	// Owner names this machine and its user, "<user>@<hostname>", as the
 	// bastion entries do (app.Runtime.AccessOwner). Nil (tests) means
 	// SourceIdentity.

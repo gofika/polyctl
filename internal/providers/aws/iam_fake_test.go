@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"time"
 
@@ -107,6 +108,9 @@ func (f *fakeIAM) GetUser(_ context.Context, in *iam.GetUserInput, _ ...func(*ia
 		return nil, err
 	}
 	out := &iamtypes.User{UserName: in.UserName}
+	if u.boundary != "" {
+		out.PermissionsBoundary = &iamtypes.AttachedPermissionsBoundary{PermissionsBoundaryArn: awssdk.String(u.boundary)}
+	}
 	keys := make([]string, 0, len(u.tags))
 	for k := range u.tags {
 		keys = append(keys, k)
@@ -258,6 +262,80 @@ func (f *fakeIAM) PutUserPermissionsBoundary(_ context.Context, in *iam.PutUserP
 	}
 	u.boundary = awssdk.ToString(in.PermissionsBoundary)
 	return &iam.PutUserPermissionsBoundaryOutput{}, nil
+}
+
+func (f *fakeIAM) ListAttachedUserPolicies(_ context.Context, in *iam.ListAttachedUserPoliciesInput, _ ...func(*iam.Options)) (*iam.ListAttachedUserPoliciesOutput, error) {
+	if err := f.call("ListAttachedUserPolicies", false); err != nil {
+		return nil, err
+	}
+	u, err := f.user(in.UserName)
+	if err != nil {
+		return nil, err
+	}
+	out := &iam.ListAttachedUserPoliciesOutput{}
+	for _, p := range u.attached {
+		out.AttachedPolicies = append(out.AttachedPolicies, iamtypes.AttachedPolicy{PolicyArn: awssdk.String(p)})
+	}
+	return out, nil
+}
+
+func (f *fakeIAM) ListUserPolicies(_ context.Context, in *iam.ListUserPoliciesInput, _ ...func(*iam.Options)) (*iam.ListUserPoliciesOutput, error) {
+	if err := f.call("ListUserPolicies", false); err != nil {
+		return nil, err
+	}
+	u, err := f.user(in.UserName)
+	if err != nil {
+		return nil, err
+	}
+	out := &iam.ListUserPoliciesOutput{}
+	for n := range u.inline {
+		out.PolicyNames = append(out.PolicyNames, n)
+	}
+	sort.Strings(out.PolicyNames)
+	return out, nil
+}
+
+func (f *fakeIAM) DetachUserPolicy(_ context.Context, in *iam.DetachUserPolicyInput, _ ...func(*iam.Options)) (*iam.DetachUserPolicyOutput, error) {
+	if err := f.call("DetachUserPolicy", true); err != nil {
+		return nil, err
+	}
+	u, err := f.user(in.UserName)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.Index(u.attached, awssdk.ToString(in.PolicyArn))
+	if i < 0 {
+		return nil, noEntity("The policy")
+	}
+	u.attached = slices.Delete(u.attached, i, i+1)
+	return &iam.DetachUserPolicyOutput{}, nil
+}
+
+func (f *fakeIAM) DeleteUserPolicy(_ context.Context, in *iam.DeleteUserPolicyInput, _ ...func(*iam.Options)) (*iam.DeleteUserPolicyOutput, error) {
+	if err := f.call("DeleteUserPolicy", true); err != nil {
+		return nil, err
+	}
+	u, err := f.user(in.UserName)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := u.inline[awssdk.ToString(in.PolicyName)]; !ok {
+		return nil, noEntity("The user policy")
+	}
+	delete(u.inline, awssdk.ToString(in.PolicyName))
+	return &iam.DeleteUserPolicyOutput{}, nil
+}
+
+func (f *fakeIAM) DeleteUserPermissionsBoundary(_ context.Context, in *iam.DeleteUserPermissionsBoundaryInput, _ ...func(*iam.Options)) (*iam.DeleteUserPermissionsBoundaryOutput, error) {
+	if err := f.call("DeleteUserPermissionsBoundary", true); err != nil {
+		return nil, err
+	}
+	u, err := f.user(in.UserName)
+	if err != nil {
+		return nil, err
+	}
+	u.boundary = ""
+	return &iam.DeleteUserPermissionsBoundaryOutput{}, nil
 }
 
 func (f *fakeIAM) ListAccessKeys(_ context.Context, in *iam.ListAccessKeysInput, _ ...func(*iam.Options)) (*iam.ListAccessKeysOutput, error) {
