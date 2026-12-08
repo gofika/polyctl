@@ -76,22 +76,62 @@ func signinClient(region, base string) *signin.Client {
 // the person pastes the authorization code it shows. Otherwise the code
 // comes back to a listener on 127.0.0.1 of this machine.
 func loginConsole(ctx context.Context, in platform.LoginInput, io *prompt.IO, region string) (*platform.LoginResult, error) {
+	s, err := consoleSignIn(ctx, in, io, region)
+	if err != nil {
+		return nil, err
+	}
+	sec, err := s.tok.secret()
+	if err != nil {
+		return nil, err
+	}
+	return &platform.LoginResult{
+		Secret: sec,
+		Metadata: map[string]string{
+			metaMethod:       methodConsole,
+			metaRegion:       s.apiRegion,
+			metaSigninRegion: s.signinRegion,
+			metaAccountID:    s.account,
+		},
+		Label: identityLabel(s.id),
+	}, nil
+}
+
+// consoleSignedIn is a console sign-in: its token, the identity it
+// verified, the region of AWS Sign-In it was made in, the region of later
+// calls and its account.
+type consoleSignedIn struct {
+	tok                     consoleToken
+	id                      *platform.Identity
+	signinRegion, apiRegion string
+	account                 string
+}
+
+// config is the configuration of the temporary credentials of the
+// sign-in, in the region of AWS Sign-In.
+func (s consoleSignedIn) config() awssdk.Config {
+	return awssdk.Config{Region: s.signinRegion,
+		Credentials: credentials.NewStaticCredentialsProvider(s.tok.accessKeyID, s.tok.secretAccessKey, s.tok.sessionToken)}
+}
+
+// consoleSignIn runs the sign-in of the console login and verifies the
+// credentials it hands back.
+func consoleSignIn(ctx context.Context, in platform.LoginInput, io *prompt.IO, region string) (consoleSignedIn, error) {
 	signinRegion := region
 	base, err := signinBaseURL(ctx, signinRegion)
 	if err != nil {
-		return nil, err
+		return consoleSignedIn{}, err
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, fmt.Errorf("generate the DPoP key: %w", err)
+		return consoleSignedIn{}, fmt.Errorf("generate the DPoP key: %w", err)
 	}
 	verifier, err := loopback.RandomToken()
 	if err != nil {
-		return nil, err
+		return consoleSignedIn{}, err
 	}
 	state, err := smithyrand.NewUUID(rand.Reader).GetUUID()
 	if err != nil {
-		return nil, err
+		return consoleSignedIn{}, err
 	}
 	crossDevice := in.Interactive && in.NoBrowser
 	var code, clientID, redirect string
@@ -104,20 +144,20 @@ func loginConsole(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 		fmt.Fprintln(io.Err)
 		pasted, err := io.Required("Authorization code shown in the browser")
 		if err != nil {
-			return nil, err
+			return consoleSignedIn{}, err
 		}
 		got, gotState, err := parseVerificationCode(pasted)
 		if err != nil {
-			return nil, err
+			return consoleSignedIn{}, err
 		}
 		if subtle.ConstantTimeCompare([]byte(gotState), []byte(state)) != 1 {
-			return nil, fmt.Errorf("%w: the authorization code belongs to another login: copy the code of the URL above", platform.ErrLoginCancelled)
+			return consoleSignedIn{}, fmt.Errorf("%w: the authorization code belongs to another login: copy the code of the URL above", platform.ErrLoginCancelled)
 		}
 		code = got
 	} else {
 		lb, err := loopback.ListenState(consoleCallbackPath, state)
 		if err != nil {
-			return nil, err
+			return consoleSignedIn{}, err
 		}
 		defer lb.Close()
 		clientID, redirect = consoleClientSameDevice, lb.RedirectURL()
@@ -141,13 +181,13 @@ func loginConsole(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 		switch {
 		case err == nil:
 		case errors.Is(err, loopback.ErrTimeout):
-			return nil, fmt.Errorf("%w: no sign-in arrived within %s", platform.ErrLoginCancelled, consoleWait)
+			return consoleSignedIn{}, fmt.Errorf("%w: no sign-in arrived within %s", platform.ErrLoginCancelled, consoleWait)
 		case errors.As(err, &denied):
-			return nil, fmt.Errorf("%w: %v", platform.ErrLoginCancelled, err)
+			return consoleSignedIn{}, fmt.Errorf("%w: %v", platform.ErrLoginCancelled, err)
 		case ctx.Err() != nil:
-			return nil, prompt.ErrAborted
+			return consoleSignedIn{}, prompt.ErrAborted
 		default:
-			return nil, fmt.Errorf("%w: %v", platform.ErrLoginCancelled, err)
+			return consoleSignedIn{}, fmt.Errorf("%w: %v", platform.ErrLoginCancelled, err)
 		}
 		lb.Close()
 	}
@@ -155,14 +195,14 @@ func loginConsole(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 	tok, err := exchangeConsoleCode(ctx, signinClient(signinRegion, base), key, clientID, code, verifier, redirect)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, prompt.ErrAborted
+			return consoleSignedIn{}, prompt.ErrAborted
 		}
-		return nil, err
+		return consoleSignedIn{}, err
 	}
 	id, err := verifyLogin(ctx, awssdk.Config{Region: signinRegion,
 		Credentials: credentials.NewStaticCredentialsProvider(tok.accessKeyID, tok.secretAccessKey, tok.sessionToken)})
 	if err != nil {
-		return nil, err
+		return consoleSignedIn{}, err
 	}
 
 	// The region of later calls: --set region, else the one of the account
@@ -178,20 +218,7 @@ func loginConsole(ctx context.Context, in platform.LoginInput, io *prompt.IO, re
 	if account == "" {
 		account = id.Account
 	}
-	sec, err := tok.secret()
-	if err != nil {
-		return nil, err
-	}
-	return &platform.LoginResult{
-		Secret: sec,
-		Metadata: map[string]string{
-			metaMethod:       methodConsole,
-			metaRegion:       apiRegion,
-			metaSigninRegion: signinRegion,
-			metaAccountID:    account,
-		},
-		Label: identityLabel(id),
-	}, nil
+	return consoleSignedIn{tok: tok, id: id, signinRegion: signinRegion, apiRegion: apiRegion, account: account}, nil
 }
 
 // consoleAuthorizeURL is the authorization request of the AWS CLI, its
