@@ -220,6 +220,9 @@ func (f *fakeIAM) AttachUserPolicy(_ context.Context, in *iam.AttachUserPolicyIn
 			return &iam.AttachUserPolicyOutput{}, nil
 		}
 	}
+	if len(u.attached) >= 10 {
+		return nil, &fakeAPIError{"LimitExceeded", "Cannot exceed quota for PoliciesPerUser: 10"}
+	}
 	u.attached = append(u.attached, p)
 	return &iam.AttachUserPolicyOutput{}, nil
 }
@@ -231,6 +234,15 @@ func (f *fakeIAM) PutUserPolicy(_ context.Context, in *iam.PutUserPolicyInput, _
 	u, err := f.user(in.UserName)
 	if err != nil {
 		return nil, err
+	}
+	size := 0
+	for n, doc := range u.inline {
+		if n != awssdk.ToString(in.PolicyName) {
+			size += len(doc)
+		}
+	}
+	if size+len(awssdk.ToString(in.PolicyDocument)) > 2048 {
+		return nil, &fakeAPIError{"LimitExceeded", "Maximum policy size of 2048 bytes exceeded for user"}
 	}
 	u.inline[awssdk.ToString(in.PolicyName)] = awssdk.ToString(in.PolicyDocument)
 	return &iam.PutUserPolicyOutput{}, nil
