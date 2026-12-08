@@ -91,6 +91,15 @@ func revokedGrants() []string {
 // on the platform, like a browser login.
 func (p *fakeProvider) CanRevoke(prof platform.Profile) bool { return prof.Secret["grant"] != "" }
 
+// RevokeWhat names a "key" of the secret: the fake asks before it deletes
+// one, as the AWS login does for the access key it created.
+func (p *fakeProvider) RevokeWhat(prof platform.Profile) string {
+	if k := prof.Secret["key"]; k != "" {
+		return "the access key " + k
+	}
+	return ""
+}
+
 // Revoke records the call and fails with fakeRevokeErr when that is set.
 func (p *fakeProvider) Revoke(ctx context.Context, prof platform.Profile) error {
 	fakeMu.Lock()

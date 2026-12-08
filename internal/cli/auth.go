@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/config"
@@ -228,12 +230,16 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 				}
 				opts[k] = v
 			}
+			if err := applyLoginFlags(cmd, prov, opts); err != nil {
+				return err
+			}
 			return loginAccount(cmd.Context(), rt, prov, name, opts)
 		}),
 	}
 	cmd.Flags().StringArrayVar(&sets, "set", nil, "login option of the platform, key=value (repeatable); key=- reads the value from stdin")
 	app.FlagValue(cmd.Flags(), "set", "key=value")
 	addNoBrowserFlag(rt, cmd)
+	addLoginFlags(cmd)
 	cmd.SetHelpFunc(loginHelpFunc)
 	return cmd
 }
@@ -243,6 +249,65 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 // global one.
 func addNoBrowserFlag(rt *app.Runtime, cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&rt.Flags.NoBrowser, "no-browser", false, "print the URL of a browser login instead of opening a browser")
+}
+
+// addLoginFlags adds the flags of the platforms' own (platform.LoginFlagger)
+// to auth login.
+func addLoginFlags(cmd *cobra.Command) {
+	for _, p := range platform.Providers() {
+		lf, ok := p.(platform.LoginFlagger)
+		if !ok {
+			continue
+		}
+		for _, f := range lf.LoginFlags() {
+			if cmd.Flags().Lookup(f.Name) == nil {
+				cmd.Flags().Bool(f.Name, false, f.Usage)
+			}
+		}
+	}
+}
+
+// applyLoginFlags turns the platform flags given into the login options
+// they stand for. A flag of another platform, or one whose option --set
+// gives another value, is a usage error.
+func applyLoginFlags(cmd *cobra.Command, prov platform.Provider, opts map[string]string) error {
+	var own []platform.LoginFlag
+	if lf, ok := prov.(platform.LoginFlagger); ok {
+		own = lf.LoginFlags()
+	}
+	var err error
+	cmd.Flags().Visit(func(fl *pflag.Flag) {
+		if err != nil {
+			return
+		}
+		for _, p := range platform.Providers() {
+			lf, ok := p.(platform.LoginFlagger)
+			if !ok {
+				continue
+			}
+			for _, f := range lf.LoginFlags() {
+				if f.Name != fl.Name {
+					continue
+				}
+				i := slices.IndexFunc(own, func(o platform.LoginFlag) bool { return o.Name == f.Name })
+				if i < 0 {
+					err = usageErr("--%s is a flag of the %s login, not of %s", f.Name, p.ID(), prov.ID())
+					return
+				}
+				if fl.Value.String() != "true" {
+					return
+				}
+				f = own[i]
+				if v, set := opts[f.Option]; set && strings.TrimSpace(v) != "" && !strings.EqualFold(strings.TrimSpace(v), f.Value) {
+					err = usageErr("--%s and --set %s=%s contradict each other: pass one of them", f.Name, f.Option, v)
+					return
+				}
+				opts[f.Option] = f.Value
+				return
+			}
+		}
+	})
+	return err
 }
 
 // validateProfileName rejects names that cannot be a profile: the name is
@@ -1001,15 +1066,43 @@ func revokeAuthorization(ctx context.Context, rt *app.Runtime, ref config.Accoun
 		// No secret within reach, or nothing on the platform to withdraw.
 		return
 	}
-	const note = "note: the %s authorization of profile %q could not be revoked (%v); the account is removed here, but the authorization stays valid on the platform until it is withdrawn there"
+	what := fmt.Sprintf("the %s authorization of profile %q", ref.Platform, ref.Profile)
+	asks := false
+	if ra, ok := prov.(platform.RevokeAsker); ok {
+		if w := ra.RevokeWhat(p); w != "" {
+			what, asks = w, true
+		}
+	}
+	if asks {
+		switch {
+		case rt.Flags.Yes:
+		case rt.Interactive():
+			ok, err := rt.Pick().Confirm(output.Clean("Also delete "+what+"?"), false)
+			if err != nil || !ok {
+				rt.Infof("note: %s is kept", what)
+				return
+			}
+		default:
+			rt.Infof("note: %s is kept: pass --yes to delete it with the account", what)
+			return
+		}
+	}
+	note := "note: %s could not be revoked (%v); the account is removed here, but the authorization stays valid on the platform until it is withdrawn there"
+	if asks {
+		note = "warning: %s could not be deleted (%v); the account is removed here, but it stays valid on the platform until it is deleted there"
+	}
 	if rt.Flags.Offline {
-		rt.Infof(note, ref.Platform, ref.Profile, app.ErrOffline)
+		rt.Infof(note, what, app.ErrOffline)
 		return
 	}
 	rctx, cancel := context.WithTimeout(ctx, revokeTimeout)
 	defer cancel()
 	if err := rv.Revoke(rctx, p); err != nil {
-		rt.Infof(note, ref.Platform, ref.Profile, err)
+		rt.Infof(note, what, err)
+		return
+	}
+	if asks {
+		rt.Infof("deleted %s", what)
 		return
 	}
 	rt.Verbosef("revoked the %s authorization of profile %q", ref.Platform, ref.Profile)
