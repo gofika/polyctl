@@ -68,6 +68,7 @@ Because everything visible is enabled, a sync touches every project and account 
 
 ```text
 polyctl auth login <platform> [--profile <name>] [--set key=value ...] [--no-browser]
+polyctl auth login aws --create-key [--profile <name>] [--no-browser]
 polyctl auth list
 polyctl auth status [--profile <name>]
 polyctl auth rename <old> <new>
@@ -121,6 +122,7 @@ It is refused, with nothing changed, when an account's secret cannot be moved: i
 - Stored Windows instance passwords are kept but detached from the profile, so a different account logged in later under the same name does not inherit them; see [Instances](instances.md).
 - Interactively, without `--profile`, it opens a list of accounts to tick, then confirms; `--yes` skips the confirmations (inventory removed unless `--keep-inventory`). Nothing to offer: `nothing to do`, exit 0.
 - A Cloudflare browser login is revoked at Cloudflare first; if that is not possible (offline, unreachable), a note says so and the account is removed anyway.
+- The access key of an AWS login made with `--create-key` is deleted with the account when you agree: a terminal asks `Also delete the access key AKIA... polyctl created for IAM user <name>?`, a script deletes it with `--yes` and otherwise keeps it with a note. The key deletes itself (`iam:DeleteAccessKey`); a failure is a warning and the account is removed anyway. The IAM user is never deleted.
 - If the account's backend is not available in this run, the account is removed from `config.yaml` with a warning that its secret was left in that backend.
 
 ## Interactive management
@@ -265,9 +267,20 @@ polyctl auth login godaddy --profile legacy --set api_key=... --set api_secret=-
 
 Keys: `method`, `region`, `aws_profile`, `disabled_accounts`, `access_key_id`, `secret_access_key`, `session_token`.
 
+**Recommended: `--create-key`.** The console login lasts as long as the AWS sign-in session; `--create-key` uses one console sign-in to create an access key that does not expire, and logs in with that key from then on.
+
+| | `console` | `--create-key` (recommended) |
+| --- | --- | --- |
+| Browser sign-in | at every login, and again when the sign-in session ends | once, at the login |
+| How long it lasts | the sign-in session: 12 hours by default (the AWS sign-in duration setting) | until the key is deleted |
+| Scripts and cron | until the session ends | yes |
+| What it creates in the account | nothing | an IAM access key; an IAM user only when the console identity is not an IAM user |
+| Logout | removes the login | removes the login, and deletes the key after a confirmation (`--yes` in scripts) |
+
 | `method` | Flow |
 | --- | --- |
-| `console` (default) | The flow of `aws login`: sign in to the AWS Management Console in the browser, as the root user or an IAM user. polyctl opens the browser and takes the sign-in back on `127.0.0.1`; with `--no-browser` on a terminal it prints the URL to open on any device (over SSH) and asks for the authorization code the browser shows. AWS Sign-In hands out credentials of 15 minutes and a refresh token bound to a key of this machine; polyctl renews the credentials before they expire, also during a long wait in one command, until the sign-in session ends (12 hours by default, see the [FAQ](faq.md#aws-why-does-the-console-login-expire-and-how-long-does-it-last)), then log in again. Nothing is written to `~/.aws`. Without `--set region` the account's home region is taken when AWS names one, else `us-east-1`. The identity needs the `signin:AuthorizeOAuth2Access` and `signin:CreateOAuth2Token` permissions (managed policy `SignInLocalDevelopmentAccess`; the root user has them). |
+| `console` with `--create-key` (default on a terminal) | The console sign-in below, then polyctl calls `sts GetCallerIdentity` and creates an IAM access key with the temporary credentials. **An IAM user** gets a key of its own, with the rights the console login has. **A role** (IAM Identity Center, federation) **or the root user** gets the IAM user `polyctl-login-<user>@<hostname>` (the name of this machine's bastion entries, see [Names polyctl chooses](development.md#names-polyctl-chooses); characters IAM does not take become `-`, at most 64 characters), tagged `polyctl:managed=true`, created or reused: for a role it gets the role's managed policies, inline policies and permissions boundary, for the root user `AdministratorAccess`; the login prints what was attached. A user of that name without the tag is refused (exit code 1) before anything is written. IAM keeps two keys per user: when the user has two, a terminal lists them (id, created, last used) to pick one to delete, with a confirmation; a script stops with exit code 1 naming them. polyctl waits until the new key works (new IAM keys take a few seconds to spread), then stores the login as `method=keys` with the metadata `access_key_id`, `iam_user` and `key_created_by=console` (shown by `aws account current`), and drops the console credentials. A later login with `--create-key` deletes the key polyctl created before, once the new one works. IAM refusing a call is exit code 3 naming the IAM actions the console identity needs: `iam:GetUser`, `iam:CreateUser`, `iam:TagUser`, `iam:GetRole`, `iam:ListAttachedRolePolicies`, `iam:ListRolePolicies`, `iam:GetRolePolicy`, `iam:AttachUserPolicy`, `iam:PutUserPolicy`, `iam:PutUserPermissionsBoundary`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:CreateAccessKey` and `iam:DeleteAccessKey`, as far as the identity's case needs them. `--create-key` is the same as `--set method=console-key`. |
+| `console` | The flow of `aws login`: sign in to the AWS Management Console in the browser, as the root user, an IAM user or a role. polyctl opens the browser and takes the sign-in back on `127.0.0.1`; with `--no-browser` on a terminal it prints the URL to open on any device (over SSH) and asks for the authorization code the browser shows. AWS Sign-In hands out credentials of 15 minutes and a refresh token bound to a key of this machine; polyctl renews the credentials before they expire, also during a long wait in one command, until the sign-in session ends (12 hours by default, see the [FAQ](faq.md#aws-why-does-the-console-login-expire-and-how-long-does-it-last)), then log in again. Nothing is written to `~/.aws`. Without `--set region` the account's home region is taken when AWS names one, else `us-east-1`. The identity needs the `signin:AuthorizeOAuth2Access` and `signin:CreateOAuth2Token` permissions (managed policy `SignInLocalDevelopmentAccess`; the root user has them). |
 | `keys` | Static access key id, secret access key and optional session token: asked, passed with `--set`, or taken from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` when neither key is given with `--set` (on a terminal only when chosen, see below). |
 | `profile` | Uses the profiles in `~/.aws/config` / `~/.aws/credentials`. Nothing is copied; the AWS SDK resolves them. Nothing is asked: the login works on every AWS account the profiles of those files reach, and none is a default ([AWS: Accounts](platforms/aws.md#accounts)). It checks the credentials with one profile, its home profile: `aws_profile=<name>` when given, else the previous login's, else `default`, else the others by name, the first that works. Files without a profile are exit code 4 naming them. `disabled_accounts=<id>,<id>` keeps accounts out (a re-login keeps the ones it had), the home profile's account included. |
 
@@ -276,19 +289,22 @@ Keys: `method`, `region`, `aws_profile`, `disabled_accounts`, `access_key_id`, `
 Which method a login takes without `--set method`, on a terminal:
 
 - An option only one method takes, given a value, selects that method: `access_key_id`, `secret_access_key` or `session_token` selects `keys`; `aws_profile` or `disabled_accounts` selects `profile`. It wins over the stored method. Options of two methods select none.
-- Else polyctl asks `How do you want to log in?` with `Sign in to the AWS console in the browser` (one account), `Enter an access key` (one account) and `Use a profile of ~/.aws/config` (every account the ~/.aws profiles reach). The profile method is listed also when the shared files hold no profile: choosing it then is exit code 4 naming the files, with `aws login`, `aws configure` and `aws configure sso` to create one. `console` is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account.
+- `--create-key` selects the console sign-in that creates a key; with another `--set method` it is a usage error. It is a flag of the AWS login only: another platform refuses it (exit code 2).
+- Else polyctl asks `How do you want to log in?` with `Sign in to the AWS console, then create an access key` (one account, no expiry), `Sign in to the AWS console in the browser` (one account, ends with the sign-in session), `Enter an access key` (one account) and `Use a profile of ~/.aws/config` (every account the ~/.aws profiles reach). The profile method is listed also when the shared files hold no profile: choosing it then is exit code 4 naming the files, with `aws login`, `aws configure` and `aws configure sso` to create one. The first option is preselected at a first login, the stored way at a re-login (a key polyctl created preselects the first option), so Enter keeps the way of an account.
 
 **Keys from the environment:** on a terminal `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are never used without asking, at a first login and a re-login alike. Once `method=keys` is chosen (how the method is chosen does not change) and neither key is given with `--set`, polyctl verifies the key and asks `AWS_ACCESS_KEY_ID is set (AKIA..., account 123456789012). How do you want to log in?` (the access key id is not a secret; a key AWS refuses reads `..., but the access key is not valid: <error code>`, see [auth login](#auth-login)), with the options `Use the access key from AWS_ACCESS_KEY_ID` and `Enter another access key`, which is preselected. `AWS_SESSION_TOKEN` goes with the key of the environment only; another key is asked for with its own optional session token. `--set session_token` alone does not decide which key is used.
 
 **IAM Identity Center:** the `sso` method of earlier releases is gone. An account logged in with it is exit code 3 asking to log in again; `--set method=sso` is exit code 2. An Identity Center profile of `~/.aws/config` (`aws configure sso`) still works with `method=profile`.
 
-**Non-interactive:** `--set method=` is required (a re-login keeps its method); the options above do not select one.
+**Non-interactive:** `--set method=` or `--create-key` is required (a re-login keeps its way: a key polyctl created signs in again with `--create-key`); the options above do not select one.
 
-- `console`: the URL is printed and polyctl waits up to 10 minutes for the sign-in in a browser on this machine.
+- `console` and `--create-key`: the URL is printed and polyctl waits up to 10 minutes for the sign-in in a browser on this machine.
 - `keys`: `--set` keys or the environment variables; the session token is never asked.
 - `profile`: nothing more; the home profile is chosen as above.
 
 ```sh
+polyctl auth login aws --profile acme --create-key
+polyctl auth login aws --profile acme --create-key --no-browser   # over SSH: paste the code
 polyctl auth login aws --profile acme --set method=console --set region=eu-west-1
 polyctl auth login aws --profile acme --set method=console --no-browser   # over SSH: paste the code
 polyctl auth login aws --profile lab --set method=keys
