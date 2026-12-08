@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
@@ -46,6 +47,9 @@ const (
 	iamUserNameMax = 64
 	// iamKeysMax is the number of access keys IAM keeps per user.
 	iamKeysMax = 2
+	// iamUserInlineMax is how many characters of inline policy IAM allows
+	// a user in all, white space not counted (a role may have 10,240).
+	iamUserInlineMax = 2048
 )
 
 // iamAPI is the part of IAM the key login uses; tests replace it.
@@ -358,7 +362,36 @@ func (k keyMaker) rights(ctx context.Context) (userRights, error) {
 	if len(r.managed) == 0 && len(r.names) == 0 {
 		return userRights{}, fmt.Errorf("role %s has no policy polyctl can copy to an IAM user: give the console identity a policy, or log in without --%s", k.caller.name, createKeyFlag)
 	}
+	if n := r.inlineSize(); n > iamUserInlineMax {
+		return userRights{}, fmt.Errorf("the inline policies of role %s have %d characters, and IAM allows an IAM user %d in all: polyctl cannot give its IAM user the rights of the role. Log in with --set method=console, or sign in with a role whose rights are in managed policies",
+			k.caller.name, n, iamUserInlineMax)
+	}
 	return r, nil
+}
+
+// inlineSize is the size of the inline policies as IAM counts it against
+// a user's limit: characters without white space.
+func (r userRights) inlineSize() int {
+	n := 0
+	for _, doc := range r.inline {
+		for _, c := range doc {
+			if !unicode.IsSpace(c) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// grantErr is the error of a call that gives the IAM user its rights. A
+// quota of IAM (LimitExceeded) is named: the user keeps the rights given
+// so far, and the next login gives it the rights again.
+func grantErr(err error, what, name string) error {
+	if platform.HasErrorCode(err, "LimitExceeded") {
+		return fmt.Errorf("%s: IAM refuses for a quota of IAM users (at most 10 managed policies attached by default, %d characters of inline policy in all): %v. IAM user %s keeps the rights given so far; log in with --set method=console, or raise the quota and log in again",
+			what, iamUserInlineMax, err, name)
+	}
+	return iamErr(err, what, iamActionsCopy)
 }
 
 // grant gives the rights to IAM user name. created is a user CreateUser
@@ -368,17 +401,17 @@ func (r userRights) grant(ctx context.Context, c iamAPI, name string, created bo
 	what := "give IAM user " + name + " the rights of the console sign-in"
 	for _, p := range r.managed {
 		if _, err := c.AttachUserPolicy(ctx, &iam.AttachUserPolicyInput{UserName: user, PolicyArn: awssdk.String(p)}); err != nil {
-			return iamErr(err, what, iamActionsCopy)
+			return grantErr(err, what, name)
 		}
 	}
 	for _, n := range r.names {
 		if _, err := c.PutUserPolicy(ctx, &iam.PutUserPolicyInput{UserName: user, PolicyName: awssdk.String(n), PolicyDocument: awssdk.String(r.inline[n])}); err != nil {
-			return iamErr(err, what, iamActionsCopy)
+			return grantErr(err, what, name)
 		}
 	}
 	if r.boundary != "" && !created {
 		if _, err := c.PutUserPermissionsBoundary(ctx, &iam.PutUserPermissionsBoundaryInput{UserName: user, PermissionsBoundary: awssdk.String(r.boundary)}); err != nil {
-			return iamErr(err, what, iamActionsCopy)
+			return grantErr(err, what, name)
 		}
 	}
 	return nil

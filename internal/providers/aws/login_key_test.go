@@ -212,6 +212,29 @@ func TestCreateKeyAccessDenied(t *testing.T) {
 	}
 }
 
+// Inline policies larger than IAM allows a user are refused before
+// anything is written; a quota IAM answers with is named (exit code 1).
+func TestCreateKeyUserLimits(t *testing.T) {
+	k := newKeyLogin(t, "arn:aws:sts::111122223333:assumed-role/AWSReservedSSO_Dev_0123/akira")
+	big := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::` + strings.Repeat("b", 3000) + `"}]}`
+	k.f.roles["AWSReservedSSO_Dev_0123"] = &fakeIAMRole{attached: []string{"arn:aws:iam::aws:policy/ReadOnlyAccess"}, inline: map[string]string{"AwsSSOInlinePolicy": big}}
+	_, _, err := k.run(false, nil, nil)
+	if err == nil || errors.Is(err, platform.ErrForbidden) || errors.Is(err, platform.ErrInvalidInput) || !strings.Contains(err.Error(), "2048") || len(k.f.writes) != 0 {
+		t.Errorf("inline: %v, writes %v", err, k.f.writes)
+	}
+
+	k = newKeyLogin(t, "arn:aws:sts::111122223333:assumed-role/Many/akira")
+	var many []string
+	for i := range 11 {
+		many = append(many, fmt.Sprintf("arn:aws:iam::aws:policy/P%d", i))
+	}
+	k.f.roles["Many"] = &fakeIAMRole{attached: many}
+	_, _, err = k.run(false, nil, nil)
+	if err == nil || errors.Is(err, platform.ErrForbidden) || !strings.Contains(err.Error(), "quota") {
+		t.Errorf("managed: %v", err)
+	}
+}
+
 // A user with two keys: a script is refused naming them; on a terminal
 // the person picks the key to delete and confirms.
 func TestCreateKeyTwoKeys(t *testing.T) {
