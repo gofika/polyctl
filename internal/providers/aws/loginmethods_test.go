@@ -12,8 +12,9 @@ import (
 	"github.com/gofika/polyctl/internal/prompt"
 )
 
-// A login on a terminal asks for the method with LoginMethods: console at a
-// first login, the method of the account after that.
+// A login on a terminal asks for the method with LoginMethods: the console
+// sign-in that creates a key at a first login, the way of the account
+// after that.
 func TestLoginMethods(t *testing.T) {
 	p := &provider{}
 	sharedConfig(t, "[profile work]\nregion = eu-west-1\n")
@@ -22,22 +23,24 @@ func TestLoginMethods(t *testing.T) {
 		existing map[string]string
 		want     string
 	}{
-		{"first login", nil, methodConsole},
+		{"first login", nil, methodConsoleKey},
 		{"console account", map[string]string{metaMethod: methodConsole}, methodConsole},
-		{"removed sso account", map[string]string{metaMethod: methodSSO}, methodConsole},
+		{"removed sso account", map[string]string{metaMethod: methodSSO}, methodConsoleKey},
 		{"keys account", map[string]string{metaMethod: methodKeys}, methodKeys},
+		{"key polyctl created", map[string]string{metaMethod: methodKeys, metaKeyCreatedBy: keyCreatedByConsole}, methodConsoleKey},
 		{"profile account", map[string]string{metaMethod: "Profile"}, methodProfile},
-		{"no metadata", map[string]string{}, methodConsole},
-		{"unknown stored method", map[string]string{metaMethod: "saml"}, methodConsole},
+		{"no metadata", map[string]string{}, methodConsoleKey},
+		{"unknown stored method", map[string]string{metaMethod: "saml"}, methodConsoleKey},
 	} {
 		key, opts, def := p.LoginMethods(c.existing, map[string]string{metaRegion: "eu-west-1"})
-		if key != metaMethod || len(opts) != 3 || opts[0].Value != methodConsole || opts[1].Value != methodKeys || opts[2].Value != methodProfile || def != c.want {
+		if key != metaMethod || !methodValues(opts) || def != c.want {
 			t.Errorf("%s: key %q, options %v, default %q (want %q)", c.name, key, opts, def, c.want)
 		}
 	}
 	_, opts, _ := p.LoginMethods(nil, nil)
 	for i, want := range []string{
-		prompt.Cells("Sign in to the AWS console in the browser", "one account"),
+		prompt.Cells("Sign in to the AWS console, then create an access key", "one account, no expiry"),
+		prompt.Cells("Sign in to the AWS console in the browser", "one account, ends with the sign-in session"),
 		prompt.Cells("Enter an access key", "one account"),
 		prompt.Cells("Use a profile of ~/.aws/config", "every account the ~/.aws profiles reach"),
 	} {
@@ -55,9 +58,9 @@ func TestLoginMethodsWithoutSharedProfile(t *testing.T) {
 	for _, c := range []struct {
 		existing map[string]string
 		want     string
-	}{{nil, methodConsole}, {map[string]string{metaMethod: methodProfile}, methodProfile}} {
+	}{{nil, methodConsoleKey}, {map[string]string{metaMethod: methodProfile}, methodProfile}} {
 		_, opts, def := (&provider{}).LoginMethods(c.existing, nil)
-		if len(opts) != 3 || opts[0].Value != methodConsole || opts[1].Value != methodKeys || opts[2].Value != methodProfile || def != c.want {
+		if !methodValues(opts) || def != c.want {
 			t.Errorf("%v: options %v, default %q", c.existing, opts, def)
 		}
 	}
@@ -65,6 +68,21 @@ func TestLoginMethodsWithoutSharedProfile(t *testing.T) {
 	if !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "aws configure sso") || !strings.Contains(err.Error(), "another method") {
 		t.Errorf("profile chosen without a profile: %v (stderr %q)", err, stderr)
 	}
+}
+
+// methodValues reports whether opts are every way to log in, the
+// recommended one first.
+func methodValues(opts []prompt.Option) bool {
+	want := []string{methodConsoleKey, methodConsole, methodKeys, methodProfile}
+	if len(opts) != len(want) {
+		return false
+	}
+	for i, o := range opts {
+		if o.Value != want[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // sharedConfig points the shared AWS files at a config file of the given
