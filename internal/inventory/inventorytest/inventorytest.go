@@ -30,6 +30,13 @@ func Main(m *testing.M) int {
 			code = 1
 		}
 	}
+	if paths := inventory.RemovedWhileOpen(); len(paths) > 0 {
+		fmt.Fprintf(os.Stderr, "FAIL: inventory databases closed after their temporary directory was removed (Windows cannot remove an open file; close them before t.TempDir's cleanup, i.e. register the close after t.TempDir):\n  %s\n",
+			strings.Join(paths, "\n  "))
+		if code == 0 {
+			code = 1
+		}
+	}
 	return code
 }
 
