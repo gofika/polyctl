@@ -27,6 +27,7 @@ Log in with `polyctl auth login aws` by signing in to the AWS console in the bro
 | Scripts and cron | until the session ends | yes |
 | Created in the account | nothing | an IAM access key; an IAM user `polyctl-login-<user>@<hostname>` only when the console identity is a role or the root user |
 | `auth logout` | removes the login | also deletes the key, after a confirmation (`--yes` in scripts); the IAM user stays |
+| Rights | those of the console identity | the same policies; for a role or the root user, conditions that name the role (`aws:PrincipalArn` in resource policies), need MFA (`aws:MultiFactorAuthPresent`) or read session tags (`aws:PrincipalTag`) do not match the IAM user |
 
 On a terminal the login asks which, `--create-key` preselected at a first login and the way of the account at a re-login; see [Login flows per platform](../accounts.md#aws). The IAM Identity Center login (`sso`) of earlier releases is gone: log in again with one of these. `--set region=` sets the default region of regional services; Route 53 and Route 53 Domains are global.
 
