@@ -45,7 +45,8 @@ var (
 func registerFake() {
 	registerOnce.Do(func() {
 		platform.Override(&fakeProvider{id: fakePlatform, name: "Fake DNS"})
-		platform.Override(&fakeProvider{id: fakePlatform2, name: "Fake Registrar"})
+		platform.Override(&fakeProvider{id: fakePlatform2, name: "Fake Registrar",
+			flags: []platform.LoginFlag{{Name: "fake-rotate", Usage: "fake: rotate", Option: "rotate", Value: "1"}}})
 	})
 }
 
@@ -139,9 +140,14 @@ func clientOn(profile string, id platform.ID) *fakeClient {
 }
 
 type fakeProvider struct {
-	id   platform.ID
-	name string
+	id    platform.ID
+	name  string
+	flags []platform.LoginFlag
 }
+
+// LoginFlags are the flags of auth login the fake takes (fakePlatform2:
+// --fake-rotate, which is --set rotate=1).
+func (p *fakeProvider) LoginFlags() []platform.LoginFlag { return p.flags }
 
 func (p *fakeProvider) ID() platform.ID     { return p.id }
 func (p *fakeProvider) DisplayName() string { return p.name }

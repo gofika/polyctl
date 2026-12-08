@@ -182,8 +182,15 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 				return app.ErrOffline
 			}
 			if len(args) == 0 {
-				if id, err = pickPlatform(rt); err != nil {
+				// A flag of one platform's login (--create-key) names
+				// the platform: no list to choose from.
+				if id, err = loginFlagsPlatform(cmd); err != nil {
 					return err
+				}
+				if id == "" {
+					if id, err = pickPlatform(rt); err != nil {
+						return err
+					}
 				}
 			}
 			prov, err := platform.Get(id)
@@ -266,6 +273,30 @@ func addLoginFlags(cmd *cobra.Command) {
 			}
 		}
 	}
+}
+
+// loginFlagsPlatform is the platform whose login flags (LoginFlagger) were
+// given, "" when none was. Flags of several platforms are a usage error.
+func loginFlagsPlatform(cmd *cobra.Command) (platform.ID, error) {
+	var ids []string
+	cmd.Flags().Visit(func(fl *pflag.Flag) {
+		for _, p := range platform.Providers() {
+			lf, ok := p.(platform.LoginFlagger)
+			if !ok || slices.Contains(ids, string(p.ID())) {
+				continue
+			}
+			if slices.ContainsFunc(lf.LoginFlags(), func(f platform.LoginFlag) bool { return f.Name == fl.Name }) {
+				ids = append(ids, string(p.ID()))
+			}
+		}
+	})
+	switch len(ids) {
+	case 0:
+		return "", nil
+	case 1:
+		return platform.ID(ids[0]), nil
+	}
+	return "", usageErr("the flags given are of the logins of %s: pass the platform", strings.Join(ids, " and "))
 }
 
 // applyLoginFlags turns the platform flags given into the login options
