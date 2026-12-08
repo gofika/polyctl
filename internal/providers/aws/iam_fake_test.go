@@ -30,7 +30,7 @@ type fakeIAMKey struct {
 // fakeIAMRole is a role of fakeIAM.
 type fakeIAMRole struct {
 	attached []string
-	inline   map[string]string // name: document, stored URL-encoded as IAM does
+	inline   map[string]string // name: document, returned URL-encoded as IAM does ("+" left as it is)
 	boundary string
 }
 
@@ -203,7 +203,7 @@ func (f *fakeIAM) GetRolePolicy(_ context.Context, in *iam.GetRolePolicyInput, _
 	if !ok {
 		return nil, noEntity("The role policy")
 	}
-	return &iam.GetRolePolicyOutput{PolicyName: in.PolicyName, PolicyDocument: awssdk.String(url.QueryEscape(doc))}, nil
+	return &iam.GetRolePolicyOutput{PolicyName: in.PolicyName, PolicyDocument: awssdk.String(url.PathEscape(doc))}, nil
 }
 
 func (f *fakeIAM) AttachUserPolicy(_ context.Context, in *iam.AttachUserPolicyInput, _ ...func(*iam.Options)) (*iam.AttachUserPolicyOutput, error) {

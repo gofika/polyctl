@@ -127,7 +127,7 @@ func TestCreateKeyIAMUser(t *testing.T) {
 // policies, inline policies and permissions boundary of the role.
 func TestCreateKeyRole(t *testing.T) {
 	k := newKeyLogin(t, "arn:aws:sts::111122223333:assumed-role/AWSReservedSSO_Admin_0123/akira")
-	doc := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"*"}]}`
+	doc := `{"Version": "2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"arn:aws:s3:::logs/ops+ci/*"}]}`
 	k.f.roles["AWSReservedSSO_Admin_0123"] = &fakeIAMRole{
 		attached: []string{"arn:aws:iam::aws:policy/PowerUserAccess", "arn:aws:iam::aws:policy/IAMFullAccess"},
 		inline:   map[string]string{"AwsSSOInlinePolicy": doc},

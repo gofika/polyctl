@@ -345,9 +345,10 @@ func (k keyMaker) rights(ctx context.Context) (userRights, error) {
 		if err != nil {
 			return userRights{}, iamErr(err, what, iamActionsRole)
 		}
-		// IAM returns the document URL-encoded.
+		// IAM returns the document URL-encoded (RFC 3986): "+" is a
+		// plus, not a space, as the AWS SDKs decode it.
 		doc := awssdk.ToString(out.PolicyDocument)
-		if d, err := url.QueryUnescape(doc); err == nil {
+		if d, err := url.PathUnescape(doc); err == nil {
 			doc = d
 		}
 		r.inline[n] = doc
