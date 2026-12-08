@@ -96,8 +96,10 @@ akf_scan() {
 			set -f
 			for p in ${l#I }; do
 				set +f
-				case $p in /*) ;; *) p=$cfgdir/$p ;; esac
-				for g in $p; do
+				# A relative pattern is under the directory of sshd_config,
+				# quoted so that its path is neither split nor a pattern.
+				case $p in /*) pre= ;; *) pre=$cfgdir/ ;; esac
+				for g in "$pre"$p; do
 					if [ -f "$g" ] && [ -r "$g" ]; then akf_scan "$g" $(($2 + 1))
 					elif [ -f "$g" ]; then echo "U $g"; fi
 				done
@@ -123,7 +125,7 @@ list)
 		from=config
 		[ -n "$akf" ] || { akf=".ssh/authorized_keys .ssh/authorized_keys2"; from=default; }
 		printf '%s\n' "$scan" | grep -q '^M' && match=1
-		unread=$(printf '%s\n' "$scan" | awk '$1 == "U" { sub(/^U /, ""); printf "%s%s", s, $0; s = " " }')
+		unread=$(printf '%s\n' "$scan" | awk '$1 == "U" { sub(/^U /, ""); printf "%s%s", s, $0; s = "\t" }')
 	fi
 	f2=$dir/authorized_keys2
 	echo @HEADER@
@@ -493,7 +495,8 @@ func parseList(user string, out []byte) (*AuthorizedKeys, error) {
 		case "authorizedkeysfilematch":
 			ak.AuthorizedKeysFileMatch = true
 		case "authorizedkeysfileunread":
-			ak.AuthorizedKeysFileUnread = strings.Fields(v)
+			// Tab-separated: a path may hold spaces.
+			ak.AuthorizedKeysFileUnread = strings.Split(v, "\t")
 		case "size":
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 0 {

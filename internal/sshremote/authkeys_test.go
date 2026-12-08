@@ -488,7 +488,7 @@ func TestAuthorizedKeysFileSetting(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "authorized_keys2"), []byte(line(k2.pub, "two")+"\n"), 0o600)
 	inc := filepath.Join(sys.Dir, "sshd_config.d")
 	_ = os.MkdirAll(inc, 0o755)
-	_ = os.WriteFile(SSHDConfig, []byte("Include "+inc+"/*.conf\nAuthorizedKeysFile .ssh/authorized_keys\nMatch User deploy\n\tAuthorizedKeysFile /etc/ssh/deploy_keys\n"), 0o644)
+	_ = os.WriteFile(SSHDConfig, []byte("Include sshd_config.d/*.conf\nAuthorizedKeysFile .ssh/authorized_keys\nMatch User deploy\n\tAuthorizedKeysFile /etc/ssh/deploy_keys\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(inc, "10-a.conf"), []byte("# nothing\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(inc, "20-keys.conf"), []byte("AuthorizedKeysFile=/etc/ssh/keys/%u\n"), 0o644)
 	ak, err := c.ListKeys(t.Context(), "alice")
