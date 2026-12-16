@@ -1,8 +1,10 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -256,8 +258,10 @@ A port that has a listener already is refused: use "listener update".`),
 					return app.UsageErrf("--cert applies to TLS and HTTPS listeners only, not %s", protocol)
 				}
 			}
-			if cert != "" && !strings.HasPrefix(cert, "arn:") {
-				return app.UsageErrf("--cert %q: expected the ARN of an ACM certificate", cert)
+			if cert != "" {
+				if err := checkListenerCert(cert); err != nil {
+					return err
+				}
 			}
 			// The interactive flow picks a missing load balancer among the
 			// active ones: a listener needs one to be created on.
@@ -376,17 +380,27 @@ A port that has a listener already is refused: use "listener update".`),
 	return cmd
 }
 
+// checkListenerCert checks the form of --cert.
+func checkListenerCert(cert string) error {
+	if !strings.HasPrefix(cert, "arn:") {
+		return app.UsageErrf("--cert %q: expected the ARN of an ACM certificate", cert)
+	}
+	return nil
+}
+
 func listenerUpdateCmd(rt *app.Runtime) *cobra.Command {
-	var protocol, tgRef, region string
+	var protocol, tgRef, cert, region string
 	cmd := &cobra.Command{
 		Use:   "update <listener-arn|lb:port>",
-		Short: "Change the target group or the protocol of a listener",
+		Short: "Change the target group, protocol or certificate of a listener",
 		Long: help(docTargetGroups,
-			`Change what a listener forwards to, or its protocol. The listener is
+			`Change what a listener forwards to, its protocol or its certificate. It is
 changed in place: it is never deleted and created again.`,
 			`What it changes:
   --target-group  the target group to forward to, by name or ARN
-  --protocol      `+elbProtocolsHelp,
+  --protocol      `+elbProtocolsHelp+`
+  --cert          the ARN of the ACM certificate that replaces the default
+                  one of a TLS or HTTPS listener`,
 			changeFlagHelp(`  Without one of these flags you choose the target group to forward
   to.`),
 			`A listener without a certificate cannot become TLS or HTTPS: delete it
@@ -396,13 +410,22 @@ and create it again with --cert.`,
   polyctl aws elbv2 listener update site-xz7-lb:80 \
     --target-group site-xz7-80-target
 
+  # another certificate
+  polyctl aws elbv2 listener update site-xz7-lb:443 --cert "$CERT_ARN"
+
   # show the change and make none
   polyctl aws elbv2 listener update site-xz7-lb:80 --protocol TCP_UDP --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if protocol == "" && tgRef == "" && !rt.Interactive() {
-				return app.UsageErrf("nothing to update: pass --target-group or --protocol")
+			nothing := protocol == "" && tgRef == "" && cert == ""
+			if nothing && !rt.Interactive() {
+				return app.UsageErrf("nothing to update: pass --target-group, --protocol or --cert")
+			}
+			if cert != "" {
+				if err := checkListenerCert(cert); err != nil {
+					return err
+				}
 			}
 			args, err := listenerArg(ctx, rt, args, region, nil)
 			if err != nil {
@@ -420,7 +443,7 @@ and create it again with --cert.`,
 			if err != nil {
 				return err
 			}
-			if protocol == "" && tgRef == "" {
+			if nothing {
 				// The interactive flow: the target group to forward to,
 				// from those that fit the load balancer (the current one
 				// left out).
@@ -441,29 +464,44 @@ and create it again with --cert.`,
 			if protocol != "" && needsCert(protocol) && len(l.Certificates) == 0 {
 				return app.UsageErrf("a %s listener needs a certificate, and %s has none: delete it and create it again with --cert", protocol, listenerName(*l))
 			}
+			if cert != "" {
+				if p := cmp.Or(protocol, l.Protocol); !needsCert(p) {
+					return app.UsageErrf("--cert applies to TLS and HTTPS listeners only, not %s", p)
+				}
+				if a, ok := parseACMARN(cert); ok && a.Region != s.region {
+					return app.UsageErrf("--cert %s is in %s; a listener in %s takes a certificate of its own region", cert, a.Region, s.region)
+				}
+				if len(l.Certificates) == 0 {
+					return app.UsageErrf("%s has no certificate to replace: delete it and create it again with --cert", listenerName(*l))
+				}
+			}
 			var tg *platform.LBTargetGroup
 			if tgRef != "" {
 				if tg, err = resolveTG(ctx, s, tgRef); err != nil {
 					return err
 				}
 			}
-			newProto, newTG := "", ""
+			var ch platform.ListenerChange
 			var from, to []string
 			if protocol != "" && protocol != l.Protocol {
-				newProto = protocol
+				ch.Protocol = protocol
 				from, to = append(from, "protocol "+l.Protocol), append(to, "protocol "+protocol)
 			}
 			if tg != nil && !l.ForwardsTo(tg.ID) {
-				newTG = tg.ID
+				ch.TargetGroup = tg.ID
 				from, to = append(from, listenerSummary(*l)), append(to, "forward to "+tg.Name)
 			}
+			if cert != "" && !slices.Contains(l.Certificates, cert) {
+				ch.Certificate = cert
+				from, to = append(from, "certificate "+strings.Join(l.Certificates, " ")), append(to, "certificate "+cert)
+			}
 			var plan platform.Plan
-			if newProto == "" && newTG == "" {
+			if ch == (platform.ListenerChange{}) {
 				plan.Add(platform.Step{Resource: listenerName(*l), ID: l.ID, Desc: listenerSummary(*l)})
 			} else {
 				plan.Add(platform.Step{Resource: listenerName(*l), Action: platform.Updated, ID: l.ID, Desc: strings.Join(from, ", ") + " -> " + strings.Join(to, ", "),
 					Apply: func(ctx context.Context) (platform.Change, error) {
-						_, err := s.c.ModifyListener(ctx, s.region, l.ID, newProto, newTG)
+						_, err := s.c.ModifyListener(ctx, s.region, l.ID, ch)
 						return platform.Change{}, err
 					}})
 			}
@@ -472,6 +510,7 @@ and create it again with --cert.`,
 	}
 	cmd.Flags().StringVar(&tgRef, "target-group", "", "target group to forward to, <name|arn>")
 	cmd.Flags().StringVar(&protocol, "protocol", "", "new protocol of the listener: "+elbProtocolValues)
+	cmd.Flags().StringVar(&cert, "cert", "", "ARN of the ACM certificate that replaces the default one of the listener")
 	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
 	return cmd
 }

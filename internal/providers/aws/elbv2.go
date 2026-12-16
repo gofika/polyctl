@@ -807,14 +807,17 @@ func (c *client) CreateListener(ctx context.Context, spec platform.ListenerCreat
 
 // ModifyListener changes a listener in place (no interruption, unlike a
 // delete and create).
-func (c *client) ModifyListener(ctx context.Context, region, id, protocol, targetGroup string) (platform.LBListener, error) {
+func (c *client) ModifyListener(ctx context.Context, region, id string, ch platform.ListenerChange) (platform.LBListener, error) {
 	region = c.regionOr(region)
 	in := &elb.ModifyListenerInput{ListenerArn: awssdk.String(id)}
-	if protocol != "" {
-		in.Protocol = elbtypes.ProtocolEnum(protocol)
+	if ch.Protocol != "" {
+		in.Protocol = elbtypes.ProtocolEnum(ch.Protocol)
 	}
-	if targetGroup != "" {
-		in.DefaultActions = forwardTo(targetGroup)
+	if ch.TargetGroup != "" {
+		in.DefaultActions = forwardTo(ch.TargetGroup)
+	}
+	if ch.Certificate != "" {
+		in.Certificates = []elbtypes.Certificate{{CertificateArn: awssdk.String(ch.Certificate)}}
 	}
 	out, err := c.elbFor(region).ModifyListener(ctx, in)
 	if err != nil {

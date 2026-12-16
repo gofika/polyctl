@@ -259,11 +259,11 @@ func (d acmDeployer) Plan(ctx context.Context, acct *platform.DeployAccount, t p
 }
 
 // moveUsers says what is left to do once arn replaces the certificate of
-// t: the distributions that use the old one are named with the command that
-// moves them, and the old one with the command that deletes it.
+// t: the distributions and load balancers that use the old one are named with
+// the command that moves them, and the old one with the command that deletes it.
 func moveUsers(t platform.DeployTarget, arn string) string {
 	s := "update the load balancers and CloudFront distributions that use " + t.ID
-	if cmds := distCertCommands(strings.Split(t.Attrs["in_use_by"], ","), arn); len(cmds) > 0 {
+	if cmds := certCommands(strings.Split(t.Attrs["in_use_by"], ","), arn); len(cmds) > 0 {
 		s += " (" + strings.Join(cmds, "; ") + ")"
 	}
 	return s + ", then delete it (polyctl aws acm certificate delete " + t.ID + ")"

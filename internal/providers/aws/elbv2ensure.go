@@ -513,7 +513,7 @@ func (e *lbEnsure) build() {
 			ls := p.listener
 			e.plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: ls.ID, Desc: listenerSummary(*ls) + " -> " + want,
 				Apply: func(ctx context.Context) (platform.Change, error) {
-					if _, err := s.c.ModifyListener(ctx, s.region, ls.ID, "TCP", p.tgID); err != nil {
+					if _, err := s.c.ModifyListener(ctx, s.region, ls.ID, platform.ListenerChange{Protocol: "TCP", TargetGroup: p.tgID}); err != nil {
 						return platform.Change{}, err
 					}
 					return platform.Change{}, nil
@@ -601,7 +601,7 @@ func (e *lbEnsure) createListener(ctx context.Context, p *ensurePort) (platform.
 			if have.Protocol == "TCP" && have.ForwardsTo(p.tgID) {
 				return platform.Change{Action: platform.Unchanged, ID: have.ID, Detail: fmt.Sprintf("tcp:%d -> %s (created meanwhile by someone else)", p.port, p.tgName)}, nil
 			}
-			if _, merr := s.c.ModifyListener(ctx, s.region, have.ID, "TCP", p.tgID); merr != nil {
+			if _, merr := s.c.ModifyListener(ctx, s.region, have.ID, platform.ListenerChange{Protocol: "TCP", TargetGroup: p.tgID}); merr != nil {
 				return platform.Change{}, merr
 			}
 			return platform.Change{Action: platform.Updated, ID: have.ID, Detail: listenerSummary(have) + fmt.Sprintf(" -> tcp:%d -> %s", p.port, p.tgName)}, nil
