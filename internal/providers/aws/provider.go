@@ -3,7 +3,7 @@
 // access-key and shared-profile authentication, Route 53
 // hosted zones and records, Route 53 Domains, EC2 instances, Elastic Load
 // Balancing v2, EBS volumes and snapshots, AWS Certificate Manager
-// certificates and RDS instances.
+// certificates, RDS instances and CloudFront distributions.
 //
 // Profile metadata keys (stored in plaintext in config.yaml, never sensitive):
 //
@@ -184,7 +184,8 @@ func (*provider) CoverageChange(before, after map[string]string) (dropped []stri
 
 func (*provider) ResourceTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResZone, platform.ResDNSRecord, platform.ResDomain, platform.ResInstance, platform.ResKeyPair, platform.ResSecurityGroup,
-		platform.ResLoadBalancer, platform.ResEIP, platform.ResDBInstance, platform.ResCertificate, platform.ResVolume}
+		platform.ResLoadBalancer, platform.ResEIP, platform.ResDBInstance, platform.ResCertificate, platform.ResVolume,
+		platform.ResDistribution}
 }
 
 // Environment variables read by the keys method, the names the AWS SDKs and

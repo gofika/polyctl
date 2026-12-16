@@ -113,6 +113,7 @@ type client struct {
 	rdsFor func(region string) rdsAPI
 	acmFor func(region string) acmAPI
 	icFor  func(region string) ec2icAPI
+	cf     cloudfrontAPI
 
 	// account is the id of the account the client works in: known when
 	// the client was made for it (inAccount), else asked once by
@@ -153,6 +154,7 @@ func newClient(cfg awssdk.Config, region string) *client {
 		rdsFor: func(r string) rdsAPI { return newRDS(regional(r)) },
 		acmFor: func(r string) acmAPI { return newACM(regional(r)) },
 		icFor:  func(r string) ec2icAPI { return newEC2IC(regional(r)) },
+		cf:     newCloudFront(regional(region)),
 	}
 }
 
@@ -271,6 +273,8 @@ func (c *client) syncType(ctx context.Context, rt platform.ResourceType) ([]plat
 		return c.keyPairResources(ctx, c.region)
 	case platform.ResSecurityGroup:
 		return c.securityGroupResources(ctx, c.region)
+	case platform.ResDistribution:
+		return c.distributionResources(ctx)
 	}
 	return nil, fmt.Errorf("%s: %w", rt, platform.ErrNotSupported)
 }

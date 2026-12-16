@@ -114,6 +114,9 @@ func stampRows(account string, res []platform.Resource) []platform.Resource {
 		case keyPairInfo:
 			d.Account = account
 			r.Data, r.ParentID = d, parentOf(account, d.Region)
+		case distribution:
+			d.Account = account
+			r.Data, r.ParentID = d, parentOf(account, "")
 		case platform.SecurityGroup:
 			r.ParentID = parentOf(account, d.Region)
 		}

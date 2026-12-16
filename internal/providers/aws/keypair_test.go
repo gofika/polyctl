@@ -200,6 +200,7 @@ type fakeEC2s struct {
 	elb     fakeELBs
 	acm     fakeACMs
 	rds     fakeRDSs
+	cf      fakeCFs
 	ebs     fakeEBS
 	run     fakeRunCommand
 	// creates are the CreateKeyPair requests, deletedKeyPairs the names
@@ -290,7 +291,11 @@ func newAWSHarness(t *testing.T, flags app.Flags, defaults map[string]any) *awsH
 	newRDS = func(cfg awssdk.Config) rdsAPI { return &fakeRDS{shared: fakes, region: cfg.Region} }
 	oldACM := newACM
 	newACM = func(cfg awssdk.Config) acmAPI { return &fakeACM{shared: fakes, region: cfg.Region} }
-	t.Cleanup(func() { newEC2, newSSM, newELB, newRDS, newACM = old, oldSSM, oldELB, oldRDS, oldACM })
+	oldCF := newCloudFront
+	newCloudFront = func(awssdk.Config) cloudfrontAPI { return &fakeCF{shared: fakes} }
+	t.Cleanup(func() {
+		newEC2, newSSM, newELB, newRDS, newACM, newCloudFront = old, oldSSM, oldELB, oldRDS, oldACM, oldCF
+	})
 	// sts never answers with an account here: the rows keep the parents
 	// of a login that does not know its account.
 	oldSTS := newSTS
