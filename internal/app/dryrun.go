@@ -42,11 +42,17 @@ func (rt *Runtime) RenderReport(rep platform.Report) error {
 		rep.Changes = []platform.Change{}
 	}
 	rep.Target = rt.Locate(context.Background(), rep.Target)
-	return rt.RenderTitled(rt.ReportTitle(rep), rep, func() output.Grid { return ChangeGrid(rep.Changes) })
+	return rt.RenderReportAs(rep, rep)
 }
 
-// ReportTitle is the heading of RenderReport, for a command that prints a
-// report of its own shape; "" when a status line named the place already.
+// RenderReportAs is RenderReport for a command whose json is more than the
+// report: shape is what json and yaml print, rep (its target located) gives
+// the table and the heading.
+func (rt *Runtime) RenderReportAs(rep platform.Report, shape any) error {
+	return rt.RenderTitled(rt.ReportTitle(rep), shape, func() output.Grid { return ChangeGrid(rep.Changes) })
+}
+
+// ReportTitle is the heading of RenderReport; "" when a status line named the place already.
 func (rt *Runtime) ReportTitle(rep platform.Report) string {
 	via := rep.Target.Via()
 	if via == "" || rt.saidPlace(rep.Target) {
@@ -141,12 +147,21 @@ func (rt *Runtime) Ensure(ctx context.Context, event string, target platform.Tar
 	if rerr := rt.RenderReport(rep); rerr != nil && err == nil {
 		err = rerr
 	}
-	if err != nil && !rep.DryRun && !errors.Is(err, ErrUsage) {
-		f := FailureAt(event+".failed", rep.Target, err)
-		f.Changes = rep.Changes
-		rt.NotifyFailure(ctx, f)
-	}
+	rt.EnsureFailed(ctx, event, rep, err)
 	return err
+}
+
+// EnsureFailed sends a failure of a command that runs a plan to
+// hooks.on_failure, as Ensure does: the command calls it when it prints a
+// report of its own shape. It does nothing without a failure, in a dry run
+// and for a usage error.
+func (rt *Runtime) EnsureFailed(ctx context.Context, event string, rep platform.Report, err error) {
+	if err == nil || rep.DryRun || errors.Is(err, ErrUsage) {
+		return
+	}
+	f := FailureAt(event+".failed", rep.Target, err)
+	f.Changes = rep.Changes
+	rt.NotifyFailure(ctx, f)
 }
 
 // WaitFlags are the --wait / --no-wait / --timeout flags of a command that
