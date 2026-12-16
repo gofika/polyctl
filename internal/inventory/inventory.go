@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -67,7 +68,17 @@ type DB struct {
 	now  func() time.Time
 	path string
 	once sync.Once
+	// writes counts the writes of the cache through this handle (Writes).
+	writes atomic.Uint64
 }
+
+// Writes counts the writes to the cached rows and the memos through this
+// handle: what was derived from them holds as long as it is the same.
+func (d *DB) Writes() uint64 { return d.writes.Load() }
+
+// wrote counts a write. It is deferred before the transaction begins, so
+// that it runs once the rows have changed.
+func (d *DB) wrote() { d.writes.Add(1) }
 
 // openDBs counts the databases opened and not closed yet, by path.
 var openDBs = struct {
@@ -446,6 +457,7 @@ func dropTreeRows(ctx context.Context, tx *sql.Tx) error {
 }
 
 func (d *DB) replace(ctx context.Context, s Set, resources []platform.Resource, ttl time.Duration, keep, trees []string) error {
+	defer d.wrote()
 	now := d.now()
 	exp := now.Add(ttl)
 	tx, err := d.sql.BeginTx(ctx, nil)
@@ -644,6 +656,7 @@ func storedParents(ctx context.Context, tx *sql.Tx, s Set) (map[string]string, e
 // replaces: the refresh of one zone or domain through the platform-neutral
 // services does not know the account a sync stored as its parent.
 func (d *DB) Upsert(ctx context.Context, s Set, r platform.Resource, ttl time.Duration) error {
+	defer d.wrote()
 	now := d.now()
 	b, err := json.Marshal(r.Data)
 	if err != nil {
@@ -682,6 +695,7 @@ func (d *DB) Upsert(ctx context.Context, s Set, r platform.Resource, ttl time.Du
 
 // Delete removes a single resource (and its index entries).
 func (d *DB) Delete(ctx context.Context, s Set, resourceType platform.ResourceType, id string) error {
+	defer d.wrote()
 	tx, err := d.sql.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -846,6 +860,7 @@ func (d *DB) IndexEntries(ctx context.Context) ([]IndexEntry, error) {
 // instance secrets stay, as they cannot be fetched again; logout detaches
 // them (DetachSecrets).
 func (d *DB) Purge(ctx context.Context, p platform.ID, profile string) error {
+	defer d.wrote()
 	for _, t := range []string{"resources", "domain_index", "ip_index", "sync_state", "login_memo"} {
 		if _, err := d.sql.ExecContext(ctx, `DELETE FROM `+t+` WHERE platform=? AND profile=?`, string(p), profile); err != nil {
 			return err
@@ -861,6 +876,7 @@ func (d *DB) Purge(ctx context.Context, p platform.ID, profile string) error {
 // their index entries and the sync state of the scopes among them.
 // Instance secrets stay.
 func (d *DB) PurgeTree(ctx context.Context, p platform.ID, profile, tree string) error {
+	defer d.wrote()
 	tx, err := d.sql.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -919,6 +935,7 @@ CREATE TABLE IF NOT EXISTS profile_renames (
 // is still there, see EndRename), the rows under the new name are the ones
 // it moved and are kept as they are.
 func (d *DB) RenameProfile(ctx context.Context, p platform.ID, oldName, newName string) error {
+	defer d.wrote()
 	if oldName == newName {
 		return nil
 	}

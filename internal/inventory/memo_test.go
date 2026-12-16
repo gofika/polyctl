@@ -2,7 +2,9 @@ package inventory_test
 
 import (
 	"testing"
+	"time"
 
+	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -46,5 +48,36 @@ func TestMemoPurgeAndRename(t *testing.T) {
 	}
 	if _, _, ok, _ := db.GetMemo(ctx, platform.AWS, "b", "k"); !ok {
 		t.Error("Purge dropped the memo of another profile")
+	}
+}
+
+// Writes changes with every write of the cached rows and of the memos, and
+// with no read.
+func TestWritesCountsWrites(t *testing.T) {
+	d, _ := openDB(t)
+	set := inventory.Set{Platform: platform.Cloudflare, Profile: "a", Type: platform.ResZone}
+	row := platform.Resource{Type: platform.ResZone, ID: "z1", Name: "example.com", Domain: "example.com"}
+	for _, s := range []struct {
+		what  string
+		write bool
+		do    func() error
+	}{
+		{"Replace", true, func() error { return d.Replace(ctx, set, []platform.Resource{row}, time.Hour) }},
+		{"List", false, func() error { _, err := d.List(ctx, inventory.Query{Platform: platform.Cloudflare}); return err }},
+		{"Upsert", true, func() error { return d.Upsert(ctx, set, row, time.Hour) }},
+		{"PutMemo", true, func() error { return d.PutMemo(ctx, platform.Cloudflare, "a", "k", "v") }},
+		{"GetMemo", false, func() error { _, _, _, err := d.GetMemo(ctx, platform.Cloudflare, "a", "k"); return err }},
+		{"Delete", true, func() error { return d.Delete(ctx, set, platform.ResZone, "z1") }},
+		{"RenameProfile", true, func() error { return d.RenameProfile(ctx, platform.Cloudflare, "a", "b") }},
+		{"PurgeTree", true, func() error { return d.PurgeTree(ctx, platform.Cloudflare, "b", "t") }},
+		{"Purge", true, func() error { return d.Purge(ctx, platform.Cloudflare, "b") }},
+	} {
+		before := d.Writes()
+		if err := s.do(); err != nil {
+			t.Fatalf("%s: %v", s.what, err)
+		}
+		if changed := d.Writes() != before; changed != s.write {
+			t.Errorf("%s: changed the count: %v, want %v", s.what, changed, s.write)
+		}
 	}
 }

@@ -313,15 +313,15 @@ func (b *accountBook) resolve(ctx context.Context, args []string) ([]string, err
 }
 
 // localName is the name of an account as far as the profile knows it
-// without a request: as the credentials listed it in this call, as the
-// login stored it, or as the cached zones carry it.
+// without a request: as the credentials listed it in this call, else as
+// knownNames has it.
 func (b *accountBook) localName(ctx context.Context, id string) string {
 	for _, a := range b.visible {
 		if a.ID == id && a.Name != "" {
 			return a.Name
 		}
 	}
-	return knownNames(ctx, b.rt, b.profile)[id]
+	return b.rt.LocateAccount(ctx, platform.Cloudflare, b.profile, id).AccountName
 }
 
 // name is localName, with the accounts of the credentials asked for a name

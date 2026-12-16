@@ -43,6 +43,7 @@ func (d *DB) GetMemo(ctx context.Context, p platform.ID, profile, key string) (v
 
 // PutMemo stores value under key for an account, replacing what was there.
 func (d *DB) PutMemo(ctx context.Context, p platform.ID, profile, key, value string) error {
+	defer d.wrote()
 	_, err := d.sql.ExecContext(ctx, `INSERT OR REPLACE INTO login_memo (platform, profile, key, value, updated_at) VALUES (?, ?, ?, ?, ?)`,
 		string(p), profile, key, value, d.now().Unix())
 	return err
