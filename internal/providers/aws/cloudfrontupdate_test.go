@@ -599,7 +599,7 @@ func TestRequestHint(t *testing.T) {
 		// The request of a wildcard has its parent, and refuses it as --san.
 		{"*.example.com example.com a.example.org", "'*.example.com' --region us-east-1 --san a.example.org"},
 	} {
-		if got := requestHint(strings.Fields(c.names)); got != cmd+c.want {
+		if got := requestCommand(strings.Fields(c.names)); got != cmd+c.want {
 			t.Errorf("%s = %s", c.names, got)
 		}
 	}

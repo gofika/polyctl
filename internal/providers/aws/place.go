@@ -2,9 +2,11 @@ package aws
 
 import (
 	"context"
+	"strings"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // at is the place of something in the account of c ("" for no region), as
@@ -51,6 +53,45 @@ func (c *client) knownAccount() string {
 // without its account is of the account of the login, when it has one only.
 func rowAt(ctx context.Context, rt *app.Runtime, profile, account, region string) platform.Target {
 	return rt.Locate(ctx, platform.Target{Platform: platform.AWS, Profile: profile, Account: account, Region: region})
+}
+
+// sameLogin are the flags, with a space before them, that make a command
+// about something that exists in the account of c (named by its id or ARN)
+// look in the same login: --profile when there are several AWS logins, and
+// --account for a disabled account, which is searched only when it is
+// named. "" when it needs none. rt is nil for a caller that has none: then
+// the profile is always named.
+func (c *client) sameLogin(ctx context.Context, rt *app.Runtime) string {
+	if c.cov == nil || c.cov.profile == "" {
+		return ""
+	}
+	s := ""
+	if rt == nil || severalLogins(rt) {
+		s = " --profile " + shellquote.Arg(c.cov.profile)
+	}
+	if id := c.knownAccount(); id != "" && c.cov.src.multi() && c.cov.isDisabled(id) {
+		s += " --account " + id
+	}
+	return s
+}
+
+// sameAccount is sameLogin for a command that creates something: the login
+// and the account are named whenever it would have to choose them.
+func (c *client) sameAccount(ctx context.Context, rt *app.Runtime) string {
+	s := c.sameLogin(ctx, rt)
+	if c.cov == nil || strings.Contains(s, " --account ") {
+		return s
+	}
+	if v := viewOf(ctx, rt, c.cov.profile, ""); v.multi() && len(v.l.Enabled()) > 1 && c.knownAccount() != "" {
+		s += " --account " + c.knownAccount()
+	}
+	return s
+}
+
+// severalLogins reports whether the config has several AWS logins.
+func severalLogins(rt *app.Runtime) bool {
+	cfg, err := rt.Config()
+	return err == nil && len(cfg.ProfilesFor(platform.AWS)) > 1
 }
 
 // loginAt is the place of something of a login as a whole: with the

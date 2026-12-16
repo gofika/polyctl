@@ -137,7 +137,7 @@ func certToDelete(ctx context.Context, rt *app.Runtime, ref string, q certQuery)
 // listing a distribution for a while after it was deleted or took another
 // certificate, so the distributions are asked: one that does not use the
 // certificate any more needs time, not another command.
-func certInUseErr(ctx context.Context, c *client, arn string, users []string) error {
+func certInUseErr(ctx context.Context, rt *app.Runtime, c *client, arn string, users []string) error {
 	var former []string
 	for _, u := range users {
 		ref, err := parseDistRef(u)
@@ -159,7 +159,7 @@ func certInUseErr(ctx context.Context, c *client, arn string, users []string) er
 		what = strings.Join(users, ", ")
 	}
 	msg := fmt.Sprintf("certificate %s is in use and was not deleted: %s", arn, what)
-	if cmds := certCommands(users, ""); len(cmds) > 0 {
+	if cmds := c.certCommands(ctx, rt, users, ""); len(cmds) > 0 {
 		msg += "; give it another certificate with: " + strings.Join(cmds, "; ")
 	}
 	if len(former) > 0 {
@@ -175,7 +175,7 @@ func deleteCert(ctx context.Context, rt *app.Runtime, profile string, cert *plat
 		return err
 	}
 	if len(cert.InUseBy) > 0 {
-		return certInUseErr(ctx, c, cert.ID, cert.InUseBy)
+		return certInUseErr(ctx, rt, c, cert.ID, cert.InUseBy)
 	}
 	hints := unusedValidation(ctx, rt, c, profile, cert)
 
@@ -203,7 +203,7 @@ func deleteCert(ctx context.Context, rt *app.Runtime, profile string, cert *plat
 			if now, derr := c.DescribeCertificate(ctx, cert.Region, cert.ID); derr == nil {
 				users = now.InUseBy
 			}
-			return platform.Change{}, certInUseErr(ctx, c, cert.ID, users)
+			return platform.Change{}, certInUseErr(ctx, rt, c, cert.ID, users)
 		}
 		if err != nil && !errors.Is(err, platform.ErrNotFound) {
 			return platform.Change{}, err
@@ -340,17 +340,24 @@ func certNamesInUse(ctx context.Context, rt *app.Runtime, c *client, profile str
 
 // certCommands are the commands that give the certificate cert (an ARN, ""
 // for a placeholder) to the CloudFront distributions and the load balancers
-// among the users of a certificate.
-func certCommands(inUseBy []string, cert string) []string {
+// among the users of a certificate, which are of the account of c. rt may be
+// nil (sameLogin).
+func (c *client) certCommands(ctx context.Context, rt *app.Runtime, inUseBy []string, cert string) []string {
 	var out []string
+	flags := c.sameLogin(ctx, rt)
 	for _, arn := range inUseBy {
 		if ref, err := parseDistRef(arn); err == nil && ref.id != "" {
-			out = append(out, "polyctl aws cloudfront distribution update "+ref.id+" --certificate "+cmp.Or(cert, "<domain|arn>"))
+			out = append(out, "polyctl aws cloudfront distribution update "+ref.id+" --certificate "+cmp.Or(cert, "<domain|arn>")+flags)
 		}
 		// ACM names the load balancer, not the listener. A classic one, which
 		// the elbv2 commands do not cover, has no name here.
 		if a, ok := parseELBARN(arn); ok && a.Kind == "loadbalancer" && a.Name != "" {
-			out = append(out, "polyctl aws elbv2 listener update "+a.Name+":<port> --cert "+cmp.Or(cert, "<arn>"))
+			lb := a.Name
+			if c.cov != nil && c.cov.src.multi() {
+				// Another account of the login may have one of that name.
+				lb = arn
+			}
+			out = append(out, "polyctl aws elbv2 listener update "+lb+":<port> --cert "+cmp.Or(cert, "<arn>")+flags)
 		}
 	}
 	return out

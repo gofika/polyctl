@@ -202,8 +202,8 @@ func (d acmDeployer) Plan(ctx context.Context, acct *platform.DeployAccount, t p
 		if _, err := c.waitImported(ctx, t.Region, arn, cert.Serial); err != nil {
 			return platform.Change{ID: arn}, fmt.Errorf("certificate %s was imported, but reading it back failed: %w", arn, err)
 		}
-		o.Warnf("%s: %s; imported as the new certificate %s: the ARN changed, %s", t.Where(), why, arn, moveUsers(t, arn))
-		return platform.Change{ID: arn, Detail: fmt.Sprintf("new certificate %s (%s): the ARN changed, %s", arn, desc, moveUsers(t, arn))}, nil
+		o.Warnf("%s: %s; imported as the new certificate %s: the ARN changed, %s", t.Where(), why, arn, moveUsers(ctx, c, t, arn))
+		return platform.Change{ID: arn, Detail: fmt.Sprintf("new certificate %s (%s): the ARN changed, %s", arn, desc, moveUsers(ctx, c, t, arn))}, nil
 	}
 	// replaced is the change of a target whose certificate an earlier run
 	// imported as a new certificate already: it is not imported again.
@@ -211,10 +211,10 @@ func (d acmDeployer) Plan(ctx context.Context, acct *platform.DeployAccount, t p
 	// in place as a target of its own.
 	replaced := func(arn, why string, pending bool) platform.Change {
 		detail := fmt.Sprintf("%s; the certificate (serial %s) is imported as %s already: %s",
-			why, cert.Serial, arn, moveUsers(t, arn))
+			why, cert.Serial, arn, moveUsers(ctx, c, t, arn))
 		if pending {
 			detail = fmt.Sprintf("%s; %s, imported by an earlier run with the new key type, replaces it (cert deploy re-imports serial %s into it when it is due): %s",
-				why, arn, cert.Serial, moveUsers(t, arn))
+				why, arn, cert.Serial, moveUsers(ctx, c, t, arn))
 		}
 		if t.Attrs["in_use_by"] != "" {
 			o.Warnf("%s: %s", t.Where(), detail)
@@ -262,12 +262,12 @@ func (d acmDeployer) Plan(ctx context.Context, acct *platform.DeployAccount, t p
 // moveUsers says what is left to do once arn replaces the certificate of
 // t: the distributions and load balancers that use the old one are named with
 // the command that moves them, and the old one with the command that deletes it.
-func moveUsers(t platform.DeployTarget, arn string) string {
+func moveUsers(ctx context.Context, c *client, t platform.DeployTarget, arn string) string {
 	s := "update the load balancers and CloudFront distributions that use " + t.ID
-	if cmds := certCommands(strings.Split(t.Attrs["in_use_by"], ","), arn); len(cmds) > 0 {
+	if cmds := c.certCommands(ctx, nil, strings.Split(t.Attrs["in_use_by"], ","), arn); len(cmds) > 0 {
 		s += " (" + strings.Join(cmds, "; ") + ")"
 	}
-	return s + ", then delete it (polyctl aws acm certificate delete " + t.ID + ")"
+	return s + ", then delete it (polyctl aws acm certificate delete " + t.ID + c.sameLogin(ctx, nil) + ")"
 }
 
 // importedWithSerial returns the ARN of another imported certificate of

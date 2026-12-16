@@ -560,6 +560,7 @@ the change is at every edge location, which takes minutes.`)
 				return err
 			}
 			if !enable && l.d.Enabled && !rt.DryRun() {
+				rt.Infof("distribution %s%s", l.d.ID, rt.Via(l.target()))
 				ok, err := rt.Confirm(ctx, fmt.Sprintf("Disable distribution %s (%s)? CloudFront stops serving it.", l.d.name(), l.d.ID), false)
 				if err != nil {
 					return err
