@@ -28,7 +28,7 @@ commands have no --region.`,
 			`Start here:
   polyctl aws cloudfront distribution list              list them
   polyctl aws cloudfront distribution get <name>        show one
-  polyctl aws cloudfront invalidation list <name>       list its invalidations
+  polyctl aws cloudfront invalidation create <name> '/*'  empty its caches
   polyctl aws cloudfront policy list                    list the policies`),
 	}
 	dist := &cobra.Command{

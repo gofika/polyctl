@@ -47,6 +47,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them); the first two also `cloudfront policy list` and the policy flags, the last one an S3 origin |
 | `cloudfront:UpdateDistribution` | `cloudfront distribution update`, `enable` and `disable`; a new certificate also needs `acm:ListCertificates` and `acm:DescribeCertificate` in `us-east-1` |
 | `cloudfront:DeleteDistribution` | `cloudfront distribution delete`, with `cloudfront:UpdateDistribution` for an enabled one |
+| `cloudfront:CreateInvalidation` | `cloudfront invalidation create` |
 | `cloudfront:CreateOriginAccessControl` | giving a distribution an S3 origin |
 
 ## Common behavior
@@ -137,6 +138,7 @@ aws cloudfront distribution update <name> [--origin <host>] [--origin-id <id>] [
 aws cloudfront distribution enable|disable <name> [--wait [--timeout 30m]]
 aws cloudfront distribution delete <name> [--no-wait] [--timeout 30m] [--yes]
 aws cloudfront invalidation list <name> | get <name> <invalidation-id>
+aws cloudfront invalidation create <name> <path>... [--no-wait] [--timeout 10m]
 aws cloudfront policy list [--type cache|origin-request]
 ```
 
@@ -441,3 +443,5 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 **policy list** shows the cache policies and the origin request policies, read from AWS every time (exit code 6 with `--offline`): the custom ones of every enabled account, then the managed ones (`Managed-CachingOptimized`, `Managed-AllViewer`, ...), which are the same in every account and listed once per profile. `--type cache|origin-request` keeps one kind. `-o json` has `managed` and, for a cache policy, `min_ttl`, `default_ttl` and `max_ttl` in seconds; `account_id` is that of a custom policy.
 
 **invalidation list `<name>`** shows the invalidations of one distribution, the newest first: id, status (`InProgress`, then `Completed`) and time. `invalidation get <name> <invalidation-id>` also shows the paths; on a terminal a missing id is chosen from the list. Both read AWS every time (exit code 6 with `--offline`).
+
+**invalidation create `<name> <path>...`** makes the edge locations drop what they cached for the paths, and waits until it is `Completed` (`--no-wait` returns at once, `--timeout` defaults to 10m). A path is that of the URL and case-sensitive; a missing leading `/` is added and characters a URL cannot hold are percent-encoded. A `*` stands for anything only at the end (`'/images/*'`, `'/*'`); elsewhere CloudFront takes it as the character, and polyctl says so. A path with `~`, which CloudFront cannot invalidate, is exit code 2. Every run makes a new invalidation. On a terminal missing paths are asked for.

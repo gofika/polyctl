@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,14 +20,14 @@ import (
 func cfInvalidationCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "invalidation",
-		Short: "List and show the invalidations of a distribution",
+		Short: "Create, list and show the invalidations of a distribution",
 		Long: help(docCloudFront,
-			`List and show the invalidations of a CloudFront distribution. An
+			`Create, list and show the invalidations of a CloudFront distribution. An
 invalidation removes paths from the edge caches before they expire; it
 is InProgress until every edge location has done so, then Completed.`,
 			distRefHelp),
 	}
-	cmd.AddCommand(cfInvalidationListCmd(rt), cfInvalidationGetCmd(rt))
+	cmd.AddCommand(cfInvalidationListCmd(rt), cfInvalidationGetCmd(rt), cfInvalidationCreateCmd(rt))
 	return cmd
 }
 
@@ -195,4 +196,135 @@ func pickInvalidation(ctx context.Context, rt *app.Runtime, l *locatedDist) (str
 			return prompt.Cells(timeStr(timePtr(s.CreateTime)), awssdk.ToString(s.Status), id(s))
 		})
 	return id(s), err
+}
+
+// -------------------------------------------------------------- create
+
+// maxInvalidationPath is the longest path CloudFront takes.
+const maxInvalidationPath = 4000
+
+// invalidationPath checks a path to invalidate and returns it as CloudFront
+// compares it: with a leading slash, and with the characters a URL cannot
+// hold (RFC 1738) encoded. What is encoded already stays as it is.
+func invalidationPath(p string) (string, error) {
+	p = strings.TrimSpace(p)
+	switch {
+	case p == "":
+		return "", app.UsageErrf("an invalidation path is empty; /* is every object")
+	case strings.Contains(p, "://"):
+		return "", app.UsageErrf("invalidation path %q: expected the path alone, such as /images/*", p)
+	case strings.Contains(p, "~") || strings.Contains(strings.ToLower(p), "%7e"):
+		return "", app.UsageErrf("invalidation path %q: CloudFront cannot invalidate a path with ~; use a wildcard, such as /dir/*", p)
+	}
+	var b strings.Builder
+	if !strings.HasPrefix(p, "/") {
+		b.WriteByte('/')
+	}
+	for _, c := range []byte(p) {
+		if c <= ' ' || c >= 0x7f || strings.IndexByte("<>\"#{}|\\^[]`", c) >= 0 {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() > maxInvalidationPath {
+		return "", app.UsageErrf("invalidation path %.60q...: longer than %d characters", p, maxInvalidationPath)
+	}
+	return b.String(), nil
+}
+
+// invalidationPaths checks several paths and drops repeats.
+func invalidationPaths(args []string) ([]string, error) {
+	var out []string
+	for _, a := range args {
+		p, err := invalidationPath(a)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func cfInvalidationCreateCmd(rt *app.Runtime) *cobra.Command {
+	var wf app.WaitFlags
+	cmd := &cobra.Command{
+		Use:   "create <name> <path>...",
+		Short: "Remove paths from the caches of a distribution",
+		Long: help(docCloudFront,
+			`Invalidate paths of a CloudFront distribution: its edge locations drop
+what they cached for them and ask the origin again.`,
+			`<path> is the path of the URL, case-sensitive, with its query string when
+the cache tells those apart: /index.html. A * at the end stands for
+anything: '/images/*', or '/*' for everything. Quote it for the shell. A
+missing leading / is added, and characters a URL cannot hold are encoded.`,
+			distRefHelp,
+			`On a terminal, leave out the paths, or both, to be asked for them.`,
+			`The command waits until every edge location is done, usually less than a
+minute; --no-wait returns at once. Each run makes a new invalidation.`),
+		Example: `  polyctl aws cloudfront invalidation create www.example.com /index.html
+
+  # everything, without waiting for it
+  polyctl aws cloudfront invalidation create www.example.com '/*' --no-wait`,
+		Args:              app.MinArgsOrInteractive(rt, 2),
+		ValidArgsFunction: completeDist(rt),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			wait, timeout, err := wf.Resolve(cmd)
+			if err != nil {
+				return err
+			}
+			var paths []string
+			if len(args) > 1 {
+				if paths, err = invalidationPaths(args[1:]); err != nil {
+					return err
+				}
+			}
+			l, err := invalidationDist(ctx, rt, args)
+			if err != nil {
+				return err
+			}
+			if len(paths) == 0 {
+				v, err := rt.AskInput("<path>", "Path to invalidate", "/*", func(v string) error {
+					_, err := invalidationPath(v)
+					return inline(err)
+				})
+				if err != nil {
+					return err
+				}
+				if paths, err = invalidationPaths([]string{v}); err != nil {
+					return err
+				}
+			}
+			for _, p := range paths {
+				if i := strings.Index(p, "*"); i >= 0 && i < len(p)-1 {
+					rt.Infof("warning: %s: only a * at the end is a wildcard; CloudFront looks for this path as it is written", p)
+				}
+			}
+			ref := "polyctl-" + newClientToken()
+			desc := output.Count(len(paths), "path", "paths") + ": " + strings.Join(paths, " ")
+			var plan platform.Plan
+			plan.Add(platform.Step{Resource: "distribution/" + l.d.name() + "/invalidation", Action: platform.Created, Desc: desc,
+				Apply: func(ctx context.Context) (platform.Change, error) {
+					i, err := l.c.createInvalidation(ctx, l.d.ID, ref, paths)
+					if err != nil {
+						return platform.Change{}, err
+					}
+					id, status := awssdk.ToString(i.Id), awssdk.ToString(i.Status)
+					if wait && status != cfCompleted {
+						rt.Infof("waiting for invalidation %s of %s (up to %s)...", id, l.d.name(), timeout)
+						if err := l.c.waitInvalidation(ctx, l.d.ID, id, timeout); err != nil {
+							return platform.Change{ID: id}, err
+						}
+						status = cfCompleted
+					}
+					return platform.Change{ID: id, Detail: desc + "; " + status}, nil
+				}})
+			return rt.Ensure(ctx, "aws.cloudfront.invalidation.create", l.target(), &plan)
+		},
+	}
+	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
+	return cmd
 }
