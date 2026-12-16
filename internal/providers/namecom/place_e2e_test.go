@@ -1,0 +1,57 @@
+package namecom_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/gofika/polyctl/internal/cli"
+	"github.com/gofika/polyctl/internal/providers/namecom"
+)
+
+// Every message of the commands names the login with its account, once, and
+// json carries the account.
+func TestMessagesNameTheAccount(t *testing.T) {
+	// The login of the test environment.
+	const account = namecom.TestUser + "-test"
+	const where = "via namecom/nc, account " + account
+	e := newRecordEnv(t)
+	id := e.f.Add("example.com", "www", "A", "192.0.2.1")
+	for _, tc := range []struct {
+		line string
+		args []string
+	}{
+		{"1 domain " + where, []string{"domain", "list"}},
+		{"domain example.com " + where + " (local inventory)", []string{"domain", "get", "example.com"}},
+		{"domain example.com " + where + " (local inventory)", []string{"domain", "ns", "get", "example.com"}},
+		{"nameservers of example.com set to ns1.example.net " + where, []string{"domain", "ns", "set", "example.com", "ns1.example.net"}},
+		{"transfer lock of example.com set to false " + where, []string{"domain", "unlock", "example.com"}},
+		{"auto-renew of example.com set to false " + where, []string{"domain", "autorenew", "example.com", "off"}},
+		{"zone example.com " + where, []string{"dns", "list", "example.com"}},
+		{"dry run: would update record/www.example.com/A (192.0.2.1 -> 192.0.2.2) " + where, []string{"dns", "update", "example.com", "www", "--value", "192.0.2.2", "--dry-run"}},
+		{"updated www.example.com A (id " + id + "): value 192.0.2.1 -> 192.0.2.2, ttl 300 -> 600 " + where, []string{"dns", "update", "example.com", "www", "--value", "192.0.2.2", "--ttl", "600"}},
+		{"deleted www.example.com A 192.0.2.2 " + where, []string{"dns", "delete", "example.com", "www"}},
+	} {
+		code, stdout, stderr := e.run(nil, append(append([]string{"namecom"}, tc.args...), "-o", "json")...)
+		if code != cli.ExitOK || !strings.Contains("\n"+stderr, "\n"+tc.line+"\n") || strings.Count(stderr, "namecom/nc") != 1 {
+			t.Errorf("%v: exit %d, stderr %q, want the line %q", tc.args, code, stderr, tc.line)
+		}
+		type held struct {
+			Account string
+			Target  struct{ Account string }
+		}
+		rows := []held{{}}
+		var err error
+		if strings.HasPrefix(stdout, "[") {
+			err = json.Unmarshal([]byte(stdout), &rows)
+		} else {
+			err = json.Unmarshal([]byte(stdout), &rows[0])
+		}
+		if err != nil || len(rows) != 1 || rows[0].Account+rows[0].Target.Account != account {
+			t.Errorf("%v: no account in %s (%v)", tc.args, stdout, err)
+		}
+	}
+	if code, _, stderr := e.run(nil, "namecom", "domain", "get", "other.example", "--offline"); code != cli.ExitNotFound || !strings.Contains(stderr, "inventory of namecom/nc, account "+account) {
+		t.Errorf("a domain not stored: exit %d, %s", code, stderr)
+	}
+}
