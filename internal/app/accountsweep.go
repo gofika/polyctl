@@ -50,6 +50,17 @@ func (s AccountScope[C]) IDs() []string {
 	return out
 }
 
+// name names account id as a message does: "prod (123456789012)", its
+// profile with the id.
+func (s AccountScope[C]) name(id string) string {
+	for _, a := range s.Accounts {
+		if a.ID == id {
+			return platform.Owner{ID: id, Name: a.Profile}.Full()
+		}
+	}
+	return id
+}
+
 // SweepAccounts is a list read live: it runs fn with the client of every
 // account of s, several at a time, and returns their rows in the order of
 // the accounts. An account that fails is told in a warning and left out;
@@ -88,10 +99,10 @@ func sweepAccounts[T, C any](ctx context.Context, s AccountScope[C], fn func(ctx
 		if r.Err != nil {
 			failed++
 			if first == nil {
-				first = fmt.Errorf("account %s: %w", r.Scope, r.Err)
+				first = fmt.Errorf("account %s: %w", s.name(r.Scope), r.Err)
 			}
 			if s.Warn != nil {
-				s.Warn("warning: %s: account %s: %v", s.Label, r.Scope, r.Err)
+				s.Warn("warning: %s, account %s: %v", s.Label, s.name(r.Scope), r.Err)
 			}
 			continue
 		}
