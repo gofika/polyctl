@@ -127,13 +127,13 @@ fingerprint and the creation time of each.`,
 			title := ""
 			switch {
 			case len(kps) == 0 && where != "":
-				rt.Infof("no key pairs in %s via aws/%s", where, profName)
+				rt.Infof("no key pairs %s", listAt(cmd.Context(), rt, profName, where).Via())
 			case len(kps) == 0:
-				rt.Infof("no key pairs via aws/%s", profName)
+				rt.Infof("no key pairs %s", listAt(cmd.Context(), rt, profName, "").Via())
 			case region != "":
-				title = listTitle(len(kps), "key pair", "key pairs", regionWhere(profName, region), false)
+				title = listTitle(len(kps), "key pair", "key pairs", listAt(cmd.Context(), rt, profName, region), false)
 			default:
-				title = listTitle(len(kps), "key pair", "key pairs", "aws/"+profName, fromInventory)
+				title = listTitle(len(kps), "key pair", "key pairs", listAt(cmd.Context(), rt, profName, ""), fromInventory)
 			}
 			return rt.RenderTitled(title, kps, func() output.Grid {
 				accounts := make([]string, len(kps))
@@ -251,6 +251,7 @@ To reuse the key pair that already holds a key, use "key-pair ensure".`,
 			if region == "" {
 				region = c.region
 			}
+			target := c.at(prof.Name, region)
 			if key == nil || name == "" {
 				var reuse *platform.KeyPair
 				if key, name, reuse, err = askImport(cmd.Context(), rt, c, region, &keys, key, name); err != nil {
@@ -259,12 +260,11 @@ To reuse the key pair that already holds a key, use "key-pair ensure".`,
 				if reuse != nil {
 					// The key is registered already and the user chose that
 					// key pair: nothing is imported.
-					rt.Infof("key pair %s already holds the key in %s via aws/%s; nothing imported", reuse.Name, region, prof.Name)
-					return rt.RenderReport(platform.Report{Target: platform.Target{Platform: platform.AWS, Profile: prof.Name, Region: region},
+					rt.Infof("key pair %s%s: already holds the key, nothing imported", reuse.Name, rt.Via(target))
+					return rt.RenderReport(platform.Report{Target: target,
 						Changes: []platform.Change{{Resource: "key-pair/" + reuse.Name, Action: platform.Unchanged, ID: reuse.ID, Detail: "existing key pair holding the key"}}})
 				}
 			}
-			target := platform.Target{Platform: platform.AWS, Profile: prof.Name, Region: region}
 			change := platform.Change{Resource: "key-pair/" + name, Action: platform.Created, Detail: "import from " + key.Source + " (" + key.Summary() + ")"}
 			// The dry run sends no request: the key was checked locally.
 			if done, err := rt.WouldWrite(target, change); done || err != nil {
@@ -280,7 +280,7 @@ To reuse the key pair that already holds a key, use "key-pair ensure".`,
 			}
 			storeKeyPair(cmd.Context(), rt, c, prof.Name, info)
 			change.ID = info.KeyPairID
-			rt.Infof("imported key pair %s (%s) in %s via aws/%s", name, info.KeyPairID, region, prof.Name)
+			rt.Infof("imported key pair %s (%s)%s", name, info.KeyPairID, rt.Via(target))
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
@@ -370,7 +370,7 @@ fails.`),
 			if region == "" {
 				region = c.region
 			}
-			target := platform.Target{Platform: platform.AWS, Profile: prof.Name, Region: region}
+			target := c.at(prof.Name, region)
 			lister := &keyPairLister{c: c, region: region}
 			if in.Key != nil && in.Name != "" {
 				// The key pair named on the command line must hold the key
@@ -388,9 +388,9 @@ fails.`),
 						// Listed without its public key and with a fingerprint
 						// that cannot be computed from the key (a key pair AWS
 						// generated): whether it holds the key is unknown.
-						return fmt.Errorf("%w: key pair %q exists in %s but AWS listed it without its public key, so it cannot be compared with the given key; to use it as it is, run ensure with <name> alone, otherwise choose another name (an existing key pair is never replaced)", platform.ErrInvalidInput, in.Name, region)
+						return fmt.Errorf("%w: key pair %q exists in %s but AWS listed it without its public key, so it cannot be compared with the given key; to use it as it is, run ensure with <name> alone, otherwise choose another name (an existing key pair is never replaced)", platform.ErrInvalidInput, in.Name, target)
 					}
-					return fmt.Errorf("%w: key pair %q already exists in %s with a different public key; choose another name (an existing key pair is never replaced)", platform.ErrInvalidInput, in.Name, region)
+					return fmt.Errorf("%w: key pair %q already exists in %s with a different public key; choose another name (an existing key pair is never replaced)", platform.ErrInvalidInput, in.Name, target)
 				}
 			}
 			kp, err := platform.ResolveKeyPair(cmd.Context(), lister, in)
@@ -506,7 +506,7 @@ func keyHolderAccount(ctx context.Context, rt *app.Runtime, c *client, in platfo
 	}
 	cands := make([]string, 0, len(found))
 	for _, f := range found {
-		cands = append(cands, c.label()+" account "+f.awsProfile+" ("+f.ownerAccount(ctx)+")")
+		cands = append(cands, f.at(c.cov.profile, "").String())
 	}
 	amb := &app.AmbiguousError{What: "the key pair holding the key", Candidates: cands, Hint: "pass --account <aws-profile|account-id> to choose"}
 	return app.OneOf(rt, amb, found, func(f *client) string {

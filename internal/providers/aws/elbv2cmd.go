@@ -83,10 +83,10 @@ type lbScope struct {
 }
 
 func (s *lbScope) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: s.profile, Account: s.c.ownerAccount(context.Background()), Region: s.region}
+	return s.c.at(s.profile, s.region)
 }
 
-func (s *lbScope) where() string { return placeOf(s.c, s.profile, s.region) }
+func (s *lbScope) where() string { return s.target().String() }
 
 // openELBScope opens the account and region of a command: the region of an
 // ARN ref (another --region is a usage error), else --region, else the
@@ -566,7 +566,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				}
 			}
 			var rows []lbRow
-			var where string
+			var where platform.Target
 			var view accountView
 			cached := false
 			if region != "" {
@@ -577,10 +577,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				where = s.where()
-				if s.c.multi() {
-					where = regionWhere(s.profile, s.region)
-				}
+				where = liveAt(ctx, rt, s.c, s.profile, s.region)
 				view = viewOf(ctx, rt, s.profile, s.region)
 				// Every enabled account is asked in --region.
 				if rows, err = sweepAccounts(ctx, s.c, func(ctx context.Context, ac *client) ([]lbRow, error) {
@@ -616,9 +613,9 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					listRegion = profileRegion(rt, profName)
 				}
 				view = viewOf(ctx, rt, profName, listRegion)
-				where = "aws/" + profName
-				if listRegion != "" && !view.multi() {
-					where += "/" + listRegion
+				where = listAt(ctx, rt, profName, "")
+				if !view.multi() {
+					where.Region = listRegion
 				}
 				for _, r := range invRows {
 					var l loadBalancer
@@ -656,9 +653,9 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 			if len(rows) == 0 {
 				rows = []lbRow{}
 				if cached {
-					rt.Infof("load balancers via %s (local inventory)", where)
+					rt.Infof("load balancers %s (local inventory)", where.Via())
 				}
-				rt.Infof("no load balancers via %s", where)
+				rt.Infof("no load balancers%s", rt.Via(where))
 				title = ""
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGridOf(view, rows) })
@@ -1174,7 +1171,7 @@ protection off first, with "update --deletion-protection=false".
 			for _, tg := range tgs {
 				tgNames = append(tgNames, tg.Name)
 			}
-			rt.Infof("load balancer %s in %s", lb.Name, s.where())
+			rt.Infof("load balancer %s%s", lb.Name, rt.Via(s.target()))
 			rt.Infof("  type           %s %s", lb.Type, lb.Scheme)
 			rt.Infof("  dns            %s", lb.DNSName)
 			rt.Infof("  listeners      %d (deleted with it)", len(listeners))

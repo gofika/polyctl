@@ -540,7 +540,7 @@ stays.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("listener %s in %s: %s", listenerName(*l), s.where(), listenerSummary(*l))
+			rt.Infof("listener %s%s: %s", listenerName(*l), rt.Via(s.target()), listenerSummary(*l))
 			change := platform.Change{Resource: listenerName(*l), Action: platform.Deleted, ID: l.ID, Detail: listenerSummary(*l)}
 			if done, err := rt.WouldWrite(s.target(), change); done || err != nil {
 				return err

@@ -115,10 +115,10 @@ account has. The list is read from AWS every time.`),
 			if err != nil {
 				return err
 			}
-			where := "aws/" + prof.Name
+			where := listAt(ctx, rt, prof.Name, "")
 			title := listTitle(len(ps), "CloudFront policy", "CloudFront policies", where, false)
 			if len(ps) == 0 {
-				rt.Infof("no CloudFront policies via %s", where)
+				rt.Infof("no CloudFront policies %s", where.Via())
 				title = ""
 			}
 			out := make([]cfPolicyRow, len(ps))

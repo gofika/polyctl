@@ -94,12 +94,12 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 				case isVolumeID(strings.TrimSpace(volume)) && errors.As(err, &gone):
 					// The snapshots of a deleted volume outlive it: list them
 					// where the inventory last saw the volume.
-					sc, err := scopeOf(ctx, rt, gone.profile, gone.account)
+					sc, err := scopeOf(ctx, rt, gone.at.Profile, gone.at.Account)
 					if err != nil {
 						return err
 					}
 					c = sc.c
-					profile, region, f.VolumeID = gone.profile, gone.region, gone.id
+					profile, region, f.VolumeID = gone.at.Profile, gone.at.Region, gone.id
 				case isVolumeID(strings.TrimSpace(volume)) && errors.Is(err, platform.ErrNotFound):
 					// An id the inventory never knew (a volume deleted long
 					// ago): filter by it in the selected profile's region.
@@ -164,7 +164,7 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 				accounts = append(accounts, awssdk.ToString(s.OwnerId))
 			}
 			if len(rows) == 0 {
-				rt.Infof("no matching snapshots in %s via aws/%s", region, profile)
+				rt.Infof("no matching snapshots %s", listAt(ctx, rt, profile, region).Via())
 			}
 			return rt.Render(rows, func() output.Grid { return view.withAccounts(snapshotListGrid(rows), accounts) })
 		}),

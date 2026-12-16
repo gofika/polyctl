@@ -27,6 +27,8 @@ type dnsPointer struct {
 	// shared says the zone name is in several accounts of the inventory,
 	// so a command must name the one it means.
 	shared bool
+	// at is the place of the record.
+	at platform.Target
 }
 
 // command is the command that deletes the record. A Route 53 alias has no
@@ -59,7 +61,10 @@ func dnsPointers(ctx context.Context, rt *app.Runtime, domain string) ([]dnsPoin
 		if r.Domain == "" || r.Decode(&rec) != nil || platform.NormalizeDomain(rec.Value) != platform.NormalizeDomain(domain) {
 			continue
 		}
-		p := dnsPointer{zone: r.Domain, platform: r.Platform, profile: r.Profile, rec: rec}
+		p := dnsPointer{zone: r.Domain, platform: r.Platform, profile: r.Profile, rec: rec, at: platform.Target{Platform: r.Platform, Profile: r.Profile}}
+		if z, err := db.Get(ctx, inventory.Set{Platform: r.Platform, Profile: r.Profile}, platform.ResZone, r.ParentID); err == nil {
+			p.at = rt.LocateResource(ctx, r.Platform, r.Profile, platform.ResZone, r.ParentID, *z)
+		}
 		zones, err := db.LookupDomain(ctx, []string{r.Domain}, platform.ResZone)
 		if err != nil {
 			return nil, err
@@ -252,7 +257,7 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 	}
 	cert := l.unusedCertificate(ctx, rt)
 
-	rt.Infof("distribution %s in %s", id, l.where())
+	rt.Infof("distribution %s%s", id, rt.Via(l.target()))
 	rt.Infof("  domain       %s", l.d.Domain)
 	rt.Infof("  aliases      %s", joinOrNone(l.d.Aliases))
 	rt.Infof("  origin       %s", orNone(originCell(l.d)))
@@ -305,7 +310,7 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 		return err
 	}
 	for _, p := range records {
-		rt.Infof("%s %s (%s/%s) still points at %s; delete it with: %s", platform.NormalizeDomain(p.rec.Name), p.rec.Type, p.platform, p.profile, l.d.Domain, p.command())
+		rt.Infof("%s %s (%s) still points at %s; delete it with: %s", platform.NormalizeDomain(p.rec.Name), p.rec.Type, p.at, l.d.Domain, p.command())
 	}
 	for _, a := range unknown {
 		base := strings.TrimPrefix(a, "*.")

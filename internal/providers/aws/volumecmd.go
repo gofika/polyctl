@@ -75,13 +75,13 @@ func (l *locatedVolume) account() string {
 }
 
 // where names the place of the volume for messages.
-func (l *locatedVolume) where() string { return placeOf(l.c, l.profile, l.region) }
+func (l *locatedVolume) where() string { return l.target().String() }
 
 func (l *locatedVolume) id() string       { return awssdk.ToString(l.vol.VolumeId) }
 func (l *locatedVolume) state() string    { return string(l.vol.State) }
 func (l *locatedVolume) resource() string { return "volume/" + l.id() }
 func (l *locatedVolume) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: l.profile, Account: l.account(), Region: l.region}
+	return l.c.at(l.profile, l.region)
 }
 
 // reread reads the volume again; on failure it is kept as known.
@@ -120,10 +120,13 @@ func dropVolume(ctx context.Context, rt *app.Runtime, profile, id string) {
 }
 
 // volumeGoneError is a volume the inventory knew that AWS no longer has.
-type volumeGoneError struct{ profile, account, region, id string }
+type volumeGoneError struct {
+	id string
+	at platform.Target
+}
 
 func (e *volumeGoneError) Error() string {
-	return fmt.Sprintf("volume %s is gone from aws/%s/%s", e.id, e.profile, e.region)
+	return fmt.Sprintf("volume %s is gone from %s", e.id, e.at)
 }
 
 func (e *volumeGoneError) Unwrap() error { return platform.ErrNotFound }
@@ -232,12 +235,14 @@ func pickVolumeHit(rt *app.Runtime, ref string, hits []volumeHit) (volumeHit, er
 	}
 	var names, profiles, accounts, regions []string
 	for _, h := range hits {
-		names = append(names, fmt.Sprintf("aws/%s/%s (%s, %s)", h.profile, parentOf(h.v.Account, h.v.Region), h.v.ID, h.v.State))
+		names = append(names, fmt.Sprintf("%s (%s, %s)", rowAt(context.Background(), rt, h.profile, h.v.Account, h.v.Region), h.v.ID, h.v.State))
 		profiles, accounts, regions = append(profiles, h.profile), append(accounts, h.v.Account), append(regions, h.v.Region)
 	}
 	amb := &app.AmbiguousError{What: fmt.Sprintf("volume %q", ref), Candidates: names, Hint: ambiguityHint(profiles, accounts, regions, "")}
 	// The interactive flow asks which one.
-	return app.OneOf(rt, amb, hits, func(h volumeHit) string { return volumeOptionLabel(h.profile, h.v) })
+	return app.OneOf(rt, amb, hits, func(h volumeHit) string {
+		return volumeOptionLabel(rowAt(context.Background(), rt, h.profile, h.v.Account, ""), h.v)
+	})
 }
 
 // volumeMatcher matches inventory volumes by id, or by Name tag; region,
@@ -307,7 +312,7 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 				return nil, first
 			}
 			dropVolume(ctx, rt, profile, ref)
-			return nil, fmt.Errorf("%w: volume %s in aws/%s/%s", platform.ErrNotFound, ref, profile, region)
+			return nil, fmt.Errorf("%w: volume %s in %s", platform.ErrNotFound, ref, scopesAt(ctx, rt, scopes, profile, region))
 		}
 		accounts, err := awsAccounts(rt)
 		if err != nil {
@@ -329,7 +334,7 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 		if err != nil {
 			if errors.Is(err, platform.ErrNotFound) {
 				dropVolume(ctx, rt, h.profile, ref)
-				return nil, &volumeGoneError{profile: h.profile, account: sc.account, region: h.v.Region, id: ref}
+				return nil, &volumeGoneError{id: ref, at: sc.c.at(h.profile, h.v.Region)}
 			}
 			return nil, err
 		}
@@ -367,7 +372,9 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 		hint := ambiguityHint(profiles, accounts, regions, "the volume id")
 		amb := &app.AmbiguousError{What: fmt.Sprintf("volume %q", ref), Candidates: names, Hint: hint}
 		// The interactive flow asks which one.
-		return app.OneOf(rt, amb, found, func(l *locatedVolume) string { return volumeOptionLabel(l.profile, volumeFrom(l.region, l.vol)) })
+		return app.OneOf(rt, amb, found, func(l *locatedVolume) string {
+			return volumeOptionLabel(l.c.at(l.profile, ""), volumeFrom(l.region, l.vol))
+		})
 	case failure != nil:
 		return nil, fmt.Errorf("cannot tell where volume %q is: %w", ref, failure)
 	}
@@ -641,13 +648,13 @@ inventory.`,
 			}
 			rows := append([]volumeRow{}, found...)
 			v := viewOf(ctx, rt, profile, region)
-			where := regionWhere(profile, region)
+			where := liveAt(ctx, rt, c, profile, region)
 			if c.multi() && !explicit {
-				where = "aws/" + profile
+				where.Region = ""
 			}
 			title := ""
 			if len(rows) == 0 {
-				rt.Infof("no matching volumes via %s", where)
+				rt.Infof("no matching volumes %s", where.Via())
 			} else {
 				title = listTitle(len(rows), "volume", "volumes", where, false)
 			}
@@ -697,14 +704,14 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 		rows = append(rows, volumeRowOf(profile, h.v, nil))
 	}
 	slices.SortFunc(rows, func(a, b volumeRow) int { return strings.Compare(a.ID, b.ID) })
-	where := regionWhere(profile, region)
+	where := listAt(ctx, rt, profile, region)
 	if v.multi() {
-		where = "aws/" + profile
+		where.Region = ""
 	}
 	title := listTitle(len(rows), "volume", "volumes", where, true)
 	if len(rows) == 0 {
-		rt.Infof("volumes via %s (local inventory)", where)
-		rt.Infof("no matching volumes via %s", where)
+		rt.Infof("volumes %s (local inventory)", where.Via())
+		rt.Infof("no matching volumes%s", rt.Via(where))
 		title = ""
 	}
 	return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
@@ -766,7 +773,7 @@ while AWS still keeps it: that is how you follow a resize.`,
 				if err != nil {
 					return err
 				}
-				rt.Infof("volume %s via aws/%s/%s (local inventory)", h.v.ID, h.profile, h.v.Region)
+				rt.Infof("volume %s %s (local inventory)", h.v.ID, rowAt(ctx, rt, h.profile, h.v.Account, h.v.Region).Via())
 				d := volumeDetailOf(h.profile, h.v, nil, nil)
 				return rt.Render(d, func() output.Grid { return volumeDetailGrid(d) })
 			}
@@ -966,7 +973,7 @@ tag; a name that a volume of the region already has is refused.`,
 					return err
 				}
 			}
-			target := platform.Target{Platform: platform.AWS, Profile: profile, Region: region}
+			target := c.at(profile, region)
 			sizeSet := cmd.Flags().Changed("size")
 			if snapshot == "" && size <= 0 {
 				// The interactive flow: a completed snapshot of the region,
@@ -1020,7 +1027,7 @@ tag; a name that a volume of the region already has is refused.`,
 				}
 				if len(existing) > 0 {
 					return fmt.Errorf("volume %q already exists in %s (%s, %s): use `polyctl aws ec2 volume get %s`, or choose another name",
-						name, region, awssdk.ToString(existing[0].VolumeId), existing[0].State, awssdk.ToString(existing[0].VolumeId))
+						name, target, awssdk.ToString(existing[0].VolumeId), existing[0].State, awssdk.ToString(existing[0].VolumeId))
 				}
 			}
 			spec.Tags = tags

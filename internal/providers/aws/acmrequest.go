@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gofika/polyctl/internal/app"
-	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -188,7 +187,8 @@ it through them. On Cloudflare they must not be proxied.`),
 				return err
 			}
 			region = c.regionOr(region)
-			target := platform.Target{Platform: platform.AWS, Profile: profile, Region: region, Domain: domain}
+			target := c.at(profile, region)
+			target.Domain = domain
 			resource := "certificate/" + domain
 			desc := strings.Join(append([]string{primary}, names...), ", ") + "; " + alg + "; DNS"
 
@@ -219,9 +219,9 @@ it through them. On Cloudflare they must not be proxied.`),
 					others = append(others, fmt.Sprintf("%s (%s; %s)", e.ID, strings.Join(nameSet(append(have, e.Domain)...), ", "), normalizeKeyAlgorithm(e.KeyAlgorithm)))
 				}
 			}
-			rep := acmRequestReport{Report: platform.Report{Target: target, DryRun: rt.DryRun()}, ValidationRecords: []acmValidationView{}}
+			rep := acmRequestReport{Report: platform.Report{Target: rt.Locate(ctx, target), DryRun: rt.DryRun()}, ValidationRecords: []acmValidationView{}}
 			finish := func(err error) error {
-				if rerr := rt.Render(rep, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+				if rerr := rt.RenderReportAs(rep.Report, rep); rerr != nil && err == nil {
 					err = rerr
 				}
 				return err
@@ -258,7 +258,7 @@ it through them. On Cloudflare they must not be proxied.`),
 				rep.Changes = append(rep.Changes,
 					platform.Change{Resource: resource, Action: platform.WouldCreate, ID: platform.Pending, Detail: desc},
 					platform.Change{Resource: resource + "/validation", Action: platform.Skipped, Detail: "validation record available after request (dry-run)"})
-				rt.Infof("dry run: would create %s (%s)", resource, desc)
+				rt.Infof("dry run: would create %s (%s)%s", resource, desc, rt.Via(target))
 				return finish(nil)
 			}
 			allTags, err := keyPairTags(rt, profile)
@@ -280,7 +280,7 @@ it through them. On Cloudflare they must not be proxied.`),
 			rep.Changes = append(rep.Changes, platform.Change{Resource: resource, Action: platform.Created, ID: arn, Detail: arn + " (" + desc + ")"})
 			storeCert(ctx, rt, profile, platform.Certificate{ID: arn, Region: region, Domain: primary, Names: append([]string{primary}, names...),
 				Status: acmPendingValidation, Type: acmAmazonIssued, KeyAlgorithm: alg})
-			rt.Infof("requested certificate %s (%s) via aws/%s/%s", arn, desc, profile, region)
+			rt.Infof("requested certificate %s (%s)%s", arn, desc, rt.Via(target))
 			cert, werr := c.waitValidationRecords(ctx, region, arn, wait, timeout)
 			if cert != nil {
 				storeCert(ctx, rt, profile, *cert)

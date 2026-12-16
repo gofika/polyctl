@@ -309,6 +309,7 @@ type acmDetail struct {
 	ValidationRecords  *[]acmValidationView `json:"validation_records,omitempty" yaml:"validation_records,omitempty"`
 	Profile            string               `json:"profile" yaml:"profile"`
 	Region             string               `json:"region" yaml:"region"`
+	Account            string               `json:"account_id,omitempty" yaml:"account_id,omitempty"`
 	Cached             bool                 `json:"cached" yaml:"cached"`
 }
 
@@ -316,6 +317,9 @@ func acmDetailOf(profile string, c *platform.Certificate, cached, withRecords bo
 	d := acmDetail{ARN: c.ID, Domain: c.Domain, SANs: c.Names, Status: c.Status, Type: c.Type, KeyAlgorithm: normalizeKeyAlgorithm(c.KeyAlgorithm),
 		Issuer: c.Issuer, CreatedAt: c.CreatedAt, IssuedAt: c.IssuedAt, NotBefore: c.NotBefore, NotAfter: c.NotAfter,
 		RenewalEligibility: c.RenewalEligibility, InUseBy: c.InUseBy, FailureReason: c.FailureReason, Profile: profile, Region: c.Region, Cached: cached}
+	if a, ok := parseACMARN(c.ID); ok {
+		d.Account = a.Account
+	}
 	if d.SANs == nil {
 		d.SANs = []string{}
 	}
@@ -663,7 +667,7 @@ Give several key algorithms or states separated by commas.`),
 				}
 			}
 			var certs []platform.Certificate
-			where := "aws/" + profile
+			where := listAt(ctx, rt, profile, "")
 			cached := false
 			if live {
 				if rt.Flags.Offline {
@@ -679,7 +683,7 @@ Give several key algorithms or states separated by commas.`),
 						return err
 					}
 				} else {
-					where += "/" + regions[0]
+					where.Region = regions[0]
 				}
 				for _, r := range regions {
 					got, err := c.ListCertificates(ctx, platform.CertificateFilter{Region: r, KeyTypes: kt, Statuses: st})
@@ -710,7 +714,7 @@ Give several key algorithms or states separated by commas.`),
 					listRegion = profileRegion(rt, profile)
 				}
 				if !all && listRegion != "" {
-					where += "/" + listRegion
+					where.Region = listRegion
 				}
 				view := viewOf(ctx, rt, profile, listRegion)
 				for _, r := range rows {
@@ -749,13 +753,13 @@ Give several key algorithms or states separated by commas.`),
 				return strings.Compare(a.Domain+"|"+a.Region+"|"+a.ARN, b.Domain+"|"+b.Region+"|"+b.ARN)
 			})
 			// The region is a column of the table, or in its heading when
-			// every certificate shares it: the title names the profile only.
-			title := listTitle(len(rows), "certificate", "certificates", "aws/"+profile, cached)
+			// every certificate shares it: the title names the login only.
+			title := listTitle(len(rows), "certificate", "certificates", listAt(ctx, rt, profile, ""), cached)
 			if len(rows) == 0 {
 				if cached {
-					rt.Infof("certificates via %s (local inventory)", where)
+					rt.Infof("certificates %s (local inventory)", where.Via())
 				}
-				rt.Infof("no certificates via %s", where)
+				rt.Infof("no certificates%s", rt.Via(where))
 				title = ""
 			}
 			v := viewOf(ctx, rt, profile, "")
@@ -858,7 +862,7 @@ of the request, and keep them: ACM renews the certificate through them.`),
 				var names, profiles, accts, regions []string
 				for _, h := range hits {
 					groups[h.profile+"/"+h.account+"/"+h.cert.Region] = true
-					names = append(names, fmt.Sprintf("aws/%s/%s (%s)", h.profile, parentOf(h.account, h.cert.Region), h.cert.ID))
+					names = append(names, fmt.Sprintf("%s (%s)", rowAt(ctx, rt, h.profile, h.account, h.cert.Region), h.cert.ID))
 					profiles, accts, regions = append(profiles, h.profile), append(accts, h.account), append(regions, h.cert.Region)
 				}
 				best := pickCertificate(certsOf(hits))
@@ -874,7 +878,7 @@ of the request, and keep them: ACM renews the certificate through them.`),
 					amb := &app.AmbiguousError{What: "certificate of " + domain, Candidates: names, Hint: ambiguityHint(profiles, accts, regions, "")}
 					// The interactive flow asks which one.
 					h, err := app.OneOf(rt, amb, hits, func(h certHit) string {
-						return certOptionLabel(h.cert, "aws/"+h.profile+"/"+parentOf(h.account, h.cert.Region))
+						return certOptionLabel(h.cert, rowAt(ctx, rt, h.profile, h.account, h.cert.Region).String())
 					})
 					if err != nil {
 						return err

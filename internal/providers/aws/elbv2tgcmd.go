@@ -191,15 +191,15 @@ every time.`,
 				}
 			}
 			slices.SortFunc(kept, func(a, b platform.LBTargetGroup) int { return strings.Compare(a.Name, b.Name) })
-			where := s.where()
+			where := s.target()
 			view := accountView{}
 			if lbID == "" && s.c.multi() {
-				where = regionWhere(s.profile, s.region)
+				where = listAt(ctx, rt, s.profile, s.region)
 				view = viewOf(ctx, rt, s.profile, s.region)
 			}
 			title := ""
 			if len(kept) == 0 {
-				rt.Infof("no target groups in %s", where)
+				rt.Infof("no target groups %s", where.Via())
 			} else {
 				title = listTitle(len(kept), "target group", "target groups", where, false)
 			}
@@ -660,7 +660,7 @@ deleted: change or delete the listener first.`,
 			for _, t := range targets {
 				ts = append(ts, platform.LBTargetSpec{ID: t.ID, Port: t.Port}.String())
 			}
-			rt.Infof("target group %s in %s", tg.Name, s.where())
+			rt.Infof("target group %s%s", tg.Name, rt.Via(s.target()))
 			rt.Infof("  protocol        %s/%d %s", tg.Protocol, tg.Port, tg.TargetType)
 			rt.Infof("  load balancers  %s", joinOrNone(lbs))
 			rt.Infof("  targets         %s", joinOrNone(ts))

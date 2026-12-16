@@ -795,7 +795,11 @@ func (l *locatedDist) waitDeployed(ctx context.Context, rt *app.Runtime, name st
 }
 
 func (l *locatedDist) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: l.profile, Account: l.d.Account}
+	t := l.c.at(l.profile, "")
+	if t.Account == "" {
+		t.Account = l.d.Account
+	}
+	return t
 }
 
 // changeSteps are the steps of a plan that makes the changes with one

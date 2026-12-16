@@ -42,7 +42,7 @@ func TestLBPicks(t *testing.T) {
 	if err := h.run("elbv2", "load-balancer", "get"); err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "site-w01-lb  network  internet-facing  active  vpc-0abc") || !strings.Contains(l, "aws/lab/ap-east-1") {
+	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "site-w01-lb  network  internet-facing  active  vpc-0abc") || !strings.Contains(l, "aws/lab, region ap-east-1") {
 		t.Errorf("labels: %s", l)
 	}
 	h.rt.Picker = prompttest.New(t, prompttest.Abort{})

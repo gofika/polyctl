@@ -34,8 +34,8 @@ func nameOr(name, id string) string {
 
 // instanceOptionLabel: "web-01  i-0abc  running  t3.medium  ap-east-1a
 // 10.0.1.23  198.51.100.7  aws/lab" ("-" for an address it does not have).
-func instanceOptionLabel(in instanceInfo, profile string) string {
-	return prompt.Cells(nameOr(in.Name, in.ID), in.ID, in.State, in.Type, in.AZ, in.PrivateIP, in.PublicIP, "aws/"+profile)
+func instanceOptionLabel(at platform.Target, in instanceInfo) string {
+	return prompt.Cells(nameOr(in.Name, in.ID), in.ID, in.State, in.Type, in.AZ, in.PrivateIP, in.PublicIP, at.String())
 }
 
 // instanceInfoOf decodes an inventory row of an instance; the region falls
@@ -83,7 +83,9 @@ func pickInstanceRef(ctx context.Context, rt *app.Runtime, arg, profile, region,
 			}
 			return keep == nil || keep(in)
 		},
-		Label: func(r inventory.Resource) string { return instanceOptionLabel(instanceInfoOf(r), r.Profile) }})
+		Label: func(r inventory.Resource) string {
+			return instanceOptionLabel(rowAt(ctx, rt, r.Profile, rowAccount(r), ""), instanceInfoOf(r))
+		}})
 }
 
 // instanceArg fills in a missing <name|id> of an instance command in the
@@ -97,7 +99,7 @@ func instanceArg(ctx context.Context, rt *app.Runtime, args []string, region, wh
 
 // locatedLabel shows a live instance found by a lookup: "web-01  i-0abc
 // running  t3.medium  ap-east-1a  10.0.1.23  198.51.100.7
-// aws/lab/ap-east-1" ("-" for an address it does not have).
+// aws/lab, region ap-east-1" ("-" for an address it does not have).
 func locatedLabel(l *locatedInstance) string {
 	az := ""
 	if l.inst.Placement != nil {
@@ -434,13 +436,13 @@ func pickVPC(ctx context.Context, rt *app.Runtime, c *client, region string, mis
 // volumeOptionLabel: "site-data  vol-0222  400 GB  gp3  in-use  ap-east-1a
 // i-0abc as /dev/sdb  aws/lab" ("-" for the attachment of a volume that
 // has none).
-func volumeOptionLabel(profile string, v volumeInfo) string {
+func volumeOptionLabel(at platform.Target, v volumeInfo) string {
 	att := ""
 	for _, a := range v.Attachments {
 		att = a.InstanceID + " as " + a.Device
 		break
 	}
-	return prompt.Cells(nameOr(v.Name, v.ID), v.ID, fmt.Sprintf("%d GB", v.Size), v.Type, v.State, v.AZ, att, "aws/"+profile)
+	return prompt.Cells(nameOr(v.Name, v.ID), v.ID, fmt.Sprintf("%d GB", v.Size), v.Type, v.State, v.AZ, att, at.String())
 }
 
 // pickVolume asks for an EBS volume of the selected AWS accounts in the
@@ -463,7 +465,7 @@ func pickVolume(ctx context.Context, rt *app.Runtime, region, what string, keep 
 		Label: func(r inventory.Resource) string {
 			var v volumeInfo
 			_ = r.Decode(&v)
-			return volumeOptionLabel(r.Profile, v)
+			return volumeOptionLabel(rowAt(ctx, rt, r.Profile, v.Account, ""), v)
 		}})
 	if err != nil {
 		return volumeHit{}, err

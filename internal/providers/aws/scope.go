@@ -146,14 +146,10 @@ type scope struct {
 	c       *client
 }
 
-func (s scope) String() string { return "aws/" + s.profile + " account " + s.label() }
-
-// label names the account of the scope: its profile, else its id.
-func (s scope) label() string {
-	if s.c != nil && s.c.awsProfile != "" && s.c.cov != nil && s.c.cov.src.multi() {
-		return s.c.awsProfile + " (" + s.account + ")"
-	}
-	return s.account
+func (s scope) String() string {
+	t := s.c.at(s.profile, "")
+	t.Account = s.account
+	return t.String()
 }
 
 // awsScopes returns the scopes of the call: every enabled account of every
@@ -189,7 +185,7 @@ func scopesOf(ctx context.Context, rt *app.Runtime, logins []config.AccountRef) 
 		for _, acc := range accounts {
 			ac, err := c.inAccount(ctx, acc.ID)
 			if err != nil {
-				rt.Infof("warning: aws/%s account %s: %v", a.Profile, acc.ID, err)
+				rt.Infof("warning: %s: %v", rowAt(ctx, rt, a.Profile, acc.ID, ""), err)
 				continue
 			}
 			out = append(out, scope{profile: a.Profile, account: acc.ID, c: ac})

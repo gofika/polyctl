@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/inventory"
-	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -46,12 +44,10 @@ func runDistPlan(ctx context.Context, rt *app.Runtime, event string, target plat
 		rep.Changes = []platform.Change{}
 	}
 	finish(&rep)
-	if rerr := rt.Render(rep, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+	if rerr := rt.RenderReportAs(rep.Report, rep); rerr != nil && err == nil {
 		err = rerr
 	}
-	if err != nil && !rep.DryRun && !errors.Is(err, app.ErrUsage) {
-		rt.NotifyFailure(ctx, app.Failure{Event: event + ".failed", Platform: string(target.Platform), Profile: target.Profile, Error: err.Error(), Changes: rep.Changes})
-	}
+	rt.EnsureFailed(ctx, event, rep.Report, err)
 	return err
 }
 

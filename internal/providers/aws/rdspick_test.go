@@ -54,7 +54,7 @@ func TestRDSPicks(t *testing.T) {
 	if v := prompttest.Values(p.Asked[0].Options); v != "db-b.abc123.ap-east-1.rds.amazonaws.com" {
 		t.Errorf("start offered %q", v)
 	}
-	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "db-b  mysql 8.0.36  db.t3.micro  stopped  ap-east-1a  aws/lab/ap-east-1") {
+	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "db-b  mysql 8.0.36  db.t3.micro  stopped  ap-east-1a  aws/lab, region ap-east-1") {
 		t.Errorf("labels: %s", l)
 	}
 

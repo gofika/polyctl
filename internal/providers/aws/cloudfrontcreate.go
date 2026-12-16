@@ -501,7 +501,7 @@ func (n *distCreation) run(ctx context.Context, rt *app.Runtime, wait bool, time
 		}
 	}
 	found := l.d.ID != ""
-	err = runDistPlan(ctx, rt, "aws.cloudfront.distribution.create", platform.Target{Platform: platform.AWS, Profile: n.profile, Account: account}, &plan, func(rep *distReport) {
+	err = runDistPlan(ctx, rt, "aws.cloudfront.distribution.create", l.target(), &plan, func(rep *distReport) {
 		if l.d.ID == "" {
 			return
 		}

@@ -47,23 +47,11 @@ func (l *locatedInstance) name() string {
 func (l *locatedInstance) resource() string { return "instance/" + l.name() }
 
 func (l *locatedInstance) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: l.profile, Account: l.account, Region: l.region}
+	return l.c.at(l.profile, l.region)
 }
 
 // where names the place of the instance for messages.
-func (l *locatedInstance) where() string { return placeOf(l.c, l.profile, l.region) }
-
-// placeOf names the place of a resource of the account of c for messages:
-// "aws/<profile>/<region>", with the account when the login covers
-// several ("aws/<profile>/<account>/<region>").
-func placeOf(c *client, profile, region string) string {
-	if c != nil && c.cov != nil && c.cov.src.multi() {
-		if a := c.ownerAccount(context.Background()); a != "" {
-			return "aws/" + profile + "/" + a + "/" + region
-		}
-	}
-	return "aws/" + profile + "/" + region
-}
+func (l *locatedInstance) where() string { return l.target().String() }
 
 // resolveInstance finds the instance ref names (a Name tag or an instance
 // id) without the user naming the profile or the account. With region,
@@ -873,7 +861,7 @@ A name that an instance of the region already has is refused.`,
 			if region, err = newRegion(ctx, rt, c, prof.Name, region, platform.ResInstance, "instance"); err != nil {
 				return err
 			}
-			target := platform.Target{Platform: platform.AWS, Profile: prof.Name, Region: region}
+			target := c.at(prof.Name, region)
 
 			if name == "" {
 				if name, err = rt.AskInput("<name>", "Name of the new instance", "", func(s string) error {
@@ -886,7 +874,7 @@ A name that an instance of the region already has is refused.`,
 						return err
 					}
 					if live := liveInstances(found); len(live) > 0 {
-						return fmt.Errorf("instance %q already exists in %s (%s)", s, region, awssdk.ToString(live[0].InstanceId))
+						return fmt.Errorf("instance %q already exists in %s (%s)", s, target, awssdk.ToString(live[0].InstanceId))
 					}
 					return nil
 				}); err != nil {
@@ -1246,7 +1234,7 @@ instance is removed, with the key pair polyctl created for it.`),
 						changes = append(changes, *ch)
 					}
 				}
-				rt.Infof("instance %s is already terminated", instanceLabel(l.inst))
+				rt.Infof("instance %s is already terminated%s", instanceLabel(l.inst), rt.Via(target))
 				return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: changes})
 			}
 			vols, verr := l.c.instanceVolumes(ctx, l.region, l.inst)
@@ -1254,7 +1242,7 @@ instance is removed, with the key pair polyctl created for it.`),
 				rt.Infof("warning: cannot list the volumes of %s: %v", l.id(), verr)
 			}
 			root := awssdk.ToString(l.inst.RootDeviceName)
-			rt.Infof("instance %s in aws/%s/%s", l.name(), l.profile, l.region)
+			rt.Infof("instance %s%s", l.name(), rt.Via(target))
 			rt.Infof("  id          %s", l.id())
 			rt.Infof("  type        %s", string(l.inst.InstanceType))
 			rt.Infof("  state       %s", instanceState(l.inst))

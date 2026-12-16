@@ -18,10 +18,10 @@ import (
 )
 
 // dbOptionLabel: "db-prod-01  mysql 8.0.36  db.m5.large  available
-// ap-east-1a  aws/lab/ap-east-1  db-prod-01.abc.rds.amazonaws.com".
-func dbOptionLabel(profile string, d dbInstance) string {
+// ap-east-1a  aws/lab, region ap-east-1  db-prod-01.abc.rds.amazonaws.com".
+func dbOptionLabel(at platform.Target, d dbInstance) string {
 	eng := strings.TrimSpace(d.Engine + " " + d.EngineVersion)
-	return prompt.Cells(d.ID, eng, d.Class, d.Status, d.Zone, "aws/"+profile+"/"+d.Region, d.Endpoint)
+	return prompt.Cells(d.ID, eng, d.Class, d.Status, d.Zone, at.String(), d.Endpoint)
 }
 
 // dbOptions lists the RDS instances of the selected AWS accounts as the
@@ -41,7 +41,7 @@ func pickDB(ctx context.Context, rt *app.Runtime, region, what string, keep func
 		Label: func(r inventory.Resource) string {
 			var d dbInstance
 			_ = r.Decode(&d)
-			return dbOptionLabel(r.Profile, d)
+			return dbOptionLabel(rowAt(ctx, rt, r.Profile, d.Account, d.Region), d)
 		},
 		Value: func(r inventory.Resource) string {
 			var d dbInstance

@@ -523,7 +523,7 @@ func TestKeyPairListEmpty(t *testing.T) {
 	if err := h.run("ec2", "key-pair", "list", "--region", "eu-west-1"); err != nil {
 		t.Fatalf("an empty list is not an error: %v", err)
 	}
-	if strings.TrimSpace(h.stdout.String()) != "[]" || !strings.Contains(h.stderr.String(), "no key pairs in eu-west-1") {
+	if strings.TrimSpace(h.stdout.String()) != "[]" || !strings.Contains(h.stderr.String(), "no key pairs via aws/lab, region eu-west-1\n") {
 		t.Errorf("empty list: stdout %q, stderr %q", h.stdout.String(), h.stderr.String())
 	}
 }

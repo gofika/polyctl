@@ -291,10 +291,10 @@ change to its edge locations, then Deployed.`,
 				return err
 			}
 			slices.SortFunc(ds, func(a, b distribution) int { return strings.Compare(a.name()+"|"+a.ID, b.name()+"|"+b.ID) })
-			where := "aws/" + profile
+			where := listAt(ctx, rt, profile, "")
 			title := listTitle(len(ds), distWhat, distWhat+"s", where, cached)
 			if len(ds) == 0 {
-				rt.Infof("no CloudFront distributions via %s", where)
+				rt.Infof("no CloudFront distributions %s", where.Via())
 				title = ""
 			}
 			out := make([]distView, len(ds))
@@ -383,7 +383,7 @@ WAF and logging.`,
 				if err != nil {
 					return err
 				}
-				rt.Infof("%s %s via aws/%s (local inventory)", distWhat, h.d.ID, h.profile)
+				rt.Infof("%s %s %s (local inventory)", distWhat, h.d.ID, rowAt(ctx, rt, h.profile, h.d.Account, "").Via())
 				d, profile = h.d, h.profile
 			} else {
 				l, err := resolveDist(ctx, rt, name, profile)
