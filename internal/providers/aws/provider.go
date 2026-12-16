@@ -152,13 +152,12 @@ var _ platform.RecordTyper = (*provider)(nil)
 
 var _ platform.OwnerAccounter = (*provider)(nil)
 
-// OwnerAccount is the id of the AWS account that holds a hosted zone or a
-// registered domain: the parent of the row, which a sync sets from sts
-// GetCallerIdentity, else the account of a login that reaches one (console,
+// OwnerAccount is the id of the AWS account that holds a resource: the
+// parent of the row names it, which a sync sets from sts GetCallerIdentity, else the account of a login that reaches one (console,
 // keys).
 func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, parentID string, _ []byte) platform.Owner {
-	if parentID != "" || meta[metaMethod] == methodProfile {
-		return platform.Owner{ID: parentID}
+	if account, _ := locationOf(parentID); account != "" || meta[metaMethod] == methodProfile {
+		return platform.Owner{ID: account}
 	}
 	return platform.Owner{ID: meta[metaAccountID]}
 }

@@ -110,7 +110,7 @@ func TestResolveResourceWith(t *testing.T) {
 	_, err := h.rt.ResolveResourceWith(ctx, look)
 	var amb *app.AmbiguousError
 	if !errors.As(err, &amb) || len(amb.Candidates) != 2 || !strings.Contains(amb.Hint, "--profile") ||
-		amb.Candidates[0] != "namecom/a (z-shared-a)" {
+		amb.Candidates[0] != "namecom/a, id z-shared-a" {
 		t.Fatalf("zero options = %v (%+v)", err, amb)
 	}
 	// Hint and Candidate replace the texts; an empty hint keeps the default.
