@@ -352,3 +352,25 @@ func TestACMGetUsesTheKeyTypesOfEachProfile(t *testing.T) {
 		t.Errorf("detail = %+v", d)
 	}
 }
+
+// What request makes by default is shown by list and get, also with a
+// config.yaml written for another default key algorithm.
+func TestACMListShowsWhatRequestMakes(t *testing.T) {
+	for _, c := range []struct {
+		defaults map[string]any
+		alg      string
+	}{
+		{map[string]any{"default_key_types": []any{"EC_prime256v1", "RSA_2048"}}, "EC_secp384r1"},
+		{map[string]any{"default_key_algorithm": "RSA_4096"}, "RSA_4096"},
+	} {
+		h, _ := newACMHarness(t, app.Flags{}, map[string]any{"acm": c.defaults})
+		h.addCert(&fakeCert{region: "ap-east-1", domain: "example.com", status: acmIssued, keyAlg: c.alg})
+		h.addCert(&fakeCert{region: "ap-east-1", domain: "other.org", status: acmIssued, keyAlg: "EC_secp521r1"})
+		if err := h.run("acm", "certificate", "list"); err != nil || rowDomains(h.listRows()) != "example.com/"+c.alg {
+			t.Errorf("%v: list = %v, %s", c.defaults, err, h.stdout)
+		}
+		if err := h.run("acm", "certificate", "get", "example.com"); err != nil {
+			t.Errorf("%v: get = %v", c.defaults, err)
+		}
+	}
+}

@@ -53,8 +53,10 @@ region, or in --region.`),
 // acmSettings are the defaults.aws.acm keys, with the built-in defaults.
 type acmSettings struct {
 	keyAlgorithm string
-	keyTypes     []string
-	wildcard     bool
+	// keyTypes are those list and get show. They include keyAlgorithm: a
+	// certificate just requested is not one of those left out.
+	keyTypes []string
+	wildcard bool
 }
 
 func acmDefaults(rt *app.Runtime, profile string) (acmSettings, error) {
@@ -80,6 +82,11 @@ func acmDefaults(rt *app.Runtime, profile string) (acmSettings, error) {
 			return s, err
 		}
 		s.keyTypes = kt
+	}
+	// The inventory lacks the other key types: one of them would make every
+	// list ask AWS.
+	if !slices.Contains(s.keyTypes, s.keyAlgorithm) && slices.Contains(acmSyncKeyTypes, s.keyAlgorithm) {
+		s.keyTypes = append(slices.Clone(s.keyTypes), s.keyAlgorithm)
 	}
 	if v, err := cfg.DefaultString(profile, platform.AWS, "acm.wildcard"); err != nil {
 		return s, app.UsageErrf("config.yaml: %v", err)

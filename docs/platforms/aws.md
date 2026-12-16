@@ -339,7 +339,7 @@ Errors: AWS `ValidationError` is exit code 2 (exit code 1 for target registratio
 
 ACM certificates belong to one region of one account. CloudFront uses `us-east-1`; a load balancer uses its own region.
 
-**Key types**: ACM lists only RSA certificates unless key types are named, so `list` and `get` take `--key-type` (repeatable or comma-separated; default `EC_secp384r1,EC_prime256v1,RSA_2048` from `defaults.aws.acm.default_key_types`, each profile with its own). Values: `RSA_1024`, `RSA_2048`, `RSA_3072`, `RSA_4096`, `EC_prime256v1`, `EC_secp384r1`, `EC_secp521r1`, `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`.
+**Key types**: ACM lists only RSA certificates unless key types are named, so `list` and `get` take `--key-type` (repeatable or comma-separated; default `EC_secp384r1,EC_prime256v1,RSA_2048` from `defaults.aws.acm.default_key_types`, each profile with its own; the key algorithm `request` uses by default is always among them). Values: `RSA_1024`, `RSA_2048`, `RSA_3072`, `RSA_4096`, `EC_prime256v1`, `EC_secp384r1`, `EC_secp521r1`, `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`.
 
 P-256 certificates that ACM issued have to go before 2027-03-15: see [Replace a P-256 certificate](#replace-a-p-256-certificate).
 
