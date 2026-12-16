@@ -393,6 +393,22 @@ func TestDistributionCreateInteractive(t *testing.T) {
 	}
 }
 
+// The load balancer chosen as the origin does not say in which login the
+// distribution is created: with several, that is asked.
+func TestDistributionCreateInteractiveAsksForTheProfile(t *testing.T) {
+	h, _, _ := newDistCreateHarness(t, app.Flags{NonInteractiveSet: true})
+	h.addOriginLB("site-lb", "internet-facing", 443)
+	h.addProfile(t)
+	p := prompttest.New(t, prompttest.Label("A load balancer"), prompttest.Label("aws/lab"), "prod")
+	h.rt.Picker = p
+	if err := h.createDist("--no-wait"); err != nil {
+		t.Fatal(err)
+	}
+	if rep := h.distOut(t); rep.Target.Profile != "prod" || rep.Distribution == nil || len(h.cf().dists) != 1 {
+		t.Errorf("report = %+v", rep)
+	}
+}
+
 // At the apex of a zone no CNAME is possible on most platforms.
 func TestAliasDNSAtTheApex(t *testing.T) {
 	h, _, _ := newDistCreateHarness(t, app.Flags{})

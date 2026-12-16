@@ -371,7 +371,7 @@ distribution is deployed, some minutes; --no-wait returns at once.`,
 				return app.ErrOffline
 			}
 			if f.origin == "" {
-				if f.origin, err = askOrigin(ctx, rt); err != nil {
+				if f.origin, err = askOrigin(ctx, rt, true); err != nil {
 					return err
 				}
 			}
