@@ -201,7 +201,7 @@ func (d acmDeployer) Plan(ctx context.Context, acct *platform.DeployAccount, t p
 		if _, err := c.waitImported(ctx, t.Region, arn, cert.Serial); err != nil {
 			return platform.Change{ID: arn}, fmt.Errorf("certificate %s was imported, but reading it back failed: %w", arn, err)
 		}
-		o.Warnf("%s: %s; imported as the new certificate %s: the ARN changed, %s", acct.Profile, why, arn, moveUsers(t, arn))
+		o.Warnf("%s: %s; imported as the new certificate %s: the ARN changed, %s", t.Where(), why, arn, moveUsers(t, arn))
 		return platform.Change{ID: arn, Detail: fmt.Sprintf("new certificate %s (%s): the ARN changed, %s", arn, desc, moveUsers(t, arn))}, nil
 	}
 	// replaced is the change of a target whose certificate an earlier run
@@ -216,7 +216,7 @@ func (d acmDeployer) Plan(ctx context.Context, acct *platform.DeployAccount, t p
 				why, arn, cert.Serial, moveUsers(t, arn))
 		}
 		if t.Attrs["in_use_by"] != "" {
-			o.Warnf("%s: %s", acct.Profile, detail)
+			o.Warnf("%s: %s", t.Where(), detail)
 		}
 		return platform.Change{Action: platform.Skipped, Detail: detail}
 	}
