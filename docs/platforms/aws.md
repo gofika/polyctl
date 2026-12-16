@@ -42,6 +42,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:CreateAccessKey`, `iam:DeleteAccessKey`; for a role or the root user also `iam:GetUser`, `iam:CreateUser`, `iam:TagUser`, `iam:AttachUserPolicy`, and to reuse the IAM user `iam:ListAttachedUserPolicies`, `iam:ListUserPolicies`, `iam:DetachUserPolicy`, `iam:DeleteUserPolicy`, `iam:DeleteUserPermissionsBoundary`, and for a role `iam:GetRole`, `iam:ListAttachedRolePolicies`, `iam:ListRolePolicies`, `iam:GetRolePolicy`, `iam:PutUserPolicy`, `iam:PutUserPermissionsBoundary` | `auth login aws --create-key`, with the console sign-in; `iam:DeleteAccessKey` of the key itself at `auth logout` |
 | `ec2:DescribeSubnets`, `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:CreateTags`, `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:ModifyInstanceAttribute` | opening the login port: `ec2 instance create` (unless `--access=false`) and `ec2 instance access` |
 | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:ListCertificates`, `acm:ImportCertificate` | the `acm certificate` commands |
+| `acm:DeleteCertificate` | `acm certificate delete`, with `acm:DescribeCertificate` and `acm:ListCertificates`; `cert deploy --prune-expired` |
 | `cloudfront:ListDistributions`, `cloudfront:GetDistribution` | the `cloudfront distribution` commands; the first also to sync the `distribution` type |
 | `cloudfront:ListInvalidations`, `cloudfront:GetInvalidation` | the `cloudfront invalidation` commands, with the two above |
 | `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them); the first two also `cloudfront policy list` and the policy flags, the last one an S3 origin |
@@ -128,6 +129,7 @@ aws elbv2 target-group list|get|create|update|delete ...
 aws elbv2 listener list|get|create|update|delete ...
 
 aws acm certificate list|get|request|import ...
+aws acm certificate delete <domain|arn> [--key-type <t>,...] [--region <r>] [--yes]
 
 aws rds instance list|get|create|start|stop|resize|delete|ensure ...
 
@@ -369,6 +371,10 @@ An imported certificate depends on the CA that signed it: Let's Encrypt signs wi
     ```
   - Names ACM refuses (such as under `example.com`) fail with the reason (exit code 1), also when the certificate failed after its records were published. EMAIL validation is not supported.
 - `certificate import <domain>` imports the certificate of the root domain of `<domain>` from the local store (see [Certificates](../commands.md#certificates)), `--staging` from the staging store, or from `--cert-file` (the leaf, or the leaf followed by its chain), `--key-file` (unencrypted; it must belong to the leaf) and `--chain-file`. On a terminal a missing `<domain>` is chosen from the unexpired certificates of the local store, or typed when `--cert-file` is given. An imported certificate of the same domain in the region is **re-imported in place, keeping its ARN**, so load balancers and CloudFront need no change; it is looked for in every profile, and only a new import asks for a profile. The tags of a re-imported certificate stay. `--arn` names the target (its region is used); `--new` imports a new certificate (tagged `polyctl:domain=<domain>`, with the tags of `defaults.aws.tags` and `--tag`), as happens when the domain has no imported certificate in the region. A different key algorithm, an expired certificate or an Amazon-issued target is exit code 1. The same serial number is `unchanged`; with several imported certificates of the domain, one that holds the serial number already is the target (`unchanged`), otherwise they are exit code 5 (a terminal asks which).
+- `certificate delete <domain|arn>` deletes one certificate of any key type, after a confirmation.
+  - A domain is matched as in `get`, but with every key type unless `--key-type` narrows it, and the best of several is never taken: a terminal lists them, and scripts get exit code 5 (pass the ARN, or `--key-type` when the key types differ). The account and region the inventory names are listed live first, so a certificate requested there since the last sync counts. `ML_DSA` certificates are not in the inventory: name them by ARN, or with `--region` and `--key-type`.
+  - A certificate that is in use is not deleted: exit code 1, with the resources ACM lists as using it (`in_use_by` of `certificate get`) and, for each CloudFront distribution, the `cloudfront distribution update` command that gives it another certificate. After such a change ACM may list the old user a little longer: run the delete again.
+  - DNS stays as it is. ACM makes one validation record per domain name and account, so every certificate of the account with that name, in any region, is renewed through the same one. When no other certificate needs the record, it is named with its `polyctl dns delete` command. A certificate that expired or failed does not count. When the certificates of the account cannot be listed, no record is named and a note says why.
 
 ## RDS database instances
 

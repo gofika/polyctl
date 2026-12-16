@@ -21,10 +21,11 @@ import (
 func acmCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "acm",
-		Short: "Manage ACM certificates: list, show, request and import",
+		Short: "Manage ACM certificates: list, request, import and delete",
 		Long: help(docACM,
 			`Manage the certificates of AWS Certificate Manager (ACM): list and show
-them, request a public certificate, or import one you already have.`,
+them, request a public certificate, import one you already have, or
+delete one.`,
 			`Start here:
   polyctl aws acm certificate list              list the certificates
   polyctl aws acm certificate request <domain>  request a certificate
@@ -34,14 +35,15 @@ the certificates of us-east-1, a load balancer those of its own region.`),
 	}
 	c := &cobra.Command{
 		Use:   "certificate",
-		Short: "List, show, request and import ACM certificates",
+		Short: "List, show, request, import and delete ACM certificates",
 		Long: help(docACM,
 			`List and show the certificates of ACM, request a public certificate
-validated through DNS, or import a certificate you already have.`,
+validated through DNS, import a certificate you already have, or delete
+one that nothing uses.`,
 			`A certificate belongs to one region: the commands work in your default
 region, or in --region.`),
 	}
-	c.AddCommand(acmListCmd(rt), acmGetCmd(rt), acmRequestCmd(rt), acmImportCmd(rt))
+	c.AddCommand(acmListCmd(rt), acmGetCmd(rt), acmRequestCmd(rt), acmImportCmd(rt), acmDeleteCmd(rt))
 	cmd.AddCommand(c)
 	return cmd
 }
