@@ -271,13 +271,28 @@ type recordsResult struct {
 	Records []platform.Record `json:"records" yaml:"records"`
 }
 
-// zoneGrid lists zones. The account of a zone is context: it is a column
-// when the zones are of several accounts, and in the heading otherwise.
-func zoneGrid(zones []platform.Zone) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "ACCOUNT", "STATUS", "PLAN", "NAMESERVERS", "ID"}, Empty: "no zones",
-		Context: []string{"ACCOUNT"}, Optional: []string{"PLAN", "NAMESERVERS"}}
+// zoneAccounts are the places of the accounts of the zones of a profile, by
+// account id.
+func zoneAccounts(ctx context.Context, rt *app.Runtime, profile string, zones []platform.Zone) map[string]platform.Target {
+	out := map[string]platform.Target{}
 	for _, z := range zones {
-		g.Rows = append(g.Rows, []string{z.Name, nonEmpty(zoneAccountName(z), zoneAccount(z)), z.Status, output.Str(z.Extra["plan"]), strings.Join(z.Nameservers, ","), z.ID})
+		if acc := zoneAccount(z); out[acc].Platform == "" {
+			t := zoneTarget(ctx, rt, profile, z)
+			t.Domain = ""
+			out[acc] = t
+		}
+	}
+	return out
+}
+
+// zoneGrid lists zones of the accounts at (zoneAccounts). The account of a
+// zone is context: it is a column when the zones are of several accounts,
+// and in the title otherwise.
+func zoneGrid(zones []platform.Zone, at map[string]platform.Target) output.Grid {
+	g := output.Grid{Headers: []string{"NAME", "ACCOUNT", "STATUS", "PLAN", "NAMESERVERS", "ID"}, Empty: "no zones",
+		Context: []string{"ACCOUNT"}, Said: []string{"ACCOUNT"}, Optional: []string{"PLAN", "NAMESERVERS"}}
+	for _, z := range zones {
+		g.Rows = append(g.Rows, []string{z.Name, at[zoneAccount(z)].AccountLabel(), z.Status, output.Str(z.Extra["plan"]), strings.Join(z.Nameservers, ","), z.ID})
 	}
 	return g
 }
@@ -351,9 +366,14 @@ account, or of the one --account names, with the account of each.`,
 				}
 				profile := sc.profile
 				sort.SliceStable(zones, func(i, j int) bool { return zones[i].Name < zones[j].Name })
-				// The accounts are a column, or folded into the heading.
-				title := fmt.Sprintf("%s %s%s", output.Count(len(zones), "zone", "zones"), platform.Target{Platform: platform.Cloudflare, Profile: profile}.Via(), cacheNote(cached))
-				return rt.RenderTitled(title, zoneListResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
+				// Several accounts are a column, one is in the title.
+				at := zoneAccounts(cmd.Context(), rt, profile, zones)
+				place := platform.Target{Platform: platform.Cloudflare, Profile: profile}
+				if len(at) == 1 {
+					place = at[zoneAccount(zones[0])]
+				}
+				title := fmt.Sprintf("%s %s%s", output.Count(len(zones), "zone", "zones"), place.Via(), cacheNote(cached))
+				return rt.RenderTitled(title, zoneListResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones, at) })
 			}),
 		},
 		&cobra.Command{
