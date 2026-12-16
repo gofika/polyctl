@@ -13,7 +13,6 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/cert"
-	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -204,7 +203,8 @@ An expired certificate is refused.`),
 				return err
 			}
 			region = c.regionOr(region)
-			target := platform.Target{Platform: platform.AWS, Profile: profile, Account: c.ownerAccount(ctx), Region: region, Domain: domain}
+			target := c.at(profile, region)
+			target.Domain = domain
 			resource := "certificate/" + domain
 			serial := b.Serial
 			desc := fmt.Sprintf("serial %s, %s, expires %s", serial, alg, b.NotAfter.Format(time.RFC3339))
@@ -280,9 +280,9 @@ An expired certificate is refused.`),
 					}
 				}
 			}
-			rep := acmImportReport{Report: platform.Report{Target: target, DryRun: rt.DryRun()}}
+			rep := acmImportReport{Report: platform.Report{Target: rt.Locate(ctx, target), DryRun: rt.DryRun()}}
 			finish := func(err error) error {
-				if rerr := rt.Render(rep, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+				if rerr := rt.RenderReportAs(rep.Report, rep); rerr != nil && err == nil {
 					err = rerr
 				}
 				return err
@@ -350,7 +350,7 @@ An expired certificate is refused.`),
 			if werr != nil {
 				return finish(fmt.Errorf("certificate %s was imported, but reading it back failed: %w", got, werr))
 			}
-			rt.Infof("%s certificate %s (%s) via aws/%s/%s", ch.Action, got, desc, profile, region)
+			rt.Infof("%s certificate %s (%s)%s", ch.Action, got, desc, rt.Via(target))
 			return finish(nil)
 		},
 	}

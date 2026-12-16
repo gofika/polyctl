@@ -123,9 +123,9 @@ The list is read from AWS every time.`,
 			}
 			title := ""
 			if len(rows) == 0 {
-				rt.Infof("no invalidations of %s via %s", l.d.name(), l.where())
+				rt.Infof("no invalidations of %s %s", l.d.name(), l.target().Via())
 			} else {
-				title = output.Count(len(rows), "invalidation", "invalidations") + " of " + l.d.name() + " via " + l.where()
+				title = output.Count(len(rows), "invalidation", "invalidations") + " of " + l.d.name() + " " + l.target().Via()
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid { return cfInvalidationGrid(rows) })
 		}),

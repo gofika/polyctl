@@ -15,20 +15,23 @@ import (
 // position in every row, "-" stands for a fact a row does not have when a
 // later cell follows, and trailing empty cells are dropped.
 func TestOptionLabelsKeepTheirCells(t *testing.T) {
+	lab := platform.Target{Platform: platform.AWS, Profile: "lab"}
+	labEast := lab
+	labEast.Region = "ap-east-1"
 	exp := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
 	for name, c := range map[string]struct{ got, want string }{
 		"instance without a public address": {
-			instanceOptionLabel(instanceInfo{ID: "i-0abc", Name: "web-01", State: "stopped", Type: "t3.nano", AZ: "ap-east-1a", PrivateIP: "10.0.1.5"}, "lab"),
+			instanceOptionLabel(lab, instanceInfo{ID: "i-0abc", Name: "web-01", State: "stopped", Type: "t3.nano", AZ: "ap-east-1a", PrivateIP: "10.0.1.5"}),
 			"web-01  i-0abc  stopped  t3.nano  ap-east-1a  10.0.1.5  -  aws/lab"},
 		"instance without a name": {
-			instanceOptionLabel(instanceInfo{ID: "i-0abc", State: "running", Type: "t3.nano", AZ: "ap-east-1a", PrivateIP: "10.0.1.5", PublicIP: "198.51.100.7"}, "lab"),
+			instanceOptionLabel(lab, instanceInfo{ID: "i-0abc", State: "running", Type: "t3.nano", AZ: "ap-east-1a", PrivateIP: "10.0.1.5", PublicIP: "198.51.100.7"}),
 			"i-0abc  i-0abc  running  t3.nano  ap-east-1a  10.0.1.5  198.51.100.7  aws/lab"},
 		"attached volume": {
-			volumeOptionLabel("lab", volumeInfo{ID: "vol-0222", Name: "site-data", Size: 400, Type: "gp3", State: "in-use", AZ: "ap-east-1a",
+			volumeOptionLabel(lab, volumeInfo{ID: "vol-0222", Name: "site-data", Size: 400, Type: "gp3", State: "in-use", AZ: "ap-east-1a",
 				Attachments: []volumeAttachment{{InstanceID: "i-0abc", Device: "/dev/sdb"}}}),
 			"site-data  vol-0222  400 GB  gp3  in-use  ap-east-1a  i-0abc as /dev/sdb  aws/lab"},
 		"unattached volume": {
-			volumeOptionLabel("lab", volumeInfo{ID: "vol-0333", Name: "orphan", Size: 8, Type: "gp2", State: "available", AZ: "ap-east-1a"}),
+			volumeOptionLabel(lab, volumeInfo{ID: "vol-0333", Name: "orphan", Size: 8, Type: "gp2", State: "available", AZ: "ap-east-1a"}),
 			"orphan  vol-0333  8 GB  gp2  available  ap-east-1a  -  aws/lab"},
 		"subnet without a count of free addresses": {
 			subnetLabel(ec2types.Subnet{SubnetId: awssdk.String("subnet-0def"), AvailabilityZone: awssdk.String("ap-east-1a"),
@@ -45,8 +48,8 @@ func TestOptionLabelsKeepTheirCells(t *testing.T) {
 			snapshotOptionLabel(ec2types.Snapshot{SnapshotId: awssdk.String("snap-0aaa"), VolumeSize: awssdk.Int32(400), Description: awssdk.String("before  upgrade")}),
 			"snap-0aaa  snap-0aaa  400 GB  -  before upgrade"},
 		"load balancer without a VPC": {
-			lbOptionLabel("lab", loadBalancer{Name: "site-lb", Type: "network", Scheme: "internal", State: "active", DNSName: "site-lb.elb.amazonaws.com", Region: "ap-east-1"}),
-			"site-lb  network  internal  active  -  site-lb.elb.amazonaws.com  aws/lab/ap-east-1"},
+			lbOptionLabel(labEast, loadBalancer{Name: "site-lb", Type: "network", Scheme: "internal", State: "active", DNSName: "site-lb.elb.amazonaws.com", Region: "ap-east-1"}),
+			"site-lb  network  internal  active  -  site-lb.elb.amazonaws.com  aws/lab, region ap-east-1"},
 		"target group without a target type": {
 			tgOptionLabel(platform.LBTargetGroup{Name: "web-80", Protocol: "TCP", Port: 80, VPC: "vpc-0abc"}),
 			"web-80  TCP:80  -  vpc-0abc"},
@@ -54,14 +57,14 @@ func TestOptionLabelsKeepTheirCells(t *testing.T) {
 			sgOptionLabel(platform.SecurityGroup{ID: "sg-0abc", Name: "web", Description: "test group"}),
 			"web  sg-0abc  -  0 rules  test group"},
 		"database without a zone": {
-			dbOptionLabel("lab", dbInstance{ID: "db-b", Engine: "mysql", EngineVersion: "8.0.36", Class: "db.t3.micro", Status: "creating", Region: "ap-east-1"}),
-			"db-b  mysql 8.0.36  db.t3.micro  creating  -  aws/lab/ap-east-1"},
+			dbOptionLabel(labEast, dbInstance{ID: "db-b", Engine: "mysql", EngineVersion: "8.0.36", Class: "db.t3.micro", Status: "creating", Region: "ap-east-1"}),
+			"db-b  mysql 8.0.36  db.t3.micro  creating  -  aws/lab, region ap-east-1"},
 		"certificate of one name that is in use": {
 			certOptionLabel(platform.Certificate{ID: "arn:1", Domain: "example.com", Names: []string{"example.com"}, Status: "ISSUED", KeyAlgorithm: "EC-secp384r1", NotAfter: &exp, InUse: true}),
 			"example.com  -  ISSUED  EC_secp384r1  expires 2027-03-01  in use  arn:1"},
 		"pending certificate of an account": {
-			certOptionLabel(platform.Certificate{ID: "arn:2", Domain: "example.org", Names: []string{"example.org", "a.example.org", "b.example.org"}, Status: "PENDING_VALIDATION"}, "aws/lab/ap-east-1"),
-			"example.org  +2 names  PENDING_VALIDATION  -  -  -  arn:2  aws/lab/ap-east-1"},
+			certOptionLabel(platform.Certificate{ID: "arn:2", Domain: "example.org", Names: []string{"example.org", "a.example.org", "b.example.org"}, Status: "PENDING_VALIDATION"}, "aws/lab, region ap-east-1"),
+			"example.org  +2 names  PENDING_VALIDATION  -  -  -  arn:2  aws/lab, region ap-east-1"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", name, c.got, c.want)
@@ -103,7 +106,7 @@ func TestCertificateLabelsShowWhatTellsThemApart(t *testing.T) {
 			Names: []string{"example.com", "a.example.com", "b.example.com"}, Status: "ISSUED", NotAfter: &exp, InUse: inUse}
 	}
 	used, free := cert("11111111-2222-3333-4444-555555555555", true), cert("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", false)
-	for name, where := range map[string][]string{"one region": nil, "several accounts": {"aws/lab/ap-east-1"}} {
+	for name, where := range map[string][]string{"one region": nil, "several accounts": {"aws/lab, region ap-east-1"}} {
 		a, b := shown(certOptionLabel(used, where...)), shown(certOptionLabel(free, where...))
 		if !strings.Contains(a, "  in use") || a == b {
 			t.Errorf("%s: the mark of a certificate in use is not shown:\n%q\n%q", name, a, b)

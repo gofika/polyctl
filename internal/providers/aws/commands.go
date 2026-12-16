@@ -242,18 +242,27 @@ func resolveZone(ctx context.Context, rt *app.Runtime, arg string) (*platform.Zo
 	if looksLikeZoneID(arg) {
 		return c.GetZone(ctx, arg)
 	}
-	return nil, fmt.Errorf("%w: hosted zone %q in profile %s", platform.ErrNotFound, arg, prof.Name)
+	return nil, fmt.Errorf("%w: hosted zone %q in %s", platform.ErrNotFound, arg, rt.Locate(ctx, c.at(prof.Name, "")))
 }
 
 type zoneResult struct {
-	Profile string          `json:"profile" yaml:"profile"`
-	Cached  bool            `json:"cached" yaml:"cached"`
-	Zones   []platform.Zone `json:"zones" yaml:"zones"`
+	platform.Held `yaml:",inline"`
+
+	Cached bool            `json:"cached" yaml:"cached"`
+	Zones  []platform.Zone `json:"zones" yaml:"zones"`
+	// held are the login and the account of each zone.
+	held []platform.Held
 }
 
 // ListRows gives the rows of the list (output.Listed): a list prints
-// them, each with its profile and the other fields of the result.
-func (r zoneResult) ListRows() any { return r.Zones }
+// them, each with its login and account and the other fields of the result.
+func (r zoneResult) ListRows() any {
+	rows := make([]zoneDetail, len(r.Zones))
+	for i := range r.Zones {
+		rows[i] = zoneDetail{Zone: &r.Zones[i], Held: r.held[i]}
+	}
+	return rows
+}
 
 func zoneGrid(zones []platform.Zone) output.Grid {
 	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "RECORDS", "NAMESERVERS"}, Empty: "no hosted zones", Optional: []string{"NAMESERVERS"}}
@@ -268,8 +277,15 @@ func zoneKV(z *platform.Zone) output.Grid {
 		"COMMENT", output.Str(z.Extra["comment"]), "NAMESERVERS", strings.Join(z.Nameservers, ","))
 }
 
+// zoneDetail is one hosted zone with the login and the account it is in.
+type zoneDetail struct {
+	*platform.Zone `yaml:",inline"`
+	platform.Held  `yaml:",inline"`
+}
+
 type recordResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Zone    *platform.Zone    `json:"zone" yaml:"zone"`
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Records []platform.Record `json:"records" yaml:"records"`
@@ -369,7 +385,8 @@ records and nameservers.`,
 			if err != nil {
 				return err
 			}
-			res := zoneResult{Profile: profName, Cached: cached, Zones: make([]platform.Zone, 0, len(rows))}
+			at := listAt(cmd.Context(), rt, profName, "")
+			res := zoneResult{Held: at.Held(), Cached: cached, Zones: make([]platform.Zone, 0, len(rows))}
 			view := viewOf(cmd.Context(), rt, profName, "")
 			var accounts []string
 			for _, r := range rows {
@@ -382,11 +399,12 @@ records and nameservers.`,
 					continue
 				}
 				res.Zones = append(res.Zones, z)
+				res.held = append(res.held, rowAt(cmd.Context(), rt, profName, account, "").Held())
 				accounts = append(accounts, account)
 			}
 			title := ""
 			if len(res.Zones) > 0 {
-				title = listTitle(len(res.Zones), "hosted zone", "hosted zones", "aws/"+profName, cached)
+				title = listTitle(len(res.Zones), "hosted zone", "hosted zones", at, cached)
 			}
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(zoneGrid(res.Zones), accounts) })
 		}),
@@ -422,16 +440,22 @@ nameservers.`,
 			if rt.Flags.Offline && z.Name == "" {
 				return fmt.Errorf("%w: hosted zone %q is not in the local inventory (run `polyctl sync --platform aws` when online)", platform.ErrNotFound, args[0])
 			}
+			profName, err := rt.ProfileFor(platform.AWS)
+			if err != nil {
+				return err
+			}
+			var c *client
 			if !rt.Flags.Offline {
-				c, _, err := openClient(cmd.Context(), rt)
-				if err != nil {
+				if c, _, err = openClient(cmd.Context(), rt); err != nil {
 					return err
 				}
 				if z, err = c.GetZone(cmd.Context(), z.ID); err != nil {
 					return err
 				}
 			}
-			return rt.Render(z, func() output.Grid { return zoneKV(z) })
+			at := zoneAt(cmd.Context(), rt, c, profName, z)
+			rt.Infof("zone %s %s%s", z.Name, at.Via(), cacheNote(c == nil))
+			return rt.Render(zoneDetail{Zone: z, Held: at.Held()}, func() output.Grid { return zoneKV(z) })
 		},
 	}
 }
@@ -469,11 +493,13 @@ type. The SET column is the set identifier of a routing-policy set.`,
 				return err
 			}
 			set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResDNSRecord, Scope: z.ID}
+			var live *client
 			rows, cached, err := rt.EnsureSet(cmd.Context(), set, func(ctx context.Context) ([]platform.Resource, error) {
 				c, _, err := openClient(ctx, rt)
 				if err != nil {
 					return nil, err
 				}
+				live = c
 				recs, err := c.ListRecords(ctx, z.ID)
 				if err != nil {
 					return nil, err
@@ -504,10 +530,9 @@ type. The SET column is the set identifier of a routing-policy set.`,
 				recs = f
 			}
 			sortRecords(recs)
-			if cached {
-				rt.Infof("zone %s via aws/%s (local inventory)", z.Name, profName)
-			}
-			return rt.Render(recordResult{Profile: profName, Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			at := zoneAt(cmd.Context(), rt, live, profName, z)
+			rt.Infof("zone %s %s%s", orID(z), at.Via(), cacheNote(cached))
+			return rt.Render(recordResult{Held: at.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")
@@ -616,7 +641,7 @@ The set keeps its routing policy; this command cannot create one.`,
 				values[i] = v.ZoneValue()
 			}
 			fqdn := platform.FQDN(in.Name, z.Name)
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.AWS, Profile: prof.Name, Domain: z.Name}, platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Updated, Detail: "set to " + strings.Join(values, ",")}); done || err != nil {
+			if done, err := rt.WouldWrite(zoneAt(cmd.Context(), rt, c, prof.Name, z), platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Updated, Detail: "set to " + strings.Join(values, ",")}); done || err != nil {
 				return err
 			}
 			recs, err := c.ReplaceSet(cmd.Context(), z.ID, fqdn, typ, setID, values, ttl)
@@ -632,8 +657,9 @@ The set keeps its routing policy; this command cannot create one.`,
 				return err
 			}
 			syncRecordRows(cmd.Context(), rt, prof.Name, z, fqdn, typ, recs)
-			rt.Infof("upserted %s %s (%d value(s)) in zone %s via aws/%s", fqdn, strings.ToUpper(typ), len(values), z.Name, prof.Name)
-			return rt.Render(recordResult{Profile: prof.Name, Zone: z, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			at := zoneAt(cmd.Context(), rt, c, prof.Name, z)
+			rt.Infof("set %s %s to %s in zone %s%s", fqdn, strings.ToUpper(typ), strings.Join(values, ", "), z.Name, rt.Via(at))
+			return rt.Render(recordResult{Held: at.Held(), Zone: z, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
 	app.FormerRecordFlags(cmd, true)
@@ -773,13 +799,13 @@ scripts that needs --yes (exit code 2 without it).`),
 			if setID != "" {
 				detail += " (set identifier " + setID + ")"
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.AWS, Profile: prof.Name, Domain: z.Name}, platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Deleted, Detail: detail}); done || err != nil {
+			if done, err := rt.WouldWrite(zoneAt(cmd.Context(), rt, c, prof.Name, z), platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Deleted, Detail: detail}); done || err != nil {
 				return err
 			}
 			// A record set is one object here: there is no way to delete one
 			// of its values only, so the confirmation names none.
 			cur := recordsFromSet(zoneID(z.ID), *rs)
-			if err := rt.ConfirmRecordDelete(cmd.Context(), app.RecordDelete{Records: recordGrid(cur),
+			if err := rt.ConfirmRecordDelete(cmd.Context(), app.RecordDelete{Target: zoneAt(cmd.Context(), rt, c, prof.Name, z), Records: recordGrid(cur),
 				Question: fmt.Sprintf("Delete the %s record set of %s (%d value(s))?", strings.ToUpper(typ), platform.NormalizeDomain(fqdn), len(cur)),
 				Refusal:  fmt.Sprintf("delete the %s record set of %s", strings.ToUpper(typ), platform.NormalizeDomain(fqdn))}); err != nil {
 				return err
@@ -789,8 +815,9 @@ scripts that needs --yes (exit code 2 without it).`),
 				return err
 			}
 			syncRecordRows(cmd.Context(), rt, prof.Name, z, fqdn, typ, nil)
-			rt.Infof("deleted %s %s (%d value(s)) from zone %s via aws/%s", fqdn, strings.ToUpper(typ), len(recs), z.Name, prof.Name)
-			return rt.Render(recordResult{Profile: prof.Name, Zone: z, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			at := zoneAt(cmd.Context(), rt, c, prof.Name, z)
+			rt.Infof("deleted %s %s (%d value(s)) from zone %s%s", fqdn, strings.ToUpper(typ), len(recs), z.Name, rt.Via(at))
+			return rt.Render(recordResult{Held: at.Held(), Zone: z, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
 	cmd.Flags().String("type", "", "record type")
@@ -841,14 +868,23 @@ func nameOrApex(name string) string {
 // ----------------------------------------------------- route53domains
 
 type domainResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Domains []platform.Domain `json:"domains" yaml:"domains"`
+	// held are the login and the account of each domain.
+	held []platform.Held
 }
 
 // ListRows gives the rows of the list (output.Listed): a list prints
-// them, each with its profile and the other fields of the result.
-func (r domainResult) ListRows() any { return r.Domains }
+// them, each with its login and account and the other fields of the result.
+func (r domainResult) ListRows() any {
+	rows := make([]domainDetail, len(r.Domains))
+	for i := range r.Domains {
+		rows[i] = domainDetail{Domain: &r.Domains[i], Held: r.held[i]}
+	}
+	return rows
+}
 
 func domainGrid(domains []platform.Domain) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "EXPIRES", "AUTO_RENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no registered domains",
@@ -892,9 +928,17 @@ replace them.`),
 	return cmd
 }
 
+// domainDetail is one registered domain with the login and the account it
+// is in.
+type domainDetail struct {
+	*platform.Domain `yaml:",inline"`
+	platform.Held    `yaml:",inline"`
+}
+
 // nameserversResult is the output of `aws route53domains ns get`.
 type nameserversResult struct {
-	Profile     string   `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Cached      bool     `json:"cached" yaml:"cached"`
 	Domain      string   `json:"domain" yaml:"domain"`
 	Nameservers []string `json:"nameservers" yaml:"nameservers"`
@@ -920,14 +964,14 @@ func nsGetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			var d *platform.Domain
+			var c *client
 			cached := rt.Flags.Offline
 			if cached {
 				if d, err = cachedDomain(cmd.Context(), rt, profName, args[0]); err != nil {
 					return err
 				}
 			} else {
-				c, _, err := openClient(cmd.Context(), rt)
-				if err != nil {
+				if c, _, err = openClient(cmd.Context(), rt); err != nil {
 					return err
 				}
 				if d, err = c.GetDomain(cmd.Context(), args[0]); err != nil {
@@ -935,7 +979,9 @@ func nsGetCmd(rt *app.Runtime) *cobra.Command {
 				}
 				storeDomain(cmd.Context(), rt, profName, d)
 			}
-			res := nameserversResult{Profile: profName, Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
+			at := domainAt(cmd.Context(), rt, c, profName, d)
+			rt.Infof("nameservers of %s %s%s", d.Name, at.Via(), cacheNote(cached))
+			res := nameserversResult{Held: at.Held(), Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
 				for _, n := range d.Nameservers {
@@ -978,7 +1024,8 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			if err != nil {
 				return err
 			}
-			res := domainResult{Profile: profName, Cached: cached, Domains: make([]platform.Domain, 0, len(rows))}
+			at := listAt(cmd.Context(), rt, profName, "")
+			res := domainResult{Held: at.Held(), Cached: cached, Domains: make([]platform.Domain, 0, len(rows))}
 			view := viewOf(cmd.Context(), rt, profName, "")
 			var accounts []string
 			for _, r := range rows {
@@ -991,11 +1038,12 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 					continue
 				}
 				res.Domains = append(res.Domains, d)
+				res.held = append(res.held, rowAt(cmd.Context(), rt, profName, account, "").Held())
 				accounts = append(accounts, account)
 			}
 			title := ""
 			if len(res.Domains) > 0 {
-				title = listTitle(len(res.Domains), "registered domain", "registered domains", "aws/"+profName, cached)
+				title = listTitle(len(res.Domains), "registered domain", "registered domains", at, cached)
 			}
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(domainGrid(res.Domains), accounts) })
 		}),
@@ -1059,13 +1107,13 @@ registrar.`,
 				return err
 			}
 			var d *platform.Domain
+			var c *client
 			if rt.Flags.Offline {
 				if d, err = cachedDomain(cmd.Context(), rt, profName, args[0]); err != nil {
 					return err
 				}
 			} else {
-				c, _, err := openClient(cmd.Context(), rt)
-				if err != nil {
+				if c, _, err = openClient(cmd.Context(), rt); err != nil {
 					return err
 				}
 				if d, err = c.GetDomain(cmd.Context(), args[0]); err != nil {
@@ -1073,7 +1121,9 @@ registrar.`,
 				}
 				storeDomain(cmd.Context(), rt, profName, d)
 			}
-			return rt.Render(d, func() output.Grid { return domainKV(d) })
+			at := domainAt(cmd.Context(), rt, c, profName, d)
+			rt.Infof("domain %s %s%s", d.Name, at.Via(), cacheNote(c == nil))
+			return rt.Render(domainDetail{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -1114,13 +1164,22 @@ func nsSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			name := platform.NormalizeDomain(args[0])
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.AWS, Profile: prof.Name, Domain: name}, app.NameserverChange(name, ns)); done || err != nil {
+			at := domainAt(cmd.Context(), rt, c, prof.Name, &platform.Domain{Name: name})
+			if at.Account == "" {
+				// The row of the inventory names the account, when there is one.
+				if row, err := cachedDomain(cmd.Context(), rt, prof.Name, name); err == nil {
+					at = domainAt(cmd.Context(), rt, c, prof.Name, row)
+				}
+			}
+			if done, err := rt.WouldWrite(at, app.NameserverChange(name, ns)); done || err != nil {
 				return err
 			}
 			if err := c.SetNameservers(cmd.Context(), name, ns); err != nil {
 				return err
 			}
-			rt.Infof("nameservers of %s set to %s via aws/%s", name, strings.Join(ns, ","), prof.Name)
+			// SetNameservers found the account that holds the domain.
+			at = domainAt(cmd.Context(), rt, c, prof.Name, &platform.Domain{Name: name})
+			rt.Infof("nameservers of %s set to %s%s", name, strings.Join(ns, ","), rt.Via(at))
 			d, err := c.GetDomain(cmd.Context(), name)
 			if err != nil {
 				rt.Infof("note: could not re-read the domain: %v", err)
@@ -1128,7 +1187,7 @@ func nsSetCmd(rt *app.Runtime) *cobra.Command {
 			} else {
 				storeDomain(cmd.Context(), rt, prof.Name, d)
 			}
-			return rt.Render(d, func() output.Grid { return domainKV(d) })
+			return rt.Render(domainDetail{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 	return cmd
@@ -1147,25 +1206,28 @@ type instanceResult struct {
 // them, each with its profile and the other fields of the result.
 func (r instanceResult) ListRows() any { return r.Instances }
 
-// listTitle is the title of a list table, "3 volumes via
-// aws/acme/us-east-1": what the rows are, how many, and the account (and
-// region) they were read from, with "(local inventory)" when the inventory
+// listTitle is the title of a list table, "3 volumes via aws/acme, region
+// us-east-1": what the rows are, how many, and the place they were read
+// from (listAt), with "(local inventory)" when the inventory
 // answered.
-func listTitle(n int, one, many, where string, cached bool) string {
-	title := output.Count(n, one, many) + " via " + where
-	if cached {
-		title += " (local inventory)"
-	}
-	return title
+func listTitle(n int, one, many string, where platform.Target, cached bool) string {
+	return output.Count(n, one, many) + " " + where.Via() + cacheNote(cached)
 }
 
-// regionWhere is "aws/<profile>/<region>", or "aws/<profile>" when the
-// region is not known.
-func regionWhere(profile, region string) string {
-	if region == "" {
-		return "aws/" + profile
+// cacheNote marks the status line of an answer of the inventory.
+func cacheNote(cached bool) string {
+	if cached {
+		return " (local inventory)"
 	}
-	return "aws/" + profile + "/" + region
+	return ""
+}
+
+// orID is the name of a zone, or its id when the name is not known.
+func orID(z *platform.Zone) string {
+	if z.Name != "" {
+		return z.Name
+	}
+	return z.ID
 }
 
 func instanceGrid(instances []instanceInfo) output.Grid {
@@ -1275,13 +1337,13 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 					return err
 				}
 				v := viewOf(cmd.Context(), rt, profName, res.Region)
-				where := regionWhere(profName, res.Region)
+				where := liveAt(cmd.Context(), rt, c, profName, res.Region)
 				if c.multi() && region == "" {
-					where = "aws/" + profName
+					where.Region = ""
 				}
 				title := ""
 				if len(res.Instances) == 0 {
-					rt.Infof("no matching instances via %s", where)
+					rt.Infof("no matching instances %s", where.Via())
 				} else {
 					title = listTitle(len(res.Instances), "instance", "instances", where, false)
 				}
@@ -1326,9 +1388,9 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				}
 				res.Instances = append(res.Instances, i)
 			}
-			where := regionWhere(profName, res.Region)
+			where := listAt(cmd.Context(), rt, profName, res.Region)
 			if v.multi() {
-				where = "aws/" + profName
+				where.Region = ""
 			}
 			// The same title whether the inventory or the platform answered;
 			// an empty answer of the platform is the Empty text alone.
@@ -1424,7 +1486,7 @@ an instance that is stopped already is reported unchanged.`,
 				return err
 			}
 			if action == "stop" {
-				ok, cerr := rt.Confirm(ctx, fmt.Sprintf("Stop instance %s (%s)? It is unavailable until it is started again.", label, cur), false)
+				ok, cerr := rt.Confirm(ctx, fmt.Sprintf("Stop instance %s (%s, %s)? It is unavailable until it is started again.", label, l.where(), cur), false)
 				if cerr != nil {
 					return cerr
 				}
@@ -1446,7 +1508,7 @@ an instance that is stopped already is reported unchanged.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("%s of %s requested via aws/%s (was %s)", action, label, l.profile, cur)
+			rt.Infof("%s of %s requested%s (was %s)", action, label, rt.Via(target), cur)
 			if wait {
 				in, err := l.c.waitInstanceState(ctx, l.region, l.id(), l.name(), want, timeout)
 				if err != nil {

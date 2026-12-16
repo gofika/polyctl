@@ -114,8 +114,8 @@ detached first.`,
 			l.store(ctx, rt)
 			target := l.target()
 			if l.profile != li.profile || l.region != li.region {
-				return fmt.Errorf("volume %s is in aws/%s/%s and instance %s in aws/%s/%s: EBS volumes attach only within one account and region",
-					l.id(), l.profile, l.region, instanceLabel(li.inst), li.profile, li.region)
+				return fmt.Errorf("volume %s is in %s; instance %s is in %s: EBS volumes attach only within one account and region",
+					l.id(), target, instanceLabel(li.inst), li.where())
 			}
 			instAZ := ""
 			if li.inst.Placement != nil {
@@ -309,7 +309,7 @@ volume whose normal detach is stuck; it can lose data.`),
 			} else {
 				rt.Verbosef("read instance %s: %v", instID, err)
 			}
-			rt.Infof("volume %s in aws/%s/%s", volumeLabel(l.vol), l.profile, l.region)
+			rt.Infof("volume %s%s", volumeLabel(l.vol), rt.Via(target))
 			rt.Infof("  attached to  %s as %s (%s)", instLabel, dev, a.State)
 			rt.Infof("Unmount the volume inside the instance first: detaching a mounted file system can corrupt it.")
 			if force {
@@ -395,8 +395,8 @@ first.`),
 			if err != nil {
 				var gone *volumeGoneError
 				if errors.As(err, &gone) {
-					rt.Infof("volume %s is deleted already", gone.id)
-					return rt.RenderReport(platform.Report{Target: platform.Target{Platform: platform.AWS, Profile: gone.profile, Account: gone.account, Region: gone.region},
+					rt.Infof("volume %s is deleted already%s", gone.id, rt.Via(gone.at))
+					return rt.RenderReport(platform.Report{Target: gone.at,
 						DryRun: rt.DryRun(), Changes: []platform.Change{{Resource: "volume/" + gone.id, Action: platform.Unchanged, ID: gone.id, Detail: "deleted already"}}})
 				}
 				return err
@@ -417,7 +417,7 @@ first.`),
 					l.id(), where, l.id())
 			}
 			snaps, serr := l.c.listSnapshots(ctx, l.region, snapshotFilters{VolumeID: l.id()})
-			rt.Infof("volume %s in aws/%s/%s", volumeLabel(l.vol), l.profile, l.region)
+			rt.Infof("volume %s%s", volumeLabel(l.vol), rt.Via(target))
 			rt.Infof("  size           %dGB %s", awssdk.ToInt32(l.vol.Size), l.vol.VolumeType)
 			rt.Infof("  zone           %s", awssdk.ToString(l.vol.AvailabilityZone))
 			rt.Infof("  state          %s", l.state())

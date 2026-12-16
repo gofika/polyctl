@@ -379,7 +379,7 @@ func pickInScopes[T any](ctx context.Context, rt *app.Runtime, region string, ch
 			}
 			byKey[key] = picked{sc: sc, value: o.Value}
 			if len(scopes) > 1 {
-				o.Label = prompt.Cells(o.Label, placeOf(sc.c, sc.profile, r))
+				o.Label = prompt.Cells(o.Label, sc.c.at(sc.profile, r).String())
 			}
 			o.Value = key
 			ch.Options = append(ch.Options, o)

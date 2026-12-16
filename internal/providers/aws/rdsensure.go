@@ -238,7 +238,7 @@ In scripts:
 					Label: func(r inventory.Resource) string {
 						var d dbInstance
 						_ = r.Decode(&d)
-						return dbOptionLabel(r.Profile, d)
+						return dbOptionLabel(rowAt(ctx, rt, r.Profile, d.Account, d.Region), d)
 					},
 					Value: func(r inventory.Resource) string {
 						var d dbInstance
@@ -328,10 +328,7 @@ In scripts:
 			default:
 				final = fmt.Errorf("%s (first error: %s)", summary, firstErrText(err))
 			}
-			if !rep.DryRun {
-				rt.NotifyFailure(ctx, app.Failure{Event: "aws.rds.instance.ensure.failed", Platform: string(platform.AWS), Profile: target.Profile,
-					Error: final.Error(), Changes: rep.Changes})
-			}
+			rt.EnsureFailed(ctx, "aws.rds.instance.ensure", rep, final)
 			return final
 		},
 	}
@@ -360,8 +357,8 @@ func firstErrText(err error) string {
 	return err.Error()
 }
 
-// ensureTarget is the target of the report: the account and region of the
-// instances when they share them.
+// ensureTarget is the target of the report: the login, account and region
+// of the instances when they share them.
 func ensureTarget(observed []*dbEnsure) platform.Target {
 	t := platform.Target{Platform: platform.AWS}
 	first := true
@@ -369,12 +366,16 @@ func ensureTarget(observed []*dbEnsure) platform.Target {
 		if e.l == nil {
 			continue
 		}
+		at := e.l.target()
 		if first {
-			t.Profile, t.Region, first = e.l.profile, e.l.region, false
+			t, first = at, false
 			continue
 		}
-		if t.Profile != e.l.profile {
+		if t.Profile != at.Profile {
 			t.Profile = ""
+		}
+		if t.Account != at.Account {
+			t.Account, t.AccountName, t.ShowID = "", "", false
 		}
 		if t.Region != e.l.region {
 			t.Region = ""

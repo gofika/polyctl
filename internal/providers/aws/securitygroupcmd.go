@@ -56,10 +56,10 @@ type sgScope struct {
 }
 
 func (s *sgScope) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: s.profile, Account: s.c.ownerAccount(context.Background()), Region: s.region}
+	return s.c.at(s.profile, s.region)
 }
 
-func (s *sgScope) where() string { return placeOf(s.c, s.profile, s.region) }
+func (s *sgScope) where() string { return s.target().String() }
 
 // openSGScope opens the account of a command acting on an existing group.
 // For an sg- id without --region, the inventory tells which account (and
@@ -464,7 +464,8 @@ number of ingress rules of each.`,
 			ctx := cmd.Context()
 			filter := platform.SecurityGroupFilter{VPC: vpc, Name: name}
 			var sgs []platform.SecurityGroup
-			var where string
+			var where platform.Target
+			of := ""
 			var view accountView
 			accountOf := map[string]string{}
 			cached := false
@@ -476,7 +477,7 @@ number of ingress rules of each.`,
 				}
 				// The rows are those of the instance's profile.
 				rt.SettleProfile(platform.AWS, l.profile)
-				where = "aws/" + l.profile + "/" + l.region + " (instance " + l.name() + ")"
+				where, of = l.target(), " of instance "+l.name()
 				if filter.IDs = instanceGroupIDs(l.inst); len(filter.IDs) > 0 {
 					if sgs, err = l.c.ListSecurityGroups(ctx, l.region, filter); err != nil {
 						return err
@@ -494,9 +495,9 @@ number of ingress rules of each.`,
 					return err
 				}
 				r := c.regionOr(region)
-				where = "aws/" + prof.Name + "/" + r
+				where = liveAt(ctx, rt, c, prof.Name, r)
 				if c.multi() {
-					where = regionWhere(prof.Name, region)
+					where.Region = region
 					view = viewOf(ctx, rt, prof.Name, region)
 				}
 				// Every enabled account is asked, each in --region or in
@@ -518,7 +519,7 @@ number of ingress rules of each.`,
 				if err != nil {
 					return err
 				}
-				where = "aws/" + profName
+				where = listAt(ctx, rt, profName, "")
 				set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResSecurityGroup}
 				rows, fromInventory, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
 					c, err := openLogin(ctx, rt)
@@ -554,12 +555,12 @@ number of ingress rules of each.`,
 			if sgs == nil {
 				sgs = []platform.SecurityGroup{}
 			}
-			title := listTitle(len(sgs), "security group", "security groups", where, cached)
+			title := listTitle(len(sgs), "security group"+of, "security groups"+of, where, cached)
 			if len(sgs) == 0 {
 				if cached {
-					rt.Infof("security groups via %s (local inventory)", where)
+					rt.Infof("security groups %s (local inventory)", where.Via())
 				}
-				rt.Infof("no security groups via %s", where)
+				rt.Infof("no security groups%s%s", of, rt.Via(where))
 				title = ""
 			}
 			rows := make([]sgRow, len(sgs))
@@ -957,7 +958,7 @@ source, is not deleted: detach it or remove that rule first.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("security group %s in %s", sg.Name, s.where())
+			rt.Infof("security group %s%s", sg.Name, rt.Via(s.target()))
 			rt.Infof("  id         %s", sg.ID)
 			rt.Infof("  vpc        %s", sg.VPC)
 			rt.Infof("  rules      %d ingress", len(sg.Ingress))
@@ -1119,7 +1120,7 @@ unchanged.`,
 				}})
 			}
 			if len(present) > 0 && !rt.DryRun() {
-				rt.Infof("security group %s (%s) in %s: rules to remove", sg.Name, sg.ID, s.where())
+				rt.Infof("security group %s (%s)%s: rules to remove", sg.Name, sg.ID, rt.Via(s.target()))
 				for _, r := range present {
 					rt.Infof("  %s", r)
 				}

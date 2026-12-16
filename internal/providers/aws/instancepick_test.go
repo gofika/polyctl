@@ -110,7 +110,7 @@ func TestInstanceGetPickAndAmbiguous(t *testing.T) {
 	if !strings.Contains(h.stdout.String(), "i-0aaaaaaaaaaaaaaa2") {
 		t.Errorf("stdout = %s", h.stdout.String())
 	}
-	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "web  i-0aaaaaaaaaaaaaaa2  stopped  t3.nano  ap-east-1a  10.0.1.5  -  aws/lab/ap-east-1") {
+	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "web  i-0aaaaaaaaaaaaaaa2  stopped  t3.nano  ap-east-1a  10.0.1.5  -  aws/lab, region ap-east-1") {
 		t.Errorf("labels: %s", l)
 	}
 

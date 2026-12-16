@@ -96,11 +96,11 @@ func (l *locatedDB) status() string   { return awssdk.ToString(l.db.DBInstanceSt
 func (l *locatedDB) class() string    { return awssdk.ToString(l.db.DBInstanceClass) }
 func (l *locatedDB) resource() string { return "db-instance/" + l.id() }
 func (l *locatedDB) target() platform.Target {
-	return platform.Target{Platform: platform.AWS, Profile: l.profile, Account: l.c.ownerAccount(context.Background()), Region: l.region}
+	return l.c.at(l.profile, l.region)
 }
 
 // where names the place of the instance for messages.
-func (l *locatedDB) where() string { return placeOf(l.c, l.profile, l.region) }
+func (l *locatedDB) where() string { return l.target().String() }
 
 // reread reads the instance again; on failure it is kept as known.
 func (l *locatedDB) reread(ctx context.Context) error {
@@ -285,12 +285,14 @@ func pickDBHit(rt *app.Runtime, ref string, hits []dbHit) (dbHit, error) {
 	}
 	var names, profiles, accounts, regions []string
 	for _, h := range hits {
-		names = append(names, fmt.Sprintf("aws/%s/%s (%s)", h.profile, parentOf(h.d.Account, h.d.Region), h.d.ID))
+		names = append(names, fmt.Sprintf("%s (%s)", rowAt(context.Background(), rt, h.profile, h.d.Account, h.d.Region), h.d.ID))
 		profiles, accounts, regions = append(profiles, h.profile), append(accounts, h.d.Account), append(regions, h.d.Region)
 	}
 	amb := &app.AmbiguousError{What: fmt.Sprintf("RDS instance %q", ref), Candidates: names, Hint: ambiguityHint(profiles, accounts, regions, "")}
 	// The interactive flow asks which one.
-	return app.OneOf(rt, amb, hits, func(h dbHit) string { return dbOptionLabel(h.profile, h.d) })
+	return app.OneOf(rt, amb, hits, func(h dbHit) string {
+		return dbOptionLabel(rowAt(context.Background(), rt, h.profile, h.d.Account, h.d.Region), h.d)
+	})
 }
 
 // resolveDB finds the instance ref names (an identifier or an endpoint DNS
@@ -342,11 +344,11 @@ func resolveDB(ctx context.Context, rt *app.Runtime, ref, region string) (*locat
 				names = append(names, l.where())
 			}
 			amb := &app.AmbiguousError{What: fmt.Sprintf("RDS instance %q", ref), Candidates: names, Hint: "pass --account <aws-profile|account-id> to choose"}
-			return app.OneOf(rt, amb, found, func(l *locatedDB) string { return dbOptionLabel(profile, dbFrom(region, l.db)) })
+			return app.OneOf(rt, amb, found, func(l *locatedDB) string { return dbOptionLabel(l.target(), dbFrom(region, l.db)) })
 		case first != nil:
 			return nil, first
 		}
-		return nil, fmt.Errorf("%w: RDS instance %q in aws/%s/%s", platform.ErrNotFound, ref, profile, region)
+		return nil, fmt.Errorf("%w: RDS instance %q in %s", platform.ErrNotFound, ref, scopesAt(ctx, rt, scopes, profile, region))
 	}
 	accounts, err := awsAccounts(rt)
 	if err != nil {
@@ -376,9 +378,9 @@ func resolveDB(ctx context.Context, rt *app.Runtime, ref, region string) (*locat
 		}
 		dropDB(ctx, rt, h.profile, h.d.Account, h.d.Region, h.d.ID)
 		if attempt > 0 {
-			return nil, fmt.Errorf("%w: RDS instance %q (gone from aws/%s/%s)", platform.ErrNotFound, ref, h.profile, h.d.Region)
+			return nil, fmt.Errorf("%w: RDS instance %q (gone from %s)", platform.ErrNotFound, ref, sc.c.at(h.profile, h.d.Region))
 		}
-		rt.Infof("RDS instance %s is gone from aws/%s/%s; syncing the account again...", h.d.ID, h.profile, h.d.Region)
+		rt.Infof("RDS instance %s is gone from %s; syncing the login again...", h.d.ID, sc.c.at(h.profile, h.d.Region))
 		if err := syncDBs(ctx, rt, config.AccountRef{Profile: h.profile, Platform: platform.AWS}); err != nil {
 			rt.Infof("warning: sync aws/%s: %v", h.profile, err)
 		}
@@ -566,10 +568,7 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			case listRegion == "":
 				listRegion = profileRegion(rt, profile)
 			}
-			where := "aws/" + profile
-			if listRegion != "" {
-				where += "/" + listRegion
-			}
+			where := listAt(ctx, rt, profile, listRegion)
 			out := []dbView{}
 			seen := map[string]bool{}
 			view := viewOf(ctx, rt, profile, listRegion)
@@ -606,13 +605,13 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			slices.SortFunc(out, func(a, b dbView) int { return strings.Compare(a.ID+"|"+a.Region, b.ID+"|"+b.Region) })
 			// The region is a column of the table, or in its heading when
-			// every instance shares it: the title names the profile only.
-			title := listTitle(len(out), "RDS instance", "RDS instances", "aws/"+profile, cached)
+			// every instance shares it: the title names the login only.
+			title := listTitle(len(out), "RDS instance", "RDS instances", listAt(ctx, rt, profile, ""), cached)
 			if len(out) == 0 {
 				if cached {
-					rt.Infof("RDS instances via %s (local inventory)", where)
+					rt.Infof("RDS instances %s (local inventory)", where.Via())
 				}
-				rt.Infof("no RDS instances via %s", where)
+				rt.Infof("no RDS instances%s", rt.Via(where))
 				title = ""
 			}
 			return rt.RenderTitled(title, out, func() output.Grid {
@@ -672,7 +671,7 @@ its network and backup settings, and its tags.`,
 				if err != nil {
 					return err
 				}
-				rt.Infof("RDS instance %s via aws/%s/%s (local inventory)", h.d.ID, h.profile, h.d.Region)
+				rt.Infof("RDS instance %s %s (local inventory)", h.d.ID, rowAt(ctx, rt, h.profile, h.d.Account, h.d.Region).Via())
 				d := dbDetailOf(h.profile, h.d)
 				return rt.Render(d, func() output.Grid { return dbDetailGrid(d) })
 			}
@@ -986,7 +985,7 @@ the wait runs out of time, the instance is kept.`),
 				rt.Infof("using MySQL version %s", version)
 			}
 			if _, err := c.describeDB(ctx, region, id); err == nil {
-				return fmt.Errorf("RDS instance %s already exists in aws/%s/%s (create never changes an existing instance)", id, profile, region)
+				return fmt.Errorf("RDS instance %s already exists in %s (create never changes an existing instance)", id, c.at(profile, region))
 			} else if !errors.Is(err, platform.ErrNotFound) {
 				return err
 			}
@@ -997,7 +996,7 @@ the wait runs out of time, the instance is kept.`),
 			if spec.SubnetGroup == "" && len(spec.SecurityGroups) == 0 && spec.ParameterGroup == "" {
 				rt.Infof("note: no subnet group, security group or parameter group given: AWS uses the default VPC with its default subnet group and security group")
 			}
-			target := platform.Target{Platform: platform.AWS, Profile: profile, Account: c.ownerAccount(ctx), Region: region}
+			target := c.at(profile, region)
 			resource := "db-instance/" + id
 			detail := fmt.Sprintf("mysql %s %s %dGB %s az=%s", version, spec.Class, size, spec.StorageType, az)
 			changes := []platform.Change{{Resource: resource, Action: platform.Created, ID: id, Detail: detail,
@@ -1021,10 +1020,10 @@ the wait runs out of time, the instance is kept.`),
 				res.Status = dbCreating
 			}
 			if !wait {
-				rt.Infof("RDS instance %s is being created in aws/%s/%s; it takes several minutes (check it with `polyctl aws rds instance get %s`)", id, profile, region, id)
+				rt.Infof("RDS instance %s is being created%s; it takes several minutes (check it with `polyctl aws rds instance get %s`)", id, rt.Via(target), id)
 				return rt.Render(res, res.grid)
 			}
-			rt.Infof("RDS instance %s is being created in aws/%s/%s; waiting until it is available (this takes several minutes)...", id, profile, region)
+			rt.Infof("RDS instance %s is being created%s; waiting until it is available (this takes several minutes)...", id, rt.Via(target))
 			db, err = c.waitDB(ctx, dbWait{region: region, id: id, want: dbAvailable, interval: dbCreatePoll, timeout: timeout, done: statusIs(dbAvailable)})
 			if awssdk.ToString(db.DBInstanceIdentifier) != "" {
 				storeDB(ctx, rt, profile, c, region, db)
@@ -1413,14 +1412,14 @@ instance is gone.`),
 					return err
 				}
 				if exists {
-					return fmt.Errorf("a DB snapshot named %s exists already in aws/%s/%s: pass another --final-snapshot, or delete the old snapshot first (nothing was changed)", snapshot, l.profile, l.region)
+					return fmt.Errorf("a DB snapshot named %s exists already in %s: pass another --final-snapshot, or delete the old snapshot first (nothing was changed)", snapshot, l.where())
 				}
 			}
 			protected := awssdk.ToBool(l.db.DeletionProtection)
 			if protected && keepProtection {
 				return fmt.Errorf("RDS instance %s has deletion protection on (--keep-protection leaves it on): nothing was deleted", l.id())
 			}
-			rt.Infof("RDS instance %s in aws/%s/%s", l.id(), l.profile, l.region)
+			rt.Infof("RDS instance %s%s", l.id(), rt.Via(l.target()))
 			rt.Infof("  status               %s", l.status())
 			rt.Infof("  class                %s", l.class())
 			rt.Infof("  deletion protection  %v", protected)

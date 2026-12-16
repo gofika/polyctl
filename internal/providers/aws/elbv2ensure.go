@@ -2,7 +2,6 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -713,7 +712,7 @@ func (e *lbEnsure) run(ctx context.Context, waitHealthy bool) error {
 			rt.Infof("note: the security groups of instance %s must allow the clients on the listener ports (the client address is preserved), e.g. polyctl aws ec2 security-group ensure <name> --instance %s --rule tcp:80:0.0.0.0/0 --rule tcp:443:0.0.0.0/0", e.inst.name(), e.inst.id())
 		}
 	}
-	if rerr := rt.Render(out, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+	if rerr := rt.RenderReportAs(rep, out); rerr != nil && err == nil {
 		err = rerr
 	}
 	if rt.Format() == output.Table && out.LoadBalancer.DNSName != "" {
@@ -722,9 +721,6 @@ func (e *lbEnsure) run(ctx context.Context, waitHealthy bool) error {
 			fmt.Fprintln(rt.Stdout, ip)
 		}
 	}
-	if err != nil && !rep.DryRun && !errors.Is(err, app.ErrUsage) {
-		rt.NotifyFailure(ctx, app.Failure{Event: "aws.elbv2.load-balancer.ensure.failed", Platform: string(platform.AWS), Profile: e.s.profile,
-			Error: err.Error(), Changes: rep.Changes})
-	}
+	rt.EnsureFailed(ctx, "aws.elbv2.load-balancer.ensure", rep, err)
 	return err
 }

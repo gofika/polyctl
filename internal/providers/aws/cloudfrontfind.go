@@ -72,8 +72,8 @@ func distOf(r inventory.Resource) (distribution, bool) {
 
 // distOptionLabel: "www.example.com (+2)  d111.cloudfront.net  enabled
 // Deployed  site-lb.example.com  E1ABC  aws/lab".
-func distOptionLabel(profile string, d distribution) string {
-	return prompt.Cells(moreCell(d.Aliases), d.Domain, d.state(), d.Status, originCell(d), d.ID, "aws/"+profile)
+func distOptionLabel(at platform.Target, d distribution) string {
+	return prompt.Cells(moreCell(d.Aliases), d.Domain, d.state(), d.Status, originCell(d), d.ID, at.String())
 }
 
 // locatedDist is a distribution read live for a command, with the client
@@ -82,12 +82,6 @@ type locatedDist struct {
 	*cfRead
 	c       *client
 	profile string
-}
-
-// where names the login of the distribution, and its account when the
-// login has several.
-func (l *locatedDist) where() string {
-	return strings.TrimSuffix(placeOf(l.c, l.profile, ""), "/")
 }
 
 // distArg is the distribution of a command: args[0], or, left out on a
@@ -106,7 +100,7 @@ func distArg(ctx context.Context, rt *app.Runtime, args []string, what string, k
 		},
 		Label: func(r inventory.Resource) string {
 			d, _ := distOf(r)
-			return distOptionLabel(r.Profile, d)
+			return distOptionLabel(rowAt(ctx, rt, r.Profile, d.Account, ""), d)
 		}})
 	if err != nil {
 		return "", "", err
@@ -150,11 +144,11 @@ func findDist(ctx context.Context, rt *app.Runtime, ref distRef, profile string)
 		},
 		Candidate: func(r inventory.Resource) string {
 			d, _ := distOf(r)
-			return fmt.Sprintf("aws/%s/%s (%s)", r.Profile, d.Account, d.ID)
+			return fmt.Sprintf("%s (%s)", rowAt(ctx, rt, r.Profile, d.Account, ""), d.ID)
 		},
 		Option: func(r inventory.Resource) string {
 			d, _ := distOf(r)
-			return distOptionLabel(r.Profile, d)
+			return distOptionLabel(rowAt(ctx, rt, r.Profile, d.Account, ""), d)
 		}})
 	if err != nil {
 		return distHit{}, err
@@ -221,9 +215,9 @@ func resolveDist(ctx context.Context, rt *app.Runtime, name, profile string) (*l
 		}
 		dropDist(ctx, rt, h.profile, h.d.ID)
 		if attempt > 0 {
-			return nil, fmt.Errorf("%w: %s %q (gone from aws/%s)", platform.ErrNotFound, distWhat, ref.text, h.profile)
+			return nil, fmt.Errorf("%w: %s %q (gone from %s)", platform.ErrNotFound, distWhat, ref.text, sc.c.at(h.profile, ""))
 		}
-		rt.Infof("%s %s of aws/%s is gone or has other aliases now; looking again...", distWhat, h.d.ID, h.profile)
+		rt.Infof("%s %s is gone from %s or has other aliases now; looking again...", distWhat, h.d.ID, sc.c.at(h.profile, ""))
 	}
 }
 
@@ -240,7 +234,7 @@ func resolveDistLive(ctx context.Context, rt *app.Runtime, profile string, ref d
 	}
 	i := slices.IndexFunc(ds, ref.names)
 	if i < 0 {
-		return nil, fmt.Errorf("%w: %s %q in account %s of aws/%s", platform.ErrNotFound, distWhat, ref.text, rt.PinnedAccount(), profile)
+		return nil, fmt.Errorf("%w: %s %q in %s", platform.ErrNotFound, distWhat, ref.text, c.at(profile, ""))
 	}
 	return readDist(ctx, rt, c, profile, ds[i].ID)
 }

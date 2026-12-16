@@ -22,7 +22,7 @@ func TestInstanceListFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A list the platform answered has the heading of a cached one.
-	if got := h.stderr.String(); got != "1 instance via aws/lab/ap-east-1\n" {
+	if got := h.stderr.String(); got != "1 instance via aws/lab, region ap-east-1\n" {
 		t.Errorf("heading of a live list = %q", got)
 	}
 	var res []listedInstance

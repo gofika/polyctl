@@ -17,9 +17,10 @@ import (
 )
 
 // lbOptionLabel: "site-lb  network  internet-facing  active  vpc-0abc
-// site-lb-0123.elb.ap-east-1.amazonaws.com  aws/lab/ap-east-1".
-func lbOptionLabel(profile string, l loadBalancer) string {
-	return prompt.Cells(l.Name, l.Type, l.Scheme, l.State, l.VpcID, l.DNSName, "aws/"+profile+"/"+l.Region)
+// site-lb-0123.elb.ap-east-1.amazonaws.com  aws/lab, region
+// ap-east-1".
+func lbOptionLabel(at platform.Target, l loadBalancer) string {
+	return prompt.Cells(l.Name, l.Type, l.Scheme, l.State, l.VpcID, l.DNSName, at.String())
 }
 
 // pickLB asks for a load balancer of the selected AWS accounts in the
@@ -41,7 +42,7 @@ func pickLB(ctx context.Context, rt *app.Runtime, arg, region, what string, requ
 		Label: func(r inventory.Resource) string {
 			var l loadBalancer
 			_ = r.Decode(&l)
-			return lbOptionLabel(r.Profile, l)
+			return lbOptionLabel(rowAt(ctx, rt, r.Profile, l.Account, l.Region), l)
 		},
 		Value: func(r inventory.Resource) string { return r.ID }})
 }

@@ -35,7 +35,7 @@ func pickCertARN(ctx context.Context, rt *app.Runtime, region string) (string, e
 		Label: func(r inventory.Resource) string {
 			var c acmCertificate
 			_ = r.Decode(&c)
-			return certOptionLabel(c.certificate(), "aws/"+r.Profile+"/"+c.Region)
+			return certOptionLabel(c.certificate(), rowAt(ctx, rt, r.Profile, rowAccount(r), c.Region).String())
 		},
 		Value: func(r inventory.Resource) string { return r.ID }})
 }

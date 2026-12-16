@@ -121,10 +121,10 @@ func certToDelete(ctx context.Context, rt *app.Runtime, ref string, q certQuery)
 	slices.SortStableFunc(hits, func(a, b certHit) int { return compareCertificates(a.cert, b.cert) })
 	amb := &app.AmbiguousError{What: "certificate of " + domain, Hint: "pass the ARN of the one to delete, or --key-type, --region, --account or --profile where they tell them apart"}
 	for _, h := range hits {
-		amb.Candidates = append(amb.Candidates, fmt.Sprintf("aws/%s/%s %s %s (%s)", h.profile, parentOf(h.account, h.cert.Region), h.cert.Status, normalizeKeyAlgorithm(h.cert.KeyAlgorithm), h.cert.ID))
+		amb.Candidates = append(amb.Candidates, fmt.Sprintf("%s (%s, %s, %s)", rowAt(ctx, rt, h.profile, h.account, h.cert.Region), h.cert.Status, normalizeKeyAlgorithm(h.cert.KeyAlgorithm), h.cert.ID))
 	}
 	h, err := app.OneOf(rt, amb, hits, func(h certHit) string {
-		return certOptionLabel(h.cert, "aws/"+h.profile+"/"+parentOf(h.account, h.cert.Region))
+		return certOptionLabel(h.cert, rowAt(ctx, rt, h.profile, h.account, h.cert.Region).String())
 	})
 	if err != nil {
 		return "", nil, err
@@ -179,11 +179,11 @@ func deleteCert(ctx context.Context, rt *app.Runtime, profile string, cert *plat
 	}
 	hints := unusedValidation(ctx, rt, c, profile, cert)
 
-	rt.Infof("certificate %s", cert.ID)
+	target := rowAt(ctx, rt, profile, a.Account, cert.Region)
+	rt.Infof("certificate %s%s", cert.ID, rt.Via(target))
 	rt.Infof("  names    %s", joinOrNone(certNames(*cert)))
 	rt.Infof("  state    %s, %s, %s", cert.Status, cert.Type, normalizeKeyAlgorithm(cert.KeyAlgorithm))
 	rt.Infof("  expires  %s", timeStr(cert.NotAfter))
-	rt.Infof("  where    %s", placeOf(c, profile, cert.Region))
 	if !rt.DryRun() {
 		ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete the certificate of %s (%s)?", cert.Domain, cert.ID), false)
 		if err != nil {
@@ -211,7 +211,6 @@ func deleteCert(ctx context.Context, rt *app.Runtime, profile string, cert *plat
 		forgetCert(ctx, rt, cert.ID)
 		return platform.Change{}, nil
 	}})
-	target := platform.Target{Platform: platform.AWS, Profile: profile, Account: a.Account, Region: cert.Region}
 	if err := rt.Ensure(ctx, "aws.acm.certificate.delete", target, &plan); err != nil {
 		return err
 	}
@@ -267,7 +266,7 @@ func unusedValidation(ctx context.Context, rt *app.Runtime, c *client, profile s
 		for _, p := range ptrs {
 			if platform.NormalizeDomain(p.rec.Name) == name {
 				found = true
-				out = append(out, fmt.Sprintf("no other certificate uses the validation record %s %s (%s/%s); delete it with: %s", name, v.Type, p.platform, p.profile, p.command()))
+				out = append(out, fmt.Sprintf("no other certificate uses the validation record %s %s (%s); delete it with: %s", name, v.Type, p.at, p.command()))
 			}
 		}
 		if !found {
@@ -290,7 +289,7 @@ func validatedName(name string) string {
 func certNamesInUse(ctx context.Context, rt *app.Runtime, c *client, profile string, cert *platform.Certificate) (func(base string) bool, error) {
 	own, _ := parseACMARN(cert.ID)
 	if !c.cacheable(ctx) {
-		return nil, fmt.Errorf("account %s is disabled in aws/%s, so the inventory lacks its other regions", own.Account, profile)
+		return nil, fmt.Errorf("%s is a disabled account, so the inventory lacks its other regions", rowAt(ctx, rt, profile, own.Account, ""))
 	}
 	logins, err := awsAccounts(rt)
 	if err != nil {
