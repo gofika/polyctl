@@ -20,13 +20,14 @@ import (
 func cloudfrontCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cloudfront",
-		Short: "Inspect CloudFront distributions",
+		Short: "Inspect CloudFront distributions and their policies",
 		Long: help(docCloudFront,
-			`Inspect the distributions of Amazon CloudFront. CloudFront is global:
-its commands have no --region.`,
+			`Inspect the distributions of Amazon CloudFront and the policies of their
+cache behaviors. CloudFront is global: its commands have no --region.`,
 			`Start here:
   polyctl aws cloudfront distribution list        list the distributions
-  polyctl aws cloudfront distribution get <name>  show one distribution`),
+  polyctl aws cloudfront distribution get <name>  show one distribution
+  polyctl aws cloudfront policy list              list the policies`),
 	}
 	dist := &cobra.Command{
 		Use:   "distribution",
@@ -38,7 +39,7 @@ its commands have no --region.`,
 scripts it is exit code 5: pass --profile, --account or the id.`),
 	}
 	dist.AddCommand(distListCmd(rt), distGetCmd(rt))
-	cmd.AddCommand(dist)
+	cmd.AddCommand(dist, cfPolicyCmd(rt))
 	return cmd
 }
 

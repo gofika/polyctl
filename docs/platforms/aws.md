@@ -43,7 +43,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `ec2:DescribeSubnets`, `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:CreateTags`, `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:ModifyInstanceAttribute` | opening the login port: `ec2 instance create` (unless `--access=false`) and `ec2 instance access` |
 | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:ListCertificates`, `acm:ImportCertificate` | the `acm certificate` commands |
 | `cloudfront:ListDistributions`, `cloudfront:GetDistribution` | the `cloudfront distribution` commands; the first also to sync the `distribution` type |
-| `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them) |
+| `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them); the first two also `cloudfront policy list` |
 
 ## Common behavior
 
@@ -126,6 +126,7 @@ aws acm certificate list|get|request|import ...
 aws rds instance list|get|create|start|stop|resize|delete|ensure ...
 
 aws cloudfront distribution list | get <name>
+aws cloudfront policy list [--type cache|origin-request]
 ```
 
 Every regional command takes `--region <r>`. Run `polyctl aws <command> --help` for the full flag list of each command.
@@ -401,3 +402,5 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 - `distribution list` shows the aliases (the first one, and how many more), the CloudFront domain, the state (`enabled`, `disabled`), the status, the host of the origin of the default behavior and the id, from the inventory while it is fresh (`distribution`, 1 hour). `InProgress` means CloudFront is still bringing a change to its edge locations; `--refresh` reads the status again. `-o json` has the full list of `aliases` and `origins`, `certificate_arn`, `price_class`, `web_acl`, `comment` and `last_modified`.
 - `distribution get <name>` reads the distribution from AWS: origins (protocol, host, path, origin access control), the cache behaviors in the order CloudFront matches them, with the default one last, certificate and minimum TLS version, price class, HTTP versions, WAF web ACL, standard logging (legacy), default root object, comment. Cache policies, origin request policies and origin access controls are shown by name, and by id with a warning when the credentials cannot list them; a response headers policy is shown by id. A behavior without a cache policy has the legacy cache settings. In `-o json` each behavior has both `cache_policy` and `cache_policy_id`, `origin_request_policy` and `origin_request_policy_id`.
 - `--offline` shows the inventory's copy. A list of distributions tells neither the default root object nor the logging: they are `null` in JSON unless a `get` read the distribution after the last sync.
+
+**policy list** shows the cache policies and the origin request policies, read from AWS every time (exit code 6 with `--offline`): the custom ones of every enabled account, then the managed ones (`Managed-CachingOptimized`, `Managed-AllViewer`, ...), which are the same in every account and listed once per profile. `--type cache|origin-request` keeps one kind. `-o json` has `managed` and, for a cache policy, `min_ttl`, `default_ttl` and `max_ttl` in seconds; `account_id` is that of a custom policy.
