@@ -116,7 +116,7 @@ polyctl cf zone list --account "Acme Lab"     # one account for this call
 - R2 buckets are read per account, from the enabled accounts the credentials list (one request for the list). An account that cannot be used for R2 holds no buckets; one note per run names all of them, and since such an account may still hold zones, it does not suggest disabling it:
 
 ```text
-note: cloudflare/acme: R2 is not usable in 2 account(s): fedcba9876543210fedcba9876543210 (R2 is not enabled), 00112233445566778899aabbccddeeff (no R2 permission)
+note: cloudflare/acme: R2 is not usable in 2 accounts: Acme (fedcba9876543210fedcba9876543210): R2 is not enabled; Beta (00112233445566778899aabbccddeeff): no R2 permission
 ```
 
 **`--account <id or name>`** on the `zone`, `dns`, `cache`, `redirect`, `dev-mode`, `ssl-mode` and `r2` commands names the account of that one call:
@@ -129,7 +129,7 @@ note: cloudflare/acme: R2 is not usable in 2 account(s): fedcba9876543210fedcba9
 **The same name in several accounts.** Cloudflare lets a second account add a zone for a domain another account holds (it stays `pending`), and the name of an R2 bucket is unique in its account only.
 
 - On a terminal polyctl asks which one this call means; the list shows the account of each candidate.
-- In the non-interactive flow the command fails with exit code 5. The error lists every candidate (a zone as `cloudflare/<profile> account <id> (<name>) zone <zone id> <status>`, a bucket as `cloudflare/<profile> account <id>`) and names what chooses: `--account <id or name>`, the zone id for a zone, and `--profile <name>` when the candidates are of different logins.
+- In the non-interactive flow the command fails with exit code 5. The error lists every candidate (a zone as `cloudflare/<profile>, account <name> (<id>), zone <zone id>, <status>`, a bucket as `cloudflare/<profile>, account <name> (<id>)`) and names what chooses: `--account <id or name>`, the zone id for a zone, and `--profile <name>` when the candidates are of different logins.
 - The platform-neutral commands (`dns`, `domain`, `cert`) route by domain: a domain that two enabled accounts of one login hold a zone of is ambiguous there too. The candidates name the account and the status of each zone, as above, and the error points to the `polyctl cloudflare` commands, which take `--account <id or name>` or the zone id (the platform-neutral commands take neither).
 - `zone ensure` reuses a zone in whichever enabled account holds it; `zone create` fails naming that account.
 - With every visible account enabled, one name in two accounts is met more often than before. Disabling the account that is not used removes its candidate.
@@ -172,7 +172,7 @@ Credentials that cannot list their accounts are offered the account their login 
 - A setting the plan cannot change is `skipped`.
 - `--foundation-dns` (advanced nameservers, as for `create`) applies to a new zone by default; an existing zone is switched to them only when the flag is given explicitly, and never switched back. Only an Enterprise zone is switched: on any other plan the row is `skipped` with `enterprise only (plan=<plan>)` and nothing is requested. An Enterprise zone without Foundation DNS, and a zone with custom nameservers (`custom.*`, named in the row), are `skipped` as well.
 - It does not wait (no `--wait`); a new zone stays `pending`. A failure stops where it is without undoing anything; running it again continues.
-- Report rows: `zone/<domain>`, `zone/<domain>/foundation-dns`, `zone/<domain>/setting/<id>` (`from -> to`; JSON `attrs.from` / `attrs.to`). JSON: `{"target": {"platform", "profile", "account_id"}, "dry_run", "zone": {"id", "name", "status", "plan", "name_servers", "original_name_servers"}, "changes"}`.
+- Report rows: `zone/<domain>`, `zone/<domain>/foundation-dns`, `zone/<domain>/setting/<id>` (`from -> to`; JSON `attrs.from` / `attrs.to`). JSON: `{"target": {"platform", "profile", "account_id", "account", "account_name"}, "dry_run", "zone": {"id", "name", "status", "plan", "name_servers", "original_name_servers"}, "changes"}`.
 - `--dry-run` for a zone that does not exist yet shows its id and current values as `(pending)` and the Enterprise-only settings as `skipped` (`plan unknown until created`). The switch to advanced nameservers follows the plan as well: `skipped` (`enterprise only (plan unknown until created)`) for a zone that does not exist yet, since Cloudflare decides its plan when it creates it; `skipped` (`enterprise only (plan=<plan>)`) for an existing zone on another plan than Enterprise; `would update  false -> true` for an existing Enterprise zone with standard nameservers. The same holds for `create --dry-run`.
 - A failure is sent to `hooks.on_failure` as `cloudflare.zone.ensure.failed` (`cloudflare.zone.create.failed` for `create`); see [Configuration](../configuration.md).
 
@@ -212,7 +212,7 @@ polyctl cf dns delete example.com --id 372e67954025e0ba6aaa6d586b9e0b59
 ```
 
 - `update` and `delete` find their record by `<name>`. `<type>` and `<value>` are needed only to tell records apart; `--id <record-id>` names one record exactly and cannot be combined with a positional record; an empty `--id` is exit code 2. The zone is read live.
-- `delete`: a name whose records have one type needs no `<type>`. A single match is deleted at once. Several matches are listed with their ids and the way to delete one of them only (`<value>` or `--id`), then confirmed (`--yes` in the non-interactive flow; see [Confirmations](../interactive.md#confirmations)). A name with records of several types is never deleted as a whole: a terminal lists its records to tick, scripts get exit code 5 naming the types, also with `--yes`. JSON: `{"profile", "zone_id", "zone", "records": [...]}`, plus `"deleted": "<record-id>"` when one record was deleted.
+- `delete`: a name whose records have one type needs no `<type>`. A single match is deleted at once. Several matches are listed with their ids and the way to delete one of them only (`<value>` or `--id`), then confirmed (`--yes` in the non-interactive flow; see [Confirmations](../interactive.md#confirmations)). A name with records of several types is never deleted as a whole: a terminal lists its records to tick, scripts get exit code 5 naming the types, also with `--yes`. JSON: `{"profile", "account", "account_name", "zone_id", "zone", "records": [...]}`, plus `"deleted": "<record-id>"` when one record was deleted.
 - `update` changes exactly one record. Several matches are a list to choose one from on a terminal and exit code 5 in scripts (the candidates are listed on stderr with their ids), also with `--yes`. The positional `<type>` and `<value>` say which record is meant; `--type`, `--name` and `--value` are what it becomes. Without a flag that changes something, a terminal asks for the new value and scripts get exit code 2. `--proxied false` or `--proxied true` written as two arguments is exit code 2 in every position, also after `<name> <type>`, where the stray word would otherwise be read as the `<value>` that selects the record; a record whose value is `true` or `false` is named with `--id`.
 - With only `<zone>`, a terminal lists the records of the zone: to tick for `delete`, to choose one for `update`. Scripts get exit code 2.
 - Former form: `update|delete <zone> <record-id>` still works. A single argument after the zone that is the id of a record of the zone, and not the name of one, is taken for that id; one that is both is exit code 5 and names `--id` and the full record name as the two ways to say which.
@@ -237,12 +237,12 @@ polyctl cf ssl-mode example.com strict
 - `--everything` purges the whole cache of the zone. `--url`, `--host`, `--tag` and `--prefix` purge what they name; each is repeatable and they combine in one request. `--host`, `--tag` and `--prefix` need an Enterprise plan. `--everything` together with one of the others is exit code 2.
 - On a terminal, without any of these flags, polyctl asks what to purge: everything, or URLs, hosts, cache tags or URL prefixes, typed as a list separated by spaces or commas (a URL starts with `http://` or `https://`). In scripts one of the flags is required (exit code 2).
 - The purge is not confirmed first. `--dry-run` reports what would be purged and purges nothing. `--offline` is refused (exit code 6).
-- JSON: `{"profile", "zone", "zone_id", "request", "id"}`; `request` is the body sent to Cloudflare and `id` the id Cloudflare gives the purge.
+- JSON: `{"profile", "account", "account_name", "zone", "zone_id", "request", "id"}`; `request` is the body sent to Cloudflare and `id` the id Cloudflare gives the purge.
 
 **`dev-mode <zone> [on|off]`** shows or sets Development Mode: while it is on, Cloudflare serves the zone without its cache, and Cloudflare switches it off again after 3 hours. **`ssl-mode <zone> [off|flexible|full|strict]`** shows or sets the SSL/TLS encryption mode: `off` (no HTTPS), `flexible` (HTTPS for visitors, HTTP to the origin), `full` (HTTPS to the origin, with any certificate) or `strict` (HTTPS to the origin, with a valid certificate; Cloudflare calls it Full (strict)).
 
 - Without a value both show the current state; with one they set it. Another value than the ones listed is exit code 2.
-- JSON: `{"profile", "zone", "zone_id", "setting": {"id", "value", "editable", ...}}`. Development mode also shows `time_remaining`, the seconds until Cloudflare switches it off.
+- JSON: `{"profile", "account", "account_name", "zone", "zone_id", "setting": {"id", "value", "editable", ...}}`. Development mode also shows `time_remaining`, the seconds until Cloudflare switches it off.
 - Both need the network (exit code 6 with `--offline`); setting a value honours `--dry-run`.
 
 ## Cache and redirect rules
