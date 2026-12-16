@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gofika/polyctl/internal/config"
@@ -216,7 +217,9 @@ func (rt *Runtime) ResolveResourceWith(ctx context.Context, l ResourceLookup) (i
 		case l.Candidate != nil:
 			return l.Candidate(r)
 		}
-		return candidateLabel(r)
+		at := rt.LocateResource(ctx, r.Platform, r.Profile, r.Type, r.ID, r)
+		at.ShowID = true
+		return candidateLabel(r, at)
 	})
 }
 
@@ -254,18 +257,27 @@ func (rt *Runtime) resourceAccounts(id platform.ID, kind platform.ResourceType) 
 }
 
 // candidateLabel shows a candidate of an ambiguous lookup as the cells
-// "platform/profile  id  name  in <parent>". The candidates share the name
+// "platform/profile, account ...  id  name  in <parent>", at being the place
+// of the row (LocateResource). The candidates share the name
 // or the id that was asked for, and one resource reached through two
-// profiles shares both: what tells them apart, the profile and then the id,
+// profiles shares both: what tells them apart, the login with the account and then the id,
 // comes first, because a label is cut at its end when the terminal is
 // narrower than its cells. A row whose id is its name has "-" for the name.
-func candidateLabel(r inventory.Resource) string {
+func candidateLabel(r inventory.Resource, at platform.Target) string {
 	name, parent := r.Name, ""
 	if name == r.ID {
 		name = ""
 	}
-	if r.ParentID != "" {
-		parent = "in " + r.ParentID
+	// The parent of a row of a login of several accounts starts with the
+	// account, which at names already: "123456789012/ap-east-1".
+	in := r.ParentID
+	for _, holder := range []string{at.Account, at.Project} {
+		if rest, ok := strings.CutPrefix(in, holder); holder != "" && ok && (rest == "" || rest[0] == '/') {
+			in = strings.TrimPrefix(rest, "/")
+		}
 	}
-	return prompt.Cells(string(r.Platform)+"/"+r.Profile, r.ID, name, parent)
+	if in != "" {
+		parent = "in " + in
+	}
+	return prompt.Cells(at.String(), r.ID, name, parent)
 }
