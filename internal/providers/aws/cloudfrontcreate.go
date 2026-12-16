@@ -120,6 +120,15 @@ func (n *distCreation) defaultPolicies(ctx context.Context) error {
 	return def(cfOriginRequestPolicy, send, &n.s.originPolicy)
 }
 
+// againPrefix begins the caller reference of a create whose token belongs
+// to a distribution deleted since.
+func (n *distCreation) againPrefix() string { return n.token[:32] + "-" }
+
+// made reports whether a caller reference is one of this command.
+func (n *distCreation) made(ref string) bool {
+	return ref == n.token || strings.HasPrefix(ref, n.againPrefix())
+}
+
 // existing finds the distribution an earlier run of the same create made,
 // or nil. One that has the aliases but other settings is an error that
 // names the command to change it.
@@ -139,7 +148,7 @@ func (n *distCreation) existing(ctx context.Context) (*locatedDist, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !shared && awssdk.ToString(r.cfg.CallerReference) != n.token {
+		if !shared && !n.made(awssdk.ToString(r.cfg.CallerReference)) {
 			continue
 		}
 		diff, err := n.differs(r)
@@ -203,7 +212,7 @@ func (n *distCreation) create(ctx context.Context) (*locatedDist, error) {
 			return l, ferr
 		}
 		if platform.HasErrorCode(err, "DistributionAlreadyExists") {
-			cfg.CallerReference = awssdk.String(n.token[:32] + "-" + newClientToken())
+			cfg.CallerReference = awssdk.String(n.againPrefix() + newClientToken())
 			r, err = n.c.createDistribution(ctx, cfg, n.tags)
 		}
 	}
