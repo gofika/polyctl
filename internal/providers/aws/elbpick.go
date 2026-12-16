@@ -221,7 +221,7 @@ func listenerArg(ctx context.Context, rt *app.Runtime, args []string, region str
 	return []string{v}, nil
 }
 
-// certOptionLabel: "example.com  +2 names  ISSUED  expires 2027-03-01
+// certOptionLabel: "example.com  +2 names  ISSUED  EC_secp384r1  expires 2027-03-01
 // in use  arn:...  [where]": "-" for what a certificate does not have. The
 // ARN is longer than most terminals have columns left and a label is cut at
 // its end, so the short facts, the mark "in use" among them, come before
@@ -240,7 +240,7 @@ func certOptionLabel(c platform.Certificate, where ...string) string {
 	if c.InUse {
 		use = "in use"
 	}
-	return prompt.Cells(slices.Concat([]string{c.Domain, more, c.Status, exp, use, c.ID}, where)...)
+	return prompt.Cells(slices.Concat([]string{c.Domain, more, c.Status, normalizeKeyAlgorithm(c.KeyAlgorithm), exp, use, c.ID}, where)...)
 }
 
 // pickCert asks for the certificate of a TLS or HTTPS listener (--cert) in

@@ -57,11 +57,11 @@ func TestOptionLabelsKeepTheirCells(t *testing.T) {
 			dbOptionLabel("lab", dbInstance{ID: "db-b", Engine: "mysql", EngineVersion: "8.0.36", Class: "db.t3.micro", Status: "creating", Region: "ap-east-1"}),
 			"db-b  mysql 8.0.36  db.t3.micro  creating  -  aws/lab/ap-east-1"},
 		"certificate of one name that is in use": {
-			certOptionLabel(platform.Certificate{ID: "arn:1", Domain: "example.com", Names: []string{"example.com"}, Status: "ISSUED", NotAfter: &exp, InUse: true}),
-			"example.com  -  ISSUED  expires 2027-03-01  in use  arn:1"},
+			certOptionLabel(platform.Certificate{ID: "arn:1", Domain: "example.com", Names: []string{"example.com"}, Status: "ISSUED", KeyAlgorithm: "EC-secp384r1", NotAfter: &exp, InUse: true}),
+			"example.com  -  ISSUED  EC_secp384r1  expires 2027-03-01  in use  arn:1"},
 		"pending certificate of an account": {
 			certOptionLabel(platform.Certificate{ID: "arn:2", Domain: "example.org", Names: []string{"example.org", "a.example.org", "b.example.org"}, Status: "PENDING_VALIDATION"}, "aws/lab/ap-east-1"),
-			"example.org  +2 names  PENDING_VALIDATION  -  -  arn:2  aws/lab/ap-east-1"},
+			"example.org  +2 names  PENDING_VALIDATION  -  -  -  arn:2  aws/lab/ap-east-1"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", name, c.got, c.want)
