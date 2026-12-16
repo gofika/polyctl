@@ -396,7 +396,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"aws cloudfront distribution list", "aws cloudfront distribution get", "aws cloudfront policy list",
 		"aws cloudfront distribution update", "aws cloudfront distribution enable", "aws cloudfront distribution disable",
 		"aws cloudfront distribution delete",
-		"aws cloudfront invalidation list", "aws cloudfront invalidation get",
+		"aws cloudfront invalidation list", "aws cloudfront invalidation get", "aws cloudfront invalidation create",
 		"gcp compute instance list", "gcp compute instance start", "gcp compute instance stop",
 		"gcp compute instance get", "gcp compute instance create", "gcp compute instance delete",
 		"gcp compute instance resize", "gcp compute instance reboot", "gcp compute instance update",

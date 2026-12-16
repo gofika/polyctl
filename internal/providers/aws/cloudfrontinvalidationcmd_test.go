@@ -97,3 +97,84 @@ func TestInvalidationGet(t *testing.T) {
 		t.Errorf("asked = %+v", p.Asked)
 	}
 }
+
+func TestInvalidationPath(t *testing.T) {
+	for in, want := range map[string]string{
+		"/index.html": "/index.html", "images/*": "/images/*", "/*": "/*", "*": "/*", " /a ": "/a",
+		"/a b": "/a%20b", "/caf\u00e9": "/caf%C3%A9", "/a%20b": "/a%20b", "/a?x=1&y=2": "/a?x=1&y=2", "/a[1]": "/a%5B1%5D", `/a\b"`: "/a%5Cb%22", "/A": "/A",
+	} {
+		if got, err := invalidationPath(in); err != nil || got != want {
+			t.Errorf("%q = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "  ", "/~joe/x", "/%7Ejoe", "https://www.example.com/a", "/" + strings.Repeat("a", maxInvalidationPath)} {
+		if _, err := invalidationPath(in); !isUsage(err) {
+			t.Errorf("%.20q = %v", in, err)
+		}
+	}
+}
+
+func TestInvalidationCreate(t *testing.T) {
+	h, clk := newCFHarness(t, app.Flags{})
+	d := h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+	h.cf().deployReads = 2
+	if err := h.run("cloudfront", "invalidation", "create", "www.example.com", "index.html", "/a*b", "/index.html"); err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, h.report(), "distribution/www.example.com/invalidation created 2 paths: /index.html /a*b; Completed")
+	if id := h.report().Changes[0].ID; id != "INEW1" || len(clk.slept) != 2 {
+		t.Errorf("id %s, slept %v", id, clk.slept)
+	}
+	if got := d.invalidations[0].inv.InvalidationBatch.Paths; strings.Join(got.Items, " ") != "/index.html /a*b" || *got.Quantity != 2 {
+		t.Errorf("paths = %v", got)
+	}
+	if !strings.Contains(h.stderr.String(), "only a * at the end") {
+		t.Errorf("stderr = %s", h.stderr)
+	}
+	// Each run is another one.
+	if err := h.run("cloudfront", "invalidation", "create", "E1", "/*", "--no-wait"); err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, h.report(), "distribution/www.example.com/invalidation created 1 path: /*; InProgress")
+	if len(d.invalidations) != 2 || len(clk.slept) != 2 {
+		t.Errorf("%d invalidations, slept %v", len(d.invalidations), clk.slept)
+	}
+	h.cf().deployReads = 10000
+	err := h.run("cloudfront", "invalidation", "create", "E1", "/*", "--timeout", "30s")
+	if _, ok := errors.AsType[*platform.WaitTimeoutError](err); !ok {
+		t.Errorf("timeout = %v", err)
+	}
+	if ch := h.report().Changes; len(ch) != 1 || ch[0].Action != platform.Failed || ch[0].ID == "" {
+		t.Errorf("timeout changes = %+v", ch)
+	}
+	n := len(d.invalidations)
+	h.rt.Flags.DryRun = true
+	if err := h.run("cloudfront", "invalidation", "create", "E1", "/*"); err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, h.report(), "distribution/www.example.com/invalidation would_create 1 path: /*")
+	h.rt.Flags.DryRun = false
+	for _, args := range [][]string{{"E1"}, {}, {"E1", "/~x"}} {
+		if err := h.run(append([]string{"cloudfront", "invalidation", "create"}, args...)...); err == nil {
+			t.Errorf("%v was accepted", args)
+		}
+	}
+	if err := h.run("cloudfront", "invalidation", "create", "nope.example.com", "/*"); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("unknown = %v", err)
+	}
+	if len(d.invalidations) != n {
+		t.Error("something was written")
+	}
+}
+
+func TestInvalidationCreateInteractive(t *testing.T) {
+	h, _ := newCFHarness(t, app.Flags{NonInteractiveSet: true})
+	d := h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+	h.rt.Picker = prompttest.New(t, prompttest.Label("E1"), "/~bad", prompttest.KeepDefault{})
+	if err := h.run("cloudfront", "invalidation", "create"); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.invalidations) != 1 || d.invalidations[0].inv.InvalidationBatch.Paths.Items[0] != "/*" {
+		t.Errorf("invalidations = %+v", d.invalidations)
+	}
+}
