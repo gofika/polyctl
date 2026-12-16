@@ -2,6 +2,7 @@ package cloudflare_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -202,5 +203,38 @@ func TestR2CommandsNameTheAccount(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// listRows decodes the json rows of a list.
+func listRows(t *testing.T, stdout string) []map[string]any {
+	t.Helper()
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(stdout), &rows); err != nil {
+		t.Fatalf("%v in %s", err, stdout)
+	}
+	return rows
+}
+
+// Each row of zone list has the account of the zone, as zone get does.
+func TestZoneListRowsHaveTheAccount(t *testing.T) {
+	e := newR2Env(t)
+	e.loginBoth("acc1")
+	code, stdout, stderr := e.run("cloudflare", "zone", "list", "--profile", "both", "-o", "json")
+	if code != cli.ExitOK {
+		t.Fatalf("exit %d, %s", code, stderr)
+	}
+	want := map[string]string{"example.com": "acc1 Acme", "example.net": "acc2 Beta"}
+	for _, r := range listRows(t, stdout) {
+		name, _ := r["name"].(string)
+		if w, ok := want[name]; ok {
+			if got := fmt.Sprint(r["account"], " ", r["account_name"]); got != w || r["profile"] != "both" || r["extra"] == nil {
+				t.Errorf("%s: account %q, want %q: %v", name, got, w, r)
+			}
+			delete(want, name)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("not listed: %v", want)
 	}
 }

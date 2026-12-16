@@ -256,13 +256,7 @@ type zoneResult struct {
 
 // ListRows gives the rows of the list (output.Listed): a list prints
 // them, each with its login and account and the other fields of the result.
-func (r zoneResult) ListRows() any {
-	rows := make([]platform.HeldZone, len(r.Zones))
-	for i := range r.Zones {
-		rows[i] = platform.HeldZone{Zone: &r.Zones[i], Held: r.held[i]}
-	}
-	return rows
-}
+func (r zoneResult) ListRows() any { return platform.HeldZones(r.Zones, r.held) }
 
 func zoneGrid(zones []platform.Zone) output.Grid {
 	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "RECORDS", "NAMESERVERS"}, Empty: "no hosted zones", Optional: []string{"NAMESERVERS"}}

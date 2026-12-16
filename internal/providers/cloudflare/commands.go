@@ -227,11 +227,13 @@ type zoneListResult struct {
 	Profile string          `json:"profile" yaml:"profile"`
 	Cached  bool            `json:"cached" yaml:"cached"`
 	Zones   []platform.Zone `json:"zones" yaml:"zones"`
+	// held are the login and the account of each zone.
+	held []platform.Held
 }
 
 // ListRows gives the rows of the list (output.Listed): a list prints
-// them, each with its profile and the other fields of the result.
-func (r zoneListResult) ListRows() any { return r.Zones }
+// them, each with its login and account and the other fields of the result.
+func (r zoneListResult) ListRows() any { return platform.HeldZones(r.Zones, r.held) }
 
 // zoneTarget is the target of a command that works on z, a zone of the
 // login of profile: the account is the one that holds the zone.
@@ -354,7 +356,11 @@ account, or of the one --account names, with the account of each.`,
 					place = at[zoneAccount(zones[0])]
 				}
 				title := app.ListTitle(output.Count(len(zones), "zone", "zones"), place, cached)
-				return rt.RenderTitled(title, zoneListResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones, at) })
+				res := zoneListResult{Profile: profile, Cached: cached, Zones: zones}
+				for _, z := range zones {
+					res.held = append(res.held, at[zoneAccount(z)].Held())
+				}
+				return rt.RenderTitled(title, res, func() output.Grid { return zoneGrid(zones, at) })
 			}),
 		},
 		&cobra.Command{

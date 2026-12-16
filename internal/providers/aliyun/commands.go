@@ -155,13 +155,7 @@ type zoneList struct {
 
 // ListRows gives the rows of the list (output.Listed): a list prints
 // them, each with its login and account and the other fields of the result.
-func (r zoneList) ListRows() any {
-	rows := make([]platform.HeldZone, len(r.Zones))
-	for i := range r.Zones {
-		rows[i] = platform.HeldZone{Zone: &r.Zones[i], Held: r.held[i]}
-	}
-	return rows
-}
+func (r zoneList) ListRows() any { return platform.HeldZones(r.Zones, r.held) }
 
 type recordList struct {
 	platform.Held `yaml:",inline"`
