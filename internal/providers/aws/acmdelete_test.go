@@ -81,6 +81,8 @@ func TestACMDeleteInUse(t *testing.T) {
 	dist := "arn:aws:cloudfront::" + fakeAccountID + ":distribution/E1"
 	lb := "arn:aws:elasticloadbalancing:us-east-1:" + fakeAccountID + ":loadbalancer/app/web/1"
 	c := h.addCert(&fakeCert{region: "us-east-1", domain: "example.com", status: acmIssued, inUseBy: []string{dist, lb}})
+	d := h.ec2.addDist(fakeAccountID, "E1", "example.com")
+	d.d.DistributionConfig.ViewerCertificate.ACMCertificateArn = &c.arn
 	for _, dry := range []bool{true, false} {
 		h.rt.Flags.DryRun = dry
 		err := h.run("acm", "certificate", "delete", c.arn)
@@ -95,6 +97,27 @@ func TestACMDeleteInUse(t *testing.T) {
 	}
 	if len(h.acmWrites()) != 0 {
 		t.Errorf("writes = %v", h.acmWrites())
+	}
+	// ACM is late to forget a distribution that was deleted or has another
+	// certificate: no command is needed, only time. One that cannot be
+	// read counts as in use.
+	hint := "distribution update E1"
+	h.ec2.cf.errs = map[string]error{"GetDistribution": &fakeAPIError{"AccessDenied", "no"}}
+	if err := h.run("acm", "certificate", "delete", c.arn); err == nil || !strings.Contains(err.Error(), hint) {
+		t.Errorf("unknown = %v", err)
+	}
+	h.ec2.cf.errs = nil
+	other := "arn:aws:acm:us-east-1:" + fakeAccountID + ":certificate/other"
+	for _, change := range []func(){func() { d.d.DistributionConfig.ViewerCertificate.ACMCertificateArn = &other }, func() { h.ec2.cf.dists = nil }} {
+		change()
+		c.inUseBy = []string{dist}
+		if err := h.run("acm", "certificate", "delete", c.arn); err == nil || strings.Contains(err.Error(), hint) || !strings.Contains(err.Error(), "run the delete again") {
+			t.Errorf("a former user = %v", err)
+		}
+		c.inUseBy = []string{dist, lb}
+		if err := h.run("acm", "certificate", "delete", c.arn); err == nil || strings.Contains(err.Error(), hint) || !strings.Contains(err.Error(), "is in use and was not deleted: "+lb) {
+			t.Errorf("a former user and another = %v", err)
+		}
 	}
 	// Taken into use after it was read.
 	c.inUseBy = nil
