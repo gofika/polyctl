@@ -43,6 +43,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `ec2:DescribeSubnets`, `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:CreateTags`, `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:ModifyInstanceAttribute` | opening the login port: `ec2 instance create` (unless `--access=false`) and `ec2 instance access` |
 | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:ListCertificates`, `acm:ImportCertificate` | the `acm certificate` commands |
 | `cloudfront:ListDistributions`, `cloudfront:GetDistribution` | the `cloudfront distribution` commands; the first also to sync the `distribution` type |
+| `cloudfront:ListInvalidations`, `cloudfront:GetInvalidation` | the `cloudfront invalidation` commands, with the two above |
 | `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them); the first two also `cloudfront policy list` |
 
 ## Common behavior
@@ -126,6 +127,7 @@ aws acm certificate list|get|request|import ...
 aws rds instance list|get|create|start|stop|resize|delete|ensure ...
 
 aws cloudfront distribution list | get <name>
+aws cloudfront invalidation list <name> | get <name> <invalidation-id>
 aws cloudfront policy list [--type cache|origin-request]
 ```
 
@@ -404,3 +406,5 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 - `--offline` shows the inventory's copy. A list of distributions tells neither the default root object nor the logging: they are `null` in JSON unless a `get` read the distribution after the last sync.
 
 **policy list** shows the cache policies and the origin request policies, read from AWS every time (exit code 6 with `--offline`): the custom ones of every enabled account, then the managed ones (`Managed-CachingOptimized`, `Managed-AllViewer`, ...), which are the same in every account and listed once per profile. `--type cache|origin-request` keeps one kind. `-o json` has `managed` and, for a cache policy, `min_ttl`, `default_ttl` and `max_ttl` in seconds; `account_id` is that of a custom policy.
+
+**invalidation list `<name>`** shows the invalidations of one distribution, the newest first: id, status (`InProgress`, then `Completed`) and time. `invalidation get <name> <invalidation-id>` also shows the paths; on a terminal a missing id is chosen from the list. Both read AWS every time (exit code 6 with `--offline`).
