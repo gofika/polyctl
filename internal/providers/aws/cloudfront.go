@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -40,6 +41,23 @@ type cloudfrontAPI interface {
 // its one endpoint and signs for us-east-1 (for the partition of the
 // region).
 var newCloudFront = func(cfg awssdk.Config) cloudfrontAPI { return cloudfront.NewFromConfig(cfg) }
+
+// The waits of CloudFront: a change of a distribution takes minutes to
+// reach every edge location, an invalidation usually seconds.
+const (
+	cfDeployTimeout    = 30 * time.Minute
+	cfDeployPoll       = 15 * time.Second
+	cfInvalidationPoll = 5 * time.Second
+)
+
+// cfClock is the clock of these waits; tests replace it.
+var cfClock platform.Clock = platform.RealClock
+
+// States of a distribution and of an invalidation.
+const (
+	cfDeployed  = "Deployed"
+	cfCompleted = "Completed"
+)
 
 // cfErr wraps an error of the CloudFront call action: something that does
 // not exist (NoSuchDistribution, NoSuchInvalidation, ...) is ErrNotFound, a
@@ -313,9 +331,50 @@ func (c *client) getDistribution(ctx context.Context, id string) (*cfRead, error
 	if out.Distribution == nil {
 		return nil, fmt.Errorf("%w: cloudfront:GetDistribution: distribution %s", platform.ErrNotFound, id)
 	}
-	d := distFromRead(*out.Distribution)
-	d.Account = c.ownerAccount(ctx)
-	return &cfRead{d: d, cfg: out.Distribution.DistributionConfig, etag: awssdk.ToString(out.ETag)}, nil
+	return c.readOf(ctx, out.Distribution, out.ETag), nil
+}
+
+// readOf converts a distribution a write answers.
+func (c *client) readOf(ctx context.Context, d *cftypes.Distribution, etag *string) *cfRead {
+	r := &cfRead{etag: awssdk.ToString(etag), cfg: d.DistributionConfig, d: distFromRead(*d)}
+	r.d.Account = c.ownerAccount(ctx)
+	return r
+}
+
+// updateDistribution replaces the configuration of a distribution whose
+// last read had etag; a change made since then is PreconditionFailed.
+func (c *client) updateDistribution(ctx context.Context, id, etag string, cfg *cftypes.DistributionConfig) (*cfRead, error) {
+	out, err := c.cf.UpdateDistribution(ctx, &cloudfront.UpdateDistributionInput{Id: awssdk.String(id), IfMatch: awssdk.String(etag), DistributionConfig: cfg})
+	if err != nil {
+		return nil, cfErr("UpdateDistribution", err)
+	}
+	if out.Distribution == nil {
+		return c.getDistribution(ctx, id)
+	}
+	return c.readOf(ctx, out.Distribution, out.ETag), nil
+}
+
+// createDistribution creates a distribution. CloudFront refuses a second
+// one with the same caller reference, so the call can be repeated.
+func (c *client) createDistribution(ctx context.Context, cfg *cftypes.DistributionConfig, tags map[string]string) (*cfRead, error) {
+	in := &cloudfront.CreateDistributionWithTagsInput{DistributionConfigWithTags: &cftypes.DistributionConfigWithTags{DistributionConfig: cfg, Tags: &cftypes.Tags{Items: []cftypes.Tag{}}}}
+	for _, k := range slices.Sorted(maps.Keys(tags)) {
+		in.DistributionConfigWithTags.Tags.Items = append(in.DistributionConfigWithTags.Tags.Items, cftypes.Tag{Key: awssdk.String(k), Value: awssdk.String(tags[k])})
+	}
+	out, err := c.cf.CreateDistributionWithTags(ctx, in)
+	if err != nil {
+		return nil, cfErr("CreateDistributionWithTags", err)
+	}
+	if out.Distribution == nil {
+		return nil, errors.New("cloudfront:CreateDistributionWithTags answered without the distribution")
+	}
+	return c.readOf(ctx, out.Distribution, out.ETag), nil
+}
+
+// deleteDistribution deletes a disabled and deployed distribution.
+func (c *client) deleteDistribution(ctx context.Context, id, etag string) error {
+	_, err := c.cf.DeleteDistribution(ctx, &cloudfront.DeleteDistributionInput{Id: awssdk.String(id), IfMatch: awssdk.String(etag)})
+	return cfErr("DeleteDistribution", err)
 }
 
 // ------------------------------------------------------------ policies
@@ -440,6 +499,22 @@ func (c *client) originAccessControls(ctx context.Context) ([]cftypes.OriginAcce
 	return out, nil
 }
 
+// createS3AccessControl creates the origin access control name for S3
+// origins: every request to the bucket is signed.
+func (c *client) createS3AccessControl(ctx context.Context, name string) (string, error) {
+	out, err := c.cf.CreateOriginAccessControl(ctx, &cloudfront.CreateOriginAccessControlInput{OriginAccessControlConfig: &cftypes.OriginAccessControlConfig{
+		Name: awssdk.String(name), Description: awssdk.String("managed by polyctl"),
+		OriginAccessControlOriginType: cftypes.OriginAccessControlOriginTypesS3,
+		SigningBehavior:               cftypes.OriginAccessControlSigningBehaviorsAlways, SigningProtocol: cftypes.OriginAccessControlSigningProtocolsSigv4}})
+	if err != nil {
+		return "", cfErr("CreateOriginAccessControl", err)
+	}
+	if out.OriginAccessControl == nil || awssdk.ToString(out.OriginAccessControl.Id) == "" {
+		return "", errors.New("cloudfront:CreateOriginAccessControl answered without an id")
+	}
+	return awssdk.ToString(out.OriginAccessControl.Id), nil
+}
+
 // nameParts fills in the names of the policies and origin access controls
 // the distribution refers to by id. Each kind is listed only when it is
 // referred to; one that cannot be listed (denied) is a warning, and its
@@ -525,4 +600,34 @@ func (c *client) getInvalidation(ctx context.Context, distID, id string) (*cftyp
 		return nil, fmt.Errorf("%w: cloudfront:GetInvalidation: invalidation %s of %s", platform.ErrNotFound, id, distID)
 	}
 	return out.Invalidation, nil
+}
+
+// createInvalidation invalidates paths. ref is its caller reference: a
+// repeated call with the same one answers the first invalidation.
+func (c *client) createInvalidation(ctx context.Context, distID, ref string, paths []string) (*cftypes.Invalidation, error) {
+	out, err := c.cf.CreateInvalidation(ctx, &cloudfront.CreateInvalidationInput{DistributionId: awssdk.String(distID), InvalidationBatch: &cftypes.InvalidationBatch{
+		CallerReference: awssdk.String(ref), Paths: &cftypes.Paths{Quantity: awssdk.Int32(int32(len(paths))), Items: paths}}})
+	if err != nil {
+		return nil, cfErr("CreateInvalidation", err)
+	}
+	if out.Invalidation == nil {
+		return nil, errors.New("cloudfront:CreateInvalidation answered without the invalidation")
+	}
+	return out.Invalidation, nil
+}
+
+// waitInvalidation waits until an invalidation is Completed.
+func (c *client) waitInvalidation(ctx context.Context, distID, id string, timeout time.Duration) error {
+	return platform.WaitUntil(ctx, platform.WaitOptions{Resource: "invalidation/" + id, Want: cfCompleted, Timeout: timeout, Interval: cfInvalidationPoll, Clock: cfClock},
+		func(ctx context.Context) (platform.WaitState, string, error) {
+			i, err := c.getInvalidation(ctx, distID, id)
+			if err != nil {
+				return platform.KeepWaiting, "", err
+			}
+			st := awssdk.ToString(i.Status)
+			if st == cfCompleted {
+				return platform.WaitDone, st, nil
+			}
+			return platform.KeepWaiting, st, nil
+		})
 }

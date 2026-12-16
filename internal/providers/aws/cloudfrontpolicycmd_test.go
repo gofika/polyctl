@@ -33,7 +33,7 @@ func TestCloudFrontPolicyList(t *testing.T) {
 	for _, r := range rows {
 		names = append(names, r.Name)
 	}
-	if got := strings.Join(names, ","); got != "api-short,Managed-CachingDisabled,Managed-CachingOptimized,Managed-AllViewer" {
+	if got := strings.Join(names, ","); got != "api-short,Managed-CachingDisabled,Managed-CachingOptimized,Managed-AllViewer,Managed-AllViewerExceptHostHeader" {
 		t.Fatalf("policies = %s", got)
 	}
 	if r := rows[0]; r.Managed || r.Account != acctProd || r.Profile != "lab" || r.Type != "cache" || awssdk.ToInt64(r.DefaultTTL) != 86400 {
@@ -42,7 +42,7 @@ func TestCloudFrontPolicyList(t *testing.T) {
 	if r := rows[3]; !r.Managed || r.Account != "" || r.Type != "origin-request" || r.DefaultTTL != nil {
 		t.Errorf("managed = %+v", r)
 	}
-	if rows := list("--type", "origin-request"); len(rows) != 1 || rows[0].Name != "Managed-AllViewer" {
+	if rows := list("--type", "origin-request"); len(rows) != 2 || rows[0].Name != "Managed-AllViewer" {
 		t.Errorf("--type = %+v", rows)
 	}
 	if rows := list("--type", "cache", "--account", "default"); len(rows) != 2 {

@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -59,6 +60,9 @@ type fakeCFs struct {
 	// deployReads is the number of reads of a distribution that show
 	// InProgress after a create or an update, and of a new invalidation.
 	deployReads int
+	// before, when set, runs before an action: what somebody else does in
+	// between.
+	before map[string]func()
 	// serial numbers what is created.
 	serial int
 }
@@ -79,6 +83,9 @@ func (s *fakeCFs) count(action string) int {
 
 func (s *fakeCFs) call(action string) error {
 	s.calls = append(s.calls, action)
+	if f := s.before[action]; f != nil {
+		f()
+	}
 	if q := s.errOnce[action]; len(q) > 0 {
 		s.errOnce[action] = q[1:]
 		return q[0]
@@ -167,9 +174,14 @@ func (s *fakeCFs) seedPolicies() {
 	}
 	s.addCachePolicy(cftypes.CachePolicyTypeManaged, "cp-disabled", "Managed-CachingDisabled")
 	s.addCachePolicy(cftypes.CachePolicyTypeManaged, "cp-optimized", "Managed-CachingOptimized")
+	s.addOriginPolicy("orp-all", "Managed-AllViewer")
+	s.addOriginPolicy("orp-nohost", "Managed-AllViewerExceptHostHeader")
+}
+
+func (s *fakeCFs) addOriginPolicy(id, name string) {
 	s.originPolicies = append(s.originPolicies, cftypes.OriginRequestPolicySummary{Type: cftypes.OriginRequestPolicyTypeManaged,
-		OriginRequestPolicy: &cftypes.OriginRequestPolicy{Id: awssdk.String("orp-all"),
-			OriginRequestPolicyConfig: &cftypes.OriginRequestPolicyConfig{Name: awssdk.String("Managed-AllViewer")}}})
+		OriginRequestPolicy: &cftypes.OriginRequestPolicy{Id: awssdk.String(id),
+			OriginRequestPolicyConfig: &cftypes.OriginRequestPolicyConfig{Name: awssdk.String(name)}}})
 }
 
 func (s *fakeCFs) addCachePolicy(typ cftypes.CachePolicyType, id, name string) {
@@ -236,12 +248,25 @@ func (f *fakeCF) GetDistribution(_ context.Context, in *cloudfront.GetDistributi
 	return &cloudfront.GetDistributionOutput{Distribution: d.copy(), ETag: awssdk.String(d.etag())}, nil
 }
 
-// copy is the distribution as a read returns it: changing its top level
-// configuration does not change the one of the fake.
+// copy is the distribution as a read returns it: changing it does not
+// change the one of the fake.
 func (d *fakeDist) copy() *cftypes.Distribution {
-	out, cfg := d.d, *d.d.DistributionConfig
-	out.DistributionConfig = &cfg
+	out := d.d
+	out.DistributionConfig = copyConfig(d.d.DistributionConfig)
 	return &out
+}
+
+// copyConfig copies a configuration with all it points to.
+func copyConfig(cfg *cftypes.DistributionConfig) *cftypes.DistributionConfig {
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		panic(err)
+	}
+	out := &cftypes.DistributionConfig{}
+	if err := json.Unmarshal(b, out); err != nil {
+		panic(err)
+	}
+	return out
 }
 
 func (f *fakeCF) CreateDistributionWithTags(_ context.Context, in *cloudfront.CreateDistributionWithTagsInput, _ ...func(*cloudfront.Options)) (*cloudfront.CreateDistributionWithTagsOutput, error) {
@@ -250,19 +275,19 @@ func (f *fakeCF) CreateDistributionWithTags(_ context.Context, in *cloudfront.Cr
 	if err != nil {
 		return nil, err
 	}
-	cfg := *in.DistributionConfigWithTags.DistributionConfig
+	cfg := copyConfig(in.DistributionConfigWithTags.DistributionConfig)
 	for _, d := range s.dists {
 		if awssdk.ToString(d.d.DistributionConfig.CallerReference) == awssdk.ToString(cfg.CallerReference) {
 			return nil, &cftypes.DistributionAlreadyExists{Message: awssdk.String("The caller reference that you are using to create a distribution is associated with another distribution. Already exists: " + d.id())}
 		}
 	}
-	if err := s.aliasTaken("", &cfg); err != nil {
+	if err := s.aliasTaken("", cfg); err != nil {
 		return nil, err
 	}
 	s.serial++
 	id := fmt.Sprintf("ENEW%d", s.serial)
 	d := testDist(fakeAccountID, id)
-	d.version, d.d.DistributionConfig = 0, &cfg
+	d.version, d.d.DistributionConfig = 0, cfg
 	d.changed(s.deployReads)
 	s.dists = append(s.dists, d)
 	if t := in.DistributionConfigWithTags.Tags; t != nil {
@@ -296,8 +321,7 @@ func (f *fakeCF) UpdateDistribution(_ context.Context, in *cloudfront.UpdateDist
 	if err := s.aliasTaken(d.id(), in.DistributionConfig); err != nil {
 		return nil, err
 	}
-	cfg := *in.DistributionConfig
-	d.d.DistributionConfig = &cfg
+	d.d.DistributionConfig = copyConfig(in.DistributionConfig)
 	d.changed(s.deployReads)
 	return &cloudfront.UpdateDistributionOutput{Distribution: d.copy(), ETag: awssdk.String(d.etag())}, nil
 }
