@@ -605,15 +605,13 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			slices.SortFunc(out, func(a, b dbView) int { return strings.Compare(a.ID+"|"+a.Region, b.ID+"|"+b.Region) })
 			// The region is a column of the table, or in its heading when
-			// every instance shares it: the title names the login only.
-			title := app.ListTitle(output.Count(len(out), "RDS instance", "RDS instances"), listAt(ctx, rt, profile, ""), cached)
+			// every instance shares it: the title names the login only,
+			// and the region asked when there is none.
+			at := listAt(ctx, rt, profile, "")
 			if len(out) == 0 {
-				if cached {
-					rt.Infof("RDS instances %s (local inventory)", where.Via())
-				}
-				rt.Infof("no RDS instances%s", rt.Via(where))
-				title = ""
+				at = where
 			}
+			title := app.ListTitle(output.CountOrNo(len(out), "RDS instance", "RDS instances", "RDS instances"), at, cached)
 			return rt.RenderTitled(title, out, func() output.Grid {
 				accounts := make([]string, len(out))
 				for i, d := range out {

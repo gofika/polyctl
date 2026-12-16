@@ -1164,10 +1164,8 @@ it out to choose the load balancer from a list.`),
 			if ls == nil {
 				ls = []albListener{}
 			}
-			if len(ls) == 0 {
-				rt.Infof("no listeners on %s %s", lb.ID, sc.target().Via())
-			}
-			return rt.Render(ls, func() output.Grid { return albListenerGrid(ls) })
+			title := app.ListTitle(output.CountOrNo(len(ls), "listener", "listeners", "listeners")+" on "+lb.ID, sc.target(), false)
+			return rt.RenderTitled(title, ls, func() output.Grid { return albListenerGrid(ls) })
 		},
 	}
 	cmd.Flags().StringVar(&lbRef, "lb", "", "load balancer, <name|id>")

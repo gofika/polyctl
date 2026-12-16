@@ -649,14 +649,9 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			rows = kept
 			slices.SortFunc(rows, func(a, b lbRow) int { return strings.Compare(a.Name+"|"+a.ARN, b.Name+"|"+b.ARN) })
-			title := app.ListTitle(output.Count(len(rows), "load balancer", "load balancers"), where, cached)
+			title := app.ListTitle(output.CountOrNo(len(rows), "load balancer", "load balancers", "load balancers"), where, cached)
 			if len(rows) == 0 {
 				rows = []lbRow{}
-				if cached {
-					rt.Infof("load balancers %s (local inventory)", where.Via())
-				}
-				rt.Infof("no load balancers%s", rt.Via(where))
-				title = ""
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGridOf(view, rows) })
 		}),

@@ -116,11 +116,7 @@ account has. The list is read from AWS every time.`),
 				return err
 			}
 			where := listAt(ctx, rt, prof.Name, "")
-			title := app.ListTitle(output.Count(len(ps), "CloudFront policy", "CloudFront policies"), where, false)
-			if len(ps) == 0 {
-				rt.Infof("no CloudFront policies %s", where.Via())
-				title = ""
-			}
+			title := app.ListTitle(output.CountOrNo(len(ps), "CloudFront policy", "CloudFront policies", "CloudFront policies"), where, false)
 			out := make([]cfPolicyRow, len(ps))
 			accounts := make([]string, len(ps))
 			for i, p := range ps {

@@ -1306,12 +1306,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				if c.multi() && region == "" {
 					where.Region = ""
 				}
-				title := ""
-				if len(res.Instances) == 0 {
-					rt.Infof("no matching instances %s", where.Via())
-				} else {
-					title = app.ListTitle(output.Count(len(res.Instances), "instance", "instances"), where, false)
-				}
+				title := app.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", noneOf("instances", len(filters.States)+len(filters.Types) > 0 || filters.Name != "")), where, false)
 				return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 			}
 			set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResInstance}
@@ -1357,12 +1352,8 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 			if v.multi() {
 				where.Region = ""
 			}
-			// The same title whether the inventory or the platform answered;
-			// an empty answer of the platform is the Empty text alone.
-			title := ""
-			if cached || len(res.Instances) > 0 {
-				title = app.ListTitle(output.Count(len(res.Instances), "instance", "instances"), where, cached)
-			}
+			// The same title whether the inventory or the platform answered.
+			title := app.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", "instances"), where, cached)
 			return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 		}),
 	}

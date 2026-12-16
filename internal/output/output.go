@@ -267,6 +267,10 @@ func Render(w, head io.Writer, f Format, title string, value any, grid func() Gr
 		var folded string
 		g, folded = g.Fold()
 		heading = Heading(title, folded)
+		if len(g.Rows) == 0 && strings.HasPrefix(title, "no ") {
+			// The title says there is none, and where (CountOrNo).
+			g.Empty, g.Headers = "", nil
+		}
 	}
 	if heading != "" {
 		if _, err := fmt.Fprintln(head, Clean(heading)); err != nil {
