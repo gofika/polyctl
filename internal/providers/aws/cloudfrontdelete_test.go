@@ -352,3 +352,53 @@ func TestDistributionDeleteNamesUnknownDNS(t *testing.T) {
 	records("", time.Hour)
 	check("records of the account", nil, []string{"lacks", "dns list"})
 }
+
+// A login with two zones of one name (a public and a private one, two
+// accounts, two projects) needs the id of the zone, which `dns delete` does
+// not take.
+func TestDNSPointersOfTwinZones(t *testing.T) {
+	h, _ := newCFHarness(t, app.Flags{})
+	db, err := h.rt.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, c := range []struct {
+		platform platform.ID
+		profile  string
+		zones    []string
+	}{
+		{platform.AWS, "lab", []string{"Z1", "Z2"}},
+		{platform.Cloudflare, "cf", []string{"c1", "c2"}},
+		{platform.GCP, "g", []string{"p1/example", "p2/example"}},
+		{platform.Aliyun, "ali", []string{"example.com"}},
+	} {
+		for _, z := range c.zones {
+			if err := db.Upsert(ctx, inventory.Set{Platform: c.platform, Profile: c.profile, Type: platform.ResZone}, platform.Resource{Type: platform.ResZone, ID: z, Name: "example.com", Domain: "example.com", Data: map[string]string{}}, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rec := platform.Record{Name: "www.example.com", Type: "CNAME", Value: "de1.cloudfront.net"}
+		if err := db.Upsert(ctx, inventory.Set{Platform: c.platform, Profile: c.profile, Type: platform.ResDNSRecord}, platform.Resource{Type: platform.ResDNSRecord, ID: "r-" + string(c.platform), Name: rec.Name, ParentID: c.zones[0], Domain: "example.com", Data: rec}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ps, err := dnsPointers(ctx, h.rt, "de1.cloudfront.net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[platform.ID]string{}
+	for _, p := range ps {
+		got[p.platform] = p.command()
+	}
+	for id, want := range map[platform.ID]string{
+		platform.AWS:        "polyctl aws route53 record delete Z1 www.example.com CNAME --profile lab",
+		platform.Cloudflare: "polyctl cloudflare dns delete c1 www.example.com CNAME de1.cloudfront.net --profile cf",
+		platform.GCP:        "polyctl gcp dns record delete p1/example www.example.com CNAME de1.cloudfront.net --profile g",
+		platform.Aliyun:     "polyctl dns delete example.com www.example.com CNAME de1.cloudfront.net --platform aliyun --profile ali",
+	} {
+		if got[id] != want {
+			t.Errorf("%s = %s\nwant %s", id, got[id], want)
+		}
+	}
+}

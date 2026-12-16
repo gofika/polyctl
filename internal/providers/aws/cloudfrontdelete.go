@@ -27,6 +27,10 @@ type dnsPointer struct {
 	// shared says the zone name is in several accounts of the inventory,
 	// so a command must name the one it means.
 	shared bool
+	// twin says the login has several zones of that name, so a command must
+	// name zoneID, which only the commands of the platform take.
+	twin   bool
+	zoneID string
 	// at is the place of the record.
 	at platform.Target
 }
@@ -34,6 +38,17 @@ type dnsPointer struct {
 // command is the command that deletes the record. A Route 53 alias has no
 // value of its own: its name and type say which it is.
 func (p dnsPointer) command() string {
+	if p.twin {
+		name, value := platform.NormalizeDomain(p.rec.Name), p.rec.Value
+		switch p.platform {
+		case platform.AWS:
+			return shellquote.Join("polyctl", "aws", "route53", "record", "delete", p.zoneID, name, p.rec.Type, "--profile", p.profile)
+		case platform.Cloudflare:
+			return shellquote.Join("polyctl", "cloudflare", "dns", "delete", p.zoneID, name, p.rec.Type, value, "--profile", p.profile)
+		case platform.GCP:
+			return shellquote.Join("polyctl", "gcp", "dns", "record", "delete", p.zoneID, name, p.rec.Type, value, "--profile", p.profile)
+		}
+	}
 	s := "polyctl dns delete " + p.zone + " " + shellquote.Arg(platform.NormalizeDomain(p.rec.Name)) + " " + p.rec.Type
 	if !extraBool(p.rec.Extra, "alias") {
 		s += " " + shellquote.Arg(p.rec.Value)
@@ -61,7 +76,7 @@ func dnsPointers(ctx context.Context, rt *app.Runtime, domain string) ([]dnsPoin
 		if r.Domain == "" || r.Decode(&rec) != nil || platform.NormalizeDomain(rec.Value) != platform.NormalizeDomain(domain) {
 			continue
 		}
-		p := dnsPointer{zone: r.Domain, platform: r.Platform, profile: r.Profile, rec: rec, at: platform.Target{Platform: r.Platform, Profile: r.Profile}}
+		p := dnsPointer{zone: r.Domain, zoneID: r.ParentID, platform: r.Platform, profile: r.Profile, rec: rec, at: platform.Target{Platform: r.Platform, Profile: r.Profile}}
 		if z, err := db.Get(ctx, inventory.Set{Platform: r.Platform, Profile: r.Profile}, platform.ResZone, r.ParentID); err == nil {
 			p.at = rt.LocateResource(ctx, r.Platform, r.Profile, platform.ResZone, r.ParentID, *z)
 		}
@@ -70,6 +85,9 @@ func dnsPointers(ctx context.Context, rt *app.Runtime, domain string) ([]dnsPoin
 			return nil, err
 		}
 		p.shared = slices.ContainsFunc(zones, func(e inventory.IndexEntry) bool { return e.Platform != r.Platform || e.Profile != r.Profile })
+		p.twin = slices.ContainsFunc(zones, func(e inventory.IndexEntry) bool {
+			return e.Platform == r.Platform && e.Profile == r.Profile && e.ResourceID != r.ParentID
+		})
 		out = append(out, p)
 	}
 	return out, nil
