@@ -75,6 +75,26 @@ var (
 	awsOwnHost    = regexp.MustCompile(`(\.execute-api\.[a-z0-9-]+\.amazonaws\.com(\.cn)?|\.lambda-url\.[a-z0-9-]+\.on\.aws)$`)
 )
 
+// signedHosts are the custom origins CloudFront can sign its requests to,
+// by the type of their origin access control.
+var signedHosts = map[cftypes.OriginAccessControlOriginTypes]*regexp.Regexp{
+	cftypes.OriginAccessControlOriginTypesLambda:         regexp.MustCompile(`\.lambda-url\.[a-z0-9-]+\.on\.aws$`),
+	cftypes.OriginAccessControlOriginTypesMediastore:     regexp.MustCompile(`\.data\.mediastore\.[a-z0-9-]+\.amazonaws\.com$`),
+	cftypes.OriginAccessControlOriginTypesMediapackagev2: regexp.MustCompile(`\.mediapackagev2\.[a-z0-9-]+\.amazonaws\.com$`),
+}
+
+// sameAccessControl reports whether the origin access control of a custom
+// origin still fits when its host changes: CloudFront refuses one whose
+// type is not that of the host.
+func sameAccessControl(from, to string) bool {
+	for _, re := range signedHosts {
+		if re.MatchString(platform.NormalizeDomain(from)) {
+			return re.MatchString(to)
+		}
+	}
+	return false
+}
+
 // parseOrigin reads the host of an origin.
 func parseOrigin(flag, v string) (cfTarget, error) {
 	host := platform.NormalizeDomain(v)
@@ -655,6 +675,8 @@ func (s *distSettings) applyOrigin(cfg *cftypes.DistributionConfig, set setFunc)
 			if t.bucket == "" {
 				if o.CustomOriginConfig == nil {
 					o.S3OriginConfig, o.OriginAccessControlId, o.CustomOriginConfig = nil, awssdk.String(""), customOrigin(t.protocol)
+				} else if awssdk.ToString(o.OriginAccessControlId) != "" && !sameAccessControl(have.Host, t.host) {
+					o.OriginAccessControlId = awssdk.String("")
 				}
 				return
 			}

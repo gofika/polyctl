@@ -369,6 +369,12 @@ func (f *fakeCF) UpdateDistribution(_ context.Context, in *cloudfront.UpdateDist
 	if err := s.aliasTaken(d.id(), in.DistributionConfig); err != nil {
 		return nil, err
 	}
+	for _, o := range in.DistributionConfig.Origins.Items {
+		// An origin access control signs the requests to some hosts only.
+		if awssdk.ToString(o.OriginAccessControlId) != "" && o.S3OriginConfig == nil && !strings.HasSuffix(*o.DomainName, ".on.aws") {
+			return nil, &cftypes.InvalidDomainNameForOriginAccessControl{Message: awssdk.String("An origin access control is associated with an origin whose domain name is not supported.")}
+		}
+	}
 	d.d.DistributionConfig = copyConfig(in.DistributionConfig)
 	d.changed(s.deployReads)
 	return &cloudfront.UpdateDistributionOutput{Distribution: d.copy(), ETag: awssdk.String(d.etag())}, nil

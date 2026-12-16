@@ -145,7 +145,7 @@ func TestDistributionUpdateKeepsEveryOtherField(t *testing.T) {
 		{[]string{"--origin-request-policy", "AllViewer"}, []string{"/DefaultCacheBehavior/OriginRequestPolicyId"}},
 		{[]string{"--origin-request-policy", "none"}, []string{"/DefaultCacheBehavior/OriginRequestPolicyId"}},
 		{[]string{"--cache-policy", "cachingoptimized"}, []string{"/DefaultCacheBehavior/CachePolicyId", "/DefaultCacheBehavior/DefaultTTL", "/DefaultCacheBehavior/ForwardedValues", "/DefaultCacheBehavior/MaxTTL", "/DefaultCacheBehavior/MinTTL"}},
-		{[]string{"--origin", "new.example.com"}, []string{"/Origins/Items/0/DomainName"}},
+		{[]string{"--origin", "new.lambda-url.us-east-1.on.aws"}, []string{"/Origins/Items/0/DomainName"}},
 		{[]string{"--origin-protocol", "match-viewer"}, []string{"/Origins/Items/0/CustomOriginConfig/OriginProtocolPolicy"}},
 		{[]string{"--origin-path", "v2/"}, []string{"/Origins/Items/0/OriginPath"}},
 		{[]string{"--remove-alias", "old.example.com"}, []string{"/Aliases"}},
@@ -157,6 +157,8 @@ func TestDistributionUpdateKeepsEveryOtherField(t *testing.T) {
 			fill(reflect.ValueOf(d.d.DistributionConfig).Elem(), &n)
 			o := &d.d.DistributionConfig.Origins.Items[0]
 			o.S3OriginConfig, o.VpcOriginConfig = nil, nil
+			// A custom origin that may have an origin access control.
+			o.DomainName = awssdk.String("old.lambda-url.us-east-1.on.aws")
 			d.d.DistributionConfig.Aliases = &cftypes.Aliases{Quantity: awssdk.Int32(2), Items: []string{"www.example.com", "old.example.com"}}
 			before := copyConfig(d.d.DistributionConfig)
 			if err := h.run(append([]string{"cloudfront", "distribution", "update", "E1"}, c.args...)...); err != nil {
@@ -295,6 +297,23 @@ func TestDistributionUpdateAliasesAndCertificate(t *testing.T) {
 	h.ec2.addDist(fakeAccountID, "E2", "taken.example.com")
 	if err := h.run("cloudfront", "distribution", "update", "E1", "--add-alias", "taken.example.com"); !platform.HasErrorCode(err, "CNAMEAlreadyExists") || !strings.Contains(err.Error(), "--remove-alias") {
 		t.Errorf("taken = %v", err)
+	}
+}
+
+// A function URL is a custom origin with an origin access control: it keeps
+// it for another function, and loses it for a host CloudFront cannot sign.
+func TestDistributionUpdateOriginOfAFunction(t *testing.T) {
+	h, _ := newCFHarness(t, app.Flags{})
+	d := h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+	o := &d.d.DistributionConfig.Origins.Items[0]
+	o.DomainName, o.OriginAccessControlId = awssdk.String("abc.lambda-url.us-east-1.on.aws"), awssdk.String("OACFN")
+	for _, tc := range []struct{ host, oac string }{{"def.lambda-url.eu-west-1.on.aws", "OACFN"}, {"o.example.com", ""}} {
+		if err := h.run("cloudfront", "distribution", "update", "E1", "--origin", tc.host); err != nil {
+			t.Fatalf("%s: %v", tc.host, err)
+		}
+		if o := d.d.DistributionConfig.Origins.Items[0]; *o.DomainName != tc.host || awssdk.ToString(o.OriginAccessControlId) != tc.oac {
+			t.Errorf("%s: access control %q, want %q", tc.host, awssdk.ToString(o.OriginAccessControlId), tc.oac)
+		}
 	}
 }
 
