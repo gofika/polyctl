@@ -66,7 +66,7 @@ type casCertView struct {
 }
 
 func casTarget(profile string, c *client) platform.Target {
-	return platform.Target{Platform: platform.Aliyun, Profile: profile, Region: c.region}
+	return c.at(profile, c.region)
 }
 
 func casResource(id string) string { return "cas/certificate/" + id }
@@ -177,11 +177,12 @@ start and end date (UTC) and the days left.`,
 				}
 				views = append(views, v)
 			}
+			counted := output.CountOrNo(len(views), "certificate", "certificates", "uploaded certificates"+casFilterNote(name, expired, filterWithin, within))
+			note := ""
 			if len(views) == 0 {
-				rt.Infof("note: no uploaded certificates%s via aliyun/%s%s", casFilterNote(name, expired, filterWithin, within), prof, output.CacheNote(cached))
-			} else {
-				rt.Infof("%s via aliyun/%s%s", output.Count(len(views), "certificate", "certificates"), prof, output.CacheNote(cached))
+				note = "note: "
 			}
+			rt.Infof("%s%s", note, app.ListTitle(counted, listAt(cmd.Context(), rt, prof), cached))
 			return rt.Render(views, func() output.Grid {
 				g := output.Grid{Headers: []string{"ID", "NAME", "COMMON_NAME", "START", "END", "DAYS"}, Empty: "no certificates",
 					Optional: []string{"NAME", "COMMON_NAME", "START", "END"}}
@@ -356,7 +357,7 @@ belong to the certificate, or an expired certificate, is refused.`),
 				StartDate: mat.Leaf.NotBefore.UTC().Format("2006-01-02"), EndDate: end, NotAfter: end,
 				Fingerprint: casSHA1(mat), Sans: strings.Join(mat.Names(), ","), Endpoint: s.Endpoint, Account: c.account, Source: "cas"})
 			change.ID = id
-			rt.Infof("uploaded certificate %s (id %s) to %s via aliyun/%s", name, id, s.Endpoint, prof)
+			rt.Infof("uploaded certificate %s (id %s) to %s%s", name, id, s.Endpoint, rt.Via(target))
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
@@ -545,7 +546,7 @@ the check and reports what would be deleted.`),
 					return d.one(ctx, ct)
 				}
 			}
-			return fmt.Errorf("%w: certificate %s is not in the CAS store %s (aliyun/%s)", platform.ErrNotFound, id, s.Endpoint, p.Name)
+			return fmt.Errorf("%w: certificate %s is not in the CAS store %s of %s", platform.ErrNotFound, id, s.Endpoint, c.at(p.Name, ""))
 		},
 	}
 	cmd.Flags().BoolVar(&expired, "expired", false, "delete every uploaded certificate that has expired, instead of <cert-id>")
@@ -633,6 +634,7 @@ func (d *casDeleter) one(ctx context.Context, ct casCertificate) error {
 		}
 		return fmt.Errorf("certificate %s is used by %d ALB listener(s): switch them to another certificate first, or pass --force to delete it anyway", ct.ID, len(used))
 	}
+	d.rt.Infof("certificate %s in %s%s", casLabel(ct), d.store.Endpoint, d.rt.Via(d.target()))
 	change := platform.Change{Resource: casResource(ct.ID), Action: platform.Deleted, ID: ct.ID, Detail: ct.Name}
 	if done, err := d.rt.WouldWrite(d.target(), change); done || err != nil {
 		return err
@@ -653,7 +655,7 @@ func (d *casDeleter) one(ctx context.Context, ct casCertificate) error {
 	if err != nil {
 		return err
 	}
-	d.rt.Infof("deleted certificate %s via aliyun/%s", casLabel(ct), d.profile)
+	d.rt.Infof("deleted certificate %s%s", casLabel(ct), d.rt.Via(d.target()))
 	return d.rt.RenderReport(rep)
 }
 
@@ -667,7 +669,7 @@ func (d *casDeleter) expired(ctx context.Context, certs []casCertificate) error 
 	}
 	sortCAS(old)
 	if len(old) == 0 {
-		d.rt.Infof("note: no expired uploaded certificates in %s via aliyun/%s", d.store.Endpoint, d.profile)
+		d.rt.Infof("note: no expired uploaded certificates in %s%s", d.store.Endpoint, d.rt.Via(d.target()))
 		return d.rt.RenderReport(platform.Report{Target: d.target(), DryRun: d.rt.DryRun()})
 	}
 	refs, err := d.references(ctx)
@@ -685,7 +687,7 @@ func (d *casDeleter) expired(ctx context.Context, certs []casCertificate) error 
 		plan.Add(d.deleteStep(ct))
 	}
 	if len(doomed) > 0 && !d.rt.DryRun() {
-		d.rt.Infof("expired certificates to delete from %s:", d.store.Endpoint)
+		d.rt.Infof("expired certificates to delete from %s%s:", d.store.Endpoint, d.rt.Via(d.target()))
 		for _, ct := range doomed {
 			d.rt.Infof("  %s", casLabel(ct))
 		}

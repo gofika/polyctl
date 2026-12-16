@@ -69,10 +69,10 @@ func pickAmong[T any](s *ecsScope, amb *app.AmbiguousError, found []T, id, label
 }
 
 func (s *ecsScope) target() platform.Target {
-	return platform.Target{Platform: platform.Aliyun, Profile: s.profile, Region: s.region}
+	return s.c.at(s.profile, s.region)
 }
 
-func (s *ecsScope) where() string { return "aliyun/" + s.profile + "/" + s.region }
+func (s *ecsScope) where() string { return s.target().String() }
 
 // openECSScope opens the selected profile in region (its own by default).
 func openECSScope(ctx context.Context, rt *app.Runtime, region string) (*ecsScope, error) {
@@ -355,14 +355,14 @@ func addRuleSteps(plan *platform.Plan, rt *app.Runtime, s *ecsScope, resource st
 
 // sgDetail is the output of `security-group get`.
 type sgDetail struct {
-	Name        string   `json:"name" yaml:"name"`
-	ID          string   `json:"id" yaml:"id"`
-	VPC         string   `json:"vpc_id" yaml:"vpc_id"`
-	Region      string   `json:"region" yaml:"region"`
-	Type        string   `json:"type" yaml:"type"`
-	Description string   `json:"description" yaml:"description"`
-	Profile     string   `json:"profile" yaml:"profile"`
-	Rules       []sgRule `json:"rules" yaml:"rules"`
+	Name          string `json:"name" yaml:"name"`
+	ID            string `json:"id" yaml:"id"`
+	VPC           string `json:"vpc_id" yaml:"vpc_id"`
+	Region        string `json:"region" yaml:"region"`
+	Type          string `json:"type" yaml:"type"`
+	Description   string `json:"description" yaml:"description"`
+	platform.Held `yaml:",inline"`
+	Rules         []sgRule `json:"rules" yaml:"rules"`
 }
 
 func sgDetailGrid(d sgDetail) output.Grid {
@@ -449,16 +449,13 @@ RULES counts the rules of both directions.`,
 				}
 				return strings.Compare(a.ID, b.ID)
 			})
-			where := "aliyun/" + prof + "/" + regionsLabel(regions)
+			counted := output.CountOrNo(len(sgs), "security group", "security groups", "security groups")
 			var said []string
 			if vpc != "" {
-				where += " (" + vpc + ")"
+				counted += " of " + vpc
 				said = []string{"VPC"}
 			}
-			title := fmt.Sprintf("%s in %s%s", output.Count(len(sgs), "security group", "security groups"), where, output.CacheNote(cached))
-			if len(sgs) == 0 {
-				title = fmt.Sprintf("no security groups in %s%s", where, output.CacheNote(cached))
-			}
+			title := listTitle(counted, listAt(ctx, rt, prof), regions, cached)
 			view := viewOf(ctx, rt, prof)
 			return rt.RenderTitled(title, sgs, func() output.Grid {
 				accounts := make([]string, len(sgs))
@@ -507,7 +504,7 @@ func sgGetCmd(rt *app.Runtime) *cobra.Command {
 			if rules == nil {
 				rules = []sgRule{}
 			}
-			d := sgDetail{Name: sg.Name, ID: sg.ID, VPC: sg.VPC, Region: s.region, Type: sg.Type, Description: sg.Description, Profile: s.profile, Rules: rules}
+			d := sgDetail{Name: sg.Name, ID: sg.ID, VPC: sg.VPC, Region: s.region, Type: sg.Type, Description: sg.Description, Held: s.target().Held(), Rules: rules}
 			return rt.Render(d, func() output.Grid { return sgDetailGrid(d) })
 		},
 	}
@@ -849,7 +846,7 @@ names, is not deleted: take the instances out or remove that rule first.`),
 			if err != nil {
 				return err
 			}
-			rt.Infof("security group %s in %s", orDash(sg.Name), s.where())
+			rt.Infof("security group %s %s", orDash(sg.Name), s.target().Via())
 			rt.Infof("  id     %s", sg.ID)
 			rt.Infof("  vpc    %s", sg.VPC)
 			rt.Infof("  rules  %d", sg.RuleCount)
@@ -1107,7 +1104,7 @@ the group does not have is reported unchanged.`,
 				}})
 			}
 			if len(rows) > 0 && !rt.DryRun() {
-				rt.Infof("security group %s (%s) in %s: rules to remove", orDash(sg.Name), sg.ID, s.where())
+				rt.Infof("rules to remove from security group %s (%s) %s:", orDash(sg.Name), sg.ID, s.target().Via())
 				for _, r := range rows {
 					rt.Infof("  %s", r.desc)
 				}

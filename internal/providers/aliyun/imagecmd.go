@@ -52,7 +52,7 @@ region only. No matching image is exit code 4.`),
 				if err != nil {
 					return err
 				}
-				rt.Infof("%s (%s, created %s) in %s", im.ImageID, im.OSName, im.CreationTime, s.where())
+				rt.Infof("%s (%s, created %s) in region %s", im.ImageID, im.OSName, im.CreationTime, s.region)
 				return rt.Render(im, func() output.Grid { return output.Grid{Rows: [][]string{{im.ImageID}}} })
 			})
 		},

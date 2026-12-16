@@ -217,7 +217,7 @@ func TestECSListScopesToProfileRegion(t *testing.T) {
 	if len(rows) != 1 || rows[0].Region != "cn-shanghai" || rows[0].ID != "i-sh" || rows[0].Cached {
 		t.Errorf("unscoped list = %+v, want only the cn-shanghai instance", rows)
 	}
-	if !strings.Contains(h.stderr.String(), "in cn-shanghai via aliyun/ali") {
+	if !strings.Contains(h.stderr.String(), "via aliyun/ali, region cn-shanghai") {
 		t.Errorf("status line should name the resolved region: %s", h.stderr.String())
 	}
 

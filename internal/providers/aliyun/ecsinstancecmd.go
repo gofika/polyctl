@@ -140,9 +140,9 @@ func pickInstanceAmong(ref string, s *ecsScope, found []Instance) (*Instance, er
 
 // instanceDetail is the output of `instance get`.
 type instanceDetail struct {
-	Name             string   `json:"name" yaml:"name"`
-	ID               string   `json:"id" yaml:"id"`
-	Profile          string   `json:"profile" yaml:"profile"`
+	Name             string `json:"name" yaml:"name"`
+	ID               string `json:"id" yaml:"id"`
+	platform.Held    `yaml:",inline"`
 	Region           string   `json:"region" yaml:"region"`
 	Zone             string   `json:"zone" yaml:"zone"`
 	Type             string   `json:"type" yaml:"type"`
@@ -158,8 +158,8 @@ type instanceDetail struct {
 	Cached           bool     `json:"cached" yaml:"cached"`
 }
 
-func detailOf(profile string, in Instance, cached bool) instanceDetail {
-	d := instanceDetail{Name: in.Name, ID: in.ID, Profile: profile, Region: in.Region, Zone: in.Zone, Type: in.Type, Status: in.Status,
+func detailOf(at platform.Target, in Instance, cached bool) instanceDetail {
+	d := instanceDetail{Name: in.Name, ID: in.ID, Held: at.Held(), Region: in.Region, Zone: in.Zone, Type: in.Type, Status: in.Status,
 		PublicIP: in.PublicIP, PrivateIP: in.PrivateIP, VpcID: in.VpcID, VSwitchID: in.VSwitchID, KeyPair: in.KeyPair,
 		SecurityGroupIDs: in.SecurityGroupIDs, CreatedAt: createdAt(in.CreationTime), Cached: cached}
 	if d.SecurityGroupIDs == nil {
@@ -223,19 +223,20 @@ EIP. --offline shows what the local inventory holds instead.`),
 				if err := res.Decode(&in); err != nil {
 					return fmt.Errorf("decode cached instance %s: %w", res.ID, err)
 				}
-				d := detailOf(res.Profile, in, true)
-				rt.Infof("instance %s via aliyun/%s (local inventory; --refresh reads it again)", in.ID, res.Profile)
+				at := rowAt(ctx, rt, res.Profile, rowAccount(res), instanceOf(res).Region)
+				d := detailOf(at, in, true)
+				rt.Infof("instance %s %s (local inventory; --refresh reads it again)", in.ID, at.Via())
 				return rt.Render(d, func() output.Grid { return detailGrid(d) })
 			}
 			s, in, err := resolveECSInstance(ctx, rt, args[0], region)
 			if err != nil {
 				return err
 			}
-			d := detailOf(s.profile, *in, false)
+			d := detailOf(s.target(), *in, false)
 			if d.Region == "" {
 				d.Region = s.region
 			}
-			rt.Infof("instance %s in %s", in.ID, s.where())
+			rt.Infof("instance %s %s", in.ID, s.target().Via())
 			return rt.Render(d, func() output.Grid { return detailGrid(d) })
 		},
 	}
@@ -443,7 +444,7 @@ func (f *instanceFlags) resolveImage(ctx context.Context, rt *app.Runtime, s *ec
 			return "", err
 		}
 		if !known {
-			rt.Infof("note: %s does not list instance type %s: its image is picked for %s", s.where(), f.typ, archX86)
+			rt.Infof("note: region %s does not list instance type %s: its image is picked for %s", s.region, f.typ, archX86)
 		}
 		arch = a
 	}
@@ -1114,7 +1115,7 @@ func createVSwitches(ctx context.Context, rt *app.Runtime, s *ecsScope, ref stri
 
 // showInstance prints an instance on stderr before a confirmation.
 func showInstance(rt *app.Runtime, s *ecsScope, in *Instance) {
-	rt.Infof("instance %s in %s", instanceLabel(in), s.where())
+	rt.Infof("instance %s %s", instanceLabel(in), s.target().Via())
 	rt.Infof("  id          %s", in.ID)
 	rt.Infof("  type        %s", in.Type)
 	rt.Infof("  status      %s", in.Status)
@@ -1254,7 +1255,7 @@ for the instance is removed. --wait waits until the instance is gone.`),
 				del.Detail = "deleted (forced)"
 			}
 			changes = append(changes, del)
-			rt.Infof("instance %s (%s) deleted", label, in.ID)
+			rt.Infof("instance %s (%s) deleted%s", label, in.ID, rt.Via(s.target()))
 			if wait {
 				if err := waitInstanceStatus(ctx, s, in.ID, label, statusNotFound, timeout); err != nil {
 					return fmt.Errorf("delete of %s was requested: %w", label, err)

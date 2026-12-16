@@ -41,7 +41,7 @@ func lbArg(ctx context.Context, rt *app.Runtime, args []string, region string) (
 			if reg == "" {
 				reg = regionOfRow(r)
 			}
-			return prompt.Cells(nameOr(r.Name, r.ID), r.ID, reg, lb.Status, lb.DNSName, "aliyun/"+r.Profile)
+			return prompt.Cells(nameOr(r.Name, r.ID), r.ID, reg, lb.Status, lb.DNSName, rowAt(ctx, rt, r.Profile, rowAccount(r), "").String())
 		}})
 	if err != nil {
 		return nil, err

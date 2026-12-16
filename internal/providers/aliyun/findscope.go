@@ -143,7 +143,7 @@ func withAnyAccount(ctx context.Context, rt *app.Runtime, region string, fn func
 			if first == nil {
 				first = err
 			}
-			rt.Infof("warning: %s account %s: %v", c.label(), a.ID, err)
+			rt.Infof("warning: %s: %v", rowAt(ctx, rt, p.Name, a.ID, ""), err)
 		}
 		return first
 	})
@@ -206,7 +206,7 @@ func pickScopes(ctx context.Context, rt *app.Runtime, region string) ([]*ecsScop
 		for _, a := range accounts {
 			ac, err := c.inAccount(ctx, a.ID)
 			if err != nil {
-				rt.Infof("warning: %s account %s: %v", c.label(), a.ID, err)
+				rt.Infof("warning: %s: %v", rowAt(ctx, rt, p, a.ID, ""), err)
 				continue
 			}
 			out = append(out, &ecsScope{c: ac, profile: p, region: ac.regionOr(region), rt: rt})
@@ -216,15 +216,6 @@ func pickScopes(ctx context.Context, rt *app.Runtime, region string) ([]*ecsScop
 		return nil, notReached
 	}
 	return out, nil
-}
-
-// place names the scope in the option of a pick: aliyun/<profile>/<region>,
-// with the account of a login of several accounts before the region.
-func (s *ecsScope) place() string {
-	if s.c.cov != nil && s.c.account != "" {
-		return "aliyun/" + s.profile + "/" + s.c.account + "/" + s.region
-	}
-	return s.where()
 }
 
 // pickAcross asks, on a terminal, for one of the existing things pick
@@ -261,9 +252,9 @@ func pickAcross(ctx context.Context, rt *app.Runtime, region string, pick argPic
 			if errors.Is(err, context.Canceled) {
 				return nil, "", err
 			}
-			rt.Infof("warning: %s: %v", s.place(), err)
+			rt.Infof("warning: %s: %v", s.where(), err)
 			if failure == nil {
-				failure = fmt.Errorf("%s: %w", s.place(), err)
+				failure = fmt.Errorf("%s: %w", s.where(), err)
 			}
 			continue
 		}
@@ -283,7 +274,7 @@ func pickAcross(ctx context.Context, rt *app.Runtime, region string, pick argPic
 				ch.Default = key
 			}
 			if len(scopes) > 1 {
-				o.Label = prompt.Cells(o.Label, s.place())
+				o.Label = prompt.Cells(o.Label, s.where())
 			}
 			o.Value = key
 			ch.Options = append(ch.Options, o)
@@ -431,18 +422,17 @@ func aclLookup(ctx context.Context, sc *albScope, ref string) error {
 	return err
 }
 
-// swept is what a list read by sweepScopes covered: the profile, the
-// regions read, in order, and the accounts of its login.
+// swept is what a list read by sweepScopes covered: the login (with its
+// account when it has one only), the regions read, in order, and the
+// accounts of the login.
 type swept struct {
-	profile string
+	at      platform.Target
 	regions []string
 	view    listView
 }
 
-// where names what the list covered: "aliyun/<profile>/<region>, ...".
-func (w swept) where() string {
-	return "aliyun/" + w.profile + "/" + regionsLabel(w.regions)
-}
+// title is the title of the list, for its counted rows (output.CountOrNo).
+func (w swept) title(counted string) string { return listTitle(counted, w.at, w.regions, false) }
 
 // sweepScopes is a list read live in the selected profile (the one of the
 // round of app.ListRunE): fn runs in the scope of the account of
@@ -459,7 +449,7 @@ func sweepScopes[T any](ctx context.Context, rt *app.Runtime, region string, fn 
 	if err != nil {
 		return nil, swept{}, err
 	}
-	w := swept{profile: p.Name, view: viewOf(ctx, rt, p.Name)}
+	w := swept{at: listAt(ctx, rt, p.Name), view: viewOf(ctx, rt, p.Name)}
 	if !c.multi() {
 		s := accountScope(c, p.Name, region)
 		rows, err := fn(ctx, s)

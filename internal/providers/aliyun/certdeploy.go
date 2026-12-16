@@ -153,6 +153,7 @@ func (d albDeployer) Discover(ctx context.Context, acct *platform.DeployAccount,
 	if err != nil {
 		return nil, nil, err
 	}
+	at := c.at(acct.Profile, "")
 	var targets []platform.DeployTarget
 	var skipped []platform.Change
 	for _, region := range deployRegions(acct, c) {
@@ -237,6 +238,7 @@ func (d albDeployer) Discover(ctx context.Context, acct *platform.DeployAccount,
 					}
 				}
 				targets = append(targets, platform.DeployTarget{Deployer: albDeployerID, Platform: platform.Aliyun, Profile: acct.Profile, Region: region,
+					Account: at.Account, AccountName: at.AccountName, ShowID: at.ShowID,
 					Kind: "alb-listener", ID: l.ID, Name: name, CurrentCertID: casID, CurrentDomains: cc.names(), CurrentNotAfter: cc.notAfter(),
 					CurrentSerial: cc.SerialNo, Attrs: map[string]string{"load_balancer_id": lb.ID, "listener_cert_id": raw, "additional": strconv.Itoa(extra)}})
 			}

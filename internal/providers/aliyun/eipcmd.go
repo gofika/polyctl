@@ -262,12 +262,7 @@ same; --bound keeps the others.`),
 				}
 				eips = append(eips, e)
 			}
-			where := "aliyun/" + prof + "/" + regionsLabel(regions)
-			if len(eips) == 0 {
-				rt.Infof("no EIPs in %s%s", where, output.CacheNote(cached))
-			} else {
-				rt.Infof("%s in %s%s", output.Count(len(eips), "EIP", "EIPs"), where, output.CacheNote(cached))
-			}
+			rt.Infof("%s", listTitle(output.CountOrNo(len(eips), "EIP", "EIPs", "EIPs"), listAt(ctx, rt, prof), regions, cached))
 			view := viewOf(ctx, rt, prof)
 			return rt.Render(eips, func() output.Grid {
 				accounts := make([]string, len(eips))

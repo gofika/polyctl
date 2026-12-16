@@ -51,7 +51,7 @@ func TestMultiAccountPicksListEveryAccount(t *testing.T) {
 		}
 		p.Done()
 		first := prompttest.Labels(p.Asked[0].Options)
-		if !strings.Contains(first, "aliyun/ali/1001/") || !strings.Contains(first, "aliyun/ali/1002/") {
+		if !strings.Contains(first, "aliyun/ali, account a (1001), region ") || !strings.Contains(first, "aliyun/ali, account b (1002), region ") {
 			t.Errorf("%v: first question %q:\n%s", tc.args, p.Asked[0].Title, first)
 		}
 		if !strings.Contains(h.stdout.String(), tc.want) {

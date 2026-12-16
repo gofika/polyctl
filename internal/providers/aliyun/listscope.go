@@ -181,7 +181,7 @@ func regionalRows(ctx context.Context, rt *app.Runtime, prof, flagRegion string,
 			if first == nil {
 				first = err
 			}
-			rt.Infof("warning: aliyun/%s: account %s: %v", prof, l.Cell(s.account), err)
+			rt.Infof("warning: %s: %v", rowAt(ctx, rt, prof, s.account, s.region), err)
 			continue
 		}
 		answered++
