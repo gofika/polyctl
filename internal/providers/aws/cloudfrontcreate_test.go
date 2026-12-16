@@ -277,14 +277,18 @@ func TestDistributionCreateAgainAfterAChange(t *testing.T) {
 		made := h.cf().dists[len(h.cf().dists)-1]
 		tc.change(made.d.DistributionConfig)
 		n := len(h.cf().dists)
-		err := h.createDist(args...)
-		switch {
-		case len(h.cf().dists) != n:
-			t.Errorf("%s: %d distributions, %v", tc.what, len(h.cf().dists), err)
-		case tc.refuse == "" && (err != nil || h.distOut(t).Changes[0].Action != platform.Unchanged):
-			t.Errorf("%s: %v\n%s", tc.what, err, h.stdout)
-		case tc.refuse != "" && (err == nil || !strings.Contains(err.Error(), tc.refuse) || !strings.Contains(err.Error(), "distribution update "+made.id()) || !strings.Contains(err.Error(), "--comment")):
-			t.Errorf("%s: %v", tc.what, err)
+		// A dry run says what the run does.
+		for _, dry := range []bool{true, false} {
+			h.rt.Flags.DryRun = dry
+			err := h.createDist(args...)
+			switch {
+			case len(h.cf().dists) != n:
+				t.Errorf("%s, dry run %t: %d distributions, %v", tc.what, dry, len(h.cf().dists), err)
+			case tc.refuse == "" && (err != nil || h.distOut(t).Changes[0].Action != platform.Unchanged):
+				t.Errorf("%s, dry run %t: %v\n%s", tc.what, dry, err, h.stdout)
+			case tc.refuse != "" && (err == nil || !strings.Contains(err.Error(), tc.refuse) || !strings.Contains(err.Error(), "distribution update "+made.id()) || !strings.Contains(err.Error(), "--comment")):
+				t.Errorf("%s, dry run %t: %v", tc.what, dry, err)
+			}
 		}
 	}
 }
