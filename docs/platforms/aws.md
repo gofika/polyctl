@@ -45,6 +45,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `cloudfront:ListDistributions`, `cloudfront:GetDistribution` | the `cloudfront distribution` commands; the first also to sync the `distribution` type |
 | `cloudfront:ListInvalidations`, `cloudfront:GetInvalidation` | the `cloudfront invalidation` commands, with the two above |
 | `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them); the first two also `cloudfront policy list` and the policy flags, the last one an S3 origin |
+| `cloudfront:CreateDistribution`, `cloudfront:TagResource` | `cloudfront distribution create`, with the policy and certificate permissions of `update` |
 | `cloudfront:UpdateDistribution` | `cloudfront distribution update`, `enable` and `disable`; a new certificate also needs `acm:ListCertificates` and `acm:DescribeCertificate` in `us-east-1` |
 | `cloudfront:DeleteDistribution` | `cloudfront distribution delete`, with `cloudfront:UpdateDistribution` for an enabled one |
 | `cloudfront:CreateInvalidation` | `cloudfront invalidation create` |
@@ -131,6 +132,8 @@ aws acm certificate list|get|request|import ...
 aws rds instance list|get|create|start|stop|resize|delete|ensure ...
 
 aws cloudfront distribution list | get <name>
+aws cloudfront distribution create --origin <host> [--alias <domain>]... [--certificate <domain|arn>] [--disabled] [--tag k=v]...
+                        [the settings of update] [--no-wait] [--timeout 30m]
 aws cloudfront distribution update <name> [--origin <host>] [--origin-id <id>] [--origin-protocol <p>] [--origin-path <path>]
                         [--alias <domain>]... [--add-alias <domain>]... [--remove-alias <domain>]... [--certificate <domain|arn>]
                         [--min-tls <policy>] [--cache-policy <name>] [--origin-request-policy <name>|none] [--viewer-protocol <p>]
@@ -416,7 +419,7 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 - `distribution get <name>` reads the distribution from AWS: origins (protocol, host, path, origin access control), the cache behaviors in the order CloudFront matches them, with the default one last, certificate and minimum TLS version, price class, HTTP versions, WAF web ACL, standard logging (legacy), default root object, comment. Cache policies, origin request policies and origin access controls are shown by name, and by id with a warning when the credentials cannot list them; a response headers policy is shown by id. A behavior without a cache policy has the legacy cache settings. In `-o json` each behavior has both `cache_policy` and `cache_policy_id`, `origin_request_policy` and `origin_request_policy_id`.
 - `--offline` shows the inventory's copy. A list of distributions tells neither the default root object nor the logging: they are `null` in JSON unless a `get` read the distribution after the last sync.
 
-**Settings** that `distribution update` changes:
+**Settings** of `distribution create` and `distribution update`:
 
 | Flag | Values |
 | --- | --- |
@@ -434,6 +437,16 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 
 **S3 origin**: polyctl creates an origin access control named `polyctl-<bucket>-oac`, or uses the one there is, so CloudFront signs its requests and the bucket stays private. polyctl does not manage S3: it prints the statement the bucket policy needs.
 
+- `distribution create --origin <host>` creates a distribution with one origin and waits until it is deployed (`--no-wait` returns at once, `--timeout` defaults to 30m). It prints a `polyctl dns ensure` command for each alias, and for an S3 origin the bucket policy statement; `-o json` has them as `dns_commands` and `bucket_policy_statement`, beside `distribution`. At the apex of a zone whose platform takes no CNAME there, it prints what to do instead. What you do not set depends on the origin:
+
+  | | Host or load balancer | API Gateway or Lambda function URL | S3 bucket, or its website endpoint |
+  | --- | --- | --- | --- |
+  | Cache policy | `CachingDisabled` | `CachingDisabled` | `CachingOptimized` |
+  | Origin request policy | `AllViewer` | `AllViewerExceptHostHeader` | none |
+  | Methods | all | all | `GET`, `HEAD`, `OPTIONS` |
+
+  Always: `redirect-to-https`, price class `all`, compression, IPv6, HTTP/2 and HTTP/3, SNI. The distribution is tagged `polyctl:managed=true`, with `--tag` and the profile's default tags.
+- The same `create` run again finds the distribution by an alias, or without aliases by the caller reference polyctl derives from the command, and reports it `unchanged`. One that has the alias and other settings is an error that names the `update` command. The account is that of a `--certificate` ARN, else it is chosen as for [every new resource](../interactive.md#platform-commands).
 - `distribution update <name>` reads the configuration, changes what the flags name and writes it back, so every other setting stays, also one polyctl does not show. When somebody else changed the distribution in between, it is read again and the change is made on top of theirs. Settings that are right already are reported `unchanged`, and with nothing to change nothing is written. `--alias` replaces the aliases; `--add-alias` and `--remove-alias` change them. A certificate that covers the new aliases is kept. The origin flags change the only origin; with several, `--origin-id` says which (a terminal asks, scripts get exit code 5). On a terminal without flags polyctl asks what to change.
 - `distribution enable <name>` and `distribution disable <name>` turn it on and off; `disable` is confirmed.
 - `update`, `enable` and `disable` return once CloudFront has the change; `--wait` waits until it is at every edge location (`--timeout`, default 30m).

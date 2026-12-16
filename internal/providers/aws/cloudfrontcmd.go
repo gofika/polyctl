@@ -28,20 +28,21 @@ commands have no --region.`,
 			`Start here:
   polyctl aws cloudfront distribution list              list them
   polyctl aws cloudfront distribution get <name>        show one
+  polyctl aws cloudfront distribution create --origin <host> --alias <domain>
   polyctl aws cloudfront invalidation create <name> '/*'  empty its caches
   polyctl aws cloudfront policy list                    list the policies`),
 	}
 	dist := &cobra.Command{
 		Use:   "distribution",
-		Short: "Change, delete, list and show CloudFront distributions",
+		Short: "Create, change, delete, list and show CloudFront distributions",
 		Long: help(docCloudFront,
-			`Change, enable, disable, delete, list and show CloudFront distributions.
-A change takes minutes to reach every edge location.`,
+			`Create, change, enable, disable, delete, list and show CloudFront
+distributions. A change takes minutes to reach every edge location.`,
 			distRefHelp,
 			`A name that several distributions have is asked about on a terminal. In
 scripts it is exit code 5: pass --profile, --account or the id.`),
 	}
-	dist.AddCommand(distListCmd(rt), distGetCmd(rt), distUpdateCmd(rt), distStateCmd(rt, true), distStateCmd(rt, false), distDeleteCmd(rt))
+	dist.AddCommand(distListCmd(rt), distGetCmd(rt), distCreateCmd(rt), distUpdateCmd(rt), distStateCmd(rt, true), distStateCmd(rt, false), distDeleteCmd(rt))
 	cmd.AddCommand(dist, cfInvalidationCmd(rt), cfPolicyCmd(rt))
 	return cmd
 }
