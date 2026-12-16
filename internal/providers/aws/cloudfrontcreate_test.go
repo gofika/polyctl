@@ -255,6 +255,10 @@ func TestDistributionCreateReferenceKnown(t *testing.T) {
 	if err := h.createDist("--origin", "o.example.com"); err != nil || len(h.cf().dists) != 1 {
 		t.Fatalf("deleted one = %v", err)
 	}
+	// Run again, it finds the one it made under another reference.
+	if err := h.createDist("--origin", "o.example.com"); err != nil || len(h.cf().dists) != 1 || h.distOut(t).Changes[0].Action != platform.Unchanged {
+		t.Errorf("again after a deleted one = %v, %d distributions", err, len(h.cf().dists))
+	}
 	// The first attempt made it and its answer was lost: the retry of the
 	// SDK hears that it exists.
 	h.cf().dists = nil
