@@ -303,3 +303,52 @@ func TestDistributionDeleteRefusedAfterDisabling(t *testing.T) {
 		t.Errorf("refused again = %v\n%s", err, h.stderr)
 	}
 }
+
+// "No record points at it" is only said of records the inventory knows.
+func TestDistributionDeleteNamesUnknownDNS(t *testing.T) {
+	h, _ := newCFHarness(t, app.Flags{Yes: true, DryRun: true})
+	d := h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+	d.d.DistributionConfig.Aliases = &cftypes.Aliases{Quantity: awssdk.Int32(2), Items: []string{"www.example.com", "*.a.example.com"}}
+	db, err := h.rt.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	records := func(scope string, ttl time.Duration, recs ...platform.Record) {
+		t.Helper()
+		if err := db.Replace(ctx, inventory.Set{Platform: platform.Cloudflare, Profile: "cf", Type: platform.ResDNSRecord, Scope: scope}, app.RecordResources("z1", "example.com", recs), ttl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	www := "polyctl dns list www.example.com --name www.example.com --refresh"
+	wild := "polyctl dns list a.example.com --name '*.a.example.com' --refresh"
+	check := func(what string, wants, nots []string) {
+		t.Helper()
+		if err := h.run("cloudfront", "distribution", "delete", "E1"); err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range wants {
+			if !strings.Contains(h.stderr.String(), w) {
+				t.Errorf("%s: stderr lacks %q:\n%s", what, w, h.stderr)
+			}
+		}
+		for _, n := range nots {
+			if strings.Contains(h.stderr.String(), n) {
+				t.Errorf("%s: stderr has %q", what, n)
+			}
+		}
+	}
+	check("no zone", []string{"lacks the current records of www.example.com, *.a.example.com", www, wild, "polyctl dns delete a.example.com '*.a.example.com' CNAME de1.cloudfront.net"}, nil)
+	if err := db.Replace(ctx, inventory.Set{Platform: platform.Cloudflare, Profile: "cf", Type: platform.ResZone}, []platform.Resource{{Type: platform.ResZone, ID: "z1", Name: "example.com", Domain: "example.com", Data: map[string]string{}}}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	check("records never synced", []string{www, wild}, nil)
+	records("", -time.Hour)
+	check("records out of date", []string{www, wild}, nil)
+	records("", -time.Hour, platform.Record{ID: "r1", Name: "www.example.com", Type: "CNAME", Value: "de1.cloudfront.net"})
+	check("an old record", []string{"polyctl dns delete example.com www.example.com CNAME de1.cloudfront.net", wild}, []string{www})
+	records("z1", time.Hour)
+	check("records of the zone", nil, []string{"lacks", "dns list"})
+	records("", time.Hour)
+	check("records of the account", nil, []string{"lacks", "dns list"})
+}
