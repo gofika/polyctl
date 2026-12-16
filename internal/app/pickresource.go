@@ -110,9 +110,11 @@ func (rt *Runtime) resourceOptions(ctx context.Context, p ResourcePick) ([]promp
 		if p.Filter != nil && !p.Filter(r) {
 			continue
 		}
-		label := resourceLabel(r)
+		label := ""
 		if p.Label != nil {
 			label = p.Label(r)
+		} else {
+			label = resourceLabel(r, rt.LocateResource(ctx, r.Platform, r.Profile, r.Type, r.ID, r))
 		}
 		// An option's value is the row's value; a row whose value an
 		// earlier row has already got its profile added after a NUL.
@@ -218,7 +220,9 @@ func (rt *Runtime) DomainArg(ctx context.Context, args []string, id platform.ID,
 			_ = r.Decode(&d)
 			return filter(d)
 		},
-		Label: func(r inventory.Resource) string { return domainLabel(r) },
+		Label: func(r inventory.Resource) string {
+			return domainLabel(r, rt.LocateResource(ctx, r.Platform, r.Profile, r.Type, r.ID, r))
+		},
 		Value: func(r inventory.Resource) string {
 			if r.Name != "" {
 				return r.Name
@@ -232,20 +236,21 @@ func (rt *Runtime) DomainArg(ctx context.Context, args []string, id platform.ID,
 }
 
 // resourceLabel shows an inventory row as the cells "name  id
-// platform/profile  <more>...": a row whose id is its name has "-" for the
-// name, so the ids stay in one column.
-func resourceLabel(r inventory.Resource, more ...string) string {
+// platform/profile, account ...", at being the place of the row
+// (LocateResource): a row whose id is its name has "-" for the name, so the
+// ids stay in one column.
+func resourceLabel(r inventory.Resource, at platform.Target) string {
 	name := r.Name
 	if name == r.ID {
 		name = ""
 	}
-	return prompt.Cells(append([]string{name, r.ID, string(r.Platform) + "/" + r.Profile}, more...)...)
+	return prompt.Cells(name, r.ID, at.String())
 }
 
 // domainLabel shows a domain or zone row as the cells "example.com  ACTIVE
-// expires 2027-03-01  locked  autorenew  namecom/acme", "-" for what the
-// row does not say.
-func domainLabel(r inventory.Resource) string {
+// expires 2027-03-01  locked  autorenew  namecom/acme, account acme", "-"
+// for what the row does not say; at is the place of the row.
+func domainLabel(r inventory.Resource, at platform.Target) string {
 	name := r.Name
 	if name == "" {
 		name = r.ID
@@ -270,5 +275,5 @@ func domainLabel(r inventory.Resource) string {
 			}
 		}
 	}
-	return prompt.Cells(name, status, expires, locked, autoRenew, string(r.Platform)+"/"+r.Profile)
+	return prompt.Cells(name, status, expires, locked, autoRenew, at.String())
 }
