@@ -64,6 +64,12 @@ func open(ctx context.Context, rt *app.Runtime) (*Client, platform.Profile, erro
 	return nc, p, nil
 }
 
+// at is the place of domain, "" for the account as a whole: the login and
+// its name.com account.
+func at(ctx context.Context, rt *app.Runtime, profile, domain string) platform.Target {
+	return rt.Locate(ctx, platform.Target{Platform: platform.NameCom, Profile: profile, Domain: platform.NormalizeDomain(domain)})
+}
+
 // warnInventory reports a failed inventory write-through. The remote change
 // has already succeeded at that point, so the command still succeeds, but
 // the user must know the cache now lags behind name.com.
@@ -146,7 +152,7 @@ func loadDomain(ctx context.Context, rt *app.Runtime, profile, name string) (*pl
 				return &d, true, nil
 			}
 		} else if rt.Flags.Offline {
-			return nil, true, fmt.Errorf("%w: domain %q is not in the local inventory for name.com/%s", platform.ErrNotFound, name, profile)
+			return nil, true, fmt.Errorf("%w: domain %q is not in the local inventory of %s", platform.ErrNotFound, name, at(ctx, rt, profile, name))
 		}
 	}
 	c, _, err := open(ctx, rt)
@@ -211,7 +217,8 @@ func recordGrid(recs []platform.Record) output.Grid {
 // --- result types (json/yaml) ------------------------------------------------
 
 type domainListResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Domains []platform.Domain `json:"domains" yaml:"domains"`
 }
@@ -221,13 +228,15 @@ type domainListResult struct {
 func (r domainListResult) ListRows() any { return r.Domains }
 
 type domainResult struct {
-	Profile string           `json:"profile" yaml:"profile"`
-	Cached  bool             `json:"cached" yaml:"cached"`
-	Domain  *platform.Domain `json:"domain" yaml:"domain"`
+	platform.Held `yaml:",inline"`
+
+	Cached bool             `json:"cached" yaml:"cached"`
+	Domain *platform.Domain `json:"domain" yaml:"domain"`
 }
 
 type nameserversResult struct {
-	Profile     string   `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Cached      bool     `json:"cached" yaml:"cached"`
 	Domain      string   `json:"domain" yaml:"domain"`
 	Nameservers []string `json:"nameservers" yaml:"nameservers"`
@@ -239,7 +248,8 @@ type availabilityResult struct {
 }
 
 type recordsResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Domain  string            `json:"domain" yaml:"domain"`
 	Records []platform.Record `json:"records" yaml:"records"`
@@ -309,8 +319,9 @@ date, automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				domains = append(domains, d)
 			}
 			sort.Slice(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
-			rt.Infof("%s via namecom/%s%s", output.Count(len(domains), "domain", "domains"), profile, cacheNote(cached))
-			return rt.Render(domainListResult{Profile: profile, Cached: cached, Domains: domains}, func() output.Grid {
+			place := at(cmd.Context(), rt, profile, "")
+			rt.Infof("%s %s%s", output.Count(len(domains), "domain", "domains"), place.Via(), cacheNote(cached))
+			return rt.Render(domainListResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid {
 				return domainGrid(domains)
 			})
 		}),
@@ -343,8 +354,9 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("domain %s via namecom/%s%s", d.Name, profile, cacheNote(cached))
-			return rt.Render(domainResult{Profile: profile, Cached: cached, Domain: d}, func() output.Grid { return domainKV(d) })
+			place := at(cmd.Context(), rt, profile, d.Name)
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), cacheNote(cached))
+			return rt.Render(domainResult{Held: place.Held(), Cached: cached, Domain: d}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -371,7 +383,9 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			res := nameserversResult{Profile: profile, Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
+			place := at(cmd.Context(), rt, profile, d.Name)
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), cacheNote(cached))
+			res := nameserversResult{Held: place.Held(), Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
 				for _, n := range d.Nameservers {
@@ -414,7 +428,8 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.NameCom, Profile: p.Name, Domain: platform.NormalizeDomain(args[0])}, app.NameserverChange(args[0], ns)); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, args[0])
+			if done, err := rt.WouldWrite(place, app.NameserverChange(args[0], ns)); done || err != nil {
 				return err
 			}
 			d, err := c.SetNameserversDomain(cmd.Context(), args[0], ns)
@@ -422,8 +437,8 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			warnInventory(rt, storeDomain(cmd.Context(), rt, p.Name, d))
-			rt.Infof("nameservers of %s set to %s via namecom/%s", d.Name, strings.Join(d.Nameservers, ","), p.Name)
-			res := nameserversResult{Profile: p.Name, Domain: d.Name, Nameservers: d.Nameservers}
+			rt.Infof("nameservers of %s set to %s %s", d.Name, strings.Join(d.Nameservers, ","), place.Via())
+			res := nameserversResult{Held: place.Held(), Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}}
 				for _, n := range d.Nameservers {
@@ -459,7 +474,8 @@ func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.NameCom, Profile: p.Name, Domain: platform.NormalizeDomain(args[0])}, app.ResourceChange("domain", platform.NormalizeDomain(args[0])+"/lock", platform.Updated, fmt.Sprintf("locked=%v", lock))); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, args[0])
+			if done, err := rt.WouldWrite(place, app.ResourceChange("domain", platform.NormalizeDomain(args[0])+"/lock", platform.Updated, fmt.Sprintf("locked=%v", lock))); done || err != nil {
 				return err
 			}
 			d, err := c.SetLock(cmd.Context(), args[0], lock)
@@ -467,8 +483,8 @@ func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
 				return err
 			}
 			warnInventory(rt, storeDomain(cmd.Context(), rt, p.Name, d))
-			rt.Infof("%s is now locked=%s via namecom/%s", d.Name, output.Str(d.Locked), p.Name)
-			return rt.Render(domainResult{Profile: p.Name, Domain: d}, func() output.Grid { return domainKV(d) })
+			rt.Infof("transfer lock of %s set to %s %s", d.Name, output.Str(d.Locked), place.Via())
+			return rt.Render(domainResult{Held: place.Held(), Domain: d}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -515,7 +531,8 @@ func newDomainAutorenewCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.NameCom, Profile: p.Name, Domain: platform.NormalizeDomain(args[0])}, app.ResourceChange("domain", platform.NormalizeDomain(args[0])+"/autorenew", platform.Updated, fmt.Sprintf("autorenew=%v", enabled))); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, args[0])
+			if done, err := rt.WouldWrite(place, app.ResourceChange("domain", platform.NormalizeDomain(args[0])+"/autorenew", platform.Updated, fmt.Sprintf("autorenew=%v", enabled))); done || err != nil {
 				return err
 			}
 			d, err := c.SetAutorenew(cmd.Context(), args[0], enabled)
@@ -523,8 +540,8 @@ func newDomainAutorenewCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			warnInventory(rt, storeDomain(cmd.Context(), rt, p.Name, d))
-			rt.Infof("%s autorenew=%s via namecom/%s", d.Name, output.Str(d.AutoRenew), p.Name)
-			return rt.Render(domainResult{Profile: p.Name, Domain: d}, func() output.Grid { return domainKV(d) })
+			rt.Infof("auto-renew of %s set to %s %s", d.Name, output.Str(d.AutoRenew), place.Via())
+			return rt.Render(domainResult{Held: place.Held(), Domain: d}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -658,8 +675,9 @@ type.`,
 				}
 				return recs[i].Type < recs[j].Type
 			})
-			rt.Infof("zone %s via namecom/%s%s", domain, profile, cacheNote(cached))
-			return rt.Render(recordsResult{Profile: profile, Cached: cached, Domain: domain, Records: recs}, func() output.Grid {
+			place := at(cmd.Context(), rt, profile, domain)
+			rt.Infof("zone %s %s%s", domain, place.Via(), cacheNote(cached))
+			return rt.Render(recordsResult{Held: place.Held(), Cached: cached, Domain: domain, Records: recs}, func() output.Grid {
 				return recordGrid(recs)
 			})
 		},
@@ -716,7 +734,8 @@ are kept.`,
 			}
 			v := checked[0]
 			rec := platform.Record{ZoneID: domain, Name: platform.FQDN(in.Name, domain), Type: v.Type, Value: v.Value, Priority: v.Priority, TTL: ttl}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.NameCom, Profile: p.Name, Domain: domain}, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Created, Detail: rec.Value}); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, domain)
+			if done, err := rt.WouldWrite(place, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Created, Detail: rec.Value}); done || err != nil {
 				return err
 			}
 			out, err := c.CreateRecord(cmd.Context(), domain, rec)
@@ -724,8 +743,8 @@ are kept.`,
 				return err
 			}
 			warnInventory(rt, storeRecord(cmd.Context(), rt, p.Name, domain, out))
-			rt.Infof("created %s %s -> %s (id %s) via namecom/%s", out.Name, out.Type, out.Value, out.ID, p.Name)
-			return rt.Render(recordsResult{Profile: p.Name, Domain: domain, Records: []platform.Record{*out}}, func() output.Grid {
+			rt.Infof("created %s %s -> %s (id %s) %s", out.Name, out.Type, out.Value, out.ID, place.Via())
+			return rt.Render(recordsResult{Held: place.Held(), Domain: domain, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out})
 			})
 		},
@@ -833,7 +852,8 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 			if err := app.CheckRecordUpdate(cmd, platform.NameCom, cur, &rec); err != nil {
 				return err
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.NameCom, Profile: p.Name, Domain: domain}, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Updated, ID: cur.ID, Detail: cur.Value + " -> " + rec.Value}); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, domain)
+			if done, err := rt.WouldWrite(place, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Updated, ID: cur.ID, Detail: platform.RecordUpdateNote(platform.NameCom, cur, rec)}); done || err != nil {
 				return err
 			}
 			out, err := c.UpdateRecord(cmd.Context(), domain, rec)
@@ -841,8 +861,8 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			warnInventory(rt, storeRecord(cmd.Context(), rt, p.Name, domain, out))
-			rt.Infof("updated %s %s -> %s (id %s) via namecom/%s", out.Name, out.Type, out.Value, out.ID, p.Name)
-			return rt.Render(recordsResult{Profile: p.Name, Domain: domain, Records: []platform.Record{*out}}, func() output.Grid {
+			rt.Infof("updated %s %s (id %s): %s %s", cur.Name, cur.Type, out.ID, platform.RecordUpdateNote(platform.NameCom, cur, *out), place.Via())
+			return rt.Render(recordsResult{Held: place.Held(), Domain: domain, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out})
 			})
 		},
@@ -861,7 +881,8 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 // record when one was deleted, as the command printed it when it took one
 // record id.
 type deleteResult struct {
-	Profile   string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Domain    string            `json:"domain" yaml:"domain"`
 	DeletedID string            `json:"deleted_id,omitempty" yaml:"deleted_id,omitempty"`
 	Records   []platform.Record `json:"records" yaml:"records"`
@@ -913,12 +934,13 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			del := app.RecordsDelete{Target: platform.Target{Platform: platform.NameCom, Profile: p.Name, Domain: domain},
+			place := at(cmd.Context(), rt, p.Name, domain)
+			del := app.RecordsDelete{Target: place,
 				Zone: zone, DNS: c, Records: chosen.Records, Grid: recordGrid, Exact: sel.Exact(chosen)}
 			if done, err := rt.DeleteRecords(cmd.Context(), del); !done || err != nil {
 				return err
 			}
-			res := deleteResult{Profile: p.Name, Domain: domain, Records: chosen.Records}
+			res := deleteResult{Held: place.Held(), Domain: domain, Records: chosen.Records}
 			if len(chosen.Records) == 1 {
 				res.DeletedID = chosen.Records[0].ID
 			}
