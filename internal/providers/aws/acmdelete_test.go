@@ -68,10 +68,42 @@ func TestACMDeleteByARNInOtherRegion(t *testing.T) {
 	if rep := h.report(); rep.Target.Region != "us-east-1" || len(h.acm().certs) != 1 {
 		t.Errorf("target %+v, left %d", rep.Target, len(h.acm().certs))
 	}
-	for _, args := range [][]string{{"arn:aws:acm:us-east-1:1:certificate/x"}, {"not a domain"}, {c.arn, "--region", "eu-west-1"}, {"example.com", "--key-type", "RSA_512"}, {"example.com", "--region", "Bad"}} {
+	for _, args := range [][]string{{"arn:aws:acm:us-east-1:1:certificate/x"}, {"not a domain"}, {c.arn, "--region", "eu-west-1"}, {"example.com", "--key-type", "RSA_512"}, {"example.com", "--region", "Bad"}, {c.arn, "--key-type", "RSA_512"}} {
 		if err := h.run(append([]string{"acm", "certificate", "delete"}, args...)...); !ExitUsageErr(err) {
 			t.Errorf("%v = %v, want a usage error", args, err)
 		}
+	}
+}
+
+// --key-type narrows the certificate of an ARN and the list of a terminal
+// as well: one of another key is never deleted.
+func TestACMDeleteKeyTypeAlwaysCounts(t *testing.T) {
+	h, _ := newACMHarness(t, app.Flags{Yes: true, NonInteractiveSet: true}, nil)
+	p256 := h.addCert(&fakeCert{region: "ap-east-1", domain: "example.com", status: acmIssued})
+	p384 := h.addCert(&fakeCert{region: "ap-east-1", domain: "example.com", status: acmIssued, keyAlg: "EC_secp384r1"})
+	if err := h.run("acm", "certificate", "delete", p384.arn, "--key-type", "EC_prime256v1"); !ExitUsageErr(err) || !strings.Contains(err.Error(), "EC_secp384r1") || len(h.acmWrites()) != 0 {
+		t.Errorf("another key = %v", err)
+	}
+	for _, cmd := range []string{"get", "delete"} {
+		p := prompttest.New(t)
+		h.rt.Picker = p
+		if err := h.run("acm", "certificate", cmd, "--key-type", "RSA_512"); !ExitUsageErr(err) || len(p.Asked) != 0 {
+			t.Errorf("%s of an unknown key type = %v, asked %v", cmd, err, p.Asked)
+		}
+		p = prompttest.New(t, p256.arn)
+		h.rt.Picker = p
+		if err := h.run("acm", "certificate", cmd, "--key-type", "ec_prime256v1"); err != nil {
+			t.Fatalf("%s: %v", cmd, err)
+		}
+		if strings.Contains(p.Shown(), p384.arn) {
+			t.Errorf("%s offers a certificate of another key:\n%s", cmd, p.Shown())
+		}
+	}
+	if len(h.acm().certs) != 1 || h.acm().certs[0] != p384 {
+		t.Error("the wrong one was deleted")
+	}
+	if err := h.run("acm", "certificate", "delete", p384.arn, "--key-type", "RSA_2048,EC_secp384r1"); err != nil || len(h.acm().certs) != 0 {
+		t.Errorf("its own key = %v", err)
 	}
 }
 

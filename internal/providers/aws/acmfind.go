@@ -23,14 +23,15 @@ func completeCert(rt *app.Runtime) app.CompletionFunc {
 }
 
 // pickCertARN asks for a certificate of the inventory, of region when it is
-// not "", and returns its ARN. Those in use are offered as well, marked so:
-// the mark is as old as the inventory.
-func pickCertARN(ctx context.Context, rt *app.Runtime, region string) (string, error) {
+// not "" and of keyTypes when there are some, and returns its ARN. Those in
+// use are offered as well, marked so: the mark is as old as the inventory.
+func pickCertARN(ctx context.Context, rt *app.Runtime, region string, keyTypes []string) (string, error) {
 	return rt.PickResource(ctx, app.ResourcePick{Platform: platform.AWS, Kind: platform.ResCertificate,
 		Title: "Certificate", Arg: "<domain|arn>", What: "ACM certificate",
 		Filter: func(r inventory.Resource) bool {
 			var c acmCertificate
-			return r.Decode(&c) == nil && c.ARN != "" && (region == "" || c.Region == region) && keepAccount(ctx, rt, r.Profile, rowAccount(r))
+			return r.Decode(&c) == nil && c.ARN != "" && (region == "" || c.Region == region) &&
+				(len(keyTypes) == 0 || slices.Contains(keyTypes, normalizeKeyAlgorithm(c.KeyAlgorithm))) && keepAccount(ctx, rt, r.Profile, rowAccount(r))
 		},
 		Label: func(r inventory.Resource) string {
 			var c acmCertificate
@@ -86,7 +87,7 @@ type certQuery struct {
 	// region is --region: that region of every account is asked live. "":
 	// the inventory says where the certificates are.
 	region string
-	// keyTypes are those of --key-type. Without them the defaults of each
+	// keyTypes are those of --key-type, parsed. Without them the defaults of each
 	// profile count, or every key type with anyKey.
 	keyTypes []string
 	anyKey   bool
@@ -104,7 +105,7 @@ func (q certQuery) keyTypesOf(rt *app.Runtime, profile string) ([]string, error)
 	}
 	switch {
 	case len(q.keyTypes) > 0:
-		return parseKeyTypes("--key-type", q.keyTypes)
+		return q.keyTypes, nil
 	case q.anyKey:
 		return acmSyncKeyTypes, nil
 	}

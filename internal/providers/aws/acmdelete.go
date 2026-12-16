@@ -63,10 +63,14 @@ In scripts:
 			if region != "" && !validRegionName(region) {
 				return app.UsageErrf("--region %q: expected a region name such as us-east-1", region)
 			}
+			kt, err := parseKeyTypes("--key-type", keyTypes)
+			if err != nil {
+				return err
+			}
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
-			args, err := app.ArgOr(args, func() (string, error) { return pickCertARN(ctx, rt, region) })
+			args, err = app.ArgOr(args, func() (string, error) { return pickCertARN(ctx, rt, region, kt) })
 			if err != nil {
 				return err
 			}
@@ -76,7 +80,7 @@ In scripts:
 					return err
 				}
 			}
-			profile, cert, err := certToDelete(ctx, rt, ref, certQuery{region: region, keyTypes: keyTypes, anyKey: true})
+			profile, cert, err := certToDelete(ctx, rt, ref, certQuery{region: region, keyTypes: kt, anyKey: true})
 			if err != nil {
 				return err
 			}
@@ -98,7 +102,14 @@ func certToDelete(ctx context.Context, rt *app.Runtime, ref string, q certQuery)
 		if err != nil {
 			return "", nil, err
 		}
-		return readCertARN(ctx, rt, ref, a)
+		profile, cert, err := readCertARN(ctx, rt, ref, a)
+		if err != nil {
+			return "", nil, err
+		}
+		if k := normalizeKeyAlgorithm(cert.KeyAlgorithm); len(q.keyTypes) > 0 && !slices.Contains(q.keyTypes, k) {
+			return "", nil, app.UsageErrf("--key-type %s differs from the key algorithm of %s (%s)", strings.Join(q.keyTypes, ","), ref, k)
+		}
+		return profile, cert, nil
 	}
 	domain, _, err := certDomainArg(ref)
 	if err != nil {
