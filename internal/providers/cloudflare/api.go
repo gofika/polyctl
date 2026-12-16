@@ -492,7 +492,7 @@ func (a *api) findZone(ctx context.Context, idOrName string) (*apiZone, error) {
 		return nil, err
 	}
 	if acc := z.Account.ID; !a.covers(acc) {
-		return nil, disabledZoneErr(z.Name, z.ID, acc)
+		return nil, disabledZoneErr(z.Name, z.ID, z.Account)
 	}
 	return z, nil
 }

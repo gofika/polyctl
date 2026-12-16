@@ -74,7 +74,7 @@ func loginDisabled(rt *app.Runtime, profile string) ([]string, error) {
 // knows them without a request, by id: as the last listing of the accounts
 // told them, as the cached zones carry them and as the login stored them.
 func knownNames(ctx context.Context, rt *app.Runtime, profile string) map[string]string {
-	names := keptNames(ctx, rt, profile)
+	names := keptNames(ctx, rt.Memo(platform.Cloudflare, profile))
 	if db, err := rt.DB(); err == nil {
 		rows, _ := db.List(ctx, inventory.Query{Platform: platform.Cloudflare, Profile: profile, Type: platform.ResZone})
 		for _, r := range rows {
@@ -566,16 +566,16 @@ func pickAmbiguousZone(rt *app.Runtime, profile, ref string, zs []apiZone, byID 
 
 // disabledZoneErr is the answer for a zone in an account that is disabled
 // for the login.
-func disabledZoneErr(name, id, account string) error {
+func disabledZoneErr(name, id string, acc account) error {
 	return fmt.Errorf("%w: zone %s (%s) is in account %s, which is disabled for this login: enable it with \"polyctl cloudflare account enable %s\", or pass --account %s to the cloudflare commands",
-		platform.ErrNotFound, platform.NormalizeDomain(name), id, account, account, account)
+		platform.ErrNotFound, platform.NormalizeDomain(name), id, acc.owner().Full(), acc.ID, acc.ID)
 }
 
 // disabledNameErr is the answer for a zone name that only a disabled
 // account holds a zone of.
-func disabledNameErr(name, account string) error {
+func disabledNameErr(name string, acc account) error {
 	return fmt.Errorf("%w: zone %q (it is in account %s, which is disabled: polyctl cloudflare account enable %s, or --account %s)",
-		platform.ErrNotFound, name, account, account, account)
+		platform.ErrNotFound, name, acc.owner().Full(), acc.ID, acc.ID)
 }
 
 // zoneOfDisabledAccount asks the platform whether the zone ref (a
@@ -590,7 +590,7 @@ func zoneOfDisabledAccount(ctx context.Context, a *api, ref string) error {
 			return nil
 		}
 		if acc := z.Account.ID; acc != "" && !a.covers(acc) {
-			return disabledZoneErr(z.Name, z.ID, acc)
+			return disabledZoneErr(z.Name, z.ID, z.Account)
 		}
 		return nil
 	}
@@ -598,13 +598,13 @@ func zoneOfDisabledAccount(ctx context.Context, a *api, ref string) error {
 	if err != nil || len(zs) > 0 || len(others) == 0 {
 		return nil
 	}
-	return disabledNameErr(ref, others[0].Account.ID)
+	return disabledNameErr(ref, others[0].Account)
 }
 
 // otherAccountErr is the usage error of a zone id given with the --account
 // of another account.
-func otherAccountErr(ref, account, pin string) error {
-	return app.UsageErrf("zone %q is of account %s, not of --account %s: drop --account or name a zone of that account", ref, account, pin)
+func otherAccountErr(ref string, acc account, pin string) error {
+	return app.UsageErrf("zone %q is of account %s, not of --account %s: drop --account or name a zone of that account", ref, acc.owner().Full(), pin)
 }
 
 // findLiveZone looks a zone up on the platform for a scope: a name among
@@ -624,9 +624,9 @@ func findLiveZone(ctx context.Context, rt *app.Runtime, a *api, sc acctScope, re
 		switch acc := z.Account.ID; {
 		case acc == "" || a.covers(acc):
 		case sc.pin != "":
-			return nil, otherAccountErr(ref, acc, sc.pin)
+			return nil, otherAccountErr(ref, z.Account, sc.pin)
 		default:
-			return nil, disabledZoneErr(z.Name, z.ID, acc)
+			return nil, disabledZoneErr(z.Name, z.ID, z.Account)
 		}
 		return z, nil
 	}
@@ -641,10 +641,10 @@ func findLiveZone(ctx context.Context, rt *app.Runtime, a *api, sc acctScope, re
 		return &zs[0], nil
 	case 0:
 		if sc.pin != "" {
-			return nil, fmt.Errorf("%w: zone %q in account %s of cloudflare/%s", platform.ErrNotFound, name, sc.pin, sc.profile)
+			return nil, fmt.Errorf("%w: zone %q in %s", platform.ErrNotFound, name, rt.LocateAccount(ctx, platform.Cloudflare, sc.profile, sc.pin))
 		}
 		if len(others) > 0 {
-			return nil, disabledNameErr(name, others[0].Account.ID)
+			return nil, disabledNameErr(name, others[0].Account)
 		}
 		return nil, fmt.Errorf("%w: zone %q", platform.ErrNotFound, name)
 	}

@@ -234,10 +234,19 @@ func (c *Client) keepNames(ctx context.Context, accounts []account) {
 	}
 }
 
-// keptNames are the names keepNames left for a profile, by id.
-func keptNames(ctx context.Context, rt *app.Runtime, profile string) map[string]string {
+// owner is an account with the name the last listing told.
+func (c *Client) owner(ctx context.Context, id string) platform.Owner {
+	o := platform.Owner{ID: id}
+	if c.memo != nil && c.memo.login != nil {
+		o.Name = keptNames(ctx, c.memo.login)[id]
+	}
+	return o
+}
+
+// keptNames are the names keepNames left in the memo of a login, by id.
+func keptNames(ctx context.Context, login platform.Memo) map[string]string {
 	names := map[string]string{}
-	if v, _, ok, err := rt.Memo(platform.Cloudflare, profile).Get(ctx, accountNamesKey); err == nil && ok {
+	if v, _, ok, err := login.Get(ctx, accountNamesKey); err == nil && ok {
 		_ = json.Unmarshal([]byte(v), &names)
 	}
 	for id, name := range names {

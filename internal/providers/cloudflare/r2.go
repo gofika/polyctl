@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -331,8 +332,8 @@ func (c *Client) buckets(ctx context.Context, skipUnusable bool) (out []platform
 		acc := ac.api.accountID
 		res, err := c.bucketsOf(ctx, acc)
 		if err != nil && r2Unusable(err) && (skipUnusable || len(ids) > 1) {
-			unusable = append(unusable, fmt.Errorf("account %s: %w", acc, err))
-			notes = append(notes, fmt.Sprintf("%s (%s)", acc, r2UnusableWhy(err)))
+			unusable = append(unusable, fmt.Errorf("account %s: %w", c.owner(ctx, acc).Full(), err))
+			notes = append(notes, fmt.Sprintf("%s: %s", c.owner(ctx, acc).Full(), r2UnusableWhy(err)))
 			left = append(left, acc)
 			return []platform.Resource{}, nil
 		}
@@ -346,7 +347,7 @@ func (c *Client) buckets(ctx context.Context, skipUnusable bool) (out []platform
 	if len(notes) > 0 {
 		// One line for all of them. It names no command: the account may
 		// still hold zones, so disabling it is not the answer.
-		warnf("note: cloudflare/%s: R2 is not usable in %d account(s): %s", c.profile.Name, len(notes), strings.Join(notes, ", "))
+		warnf("note: cloudflare/%s: R2 is not usable in %s: %s", c.profile.Name, output.Count(len(notes), "account", "accounts"), strings.Join(notes, "; "))
 	}
 	if out == nil && err == nil {
 		out = []platform.Resource{}
@@ -448,12 +449,12 @@ func (c *Client) Unbind(ctx context.Context, zone platform.Zone, rec platform.Re
 	}
 	if errors.Is(err, platform.ErrUnauthorized) || errors.Is(err, platform.ErrForbidden) {
 		if c.api.oauth == nil {
-			return false, fmt.Errorf("R2 unbind failed: the API token of cloudflare/%s has no R2 permission (%w); %s", c.profile.Name, err, errR2Managed)
+			return false, fmt.Errorf("R2 unbind failed: the API token of cloudflare/%s has no R2 permission in account %s (%w); %s", c.profile.Name, c.owner(ctx, acc).Full(), err, errR2Managed)
 		}
-		return false, fmt.Errorf("R2 unbind failed: the browser login of cloudflare/%s may not use R2 (%w); %s", c.profile.Name, err, errR2Managed)
+		return false, fmt.Errorf("R2 unbind failed: the browser login of cloudflare/%s may not use R2 in account %s (%w); %s", c.profile.Name, c.owner(ctx, acc).Full(), err, errR2Managed)
 	}
 	if errors.Is(err, platform.ErrNotSupported) {
-		return false, fmt.Errorf("R2 unbind failed: R2 is not enabled on the account of cloudflare/%s (%w); %s", c.profile.Name, err, errR2Managed)
+		return false, fmt.Errorf("R2 unbind failed: R2 is not enabled on cloudflare/%s, account %s (%w); %s", c.profile.Name, c.owner(ctx, acc).Full(), err, errR2Managed)
 	}
 	last := err
 	// unbindIn unbinds the domain in another account, only from a bucket
