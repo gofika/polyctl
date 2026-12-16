@@ -13,6 +13,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // dnsPointer is a DNS record of the inventory whose value is the domain of
@@ -30,12 +31,12 @@ type dnsPointer struct {
 // command is the command that deletes the record. A Route 53 alias has no
 // value of its own: its name and type say which it is.
 func (p dnsPointer) command() string {
-	s := "polyctl dns delete " + p.zone + " " + shellWord(platform.NormalizeDomain(p.rec.Name)) + " " + p.rec.Type
+	s := "polyctl dns delete " + p.zone + " " + shellquote.Arg(platform.NormalizeDomain(p.rec.Name)) + " " + p.rec.Type
 	if !extraBool(p.rec.Extra, "alias") {
-		s += " " + shellWord(p.rec.Value)
+		s += " " + shellquote.Arg(p.rec.Value)
 	}
 	if p.shared {
-		s += " --platform " + string(p.platform) + " --profile " + shellWord(p.profile)
+		s += " --platform " + string(p.platform) + " --profile " + shellquote.Arg(p.profile)
 	}
 	return s
 }
