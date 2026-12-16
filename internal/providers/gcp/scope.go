@@ -146,8 +146,9 @@ func placeOf(profile, project, location string) platform.Target {
 	return t
 }
 
-// zoneNameRE matches a zone (us-central1-a), not a region (us-central1).
-var zoneNameRE = regexp.MustCompile(`-[a-z]$`)
+// zoneNameRE matches a zone (us-central1-a, the AI zone us-central1-ai1a),
+// not a region (us-central1): a zone ends in a letter, a region in a digit.
+var zoneNameRE = regexp.MustCompile(`-[a-z0-9]*[a-z]$`)
 
 // at is the place of something in the project of c, in a zone or a region
 // of it ("" for neither), as messages and reports name it.
