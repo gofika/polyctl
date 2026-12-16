@@ -6,9 +6,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
+	pptypes "github.com/aws/aws-sdk-go-v2/service/pricingplanmanager/types"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/inventory"
@@ -239,5 +241,65 @@ func TestDistributionDeleteNamesRecordsAndCertificate(t *testing.T) {
 	cert.inUseBy = []string{awssdk.ToString(d.d.ARN), "arn:aws:elasticloadbalancing:us-east-1:1:loadbalancer/x"}
 	if err := h.run("cloudfront", "distribution", "delete", "E9"); err != nil || strings.Contains(h.stderr.String(), "certificate delete") {
 		t.Errorf("shared certificate: %v\n%s", err, h.stderr)
+	}
+}
+
+// What CloudFront never deletes is not taken offline for it.
+func TestDistributionDeleteRefusedBeforeDisabling(t *testing.T) {
+	plan := func(status pptypes.Status, ch *pptypes.ScheduledChange) pptypes.SubscriptionSummary {
+		return pptypes.SubscriptionSummary{Status: status, PlanTier: awssdk.String("PRO"), ScheduledChange: ch, ResourceArns: []string{"arn:aws:wafv2:x", "arn:aws:cloudfront::" + fakeAccountID + ":distribution/E1"}}
+	}
+	ends := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	denied := map[string]error{"ListSubscriptions": &fakeAPIError{"AccessDeniedException", "no"}, "ListDistributionTenants": &fakeAPIError{"AccessDenied", "no"}}
+	for name, c := range map[string]struct {
+		tenantOnly, disabled bool
+		tenants              []string
+		plans                []pptypes.SubscriptionSummary
+		errs                 map[string]error
+		refused, note        string
+	}{
+		"plan":            {plans: []pptypes.SubscriptionSummary{{Status: pptypes.StatusActive, ResourceArns: []string{"arn:aws:cloudfront::1:distribution/E2"}}, plan(pptypes.StatusActive, nil)}, refused: "pricing plan PRO"},
+		"cancelled plan":  {plans: []pptypes.SubscriptionSummary{plan(pptypes.StatusActive, &pptypes.ScheduledChange{ChangeType: pptypes.ScheduledChangeTypeCancellation, EffectiveDate: &ends})}, refused: "2027-01-01"},
+		"plan not bought": {plans: []pptypes.SubscriptionSummary{plan(pptypes.StatusPendingApproval, nil)}},
+		"plan unknown":    {errs: denied, note: "pricingplanmanager:ListSubscriptions"},
+		"plan, disabled":  {disabled: true, errs: denied},
+		"tenants":         {tenantOnly: true, tenants: []string{"acme", "globex"}, refused: "acme, globex"},
+		"no tenants":      {tenantOnly: true},
+		"tenants unknown": {tenantOnly: true, errs: denied, refused: "cloudfront:ListDistributionTenants"},
+	} {
+		for _, dry := range []bool{true, false} {
+			h, _ := newCFHarness(t, app.Flags{Yes: true, DryRun: dry})
+			d := h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+			d.d.DistributionConfig.Enabled = awssdk.Bool(!c.disabled)
+			if c.tenantOnly {
+				d.d.DistributionConfig.ConnectionMode = cftypes.ConnectionModeTenantOnly
+			}
+			h.cf().tenants, h.cf().subscriptions, h.cf().errs, h.cf().pageSize = map[string][]string{"E1": c.tenants}, c.plans, c.errs, 1
+			err := h.run("cloudfront", "distribution", "delete", "E1")
+			switch {
+			case c.refused == "" && err != nil:
+				t.Errorf("%s: %v", name, err)
+			case c.refused != "" && (err == nil || !strings.Contains(err.Error(), c.refused) || len(h.cf().writes()) > 0):
+				t.Errorf("%s, dry run %t: %v, writes %v", name, dry, err, h.cf().writes())
+			}
+			if got := strings.Contains(h.stderr.String(), "note: whether"); got != (c.note != "") || !strings.Contains(h.stderr.String(), c.note) {
+				t.Errorf("%s: stderr = %s", name, h.stderr)
+			}
+		}
+	}
+}
+
+// A deletion CloudFront refuses in the end leaves the distribution
+// disabled, which is said with the command that undoes it.
+func TestDistributionDeleteRefusedAfterDisabling(t *testing.T) {
+	h, _ := newCFHarness(t, app.Flags{Yes: true})
+	h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+	h.cf().errs = map[string]error{"DeleteDistribution": &cftypes.IllegalDelete{Message: awssdk.String("no")}}
+	if err := h.run("cloudfront", "distribution", "delete", "E1"); err == nil || !strings.Contains(h.stderr.String(), "disabled now and was not deleted") || !strings.Contains(h.stderr.String(), "distribution enable E1") {
+		t.Errorf("refused = %v\n%s", err, h.stderr)
+	}
+	// Disabled before: nothing to undo.
+	if err := h.run("cloudfront", "distribution", "delete", "E1"); err == nil || strings.Contains(h.stderr.String(), "distribution enable") {
+		t.Errorf("refused again = %v\n%s", err, h.stderr)
 	}
 }

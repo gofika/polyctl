@@ -26,6 +26,7 @@ type cloudfrontAPI interface {
 	UpdateDistribution(ctx context.Context, in *cloudfront.UpdateDistributionInput, optFns ...func(*cloudfront.Options)) (*cloudfront.UpdateDistributionOutput, error)
 	DeleteDistribution(ctx context.Context, in *cloudfront.DeleteDistributionInput, optFns ...func(*cloudfront.Options)) (*cloudfront.DeleteDistributionOutput, error)
 
+	ListDistributionTenants(ctx context.Context, in *cloudfront.ListDistributionTenantsInput, optFns ...func(*cloudfront.Options)) (*cloudfront.ListDistributionTenantsOutput, error)
 	ListTagsForResource(ctx context.Context, in *cloudfront.ListTagsForResourceInput, optFns ...func(*cloudfront.Options)) (*cloudfront.ListTagsForResourceOutput, error)
 	TagResource(ctx context.Context, in *cloudfront.TagResourceInput, optFns ...func(*cloudfront.Options)) (*cloudfront.TagResourceOutput, error)
 

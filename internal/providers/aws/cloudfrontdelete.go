@@ -136,6 +136,8 @@ func distDeleteCmd(rt *app.Runtime) *cobra.Command {
 			`Delete a CloudFront distribution in one go. CloudFront deletes only a
 disabled distribution, so an enabled one is disabled first, and the
 command waits until that is at every edge location: some minutes.`,
+			`One that CloudFront would refuse to delete, with distribution tenants or
+on a flat-rate pricing plan, is refused before anything is changed.`,
 			`When the command is interrupted or runs out of --timeout, run it again:
 it goes on where it stopped. --no-wait disables the distribution and
 returns; run it again later to delete it.`,
@@ -184,6 +186,10 @@ certificate when nothing else uses it, each with its delete command.`,
 
 func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool, timeout time.Duration) error {
 	name, id, resource := l.d.name(), l.d.ID, "distribution/"+l.d.name()
+	if err := l.deletable(ctx, rt); err != nil {
+		return err
+	}
+	served := l.d.Enabled
 	records, err := dnsPointers(ctx, rt, l.d.Domain)
 	if err != nil {
 		return err
@@ -234,6 +240,8 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 	if err := rt.Ensure(ctx, "aws.cloudfront.distribution.delete", l.target(), &plan); err != nil {
 		if _, late := errors.AsType[*platform.WaitTimeoutError](err); late || errors.Is(err, context.Canceled) {
 			rt.Infof("distribution %s is not deleted yet; run `polyctl aws cloudfront distribution delete %s` again to go on", name, id)
+		} else if served && !l.d.Enabled {
+			rt.Infof("distribution %s is disabled now and was not deleted; run `polyctl aws cloudfront distribution delete %s` again once the cause is gone, or let it serve again with `polyctl aws cloudfront distribution enable %s`", name, id, id)
 		}
 		return err
 	}

@@ -11,6 +11,8 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
+	"github.com/aws/aws-sdk-go-v2/service/pricingplanmanager"
+	pptypes "github.com/aws/aws-sdk-go-v2/service/pricingplanmanager/types"
 )
 
 // fakeDist is a distribution of the fake CloudFront. Its ETag changes with
@@ -52,6 +54,10 @@ type fakeCFs struct {
 	oacs           []cftypes.OriginAccessControlSummary
 	// tags are those of CreateDistributionWithTags, by distribution id.
 	tags map[string]map[string]string
+	// tenants are the distribution tenants, by distribution id, and
+	// subscriptions the flat-rate pricing plans of the account.
+	tenants       map[string][]string
+	subscriptions []pptypes.SubscriptionSummary
 	// errs fail an action every time, errOnce the next time only.
 	errs    map[string]error
 	errOnce map[string][]error
@@ -366,6 +372,32 @@ func (f *fakeCF) UpdateDistribution(_ context.Context, in *cloudfront.UpdateDist
 	d.d.DistributionConfig = copyConfig(in.DistributionConfig)
 	d.changed(s.deployReads)
 	return &cloudfront.UpdateDistributionOutput{Distribution: d.copy(), ETag: awssdk.String(d.etag())}, nil
+}
+
+func (f *fakeCF) ListDistributionTenants(_ context.Context, in *cloudfront.ListDistributionTenantsInput, _ ...func(*cloudfront.Options)) (*cloudfront.ListDistributionTenantsOutput, error) {
+	s, done, err := f.enter("ListDistributionTenants")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	var all []cftypes.DistributionTenantSummary
+	for _, n := range s.tenants[awssdk.ToString(in.AssociationFilter.DistributionId)] {
+		all = append(all, cftypes.DistributionTenantSummary{Name: awssdk.String(n), DistributionId: in.AssociationFilter.DistributionId})
+	}
+	return pageOf(all, in.Marker, s.pageSize, func(items []cftypes.DistributionTenantSummary, next *string) *cloudfront.ListDistributionTenantsOutput {
+		return &cloudfront.ListDistributionTenantsOutput{DistributionTenantList: items, NextMarker: next}
+	}), nil
+}
+
+func (f *fakeCF) ListSubscriptions(_ context.Context, in *pricingplanmanager.ListSubscriptionsInput, _ ...func(*pricingplanmanager.Options)) (*pricingplanmanager.ListSubscriptionsOutput, error) {
+	s, done, err := f.enter("ListSubscriptions")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	return pageOf(s.subscriptions, in.NextToken, s.pageSize, func(items []pptypes.SubscriptionSummary, next *string) *pricingplanmanager.ListSubscriptionsOutput {
+		return &pricingplanmanager.ListSubscriptionsOutput{SubscriptionSummaries: items, NextToken: next}
+	}), nil
 }
 
 // DeleteDistribution refuses a distribution that is enabled or still being
