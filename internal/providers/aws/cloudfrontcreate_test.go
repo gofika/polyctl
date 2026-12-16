@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -169,19 +170,23 @@ func TestDistributionCreateS3(t *testing.T) {
 	}
 }
 
-func TestDistributionCreateLoadBalancer(t *testing.T) {
-	h, _, _ := newDistCreateHarness(t, app.Flags{})
+// addOriginLB adds a load balancer that listens on ports.
+func (h *awsHarness) addOriginLB(name, scheme string, ports ...int32) {
 	e := h.elb()
 	e.init()
-	add := func(name, scheme string, port int32) {
-		arn := "arn:aws:elasticloadbalancing:ap-east-1:" + fakeAccountID + ":loadbalancer/app/" + name + "/1"
-		e.lbs["ap-east-1"] = append(e.lbs["ap-east-1"], &fakeLB{attrs: map[string]string{}, lb: elbtypes.LoadBalancer{LoadBalancerArn: &arn, LoadBalancerName: &name, Type: "application",
-			Scheme: elbtypes.LoadBalancerSchemeEnum(scheme), DNSName: awssdk.String(name + ".ap-east-1.elb.amazonaws.com"), State: &elbtypes.LoadBalancerState{Code: "active"}}})
-		e.listeners["ap-east-1"] = append(e.listeners["ap-east-1"], elbtypes.Listener{ListenerArn: awssdk.String(arn + "/l"), LoadBalancerArn: &arn, Port: &port, Protocol: "HTTP"})
+	arn := "arn:aws:elasticloadbalancing:ap-east-1:" + fakeAccountID + ":loadbalancer/app/" + name + "/1"
+	e.lbs["ap-east-1"] = append(e.lbs["ap-east-1"], &fakeLB{attrs: map[string]string{}, lb: elbtypes.LoadBalancer{LoadBalancerArn: &arn, LoadBalancerName: &name, Type: "application",
+		Scheme: elbtypes.LoadBalancerSchemeEnum(scheme), DNSName: awssdk.String(name + ".ap-east-1.elb.amazonaws.com"), State: &elbtypes.LoadBalancerState{Code: "active"}}})
+	for _, port := range ports {
+		e.listeners["ap-east-1"] = append(e.listeners["ap-east-1"], elbtypes.Listener{ListenerArn: awssdk.String(fmt.Sprintf("%s/l%d", arn, port)), LoadBalancerArn: &arn, Port: &port, Protocol: "HTTP"})
 	}
-	add("site-lb", "internet-facing", 443)
-	add("plain-lb", "internet-facing", 80)
-	add("inner-lb", "internal", 443)
+}
+
+func TestDistributionCreateLoadBalancer(t *testing.T) {
+	h, _, _ := newDistCreateHarness(t, app.Flags{})
+	h.addOriginLB("site-lb", "internet-facing", 443)
+	h.addOriginLB("plain-lb", "internet-facing", 80)
+	h.addOriginLB("inner-lb", "internal", 443)
 	for name, want := range map[string]cftypes.OriginProtocolPolicy{"site-lb": "https-only", "plain-lb": "http-only"} {
 		h.cf().dists = nil
 		if err := h.createDist("--origin", name); err != nil {

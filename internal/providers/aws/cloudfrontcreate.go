@@ -349,8 +349,11 @@ distribution is deployed, some minutes; --no-wait returns at once.`,
 func newDistCreation(ctx context.Context, rt *app.Runtime, f *distFlags, tags map[string]string) (*distCreation, error) {
 	n := &distCreation{f: f}
 	var err error
-	if n.target, err = resolveOrigin(ctx, rt, f.origin); err != nil {
+	if n.target, err = resolveOrigin(ctx, rt, f.origin, cfDefaultPorts); err != nil {
 		return nil, err
+	}
+	if !f.given["origin-protocol"] {
+		n.target.noteProtocol(rt, cfDefaultPorts)
 	}
 	if n.target.bucket != "" && f.given["origin-protocol"] {
 		return nil, app.UsageErrf("--origin-protocol applies to a custom origin; CloudFront reaches an S3 bucket over HTTPS")
