@@ -50,7 +50,7 @@ type ResourceLookup struct {
 	// keep the one of ResolveResource (nil: always that one).
 	Hint func(found []inventory.Resource) string
 	// Candidate describes one of several rows found, in the error and in
-	// the question (nil: "platform/profile (id)").
+	// the question (nil: "platform/profile, account, id").
 	Candidate func(inventory.Resource) string
 	// Option is the label of one of several rows found in the question,
 	// as cells (see prompt.Cells), when the text of Candidate does not
@@ -187,7 +187,9 @@ func (rt *Runtime) ResolveResourceWith(ctx context.Context, l ResourceLookup) (i
 		if l.Candidate != nil {
 			names = append(names, l.Candidate(r))
 		} else {
-			names = append(names, fmt.Sprintf("%s/%s (%s)", r.Platform, r.Profile, r.ID))
+			where := rt.LocateResource(ctx, r.Platform, r.Profile, r.Type, r.ID, r)
+			where.ShowID = true // the account is what chooses
+			names = append(names, fmt.Sprintf("%s, id %s", where, r.ID))
 		}
 		accountsHit[string(r.Platform)+"/"+r.Profile] = true
 		platformsHit[r.Platform] = true

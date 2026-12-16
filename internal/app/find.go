@@ -452,7 +452,7 @@ func (rt *Runtime) findDetail(ctx context.Context, cfg *config.Config, res *Find
 		mu.Lock()
 		defer mu.Unlock()
 		res.Errors = append(res.Errors, FindError{Platform: m.Platform, Profile: m.Profile, Type: m.Type, Resource: m.ID, Error: "detail: " + err.Error(), Err: err})
-		rt.Infof("warning: %s/%s %s %s: detail: %v", m.Platform, m.Profile, m.Type, m.ID, err)
+		rt.Infof("warning: %s: %s %s: detail: %v", rt.Locate(ctx, platform.Target{Platform: m.Platform, Profile: m.Profile, Project: m.Project, Account: m.Account}), m.Type, m.ID, err)
 	}
 	var todo []int
 	for i := range res.Matches {
