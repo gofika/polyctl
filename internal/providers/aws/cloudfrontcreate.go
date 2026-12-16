@@ -13,6 +13,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // The managed policies of a new distribution, by name.
@@ -250,7 +251,7 @@ func aliasDNS(ctx context.Context, rt *app.Runtime, d distribution) (commands, n
 			notes = append(notes, note)
 			continue
 		}
-		commands = append(commands, fmt.Sprintf("polyctl dns ensure %s %s %s %s", shellWord(strings.TrimPrefix(a, "*.")), shellWord(a), typ, d.Domain))
+		commands = append(commands, fmt.Sprintf("polyctl dns ensure %s %s %s %s", shellquote.Arg(strings.TrimPrefix(a, "*.")), shellquote.Arg(a), typ, d.Domain))
 	}
 	return commands, notes
 }

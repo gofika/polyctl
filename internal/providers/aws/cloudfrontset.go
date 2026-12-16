@@ -15,6 +15,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // cfCertRegion is the region whose ACM certificates CloudFront uses.
@@ -303,21 +304,12 @@ func (c *client) cfCertificates(ctx context.Context, aliases []string) ([]platfo
 
 // requestHint is the command that requests a certificate for aliases.
 func requestHint(aliases []string) string {
-	s := "polyctl aws acm certificate request " + shellWord(aliases[0]) + " --region " + cfCertRegion
+	s := "polyctl aws acm certificate request " + shellquote.Arg(aliases[0]) + " --region " + cfCertRegion
 	if !strings.HasPrefix(aliases[0], "*.") {
 		s += " --wildcard=false"
 	}
 	for _, a := range aliases[1:] {
-		s += " --san " + shellWord(a)
-	}
-	return s
-}
-
-// shellWord quotes a word of a command a message shows when the shell
-// would expand it.
-func shellWord(s string) string {
-	if strings.ContainsAny(s, "*?[ \"$`\\&;|<>()#~!{}") {
-		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+		s += " --san " + shellquote.Arg(a)
 	}
 	return s
 }
@@ -417,7 +409,7 @@ func noteCertificate(rt *app.Runtime, c platform.Certificate, chosen bool) {
 	}
 	if p256Blocked(c) {
 		rt.Infof("warning: certificate %s is an Amazon-issued P-256 one, which Chrome blocks from 2027-03-15; request a P-384 one with `polyctl aws acm certificate request %s --region %s --key-algorithm EC_secp384r1`",
-			c.ID, shellWord(c.Domain), cfCertRegion)
+			c.ID, shellquote.Arg(c.Domain), cfCertRegion)
 	}
 }
 
