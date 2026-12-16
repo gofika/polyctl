@@ -42,11 +42,17 @@ func (rt *Runtime) RenderReport(rep platform.Report) error {
 		rep.Changes = []platform.Change{}
 	}
 	rep.Target = rt.Locate(context.Background(), rep.Target)
-	title := ""
-	if via := rep.Target.Via(); via != "" && !rt.saidPlace(rep.Target) {
-		title = changeCounts(rep) + " " + via
+	return rt.RenderTitled(rt.ReportTitle(rep), rep, func() output.Grid { return ChangeGrid(rep.Changes) })
+}
+
+// ReportTitle is the heading of RenderReport, for a command that prints a
+// report of its own shape; "" when a status line named the place already.
+func (rt *Runtime) ReportTitle(rep platform.Report) string {
+	via := rep.Target.Via()
+	if via == "" || rt.saidPlace(rep.Target) {
+		return ""
 	}
-	return rt.RenderTitled(title, rep, func() output.Grid { return ChangeGrid(rep.Changes) })
+	return changeCounts(rep) + " " + via
 }
 
 // changeCounts says what a report did: "created 1, unchanged 2", after

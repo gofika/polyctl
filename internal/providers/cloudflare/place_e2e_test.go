@@ -1,0 +1,155 @@
+package cloudflare_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/gofika/polyctl/internal/cli"
+)
+
+// places checks that the messages of a command name the place once, as the
+// end of want.
+func places(t *testing.T, what, stderr, want string) {
+	t.Helper()
+	if !strings.Contains(stderr, want) {
+		t.Errorf("%s: lacks %q:\n%s", what, want, stderr)
+	}
+	if n := strings.Count(stderr, "cloudflare/"); n != 1 {
+		t.Errorf("%s: the place is named %d times:\n%s", what, n, stderr)
+	}
+}
+
+// heldIn checks the account in the json and the yaml of a result.
+func heldIn(t *testing.T, what, stdout, format, id, name string) {
+	t.Helper()
+	var m map[string]any
+	var err error
+	if format == "json" {
+		err = json.Unmarshal([]byte(stdout), &m)
+	} else {
+		err = yaml.Unmarshal([]byte(stdout), &m)
+	}
+	if err != nil {
+		t.Fatalf("%s: %v in %s", what, err, stdout)
+	}
+	if target, ok := m["target"].(map[string]any); ok {
+		m = target
+	} else if zone, ok := m["zone"].(map[string]any); ok && zone["account"] != nil {
+		m = zone
+	}
+	if m["profile"] != "both" || m["account"] != id || m["account_name"] != name {
+		t.Errorf("%s: the %s does not say the account: %s", what, format, stdout)
+	}
+}
+
+// Every zone command says which account of the login it worked in, once,
+// in its messages and in its json and yaml.
+func TestZoneCommandsNameTheAccount(t *testing.T) {
+	const at = "via cloudflare/both, account Account acc2"
+	rules := "rules:\n- description: r1\n  action: set_cache_settings\n  expression: \"true\"\n  action_parameters: {cache: true}\n"
+	for _, c := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"setting set", []string{"zone", "setting", "set", "example.net", "min_tls_version", "1.2"}, "min_tls_version of zone example.net set: 1.0 -> 1.2 " + at},
+		{"setting set, dry run", []string{"zone", "setting", "set", "example.net", "min_tls_version", "1.2", "--dry-run"},
+			"dry run: would update zone/example.net/setting/min_tls_version (1.0 -> 1.2) " + at},
+		{"setting unchanged", []string{"zone", "setting", "set", "example.net", "ssl", "full"}, "unchanged 1 " + at},
+		{"setting list", []string{"zone", "setting", "list", "example.net"}, " settings of zone example.net " + at},
+		{"setting get", []string{"zone", "setting", "get", "example.net", "ssl"}, "zone example.net " + at},
+		{"rule set", []string{"cache", "rule", "set", "example.net", "--file", "FILE"}, "zone example.net now has 1 cache rule"},
+		{"no rules", []string{"cache", "rule", "list", "example.net"}, "zone example.net has no cache rules " + at},
+		{"zone delete", []string{"zone", "delete", "example.net", "--yes"}, "active, 0 DNS records) " + at},
+		{"zone ensure", []string{"zone", "ensure", "example.net"}, "unchanged 1 " + at},
+		{"zone create", []string{"zone", "create", "new.example", "--account", "acc2"}, "created 1, skipped 1 " + at},
+		{"zone get", []string{"zone", "get", "example.net"}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, format := range []string{"", "json", "yaml"} {
+				e := newZoneEnv(t)
+				e.f.addZone("example.com", "acc1", "free", "active")
+				e.f.addZone("example.net", "acc2", "free", "active")
+				e.loginBoth("acc1")
+				args := append([]string{"cloudflare"}, c.args...)
+				for i := range args {
+					if args[i] == "FILE" {
+						args[i] = e.file(rules)
+					}
+				}
+				args = append(args, "--profile", "both")
+				if format != "" {
+					args = append(args, "-o", format)
+				}
+				code, stdout, stderr := e.run(args...)
+				if code != cli.ExitOK {
+					t.Fatalf("exit %d, %s%s", code, stdout, stderr)
+				}
+				switch {
+				case format == "" && c.want != "":
+					places(t, c.name, stderr, c.want)
+				case format != "" && !strings.HasPrefix(stdout, "[") && !strings.HasPrefix(stdout, "- "):
+					heldIn(t, c.name, stdout, format, "acc2", "Account acc2")
+				}
+			}
+		})
+	}
+}
+
+// The record, cache and setting commands that work from the inventory say
+// the account of the zone too. An update says what it changed.
+func TestDNSCommandsNameTheAccount(t *testing.T) {
+	const at = "via cloudflare/both, account Beta"
+	for _, c := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"list", []string{"dns", "list", "example.net"}, "zone example.net " + at},
+		{"create", []string{"dns", "create", "example.net", "new", "A", "192.0.2.9"}, "created new.example.net A -> 192.0.2.9 in zone example.net " + at},
+		{"create, dry run", []string{"dns", "create", "example.net", "new", "A", "192.0.2.9", "--dry-run"}, "dry run: would create record/new.example.net/A (192.0.2.9) " + at},
+		{"update", []string{"dns", "update", "example.net", "www", "--value", "192.0.2.2", "--proxied"},
+			"updated www.example.net A in zone example.net: value 192.0.2.1 -> 192.0.2.2, proxied false -> true " + at},
+		{"delete", []string{"dns", "delete", "example.net", "www"}, "deleted www.example.net A 192.0.2.1 " + at},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, format := range []string{"", "json", "yaml"} {
+				e := newR2Env(t)
+				e.f.records["zone-beta"] = []map[string]any{{"id": "rec1", "name": "www.example.net", "type": "A", "content": "192.0.2.1", "ttl": 1, "proxied": false}}
+				e.loginBoth("acc1")
+				args := append([]string{"cloudflare"}, append(c.args, "--profile", "both")...)
+				if format != "" {
+					args = append(args, "-o", format)
+				}
+				code, stdout, stderr := e.run(args...)
+				if code != cli.ExitOK {
+					t.Fatalf("exit %d, %s%s", code, stdout, stderr)
+				}
+				if format == "" {
+					places(t, c.name, stderr, c.want)
+				} else {
+					heldIn(t, c.name, stdout, format, "acc2", "Beta")
+				}
+			}
+		})
+	}
+}
+
+// Two accounts of one name: the id tells them apart. An account that has
+// no name is named by its id.
+func TestPlaceOfAccountsWithoutATellingName(t *testing.T) {
+	for _, c := range []struct{ name, want string }{
+		{"Acme", "zone example.net via cloudflare/both, account Acme (acc2)"},
+		{"", "zone example.net via cloudflare/both, account acc2\n"},
+	} {
+		e := newR2Env(t)
+		e.f.accounts["acc2"].name = c.name
+		e.loginBoth("acc1")
+		if code, _, stderr := e.run("cloudflare", "dns", "list", "example.net", "--profile", "both"); code != cli.ExitOK || !strings.Contains(stderr, c.want) {
+			t.Errorf("accounts Acme and %q: exit %d, %s", c.name, code, stderr)
+		}
+	}
+}

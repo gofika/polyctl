@@ -64,10 +64,10 @@ changes the billing of the zone; without it the command stops.`),
 				changes = append(changes, platform.Change{Resource: res + "/subscription", Action: platform.Updated, Detail: "enterprise -> free"})
 			}
 			changes = append(changes, platform.Change{Resource: res, Action: platform.Deleted, ID: id, Detail: fmt.Sprintf("plan=%s records=%s", plan, count)})
-			if done, err := rt.WouldWrite(s.target(), changes...); done || err != nil {
+			if done, err := rt.WouldWrite(s.at, changes...); done || err != nil {
 				return err
 			}
-			rt.Infof("zone %s (id=%s, plan=%s, status=%s, %s DNS records) via cloudflare/%s", name, id, plan, s.z.Status, count, s.profile)
+			rt.Infof("zone %s (id=%s, plan=%s, status=%s, %s DNS records) %s", name, id, plan, s.z.Status, count, s.at.Via())
 			rt.Infof("This cannot be undone! The zone and all of its DNS records will be deleted.")
 			ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete zone %s (id=%s, plan=%s, status=%s, %s DNS records)?", name, id, plan, s.z.Status, count), false)
 			if err != nil {
@@ -104,8 +104,8 @@ changes the billing of the zone; without it the command stops.`),
 			}
 			dropZone(ctx, rt, s.profile, id)
 			done = append(done, platform.Change{Resource: res, Action: platform.Deleted, ID: id, Detail: "id=" + id})
-			rt.Infof("zone %s deleted via cloudflare/%s", name, s.profile)
-			return rt.RenderReport(platform.Report{Target: s.target(), Changes: done})
+			rt.Infof("zone %s deleted%s", name, rt.Via(s.at))
+			return rt.RenderReport(platform.Report{Target: s.at, Changes: done})
 		},
 	}
 	cmd.Flags().BoolVar(&downgrade, "downgrade-enterprise", false, "move an Enterprise zone to the Free plan first, which changes its billing")

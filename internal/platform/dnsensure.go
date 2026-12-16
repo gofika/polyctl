@@ -537,6 +537,50 @@ func DiffRecord(p ID, existing Record, d DesiredRecord) []FieldChange {
 	return out
 }
 
+// RecordUpdateNote says what an update of one record on platform p changes:
+// "192.0.2.1 -> 192.0.2.2" for the value alone, else every field that
+// differs, "value 192.0.2.1 -> 192.0.2.2, ttl auto -> 300". It is "no
+// change" when nothing does.
+func RecordUpdateNote(p ID, old, updated Record) string {
+	var out []FieldChange
+	add := func(field, from, to string) {
+		if from != to {
+			out = append(out, FieldChange{field, from, to})
+		}
+	}
+	add("name", NormalizeDomain(old.Name), NormalizeDomain(updated.Name))
+	add("type", strings.ToUpper(old.Type), strings.ToUpper(updated.Type))
+	add("value", displayValue(old.Type, old.Value), displayValue(updated.Type, updated.Value))
+	prio := func(r Record) string {
+		if r.Priority == nil {
+			return "none"
+		}
+		return strconv.Itoa(*r.Priority)
+	}
+	add("priority", prio(old), prio(updated))
+	add("ttl", TTLLabel(p, old), TTLLabel(p, updated))
+	if p == Cloudflare {
+		proxied := func(r Record) string { return strconv.FormatBool(r.Proxied != nil && *r.Proxied) }
+		add("proxied", proxied(old), proxied(updated))
+	}
+	comment := func(r Record) string {
+		c, _ := r.Extra["comment"].(string)
+		return strconv.Quote(c)
+	}
+	add("comment", comment(old), comment(updated))
+	switch {
+	case len(out) == 0:
+		return "no change"
+	case len(out) == 1 && out[0].Field == "value":
+		return out[0].Old + " -> " + out[0].New
+	}
+	parts := make([]string, len(out))
+	for i, c := range out {
+		parts[i] = c.Field + " " + c.Old + " -> " + c.New
+	}
+	return strings.Join(parts, ", ")
+}
+
 // displayValue renders a value for a change report: TXT text in quotes.
 func displayValue(typ, v string) string {
 	if t := strings.ToUpper(typ); (t == "TXT" || t == "SPF") && !strings.HasPrefix(v, `"`) {

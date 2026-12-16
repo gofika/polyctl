@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -55,6 +56,9 @@ type rulesetPhase struct {
 	// list and to set the rules.
 	ReadScope, WriteScope string
 }
+
+// count is a number of rules of the phase: "1 cache rule", "3 cache rules".
+func (ph *rulesetPhase) count(n int) string { return output.Count(n, ph.Noun, ph.Noun+"s") }
 
 var (
 	cacheRules = &rulesetPhase{
