@@ -84,6 +84,7 @@ const (
 	docTargetGroups  = "target-groups-and-listeners"
 	docACM           = "certificate-manager-acm"
 	docRDS           = "rds-database-instances"
+	docCloudFront    = "cloudfront"
 )
 
 // zoneArgHelp says what the <zone> of a Route 53 command takes.
@@ -161,3 +162,13 @@ terminal, leave it out to choose the instance from a list.`
 // dbRestartHelp says why a stopped RDS instance does not stay stopped.
 const dbRestartHelp = `AWS starts a stopped instance again after 7 days. To keep one stopped,
 run "rds instance ensure <id> --state stopped" every day, from cron.`
+
+// distRefHelp says how a distribution is named, and distArgHelp adds what a
+// terminal offers when it is left out.
+const (
+	distRefHelp = `<name> is an alias of the distribution (www.example.com), its
+d111111abcdef8.cloudfront.net domain, its id or its ARN; polyctl finds
+its account itself.`
+	distArgHelp = distRefHelp + ` On a terminal, leave it out to choose the
+distribution from a list.`
+)

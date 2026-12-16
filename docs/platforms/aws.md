@@ -1,6 +1,6 @@
 # AWS
 
-Commands of the `polyctl aws` tree: Route 53, Route 53 Domains, EC2 (instances, key pairs, security groups, EBS volumes and snapshots), Elastic Load Balancing v2, Certificate Manager and RDS.
+Commands of the `polyctl aws` tree: Route 53, Route 53 Domains, EC2 (instances, key pairs, security groups, EBS volumes and snapshots), Elastic Load Balancing v2, Certificate Manager, RDS and CloudFront.
 
 - [Login and permissions](#login-and-permissions)
 - [Common behavior](#common-behavior)
@@ -15,6 +15,7 @@ Commands of the `polyctl aws` tree: Route 53, Route 53 Domains, EC2 (instances, 
 - [Elastic Load Balancing v2](#elastic-load-balancing-v2)
 - [Certificate Manager (ACM)](#certificate-manager-acm)
 - [RDS database instances](#rds-database-instances)
+- [CloudFront](#cloudfront)
 
 ## Login and permissions
 
@@ -41,12 +42,14 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:CreateAccessKey`, `iam:DeleteAccessKey`; for a role or the root user also `iam:GetUser`, `iam:CreateUser`, `iam:TagUser`, `iam:AttachUserPolicy`, and to reuse the IAM user `iam:ListAttachedUserPolicies`, `iam:ListUserPolicies`, `iam:DetachUserPolicy`, `iam:DeleteUserPolicy`, `iam:DeleteUserPermissionsBoundary`, and for a role `iam:GetRole`, `iam:ListAttachedRolePolicies`, `iam:ListRolePolicies`, `iam:GetRolePolicy`, `iam:PutUserPolicy`, `iam:PutUserPermissionsBoundary` | `auth login aws --create-key`, with the console sign-in; `iam:DeleteAccessKey` of the key itself at `auth logout` |
 | `ec2:DescribeSubnets`, `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:CreateTags`, `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:ModifyInstanceAttribute` | opening the login port: `ec2 instance create` (unless `--access=false`) and `ec2 instance access` |
 | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:ListCertificates`, `acm:ImportCertificate` | the `acm certificate` commands |
+| `cloudfront:ListDistributions`, `cloudfront:GetDistribution` | the `cloudfront distribution` commands; the first also to sync the `distribution` type |
+| `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them) |
 
 ## Common behavior
 
 - **Profile**: `--profile` (must have an AWS account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, a command on something that exists goes to the profile holding it, and a create asks or exits 5.
-- **Region**: regional commands use the profile's region; `--region` picks another. Commands that take a name or id of an instance, volume, load balancer, certificate or database find the account and region themselves through the inventory (every enabled region is cached), so `--region` is rarely needed there.
-- **Cache**: list commands read the local inventory and honour `--refresh` / `--offline`; writes always go to AWS. Inventory types: `zone`, `dns_record`, `domain`, `instance`, `key_pair`, `security_group`, `load_balancer`, `eip`, `db_instance`, `certificate`, `volume`. Snapshots are not cached.
+- **Region**: regional commands use the profile's region; `--region` picks another. Commands that take a name or id of an instance, volume, load balancer, certificate or database find the account and region themselves through the inventory (every enabled region is cached), so `--region` is rarely needed there. Route 53 and CloudFront are global: their commands have no `--region`.
+- **Cache**: list commands read the local inventory and honour `--refresh` / `--offline`; writes always go to AWS. Inventory types: `zone`, `dns_record`, `domain`, `instance`, `key_pair`, `security_group`, `load_balancer`, `eip`, `db_instance`, `certificate`, `volume`, `distribution`. Snapshots are not cached.
 - **Waiting**: commands with `--wait` also accept `--no-wait`; `--timeout <duration>` bounds the wait. A wait that runs out of time is exit code 1 with the resource's last status.
 - **Confirmations**: destructive commands show what they will do and ask (default no). `--yes` skips the question; the non-interactive flow needs `--yes` (exit code 2 without). A declined confirmation is exit code 0. See [Confirmations](../interactive.md#confirmations).
 - **Dry runs and reports**: write commands print a change report and support `--dry-run`; see [Dry runs and change reports](../configuration.md#dry-runs-and-change-reports). `ensure` commands are idempotent: they create or change only what differs, report `unchanged` for the rest, and never delete.
@@ -62,8 +65,8 @@ A login made with an AWS profile (`--set method=profile`) works on **every AWS a
 | --- | --- |
 | Inventory sync (`polyctl sync`, automatic refreshes), `find`, `inventory list` | every enabled account |
 | Domain routing of the platform-neutral `dns`, `domain` and `cert` commands (DNS-01 validation included), `cert deploy` | every enabled account |
-| `route53 zone list`, `route53domains list` and the `list` of `ec2`, `elbv2`, `acm` and `rds` | every enabled account, named in the `ACCOUNT` column |
-| Looking a resource up by name or id (a hosted zone, a registered domain, an instance, a volume, a security group, a load balancer, a certificate, a DB instance) | every enabled account; an ARN names its own |
+| `route53 zone list`, `route53domains list` and the `list` of `ec2`, `elbv2`, `acm`, `rds` and `cloudfront` | every enabled account, named in the `ACCOUNT` column |
+| Looking a resource up by name or id (a hosted zone, a registered domain, an instance, a volume, a security group, a load balancer, a certificate, a DB instance, a CloudFront distribution) | every enabled account; an ARN names its own |
 | Creating something (`ec2 instance create`, `ec2 key-pair import` / `ensure`, `ec2 security-group create` / `ensure`, `ec2 volume create`, `elbv2 ... create` / `ensure`, `acm certificate request` / `import`, `rds instance create` / `ensure`) | the account of `--account`, else the only enabled one; with several, a list on a terminal and exit code 5 in scripts. An `ensure` that finds what it names in one enabled account works there, and so does a `key-pair ensure` without `<name>` whose key a key pair of one enabled account holds. When an enabled account cannot be asked and no other holds it, the `ensure` fails with that account's error and creates nothing |
 
 `--account <aws-profile|account-id>` replaces either column for one call: that account alone.
@@ -71,9 +74,9 @@ A login made with an AWS profile (`--set method=profile`) works on **every AWS a
 - **Which account a profile reaches** is asked of AWS (`sts:GetCallerIdentity`) and remembered for a day in the local inventory. Several profiles that reach one account count once: the account is worked on with the credentials of the first of them by name whose last check worked; when those are refused, the next profile of the account is tried. A profile whose credentials fail (an expired SSO session, for one) is left out with a note and asked again at the next command, so it is taken in again as soon as it works. `polyctl aws account list --refresh` asks AWS again.
 - **Disabled accounts**: `aws account disable <aws-profile|account-id>...` leaves accounts out of every sync, list and lookup, and drops what the inventory cached of them; `aws account enable` takes them back (on a terminal, without arguments, it lists every account with the enabled ones ticked). They are stored as `disabled_accounts` in the login, which `auth login --set disabled_accounts=<id>,<id>` also sets. Any account can be disabled, the home profile's included; disabling every account is exit code 2, and naming an account id no profile reaches is exit code 4 (`enable` too).
 - **No default**: a command that creates something puts it in the account `--account` names, else in the only enabled account. With several, a terminal lists them (a note names `--account` to skip the question next time) and the non-interactive flow exits with code 5, naming the accounts and `--account <aws-profile|account-id>`; `--dry-run` follows the same rule. `aws account current` shows the disabled accounts from the configuration alone.
-- **`--account <aws-profile|account-id>`** on a `route53`, `route53domains`, `ec2`, `elbv2`, `acm` or `rds` command works on that one account for that call, a disabled one too: lookups search it alone, lists show its rows alone, and a create goes there. A name that is neither a profile that reaches an account nor an account id the login reaches is exit code 4.
+- **`--account <aws-profile|account-id>`** on a `route53`, `route53domains`, `ec2`, `elbv2`, `acm`, `rds` or `cloudfront` command works on that one account for that call, a disabled one too: lookups search it alone, lists show its rows alone, and a create goes there. A name that is neither a profile that reaches an account nor an account id the login reaches is exit code 4.
 - **Syncs** read every enabled account, several at a time. An account that fails keeps what the inventory held for it and is reported with the command that disables it; a sync fails only when every account failed.
-- **Lists** show the rows of every enabled account, each in the region of its profile (or in `--region`), with an `ACCOUNT` column naming the profile used for the account. In JSON a row carries its polyctl `profile` and the account id: `account_id` (load balancers, target groups, security groups, volumes, certificates, DB instances), `account` (instances, key pairs), or `extra.account_id` (hosted zones, registered domains).
+- **Lists** show the rows of every enabled account, each in the region of its profile (or in `--region`), with an `ACCOUNT` column naming the profile used for the account. In JSON a row carries its polyctl `profile` and the account id: `account_id` (load balancers, target groups, security groups, volumes, certificates, DB instances, distributions), `account` (instances, key pairs), or `extra.account_id` (hosted zones, registered domains).
 - **Lookups** by name or id search every enabled account; the same name in two accounts is exit code 5, with a hint to pass `--account`. An ARN names its account, and the command works there. Route 53 calls go to the account that holds the hosted zone or the registered domain, remembered for the run.
 - `cert deploy` finds and prunes the imported ACM certificates of every enabled account.
 - `account list` needs the network (exit code 6 with `--offline`). Columns: `ACCOUNT_ID`, `AWS_PROFILE` (the profile used for the account), `OTHER_PROFILES` (the other profiles that reach it), `REGION`, `ENABLED` (`yes` / `no`); stderr says `<n> accounts via aws/<profile>, <e> enabled, <d> disabled`. JSON is a list of `{"profile", "account_id", "aws_profile", "aws_profiles", "region", "enabled"}`, `aws_profiles` being every profile that reaches the account, the one used first (always a list). A disabled account no profile reaches any more is listed without a profile, with a note naming `polyctl aws account enable <id>`, which forgets it.
@@ -121,6 +124,8 @@ aws elbv2 listener list|get|create|update|delete ...
 aws acm certificate list|get|request|import ...
 
 aws rds instance list|get|create|start|stop|resize|delete|ensure ...
+
+aws cloudfront distribution list | get <name>
 ```
 
 Every regional command takes `--region <r>`. Run `polyctl aws <command> --help` for the full flag list of each command.
@@ -386,3 +391,13 @@ RDS_PW=... polyctl aws rds instance create db-test-01 --size 50 --az eu-west-1a 
 **delete** — takes a final snapshot `<id>-final-snapshot` unless `--final-snapshot <name>` or `--skip-final-snapshot` (data gone for good). An existing snapshot name is exit code 1. Automated backups are deleted with the instance. Asks `Delete RDS instance <id>? (y/N)`. Deletion protection is switched off first unless `--keep-protection` (then exit code 1). An instance that is being deleted already is `unchanged`. `--wait` waits until gone (30 second polls, `--timeout 60m`).
 
 Errors: `DBInstanceNotFound` is exit code 4; other RDS errors are exit code 1 with the AWS code, message and a hint (for example a zone missing from the subnet group, or `InsufficientDBInstanceCapacity`).
+
+## CloudFront
+
+CloudFront is global: its commands have no `--region`, and one call lists every distribution of an account.
+
+**Naming a distribution**: `<name>` is one of its aliases (`www.example.com`), its CloudFront domain (`d111111abcdef8.cloudfront.net`), its id or its ARN, compared without case. A wildcard alias is named as it is written (`'*.example.com'`); a name that it only covers does not match. The inventory tells which account holds the distribution, and every selected account is listed again when it does not know the name, so a distribution made or renamed a moment ago needs no `--refresh`. An ARN names its account. On a terminal a missing `<name>` is chosen from the list. One account reached through two profiles is an ambiguity (exit code 5): pass `--profile`.
+
+- `distribution list` shows the aliases (the first one, and how many more), the CloudFront domain, the state (`enabled`, `disabled`), the status, the host of the origin of the default behavior and the id, from the inventory while it is fresh (`distribution`, 1 hour). `InProgress` means CloudFront is still bringing a change to its edge locations; `--refresh` reads the status again. `-o json` has the full list of `aliases` and `origins`, `certificate_arn`, `price_class`, `web_acl`, `comment` and `last_modified`.
+- `distribution get <name>` reads the distribution from AWS: origins (protocol, host, path, origin access control), the cache behaviors in the order CloudFront matches them, with the default one last, certificate and minimum TLS version, price class, HTTP versions, WAF web ACL, standard logging (legacy), default root object, comment. Cache policies, origin request policies and origin access controls are shown by name, and by id with a warning when the credentials cannot list them; a response headers policy is shown by id. A behavior without a cache policy has the legacy cache settings. In `-o json` each behavior has both `cache_policy` and `cache_policy_id`, `origin_request_policy` and `origin_request_policy_id`.
+- `--offline` shows the inventory's copy. A list of distributions tells neither the default root object nor the logging: they are `null` in JSON unless a `get` read the distribution after the last sync.
