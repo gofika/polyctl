@@ -368,3 +368,12 @@ func TestAliasDNSAtTheApex(t *testing.T) {
 		t.Errorf("notes = %q", notes)
 	}
 }
+
+// The IAM actions of CreateDistributionWithTags have other names.
+func TestDistributionCreateDenied(t *testing.T) {
+	h, _, _ := newDistCreateHarness(t, app.Flags{})
+	h.cf().errs = map[string]error{"CreateDistributionWithTags": &fakeAPIError{"AccessDenied", "no"}}
+	if err := h.createDist("--origin", "o.example.com"); !errors.Is(err, platform.ErrUnauthorized) || !strings.Contains(err.Error(), "IAM actions cloudfront:CreateDistribution and cloudfront:TagResource)") {
+		t.Errorf("denied = %v", err)
+	}
+}
