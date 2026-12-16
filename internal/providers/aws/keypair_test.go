@@ -291,10 +291,11 @@ func newAWSHarness(t *testing.T, flags app.Flags, defaults map[string]any) *awsH
 	newRDS = func(cfg awssdk.Config) rdsAPI { return &fakeRDS{shared: fakes, region: cfg.Region} }
 	oldACM := newACM
 	newACM = func(cfg awssdk.Config) acmAPI { return &fakeACM{shared: fakes, region: cfg.Region} }
-	oldCF := newCloudFront
+	oldCF, oldPlans := newCloudFront, newPricingPlans
+	newPricingPlans = func(awssdk.Config) pricingPlanAPI { return &fakeCF{shared: fakes} }
 	newCloudFront = func(awssdk.Config) cloudfrontAPI { return &fakeCF{shared: fakes} }
 	t.Cleanup(func() {
-		newEC2, newSSM, newELB, newRDS, newACM, newCloudFront = old, oldSSM, oldELB, oldRDS, oldACM, oldCF
+		newEC2, newSSM, newELB, newRDS, newACM, newCloudFront, newPricingPlans = old, oldSSM, oldELB, oldRDS, oldACM, oldCF, oldPlans
 	})
 	// sts never answers with an account here: the rows keep the parents
 	// of a login that does not know its account.

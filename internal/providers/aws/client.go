@@ -114,6 +114,7 @@ type client struct {
 	acmFor func(region string) acmAPI
 	icFor  func(region string) ec2icAPI
 	cf     cloudfrontAPI
+	plans  pricingPlanAPI
 
 	// account is the id of the account the client works in: known when
 	// the client was made for it (inAccount), else asked once by
@@ -155,6 +156,7 @@ func newClient(cfg awssdk.Config, region string) *client {
 		acmFor: func(r string) acmAPI { return newACM(regional(r)) },
 		icFor:  func(r string) ec2icAPI { return newEC2IC(regional(r)) },
 		cf:     newCloudFront(regional(region)),
+		plans:  newPricingPlans(regional(cfCertRegion)),
 	}
 }
 
