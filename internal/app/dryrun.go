@@ -94,12 +94,9 @@ func (rt *Runtime) WouldWrite(target platform.Target, changes ...platform.Change
 		return false, nil
 	}
 	target = rt.Locate(context.Background(), target)
-	// The place is named once: in the line of a single change, else in a
-	// line above the changes.
-	via := target.Via()
-	if via != "" {
-		via = " " + via
-	}
+	// The place is named once: by a line before this one, in the line of a
+	// single change, else in a line above the changes.
+	via := rt.Via(target)
 	switch {
 	case len(changes) == 0:
 		rt.Infof("dry run: nothing would change%s", via)
