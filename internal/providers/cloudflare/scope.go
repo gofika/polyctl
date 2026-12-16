@@ -71,10 +71,10 @@ func loginDisabled(rt *app.Runtime, profile string) ([]string, error) {
 }
 
 // knownNames are the names of the accounts of a profile as far as polyctl
-// knows them without a request, by id: as the cached zones carry them and
-// as the login stored them.
+// knows them without a request, by id: as the last listing of the accounts
+// told them, as the cached zones carry them and as the login stored them.
 func knownNames(ctx context.Context, rt *app.Runtime, profile string) map[string]string {
-	names := map[string]string{}
+	names := keptNames(ctx, rt, profile)
 	if db, err := rt.DB(); err == nil {
 		rows, _ := db.List(ctx, inventory.Query{Platform: platform.Cloudflare, Profile: profile, Type: platform.ResZone})
 		for _, r := range rows {
@@ -246,6 +246,9 @@ func resolveAccountRef(ctx context.Context, rt *app.Runtime, profile, ref string
 	if err != nil {
 		return "", fmt.Errorf("look up account %q: %w", ref, err)
 	}
+	if complete {
+		c.keepNames(ctx, accounts)
+	}
 	return matchAccount(rt, profile, ref, "--account: ", accounts, complete)
 }
 
@@ -333,11 +336,6 @@ func (s acctScope) keeps(account string) bool {
 	}
 	return !slices.Contains(s.disabled, account)
 }
-
-// named reports whether what is said about account has to name it next to
-// the profile: it is not the account the login stores. A login that works
-// on that account alone reads as it always did.
-func (s acctScope) named(account string) bool { return account != "" && account != s.def }
 
 // scopeOf is the scope of a profile without --account.
 func scopeOf(rt *app.Runtime, profile string) (acctScope, error) {

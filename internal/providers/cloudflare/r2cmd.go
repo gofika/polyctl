@@ -75,43 +75,35 @@ type r2Acct struct {
 	// api is the client's API scoped to the --jurisdiction.
 	api     *api
 	account string
-	// multi says the account is one of several the command reads in the
-	// profile, or is not the account stored by its login: what is said
-	// about it names the account next to the profile.
-	multi bool
+	// at is the place: the login and the account.
+	at platform.Target
 }
 
-// via names the account in a status line: the profile, with the account
-// when the profile has several.
-func (a *r2Acct) via() string {
-	if a.multi {
-		return "account " + a.account + " of cloudflare/" + a.profile
-	}
-	return "cloudflare/" + a.profile
+// target is the target of a change of a custom domain of a.
+func (a *r2Acct) target(zone, domain string) platform.Target {
+	t := a.at
+	t.Zone, t.Domain = zone, domain
+	return t
 }
 
-// where names the account in an explanation.
-func (a *r2Acct) where() string {
-	if a.multi {
-		return a.via()
-	}
-	return "the account of cloudflare/" + a.profile
+// cand is the account as a candidate of an ambiguous bucket name: the
+// account is what chooses, so its id is always said.
+func (a *r2Acct) cand() string {
+	t := a.at
+	t.ShowID = true
+	return t.String()
 }
-
-// cand is the account as a candidate of an ambiguous bucket name.
-func (a *r2Acct) cand() string { return "cloudflare/" + a.profile + ", account " + a.account }
 
 // candCells is the candidate as an option of the pick that settles the
-// lookup: "cloudflare/work  account acc1".
+// lookup: "cloudflare/work  Acme  account acc1".
 func (a *r2Acct) candCells() string {
-	return prompt.Cells("cloudflare/"+a.profile, "account "+a.account)
+	return prompt.Cells(a.at.Login(), a.at.AccountName, "account "+a.account)
 }
 
-// newR2Acct is the account of a scope's profile, opened as c. several
-// says the command reads more accounts of the profile than this one.
-func newR2Acct(c *Client, sc acctScope, account, jurisdiction string, several bool) *r2Acct {
+// newR2Acct is the account of a scope's profile, opened as c.
+func newR2Acct(ctx context.Context, rt *app.Runtime, c *Client, sc acctScope, account, jurisdiction string) *r2Acct {
 	return &r2Acct{profile: sc.profile, client: c.inAccount(account), api: c.api.withJurisdiction(jurisdiction), account: account,
-		multi: several || sc.named(account)}
+		at: rt.LocateAccount(ctx, platform.Cloudflare, sc.profile, account)}
 }
 
 // openR2Accounts opens the accounts an R2 command works on in the profile
@@ -133,7 +125,7 @@ func openR2Accounts(ctx context.Context, rt *app.Runtime, sc acctScope, jurisdic
 	}
 	out := make([]*r2Acct, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, newR2Acct(c, sc, id, jurisdiction, len(ids) > 1))
+		out = append(out, newR2Acct(ctx, rt, c, sc, id, jurisdiction))
 	}
 	return out, nil
 }
@@ -225,7 +217,7 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 		for _, sc := range scopes {
 			accts, err := openR2Accounts(ctx, rt, sc, jurisdiction)
 			if err == nil {
-				rt.Infof("bucket %s via %s", bucket, accts[0].via())
+				rt.Infof("bucket %s %s", bucket, accts[0].at.Via())
 				return accts[0], nil
 			}
 			if first == nil {
@@ -240,8 +232,8 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 			if err != nil {
 				return nil, err
 			}
-			a := newR2Acct(c, sc, account, jurisdiction, false)
-			rt.Infof("bucket %s via %s (local inventory)", bucket, a.via())
+			a := newR2Acct(ctx, rt, c, sc, account, jurisdiction)
+			rt.Infof("bucket %s %s (local inventory)", bucket, a.at.Via())
 			return a, nil
 		}
 	}
@@ -259,9 +251,9 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 	skip := func(who, account string, err error) {
 		why := skipReason(err)
 		if why != "" {
-			rt.Verbosef("cloudflare/%s: skipped: %v", who, err)
+			rt.Verbosef("%s: skipped: %v", who, err)
 		}
-		failed = append(failed, failure{who: who, account: account, why: why, err: fmt.Errorf("cloudflare/%s: %w", who, err)})
+		failed = append(failed, failure{who: who, account: account, why: why, err: fmt.Errorf("%s: %w", who, err)})
 	}
 	seen := map[string]bool{}
 	for _, sc := range scopes {
@@ -270,30 +262,26 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 			if explicit {
 				return nil, err
 			}
-			skip(sc.profile, "", err)
+			skip("cloudflare/"+sc.profile, "", err)
 			continue
 		}
 		if explicit && len(scopes) == 1 && len(accts) == 1 {
 			// The one account of the login of --profile: no listing.
-			rt.Infof("bucket %s via %s", bucket, accts[0].via())
+			rt.Infof("bucket %s %s", bucket, accts[0].at.Via())
 			return accts[0], nil
 		}
 		for _, a := range accts {
 			if seen[a.account] {
 				continue
 			}
-			if !slices.Contains(searched, a.account) {
-				searched = append(searched, a.account)
+			if !slices.Contains(searched, a.at.AccountLabel()) {
+				searched = append(searched, a.at.AccountLabel())
 			}
 			buckets, err := a.api.listBuckets(ctx, a.account, bucket)
 			if err != nil {
 				// The account is not counted as asked: a later login
 				// that can use it for R2 is still asked for the bucket.
-				who := a.profile
-				if a.multi {
-					who += " account " + a.account
-				}
-				skip(who, a.account, err)
+				skip(a.at.String(), a.account, err)
 				continue
 			}
 			seen[a.account] = true
@@ -304,7 +292,7 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 	}
 	switch len(hits) {
 	case 1:
-		rt.Infof("bucket %s via %s", bucket, hits[0].via())
+		rt.Infof("bucket %s %s", bucket, hits[0].at.Via())
 		return hits[0], nil
 	case 0:
 	default:
@@ -312,7 +300,7 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 		if err != nil {
 			return nil, err
 		}
-		rt.Infof("bucket %s via %s", bucket, a.via())
+		rt.Infof("bucket %s %s", bucket, a.at.Via())
 		return a, nil
 	}
 	var skipped []string
@@ -334,7 +322,7 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 		what = "accounts"
 	}
 	if len(skipped) > 0 {
-		msg += "; these " + what + " were skipped: " + strings.Join(skipped, ", ")
+		msg += "; these " + what + " were skipped: " + strings.Join(skipped, "; ")
 	}
 	return nil, fmt.Errorf("%w: %s", platform.ErrNotFound, msg)
 }
@@ -414,13 +402,13 @@ func r2Err(err error, a *r2Acct, bucket string) error {
 	case err == nil:
 		return nil
 	case hasCode(err, codeR2NoSuchBucket):
-		return fmt.Errorf("bucket %s not found in %s: %w", bucket, a.where(), err)
+		return fmt.Errorf("bucket %s not found in %s: %w", bucket, a.at, err)
 	case errors.Is(err, platform.ErrNotSupported):
-		return fmt.Errorf("R2 is not enabled on %s: %w", a.where(), err)
+		return fmt.Errorf("R2 is not enabled on %s: %w", a.at, err)
 	case errors.Is(err, platform.ErrUnauthorized) && a.client.api.oauth != nil:
-		return refusedBrowserLogin(err, a.profile, "R2 on account "+a.account, "R2 read/write")
+		return refusedBrowserLogin(err, a.profile, "R2 on account "+a.at.AccountLabel(), "R2 read/write")
 	case errors.Is(err, platform.ErrUnauthorized):
-		return fmt.Errorf("the credentials of cloudflare/%s cannot use R2 on account %s (an API token needs R2 read/write permission, and a binding also DNS edit on the zone): %w", a.profile, a.account, err)
+		return fmt.Errorf("the credentials of cloudflare/%s cannot use R2 on account %s (an API token needs R2 read/write permission, and a binding also DNS edit on the zone): %w", a.profile, a.at.AccountLabel(), err)
 	}
 	return err
 }
@@ -430,11 +418,17 @@ func r2Err(err error, a *r2Acct, bucket string) error {
 type r2BucketRow struct {
 	Profile      string `json:"profile" yaml:"profile"`
 	AccountID    string `json:"account_id" yaml:"account_id"`
+	AccountName  string `json:"account_name,omitempty" yaml:"account_name,omitempty"`
 	Name         string `json:"name" yaml:"name"`
 	CreationDate string `json:"creation_date" yaml:"creation_date"`
 	Location     string `json:"location,omitempty" yaml:"location,omitempty"`
 	StorageClass string `json:"storage_class,omitempty" yaml:"storage_class,omitempty"`
 	Jurisdiction string `json:"jurisdiction,omitempty" yaml:"jurisdiction,omitempty"`
+}
+
+// rowTarget is the place of a listed bucket.
+func rowTarget(ctx context.Context, rt *app.Runtime, r r2BucketRow) platform.Target {
+	return rt.Locate(ctx, platform.Target{Platform: platform.Cloudflare, Profile: r.Profile, Account: r.AccountID, AccountName: r.AccountName})
 }
 
 type r2StatusView struct {
@@ -454,12 +448,20 @@ type r2DomainView struct {
 	Status   r2StatusView `json:"status" yaml:"status"`
 }
 
+// r2DomainResult is one custom domain with its bucket and where that is.
+type r2DomainResult struct {
+	heldBy       `yaml:",inline"`
+	Bucket       string `json:"bucket" yaml:"bucket"`
+	r2DomainView `yaml:",inline"`
+}
+
 type r2DomainListResult struct {
 	Bucket  string `json:"bucket" yaml:"bucket"`
 	Profile string `json:"profile" yaml:"profile"`
 	// AccountID is the account that holds the bucket.
-	AccountID string         `json:"account_id" yaml:"account_id"`
-	Domains   []r2DomainView `json:"domains" yaml:"domains"`
+	AccountID   string         `json:"account_id" yaml:"account_id"`
+	AccountName string         `json:"account_name,omitempty" yaml:"account_name,omitempty"`
+	Domains     []r2DomainView `json:"domains" yaml:"domains"`
 }
 
 // zoneNamesOf maps the zone ids of a profile to their names, from the
@@ -621,7 +623,7 @@ jurisdiction. An account without R2 is skipped.`),
 							}
 							clients[sc.profile] = c
 						}
-						a := newR2Acct(c, sc, row.AccountID, *jur, false)
+						a := newR2Acct(ctx, rt, c, sc, row.AccountID, *jur)
 						full, err := a.api.getBucket(ctx, row.AccountID, row.Name)
 						if err != nil {
 							return r2Err(err, a, row.Name)
@@ -643,6 +645,14 @@ jurisdiction. An account without R2 is skipped.`),
 				}
 				return rows[i].AccountID < rows[j].AccountID
 			})
+			// The account is named as everywhere else, by its name when it
+			// is known.
+			labels := map[string]string{}
+			for i, r := range rows {
+				t := rowTarget(ctx, rt, r)
+				rows[i].AccountName = t.AccountName
+				labels[r.Profile+"/"+r.AccountID] = t.AccountLabel()
+			}
 			note := ""
 			if cachedSets > 0 {
 				note = " (local inventory)"
@@ -663,7 +673,7 @@ jurisdiction. An account without R2 is skipped.`),
 					g.Headers = append(g.Headers, "LOCATION", "STORAGE_CLASS", "JURISDICTION")
 				}
 				for _, r := range rows {
-					line := []string{r.Profile, r.AccountID, r.Name, r.CreationDate}
+					line := []string{r.Profile, labels[r.Profile+"/"+r.AccountID], r.Name, r.CreationDate}
 					if wide {
 						line = append(line, dash(r.Location), dash(r.StorageClass), dash(r.Jurisdiction))
 					}
@@ -712,7 +722,7 @@ func cachedBuckets(ctx context.Context, rt *app.Runtime, sc acctScope) (list []r
 		out, left, err := c.bucketResources(ctx)
 		if err != nil {
 			// The account of a login without one is known by now.
-			err = r2Err(err, newR2Acct(c, acctScope{profile: sc.profile, def: sc.def}, nonEmpty(c.api.accountID, c.r2AccountID), "", false), "")
+			err = r2Err(err, newR2Acct(ctx, rt, c, acctScope{profile: sc.profile, def: sc.def}, nonEmpty(c.api.accountID, c.r2AccountID), ""), "")
 		}
 		// The listing asked for the enabled accounts: they are remembered
 		// by the client, so this is no request. One that cannot be used
@@ -767,14 +777,14 @@ func liveBuckets(ctx context.Context, rt *app.Runtime, sc acctScope, jurisdictio
 			if len(accts) == 1 || skipReason(err) == "" {
 				return nil, nil, err
 			}
-			rt.Verbosef("cloudflare/%s account %s: skipped: %v", a.profile, a.account, err)
+			rt.Verbosef("%s: skipped: %v", a.at, err)
 			unusable = append(unusable, err)
 			continue
 		}
 		// The accounts that answered are the ones that were read.
 		ids = append(ids, a.account)
 		for _, b := range buckets {
-			out = append(out, r2BucketRow{Profile: a.profile, AccountID: a.account, Name: b.Name, CreationDate: b.CreationDate})
+			out = append(out, r2BucketRow{Profile: a.profile, AccountID: a.account, AccountName: a.at.AccountName, Name: b.Name, CreationDate: b.CreationDate})
 		}
 	}
 	if len(unusable) == len(accts) && len(unusable) > 0 {
@@ -825,7 +835,7 @@ zone, its minimum TLS version and the status of its certificate.`,
 			if len(views) > 0 {
 				title = output.Count(len(views), "custom domain", "custom domains") + " of bucket " + bucket
 			}
-			return rt.RenderTitled(title, r2DomainListResult{Bucket: bucket, Profile: a.profile, AccountID: a.account, Domains: views}, func() output.Grid { return domainGrid(views) })
+			return rt.RenderTitled(title, r2DomainListResult{Bucket: bucket, Profile: a.profile, AccountID: a.account, AccountName: a.at.AccountName, Domains: views}, func() output.Grid { return domainGrid(views) })
 		},
 	}
 }
@@ -853,7 +863,7 @@ func currentDomain(ctx context.Context, a *r2Acct, bucket, domain string) (*r2Cu
 	d, err := a.api.getCustomDomain(ctx, a.account, bucket, domain)
 	if err != nil {
 		if hasCode(err, codeR2DomainNotFound) || (errors.Is(err, platform.ErrNotFound) && !hasCode(err, codeR2NoSuchBucket)) {
-			return nil, fmt.Errorf("%w: custom domain %s is not bound to bucket %s (%s)", platform.ErrNotFound, domain, bucket, a.via())
+			return nil, fmt.Errorf("%w: custom domain %s is not bound to bucket %s (%s)", platform.ErrNotFound, domain, bucket, a.at)
 		}
 		return nil, r2Err(err, a, bucket)
 	}
@@ -899,7 +909,7 @@ pending or initializing is normal right after binding.`,
 			if err != nil {
 				return err
 			}
-			v := viewOf(*d, zoneNamesOf(ctx, rt, a.profile))
+			v := r2DomainResult{heldBy: heldByOf(a.at), Bucket: bucket, r2DomainView: viewOf(*d, zoneNamesOf(ctx, rt, a.profile))}
 			return rt.Render(v, func() output.Grid {
 				return output.KV("domain", v.Domain, "bucket", bucket, "profile", a.profile, "enabled", fmt.Sprint(v.Enabled),
 					"zone", v.zoneLabel(), "zone_id", dash(v.ZoneID), "min_tls", v.minTLSLabel(),
@@ -935,7 +945,7 @@ type r2Run struct {
 func (r *r2Run) add(c platform.Change) {
 	r.changes = append(r.changes, c)
 	if r.rt.DryRun() && c.Action.Writes() {
-		r.rt.Infof("dry run: %s %s (%s)", c.Action.Label(), c.Resource, c.Detail)
+		r.rt.Infof("dry run: %s %s (%s)%s", c.Action.Label(), c.Resource, c.Detail, r.rt.Via(r.target))
 	}
 }
 
@@ -953,8 +963,9 @@ func (r *r2Run) finish(ctx context.Context, event string, err error) error {
 		err = rerr
 	}
 	if err != nil && event != "" && !rep.DryRun && !errors.Is(err, app.ErrUsage) {
-		r.rt.NotifyFailure(ctx, app.Failure{Event: event + ".failed", Platform: string(platform.Cloudflare), Profile: r.target.Profile,
-			Domain: r.target.Domain, Error: err.Error(), Changes: rep.Changes})
+		f := app.FailureAt(event+".failed", r.target, err)
+		f.Changes = rep.Changes
+		r.rt.NotifyFailure(ctx, f)
 	}
 	return err
 }
@@ -985,7 +996,7 @@ func selectZone(ctx context.Context, rt *app.Runtime, a *r2Acct, domain, flag st
 		return &z, nil
 	}
 	notInAccount := func(z string) error {
-		return fmt.Errorf("%w: zone %s not found in the account of the bucket (%s); the zone must belong to the same account as the bucket", platform.ErrNotFound, z, a.via())
+		return fmt.Errorf("%w: zone %s not found in the account of the bucket (%s); the zone must belong to the same account as the bucket", platform.ErrNotFound, z, a.at)
 	}
 	if flag != "" {
 		var z *apiZone
@@ -1039,7 +1050,7 @@ func selectZone(ctx context.Context, rt *app.Runtime, a *r2Acct, domain, flag st
 			return active(toZone(*z))
 		}
 	}
-	return nil, fmt.Errorf("%w: no zone for %s found in %s; add the zone to that account first, or pass --zone", platform.ErrNotFound, domain, a.where())
+	return nil, fmt.Errorf("%w: no zone for %s found in %s; add the zone to that account first, or pass --zone", platform.ErrNotFound, domain, a.at)
 }
 
 // checkConflicts looks for the records of domain that make Cloudflare refuse
@@ -1103,7 +1114,7 @@ func bind(ctx context.Context, rt *app.Runtime, run *r2Run, a *r2Acct, bucket, d
 		return run.fail(res, explainAttach(r2Err(err, a, bucket), bucket, domain))
 	}
 	run.add(platform.Change{Resource: res, Action: platform.Created, Detail: detail})
-	rt.Infof("bound %s to bucket %s via %s", domain, bucket, a.via())
+	rt.Infof("bound %s to bucket %s (%s)%s", domain, bucket, detail, rt.Via(a.at))
 	// The answer of the creation has no status; reading it back is for -v.
 	if d, err := a.api.getCustomDomain(ctx, a.account, bucket, domain); err == nil && d.Status != nil {
 		rt.Verbosef("custom domain %s: ownership %s, ssl %s", domain, dash(d.Status.Ownership), dash(d.Status.SSL))
@@ -1181,7 +1192,7 @@ func applyUpdate(ctx context.Context, rt *app.Runtime, run *r2Run, a *r2Acct, bu
 		if _, err := a.api.updateCustomDomain(ctx, a.account, bucket, domain, body); err != nil {
 			return run.fail(res, r2Err(err, a, bucket))
 		}
-		rt.Infof("updated custom domain %s of bucket %s via %s", domain, bucket, a.via())
+		rt.Infof("updated custom domain %s of bucket %s: %s%s", domain, bucket, desc, rt.Via(a.at))
 	}
 	run.add(platform.Change{Resource: res, Action: act(rt, platform.Updated), Detail: desc})
 	return nil
@@ -1253,7 +1264,7 @@ the bucket from a list.`),
 			if err != nil {
 				return err
 			}
-			run := &r2Run{rt: rt, target: platform.Target{Platform: platform.Cloudflare, Profile: a.profile, Domain: domain}}
+			run := &r2Run{rt: rt, target: a.target("", domain)}
 			z, err := selectZone(ctx, rt, a, domain, zone)
 			if err != nil {
 				return err
@@ -1350,7 +1361,7 @@ TLS version. What you do not give keeps its value.`,
 					return err
 				}
 			}
-			run := &r2Run{rt: rt, target: platform.Target{Platform: platform.Cloudflare, Profile: a.profile, Zone: cur.ZoneName, Domain: domain}}
+			run := &r2Run{rt: rt, target: a.target(cur.ZoneName, domain)}
 			return run.finish(ctx, "", applyUpdate(ctx, rt, run, a, bucket, domain, *cur, want, minTLS))
 		},
 	}
@@ -1413,7 +1424,7 @@ CNAME record it created for the domain.`,
 			if err != nil {
 				return err
 			}
-			run := &r2Run{rt: rt, target: platform.Target{Platform: platform.Cloudflare, Profile: a.profile, Zone: cur.ZoneName, Domain: domain}}
+			run := &r2Run{rt: rt, target: a.target(cur.ZoneName, domain)}
 			res := domainResource(bucket, domain)
 			if !rt.DryRun() {
 				ok, err := rt.Confirm(ctx, action+" (Cloudflare deletes its CNAME record)", false)
@@ -1427,7 +1438,7 @@ CNAME record it created for the domain.`,
 					return run.finish(ctx, "", run.fail(res, r2Err(err, a, bucket)))
 				}
 				forgetDomainRecord(ctx, rt, a.profile, domain)
-				rt.Infof("unbound %s from bucket %s via %s", domain, bucket, a.via())
+				rt.Infof("unbound %s from bucket %s%s", domain, bucket, rt.Via(a.at))
 			}
 			run.add(platform.Change{Resource: res, Action: act(rt, platform.Deleted), Detail: "zone " + dash(viewOf(*cur, zoneNamesOf(ctx, rt, a.profile)).ZoneName)})
 			run.add(platform.Change{Resource: recordResource(bucket, domain), Action: act(rt, platform.Deleted), Detail: "CNAME " + domain + " -> " + r2PublicHost + " (removed by Cloudflare)"})
@@ -1501,7 +1512,7 @@ the bucket from a list.`),
 			if err != nil {
 				return err
 			}
-			run := &r2Run{rt: rt, target: platform.Target{Platform: platform.Cloudflare, Profile: a.profile, Domain: domain}}
+			run := &r2Run{rt: rt, target: a.target("", domain)}
 			const event = "cloudflare.r2.domain.ensure"
 			ds, err := a.api.listCustomDomains(ctx, a.account, bucket)
 			if err != nil {

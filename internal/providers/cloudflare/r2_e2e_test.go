@@ -610,7 +610,7 @@ func TestR2BucketList(t *testing.T) {
 	// What its one bucket shares (account, location, jurisdiction,
 	// profile) is in the heading.
 	code, stdout, stderr = e.run("cloudflare", "r2", "bucket", "list", "--profile", "beta", "--wide")
-	if code != cli.ExitOK || !strings.HasPrefix(stdout, "BUCKET  CREATED               STORAGE_CLASS\nmedia ") || !strings.Contains(stderr, ", account acc2, location APAC, jurisdiction default, profile beta\n") || strings.Contains(stdout, "assets") {
+	if code != cli.ExitOK || !strings.HasPrefix(stdout, "BUCKET  CREATED               STORAGE_CLASS\nmedia ") || !strings.Contains(stderr, ", account Beta, location APAC, jurisdiction default, profile beta\n") || strings.Contains(stdout, "assets") {
 		t.Errorf("beta --wide: exit %d, %q, %q", code, stdout, stderr)
 	}
 
@@ -695,7 +695,7 @@ func TestR2DomainRouting(t *testing.T) {
 	for _, r := range e.f.requests {
 		listed = listed || strings.Contains(r, "/r2/buckets?")
 	}
-	if code != cli.ExitOK || !strings.Contains(stderr, "bucket assets via cloudflare/beta (local inventory)") || listed {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bucket assets via cloudflare/beta, account Beta (local inventory)") || listed {
 		t.Errorf("routed by the inventory: exit %d, %s, requests %v", code, stderr, e.f.requests)
 	}
 	// Table: MIN_TLS, never set, is no column, and the zone the domains
@@ -713,7 +713,7 @@ func TestR2DomainRouting(t *testing.T) {
 	}
 	// Nowhere: not found, naming the skipped profile.
 	code, _, stderr = e.run("cloudflare", "r2", "domain", "list", "nosuch")
-	if code != cli.ExitNotFound || !strings.Contains(stderr, "bucket nosuch not found in any cloudflare profile") || !strings.Contains(stderr, "acme (R2 is not enabled)") {
+	if code != cli.ExitNotFound || !strings.Contains(stderr, "bucket nosuch not found in any cloudflare profile") || !strings.Contains(stderr, "cloudflare/acme, account Acme (R2 is not enabled)") {
 		t.Errorf("missing bucket: exit %d, %s", code, stderr)
 	}
 	// Two accounts with the bucket: ambiguous (--refresh: the inventory
@@ -724,7 +724,7 @@ func TestR2DomainRouting(t *testing.T) {
 	if code != cli.ExitAmbiguous {
 		t.Errorf("ambiguous: exit %d, %s", code, stderr)
 	}
-	for _, want := range []string{"cloudflare/acme, account acc1", "cloudflare/beta, account acc2", "pass --profile <name> or --account <id or name> to choose"} {
+	for _, want := range []string{"cloudflare/acme, account Acme (acc1)", "cloudflare/beta, account Beta (acc2)", "pass --profile <name> or --account <id or name> to choose"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("the ambiguity lacks %q: %s", want, stderr)
 		}

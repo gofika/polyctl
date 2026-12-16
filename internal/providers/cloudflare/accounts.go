@@ -2,6 +2,7 @@ package cloudflare
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -195,6 +196,56 @@ type clientMemo struct {
 	// they were asked for.
 	enabled    []string
 	hasEnabled bool
+	// login is the memo of the login, kept between runs.
+	login platform.Memo
+}
+
+// accountNamesKey is the key of the login memo that holds the names of the
+// accounts the credentials see, by id: what a message names an account by
+// without asking for them again (knownNames).
+const accountNamesKey = "account_names"
+
+var _ platform.MemoAware = (*Client)(nil)
+
+// SetMemo hands the client the memo of its login, where a listing of the
+// accounts leaves their names.
+func (c *Client) SetMemo(m platform.Memo) {
+	if c.memo != nil {
+		c.memo.login = m
+	}
+}
+
+// keepNames remembers the names of the accounts of a listing. It is best
+// effort: a name that is not kept is not said.
+func (c *Client) keepNames(ctx context.Context, accounts []account) {
+	if c.memo == nil || c.memo.login == nil || len(accounts) == 0 {
+		return
+	}
+	names := map[string]string{}
+	for _, a := range accounts {
+		names[a.ID] = a.Name
+	}
+	b, err := json.Marshal(names)
+	if err != nil {
+		return
+	}
+	if old, _, ok, _ := c.memo.login.Get(ctx, accountNamesKey); !ok || old != string(b) {
+		_ = c.memo.login.Put(ctx, accountNamesKey, string(b))
+	}
+}
+
+// keptNames are the names keepNames left for a profile, by id.
+func keptNames(ctx context.Context, rt *app.Runtime, profile string) map[string]string {
+	names := map[string]string{}
+	if v, _, ok, err := rt.Memo(platform.Cloudflare, profile).Get(ctx, accountNamesKey); err == nil && ok {
+		_ = json.Unmarshal([]byte(v), &names)
+	}
+	for id, name := range names {
+		if name == "" {
+			delete(names, id)
+		}
+	}
+	return names
 }
 
 // keepZones remembers the zone listing of the zone sync.
@@ -250,6 +301,7 @@ func (c *Client) enabledAccounts(ctx context.Context) ([]string, error) {
 	if err != nil && !notPermitted(err) {
 		return nil, fmt.Errorf("list the accounts of cloudflare/%s: %w", c.profile.Name, err)
 	}
+	c.keepNames(ctx, accounts)
 	var ids []string
 	switch {
 	case err == nil && len(accounts) > 0:

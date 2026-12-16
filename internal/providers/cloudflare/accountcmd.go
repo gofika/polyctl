@@ -125,6 +125,7 @@ browser login the account-settings.read scope.`),
 			if err != nil {
 				return err
 			}
+			s.client.keepNames(cmd.Context(), accounts)
 			disabled, err := loginDisabled(rt, s.profile)
 			if err != nil {
 				return err
