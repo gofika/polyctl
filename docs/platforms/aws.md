@@ -447,7 +447,7 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 | Flag | Values |
 | --- | --- |
 | `--origin` | a host; the name or ARN of an internet-facing load balancer, which stands for its DNS name; or the endpoint of an S3 bucket, `<bucket>.s3.<region>.amazonaws.com`. An internal load balancer and a VPC origin are exit code 7. The website endpoint of a bucket is a custom origin, reached over HTTP |
-| `--origin-protocol` | `https-only` (the default of a new custom origin), `http-only` (that of a website endpoint, and of a load balancer that listens on port 80 and not on 443), `match-viewer` |
+| `--origin-protocol` | `https-only` (the default of a new custom origin), `http-only` (that of a website endpoint, and of a load balancer that listens on port 80 and not on 443), `match-viewer`. `update --origin` keeps the protocol the origin has, unless the new one speaks only the other (a website endpoint, or a load balancer that listens on one of the two ports): then it changes too |
 | `--origin-path` | a path put before that of every request, such as `/app`; `""` removes it |
 | `--certificate` | an issued ACM certificate of `us-east-1` in the distribution's account, by domain or ARN. It must cover every alias, with the name itself or a wildcard of the same level |
 | `--min-tls` | the CloudFront security policy, `TLSv1.2_2021` when the distribution gets its first certificate of its own. Without one CloudFront fixes it at `TLSv1` |
@@ -458,7 +458,7 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 
 **Certificate choice**: when aliases need a certificate and `--certificate` names none, or a domain several certificates have, polyctl takes an issued one that covers every alias: P-384 first, then RSA, then P-256. Chrome blocks Amazon-issued P-256 certificates from 2027-03-15, so one of these comes last and is taken with a warning ([Replace a P-256 certificate](#replace-a-p-256-certificate)). With no certificate that fits, the command fails and prints the `acm certificate request` command for one.
 
-**S3 origin**: polyctl creates an origin access control named `polyctl-<bucket>-oac`, or uses the one there is, so CloudFront signs its requests and the bucket stays private. polyctl does not manage S3: it prints the statement the bucket policy needs.
+**S3 origin**: polyctl creates an origin access control named `polyctl-<bucket>-oac`, or uses the one there is, so CloudFront signs its requests and the bucket stays private. polyctl does not manage S3: it prints the statement the bucket policy needs, at a `create` and whenever an `update` points an origin at another bucket. An origin that still has an origin access identity keeps it, and the statement names that identity.
 
 - `distribution create --origin <host>` creates a distribution with one origin and waits until it is deployed (`--no-wait` returns at once, `--timeout` defaults to 30m). It prints a `polyctl dns ensure` command for each alias, and for an S3 origin the bucket policy statement; `-o json` has them as `dns_commands` and `bucket_policy_statement`, beside `distribution`. At the apex of a zone whose platform takes no CNAME there, it prints what to do instead. What you do not set depends on the origin:
 

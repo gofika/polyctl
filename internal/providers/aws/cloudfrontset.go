@@ -44,6 +44,29 @@ type cfTarget struct {
 	ownHost bool
 	// protocol is how CloudFront connects to a custom origin by default.
 	protocol cftypes.OriginProtocolPolicy
+	// only is the one protocol the origin speaks, "" when it may speak
+	// both: a website endpoint HTTP, a load balancer that of its listeners.
+	only cftypes.OriginProtocolPolicy
+	// lb is the name of the load balancer the origin is, when it is one.
+	lb string
+}
+
+// cfPorts are the ports CloudFront connects to a custom origin on.
+type cfPorts struct{ http, https int32 }
+
+var cfDefaultPorts = cfPorts{http: 80, https: 443}
+
+// portsOf are the ports of origin id, the usual ones when it has none of
+// its own.
+func portsOf(cfg *cftypes.DistributionConfig, id string) cfPorts {
+	if cfg.Origins != nil {
+		for _, o := range cfg.Origins.Items {
+			if c := o.CustomOriginConfig; c != nil && awssdk.ToString(o.Id) == id && c.HTTPPort != nil && c.HTTPSPort != nil {
+				return cfPorts{http: *c.HTTPPort, https: *c.HTTPSPort}
+			}
+		}
+	}
+	return cfDefaultPorts
 }
 
 var (
@@ -66,7 +89,7 @@ func parseOrigin(flag, v string) (cfTarget, error) {
 	}
 	t := cfTarget{host: host, protocol: cftypes.OriginProtocolPolicyHttpsOnly}
 	if s3WebsiteHost.MatchString(host) {
-		t.website, t.protocol = true, cftypes.OriginProtocolPolicyHttpOnly
+		t.website, t.protocol, t.only = true, cftypes.OriginProtocolPolicyHttpOnly, cftypes.OriginProtocolPolicyHttpOnly
 	} else if m := s3BucketHost.FindStringSubmatch(host); m != nil {
 		t.bucket = m[1]
 	} else {
@@ -77,8 +100,8 @@ func parseOrigin(flag, v string) (cfTarget, error) {
 
 // resolveOrigin is parseOrigin for an --origin that may also be the name
 // or the ARN of a load balancer, which stands for its DNS name. Such an
-// origin is reached over the protocol its listeners speak.
-func resolveOrigin(ctx context.Context, rt *app.Runtime, v string) (cfTarget, error) {
+// origin is reached over the protocol its listeners on ports speak.
+func resolveOrigin(ctx context.Context, rt *app.Runtime, v string, ports cfPorts) (cfTarget, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		return cfTarget{}, app.UsageErrf("--origin is empty")
@@ -104,11 +127,22 @@ func resolveOrigin(ctx context.Context, rt *app.Runtime, v string) (cfTarget, er
 	has := func(port int32) bool {
 		return slices.ContainsFunc(ls, func(l platform.LBListener) bool { return l.Port == port })
 	}
-	if !has(443) && has(80) {
-		t.protocol = cftypes.OriginProtocolPolicyHttpOnly
-		rt.Infof("load balancer %s listens on port 80 and not on 443: CloudFront connects to it with HTTP", lb.Name)
+	t.lb = lb.Name
+	switch http, https := has(ports.http), has(ports.https); {
+	case http && !https:
+		t.protocol, t.only = cftypes.OriginProtocolPolicyHttpOnly, cftypes.OriginProtocolPolicyHttpOnly
+	case https && !http:
+		t.only = cftypes.OriginProtocolPolicyHttpsOnly
 	}
 	return t, nil
+}
+
+// noteProtocol says why CloudFront connects to a load balancer with HTTP
+// when no --origin-protocol asked for it.
+func (t cfTarget) noteProtocol(rt *app.Runtime, ports cfPorts) {
+	if t.lb != "" && t.only == cftypes.OriginProtocolPolicyHttpOnly {
+		rt.Infof("load balancer %s listens on port %d and not on %d: CloudFront connects to it with HTTP", t.lb, ports.http, ports.https)
+	}
 }
 
 // customOrigin is the configuration of a custom origin.
@@ -205,7 +239,7 @@ type bucketStatement struct {
 	Principal map[string]string            `json:"Principal" yaml:"Principal"`
 	Action    string                       `json:"Action" yaml:"Action"`
 	Resource  string                       `json:"Resource" yaml:"Resource"`
-	Condition map[string]map[string]string `json:"Condition" yaml:"Condition"`
+	Condition map[string]map[string]string `json:"Condition,omitempty" yaml:"Condition,omitempty"`
 }
 
 // bucketPolicyFor is the statement for distribution id, of the partition of
@@ -218,6 +252,17 @@ func bucketPolicyFor(bucket, id, arn string) bucketStatement {
 	return bucketStatement{Sid: "AllowCloudFront" + id, Effect: "Allow", Principal: map[string]string{"Service": "cloudfront.amazonaws.com"},
 		Action: "s3:GetObject", Resource: "arn:" + partition + ":s3:::" + bucket + "/*",
 		Condition: map[string]map[string]string{"StringEquals": {"AWS:SourceArn": arn}}}
+}
+
+// bucketPolicyForIdentity is bucketPolicyFor for an origin that still has
+// an origin access identity ("origin-access-identity/cloudfront/<id>"),
+// which the policy names instead of the distribution.
+func bucketPolicyForIdentity(bucket, id, arn, identity string) bucketStatement {
+	st := bucketPolicyFor(bucket, id, arn)
+	partition := strings.Split(st.Resource, ":")[1]
+	st.Principal = map[string]string{"AWS": "arn:" + partition + ":iam::cloudfront:user/CloudFront Origin Access Identity " + identity[strings.LastIndex(identity, "/")+1:]}
+	st.Condition = nil
+	return st
 }
 
 // -------------------------------------------------------- certificates
@@ -437,13 +482,15 @@ func findPolicy(policies []cfPolicy, kind, ref string) (cfPolicy, error) {
 type distSettings struct {
 	enabled *bool
 	// aliases replaces the aliases; the other two change the ones there.
-	aliases                    *[]string
-	addAliases, removeAliases  []string
-	certificate                *platform.Certificate
-	minTLS                     *string
-	originID                   string
-	origin                     *cfTarget
-	oac                        *cfAccessControl
+	aliases                   *[]string
+	addAliases, removeAliases []string
+	certificate               *platform.Certificate
+	minTLS                    *string
+	originID                  string
+	origin                    *cfTarget
+	oac                       *cfAccessControl
+	// bucketPolicy is the statement the bucket the origin moves to needs.
+	bucketPolicy               *bucketStatement
 	originProtocol, originPath *string
 	cachePolicy, originPolicy  *cfPolicy
 	viewerProtocol, priceClass *string
@@ -586,6 +633,13 @@ func (s *distSettings) applyOrigin(cfg *cftypes.DistributionConfig, set setFunc)
 		return fmt.Errorf("%w: origin %s of the distribution", platform.ErrNotFound, s.originID)
 	}
 	o, have, key := &cfg.Origins.Items[i], originFrom(cfg.Origins.Items[i]), "origin/"+s.originID
+	protocol := func(p cftypes.OriginProtocolPolicy) {
+		set(key+"/protocol", string(o.CustomOriginConfig.OriginProtocolPolicy), string(p), func() {
+			c := *o.CustomOriginConfig
+			c.OriginProtocolPolicy = p
+			o.CustomOriginConfig = &c
+		})
+	}
 	if t := s.origin; t != nil {
 		set(key+"/host", have.Host, t.host, func() {
 			o.DomainName = awssdk.String(t.host)
@@ -602,16 +656,17 @@ func (s *distSettings) applyOrigin(cfg *cftypes.DistributionConfig, set setFunc)
 				o.CustomOriginConfig, o.S3OriginConfig = nil, &cftypes.S3OriginConfig{OriginAccessIdentity: awssdk.String("")}
 			}
 		})
+		// The protocol of the origin before does not reach one that speaks
+		// only the other.
+		if c := o.CustomOriginConfig; c != nil && s.originProtocol == nil && t.only != "" && c.OriginProtocolPolicy != t.only {
+			protocol(t.only)
+		}
 	}
 	if s.originProtocol != nil {
 		if o.CustomOriginConfig == nil {
 			return app.UsageErrf("--origin-protocol applies to a custom origin; CloudFront reaches an S3 bucket over HTTPS")
 		}
-		set(key+"/protocol", string(o.CustomOriginConfig.OriginProtocolPolicy), *s.originProtocol, func() {
-			c := *o.CustomOriginConfig
-			c.OriginProtocolPolicy = cftypes.OriginProtocolPolicy(*s.originProtocol)
-			o.CustomOriginConfig = &c
-		})
+		protocol(cftypes.OriginProtocolPolicy(*s.originProtocol))
 	}
 	if s.originPath != nil {
 		set(key+"/path", have.Path, *s.originPath, func() { o.OriginPath = s.originPath })

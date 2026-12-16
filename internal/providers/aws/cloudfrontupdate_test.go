@@ -609,3 +609,131 @@ func TestParseOrigin(t *testing.T) {
 		t.Errorf("long names = %s (%d), %s", a, len(a), b)
 	}
 }
+
+// An origin that speaks one protocol gets that one, whatever the origin
+// before it spoke, and the report says so.
+func TestDistributionUpdateOriginProtocol(t *testing.T) {
+	const http, https, match = cftypes.OriginProtocolPolicyHttpOnly, cftypes.OriginProtocolPolicyHttpsOnly, cftypes.OriginProtocolPolicyMatchViewer
+	for _, c := range []struct {
+		origin, flag string
+		from, want   cftypes.OriginProtocolPolicy
+		port         int32
+		note         bool
+	}{
+		{origin: "b.s3-website-us-east-1.amazonaws.com", from: https, want: http},
+		{origin: "b.s3-website-us-east-1.amazonaws.com", from: match, want: http},
+		{origin: "plain-lb", from: https, want: http, note: true},
+		{origin: "plain-lb", from: http, want: http, note: true},
+		{origin: "plain-lb", flag: "https-only", from: https, want: https},
+		{origin: "tls-lb", from: http, want: https},
+		{origin: "both-lb", from: match, want: match},
+		{origin: "o.example.com", from: http, want: http},
+		// The ports of the origin count, not the usual ones.
+		{origin: "both-lb", from: https, want: http, port: 8443, note: true},
+	} {
+		h, _ := newCFHarness(t, app.Flags{})
+		h.addOriginLB("plain-lb", "internet-facing", 80)
+		h.addOriginLB("tls-lb", "internet-facing", 443)
+		h.addOriginLB("both-lb", "internet-facing", 80, 443)
+		d := h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+		o := &d.d.DistributionConfig.Origins.Items[0]
+		o.CustomOriginConfig.OriginProtocolPolicy = c.from
+		if c.port != 0 {
+			o.CustomOriginConfig.HTTPSPort = awssdk.Int32(c.port)
+		}
+		args := []string{"cloudfront", "distribution", "update", "E1", "--origin", c.origin}
+		if c.flag != "" {
+			args = append(args, "--origin-protocol", c.flag)
+		}
+		if err := h.run(args...); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.d.DistributionConfig.Origins.Items[0].CustomOriginConfig.OriginProtocolPolicy; got != c.want {
+			t.Errorf("%+v = %s", c, got)
+		}
+		row := fmt.Sprintf("distribution/www.example.com/origin/site-lb/protocol updated %s -> %s", c.from, c.want)
+		if got := slices.Contains(changesOf(h.report()), row); got != (c.from != c.want) {
+			t.Errorf("%+v: changes = %q", c, changesOf(h.report()))
+		}
+		if got := strings.Contains(h.stderr.String(), "connects to it with HTTP"); got != c.note {
+			t.Errorf("%+v: stderr = %s", c, h.stderr)
+		}
+	}
+}
+
+// AllViewer sends the Host header of the viewer, which no S3 or API
+// endpoint answers to; the behavior that uses the origin is the one named.
+func TestDistributionUpdateHostHeader(t *testing.T) {
+	const hint = "--origin-request-policy AllViewerExceptHostHeader"
+	run := func(origin string, change func(cfg *cftypes.DistributionConfig), args ...string) string {
+		t.Helper()
+		h, _ := newCFHarness(t, app.Flags{})
+		d := h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+		d.d.DistributionConfig.DefaultCacheBehavior.OriginRequestPolicyId = awssdk.String(cfAllViewerID)
+		if change != nil {
+			change(d.d.DistributionConfig)
+		}
+		if err := h.run(append([]string{"cloudfront", "distribution", "update", "E1", "--origin", origin}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+		return h.stderr.String()
+	}
+	for _, origin := range []string{"b.s3-website-us-east-1.amazonaws.com", "b.s3.us-east-1.amazonaws.com", "abc.lambda-url.us-east-1.on.aws"} {
+		if out := run(origin, nil); !strings.Contains(out, hint) {
+			t.Errorf("%s: stderr = %s", origin, out)
+		}
+	}
+	if out := run("b.s3-website-us-east-1.amazonaws.com", nil, "--origin-request-policy", "none"); strings.Contains(out, "AllViewer") {
+		t.Errorf("without the policy: %s", out)
+	}
+	if out := run("o.example.com", nil); strings.Contains(out, "AllViewer") {
+		t.Errorf("a host: %s", out)
+	}
+	other := func(cfg *cftypes.DistributionConfig) {
+		cfg.DefaultCacheBehavior.TargetOriginId = awssdk.String("elsewhere")
+		cfg.OriginGroups = &cftypes.OriginGroups{Quantity: awssdk.Int32(1), Items: []cftypes.OriginGroup{{Id: awssdk.String("group"),
+			Members: &cftypes.OriginGroupMembers{Quantity: awssdk.Int32(1), Items: []cftypes.OriginGroupMember{{OriginId: awssdk.String("site-lb")}}}}}}
+		cfg.CacheBehaviors = &cftypes.CacheBehaviors{Quantity: awssdk.Int32(1), Items: []cftypes.CacheBehavior{{PathPattern: awssdk.String("/assets/*"),
+			TargetOriginId: awssdk.String("group"), OriginRequestPolicyId: awssdk.String(cfAllViewerID)}}}
+	}
+	if out := run("b.s3.us-east-1.amazonaws.com", other); strings.Contains(out, hint) || !strings.Contains(out, "cache behavior /assets/*") {
+		t.Errorf("another behavior: %s", out)
+	}
+}
+
+// A bucket the distribution did not read before needs a statement in its
+// policy, also when the origin keeps the access control it has.
+func TestDistributionUpdateBucketPolicy(t *testing.T) {
+	h, _ := newCFHarness(t, app.Flags{})
+	d := h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+	set := func(oac, identity string) {
+		d.d.DistributionConfig.Origins.Items[0] = cftypes.Origin{Id: awssdk.String("site-lb"), DomainName: awssdk.String("old.s3.us-east-1.amazonaws.com"), OriginPath: awssdk.String(""),
+			S3OriginConfig: &cftypes.S3OriginConfig{OriginAccessIdentity: &identity}, OriginAccessControlId: &oac}
+	}
+	move := func(origin string) *bucketStatement {
+		t.Helper()
+		if err := h.run("cloudfront", "distribution", "update", "E1", "--origin", origin); err != nil {
+			t.Fatal(err)
+		}
+		var out distReport
+		h.jsonOut(&out)
+		if got := strings.Contains(h.stderr.String(), "must let the distribution read it"); got != (out.BucketPolicy != nil) {
+			t.Errorf("statement %+v, stderr %s", out.BucketPolicy, h.stderr)
+		}
+		return out.BucketPolicy
+	}
+	set("OACOLD", "")
+	if st := move("new.s3.us-east-1.amazonaws.com"); st == nil || st.Resource != "arn:aws:s3:::new/*" || st.Condition["StringEquals"]["AWS:SourceArn"] != awssdk.ToString(d.d.ARN) {
+		t.Errorf("another bucket = %+v", st)
+	}
+	if st := move("new.s3.us-east-1.amazonaws.com"); st != nil {
+		t.Errorf("the same host = %+v", st)
+	}
+	if st := move("new.s3.amazonaws.com"); st != nil {
+		t.Errorf("the same bucket = %+v", st)
+	}
+	set("", "origin-access-identity/cloudfront/E2OLD")
+	if st := move("new.s3.us-east-1.amazonaws.com"); st == nil || st.Principal["AWS"] != "arn:aws:iam::cloudfront:user/CloudFront Origin Access Identity E2OLD" || st.Condition != nil || len(h.cf().oacs) != 0 {
+		t.Errorf("an origin access identity = %+v", st)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
 	"github.com/spf13/cobra"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -172,9 +173,13 @@ func (u *distUpdate) settingsFor(ctx context.Context, rt *app.Runtime, l *locate
 		}
 		s.originID = o.ID
 		if u.given["origin"] {
-			t, err := resolveOrigin(ctx, rt, u.origin)
+			ports := portsOf(l.cfg, o.ID)
+			t, err := resolveOrigin(ctx, rt, u.origin, ports)
 			if err != nil {
 				return nil, err
+			}
+			if !u.given["origin-protocol"] {
+				t.noteProtocol(rt, ports)
 			}
 			s.origin = &t
 			if needsAccessControl(o, t) {
@@ -182,6 +187,7 @@ func (u *distUpdate) settingsFor(ctx context.Context, rt *app.Runtime, l *locate
 					return nil, err
 				}
 			}
+			s.bucketPolicy = bucketPolicyAfter(l.d, o, t)
 		}
 	}
 	aliases := s.aliasesAfter(l.d.Aliases)
@@ -192,6 +198,54 @@ func (u *distUpdate) settingsFor(ctx context.Context, rt *app.Runtime, l *locate
 		s.certificate, err = certificateAfter(ctx, rt, l, aliases)
 	}
 	return s, err
+}
+
+// bucketPolicyAfter is the statement the bucket t needs for distribution d
+// when its origin o is pointed there; nil when t is no bucket, or the one o
+// has already.
+func bucketPolicyAfter(d distribution, o cfOrigin, t cfTarget) *bucketStatement {
+	if t.bucket == "" {
+		return nil
+	}
+	if had, err := parseOrigin("origin", o.Host); o.Protocol == "s3" && !needsAccessControl(o, t) && (o.Host == t.host || err == nil && had.bucket == t.bucket) {
+		return nil
+	}
+	st := bucketPolicyFor(t.bucket, d.ID, d.ARN)
+	if o.Protocol == "s3" && o.OAC == "" && o.LegacyIdentity != "" {
+		st = bucketPolicyForIdentity(t.bucket, d.ID, d.ARN, o.LegacyIdentity)
+	}
+	return &st
+}
+
+// noteHostHeader warns about the cache behaviors that send the Host header
+// of the viewer (the policy AllViewer) to an origin that answers only to a
+// host name of its own: S3 and its website endpoints tell the bucket by it.
+func noteHostHeader(rt *app.Runtime, cfg *cftypes.DistributionConfig, originID string, t cfTarget) {
+	if t.bucket == "" && !t.website && !t.ownHost {
+		return
+	}
+	targets := []string{originID}
+	if cfg.OriginGroups != nil {
+		for _, g := range cfg.OriginGroups.Items {
+			if g.Members != nil && slices.ContainsFunc(g.Members.Items, func(m cftypes.OriginGroupMember) bool { return awssdk.ToString(m.OriginId) == originID }) {
+				targets = append(targets, awssdk.ToString(g.Id))
+			}
+		}
+	}
+	sends := func(target, policy *string) bool {
+		return awssdk.ToString(policy) == cfAllViewerID && slices.Contains(targets, awssdk.ToString(target))
+	}
+	const what = "warning: the origin request policy AllViewer sends the Host header of the viewer, and %s answers only to its own host name; "
+	if b := cfg.DefaultCacheBehavior; b != nil && sends(b.TargetOriginId, b.OriginRequestPolicyId) {
+		rt.Infof(what+"pass --origin-request-policy AllViewerExceptHostHeader, or none", t.host)
+	}
+	if cfg.CacheBehaviors != nil {
+		for _, b := range cfg.CacheBehaviors.Items {
+			if sends(b.TargetOriginId, b.OriginRequestPolicyId) {
+				rt.Infof(what+"change the policy of the cache behavior %s in the AWS console", t.host, awssdk.ToString(b.PathPattern))
+			}
+		}
+	}
 }
 
 // certificateAfter is the certificate of a distribution that gets more
@@ -305,9 +359,8 @@ func runDistUpdate(ctx context.Context, rt *app.Runtime, verb string, l *located
 	if err != nil {
 		return err
 	}
-	if t := s.origin; t != nil && (t.bucket != "" || t.ownHost) && l.cfg.DefaultCacheBehavior != nil &&
-		awssdk.ToString(l.cfg.DefaultCacheBehavior.OriginRequestPolicyId) == cfAllViewerID {
-		rt.Infof("warning: the origin request policy AllViewer sends the Host header of the viewer, which %s refuses; pass --origin-request-policy AllViewerExceptHostHeader, or none", t.host)
+	if s.origin != nil {
+		noteHostHeader(rt, l.cfg, s.originID, *s.origin)
 	}
 	var plan platform.Plan
 	if s.oac != nil {
@@ -318,16 +371,13 @@ func runDistUpdate(ctx context.Context, rt *app.Runtime, verb string, l *located
 		plan.Add(l.deployStep(rt, name, anyChange(cs), timeout))
 	}
 	err = runDistPlan(ctx, rt, "aws.cloudfront.distribution."+verb, l.target(), &plan, func(rep *distReport) {
-		if s.oac != nil && s.origin != nil {
-			st := bucketPolicyFor(s.origin.bucket, l.d.ID, l.d.ARN)
-			rep.BucketPolicy = &st
-		}
+		rep.BucketPolicy = s.bucketPolicy
 	})
 	if err != nil {
 		return err
 	}
-	if s.oac != nil && s.origin != nil {
-		noteBucketPolicy(rt, s.origin.bucket, bucketPolicyFor(s.origin.bucket, l.d.ID, l.d.ARN))
+	if s.bucketPolicy != nil {
+		noteBucketPolicy(rt, s.origin.bucket, *s.bucketPolicy)
 	}
 	if anyChange(cs) && !wait && !rt.DryRun() {
 		rt.Infof("CloudFront brings the change to its edge locations in a few minutes (--wait waits for it)")
