@@ -76,9 +76,19 @@ func (e *zoneEnsure) resource(sub string) string {
 	return "zone/" + e.domain + "/" + sub
 }
 
-func (e *zoneEnsure) report(changes []platform.Change) zoneReport {
+// at is the place of the run: the login, and the account the zone is in or
+// goes to.
+func (e *zoneEnsure) at(ctx context.Context) platform.Target {
+	o := platform.Owner{ID: e.account}
+	if e.z != nil && e.z.Account.ID == e.account {
+		o = e.z.Account.owner()
+	}
+	return e.rt.Locate(ctx, platform.Target{Platform: platform.Cloudflare, Profile: e.profile, Domain: e.domain}.WithOwner(o))
+}
+
+func (e *zoneEnsure) report(at platform.Target, changes []platform.Change) zoneReport {
 	rep := zoneReport{
-		Target:  zoneReportTarget{Platform: platform.Cloudflare, Profile: e.profile, AccountID: e.account},
+		Target:  zoneReportTarget{Platform: platform.Cloudflare, Profile: e.profile, AccountID: e.account, Account: at.Account, AccountName: at.AccountName},
 		DryRun:  e.rt.DryRun(),
 		Changes: changes,
 	}
@@ -100,11 +110,6 @@ func (e *zoneEnsure) find(ctx context.Context) ([]apiZone, error) {
 	return e.c.api.zonesNamed(ctx, e.domain)
 }
 
-// elsewhere reports whether what is said about the zone the run found
-// names its account: the account was not named for the call, and is not
-// the one the login stores.
-func (e *zoneEnsure) elsewhere() bool { return !e.only && e.account != e.c.api.accountID }
-
 // run observes the zone, then creates it when it is missing (with
 // advanced nameservers) and converges the settings, printing the report.
 func (e *zoneEnsure) run(ctx context.Context, event string) error {
@@ -118,7 +123,7 @@ func (e *zoneEnsure) run(ctx context.Context, event string) error {
 		for _, z := range zs {
 			held = append(held, fmt.Sprintf("%s in account %s", z.ID, z.Account.owner().Full()))
 		}
-		return fmt.Errorf("zone %s already exists in %d accounts of profile %s (%s); use 'polyctl cloudflare zone ensure' with --account", e.domain, len(zs), e.profile, strings.Join(held, ", "))
+		return fmt.Errorf("zone %s already exists in %d accounts of cloudflare/%s (%s); use 'polyctl cloudflare zone ensure' with --account", e.domain, len(zs), e.profile, strings.Join(held, ", "))
 	case len(zs) > 1:
 		z, err := pickAmbiguousZone(e.rt, e.profile, e.domain, zs, false)
 		if err != nil {
@@ -135,10 +140,7 @@ func (e *zoneEnsure) run(ctx context.Context, event string) error {
 		dropZoneNamed(ctx, e.rt, e.profile, e.domain, e.account, e.z.ID)
 		storeZone(ctx, e.rt, e.profile, *e.z)
 		if e.create {
-			if e.elsewhere() {
-				return fmt.Errorf("zone %s already exists in account %s of profile %s (id=%s); use 'polyctl cloudflare zone ensure'", e.domain, e.account, e.profile, e.z.ID)
-			}
-			return fmt.Errorf("zone %s already exists in profile %s (id=%s); use 'polyctl cloudflare zone ensure'", e.domain, e.profile, e.z.ID)
+			return fmt.Errorf("zone %s already exists in %s (id=%s); use 'polyctl cloudflare zone ensure'", e.domain, e.at(ctx), e.z.ID)
 		}
 	} else {
 		// The inventory may remember a zone of that name that is gone,
@@ -171,17 +173,19 @@ func (e *zoneEnsure) run(ctx context.Context, event string) error {
 			storeZone(ctx, e.rt, e.profile, *z)
 		}
 	}
-	rep := e.report(changes)
+	at := e.at(ctx)
+	rep := e.report(at, changes)
 	showNS := e.z != nil && (e.created || e.nsMoved || e.z.Status == "pending")
 	if e.z != nil && e.z.Status == "pending" && !e.created {
 		e.rt.Infof("zone %s is pending: its nameservers have not been switched at the registrar yet", e.domain)
 	}
-	if rerr := renderZoneReport(e.rt, rep, showNS); rerr != nil && err == nil {
+	if rerr := renderZoneReport(e.rt, at, rep, showNS); rerr != nil && err == nil {
 		err = rerr
 	}
 	if err != nil && !rep.DryRun && !errors.Is(err, app.ErrUsage) {
-		e.rt.NotifyFailure(ctx, app.Failure{Event: event + ".failed", Platform: string(platform.Cloudflare), Profile: e.profile,
-			Domain: e.domain, Error: err.Error(), Changes: changes})
+		f := app.FailureAt(event+".failed", at, err)
+		f.Domain, f.Changes = e.domain, changes
+		e.rt.NotifyFailure(ctx, f)
 	}
 	return err
 }

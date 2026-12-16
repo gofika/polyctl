@@ -29,7 +29,8 @@ func resolveRulesZone(ctx context.Context, rt *app.Runtime, arg string) (*zoneSc
 	if err != nil {
 		return nil, err
 	}
-	return &zoneScope{c: c, profile: res.Profile, z: &apiZone{ID: res.ID, Name: res.Name}}, nil
+	return newZoneScope(ctx, rt, c, res.Profile, &apiZone{ID: res.ID, Name: res.Name,
+		Account: account{ID: rowAccount(res), Name: zoneAccountName(rowZone(res))}}), nil
 }
 
 // rulesError maps the failure of a request for the rules of the zone of s.
@@ -57,8 +58,8 @@ func (s *zoneScope) rulesError(ctx context.Context, rt *app.Runtime, ph *ruleset
 		if s.c.api.oauth != nil {
 			return refusedBrowserLogin(err, s.profile, fmt.Sprintf("the %ss of zone %s", ph.Noun, s.name()), ph.Permission)
 		}
-		return fmt.Errorf("the token of cloudflare/%s may not read or write the %ss of zone %s (it needs the %s permission): %w",
-			s.profile, ph.Noun, s.name(), ph.Permission, err)
+		return fmt.Errorf("the token of %s may not read or write the %ss of zone %s (it needs the %s permission): %w",
+			s.at, ph.Noun, s.name(), ph.Permission, err)
 	}
 	return rulesErrorHint(ph, rules, err)
 }
@@ -75,6 +76,8 @@ type rulesList struct {
 type rulesZone struct {
 	ID   string `json:"id" yaml:"id"`
 	Name string `json:"name" yaml:"name"`
+
+	heldBy `yaml:",inline"`
 }
 
 // newRuleCmd builds the `rule` group of a phase.
@@ -118,7 +121,7 @@ takes: save it, edit it and write it back.`,
 			if err != nil {
 				return s.rulesError(ctx, rt, ph, nil, err)
 			}
-			out := rulesList{Zone: rulesZone{ID: s.z.ID, Name: s.name()}, Phase: ph.Phase, Rules: cleanRules(rs)}
+			out := rulesList{Zone: rulesZone{ID: s.z.ID, Name: s.name(), heldBy: heldByOf(s.at)}, Phase: ph.Phase, Rules: cleanRules(rs)}
 			if rs != nil {
 				out.RulesetID = rs.ID
 			}
@@ -126,9 +129,9 @@ takes: save it, edit it and write it back.`,
 				out.Rules = []Rule{}
 			}
 			if len(out.Rules) == 0 {
-				rt.Infof("zone %s has no %ss (via cloudflare/%s)", s.name(), ph.Noun, s.profile)
+				rt.Infof("zone %s has no %ss %s", s.name(), ph.Noun, s.at.Via())
 			} else {
-				rt.Infof("%d %s(s) of zone %s via cloudflare/%s", len(out.Rules), ph.Noun, s.name(), s.profile)
+				rt.Infof("%s of zone %s %s", ph.count(len(out.Rules)), s.name(), s.at.Via())
 			}
 			return rt.Render(out, func() output.Grid { return rulesGrid(ph, out.Rules, wide) })
 		},
@@ -202,7 +205,7 @@ needs --yes. --dry-run shows the changes and writes nothing.`,
 			}
 			if !plan.Write {
 				rt.Infof("the %ss of zone %s are already as desired (nothing written)", ph.Noun, s.name())
-				return rt.RenderReport(platform.Report{Target: s.target(), DryRun: rt.DryRun(), Changes: plan.Changes})
+				return rt.RenderReport(platform.Report{Target: s.at, DryRun: rt.DryRun(), Changes: plan.Changes})
 			}
 			action := platform.Updated
 			if rs == nil {
@@ -210,19 +213,19 @@ needs --yes. --dry-run shows the changes and writes nothing.`,
 			}
 			changes := append(plan.Changes, platform.Change{Resource: "zone/" + s.name() + "/" + ph.Res + "s", Action: action,
 				Detail: fmt.Sprintf("PUT entrypoint (%d rules)", len(plan.Final))})
-			if done, err := rt.WouldWrite(s.target(), changes...); done || err != nil {
+			if done, err := rt.WouldWrite(s.at, changes...); done || err != nil {
 				return err
 			}
 			if len(plan.Deleted) > 0 {
-				what := fmt.Sprintf("delete %d %s(s) of zone %s", len(plan.Deleted), ph.Noun, s.name())
+				what := fmt.Sprintf("delete %s of zone %s", ph.count(len(plan.Deleted)), s.name())
 				if err := rt.CanConfirm(what); err != nil {
 					return err
 				}
-				rt.Infof("--replace deletes these %ss of zone %s:", ph.Noun, s.name())
+				rt.Infof("--replace deletes these %ss of zone %s %s:", ph.Noun, s.name(), s.at.Via())
 				for _, r := range plan.Deleted {
 					rt.Infof("  %s", r.label())
 				}
-				ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete %d %s(s) of zone %s and write %d?", len(plan.Deleted), ph.Noun, s.name(), len(plan.Final)), false)
+				ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete %s of zone %s and write %d?", ph.count(len(plan.Deleted)), s.name(), len(plan.Final)), false)
 				if err != nil {
 					return err
 				}
@@ -242,8 +245,8 @@ needs --yes. --dry-run shows the changes and writes nothing.`,
 			if out != nil && versionText(out.Version) != "" {
 				note = ", version " + versionText(out.Version)
 			}
-			rt.Infof("zone %s now has %d %s(s)%s via cloudflare/%s", s.name(), n, ph.Noun, note, s.profile)
-			return rt.RenderReport(platform.Report{Target: s.target(), Changes: changes})
+			rt.Infof("zone %s now has %s%s%s", s.name(), ph.count(n), note, rt.Via(s.at))
+			return rt.RenderReport(platform.Report{Target: s.at, Changes: changes})
 		},
 	}
 	cmd.Flags().StringVarP(&file, "file", "f", "", "rules file, YAML or JSON; - reads stdin")

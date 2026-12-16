@@ -29,6 +29,7 @@ type settingRow struct {
 	Editable   bool   `json:"editable" yaml:"editable"`
 	ModifiedOn string `json:"modified_on" yaml:"modified_on"`
 	Zone       string `json:"zone" yaml:"zone"`
+	heldBy     `yaml:",inline"`
 	// NameserversType is set for foundation_dns only: the nameservers.type
 	// of the zone's DNS settings, such as cloudflare.advanced.
 	NameserversType string `json:"nameservers_type,omitempty" yaml:"nameservers_type,omitempty"`
@@ -56,10 +57,10 @@ func noteCustomNS(rt *app.Runtime, s *zoneScope, cur *zoneSetting) {
 	}
 }
 
-func settingRows(zone string, settings []zoneSetting) []settingRow {
+func settingRows(s *zoneScope, settings []zoneSetting) []settingRow {
 	out := make([]settingRow, 0, len(settings))
-	for _, s := range settings {
-		out = append(out, settingRow{ID: s.ID, Value: s.Value, Editable: s.Editable, ModifiedOn: s.ModifiedOn, Zone: zone, NameserversType: s.NSType})
+	for _, v := range settings {
+		out = append(out, settingRow{ID: v.ID, Value: v.Value, Editable: v.Editable, ModifiedOn: v.ModifiedOn, Zone: s.name(), heldBy: heldByOf(s.at), NameserversType: v.NSType})
 	}
 	return out
 }
@@ -124,8 +125,9 @@ them, and when they were last modified.`,
 				return s.gone(ctx, rt, err)
 			}
 			sort.SliceStable(settings, func(i, j int) bool { return settings[i].ID < settings[j].ID })
-			rows := settingRows(s.name(), settings)
-			return rt.Render(rows, func() output.Grid { return settingGrid(rows) })
+			rows := settingRows(s, settings)
+			title := fmt.Sprintf("%s of zone %s %s", output.Count(len(rows), "setting", "settings"), s.name(), s.at.Via())
+			return rt.RenderTitled(title, rows, func() output.Grid { return settingGrid(rows) })
 		},
 	}
 }
@@ -174,8 +176,8 @@ the zone, and <zone> to choose the zone from a list.`),
 				return s.gone(ctx, rt, err)
 			}
 			noteCustomNS(rt, s, cur)
-			row := settingRows(s.name(), []zoneSetting{*cur})[0]
-			return rt.Render(row, func() output.Grid { return settingGrid([]settingRow{row}) })
+			row := settingRows(s, []zoneSetting{*cur})[0]
+			return rt.RenderTitled(fmt.Sprintf("zone %s %s", s.name(), s.at.Via()), row, func() output.Grid { return settingGrid([]settingRow{row}) })
 		},
 	}
 }
@@ -278,11 +280,11 @@ them, and <zone> to choose the zone from a list.`),
 				return needsEnterpriseError(s)
 			}
 			if from == to {
-				return rt.RenderReport(platform.Report{Target: s.target(), DryRun: rt.DryRun(),
+				return rt.RenderReport(platform.Report{Target: s.at, DryRun: rt.DryRun(),
 					Changes: []platform.Change{{Resource: res, Action: platform.Unchanged, Detail: to}}})
 			}
 			change := platform.Change{Resource: res, Action: platform.Updated, Detail: from + " -> " + to, Attrs: map[string]string{"from": from, "to": to}}
-			if done, err := rt.WouldWrite(s.target(), change); done || err != nil {
+			if done, err := rt.WouldWrite(s.at, change); done || err != nil {
 				return err
 			}
 			out, err := s.c.api.writeSetting(ctx, s.z.ID, name, value, s.plan())
@@ -296,14 +298,14 @@ them, and <zone> to choose the zone from a list.`),
 				change.Detail = from + " -> " + got
 				change.Attrs["to"] = got
 			}
-			rt.Infof("%s of zone %s set to %s via cloudflare/%s", name, s.name(), to, s.profile)
+			rt.Infof("%s of zone %s set: %s %s", name, s.name(), change.Detail, s.at.Via())
 			if name == settingFoundationDNS {
 				on, _ := value.(bool)
 				if err := waitFoundationNS(ctx, rt, s, on, timeout); err != nil {
 					return err
 				}
 			}
-			return rt.RenderReport(platform.Report{Target: s.target(), Changes: []platform.Change{change}})
+			return rt.RenderReport(platform.Report{Target: s.at, Changes: []platform.Change{change}})
 		},
 	}
 	cmd.Flags().DurationVar(&timeout, "timeout", defaultFoundationTimeout, "foundation_dns: how long to wait for the new nameservers, such as 90s")

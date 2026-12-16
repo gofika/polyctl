@@ -755,7 +755,7 @@ func TestZoneEnsureSeveralAccounts(t *testing.T) {
 		t.Errorf("ensure reused %s in %s, writes %v", rep.Zone.ID, rep.Target.AccountID, e.f.writes())
 	}
 	code, _, stderr = e.run("cloudflare", "zone", "create", "example.net", "--profile", "both")
-	if code != cli.ExitError || !strings.Contains(stderr, "already exists in account acc2 of profile both") || len(e.f.writes()) != 0 {
+	if code != cli.ExitError || !strings.Contains(stderr, "already exists in cloudflare/both, account Account acc2 (id=") || len(e.f.writes()) != 0 {
 		t.Errorf("create of an existing zone: exit %d, writes %v, %s", code, e.f.writes(), stderr)
 	}
 
@@ -795,7 +795,7 @@ func TestZoneEnsureSeveralAccounts(t *testing.T) {
 		t.Errorf("ensure of a name in two accounts: exit %d, %s", code, stderr)
 	}
 	code, _, stderr = e.run("cloudflare", "zone", "create", "example.com", "--profile", "both")
-	if code != cli.ExitError || !strings.Contains(stderr, "already exists in 2 accounts of profile both") || !strings.Contains(stderr, "--account") {
+	if code != cli.ExitError || !strings.Contains(stderr, "already exists in 2 accounts of cloudflare/both") || !strings.Contains(stderr, "--account") {
 		t.Errorf("create of a name in two accounts: exit %d, %s", code, stderr)
 	}
 	if w := e.f.writes(); len(w) != 0 {

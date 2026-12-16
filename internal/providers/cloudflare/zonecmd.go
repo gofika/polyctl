@@ -22,15 +22,18 @@ type zoneScope struct {
 	c       *Client
 	profile string
 	z       *apiZone
+	// at is the place of the zone: the login, the account that holds it.
+	at platform.Target
+}
+
+func newZoneScope(ctx context.Context, rt *app.Runtime, c *Client, profile string, z *apiZone) *zoneScope {
+	return &zoneScope{c: c, profile: profile, z: z,
+		at: rt.Locate(ctx, platform.Target{Platform: platform.Cloudflare, Profile: profile, Domain: platform.NormalizeDomain(z.Name)}.WithOwner(z.Account.owner()))}
 }
 
 func (s *zoneScope) name() string { return platform.NormalizeDomain(s.z.Name) }
 
 func (s *zoneScope) plan() string { return s.z.Plan.LegacyID }
-
-func (s *zoneScope) target() platform.Target {
-	return platform.Target{Platform: platform.Cloudflare, Profile: s.profile, Domain: s.name()}
-}
 
 // storeZone mirrors a zone read from the API into the inventory, unless
 // its account is disabled for the login. A failure is only
@@ -134,7 +137,7 @@ func resolveLiveZone(ctx context.Context, rt *app.Runtime, arg string) (*zoneSco
 		}
 		switch len(zs) {
 		case 0:
-			return nil, fmt.Errorf("%w: zone %s (it no longer exists in cloudflare/%s; removed from the local inventory)", platform.ErrNotFound, name, res.Profile)
+			return nil, fmt.Errorf("%w: zone %s (it no longer exists in %s; removed from the local inventory)", platform.ErrNotFound, name, rt.LocateResource(ctx, platform.Cloudflare, res.Profile, platform.ResZone, res.ID, res))
 		case 1:
 			z, err = &zs[0], nil
 		default:
@@ -154,7 +157,7 @@ func resolveLiveZone(ctx context.Context, rt *app.Runtime, arg string) (*zoneSco
 		return nil, disabledZoneErr(z.Name, z.ID, acc)
 	}
 	storeZone(ctx, rt, res.Profile, *z)
-	return &zoneScope{c: c, profile: res.Profile, z: z}, nil
+	return newZoneScope(ctx, rt, c, res.Profile, z), nil
 }
 
 // routeZone finds the zone ref (a normalized name or an id) among the
@@ -405,6 +408,9 @@ type zoneReportTarget struct {
 	Platform  platform.ID `json:"platform" yaml:"platform"`
 	Profile   string      `json:"profile" yaml:"profile"`
 	AccountID string      `json:"account_id,omitempty" yaml:"account_id,omitempty"`
+	// Account and AccountName are the account as in every other target.
+	Account     string `json:"account,omitempty" yaml:"account,omitempty"`
+	AccountName string `json:"account_name,omitempty" yaml:"account_name,omitempty"`
 }
 
 // zoneReport is the json / yaml shape of zone create / ensure.
@@ -417,11 +423,12 @@ type zoneReport struct {
 
 // renderZoneReport prints the change report, and in the table form the
 // nameservers to set at the registrar below it when showNS is set.
-func renderZoneReport(rt *app.Runtime, rep zoneReport, showNS bool) error {
+func renderZoneReport(rt *app.Runtime, at platform.Target, rep zoneReport, showNS bool) error {
 	if rep.Changes == nil {
 		rep.Changes = []platform.Change{}
 	}
-	if err := rt.Render(rep, func() output.Grid { return app.ChangeGrid(rep.Changes) }); err != nil {
+	title := rt.ReportTitle(platform.Report{Target: at, DryRun: rep.DryRun, Changes: rep.Changes})
+	if err := rt.RenderTitled(title, rep, func() output.Grid { return app.ChangeGrid(rep.Changes) }); err != nil {
 		return err
 	}
 	if !showNS || rep.Zone == nil || len(rep.Zone.NameServers) == 0 {

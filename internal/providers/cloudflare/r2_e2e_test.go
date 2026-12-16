@@ -281,6 +281,14 @@ func (f *r2Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.fail(w, status, 1000, "the records of the zone cannot be listed")
 			return
 		}
+		if len(parts) == 3 && r.Method == http.MethodPost {
+			var rec map[string]any
+			_ = json.Unmarshal(b, &rec)
+			rec["id"] = fmt.Sprintf("new%d", len(f.records[z.id]))
+			f.records[z.id] = append(f.records[z.id], rec)
+			f.ok(w, rec, nil)
+			return
+		}
 		if len(parts) == 3 {
 			var out []any
 			for _, rec := range f.records[z.id] {

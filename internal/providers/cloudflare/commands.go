@@ -240,13 +240,32 @@ type zoneListResult struct {
 // them, each with its profile and the other fields of the result.
 func (r zoneListResult) ListRows() any { return r.Zones }
 
+// heldBy is the part of a result that says which login and which account
+// the zone was read or changed through.
+type heldBy struct {
+	Profile     string `json:"profile" yaml:"profile"`
+	Account     string `json:"account,omitempty" yaml:"account,omitempty"`
+	AccountName string `json:"account_name,omitempty" yaml:"account_name,omitempty"`
+}
+
+func heldByOf(t platform.Target) heldBy {
+	return heldBy{Profile: t.Profile, Account: t.Account, AccountName: t.AccountName}
+}
+
+// zoneTarget is the target of a command that works on z, a zone of the
+// login of profile: the account is the one that holds the zone.
+func zoneTarget(ctx context.Context, rt *app.Runtime, profile string, z platform.Zone) platform.Target {
+	return rt.Locate(ctx, platform.Target{Platform: platform.Cloudflare, Profile: profile, Account: zoneAccount(z), AccountName: zoneAccountName(z), Domain: z.Name})
+}
+
 type zoneResult struct {
-	Profile string         `json:"profile" yaml:"profile"`
-	Zone    *platform.Zone `json:"zone" yaml:"zone"`
+	heldBy `yaml:",inline"`
+
+	Zone *platform.Zone `json:"zone" yaml:"zone"`
 }
 
 type recordsResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	heldBy  `yaml:",inline"`
 	Zone    *platform.Zone    `json:"zone" yaml:"zone"`
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Records []platform.Record `json:"records" yaml:"records"`
@@ -332,7 +351,8 @@ account, or of the one --account names, with the account of each.`,
 				}
 				profile := sc.profile
 				sort.SliceStable(zones, func(i, j int) bool { return zones[i].Name < zones[j].Name })
-				title := fmt.Sprintf("%s via cloudflare/%s%s", output.Count(len(zones), "zone", "zones"), profile, cacheNote(cached))
+				// The accounts are a column, or folded into the heading.
+				title := fmt.Sprintf("%s %s%s", output.Count(len(zones), "zone", "zones"), platform.Target{Platform: platform.Cloudflare, Profile: profile}.Via(), cacheNote(cached))
 				return rt.RenderTitled(title, zoneListResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
 			}),
 		},
@@ -352,7 +372,7 @@ account, or of the one --account names, with the account of each.`,
 				if err != nil {
 					return err
 				}
-				return rt.Render(zoneResult{Profile: profile, Zone: z}, func() output.Grid { return zoneKV(z) })
+				return rt.Render(zoneResult{heldBy: heldByOf(zoneTarget(cmd.Context(), rt, profile, *z)), Zone: z}, func() output.Grid { return zoneKV(z) })
 			},
 		},
 		newZoneCreateCmd(rt), newZoneEnsureCmd(rt), newZoneDeleteCmd(rt), newZoneSettingCmd(rt),
@@ -462,8 +482,9 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 				recs = f
 			}
 			sortRecords(recs)
-			rt.Infof("zone %s via cloudflare/%s%s", z.Name, profile, cacheNote(cached))
-			return rt.Render(recordsResult{Profile: profile, Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			target := zoneTarget(cmd.Context(), rt, profile, *z)
+			rt.Infof("zone %s %s%s", z.Name, target.Via(), cacheNote(cached))
+			return rt.Render(recordsResult{heldBy: heldByOf(target), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
@@ -545,7 +566,7 @@ the name already has are kept.`,
 			if comment != "" {
 				rec.Extra = map[string]any{"comment": comment}
 			}
-			target := platform.Target{Platform: platform.Cloudflare, Profile: profile, Domain: z.Name}
+			target := zoneTarget(cmd.Context(), rt, profile, *z)
 			if done, err := rt.WouldWrite(target, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Created, Detail: rec.Value}); done || err != nil {
 				return err
 			}
@@ -554,8 +575,8 @@ the name already has are kept.`,
 				return err
 			}
 			storeRecord(cmd.Context(), rt, profile, z, *out)
-			rt.Infof("created %s %s -> %s in zone %s via cloudflare/%s", out.Name, out.Type, out.Value, z.Name, profile)
-			return rt.Render(recordsResult{Profile: profile, Zone: z, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
+			rt.Infof("created %s %s -> %s in zone %s %s", out.Name, out.Type, out.Value, z.Name, target.Via())
+			return rt.Render(recordsResult{heldBy: heldByOf(target), Zone: z, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
@@ -676,8 +697,8 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 			if err := app.CheckRecordUpdate(cmd, platform.Cloudflare, *cur, &rec); err != nil {
 				return err
 			}
-			report := platform.Target{Platform: platform.Cloudflare, Profile: profile, Domain: z.Name}
-			if done, err := rt.WouldWrite(report, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Updated, ID: cur.ID, Detail: cur.Value + " -> " + rec.Value}); done || err != nil {
+			place := zoneTarget(cmd.Context(), rt, profile, *z)
+			if done, err := rt.WouldWrite(place, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Updated, ID: cur.ID, Detail: platform.RecordUpdateNote(platform.Cloudflare, *cur, rec)}); done || err != nil {
 				return err
 			}
 			out, err := s.client.UpdateRecord(cmd.Context(), z.ID, rec)
@@ -685,8 +706,8 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			storeRecord(cmd.Context(), rt, profile, z, *out)
-			rt.Infof("updated %s %s -> %s in zone %s via cloudflare/%s", out.Name, out.Type, out.Value, z.Name, profile)
-			return rt.Render(recordsResult{Profile: profile, Zone: z, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
+			rt.Infof("updated %s %s in zone %s: %s %s", cur.Name, cur.Type, z.Name, platform.RecordUpdateNote(platform.Cloudflare, *cur, *out), place.Via())
+			return rt.Render(recordsResult{heldBy: heldByOf(place), Zone: z, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
 		},
 	}
 	cmd.Flags().StringVar(&id, "id", "", "update the one record with this id, as dns list shows it")
@@ -705,7 +726,7 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 // record when one was deleted, as the command printed it when it took one
 // record id.
 type deleteResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	heldBy  `yaml:",inline"`
 	ZoneID  string            `json:"zone_id" yaml:"zone_id"`
 	Zone    string            `json:"zone" yaml:"zone"`
 	Deleted string            `json:"deleted,omitempty" yaml:"deleted,omitempty"`
@@ -764,12 +785,13 @@ from its bucket.`),
 			if err != nil {
 				return err
 			}
-			del := app.RecordsDelete{Target: platform.Target{Platform: platform.Cloudflare, Profile: profile, Domain: z.Name},
+			place := zoneTarget(cmd.Context(), rt, profile, *z)
+			del := app.RecordsDelete{Target: place,
 				Zone: *z, DNS: s.client, Records: chosen.Records, Grid: recordGrid, Exact: sel.Exact(chosen)}
 			if done, err := rt.DeleteRecords(cmd.Context(), del); !done || err != nil {
 				return err
 			}
-			res := deleteResult{Profile: profile, ZoneID: z.ID, Zone: z.Name, Records: chosen.Records}
+			res := deleteResult{heldBy: heldByOf(place), ZoneID: z.ID, Zone: z.Name, Records: chosen.Records}
 			if len(chosen.Records) == 1 {
 				res.Deleted = chosen.Records[0].ID
 			}
@@ -783,11 +805,29 @@ from its bucket.`),
 // --- cache -----------------------------------------------------------------
 
 type purgeOutput struct {
-	Profile string       `json:"profile" yaml:"profile"`
+	heldBy  `yaml:",inline"`
 	Zone    string       `json:"zone" yaml:"zone"`
 	ZoneID  string       `json:"zone_id" yaml:"zone_id"`
 	Request purgeRequest `json:"request" yaml:"request"`
 	ID      string       `json:"id,omitempty" yaml:"id,omitempty"`
+}
+
+// purgeLabel says what a purge removes: "everything", or
+// "2 URLs, 1 host".
+func purgeLabel(r purgeRequest) string {
+	if r.PurgeEverything {
+		return "everything"
+	}
+	var parts []string
+	for _, p := range []struct {
+		n         int
+		one, many string
+	}{{len(r.Files), "URL", "URLs"}, {len(r.Hosts), "host", "hosts"}, {len(r.Tags), "tag", "tags"}, {len(r.Prefixes), "prefix", "prefixes"}} {
+		if p.n > 0 {
+			parts = append(parts, output.Count(p.n, p.one, p.many))
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 func newCacheCmd(rt *app.Runtime) *cobra.Command {
@@ -842,7 +882,6 @@ everything, or only what you name:`,
 				if everything, urls, hosts, tags, prefixes, err = askPurge(rt); err != nil {
 					return err
 				}
-				selective = !everything
 			}
 			req := purgeRequest{PurgeEverything: everything, Files: urls, Hosts: hosts, Tags: tags, Prefixes: prefixes}
 			if rt.Flags.Offline {
@@ -856,11 +895,8 @@ everything, or only what you name:`,
 			if err != nil {
 				return err
 			}
-			what := "everything"
-			if selective {
-				what = fmt.Sprintf("%d url(s), %d host(s), %d tag(s), %d prefix(es)", len(urls), len(hosts), len(tags), len(prefixes))
-			}
-			target := platform.Target{Platform: platform.Cloudflare, Profile: profile, Domain: z.Name}
+			what := purgeLabel(req)
+			target := zoneTarget(cmd.Context(), rt, profile, *z)
 			if done, err := rt.WouldWrite(target, app.ResourceChange("cache", z.Name, platform.Updated, "purge "+what)); done || err != nil {
 				return err
 			}
@@ -868,11 +904,11 @@ everything, or only what you name:`,
 			if err != nil {
 				return err
 			}
-			out := purgeOutput{Profile: profile, Zone: z.Name, ZoneID: z.ID, Request: req}
+			out := purgeOutput{heldBy: heldByOf(target), Zone: z.Name, ZoneID: z.ID, Request: req}
 			if res != nil {
 				out.ID = res.ID
 			}
-			rt.Infof("purged %s for zone %s via cloudflare/%s", what, z.Name, profile)
+			rt.Infof("purged %s from the cache of zone %s %s", what, z.Name, target.Via())
 			return rt.Render(out, func() output.Grid {
 				return output.KV("zone", z.Name, "purged", what, "id", out.ID)
 			})
@@ -894,7 +930,7 @@ everything, or only what you name:`,
 // --- zone settings ---------------------------------------------------------
 
 type settingOutput struct {
-	Profile string       `json:"profile" yaml:"profile"`
+	heldBy  `yaml:",inline"`
 	Zone    string       `json:"zone" yaml:"zone"`
 	ZoneID  string       `json:"zone_id" yaml:"zone_id"`
 	Setting *zoneSetting `json:"setting" yaml:"setting"`
@@ -941,13 +977,13 @@ func settingCmd(rt *app.Runtime, use, short, long, example, setting string, allo
 			}
 			var s *session
 			var res *zoneSetting
+			target := zoneTarget(cmd.Context(), rt, profile, *z)
 			if value == "" {
 				if s, err = open(cmd.Context(), rt); err != nil {
 					return err
 				}
 				res, err = s.client.api.getSetting(cmd.Context(), z.ID, setting)
 			} else {
-				target := platform.Target{Platform: platform.Cloudflare, Profile: profile, Domain: z.Name}
 				if done, err := rt.WouldWrite(target, app.ResourceChange("zone", z.Name+"/"+setting, platform.Updated, value)); done || err != nil {
 					return err
 				}
@@ -956,13 +992,13 @@ func settingCmd(rt *app.Runtime, use, short, long, example, setting string, allo
 				}
 				res, err = s.client.api.setSetting(cmd.Context(), z.ID, setting, value)
 				if err == nil {
-					rt.Infof("%s of zone %s set to %s via cloudflare/%s", setting, z.Name, output.Str(res.Value), profile)
+					rt.Infof("%s of zone %s set to %s %s", setting, z.Name, output.Str(res.Value), target.Via())
 				}
 			}
 			if err != nil {
 				return err
 			}
-			return rt.Render(settingOutput{Profile: profile, Zone: z.Name, ZoneID: z.ID, Setting: res}, func() output.Grid { return settingKV(z.Name, res) })
+			return rt.Render(settingOutput{heldBy: heldByOf(target), Zone: z.Name, ZoneID: z.ID, Setting: res}, func() output.Grid { return settingKV(z.Name, res) })
 		},
 	}
 }
