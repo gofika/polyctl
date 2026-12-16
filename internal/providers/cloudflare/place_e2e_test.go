@@ -151,6 +151,11 @@ func TestPlaceOfAccountsWithoutATellingName(t *testing.T) {
 		if code, _, stderr := e.run("cloudflare", "dns", "list", "example.net", "--profile", "both"); code != cli.ExitOK || !strings.Contains(stderr, c.want) {
 			t.Errorf("accounts Acme and %q: exit %d, %s", c.name, code, stderr)
 		}
+		// The zones of two accounts of one name are not of one account.
+		_, stdout, _ := e.run("cloudflare", "zone", "list", "--profile", "both")
+		if c.name != "" && (!strings.Contains(stdout, "Acme (acc1)") || !strings.Contains(stdout, "Acme (acc2)")) {
+			t.Errorf("zone list:\n%s", stdout)
+		}
 	}
 }
 

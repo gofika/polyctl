@@ -1294,7 +1294,7 @@ func TestZoneListCoversEveryProfile(t *testing.T) {
 		t.Errorf("json: exit %d, %v\n%s\n%s", code, err, stdout, stderr)
 	}
 	code, stdout, stderr = e.run("cloudflare", "zone", "list")
-	if code != cli.ExitOK || !strings.Contains(stdout, "example.net") || !strings.Contains(stderr, "via cloudflare/acme") || !strings.Contains(stderr, "via cloudflare/beta") {
+	if code != cli.ExitOK || !strings.Contains(stdout, "example.net") || !strings.Contains(stderr, "0 zones via cloudflare/acme (local inventory); 1 zone via cloudflare/beta, account Account acc2 (local inventory)\n") {
 		t.Errorf("table: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }
