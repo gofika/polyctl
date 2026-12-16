@@ -154,10 +154,20 @@ func TestACMDeployerKeyAlgorithmChangeAndDryRun(t *testing.T) {
 	if len(s.imports) != 1 || s.imports[0].CertificateArn != nil || len(s.imports[0].Tags) != 1 || *s.imports[0].Tags[0].Key != "polyctl:domain" {
 		t.Fatalf("imports = %+v", s.imports)
 	}
-	if rsa.serial != "0b:02" || !slices.ContainsFunc(acmRows(rep), func(r string) bool { return strings.Contains(r, "the ARN changed, update where "+rsa.arn+" is used") }) {
+	if rsa.serial != "0b:02" || !slices.ContainsFunc(acmRows(rep), func(r string) bool {
+		return strings.Contains(r, "the ARN changed, update the load balancers and CloudFront distributions that use "+rsa.arn)
+	}) {
 		t.Errorf("rows = %v", acmRows(rep))
 	}
 	newARN := s.certs[len(s.certs)-1].arn
+	// A distribution that uses the old one is named with its command, and
+	// the old one with the command that deletes it.
+	rsa.inUseBy = []string{"arn:aws:cloudfront::" + fakeAccountID + ":distribution/E1"}
+	for _, want := range []string{"polyctl aws cloudfront distribution update E1 --certificate " + newARN, "polyctl aws acm certificate delete " + rsa.arn} {
+		if rep, err = d.run(cert.DeployOptions{}, "us-east-1"); err != nil || !strings.Contains(strings.Join(acmRows(rep), "\n"), want) {
+			t.Errorf("no %q in %v (%v)", want, acmRows(rep), err)
+		}
+	}
 	// The next runs find the certificate imported already: nothing is
 	// imported again, in --all and in domain mode.
 	for _, o := range []cert.DeployOptions{{}, {Domain: "example.com"}} {
