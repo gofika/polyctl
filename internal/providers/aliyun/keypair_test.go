@@ -122,7 +122,7 @@ func TestKeyPairListPagesBy50(t *testing.T) {
 	if err := h.run("ecs", "key-pair", "list", "--region", "cn-hongkong"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(h.stdout.String()) != "[]" || !strings.Contains(h.stderr.String(), "no key pairs in cn-hongkong") {
+	if strings.TrimSpace(h.stdout.String()) != "[]" || !strings.Contains(h.stderr.String(), "no key pairs via aliyun/ali, region cn-hongkong") {
 		t.Errorf("empty list: %q / %q", h.stdout.String(), h.stderr.String())
 	}
 }

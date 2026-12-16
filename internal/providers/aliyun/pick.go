@@ -132,7 +132,7 @@ func instanceArg(ctx context.Context, rt *app.Runtime, args []string, region, wh
 			return keep == nil || keep(in)
 		},
 		Label: func(r inventory.Resource) string {
-			return instanceOptionLabel(instanceOf(r), "aliyun/"+r.Profile)
+			return instanceOptionLabel(instanceOf(r), rowAt(ctx, rt, r.Profile, rowAccount(r), "").String())
 		}})
 	if err != nil {
 		return nil, err

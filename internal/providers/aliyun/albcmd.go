@@ -583,16 +583,13 @@ the text.`),
 				}
 				out = append(out, l)
 			}
-			where := "aliyun/" + prof
+			at := listAt(ctx, rt, prof)
 			var said []string
 			if region != "" {
-				where += "/" + region
+				at.Region = region
 				said = []string{"REGION"}
 			}
-			title := fmt.Sprintf("%s in %s%s", output.Count(len(out), "load balancer", "load balancers"), where, output.CacheNote(cached))
-			if len(out) == 0 {
-				title = fmt.Sprintf("no load balancers in %s%s", where, output.CacheNote(cached))
-			}
+			title := app.ListTitle(output.CountOrNo(len(out), "load balancer", "load balancers", "load balancers"), at, cached)
 			view := viewOf(ctx, rt, prof)
 			return rt.RenderTitled(title, out, func() output.Grid {
 				accounts := make([]string, len(out))
@@ -619,9 +616,9 @@ type albListenerSummary struct {
 
 // albLBDetail is the output of load-balancer get.
 type albLBDetail struct {
-	albLB     `yaml:",inline"`
-	Profile   string               `json:"profile" yaml:"profile"`
-	Listeners []albListenerSummary `json:"listeners" yaml:"listeners"`
+	albLB         `yaml:",inline"`
+	platform.Held `yaml:",inline"`
+	Listeners     []albListenerSummary `json:"listeners" yaml:"listeners"`
 }
 
 func albLBGetCmd(rt *app.Runtime) *cobra.Command {
@@ -653,7 +650,7 @@ zone, and its listeners with the certificate of the HTTPS ones.`,
 			if err != nil {
 				return err
 			}
-			d := albLBDetail{albLB: *lb, Profile: sc.profile, Listeners: []albListenerSummary{}}
+			d := albLBDetail{albLB: *lb, Held: sc.target().Held(), Listeners: []albListenerSummary{}}
 			for _, l := range ls {
 				sum := albListenerSummary{ID: l.ID, Protocol: l.Protocol, Port: l.Port, Status: l.Status}
 				if carriesCertificates(l.Protocol) {
@@ -1034,7 +1031,7 @@ waits until the load balancer is gone.`),
 			if err != nil {
 				return err
 			}
-			rt.Infof("load balancer %s in %s", orDash(lb.Name), sc.where())
+			rt.Infof("load balancer %s %s", orDash(lb.Name), sc.target().Via())
 			rt.Infof("  id         %s", lb.ID)
 			rt.Infof("  status     %s", lb.Status)
 			rt.Infof("  addresses  %s", strings.Join(lb.ips(), ", "))
@@ -1168,7 +1165,7 @@ it out to choose the load balancer from a list.`),
 				ls = []albListener{}
 			}
 			if len(ls) == 0 {
-				rt.Infof("no listeners on %s in %s", lb.ID, sc.where())
+				rt.Infof("no listeners on %s %s", lb.ID, sc.target().Via())
 			}
 			return rt.Render(ls, func() output.Grid { return albListenerGrid(ls) })
 		},
@@ -1602,7 +1599,7 @@ func albListenerDeleteCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rt.Infof("listener %s %s:%d of %s in %s", l.ID, l.Protocol, l.Port, l.LoadBalancerID, sc.where())
+			rt.Infof("listener %s %s:%d of %s %s", l.ID, l.Protocol, l.Port, l.LoadBalancerID, sc.target().Via())
 			change := platform.Change{Resource: "listener/" + l.ID, Action: platform.Deleted, ID: l.ID, Detail: fmt.Sprintf("%s:%d of %s", l.Protocol, l.Port, l.LoadBalancerID)}
 			if done, err := rt.WouldWrite(sc.target(), change); done || err != nil {
 				return err
@@ -1675,10 +1672,7 @@ with their protocol, VPC, status and number of servers.`,
 			if gs == nil {
 				gs = []albServerGroup{}
 			}
-			title := fmt.Sprintf("%s in %s", output.Count(len(gs), "server group", "server groups"), w.where())
-			if len(gs) == 0 {
-				title = "no server groups in " + w.where()
-			}
+			title := w.title(output.CountOrNo(len(gs), "server group", "server groups", "server groups"))
 			accounts := make([]string, len(gs))
 			for i, g := range gs {
 				accounts[i] = g.Account
@@ -2166,7 +2160,7 @@ not deleted: point the listener to another group, or delete it, first.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("server group %s (%s, %s, %d server(s)) in %s", orDash(g.Name), g.ID, g.Protocol, g.ServerCount, sc.where())
+			rt.Infof("server group %s (%s, %s, %d server(s)) %s", orDash(g.Name), g.ID, g.Protocol, g.ServerCount, sc.target().Via())
 			change := platform.Change{Resource: "server-group/" + orID(g.Name, g.ID), Action: platform.Deleted, ID: g.ID}
 			if done, err := rt.WouldWrite(sc.target(), change); done || err != nil {
 				return err
@@ -2344,10 +2338,7 @@ status and resource group.`,
 			if list == nil {
 				list = []albACL{}
 			}
-			title := fmt.Sprintf("%s in %s", output.Count(len(list), "ACL", "ACLs"), w.where())
-			if len(list) == 0 {
-				title = "no ACLs in " + w.where()
-			}
+			title := w.title(output.CountOrNo(len(list), "ACL", "ACLs", "ACLs"))
 			accounts := make([]string, len(list))
 			for i, x := range list {
 				accounts[i] = x.Account
@@ -2523,7 +2514,7 @@ func albACLDeleteCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rt.Infof("ACL %s (%s, %d entries) in %s", orDash(x.Name), x.ID, len(entries), sc.where())
+			rt.Infof("ACL %s (%s, %d entries) %s", orDash(x.Name), x.ID, len(entries), sc.target().Via())
 			change := platform.Change{Resource: "acl/" + orID(x.Name, x.ID), Action: platform.Deleted, ID: x.ID, Detail: fmt.Sprintf("with %d entries", len(entries))}
 			if done, err := rt.WouldWrite(sc.target(), change); done || err != nil {
 				return err

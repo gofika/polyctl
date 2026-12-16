@@ -550,10 +550,7 @@ pass --all.`),
 			if vpcs == nil {
 				vpcs = []vpcInfo{}
 			}
-			title := fmt.Sprintf("%s in %s", output.Count(len(vpcs), "VPC", "VPCs"), w.where())
-			if len(vpcs) == 0 {
-				title = "no VPCs in " + w.where()
-			}
+			title := w.title(output.CountOrNo(len(vpcs), "VPC", "VPCs", "VPCs"))
 			accounts := make([]string, len(vpcs))
 			for i, v := range vpcs {
 				accounts[i] = v.Account
@@ -605,6 +602,7 @@ leave it out to choose the VPC from a list.`),
 				vsw = []vSwitch{}
 			}
 			d := vpcDetail{vpcInfo: v, Profile: s.profile, VSwitches: vsw}
+			d.Account = s.c.account
 			return rt.Render(d, func() output.Grid {
 				g := output.Grid{Rows: [][]string{
 					{"NAME", orDash(v.Name), "ID", v.ID},
@@ -892,11 +890,11 @@ their VPC, zone, CIDR block and free addresses.`,
 		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			var (
-				list  []vSwitch
-				w     swept
-				said  []string
-				where string
-				err   error
+				list []vSwitch
+				w    swept
+				said []string
+				of   string
+				err  error
 			)
 			if vpcRef != "" {
 				// The VPC named finds its profile and account.
@@ -910,8 +908,8 @@ their VPC, zone, CIDR block and free addresses.`,
 				for i := range list {
 					list[i].Account = s.account()
 				}
-				w = swept{profile: s.profile, regions: []string{s.region}, view: viewOf(ctx, rt, s.profile)}
-				where, said = w.where()+" ("+v.ID+")", []string{"VPC"}
+				w = swept{at: s.c.at(s.profile, ""), regions: []string{s.region}, view: viewOf(ctx, rt, s.profile)}
+				of, said = " of "+v.ID, []string{"VPC"}
 			} else {
 				list, w, err = sweepScopes(ctx, rt, region, func(ctx context.Context, s *ecsScope) ([]vSwitch, error) {
 					list, err := s.c.listVSwitches(ctx, s.region, "", "", "")
@@ -923,15 +921,11 @@ their VPC, zone, CIDR block and free addresses.`,
 				if err != nil {
 					return err
 				}
-				where = w.where()
 			}
 			if list == nil {
 				list = []vSwitch{}
 			}
-			title := fmt.Sprintf("%s in %s", output.Count(len(list), "vSwitch", "vSwitches"), where)
-			if len(list) == 0 {
-				title = "no vSwitches in " + where
-			}
+			title := w.title(output.CountOrNo(len(list), "vSwitch", "vSwitches", "vSwitches") + of)
 			accounts := make([]string, len(list))
 			for i, v := range list {
 				accounts[i] = v.Account
@@ -1022,6 +1016,7 @@ vSwitch from a list.`),
 				return err
 			}
 			d := vswDetail{vSwitch: *v, Profile: s.profile}
+			d.Account = s.c.account
 			return rt.Render(d, func() output.Grid {
 				return output.Grid{Rows: [][]string{
 					{"NAME", orDash(v.Name), "ID", v.ID},

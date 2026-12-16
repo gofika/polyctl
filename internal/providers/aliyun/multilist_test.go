@@ -309,7 +309,7 @@ func TestMultiAccountListSkipsAnAccountWithoutCredentials(t *testing.T) {
 	if len(got) != 2 {
 		t.Errorf("instances %+v", got)
 	}
-	if !strings.Contains(h.stderr.String(), "warning: aliyun/ali: account o") {
+	if !strings.Contains(h.stderr.String(), "warning: aliyun/ali, account o (1003), region cn-hangzhou: ") {
 		t.Errorf("no warning about account 1003:\n%s", h.stderr.String())
 	}
 }

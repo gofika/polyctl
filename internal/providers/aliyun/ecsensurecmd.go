@@ -236,10 +236,10 @@ func noteNamesakes(ctx context.Context, rt *app.Runtime, s *ecsScope, name strin
 		if region == "" {
 			region = regionOfRow(r)
 		}
-		if r.Profile == s.profile && region == s.region {
+		if r.Profile == s.profile && region == s.region && rowAccount(r) == s.account() {
 			continue
 		}
-		rt.Infof("note: an instance named %s also exists in aliyun/%s/%s (%s); this ensure works in %s", name, r.Profile, region, r.ID, s.where())
+		rt.Infof("note: an instance named %s also exists in %s (%s); this ensure works in %s", name, rowAt(ctx, rt, r.Profile, rowAccount(r), region), r.ID, s.where())
 	}
 }
 

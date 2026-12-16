@@ -123,12 +123,7 @@ their fingerprint and creation time.`,
 				}
 				kps = append(kps, k)
 			}
-			where := regionsLabel(regions)
-			if len(kps) == 0 {
-				rt.Infof("no key pairs in %s via aliyun/%s%s", where, prof, output.CacheNote(cached))
-			} else {
-				rt.Infof("%s in %s via aliyun/%s%s", output.Count(len(kps), "key pair", "key pairs"), where, prof, output.CacheNote(cached))
-			}
+			rt.Infof("%s", listTitle(output.CountOrNo(len(kps), "key pair", "key pairs", "key pairs"), listAt(cmd.Context(), rt, prof), regions, cached))
 			view := viewOf(cmd.Context(), rt, prof)
 			return rt.Render(kps, func() output.Grid {
 				accounts := make([]string, len(kps))
@@ -203,7 +198,7 @@ the key instead of importing it twice.`,
 				if reuse != nil {
 					// The key is registered already and the user chose that
 					// key pair: nothing is imported.
-					rt.Infof("key pair %s already holds the key in %s; nothing imported", reuse.Name, s.where())
+					rt.Infof("key pair %s already holds the key%s; nothing imported", reuse.Name, rt.Via(s.target()))
 					return rt.RenderReport(platform.Report{Target: s.target(), Changes: []platform.Change{{Resource: "key-pair/" + reuse.Name,
 						Action: platform.Unchanged, ID: reuse.Name, Detail: "existing key pair holding the key"}}})
 				}
@@ -226,7 +221,7 @@ the key instead of importing it twice.`,
 			storeKeyPair(ctx, rt, s.profile, info)
 			change.ID = info.Name
 			change.Attrs = map[string]string{"fingerprint": info.Fingerprint}
-			rt.Infof("imported key pair %s (fingerprint %s) in %s", info.Name, info.Fingerprint, s.where())
+			rt.Infof("imported key pair %s (fingerprint %s)%s", info.Name, info.Fingerprint, rt.Via(s.target()))
 			return rt.RenderReport(platform.Report{Target: s.target(), Changes: []platform.Change{change}})
 		},
 	}

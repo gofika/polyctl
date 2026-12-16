@@ -145,17 +145,27 @@ func mustPositive(flag string, v int) error {
 // ---- dns -------------------------------------------------------------------
 
 type zoneList struct {
-	Profile string          `json:"profile" yaml:"profile"`
-	Cached  bool            `json:"cached" yaml:"cached"`
-	Zones   []platform.Zone `json:"zones" yaml:"zones"`
+	platform.Held `yaml:",inline"`
+
+	Cached bool            `json:"cached" yaml:"cached"`
+	Zones  []platform.Zone `json:"zones" yaml:"zones"`
+	// held are the login and the account of each zone.
+	held []platform.Held
 }
 
 // ListRows gives the rows of the list (output.Listed): a list prints
-// them, each with its profile and the other fields of the result.
-func (r zoneList) ListRows() any { return r.Zones }
+// them, each with its login and account and the other fields of the result.
+func (r zoneList) ListRows() any {
+	rows := make([]platform.HeldZone, len(r.Zones))
+	for i := range r.Zones {
+		rows[i] = platform.HeldZone{Zone: &r.Zones[i], Held: r.held[i]}
+	}
+	return rows
+}
 
 type recordList struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Zone    string            `json:"zone" yaml:"zone"`
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Records []platform.Record `json:"records" yaml:"records"`
@@ -214,22 +224,25 @@ record count and nameservers.`,
 			if err != nil {
 				return err
 			}
-			zones := make([]platform.Zone, 0, len(rows))
+			at := listAt(cmd.Context(), rt, name)
+			res := zoneList{Held: at.Held(), Cached: cached, Zones: make([]platform.Zone, 0, len(rows))}
 			accounts := make([]string, 0, len(rows))
 			for _, r := range rows {
 				var z platform.Zone
 				if err := r.Decode(&z); err != nil {
 					return fmt.Errorf("decode cached zone %s: %w", r.ID, err)
 				}
-				zones = append(zones, z)
-				accounts = append(accounts, rowAccount(r))
+				account := rowAccount(r)
+				res.Zones = append(res.Zones, z)
+				res.held = append(res.held, rowAt(cmd.Context(), rt, name, account, "").Held())
+				accounts = append(accounts, account)
 			}
 			view := viewOf(cmd.Context(), rt, name)
-			rt.Infof("%s via aliyun/%s%s", output.Count(len(zones), "domain", "domains"), name, output.CacheNote(cached))
-			return rt.Render(zoneList{Profile: name, Cached: cached, Zones: zones}, func() output.Grid {
+			rt.Infof("%s", app.ListTitle(output.Count(len(res.Zones), "domain", "domains"), at, cached))
+			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "VERSION", "RECORDS", "NAMESERVERS"}, Empty: "no domains",
 					Optional: []string{"VERSION", "RECORDS", "NAMESERVERS"}}
-				for _, z := range zones {
+				for _, z := range res.Zones {
 					g.Rows = append(g.Rows, []string{z.Name, z.Status, output.Str(z.Extra["record_count"]), strings.Join(z.Nameservers, ",")})
 				}
 				return view.withAccounts(g, accounts)
@@ -323,8 +336,9 @@ status and id of each.`,
 				}
 				return recs[i].Type < recs[j].Type
 			})
-			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(recs), "record", "records"), zone, prof, output.CacheNote(cached))
-			return rt.RenderTitled(title, recordList{Profile: prof, Zone: zone, Cached: cached, Records: recs}, func() output.Grid {
+			at := heldAt(cmd.Context(), rt, prof, platform.ResZone, zone)
+			title := app.ListTitle(output.Count(len(recs), "record", "records")+" in "+zone, at, cached)
+			return rt.RenderTitled(title, recordList{Held: at.Held(), Zone: zone, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs)
 			})
 		},
@@ -402,7 +416,8 @@ are kept.`,
 			if line != "" {
 				rec.Extra = map[string]any{"line": line}
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.Aliyun, Profile: p.Name, Domain: zone}, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Created, Detail: rec.Value}); done || err != nil {
+			at := c.domainAt(p.Name, zone)
+			if done, err := rt.WouldWrite(at, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Created, Detail: rec.Value}); done || err != nil {
 				return err
 			}
 			out, err := c.CreateRecord(cmd.Context(), zone, rec)
@@ -410,8 +425,8 @@ are kept.`,
 				return err
 			}
 			upsertRecord(rt, cmd.Context(), p.Name, zone, *out)
-			title := fmt.Sprintf("created %s %s -> %s (id %s) via aliyun/%s", out.Name, out.Type, out.Value, out.ID, p.Name)
-			return rt.RenderTitled(title, recordList{Profile: p.Name, Zone: zone, Records: []platform.Record{*out}}, func() output.Grid {
+			title := fmt.Sprintf("created %s %s -> %s (id %s)%s", out.Name, out.Type, out.Value, out.ID, rt.Via(at))
+			return rt.RenderTitled(title, recordList{Held: at.Held(), Zone: zone, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out})
 			})
 		},
@@ -557,7 +572,8 @@ line the record you mean is on, and --line moves it to another line.`,
 			if err := app.CheckRecordUpdate(cmd, platform.Aliyun, cur, &rec); err != nil {
 				return err
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.Aliyun, Profile: p.Name, Domain: zone}, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Updated, ID: cur.ID, Detail: cur.Value + " -> " + rec.Value}); done || err != nil {
+			at := c.domainAt(p.Name, zone)
+			if done, err := rt.WouldWrite(at, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Updated, ID: cur.ID, Detail: platform.RecordUpdateNote(platform.Aliyun, cur, rec)}); done || err != nil {
 				return err
 			}
 			out, err := c.UpdateRecord(cmd.Context(), zone, rec)
@@ -565,8 +581,8 @@ line the record you mean is on, and --line moves it to another line.`,
 				return err
 			}
 			upsertRecord(rt, cmd.Context(), p.Name, zone, *out)
-			title := fmt.Sprintf("updated %s %s -> %s (id %s) via aliyun/%s", out.Name, out.Type, out.Value, out.ID, p.Name)
-			return rt.RenderTitled(title, recordList{Profile: p.Name, Zone: zone, Records: []platform.Record{*out}}, func() output.Grid {
+			title := fmt.Sprintf("updated %s %s (id %s): %s%s", out.Name, out.Type, out.ID, platform.RecordUpdateNote(platform.Aliyun, cur, *out), rt.Via(at))
+			return rt.RenderTitled(title, recordList{Held: at.Held(), Zone: zone, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out})
 			})
 		},
@@ -587,7 +603,8 @@ line the record you mean is on, and --line moves it to another line.`,
 // of the record when one was deleted, as the command printed it when it took
 // one record id.
 type recordDeleteResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Zone    string            `json:"zone" yaml:"zone"`
 	Deleted string            `json:"deleted,omitempty" yaml:"deleted,omitempty"`
 	Records []platform.Record `json:"records" yaml:"records"`
@@ -650,12 +667,12 @@ on that line only, when records of the name differ in nothing else.`,
 			if err != nil {
 				return err
 			}
-			del := app.RecordsDelete{Target: platform.Target{Platform: platform.Aliyun, Profile: p.Name, Domain: domain},
+			del := app.RecordsDelete{Target: c.domainAt(p.Name, domain),
 				Zone: zone, DNS: c, Records: chosen.Records, Grid: recordGrid, Exact: sel.Exact(chosen)}
 			if done, err := rt.DeleteRecords(cmd.Context(), del); !done || err != nil {
 				return err
 			}
-			res := recordDeleteResult{Profile: p.Name, Zone: domain, Records: chosen.Records}
+			res := recordDeleteResult{Held: del.Target.Held(), Zone: domain, Records: chosen.Records}
 			if len(chosen.Records) == 1 {
 				res.Deleted = chosen.Records[0].ID
 			}
@@ -670,14 +687,23 @@ on that line only, when records of the name differ in nothing else.`,
 // ---- domain (registrar) ----------------------------------------------------
 
 type domainList struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Domains []platform.Domain `json:"domains" yaml:"domains"`
+	// held are the login and the account of each domain.
+	held []platform.Held
 }
 
 // ListRows gives the rows of the list (output.Listed): a list prints
-// them, each with its profile and the other fields of the result.
-func (r domainList) ListRows() any { return r.Domains }
+// them, each with its login and account and the other fields of the result.
+func (r domainList) ListRows() any {
+	rows := make([]platform.HeldDomain, len(r.Domains))
+	for i := range r.Domains {
+		rows[i] = platform.HeldDomain{Domain: &r.Domains[i], Held: r.held[i]}
+	}
+	return rows
+}
 
 func newDomainCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{Use: "domain", Short: "Inspect registered domains and set their nameservers",
@@ -699,7 +725,8 @@ replace them.`)}
 
 // nameserversResult is the output of `aliyun domain ns get`.
 type nameserversResult struct {
-	Profile     string   `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Cached      bool     `json:"cached" yaml:"cached"`
 	Domain      string   `json:"domain" yaml:"domain"`
 	Nameservers []string `json:"nameservers" yaml:"nameservers"`
@@ -728,8 +755,9 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rt.Infof("domain %s via aliyun/%s%s", d.Name, prof, output.CacheNote(cached))
-			res := nameserversResult{Profile: prof, Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
+			at := heldAt(cmd.Context(), rt, prof, platform.ResDomain, d.Name)
+			rt.Infof("nameservers of %s %s%s", d.Name, at.Via(), output.CacheNote(cached))
+			res := nameserversResult{Held: at.Held(), Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
 				for _, n := range d.Nameservers {
@@ -769,22 +797,25 @@ their status, expiry date and nameservers.`,
 			if err != nil {
 				return err
 			}
-			domains := make([]platform.Domain, 0, len(rows))
+			at := listAt(cmd.Context(), rt, prof)
+			res := domainList{Held: at.Held(), Cached: cached, Domains: make([]platform.Domain, 0, len(rows))}
 			accounts := make([]string, 0, len(rows))
 			for _, r := range rows {
 				var d platform.Domain
 				if err := r.Decode(&d); err != nil {
 					return fmt.Errorf("decode cached domain %s: %w", r.ID, err)
 				}
-				domains = append(domains, d)
-				accounts = append(accounts, rowAccount(r))
+				account := rowAccount(r)
+				res.Domains = append(res.Domains, d)
+				res.held = append(res.held, rowAt(cmd.Context(), rt, prof, account, "").Held())
+				accounts = append(accounts, account)
 			}
 			view := viewOf(cmd.Context(), rt, prof)
-			rt.Infof("%s via aliyun/%s%s", output.Count(len(domains), "domain", "domains"), prof, output.CacheNote(cached))
-			return rt.Render(domainList{Profile: prof, Cached: cached, Domains: domains}, func() output.Grid {
+			rt.Infof("%s", app.ListTitle(output.Count(len(res.Domains), "domain", "domains"), at, cached))
+			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "NAMESERVERS"}, Empty: "no domains",
 					Optional: []string{"EXPIRES", "NAMESERVERS"}}
-				for _, d := range domains {
+				for _, d := range res.Domains {
 					g.Rows = append(g.Rows, []string{d.Name, d.Status, d.ExpiresAt, strings.Join(d.Nameservers, ",")})
 				}
 				return view.withAccounts(g, accounts)
@@ -810,9 +841,8 @@ func domainKV(d *platform.Domain) output.Grid {
 // domainDetail is the output of `aliyun domain get`: the domain plus where
 // it came from.
 type domainDetail struct {
-	*platform.Domain `yaml:",inline"`
-	Profile          string `json:"profile" yaml:"profile"`
-	Cached           bool   `json:"cached" yaml:"cached"`
+	platform.HeldDomain `yaml:",inline"`
+	Cached              bool `json:"cached" yaml:"cached"`
 }
 
 // loadDomain returns the registrar record of a domain from the local
@@ -845,7 +875,7 @@ func loadDomain(rt *app.Runtime, ctx context.Context, prof, name string) (*platf
 	}
 	r, err := db.Get(ctx, set, platform.ResDomain, name)
 	if err != nil {
-		return nil, false, fmt.Errorf("domain %s in the local inventory of aliyun/%s: %w", name, prof, err)
+		return nil, false, fmt.Errorf("domain %s in the local inventory of %s: %w", name, listAt(ctx, rt, prof), err)
 	}
 	var d platform.Domain
 	if err := r.Decode(&d); err != nil {
@@ -901,8 +931,9 @@ transfer lock and WHOIS privacy.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("domain %s via aliyun/%s%s", d.Name, prof, output.CacheNote(cached))
-			return rt.Render(domainDetail{Domain: d, Profile: prof, Cached: cached}, func() output.Grid { return domainKV(d) })
+			at := heldAt(cmd.Context(), rt, prof, platform.ResDomain, d.Name)
+			rt.Infof("domain %s %s%s", d.Name, at.Via(), output.CacheNote(cached))
+			return rt.Render(domainDetail{HeldDomain: platform.HeldDomain{Domain: d, Held: at.Held()}, Cached: cached}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -944,7 +975,8 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 			if c, err = domainAccount(cmd.Context(), rt, c, p.Name, name); err != nil {
 				return err
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.Aliyun, Profile: p.Name, Domain: name}, app.NameserverChange(name, ns)); done || err != nil {
+			at := c.domainAt(p.Name, name)
+			if done, err := rt.WouldWrite(at, app.NameserverChange(name, ns)); done || err != nil {
 				return err
 			}
 			// SetNameservers waits for the registrar task; on ErrTaskPending
@@ -952,15 +984,15 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 			if err := c.SetNameservers(cmd.Context(), name, ns); err != nil {
 				return err
 			}
-			rt.Infof("nameservers of %s updated via aliyun/%s", name, p.Name)
+			rt.Infof("nameservers of %s set to %s%s", name, strings.Join(ns, ","), rt.Via(at))
 			d, err := c.GetDomain(cmd.Context(), name)
 			if err != nil {
-				return rt.Render(map[string]any{"profile": p.Name, "domain": name, "nameservers": ns}, func() output.Grid {
+				return rt.Render(nameserversResult{Held: at.Held(), Domain: name, Nameservers: ns}, func() output.Grid {
 					return output.KV("DOMAIN", name, "NAMESERVERS", strings.Join(ns, ","))
 				})
 			}
 			upsertDomain(rt, cmd.Context(), p.Name, d)
-			return rt.Render(d, func() output.Grid { return domainKV(d) })
+			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 	return cmd
@@ -969,7 +1001,8 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 // ---- ecs -------------------------------------------------------------------
 
 type instanceList struct {
-	Profile   string     `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Region    string     `json:"region,omitempty" yaml:"region,omitempty"`
 	Cached    bool       `json:"cached" yaml:"cached"`
 	Instances []Instance `json:"instances" yaml:"instances"`
@@ -1056,10 +1089,10 @@ every state.`,
 				list = append(list, in)
 				accounts = append(accounts, rowAccount(r))
 			}
-			where := regionsLabel(regions)
-			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(list), "instance", "instances"), where, prof, output.CacheNote(cached))
+			at := listAt(cmd.Context(), rt, prof)
+			title := listTitle(output.Count(len(list), "instance", "instances"), at, regions, cached)
 			view := viewOf(cmd.Context(), rt, prof)
-			return rt.RenderTitled(title, instanceList{Profile: prof, Region: where, Cached: cached, Instances: list}, func() output.Grid {
+			return rt.RenderTitled(title, instanceList{Held: at.Held(), Region: regionsLabel(regions), Cached: cached, Instances: list}, func() output.Grid {
 				return view.withAccounts(instanceGrid(list), accounts)
 			})
 		}),
@@ -1190,7 +1223,7 @@ an instance that is stopped already is reported unchanged.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("%s of %s requested via aliyun/%s (was %s)", verb, label, s.profile, in.Status)
+			rt.Infof("%s of %s requested%s (was %s)", verb, label, rt.Via(s.target()), in.Status)
 			if wait {
 				if verb == "start" {
 					took, err := waitInstanceRunning(ctx, s, in.ID, label, timeout)
