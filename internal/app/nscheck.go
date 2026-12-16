@@ -47,8 +47,14 @@ type NSCheckOptions struct {
 type NSView struct {
 	Platform platform.ID `json:"platform,omitempty" yaml:"platform,omitempty"`
 	Profile  string      `json:"profile,omitempty" yaml:"profile,omitempty"`
-	ZoneID   string      `json:"zone_id,omitempty" yaml:"zone_id,omitempty"`
-	NS       []string    `json:"ns" yaml:"ns"`
+	// Project, AccountID and AccountName are the account that holds the
+	// registration or the zone, as in platform.Target.
+	Project     string `json:"project,omitempty" yaml:"project,omitempty"`
+	AccountID   string `json:"account,omitempty" yaml:"account,omitempty"`
+	AccountName string `json:"account_name,omitempty" yaml:"account_name,omitempty"`
+
+	ZoneID string   `json:"zone_id,omitempty" yaml:"zone_id,omitempty"`
+	NS     []string `json:"ns" yaml:"ns"`
 	// Status is the zone status the platform reports (Cloudflare active /
 	// pending, ...).
 	Status string `json:"status,omitempty" yaml:"status,omitempty"`
@@ -68,15 +74,19 @@ type NSView struct {
 	Skipped          bool   `json:"skipped,omitempty" yaml:"skipped,omitempty"`
 	Reason           string `json:"reason,omitempty" yaml:"reason,omitempty"`
 
-	err error
+	err    error
+	showID bool // platform.Target.ShowID
 }
 
-// Account returns "platform/profile", or "".
-func (v NSView) Account() string {
-	if v.Platform == "" {
-		return ""
-	}
-	return string(v.Platform) + "/" + v.Profile
+// viewAt is the side of an NS check that t holds.
+func viewAt(t *Target) NSView {
+	return NSView{Platform: t.Platform, Profile: t.Profile, Project: t.Project, AccountID: t.Account, AccountName: t.AccountName, showID: t.showID, NS: []string{}}
+}
+
+// Where is the place of the side, "cloudflare/default, account Acme", or
+// "" for one that no login holds.
+func (v NSView) Where() string {
+	return platform.Target{Platform: v.Platform, Profile: v.Profile, Project: v.Project, Account: v.AccountID, AccountName: v.AccountName, ShowID: v.showID}.String()
 }
 
 // NSMatch holds the pairwise comparisons; null when a side is missing.
@@ -356,14 +366,16 @@ func (rt *Runtime) nsRegistrar(ctx context.Context, domain string) NSView {
 			d, err = reg.GetDomain(ctx, domain)
 		}
 		if errors.Is(err, platform.ErrNotFound) {
-			rt.Verbosef("registrar %s/%s no longer holds %s", e.Platform, e.Profile, domain)
+			rt.Verbosef("registrar %s no longer holds %s", t, domain)
 			continue
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s/%s: %w", e.Platform, e.Profile, err))
+			errs = append(errs, fmt.Errorf("%s: %w", t, err))
 			continue
 		}
-		return NSView{Platform: e.Platform, Profile: e.Profile, NS: platform.NormalizeNS(d.Nameservers), Available: true}
+		v := viewAt(t)
+		v.NS, v.Available = platform.NormalizeNS(d.Nameservers), true
+		return v
 	}
 	errs = append(errs, syncErrs...)
 	if len(errs) > 0 {
@@ -387,14 +399,15 @@ func (rt *Runtime) nsZones(ctx context.Context, domain string) ([]NSView, []erro
 	var errs []error
 	for _, e := range entries {
 		t := rt.indexTarget(ctx, e)
-		v := NSView{Platform: e.Platform, Profile: e.Profile, ZoneID: e.ResourceID, NS: []string{}}
+		v := viewAt(t)
+		v.ZoneID = e.ResourceID
 		z, err := rt.nsZone(ctx, t)
 		if errors.Is(err, platform.ErrNotFound) {
-			rt.Verbosef("zone %s on %s/%s no longer exists", e.ResourceID, e.Platform, e.Profile)
+			rt.Verbosef("zone %s no longer exists in %s", e.ResourceID, t)
 			continue
 		}
 		if err != nil {
-			err = fmt.Errorf("%s/%s: %w", e.Platform, e.Profile, err)
+			err = fmt.Errorf("%s: %w", t, err)
 			errs = append(errs, err)
 			v.err, v.Reason = err, err.Error()
 			out = append(out, v)
