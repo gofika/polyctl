@@ -3,6 +3,7 @@ package aliyun
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -141,7 +142,8 @@ func TestRunInstanceWindowsPassword(t *testing.T) {
 		t.Errorf("RunInstances = %v", q)
 	}
 	for _, raw := range api.queries {
-		if strings.Contains(raw, "Password") || strings.Contains(raw, "Kp7") {
+		// The whole password: a short part of it can be in a random signature.
+		if strings.Contains(raw, "Password") || strings.Contains(raw, url.QueryEscape(pw)) {
 			t.Errorf("the password is in the URL: %s", raw)
 		}
 	}
