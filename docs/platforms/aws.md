@@ -43,7 +43,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `ec2:DescribeSubnets`, `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:CreateTags`, `ec2:AuthorizeSecurityGroupIngress`, `ec2:RevokeSecurityGroupIngress`, `ec2:ModifyInstanceAttribute` | opening the login port: `ec2 instance create` (unless `--access=false`) and `ec2 instance access` |
 | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:ListCertificates`, `acm:ImportCertificate` | the `acm certificate` commands |
 | `acm:DeleteCertificate` | `acm certificate delete`, with `acm:DescribeCertificate` and `acm:ListCertificates`; `cert deploy --prune-expired` |
-| `cloudfront:ListDistributions`, `cloudfront:GetDistribution` | the `cloudfront distribution` commands; the first also to sync the `distribution` type |
+| `cloudfront:ListDistributions`, `cloudfront:GetDistribution` | the `cloudfront distribution` commands; the first also to sync the `distribution` type: without it `polyctl sync` syncs every other type and then fails, so add it to a policy written for 0.7.0 or earlier, or name the types with `--type` |
 | `cloudfront:ListInvalidations`, `cloudfront:GetInvalidation` | the `cloudfront invalidation` commands, with the two above |
 | `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them); the first two also `cloudfront policy list` and the policy flags, the last one an S3 origin |
 | `cloudfront:CreateDistribution`, `cloudfront:TagResource` | `cloudfront distribution create`, with the policy and certificate permissions of `update`; a repeated `create` with `--tag` also needs `cloudfront:ListTagsForResource` |
