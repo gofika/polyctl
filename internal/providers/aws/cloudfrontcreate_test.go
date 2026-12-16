@@ -248,6 +248,47 @@ func TestDistributionCreateAgain(t *testing.T) {
 	}
 }
 
+// A repeated create never makes a second distribution because the first
+// one was changed in between: it is found by its caller reference.
+func TestDistributionCreateAgainAfterAChange(t *testing.T) {
+	host := func(c *cftypes.DistributionConfig) { c.Origins.Items[0].DomainName = awssdk.String("new.example.com") }
+	alias := func(names ...string) func(c *cftypes.DistributionConfig) {
+		return func(c *cftypes.DistributionConfig) {
+			c.Aliases = &cftypes.Aliases{Quantity: awssdk.Int32(int32(len(names))), Items: names}
+		}
+	}
+	for _, tc := range []struct {
+		what   string
+		args   []string
+		change func(c *cftypes.DistributionConfig)
+		refuse string // "" when it is the one asked for
+	}{
+		{"an alias since", nil, alias("www.example.com"), ""},
+		{"another origin since", nil, host, "another origin"},
+		{"its alias gone", []string{"--alias", "www.example.com"}, alias(), "aliases is"},
+		{"another alias and origin", []string{"--alias", "www.example.com"}, func(c *cftypes.DistributionConfig) { alias("b.example.com")(c); host(c) }, "another origin"},
+	} {
+		h, _, _ := newDistCreateHarness(t, app.Flags{})
+		h.ec2.addDist(fakeAccountID, "EOTHER", "other.example.com")
+		args := append([]string{"--origin", "o.example.com", "--no-wait"}, tc.args...)
+		if err := h.createDist(args...); err != nil {
+			t.Fatalf("%s: %v", tc.what, err)
+		}
+		made := h.cf().dists[len(h.cf().dists)-1]
+		tc.change(made.d.DistributionConfig)
+		n := len(h.cf().dists)
+		err := h.createDist(args...)
+		switch {
+		case len(h.cf().dists) != n:
+			t.Errorf("%s: %d distributions, %v", tc.what, len(h.cf().dists), err)
+		case tc.refuse == "" && (err != nil || h.distOut(t).Changes[0].Action != platform.Unchanged):
+			t.Errorf("%s: %v\n%s", tc.what, err, h.stdout)
+		case tc.refuse != "" && (err == nil || !strings.Contains(err.Error(), tc.refuse) || !strings.Contains(err.Error(), "distribution update "+made.id()) || !strings.Contains(err.Error(), "--comment")):
+			t.Errorf("%s: %v", tc.what, err)
+		}
+	}
+}
+
 func TestDistributionCreateReferenceKnown(t *testing.T) {
 	h, _, _ := newDistCreateHarness(t, app.Flags{})
 	// The reference belongs to one that has been deleted.
