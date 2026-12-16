@@ -474,6 +474,11 @@ func (n *distCreation) run(ctx context.Context, rt *app.Runtime, wait bool, time
 	resource := "distribution/" + n.name()
 
 	l, err := n.existing(ctx, false)
+	if err == nil && l == nil && rt.Flags.DryRun {
+		// CloudFront refuses the caller reference of one whose origin was
+		// changed since, which a dry run does not get to hear.
+		l, err = n.existing(ctx, true)
+	}
 	if err != nil {
 		return err
 	}
