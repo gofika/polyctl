@@ -257,7 +257,7 @@ left.`,
 				}
 				rows = append(rows, p.rows...)
 			}
-			counted := countOrNo(len(rows), "certificate", "certificates", "SSL certificates")
+			counted := output.CountOrNo(len(rows), "certificate", "certificates", "SSL certificates")
 			if len(rows) == 0 && filter {
 				counted = fmt.Sprintf("no certificate expires within %d days", expiring)
 			}

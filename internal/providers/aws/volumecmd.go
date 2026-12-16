@@ -656,7 +656,7 @@ inventory.`,
 			if len(rows) == 0 {
 				rt.Infof("no matching volumes %s", where.Via())
 			} else {
-				title = listTitle(len(rows), "volume", "volumes", where, false)
+				title = app.ListTitle(output.Count(len(rows), "volume", "volumes"), where, false)
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
 		}),
@@ -708,7 +708,7 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 	if v.multi() {
 		where.Region = ""
 	}
-	title := listTitle(len(rows), "volume", "volumes", where, true)
+	title := app.ListTitle(output.Count(len(rows), "volume", "volumes"), where, true)
 	if len(rows) == 0 {
 		rt.Infof("volumes %s (local inventory)", where.Via())
 		rt.Infof("no matching volumes%s", rt.Via(where))

@@ -227,7 +227,7 @@ Details: docs/commands.md#domains`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("%s %s%s", d.Name, t.Via(), cacheNote(cached))
+			rt.Infof("%s %s%s", d.Name, t.Via(), output.CacheNote(cached))
 			return rt.Render(map[string]any{"domain": d.Name, "nameservers": d.Nameservers, "target": t}, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
 				for _, ns := range d.Nameservers {

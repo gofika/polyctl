@@ -257,9 +257,9 @@ type zoneResult struct {
 // ListRows gives the rows of the list (output.Listed): a list prints
 // them, each with its login and account and the other fields of the result.
 func (r zoneResult) ListRows() any {
-	rows := make([]zoneDetail, len(r.Zones))
+	rows := make([]platform.HeldZone, len(r.Zones))
 	for i := range r.Zones {
-		rows[i] = zoneDetail{Zone: &r.Zones[i], Held: r.held[i]}
+		rows[i] = platform.HeldZone{Zone: &r.Zones[i], Held: r.held[i]}
 	}
 	return rows
 }
@@ -275,12 +275,6 @@ func zoneGrid(zones []platform.Zone) output.Grid {
 func zoneKV(z *platform.Zone) output.Grid {
 	return output.KV("ID", z.ID, "NAME", z.Name, "STATUS", z.Status, "RECORDS", output.Str(z.Extra["record_count"]),
 		"COMMENT", output.Str(z.Extra["comment"]), "NAMESERVERS", strings.Join(z.Nameservers, ","))
-}
-
-// zoneDetail is one hosted zone with the login and the account it is in.
-type zoneDetail struct {
-	*platform.Zone `yaml:",inline"`
-	platform.Held  `yaml:",inline"`
 }
 
 type recordResult struct {
@@ -404,7 +398,7 @@ records and nameservers.`,
 			}
 			title := ""
 			if len(res.Zones) > 0 {
-				title = listTitle(len(res.Zones), "hosted zone", "hosted zones", at, cached)
+				title = app.ListTitle(output.Count(len(res.Zones), "hosted zone", "hosted zones"), at, cached)
 			}
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(zoneGrid(res.Zones), accounts) })
 		}),
@@ -454,8 +448,8 @@ nameservers.`,
 				}
 			}
 			at := zoneAt(cmd.Context(), rt, c, profName, z)
-			rt.Infof("zone %s %s%s", z.Name, at.Via(), cacheNote(c == nil))
-			return rt.Render(zoneDetail{Zone: z, Held: at.Held()}, func() output.Grid { return zoneKV(z) })
+			rt.Infof("zone %s %s%s", z.Name, at.Via(), output.CacheNote(c == nil))
+			return rt.Render(platform.HeldZone{Zone: z, Held: at.Held()}, func() output.Grid { return zoneKV(z) })
 		},
 	}
 }
@@ -531,7 +525,7 @@ type. The SET column is the set identifier of a routing-policy set.`,
 			}
 			sortRecords(recs)
 			at := zoneAt(cmd.Context(), rt, live, profName, z)
-			rt.Infof("zone %s %s%s", orID(z), at.Via(), cacheNote(cached))
+			rt.Infof("zone %s %s%s", orID(z), at.Via(), output.CacheNote(cached))
 			return rt.Render(recordResult{Held: at.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
@@ -879,9 +873,9 @@ type domainResult struct {
 // ListRows gives the rows of the list (output.Listed): a list prints
 // them, each with its login and account and the other fields of the result.
 func (r domainResult) ListRows() any {
-	rows := make([]domainDetail, len(r.Domains))
+	rows := make([]platform.HeldDomain, len(r.Domains))
 	for i := range r.Domains {
-		rows[i] = domainDetail{Domain: &r.Domains[i], Held: r.held[i]}
+		rows[i] = platform.HeldDomain{Domain: &r.Domains[i], Held: r.held[i]}
 	}
 	return rows
 }
@@ -926,13 +920,6 @@ replace them.`),
 	ns.AddCommand(nsGetCmd(rt), nsSetCmd(rt))
 	cmd.AddCommand(domainListCmd(rt), domainGetCmd(rt), ns)
 	return cmd
-}
-
-// domainDetail is one registered domain with the login and the account it
-// is in.
-type domainDetail struct {
-	*platform.Domain `yaml:",inline"`
-	platform.Held    `yaml:",inline"`
 }
 
 // nameserversResult is the output of `aws route53domains ns get`.
@@ -980,7 +967,7 @@ func nsGetCmd(rt *app.Runtime) *cobra.Command {
 				storeDomain(cmd.Context(), rt, profName, d)
 			}
 			at := domainAt(cmd.Context(), rt, c, profName, d)
-			rt.Infof("nameservers of %s %s%s", d.Name, at.Via(), cacheNote(cached))
+			rt.Infof("nameservers of %s %s%s", d.Name, at.Via(), output.CacheNote(cached))
 			res := nameserversResult{Held: at.Held(), Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
@@ -1043,7 +1030,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			}
 			title := ""
 			if len(res.Domains) > 0 {
-				title = listTitle(len(res.Domains), "registered domain", "registered domains", at, cached)
+				title = app.ListTitle(output.Count(len(res.Domains), "registered domain", "registered domains"), at, cached)
 			}
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(domainGrid(res.Domains), accounts) })
 		}),
@@ -1122,8 +1109,8 @@ registrar.`,
 				storeDomain(cmd.Context(), rt, profName, d)
 			}
 			at := domainAt(cmd.Context(), rt, c, profName, d)
-			rt.Infof("domain %s %s%s", d.Name, at.Via(), cacheNote(c == nil))
-			return rt.Render(domainDetail{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
+			rt.Infof("domain %s %s%s", d.Name, at.Via(), output.CacheNote(c == nil))
+			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -1187,7 +1174,7 @@ func nsSetCmd(rt *app.Runtime) *cobra.Command {
 			} else {
 				storeDomain(cmd.Context(), rt, prof.Name, d)
 			}
-			return rt.Render(domainDetail{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
+			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 	return cmd
@@ -1205,22 +1192,6 @@ type instanceResult struct {
 // ListRows gives the rows of the list (output.Listed): a list prints
 // them, each with its profile and the other fields of the result.
 func (r instanceResult) ListRows() any { return r.Instances }
-
-// listTitle is the title of a list table, "3 volumes via aws/acme, region
-// us-east-1": what the rows are, how many, and the place they were read
-// from (listAt), with "(local inventory)" when the inventory
-// answered.
-func listTitle(n int, one, many string, where platform.Target, cached bool) string {
-	return output.Count(n, one, many) + " " + where.Via() + cacheNote(cached)
-}
-
-// cacheNote marks the status line of an answer of the inventory.
-func cacheNote(cached bool) string {
-	if cached {
-		return " (local inventory)"
-	}
-	return ""
-}
 
 // orID is the name of a zone, or its id when the name is not known.
 func orID(z *platform.Zone) string {
@@ -1345,7 +1316,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				if len(res.Instances) == 0 {
 					rt.Infof("no matching instances %s", where.Via())
 				} else {
-					title = listTitle(len(res.Instances), "instance", "instances", where, false)
+					title = app.ListTitle(output.Count(len(res.Instances), "instance", "instances"), where, false)
 				}
 				return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 			}
@@ -1396,7 +1367,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 			// an empty answer of the platform is the Empty text alone.
 			title := ""
 			if cached || len(res.Instances) > 0 {
-				title = listTitle(len(res.Instances), "instance", "instances", where, cached)
+				title = app.ListTitle(output.Count(len(res.Instances), "instance", "instances"), where, cached)
 			}
 			return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 		}),

@@ -167,13 +167,6 @@ func loadDomain(ctx context.Context, rt *app.Runtime, profile, name string) (*pl
 	return d, false, nil
 }
 
-func cacheNote(cached bool) string {
-	if cached {
-		return " (local inventory)"
-	}
-	return ""
-}
-
 func domainGrid(domains []platform.Domain) output.Grid {
 	g := output.Grid{Headers: []string{"DOMAIN", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains",
 		Optional: []string{"AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}
@@ -320,7 +313,7 @@ date, automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			}
 			sort.Slice(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
 			place := at(cmd.Context(), rt, profile, "")
-			rt.Infof("%s %s%s", output.Count(len(domains), "domain", "domains"), place.Via(), cacheNote(cached))
+			rt.Infof("%s", app.ListTitle(output.Count(len(domains), "domain", "domains"), place, cached))
 			return rt.Render(domainListResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid {
 				return domainGrid(domains)
 			})
@@ -355,7 +348,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				return err
 			}
 			place := at(cmd.Context(), rt, profile, d.Name)
-			rt.Infof("domain %s %s%s", d.Name, place.Via(), cacheNote(cached))
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), output.CacheNote(cached))
 			return rt.Render(domainResult{Held: place.Held(), Cached: cached, Domain: d}, func() output.Grid { return domainKV(d) })
 		},
 	}
@@ -384,7 +377,7 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			place := at(cmd.Context(), rt, profile, d.Name)
-			rt.Infof("domain %s %s%s", d.Name, place.Via(), cacheNote(cached))
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), output.CacheNote(cached))
 			res := nameserversResult{Held: place.Held(), Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
@@ -676,7 +669,7 @@ type.`,
 				return recs[i].Type < recs[j].Type
 			})
 			place := at(cmd.Context(), rt, profile, domain)
-			rt.Infof("zone %s %s%s", domain, place.Via(), cacheNote(cached))
+			rt.Infof("zone %s %s%s", domain, place.Via(), output.CacheNote(cached))
 			return rt.Render(recordsResult{Held: place.Held(), Cached: cached, Domain: domain, Records: recs}, func() output.Grid {
 				return recordGrid(recs)
 			})

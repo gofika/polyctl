@@ -116,7 +116,7 @@ account has. The list is read from AWS every time.`),
 				return err
 			}
 			where := listAt(ctx, rt, prof.Name, "")
-			title := listTitle(len(ps), "CloudFront policy", "CloudFront policies", where, false)
+			title := app.ListTitle(output.Count(len(ps), "CloudFront policy", "CloudFront policies"), where, false)
 			if len(ps) == 0 {
 				rt.Infof("no CloudFront policies %s", where.Via())
 				title = ""

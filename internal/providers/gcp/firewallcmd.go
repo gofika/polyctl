@@ -114,7 +114,7 @@ in each project: the rule with the lower number wins.`,
 				v.Project = r.project
 				rows = append(rows, v)
 			}
-			counted := countOrNo(len(rows), "firewall rule", "firewall rules", "firewall rules")
+			counted := output.CountOrNo(len(rows), "firewall rule", "firewall rules", "firewall rules")
 			if len(rows) == 0 && network != "" {
 				counted += " on network " + network
 			}

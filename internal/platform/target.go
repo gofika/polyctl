@@ -137,3 +137,17 @@ type Held struct {
 func (t Target) Held() Held {
 	return Held{Profile: t.Profile, Project: t.Project, Account: t.Account, AccountName: t.AccountName}
 }
+
+// HeldZone is a DNS zone with the login and the account it is in, as the
+// commands print it.
+type HeldZone struct {
+	*Zone `yaml:",inline"`
+	Held  `yaml:",inline"`
+}
+
+// HeldDomain is a registered domain with the login and the account it is
+// in, as the commands print it.
+type HeldDomain struct {
+	*Domain `yaml:",inline"`
+	Held    `yaml:",inline"`
+}

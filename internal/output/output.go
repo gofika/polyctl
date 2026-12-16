@@ -85,6 +85,23 @@ func Count(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
+// CountOrNo is Count for the title of a list that says what there is none
+// of: "no VPC networks".
+func CountOrNo(n int, one, many, none string) string {
+	if n == 0 {
+		return "no " + none
+	}
+	return Count(n, one, many)
+}
+
+// CacheNote marks the status line of an answer of the local inventory.
+func CacheNote(cached bool) string {
+	if cached {
+		return " (local inventory)"
+	}
+	return ""
+}
+
 // blank reports whether a cell says nothing.
 func blank(s string) bool { return s == "" || s == "-" }
 

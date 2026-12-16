@@ -264,9 +264,9 @@ same; --bound keeps the others.`),
 			}
 			where := "aliyun/" + prof + "/" + regionsLabel(regions)
 			if len(eips) == 0 {
-				rt.Infof("no EIPs in %s%s", where, cacheNote(cached))
+				rt.Infof("no EIPs in %s%s", where, output.CacheNote(cached))
 			} else {
-				rt.Infof("%s in %s%s", output.Count(len(eips), "EIP", "EIPs"), where, cacheNote(cached))
+				rt.Infof("%s in %s%s", output.Count(len(eips), "EIP", "EIPs"), where, output.CacheNote(cached))
 			}
 			view := viewOf(ctx, rt, prof)
 			return rt.Render(eips, func() output.Grid {

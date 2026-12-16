@@ -135,13 +135,6 @@ func openRow(rt *app.Runtime, ctx context.Context, r inventory.Resource) (*clien
 	return pinAccount(ctx, rt, c, r.Profile)
 }
 
-func cacheNote(cached bool) string {
-	if cached {
-		return " (local inventory)"
-	}
-	return ""
-}
-
 func mustPositive(flag string, v int) error {
 	if v < 0 {
 		return fmt.Errorf("--%s must not be negative", flag)
@@ -232,7 +225,7 @@ record count and nameservers.`,
 				accounts = append(accounts, rowAccount(r))
 			}
 			view := viewOf(cmd.Context(), rt, name)
-			rt.Infof("%s via aliyun/%s%s", output.Count(len(zones), "domain", "domains"), name, cacheNote(cached))
+			rt.Infof("%s via aliyun/%s%s", output.Count(len(zones), "domain", "domains"), name, output.CacheNote(cached))
 			return rt.Render(zoneList{Profile: name, Cached: cached, Zones: zones}, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "VERSION", "RECORDS", "NAMESERVERS"}, Empty: "no domains",
 					Optional: []string{"VERSION", "RECORDS", "NAMESERVERS"}}
@@ -330,7 +323,7 @@ status and id of each.`,
 				}
 				return recs[i].Type < recs[j].Type
 			})
-			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(recs), "record", "records"), zone, prof, cacheNote(cached))
+			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(recs), "record", "records"), zone, prof, output.CacheNote(cached))
 			return rt.RenderTitled(title, recordList{Profile: prof, Zone: zone, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs)
 			})
@@ -735,7 +728,7 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rt.Infof("domain %s via aliyun/%s%s", d.Name, prof, cacheNote(cached))
+			rt.Infof("domain %s via aliyun/%s%s", d.Name, prof, output.CacheNote(cached))
 			res := nameserversResult{Profile: prof, Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
@@ -787,7 +780,7 @@ their status, expiry date and nameservers.`,
 				accounts = append(accounts, rowAccount(r))
 			}
 			view := viewOf(cmd.Context(), rt, prof)
-			rt.Infof("%s via aliyun/%s%s", output.Count(len(domains), "domain", "domains"), prof, cacheNote(cached))
+			rt.Infof("%s via aliyun/%s%s", output.Count(len(domains), "domain", "domains"), prof, output.CacheNote(cached))
 			return rt.Render(domainList{Profile: prof, Cached: cached, Domains: domains}, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "NAMESERVERS"}, Empty: "no domains",
 					Optional: []string{"EXPIRES", "NAMESERVERS"}}
@@ -908,7 +901,7 @@ transfer lock and WHOIS privacy.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("domain %s via aliyun/%s%s", d.Name, prof, cacheNote(cached))
+			rt.Infof("domain %s via aliyun/%s%s", d.Name, prof, output.CacheNote(cached))
 			return rt.Render(domainDetail{Domain: d, Profile: prof, Cached: cached}, func() output.Grid { return domainKV(d) })
 		},
 	}
@@ -1064,7 +1057,7 @@ every state.`,
 				accounts = append(accounts, rowAccount(r))
 			}
 			where := regionsLabel(regions)
-			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(list), "instance", "instances"), where, prof, cacheNote(cached))
+			title := fmt.Sprintf("%s in %s via aliyun/%s%s", output.Count(len(list), "instance", "instances"), where, prof, output.CacheNote(cached))
 			view := viewOf(cmd.Context(), rt, prof)
 			return rt.RenderTitled(title, instanceList{Profile: prof, Region: where, Cached: cached, Instances: list}, func() output.Grid {
 				return view.withAccounts(instanceGrid(list), accounts)

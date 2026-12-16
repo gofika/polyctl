@@ -221,13 +221,6 @@ func mutationSession(ctx context.Context, rt *app.Runtime) (*session, error) {
 	return open(ctx, rt)
 }
 
-func cacheNote(cached bool) string {
-	if cached {
-		return " (local inventory)"
-	}
-	return ""
-}
-
 // --- output shapes ---------------------------------------------------------
 
 type zoneListResult struct {
@@ -360,7 +353,7 @@ account, or of the one --account names, with the account of each.`,
 				if len(at) == 1 {
 					place = at[zoneAccount(zones[0])]
 				}
-				title := fmt.Sprintf("%s %s%s", output.Count(len(zones), "zone", "zones"), place.Via(), cacheNote(cached))
+				title := app.ListTitle(output.Count(len(zones), "zone", "zones"), place, cached)
 				return rt.RenderTitled(title, zoneListResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones, at) })
 			}),
 		},
@@ -491,7 +484,7 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			sortRecords(recs)
 			target := zoneTarget(cmd.Context(), rt, profile, *z)
-			rt.Infof("zone %s %s%s", z.Name, target.Via(), cacheNote(cached))
+			rt.Infof("zone %s %s%s", z.Name, target.Via(), output.CacheNote(cached))
 			return rt.Render(recordsResult{Held: target.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}

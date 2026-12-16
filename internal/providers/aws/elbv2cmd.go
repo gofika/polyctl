@@ -649,7 +649,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			rows = kept
 			slices.SortFunc(rows, func(a, b lbRow) int { return strings.Compare(a.Name+"|"+a.ARN, b.Name+"|"+b.ARN) })
-			title := listTitle(len(rows), "load balancer", "load balancers", where, cached)
+			title := app.ListTitle(output.Count(len(rows), "load balancer", "load balancers"), where, cached)
 			if len(rows) == 0 {
 				rows = []lbRow{}
 				if cached {

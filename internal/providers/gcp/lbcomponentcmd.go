@@ -416,7 +416,7 @@ func componentListCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 				values = append(values, p.values...)
 				cells = append(cells, p.cells...)
 			}
-			title, said := c.listTitle(ctx, countOrNo(len(values), spec.noun, spec.plural, spec.plural), profile)
+			title, said := c.listTitle(ctx, output.CountOrNo(len(values), spec.noun, spec.plural, spec.plural), profile)
 			headers := append([]string{spec.headers[0], headerProject}, spec.headers[1:]...)
 			return rt.RenderTitled(title, values, func() output.Grid {
 				return output.Grid{Headers: headers, Rows: cells, Empty: "no " + spec.plural,

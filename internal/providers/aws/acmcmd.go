@@ -754,7 +754,7 @@ Give several key algorithms or states separated by commas.`),
 			})
 			// The region is a column of the table, or in its heading when
 			// every certificate shares it: the title names the login only.
-			title := listTitle(len(rows), "certificate", "certificates", listAt(ctx, rt, profile, ""), cached)
+			title := app.ListTitle(output.Count(len(rows), "certificate", "certificates"), listAt(ctx, rt, profile, ""), cached)
 			if len(rows) == 0 {
 				if cached {
 					rt.Infof("certificates %s (local inventory)", where.Via())
