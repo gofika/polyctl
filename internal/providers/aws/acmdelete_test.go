@@ -121,7 +121,7 @@ func TestACMDeleteInUse(t *testing.T) {
 		if err == nil || ExitUsageErr(err) {
 			t.Fatalf("in use = %v", err)
 		}
-		for _, want := range []string{dist, lb, "polyctl aws cloudfront distribution update E1 --certificate <domain|arn>", "polyctl aws elbv2 listener update web:<port> --cert <arn>"} {
+		for _, want := range []string{dist, lb, "polyctl aws cloudfront distribution update E1 --certificate <domain|arn>", "polyctl aws elbv2 listener update " + lb + ":<port> --cert <arn>"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%v lacks %q", err, want)
 			}

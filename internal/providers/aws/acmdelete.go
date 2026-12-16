@@ -363,12 +363,8 @@ func (c *client) certCommands(ctx context.Context, rt *app.Runtime, inUseBy []st
 		// ACM names the load balancer, not the listener. A classic one, which
 		// the elbv2 commands do not cover, has no name here.
 		if a, ok := parseELBARN(arn); ok && a.Kind == "loadbalancer" && a.Name != "" {
-			lb := a.Name
-			if c.cov != nil && c.cov.src.multi() {
-				// Another account of the login may have one of that name.
-				lb = arn
-			}
-			out = append(out, "polyctl aws elbv2 listener update "+lb+":<port> --cert "+cmp.Or(cert, "<arn>")+flags)
+			// The ARN, as another region or account may have one of that name.
+			out = append(out, "polyctl aws elbv2 listener update "+arn+":<port> --cert "+cmp.Or(cert, "<arn>")+flags)
 		}
 	}
 	return out

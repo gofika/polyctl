@@ -333,7 +333,7 @@ A port that has a listener already is refused: use "listener update".`),
 			}
 			for _, l := range listeners {
 				if l.Port == int32(port) {
-					return fmt.Errorf("load balancer %s already has a listener on port %d (%s): use `polyctl aws elbv2 listener update %s:%d`", lb.Name, port, listenerSummary(l), lb.Name, port)
+					return fmt.Errorf("load balancer %s already has a listener on port %d (%s): use `polyctl aws elbv2 listener update %s:%d`", lb.Name, port, listenerSummary(l), lb.ID, port)
 				}
 			}
 			var plan platform.Plan
