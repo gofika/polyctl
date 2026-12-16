@@ -344,11 +344,13 @@ type zoneResult struct {
 	Profile string          `json:"profile" yaml:"profile"`
 	Cached  bool            `json:"cached" yaml:"cached"`
 	Zones   []platform.Zone `json:"zones" yaml:"zones"`
+	// held are the login and the project of each zone.
+	held []platform.Held
 }
 
 // ListRows gives the rows of the list (output.Listed): a list prints
-// them, each with its profile and the other fields of the result.
-func (r zoneResult) ListRows() any { return r.Zones }
+// them, each with its login and project and the other fields of the result.
+func (r zoneResult) ListRows() any { return platform.HeldZones(r.Zones, r.held) }
 
 func zoneGrid(zones []platform.Zone) output.Grid {
 	g := output.Grid{Headers: []string{"ZONE", headerProject, "DNS_NAME", "VISIBILITY", "NAMESERVERS", "DESCRIPTION"}, Empty: "no managed zones",
@@ -383,7 +385,11 @@ DNS name, visibility and nameservers.`,
 				return err
 			}
 			title := fmt.Sprintf("%s via gcp/%s%s", output.Count(len(zones), "managed zone", "managed zones"), profile, output.CacheNote(cached))
-			return rt.RenderTitled(title, zoneResult{Profile: profile, Cached: cached, Zones: zones}, func() output.Grid { return zoneGrid(zones) })
+			res := zoneResult{Profile: profile, Cached: cached, Zones: zones}
+			for _, z := range zones {
+				res.held = append(res.held, zoneRefOf(z).at(profile).Held())
+			}
+			return rt.RenderTitled(title, res, func() output.Grid { return zoneGrid(zones) })
 		}),
 	}
 }

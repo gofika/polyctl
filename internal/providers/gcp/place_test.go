@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -46,6 +47,30 @@ func TestMessagesNameTheProject(t *testing.T) {
 		if out := h.stdout.String(); strings.HasPrefix(out, "{") && !strings.Contains(out, `"project": "proj"`) {
 			t.Errorf("%v: no project in %s", tc.args, out)
 		}
+	}
+}
+
+// Each row of zone list has the project of the zone.
+func TestZoneListRowsHaveTheProject(t *testing.T) {
+	h, g := multiDNS(t)
+	g.addZone("p1", "one", "one.example", "public")
+	g.addZone("p2", "two", "two.example", "public")
+	if err := h.run("dns", "zone", "list"); err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct{ ID, Profile, Project string }
+	if err := json.Unmarshal(h.stdout.Bytes(), &rows); err != nil {
+		t.Fatalf("%v in %s", err, h.stdout.String())
+	}
+	projects := map[string]bool{}
+	for _, r := range rows {
+		if project, _ := splitZoneID(r.ID); r.Project != project || r.Profile != "lab" {
+			t.Errorf("row %+v, want project %q", r, project)
+		}
+		projects[r.Project] = true
+	}
+	if len(projects) < 2 {
+		t.Errorf("projects listed: %v", projects)
 	}
 }
 

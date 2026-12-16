@@ -145,6 +145,16 @@ type HeldZone struct {
 	Held  `yaml:",inline"`
 }
 
+// HeldZones are the rows of a list of zones, held being the login and the
+// account of each.
+func HeldZones(zones []Zone, held []Held) []HeldZone {
+	rows := make([]HeldZone, len(zones))
+	for i := range zones {
+		rows[i] = HeldZone{Zone: &zones[i], Held: held[i]}
+	}
+	return rows
+}
+
 // HeldDomain is a registered domain with the login and the account it is
 // in, as the commands print it.
 type HeldDomain struct {
