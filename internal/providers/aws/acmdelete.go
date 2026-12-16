@@ -198,7 +198,7 @@ func deleteCert(ctx context.Context, rt *app.Runtime, profile string, cert *plat
 	hints := unusedValidation(ctx, rt, c, profile, cert)
 
 	rt.Infof("certificate %s", cert.ID)
-	rt.Infof("  names    %s", joinOrNone(nameSet(append([]string{cert.Domain}, cert.Names...)...)))
+	rt.Infof("  names    %s", joinOrNone(certNames(*cert)))
 	rt.Infof("  state    %s, %s, %s", cert.Status, cert.Type, normalizeKeyAlgorithm(cert.KeyAlgorithm))
 	rt.Infof("  expires  %s", timeStr(cert.NotAfter))
 	rt.Infof("  where    %s", placeOf(c, profile, cert.Region))
