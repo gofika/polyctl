@@ -15,6 +15,7 @@ import (
 	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/creds"
 	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
@@ -383,6 +384,30 @@ func TestDistributionCreateProfiles(t *testing.T) {
 	err := h.createDist("--origin", "o.example.com")
 	if _, ok := errors.AsType[*app.AmbiguousError](err); !ok || len(h.cf().writes()) > 0 {
 		t.Errorf("two profiles = %v", err)
+	}
+}
+
+// The login of the load balancer of --origin is not the one the distribution
+// is created in, whether the inventory knows the load balancer or not.
+func TestDistributionCreateProfileOfTheOrigin(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		h, _, _ := newDistCreateHarness(t, app.Flags{})
+		h.addOriginLB("site-lb", "internet-facing", 443)
+		if cached {
+			if err := h.run("elbv2", "load-balancer", "list"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.addProfile(t)
+		// Only lab is known to reach the account of the load balancer: the
+		// other login cannot be asked.
+		if err := creds.NewFile(h.dir).Delete(creds.Key("prod", string(platform.AWS))); err != nil {
+			t.Fatal(err)
+		}
+		err := h.createDist("--origin", "arn:aws:elasticloadbalancing:ap-east-1:"+fakeAccountID+":loadbalancer/app/site-lb/1")
+		if amb, ok := errors.AsType[*app.AmbiguousError](err); !ok || amb.What != "profile for aws" || len(h.cf().writes()) > 0 {
+			t.Errorf("cached %t = %v", cached, err)
+		}
 	}
 }
 

@@ -129,7 +129,12 @@ func resolveOrigin(ctx context.Context, rt *app.Runtime, v string, ports cfPorts
 	if strings.Contains(v, ".") && !isELBARN(v, "loadbalancer") {
 		return parseOrigin("--origin", v)
 	}
-	s, lb, err := resolveLB(ctx, rt, v, "")
+	var s *lbScope
+	var lb *platform.LoadBalancer
+	err := rt.KeepingProfile(platform.AWS, func() (err error) {
+		s, lb, err = resolveLB(ctx, rt, v, "")
+		return err
+	})
 	if err != nil {
 		return cfTarget{}, fmt.Errorf("--origin %s (an origin is a host, or the name of a load balancer): %w", v, err)
 	}
