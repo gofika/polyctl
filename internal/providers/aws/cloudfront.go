@@ -61,9 +61,10 @@ const (
 
 // cfErr wraps an error of the CloudFront call action: something that does
 // not exist (NoSuchDistribution, NoSuchInvalidation, ...) is ErrNotFound, a
-// denial names the IAM action, and the rest keeps the general exit code
-// with the AWS code and message.
-func cfErr(action string, err error) error {
+// denial names the IAM actions (iam, when the one of the call is not all it
+// takes), and the rest keeps the general exit code with the AWS code and
+// message.
+func cfErr(action string, err error, iam ...string) error {
 	if err == nil {
 		return nil
 	}
@@ -76,7 +77,11 @@ func cfErr(action string, err error) error {
 	}
 	m := mapErr(err)
 	if errors.Is(m, platform.ErrUnauthorized) {
-		return fmt.Errorf("%s (the credentials need the IAM action %s): %w", where, where, m)
+		need := "action " + where
+		if len(iam) > 0 {
+			need = "actions cloudfront:" + strings.Join(iam, " and cloudfront:")
+		}
+		return fmt.Errorf("%s (the credentials need the IAM %s): %w", where, need, m)
 	}
 	return fmt.Errorf("%s: %w", where, m)
 }
@@ -363,7 +368,7 @@ func (c *client) createDistribution(ctx context.Context, cfg *cftypes.Distributi
 	}
 	out, err := c.cf.CreateDistributionWithTags(ctx, in)
 	if err != nil {
-		return nil, cfErr("CreateDistributionWithTags", err)
+		return nil, cfErr("CreateDistributionWithTags", err, "CreateDistribution", "TagResource")
 	}
 	if out.Distribution == nil {
 		return nil, errors.New("cloudfront:CreateDistributionWithTags answered without the distribution")
