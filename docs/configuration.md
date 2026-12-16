@@ -336,12 +336,12 @@ JSON and YAML contain the full result, every field on every row, including routi
 }
 ```
 
-A list command (`zone list`, `instance list`, `account list`, ...) prints one array of rows, each with the `profile` it was read from, whether it covers one profile or several ([Accounts: Profiles](accounts.md#profiles)):
+A list command (`zone list`, `instance list`, `account list`, ...) prints one array of rows, each with the `profile` it was read from and, where polyctl knows it, the account that holds it, whether it covers one profile or several ([Accounts: Profiles](accounts.md#profiles)):
 
 ```json
 [
-  { "profile": "acme", "cached": true, "id": "9a1...", "name": "example.com", "status": "active", "nameservers": ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"] },
-  { "profile": "beta", "cached": false, "id": "4c7...", "name": "example.net", "status": "active", "nameservers": ["carl.ns.cloudflare.com", "dana.ns.cloudflare.com"] }
+  { "profile": "acme", "cached": true, "id": "9a1...", "name": "example.com", "status": "active", "nameservers": ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], "account": "1f0...", "account_name": "Acme" },
+  { "profile": "beta", "cached": false, "id": "4c7...", "name": "example.net", "status": "active", "nameservers": ["carl.ns.cloudflare.com", "dana.ns.cloudflare.com"], "account": "7b2...", "account_name": "Beta" }
 ]
 ```
 
