@@ -173,8 +173,27 @@ func listedHits(ctx context.Context, rt *app.Runtime, domain string, q certQuery
 	return out, nil
 }
 
-// certInUseErr refuses to delete a certificate that is in use.
-func certInUseErr(arn string, users []string) error {
+// certInUseErr refuses to delete a certificate that is in use. ACM goes on
+// listing a distribution for a while after it was deleted or took another
+// certificate, so the distributions are asked: one that does not use the
+// certificate any more needs time, not another command.
+func certInUseErr(ctx context.Context, c *client, arn string, users []string) error {
+	var former []string
+	for _, u := range users {
+		ref, err := parseDistRef(u)
+		if err != nil || ref.id == "" {
+			continue
+		}
+		// What cannot be read counts as in use, as ACM says.
+		r, err := c.getDistribution(ctx, ref.id)
+		if errors.Is(err, platform.ErrNotFound) || err == nil && r.d.Certificate != arn {
+			former = append(former, u)
+		}
+	}
+	if len(users) > 0 && len(former) == len(users) {
+		return fmt.Errorf("certificate %s was not deleted: nothing uses it any more, but ACM still lists %s, which takes a few minutes to end; run the delete again then", arn, strings.Join(former, ", "))
+	}
+	users = slices.DeleteFunc(slices.Clone(users), func(u string) bool { return slices.Contains(former, u) })
 	what := "AWS does not say by what"
 	if len(users) > 0 {
 		what = strings.Join(users, ", ")
@@ -183,17 +202,20 @@ func certInUseErr(arn string, users []string) error {
 	if cmds := distCertCommands(users, "<domain|arn>"); len(cmds) > 0 {
 		msg += "; give it another certificate with: " + strings.Join(cmds, "; ")
 	}
-	return errors.New(msg + " (after such a change AWS may list it a little longer)")
+	if len(former) > 0 {
+		msg += "; ACM still lists " + strings.Join(former, ", ") + " as well, which does not use it any more"
+	}
+	return errors.New(msg + " (ACM may list a former user for a few more minutes)")
 }
 
 func deleteCert(ctx context.Context, rt *app.Runtime, profile string, cert *platform.Certificate) error {
-	if len(cert.InUseBy) > 0 {
-		return certInUseErr(cert.ID, cert.InUseBy)
-	}
 	a, _ := parseACMARN(cert.ID)
 	c, err := openAccount(ctx, rt, profile, a.Account)
 	if err != nil {
 		return err
+	}
+	if len(cert.InUseBy) > 0 {
+		return certInUseErr(ctx, c, cert.ID, cert.InUseBy)
 	}
 	hints := unusedValidation(ctx, rt, c, profile, cert)
 
@@ -221,7 +243,7 @@ func deleteCert(ctx context.Context, rt *app.Runtime, profile string, cert *plat
 			if now, derr := c.DescribeCertificate(ctx, cert.Region, cert.ID); derr == nil {
 				users = now.InUseBy
 			}
-			return platform.Change{}, certInUseErr(cert.ID, users)
+			return platform.Change{}, certInUseErr(ctx, c, cert.ID, users)
 		}
 		if err != nil && !errors.Is(err, platform.ErrNotFound) {
 			return platform.Change{}, err
