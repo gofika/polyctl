@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -203,6 +204,10 @@ func pickInvalidation(ctx context.Context, rt *app.Runtime, l *locatedDist) (str
 // maxInvalidationPath is the longest path CloudFront takes.
 const maxInvalidationPath = 4000
 
+// urlScheme is the beginning of a whole URL. A path may hold "://" further
+// on, in its query string.
+var urlScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+
 // invalidationPath checks a path to invalidate and returns it as CloudFront
 // compares it: with a leading slash, and with the characters a URL cannot
 // hold (RFC 1738) encoded. What is encoded already stays as it is.
@@ -211,7 +216,7 @@ func invalidationPath(p string) (string, error) {
 	switch {
 	case p == "":
 		return "", app.UsageErrf("an invalidation path is empty; /* is every object")
-	case strings.Contains(p, "://"):
+	case urlScheme.MatchString(p):
 		return "", app.UsageErrf("invalidation path %q: expected the path alone, such as /images/*", p)
 	case strings.Contains(p, "~") || strings.Contains(strings.ToLower(p), "%7e"):
 		return "", app.UsageErrf("invalidation path %q: CloudFront cannot invalidate a path with ~; use a wildcard, such as /dir/*", p)
