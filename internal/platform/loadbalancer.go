@@ -104,6 +104,16 @@ type LBTarget struct {
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 }
 
+// ListenerChange is what ModifyListener changes; "" keeps a setting.
+type ListenerChange struct {
+	Protocol string
+	// TargetGroup is the group to forward to, in place of the default
+	// actions.
+	TargetGroup string
+	// Certificate becomes the default certificate.
+	Certificate string
+}
+
 // LBListener is a listener of a load balancer.
 type LBListener struct {
 	ID           string `json:"arn" yaml:"arn"`
@@ -289,8 +299,7 @@ type LoadBalancerService interface {
 	// FindListener finds a listener by id.
 	FindListener(ctx context.Context, region, id string) (*LBListener, error)
 	CreateListener(ctx context.Context, spec ListenerCreateSpec) (LBListener, error)
-	// ModifyListener changes the protocol ("" keeps it) and the target
-	// group the listener forwards to ("" keeps the default actions).
-	ModifyListener(ctx context.Context, region, id, protocol, targetGroup string) (LBListener, error)
+	// ModifyListener changes a listener in place.
+	ModifyListener(ctx context.Context, region, id string, ch ListenerChange) (LBListener, error)
 	DeleteListener(ctx context.Context, region, id string) error
 }

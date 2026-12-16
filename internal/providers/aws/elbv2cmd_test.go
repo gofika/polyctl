@@ -906,6 +906,34 @@ func TestListenerCommands(t *testing.T) {
 	if err := h.run("elbv2", "listener", "update", "site-w01-lb:30001", "--protocol", "TLS"); !ExitUsageErr(err) {
 		t.Errorf("tls without cert = %v", err)
 	}
+	// The certificate of a TLS listener is replaced in place.
+	h.resetELB()
+	newCert := "arn:aws:acm:ap-east-1:" + fakeAccountID + ":certificate/y"
+	for i, want := range []string{"updated", "unchanged"} {
+		if err := h.run("elbv2", "listener", "update", "site-w01-lb:443", "--cert", newCert); err != nil {
+			t.Fatal(err)
+		}
+		if a := actions(h.report()); a["listener/site-w01-lb:443 "+want] != 1 || len(h.elbWrites()) != 1 {
+			t.Errorf("--cert, run %d = %v, %v", i+1, a, h.elbWrites())
+		}
+	}
+	if err := h.run("elbv2", "listener", "get", "site-w01-lb:443"); err != nil || !strings.Contains(h.stdout.String(), newCert) {
+		t.Errorf("get = %v\n%s", err, h.stdout)
+	}
+	for _, args := range [][]string{
+		{"site-w01-lb:443", "--cert", "example.com"},
+		{"site-w01-lb:443", "--cert", "arn:aws:acm:us-east-1:" + fakeAccountID + ":certificate/y"},
+		{"site-w01-lb:443", "--cert", newCert, "--protocol", "TCP"},
+		{"site-w01-lb:30001", "--cert", newCert},
+		{"site-w01-lb:30001", "--cert", newCert, "--protocol", "TLS"},
+	} {
+		if err := h.run(append([]string{"elbv2", "listener", "update"}, args...)...); !ExitUsageErr(err) {
+			t.Errorf("update %v = %v, want a usage error", args, err)
+		}
+	}
+	if len(h.elbWrites()) != 1 {
+		t.Errorf("writes = %v", h.elbWrites())
+	}
 	if err := h.run("elbv2", "listener", "update", "site-w01-lb:30001"); !ExitUsageErr(err) {
 		t.Errorf("nothing = %v", err)
 	}

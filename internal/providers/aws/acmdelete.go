@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -158,7 +159,7 @@ func certInUseErr(ctx context.Context, c *client, arn string, users []string) er
 		what = strings.Join(users, ", ")
 	}
 	msg := fmt.Sprintf("certificate %s is in use and was not deleted: %s", arn, what)
-	if cmds := distCertCommands(users, "<domain|arn>"); len(cmds) > 0 {
+	if cmds := certCommands(users, ""); len(cmds) > 0 {
 		msg += "; give it another certificate with: " + strings.Join(cmds, "; ")
 	}
 	if len(former) > 0 {
@@ -338,14 +339,19 @@ func certNamesInUse(ctx context.Context, rt *app.Runtime, c *client, profile str
 	}, nil
 }
 
-// distCertCommands are the commands that give cert (an ARN, or a
-// placeholder) to the CloudFront distributions among the users of a
-// certificate.
-func distCertCommands(inUseBy []string, cert string) []string {
+// certCommands are the commands that give the certificate cert (an ARN, ""
+// for a placeholder) to the CloudFront distributions and the load balancers
+// among the users of a certificate.
+func certCommands(inUseBy []string, cert string) []string {
 	var out []string
 	for _, arn := range inUseBy {
 		if ref, err := parseDistRef(arn); err == nil && ref.id != "" {
-			out = append(out, "polyctl aws cloudfront distribution update "+ref.id+" --certificate "+cert)
+			out = append(out, "polyctl aws cloudfront distribution update "+ref.id+" --certificate "+cmp.Or(cert, "<domain|arn>"))
+		}
+		// ACM names the load balancer, not the listener. A classic one, which
+		// the elbv2 commands do not cover, has no name here.
+		if a, ok := parseELBARN(arn); ok && a.Kind == "loadbalancer" && a.Name != "" {
+			out = append(out, "polyctl aws elbv2 listener update "+a.Name+":<port> --cert "+cmp.Or(cert, "<arn>"))
 		}
 	}
 	return out

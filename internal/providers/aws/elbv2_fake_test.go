@@ -632,6 +632,9 @@ func (f *fakeELB) ModifyListener(_ context.Context, in *elb.ModifyListenerInput,
 		if in.Protocol != "" {
 			x.Protocol = in.Protocol
 		}
+		if len(in.Certificates) > 0 {
+			x.Certificates = in.Certificates
+		}
 		if len(in.DefaultActions) > 0 {
 			tgArn := awssdk.ToString(in.DefaultActions[0].TargetGroupArn)
 			x.DefaultActions = fakeForward(tgArn)
