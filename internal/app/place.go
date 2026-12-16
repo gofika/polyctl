@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
 
@@ -24,10 +25,7 @@ type Place struct {
 // label is the place as a candidate of a message: "Acme Ltd (acc1)", or
 // the id alone.
 func (p Place) label() string {
-	if p.Name == "" || p.Name == p.ID {
-		return p.ID
-	}
-	return p.Name + " (" + p.ID + ")"
+	return platform.Owner{ID: p.ID, Name: p.Name}.Full()
 }
 
 // option is the place as an option of a pick: its name first, then its id.

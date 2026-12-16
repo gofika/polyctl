@@ -191,7 +191,7 @@ func findHolder[C any](ctx context.Context, rt *Runtime, s AccountScope[C], what
 	cands := make([]string, 0, len(found))
 	for _, f := range found {
 		profile, id := s.Who(f)
-		cands = append(cands, s.Label+" account "+profile+" ("+id+")")
+		cands = append(cands, s.Label+", account "+platform.Owner{ID: id, Name: profile}.Full())
 	}
 	amb := &AmbiguousError{What: fmt.Sprintf("%s %q", what, ref), Candidates: cands, Hint: "pass " + s.Flag + " to choose"}
 	c, err := OneOf(rt, amb, found, func(f C) string {
