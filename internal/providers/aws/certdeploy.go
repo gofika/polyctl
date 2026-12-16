@@ -110,6 +110,7 @@ type acmDiscovered struct {
 // discoverIn is Discover in the account of c.
 func (d acmDeployer) discoverIn(ctx context.Context, c *client, acct *platform.DeployAccount) ([]platform.DeployTarget, []platform.Change, error) {
 	account := c.ownerAccount(ctx)
+	at := c.at(acct.Profile, "")
 	var targets []platform.DeployTarget
 	var skipped []platform.Change
 	for _, region := range acmDeployRegions(acct, c) {
@@ -152,6 +153,7 @@ func (d acmDeployer) discoverIn(ctx context.Context, c *client, acct *platform.D
 				notAfter = full.NotAfter.UTC()
 			}
 			targets = append(targets, platform.DeployTarget{Deployer: acmDeployerID, Platform: platform.AWS, Profile: acct.Profile, Account: account, Region: region,
+				AccountName: at.AccountName, ShowID: at.ShowID,
 				Kind: "acm-certificate", ID: s.ID, Name: name, CurrentCertID: s.ID, CurrentDomains: nameSet(append([]string{full.Domain}, full.Names...)...),
 				CurrentNotAfter: notAfter, CurrentSerial: full.Serial,
 				Attrs: map[string]string{"key_algorithm": normalizeKeyAlgorithm(full.KeyAlgorithm), "in_use_by": strings.Join(full.InUseBy, ","), "account": account}})
