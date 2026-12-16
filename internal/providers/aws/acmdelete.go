@@ -19,6 +19,10 @@ import (
 // most; the names of one with more are not all in the inventory.
 const acmSummaryNames = 100
 
+// certsJustSynced is how old the certificates of the inventory may be for
+// the question whether a validation record is still needed.
+var certsJustSynced = time.Minute
+
 func acmDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var keyTypes []string
 	var region string
@@ -99,19 +103,12 @@ func certToDelete(ctx context.Context, rt *app.Runtime, ref string, q certQuery)
 	if err != nil {
 		return "", nil, err
 	}
+	// A certificate requested since the last sync counts as well, wherever
+	// it is, and so does one that is gone.
+	q.sync = true
 	hits, err := findCerts(ctx, rt, domain, q)
 	if err != nil {
 		return "", nil, err
-	}
-	if q.region == "" {
-		// The inventory says where to look; what is there is asked live,
-		// so a certificate requested since the last sync is not missed.
-		if hits, err = listedHits(ctx, rt, domain, q, hits); err != nil {
-			return "", nil, err
-		}
-		if len(hits) == 0 {
-			return "", nil, fmt.Errorf("%w: the certificate of domain %s the local inventory had is gone (pass --refresh to look in every region again)", platform.ErrNotFound, domain)
-		}
 	}
 	// Two profiles of one account reach one certificate: the first serves.
 	seen := map[string]bool{}
@@ -133,44 +130,6 @@ func certToDelete(ctx context.Context, rt *app.Runtime, ref string, q certQuery)
 	}
 	cert, err := readCert(ctx, rt, h.profile, h.account, h.cert.Region, h.cert.ID)
 	return h.profile, cert, err
-}
-
-// listedHits lists the account and region of each hit live and returns the
-// certificates of domain there; a hit that is gone leaves the inventory.
-func listedHits(ctx context.Context, rt *app.Runtime, domain string, q certQuery, hits []certHit) ([]certHit, error) {
-	var out []certHit
-	asked := map[string]bool{}
-	for _, h := range hits {
-		place := h.profile + "/" + parentOf(h.account, h.cert.Region)
-		if asked[place] {
-			continue
-		}
-		asked[place] = true
-		kt, err := q.keyTypesOf(rt, h.profile)
-		if err != nil {
-			return nil, err
-		}
-		c, err := openAccount(ctx, rt, h.profile, h.account)
-		if err != nil {
-			return nil, err
-		}
-		certs, err := c.ListCertificates(ctx, platform.CertificateFilter{Region: h.cert.Region, KeyTypes: kt})
-		if err != nil {
-			return nil, err
-		}
-		for _, cert := range certs {
-			if certMatchesDomain(cert, domain) {
-				storeCert(ctx, rt, h.profile, cert)
-				out = append(out, certHit{profile: h.profile, account: h.account, cert: cert})
-			}
-		}
-	}
-	for _, h := range hits {
-		if !slices.ContainsFunc(out, func(o certHit) bool { return o.profile == h.profile && o.cert.ID == h.cert.ID }) {
-			dropCert(ctx, rt, h.profile, h.cert.ID)
-		}
-	}
-	return out, nil
 }
 
 // certInUseErr refuses to delete a certificate that is in use. ACM goes on
@@ -325,9 +284,13 @@ func validatedName(name string) string {
 
 // certNamesInUse returns a test of whether a certificate of the account of
 // cert, other than cert, is validated for a domain name. The region of cert
-// is listed live, the other regions are those of the inventory, synced when
-// it is due.
+// is listed live, the other regions are those of the inventory, synced for
+// it unless that was done a moment ago (certToDelete).
 func certNamesInUse(ctx context.Context, rt *app.Runtime, c *client, profile string, cert *platform.Certificate) (func(base string) bool, error) {
+	own, _ := parseACMARN(cert.ID)
+	if !c.cacheable(ctx) {
+		return nil, fmt.Errorf("account %s is disabled in aws/%s, so the inventory lacks its other regions", own.Account, profile)
+	}
 	logins, err := awsAccounts(rt)
 	if err != nil {
 		return nil, err
@@ -344,7 +307,7 @@ func certNamesInUse(ctx context.Context, rt *app.Runtime, c *client, profile str
 		if err != nil {
 			return nil, err
 		}
-		if !st.Fresh(time.Now()) {
+		if now := time.Now(); !st.Fresh(now) || now.Sub(st.SyncedAt) > certsJustSynced {
 			if err := syncCerts(ctx, rt, login); err != nil {
 				return nil, err
 			}
@@ -354,7 +317,6 @@ func certNamesInUse(ctx context.Context, rt *app.Runtime, c *client, profile str
 	if err != nil {
 		return nil, err
 	}
-	own, _ := parseACMARN(cert.ID)
 	rows, err := db.List(ctx, inventory.Query{Platform: platform.AWS, Type: platform.ResCertificate})
 	if err != nil {
 		return nil, err

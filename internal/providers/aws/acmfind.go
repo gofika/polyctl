@@ -90,6 +90,9 @@ type certQuery struct {
 	// profile count, or every key type with anyKey.
 	keyTypes []string
 	anyKey   bool
+	// sync brings the inventory up to date first, for a caller that must
+	// not miss a certificate. An account that cannot be asked is a warning.
+	sync bool
 }
 
 func (q certQuery) keyTypesOf(rt *app.Runtime, profile string) ([]string, error) {
@@ -125,6 +128,13 @@ func findCerts(ctx context.Context, rt *app.Runtime, domain string, q certQuery)
 	}
 	var hits []certHit
 	if q.region == "" {
+		if q.sync {
+			for _, a := range logins {
+				if err := syncCerts(ctx, rt, a); err != nil {
+					rt.Infof("warning: sync %s: %v (its certificates of %s may not all be known)", a.Label(), err, domain)
+				}
+			}
+		}
 		hits, err = certInventoryHits(ctx, rt, logins, "the certificate of "+domain, func(profile string, c acmCertificate) bool {
 			return certMatchesDomain(c.certificate(), domain) && slices.Contains(kts[profile], normalizeKeyAlgorithm(c.KeyAlgorithm))
 		})
@@ -137,7 +147,7 @@ func findCerts(ctx context.Context, rt *app.Runtime, domain string, q certQuery)
 	if len(hits) == 0 {
 		keys := "other key types need --key-type"
 		if q.anyKey {
-			keys = "one made outside polyctl needs --refresh or its ARN"
+			keys = "one with an ML-DSA key needs its ARN, or --region with --key-type"
 		}
 		return nil, fmt.Errorf("%w: no certificate of domain %s in the selected AWS accounts (ACM certificates belong to one region: check --region; %s)", platform.ErrNotFound, domain, keys)
 	}

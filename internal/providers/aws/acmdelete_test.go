@@ -181,6 +181,19 @@ func TestACMDeleteRegionsAndProfiles(t *testing.T) {
 	if _, ok := errors.AsType[*app.AmbiguousError](h.run("acm", "certificate", "delete", "example.com")); !ok {
 		t.Error("two regions are not ambiguous")
 	}
+	// The same when the second one was requested elsewhere, in a region
+	// where the inventory, still fresh, has none.
+	h.addCert(&fakeCert{region: "ap-east-1", domain: "example.net", status: acmIssued})
+	h.rt.Flags.Refresh = true
+	if err := h.run("acm", "certificate", "list"); err != nil {
+		t.Fatal(err)
+	}
+	h.rt.Flags.Refresh = false
+	h.addCert(&fakeCert{region: "us-west-2", domain: "example.net", status: acmIssued})
+	if _, ok := errors.AsType[*app.AmbiguousError](h.run("acm", "certificate", "delete", "example.net")); !ok {
+		t.Error("a new certificate in another region was missed")
+	}
+	h.acm().certs = h.acm().certs[:2]
 	// Both profiles log in to one account: one certificate, not two, and
 	// the rows of both go.
 	if err := h.run("acm", "certificate", "delete", "example.com", "--region", "us-east-1"); err != nil {
@@ -265,10 +278,12 @@ func TestACMDeleteNamesTheValidationRecord(t *testing.T) {
 	}
 	h.rt.Flags.Refresh = false
 	del("polyctl dns delete", "")
+	// Issued since the last sync: the inventory is fresh but too old for
+	// this question.
 	other.status = acmIssued
-	if err := h.run("acm", "certificate", "get", other.arn); err != nil {
-		t.Fatal(err)
-	}
+	old1m := certsJustSynced
+	t.Cleanup(func() { certsJustSynced = old1m })
+	certsJustSynced = -1
 	del("", "polyctl dns delete")
 	// The region of the certificate is asked live.
 	other.region = "us-east-1"
