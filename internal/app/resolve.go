@@ -36,6 +36,13 @@ type ResourceLookup struct {
 	Platform platform.ID
 	Kind     platform.ResourceType
 	Ref      string
+	// What names the kind in messages ("CloudFront distribution"; "": the
+	// platform and Kind).
+	What string
+	// Match tells the rows Ref names, for a kind with more names than the
+	// id and the name of a row (the aliases of a distribution); nil: the
+	// rows whose id is Ref, else those whose name is.
+	Match func(inventory.Resource) bool
 	// Keep tells the rows the lookup may match; the others are not there
 	// for it, before and after a sync (nil: every row).
 	Keep func(inventory.Resource) bool
@@ -55,6 +62,11 @@ type ResourceLookup struct {
 	// well (a Cloudflare login whose selection of accounts changed), where
 	// answering from the old rows would hide the ambiguity.
 	SyncDue bool
+	// SyncMiss syncs every candidate account when nothing was found, the
+	// ones whose set of Kind is fresh too: for a kind listed by one call
+	// per account, so that what was made or renamed since the last sync is
+	// found without --refresh.
+	SyncMiss bool
 }
 
 // ResolveResourceWith is ResolveResource with the options of l.
@@ -67,6 +79,9 @@ func (rt *Runtime) ResolveResourceWith(ctx context.Context, l ResourceLookup) (i
 	what := string(kind)
 	if id != "" {
 		what = string(id) + " " + what
+	}
+	if l.What != "" {
+		what = l.What
 	}
 	if len(accounts) == 0 {
 		return inventory.Resource{}, fmt.Errorf("%w: no account selected by --profile is able to hold %ss", platform.ErrNotFound, what)
@@ -84,6 +99,12 @@ func (rt *Runtime) ResolveResourceWith(ctx context.Context, l ResourceLookup) (i
 			}
 			for _, r := range rows {
 				if l.Keep != nil && !l.Keep(r) {
+					continue
+				}
+				if l.Match != nil {
+					if l.Match(r) {
+						byID = append(byID, r)
+					}
 					continue
 				}
 				switch ref {
@@ -110,7 +131,7 @@ func (rt *Runtime) ResolveResourceWith(ctx context.Context, l ResourceLookup) (i
 			if err != nil {
 				return inventory.Resource{}, err
 			}
-			if rt.Flags.Refresh || !st.Fresh(time.Now()) {
+			if rt.Flags.Refresh || !st.Fresh(time.Now()) || (l.SyncMiss && len(found) == 0) {
 				stale = append(stale, a)
 			}
 		}
@@ -149,8 +170,11 @@ func (rt *Runtime) ResolveResourceWith(ctx context.Context, l ResourceLookup) (i
 	switch len(found) {
 	case 0:
 		hint := "retry with --refresh, or pass the id"
-		if rt.Flags.Offline {
+		switch {
+		case rt.Flags.Offline:
 			hint = "it is not in the local inventory; retry without --offline"
+		case l.SyncMiss:
+			hint = "the accounts were listed just now"
 		}
 		return inventory.Resource{}, fmt.Errorf("%w: %s %q in the selected accounts (%s)", platform.ErrNotFound, what, ref, hint)
 	case 1:

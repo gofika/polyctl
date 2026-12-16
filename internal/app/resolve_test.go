@@ -169,3 +169,36 @@ func TestResolveResourceWithKeepAfterSync(t *testing.T) {
 		t.Errorf("without Keep = %+v, %v", r, err)
 	}
 }
+
+// Match replaces the comparison with the id and the name, What names the
+// kind in the messages, and SyncMiss lists the accounts again on a miss,
+// the sets that are fresh too.
+func TestResolveResourceWithMatchAndSyncMiss(t *testing.T) {
+	h := newHarness(t, app.Flags{}, nil)
+	h.seedStandard()
+	look := app.ResourceLookup{Platform: platform.NameCom, Kind: platform.ResZone, Ref: "any", What: "test zone",
+		Match: func(r inventory.Resource) bool { return r.Profile == "a" && r.Name == "shared.com" }}
+	if r, err := h.rt.ResolveResourceWith(ctx, look); err != nil || r.ID != "z-shared-a" {
+		t.Fatalf("match = %+v, %v", r, err)
+	}
+	syncs := func() int { return h.client("a").count("Sync") + h.client("b").count("Sync") }
+	look.Match = func(r inventory.Resource) bool { return r.Name == "late.example" }
+	before := syncs()
+	_, err := h.rt.ResolveResourceWith(ctx, look)
+	if !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), `test zone "any"`) {
+		t.Errorf("miss = %v", err)
+	}
+	if syncs() != before {
+		t.Error("a miss synced sets that are fresh without SyncMiss")
+	}
+	h.client("b").zones = []platform.Zone{zone("z-late", "late.example")}
+	look.SyncMiss = true
+	if r, err := h.rt.ResolveResourceWith(ctx, look); err != nil || r.ID != "z-late" {
+		t.Errorf("after the sync = %+v, %v", r, err)
+	}
+	// A hit syncs nothing.
+	before = syncs()
+	if _, err := h.rt.ResolveResourceWith(ctx, look); err != nil || syncs() != before {
+		t.Errorf("a hit: %v, %d syncs", err, syncs()-before)
+	}
+}
