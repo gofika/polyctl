@@ -248,7 +248,7 @@ See [RELEASING.md](../RELEASING.md).
 Current coverage is the common operations, not each cloud's whole surface:
 
 - **Alibaba Cloud**: ECS instance lifecycle, security groups, key pairs and latest system image (`aliyun ecs`), VPCs and vSwitches (`aliyun vpc`), elastic IPs (`aliyun eip`), ALB load balancers, listeners, server groups and ACLs (`aliyun alb`), Certificate Management Service (`aliyun cas`).
-- **AWS**: EC2 instance lifecycle, key pairs, security groups, EBS volumes and snapshots, ELBv2 load balancers, target groups and listeners, ACM certificates (list, get, request, import), RDS instances (MySQL create, start, stop, resize, delete, ensure), CloudFront distributions (list, get, create, update, enable, disable, delete) and invalidations, policies (read-only).
+- **AWS**: EC2 instance lifecycle, key pairs, security groups, EBS volumes and snapshots, ELBv2 load balancers, target groups and listeners, ACM certificates (list, get, request, import, delete), RDS instances (MySQL create, start, stop, resize, delete, ensure), CloudFront distributions (list, get, create, update, enable, disable, delete) and invalidations, policies (read-only).
 - **GCP**: Compute Engine instance lifecycle, VPC firewall rules, read-only VPC networks and subnetworks, SSL certificates, regional external load balancers and their components.
 - **`cert deploy`**: ALB listeners, GCP HTTPS proxies and ACM imported certificates; no deployer for Tencent Cloud or other CDN platforms yet.
 - **Cloudflare**: zones, DNS, cache purge, cache rules, redirect rules, development mode, SSL mode and R2 bucket custom domains. Workers, Pages, Access and R2 contents are not exposed.

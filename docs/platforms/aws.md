@@ -341,15 +341,7 @@ ACM certificates belong to one region of one account. CloudFront uses `us-east-1
 
 **Key types**: ACM lists only RSA certificates unless key types are named, so `list` and `get` take `--key-type` (repeatable or comma-separated; default `EC_secp384r1,EC_prime256v1,RSA_2048` from `defaults.aws.acm.default_key_types`, each profile with its own). Values: `RSA_1024`, `RSA_2048`, `RSA_3072`, `RSA_4096`, `EC_prime256v1`, `EC_secp384r1`, `EC_secp521r1`, `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`.
 
-**Replace P-256 certificates ACM issued**: ACM signs an `EC_prime256v1` certificate with P-256 CAs, and Chrome [blocks every chain with a P-256 CA](https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o) from 2027-03-15, whenever the certificate was issued. ACM cannot change the key algorithm of a certificate, so request a new one and set its ARN where the old one is used:
-
-```sh
-polyctl aws acm certificate list --region all --key-type EC_prime256v1   # AMAZON_ISSUED ones are affected
-polyctl aws acm certificate get <arn>                                    # what uses it
-polyctl aws acm certificate request example.com --region us-east-1       # EC_secp384r1 by default
-```
-
-An imported certificate depends on the CA that signed it: Let's Encrypt signs with P-384 and RSA CAs, so its P-256 certificates are not affected.
+P-256 certificates that ACM issued have to go before 2027-03-15: see [Replace a P-256 certificate](#replace-a-p-256-certificate).
 
 - `certificate list` reads the inventory of the profile's region; `--region <r>` asks AWS, `--region all` lists every cached region. Filters: `--status` (`PENDING_VALIDATION`, `ISSUED`, `INACTIVE`, `EXPIRED`, `VALIDATION_TIMED_OUT`, `REVOKED`, `FAILED`), `--domain` (the certificates whose primary name is the domain or its wildcard; several certificates of one domain are all listed). `--key-type` and `--status` are repeatable or comma-separated.
 - `certificate get <domain|arn>` — a domain matches certificates whose primary name is the domain or its wildcard (other names are not matched); the inventory of every region of every selected account says where they are (it is synced once when it does not know the domain). They must all be in one account and region: otherwise a terminal asks which, and elsewhere it is exit code 5 (pass `--profile`, `--region` or the ARN). Of several, the best is shown: `ISSUED` before `PENDING_VALIDATION`, then the later expiry, then the newer one, with expired, failed and revoked ones last; `list --domain` shows them all. `--region` asks that region of every account of every profile (or of `--profile`) directly. An ARN is read in its own region (another `--region` is exit code 2). On a terminal, without an argument, the certificate is chosen from those of the inventory. `--validation-records` adds the DNS validation records; they are always shown for `PENDING_VALIDATION`, with the hours left of ACM's 72-hour window and the `dns ensure` command to write them. A certificate that is not validated within 72 hours becomes `VALIDATION_TIMED_OUT`. An ARN whose account several profiles log in to is read through the first of them by name, named in a note; `--profile` picks another.
@@ -375,6 +367,31 @@ An imported certificate depends on the CA that signed it: Let's Encrypt signs wi
   - A domain is matched as in `get`, but with every key type unless `--key-type` narrows it, and the best of several is never taken: a terminal lists them, and scripts get exit code 5 (pass the ARN, or `--key-type` when the key types differ). The account and region the inventory names are listed live first, so a certificate requested there since the last sync counts. `ML_DSA` certificates are not in the inventory: name them by ARN, or with `--region` and `--key-type`.
   - A certificate that is in use is not deleted: exit code 1, with the resources ACM lists as using it (`in_use_by` of `certificate get`) and, for each CloudFront distribution, the `cloudfront distribution update` command that gives it another certificate. After such a change ACM may list the old user a little longer: run the delete again.
   - DNS stays as it is. ACM makes one validation record per domain name and account, so every certificate of the account with that name, in any region, is renewed through the same one. When no other certificate needs the record, it is named with its `polyctl dns delete` command. A certificate that expired or failed does not count. When the certificates of the account cannot be listed, no record is named and a note says why.
+
+### Replace a P-256 certificate
+
+ACM signs an `EC_prime256v1` certificate with P-256 CAs, and Chrome [blocks every chain with a P-256 CA](https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o) from 2027-03-15, whenever the certificate was issued. ACM cannot change the key algorithm of a certificate, so a new one takes its place:
+
+```sh
+# 1. the certificates it concerns: those of type AMAZON_ISSUED, and what uses each (IN USE BY)
+polyctl aws acm certificate list --region all --key-type EC_prime256v1
+polyctl aws acm certificate get <old-arn>
+
+# 2. a new one in the region of the old one; EC_secp384r1 is the default
+polyctl aws acm certificate request example.com --region us-east-1
+
+# 3. once it is ISSUED, give it to each distribution, and wait until that is deployed
+polyctl aws acm certificate list --region us-east-1 --domain example.com
+polyctl aws cloudfront distribution update www.example.com --certificate <new-arn> --wait
+
+# 4. delete the old one
+polyctl aws acm certificate delete <old-arn>
+```
+
+- **Names**: `request example.com` covers `*.example.com` and `example.com`. Give a certificate with other names the same ones (`SANS` of `certificate get`) with `--wildcard=false` and `--san`.
+- **Validation**: ACM gives a domain name the same validation record in every certificate of an account. While the record of the old certificate is in DNS, the new one is validated without a DNS change; otherwise run the `polyctl dns ensure` command that `request` prints. `certificate delete` does not name a record the new certificate renews through.
+- **Load balancers**: `elbv2 listener update` does not change the certificate of a listener. Change it with the AWS console or CLI, or, with an interruption, delete the listener and create it again with `--cert <new-arn>`.
+- **Imported certificates** depend on the CA that signed them: Let's Encrypt signs with P-384 and RSA CAs, so its P-256 certificates are not affected.
 
 ## RDS database instances
 
@@ -439,7 +456,7 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 | `--price-class` | `all`, `200` or `100` |
 | `--default-root-object` | an object such as `index.html`; `""` removes it |
 
-**Certificate choice**: when aliases need a certificate and `--certificate` names none, or a domain several certificates have, polyctl takes an issued one that covers every alias: P-384 first, then RSA, then P-256. Chrome blocks Amazon-issued P-256 certificates from 2027-03-15, so one of these comes last and is taken with a warning. With no certificate that fits, the command fails and prints the `acm certificate request` command for one.
+**Certificate choice**: when aliases need a certificate and `--certificate` names none, or a domain several certificates have, polyctl takes an issued one that covers every alias: P-384 first, then RSA, then P-256. Chrome blocks Amazon-issued P-256 certificates from 2027-03-15, so one of these comes last and is taken with a warning ([Replace a P-256 certificate](#replace-a-p-256-certificate)). With no certificate that fits, the command fails and prints the `acm certificate request` command for one.
 
 **S3 origin**: polyctl creates an origin access control named `polyctl-<bucket>-oac`, or uses the one there is, so CloudFront signs its requests and the bucket stays private. polyctl does not manage S3: it prints the statement the bucket policy needs.
 
@@ -457,10 +474,33 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 - `distribution enable <name>` and `distribution disable <name>` turn it on and off; `disable` is confirmed.
 - `update`, `enable` and `disable` return once CloudFront has the change; `--wait` waits until it is at every edge location (`--timeout`, default 30m).
 - `distribution delete <name>` does the whole sequence after one confirmation: it disables an enabled distribution, waits until that is deployed and deletes it, with a row of the change report for each step. Interrupted or out of time, it goes on where it stopped when it is run again. `--no-wait` disables the distribution and returns, with the deletion `skipped`; run it again later. A distribution somebody enables again meanwhile is not deleted.
-- `delete` leaves DNS records and the certificate alone and prints what is left: each DNS record of the local inventory, on any platform, that still points at the distribution's domain, with its `polyctl dns delete` command, and the ACM certificate when nothing else uses it.
+- `delete` leaves DNS records and the certificate alone and prints what is left: each DNS record of the local inventory, on any platform, that still points at the distribution's domain, with its `polyctl dns delete` command, and the ACM certificate with its `polyctl aws acm certificate delete` command when nothing else uses it. The whole sequence: [Retire a distribution](#retire-a-distribution).
 
 **policy list** shows the cache policies and the origin request policies, read from AWS every time (exit code 6 with `--offline`): the custom ones of every enabled account, then the managed ones (`Managed-CachingOptimized`, `Managed-AllViewer`, ...), which are the same in every account and listed once per profile. `--type cache|origin-request` keeps one kind. `-o json` has `managed` and, for a cache policy, `min_ttl`, `default_ttl` and `max_ttl` in seconds; `account_id` is that of a custom policy.
 
 **invalidation list `<name>`** shows the invalidations of one distribution, the newest first: id, status (`InProgress`, then `Completed`) and time. `invalidation get <name> <invalidation-id>` also shows the paths; on a terminal a missing id is chosen from the list. Both read AWS every time (exit code 6 with `--offline`).
 
 **invalidation create `<name> <path>...`** makes the edge locations drop what they cached for the paths, and waits until it is `Completed` (`--no-wait` returns at once, `--timeout` defaults to 10m). A path is that of the URL and case-sensitive; a missing leading `/` is added and characters a URL cannot hold are percent-encoded. A `*` stands for anything only at the end (`'/images/*'`, `'/*'`); elsewhere CloudFront takes it as the character, and polyctl says so. A path with `~`, which CloudFront cannot invalidate, is exit code 2. Every run makes a new invalidation. On a terminal missing paths are asked for.
+
+### Retire a distribution
+
+```sh
+# the zones and records polyctl checks for what still points at the distribution
+polyctl sync --type zone,dns_record
+
+# the steps, the DNS records and the certificate it would leave behind; changes nothing
+polyctl aws cloudfront distribution delete www.example.com --dry-run
+
+# DNS first: point the name somewhere else
+polyctl dns ensure example.com www CNAME new-host.example.net
+# or delete the record, with the command the dry run printed
+polyctl dns delete example.com www.example.com CNAME d111111abcdef8.cloudfront.net
+
+# disable, wait until that is deployed, delete; run it again when it was interrupted
+polyctl aws cloudfront distribution delete www.example.com
+
+# the certificate, when the command said nothing else uses it
+polyctl aws acm certificate delete <arn>
+```
+
+`certificate delete` then names the validation record in DNS when no other certificate needs it, with its `polyctl dns delete` command. An S3 bucket and its policy stay, and so does the origin access control `polyctl-<bucket>-oac`, which the next distribution of that bucket uses again.
