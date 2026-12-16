@@ -48,8 +48,22 @@ func newALBDeploy(t *testing.T) *albDeploy {
 		t.Fatal(err)
 	}
 	d.bundle = b
+	onDeploy(h.api, alb, cas)
+	h.api.on("UpdateListenerAttribute", func(q url.Values) (int, any) {
+		if d.updateRefusals > 0 {
+			d.updateRefusals--
+			return 400, apiErr("IncorrectStatus.Listener", "The status of the listener is incorrect.")
+		}
+		return alb.updateListener(q)
+	})
+	return d
+}
+
+// onDeploy answers what the deployer asks besides the calls of the alb and
+// cas commands.
+func onDeploy(api *fakeAPI, alb *fakeALB, cas *casFake) {
 	// Every listener certificate, the additional ones included.
-	h.api.on("ListListenerCertificates", func(q url.Values) (int, any) {
+	api.on("ListListenerCertificates", func(q url.Values) (int, any) {
 		var certs []map[string]any
 		if l := alb.listener(q.Get("ListenerId")); l != nil {
 			for _, c := range l["certs"].([]string) {
@@ -60,7 +74,7 @@ func newALBDeploy(t *testing.T) *albDeploy {
 	})
 	// The upload keeps the serial number and the expiry of what it got,
 	// as CAS does.
-	h.api.on("UploadUserCertificate", func(q url.Values) (int, any) {
+	api.on("UploadUserCertificate", func(q url.Values) (int, any) {
 		status, body := cas.upload(q)
 		if status == 200 {
 			if leaf, _, err := platform.LeafOf(q.Get("Cert")); err == nil {
@@ -72,19 +86,15 @@ func newALBDeploy(t *testing.T) *albDeploy {
 		}
 		return status, body
 	})
-	h.api.on("UpdateListenerAttribute", func(q url.Values) (int, any) {
-		if d.updateRefusals > 0 {
-			d.updateRefusals--
-			return 400, apiErr("IncorrectStatus.Listener", "The status of the listener is incorrect.")
-		}
-		return alb.updateListener(q)
-	})
-	return d
 }
 
 // casCert stores a CAS certificate expiring at end with a serial number.
 func (d *albDeploy) casCert(id int64, name string, end time.Time, serial string) {
-	m := d.cas.add(id, name, end.Format("2006-01-02"))
+	d.cas.addUntil(id, name, end, serial)
+}
+
+func (f *casFake) addUntil(id int64, name string, end time.Time, serial string) {
+	m := f.add(id, name, end.Format("2006-01-02"))
 	m["CertEndTime"] = end.UnixMilli()
 	m["SerialNo"] = serial
 	m["Expired"] = !deployNow.Before(end)
@@ -332,5 +342,63 @@ func TestDeployCASName(t *testing.T) {
 	}
 	if _, err := deployCASName(platform.DeployOptions{NameTemplate: "x-{region}"}, "example.com", "2027-02-18"); !errors.Is(err, platform.ErrInvalidInput) {
 		t.Errorf("unknown variable = %v", err)
+	}
+}
+
+// A login of the aliyun CLI that covers several accounts: the listeners of
+// every enabled account get the certificate, uploaded to the CAS store of
+// their own account, and every row names its account.
+func TestALBDeployerWorksInEveryAccountOfTheLogin(t *testing.T) {
+	d := newALBDeploy(t)
+	h := newMultiHarness(t, app.Flags{}, nil)
+	type fakes struct {
+		alb *fakeALB
+		cas *casFake
+	}
+	byKey := perAccount(t, h, func(api *fakeAPI) fakes {
+		f := fakes{newFakeALB(t, api, newFakeECS(t, api)), newCASFake(t, api)}
+		onDeploy(api, f.alb, f.cas)
+		return f
+	})
+	for key, name := range map[string]string{"LTAIa": "lb-a", "LTAIb": "lb-b"} {
+		f := byKey[key]
+		f.cas.addUntil(1111, "old", deployNow.Add(10*24*time.Hour), "01")
+		f.cas.addUntil(2222, "gone", deployNow.Add(-10*24*time.Hour), "02")
+		f.alb.addLB("alb-1", name, "vpc-site", "Active")
+		f.alb.addListener("lsn-1", "alb-1", "HTTPS", 443, "sgp-1", "1111")
+		f.alb.addListener("lsn-2", "alb-1", "HTTPS", 8443, "sgp-1", "1111")["ListenerStatus"] = "Stopped"
+	}
+	c, _, err := h.rt.Open(t.Context(), "ali", platform.Aliyun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.c = c.(*client)
+	rep, err := d.run(cert.DeployOptions{Prune: true})
+	if err != nil {
+		t.Fatalf("deploy: %v\n%s", err, strings.Join(deployRowsOf(rep), "\n"))
+	}
+	for key, f := range byKey {
+		if len(f.cas.uploads) != 1 {
+			t.Errorf("%s: %d uploads, want one into its own store", key, len(f.cas.uploads))
+		}
+		if got := f.alb.listener("lsn-1")["certs"].([]string)[0]; !strings.HasPrefix(got, "9000001") {
+			t.Errorf("%s: listener holds %s", key, got)
+		}
+		if !slices.Equal(f.cas.deletes, []string{"2222"}) {
+			t.Errorf("%s: pruned %v", key, f.cas.deletes)
+		}
+	}
+	rows := map[string]int{}
+	for _, c := range rep.Changes {
+		if c.Attrs["deployer"] == albDeployerID {
+			rows[fmt.Sprint(c.Action, " ", c.Attrs["account"], " ", c.Attrs["account_name"])]++
+		}
+	}
+	for _, account := range []string{"1001 a", "1002 b"} {
+		for _, action := range []platform.Action{platform.Skipped, platform.Created, platform.Updated, platform.Deleted} {
+			if rows[string(action)+" "+account] != 1 {
+				t.Errorf("no %s row of account %s in %v", action, account, rows)
+			}
+		}
 	}
 }
