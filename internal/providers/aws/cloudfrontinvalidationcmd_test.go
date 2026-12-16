@@ -102,12 +102,13 @@ func TestInvalidationPath(t *testing.T) {
 	for in, want := range map[string]string{
 		"/index.html": "/index.html", "images/*": "/images/*", "/*": "/*", "*": "/*", " /a ": "/a",
 		"/a b": "/a%20b", "/caf\u00e9": "/caf%C3%A9", "/a%20b": "/a%20b", "/a?x=1&y=2": "/a?x=1&y=2", "/a[1]": "/a%5B1%5D", `/a\b"`: "/a%5Cb%22", "/A": "/A",
+		"/img?src=https://a.example.com/x.png": "/img?src=https://a.example.com/x.png", "img?src=https://a.example.com/x.png": "/img?src=https://a.example.com/x.png",
 	} {
 		if got, err := invalidationPath(in); err != nil || got != want {
 			t.Errorf("%q = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "  ", "/~joe/x", "/%7Ejoe", "https://www.example.com/a", "/" + strings.Repeat("a", maxInvalidationPath)} {
+	for _, in := range []string{"", "  ", "/~joe/x", "/%7Ejoe", "https://www.example.com/a", "HTTP://www.example.com/a", "/" + strings.Repeat("a", maxInvalidationPath)} {
 		if _, err := invalidationPath(in); !isUsage(err) {
 			t.Errorf("%.20q = %v", in, err)
 		}
