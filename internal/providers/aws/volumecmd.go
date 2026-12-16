@@ -652,12 +652,7 @@ inventory.`,
 			if c.multi() && !explicit {
 				where.Region = ""
 			}
-			title := ""
-			if len(rows) == 0 {
-				rt.Infof("no matching volumes %s", where.Via())
-			} else {
-				title = app.ListTitle(output.Count(len(rows), "volume", "volumes"), where, false)
-			}
+			title := app.ListTitle(output.CountOrNo(len(rows), "volume", "volumes", noneOf("volumes", instance != "" || filters != volumeFilters{})), where, false)
 			return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
 		}),
 	}
@@ -708,12 +703,7 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 	if v.multi() {
 		where.Region = ""
 	}
-	title := app.ListTitle(output.Count(len(rows), "volume", "volumes"), where, true)
-	if len(rows) == 0 {
-		rt.Infof("volumes %s (local inventory)", where.Via())
-		rt.Infof("no matching volumes%s", rt.Via(where))
-		title = ""
-	}
+	title := app.ListTitle(output.CountOrNo(len(rows), "volume", "volumes", noneOf("volumes", f != volumeFilters{})), where, true)
 	return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
 }
 

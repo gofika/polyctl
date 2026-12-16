@@ -753,15 +753,13 @@ Give several key algorithms or states separated by commas.`),
 				return strings.Compare(a.Domain+"|"+a.Region+"|"+a.ARN, b.Domain+"|"+b.Region+"|"+b.ARN)
 			})
 			// The region is a column of the table, or in its heading when
-			// every certificate shares it: the title names the login only.
-			title := app.ListTitle(output.Count(len(rows), "certificate", "certificates"), listAt(ctx, rt, profile, ""), cached)
+			// every certificate shares it: the title names the login only,
+			// and the region asked when there is none.
+			at := listAt(ctx, rt, profile, "")
 			if len(rows) == 0 {
-				if cached {
-					rt.Infof("certificates %s (local inventory)", where.Via())
-				}
-				rt.Infof("no certificates%s", rt.Via(where))
-				title = ""
+				at = where
 			}
+			title := app.ListTitle(output.CountOrNo(len(rows), "certificate", "certificates", "certificates"), at, cached)
 			v := viewOf(ctx, rt, profile, "")
 			return rt.RenderTitled(title, rows, func() output.Grid { return acmListGridOf(v, rows) })
 		}),

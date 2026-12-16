@@ -124,17 +124,11 @@ fingerprint and the creation time of each.`,
 				sortKeyPairs(kps)
 				fromInventory = cached
 			}
-			title := ""
-			switch {
-			case len(kps) == 0 && where != "":
-				rt.Infof("no key pairs %s", listAt(cmd.Context(), rt, profName, where).Via())
-			case len(kps) == 0:
-				rt.Infof("no key pairs %s", listAt(cmd.Context(), rt, profName, "").Via())
-			case region != "":
-				title = app.ListTitle(output.Count(len(kps), "key pair", "key pairs"), listAt(cmd.Context(), rt, profName, region), false)
-			default:
-				title = app.ListTitle(output.Count(len(kps), "key pair", "key pairs"), listAt(cmd.Context(), rt, profName, ""), fromInventory)
+			at := region
+			if len(kps) == 0 {
+				at = where
 			}
+			title := app.ListTitle(output.CountOrNo(len(kps), "key pair", "key pairs", "key pairs"), listAt(cmd.Context(), rt, profName, at), fromInventory)
 			return rt.RenderTitled(title, kps, func() output.Grid {
 				accounts := make([]string, len(kps))
 				for i, k := range kps {

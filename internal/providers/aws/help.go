@@ -154,6 +154,15 @@ const (
 	certKeyTypeHint = "comma-separated (default: EC_secp384r1,EC_prime256v1,RSA_2048)"
 )
 
+// noneOf names what an empty list has none of: "matching volumes" when a
+// filter was given, "volumes" otherwise.
+func noneOf(many string, filtered bool) string {
+	if filtered {
+		return "matching " + many
+	}
+	return many
+}
+
 // dbArgHelp says what the <id|endpoint-dns> of an RDS command takes.
 const dbArgHelp = `<id|endpoint-dns> is the identifier of the instance or the DNS name of
 its endpoint; polyctl finds its account and region itself. On a

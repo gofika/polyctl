@@ -197,12 +197,7 @@ every time.`,
 				where = listAt(ctx, rt, s.profile, s.region)
 				view = viewOf(ctx, rt, s.profile, s.region)
 			}
-			title := ""
-			if len(kept) == 0 {
-				rt.Infof("no target groups %s", where.Via())
-			} else {
-				title = app.ListTitle(output.Count(len(kept), "target group", "target groups"), where, false)
-			}
+			title := app.ListTitle(output.CountOrNo(len(kept), "target group", "target groups", "target groups"), where, false)
 			rows := make([]tgRow, len(kept))
 			accounts := make([]string, len(kept))
 			for i, tg := range kept {

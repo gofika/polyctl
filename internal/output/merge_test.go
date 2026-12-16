@@ -150,3 +150,23 @@ func TestMergeGrids(t *testing.T) {
 		t.Errorf("empty = %+v", g)
 	}
 }
+
+// An empty list whose title says there is none prints that line alone; any
+// other title leaves the Empty text to say it.
+func TestRenderEmptyListOnce(t *testing.T) {
+	grid := func() output.Grid { return output.Grid{Headers: []string{"NAME"}, Empty: "no zones"} }
+	for _, c := range []struct{ title, out, head string }{
+		{output.CountOrNo(0, "zone", "zones", "zones") + " via p/a", "", "no zones via p/a\n"},
+		{"zone example.com via p/a", "no zones\n", "zone example.com via p/a\n"},
+		{"", "no zones\n", ""},
+	} {
+		var out, head bytes.Buffer
+		if err := output.Render(&out, &head, output.Table, c.title, []string{}, grid); err != nil || out.String() != c.out || head.String() != c.head {
+			t.Errorf("title %q: out %q, head %q, %v", c.title, out.String(), head.String(), err)
+		}
+	}
+	var out bytes.Buffer
+	if err := output.Render(&out, io.Discard, output.JSON, "no zones via p/a", []string(nil), grid); err != nil || out.String() != "[]\n" {
+		t.Errorf("json = %q, %v", out.String(), err)
+	}
+}

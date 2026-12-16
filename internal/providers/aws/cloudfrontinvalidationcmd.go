@@ -121,12 +121,7 @@ The list is read from AWS every time.`,
 			for i, s := range all {
 				rows[i] = invalidationRowOf(l, s.Id, s.Status, s.CreateTime)
 			}
-			title := ""
-			if len(rows) == 0 {
-				rt.Infof("no invalidations of %s %s", l.d.name(), l.target().Via())
-			} else {
-				title = output.Count(len(rows), "invalidation", "invalidations") + " of " + l.d.name() + " " + l.target().Via()
-			}
+			title := output.CountOrNo(len(rows), "invalidation", "invalidations", "invalidations") + " of " + l.d.name() + " " + l.target().Via()
 			return rt.RenderTitled(title, rows, func() output.Grid { return cfInvalidationGrid(rows) })
 		}),
 	}

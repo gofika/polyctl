@@ -292,11 +292,7 @@ change to its edge locations, then Deployed.`,
 			}
 			slices.SortFunc(ds, func(a, b distribution) int { return strings.Compare(a.name()+"|"+a.ID, b.name()+"|"+b.ID) })
 			where := listAt(ctx, rt, profile, "")
-			title := app.ListTitle(output.Count(len(ds), distWhat, distWhat+"s"), where, cached)
-			if len(ds) == 0 {
-				rt.Infof("no CloudFront distributions %s", where.Via())
-				title = ""
-			}
+			title := app.ListTitle(output.CountOrNo(len(ds), distWhat, distWhat+"s", distWhat+"s"), where, cached)
 			out := make([]distView, len(ds))
 			accounts := make([]string, len(ds))
 			for i, d := range ds {
