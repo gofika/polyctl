@@ -23,6 +23,11 @@ type Failure struct {
 	Event    string `json:"event"`
 	Platform string `json:"platform,omitempty"`
 	Profile  string `json:"profile,omitempty"`
+	// Project, Account and AccountName are the account it failed in, as in
+	// platform.Target.
+	Project     string `json:"project,omitempty"`
+	Account     string `json:"account,omitempty"`
+	AccountName string `json:"account_name,omitempty"`
 	// Deployer and Target name the item of a batch that failed.
 	Deployer string `json:"deployer,omitempty"`
 	Target   string `json:"target,omitempty"`
@@ -31,6 +36,12 @@ type Failure struct {
 	// Time is set by NotifyFailure (RFC 3339, UTC).
 	Time    string            `json:"time"`
 	Changes []platform.Change `json:"changes,omitempty"`
+}
+
+// FailureAt is the failure err of a command that worked on t.
+func FailureAt(event string, t platform.Target, err error) Failure {
+	return Failure{Event: event, Platform: string(t.Platform), Profile: t.Profile, Project: t.Project,
+		Account: t.Account, AccountName: t.AccountName, Domain: t.Domain, Error: err.Error()}
 }
 
 // HookTimeout bounds one call of a hook.
@@ -47,8 +58,9 @@ var hookHTTPClient = &http.Client{}
 // it (ErrOffline) did what the user asked. The hook is a webhook when it starts with
 // http:// or https:// (POST, JSON body), otherwise a shell command (sh -c,
 // cmd /S /C on Windows, the command passed as written) that gets the event as JSON on stdin and in the
-// POLYCTL_EVENT, POLYCTL_PLATFORM, POLYCTL_PROFILE, POLYCTL_DEPLOYER,
-// POLYCTL_TARGET, POLYCTL_DOMAIN and POLYCTL_ERROR variables.
+// POLYCTL_EVENT, POLYCTL_PLATFORM, POLYCTL_PROFILE, POLYCTL_ACCOUNT,
+// POLYCTL_PROJECT, POLYCTL_DEPLOYER, POLYCTL_TARGET, POLYCTL_DOMAIN and
+// POLYCTL_ERROR variables.
 func (rt *Runtime) NotifyFailure(ctx context.Context, f Failure) {
 	if rt.Flags.DryRun || rt.Flags.Offline {
 		return
@@ -115,6 +127,8 @@ func runHook(ctx context.Context, command string, f Failure, body []byte, stderr
 		"POLYCTL_EVENT="+f.Event,
 		"POLYCTL_PLATFORM="+f.Platform,
 		"POLYCTL_PROFILE="+f.Profile,
+		"POLYCTL_ACCOUNT="+f.Account,
+		"POLYCTL_PROJECT="+f.Project,
 		"POLYCTL_DEPLOYER="+f.Deployer,
 		"POLYCTL_TARGET="+f.Target,
 		"POLYCTL_DOMAIN="+f.Domain,

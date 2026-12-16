@@ -716,7 +716,7 @@ func TestR2DomainRouting(t *testing.T) {
 	if code != cli.ExitAmbiguous {
 		t.Errorf("ambiguous: exit %d, %s", code, stderr)
 	}
-	for _, want := range []string{"cloudflare/acme account acc1", "cloudflare/beta account acc2", "pass --profile <name> or --account <id or name> to choose"} {
+	for _, want := range []string{"cloudflare/acme, account acc1", "cloudflare/beta, account acc2", "pass --profile <name> or --account <id or name> to choose"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("the ambiguity lacks %q: %s", want, stderr)
 		}

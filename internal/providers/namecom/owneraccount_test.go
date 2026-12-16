@@ -11,11 +11,11 @@ import (
 func TestOwnerAccount(t *testing.T) {
 	p := &provider{}
 	for _, kind := range []platform.ResourceType{platform.ResZone, platform.ResDomain} {
-		if got := p.OwnerAccount(map[string]string{metaUsername: "acme"}, kind, "example.com", "", nil); got != "acme" {
+		if got := p.OwnerAccount(map[string]string{metaUsername: "acme"}, kind, "example.com", "", nil).ID; got != "acme" {
 			t.Errorf("%s: account = %q, want acme", kind, got)
 		}
 	}
-	if got := p.OwnerAccount(nil, platform.ResZone, "example.com", "", nil); got != "" {
+	if got := p.OwnerAccount(nil, platform.ResZone, "example.com", "", nil).ID; got != "" {
 		t.Errorf("without metadata: account = %q", got)
 	}
 }

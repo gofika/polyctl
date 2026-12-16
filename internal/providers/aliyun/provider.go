@@ -154,12 +154,25 @@ var _ platform.OwnerAccounter = (*provider)(nil)
 
 // OwnerAccount is the id of the Alibaba Cloud account that holds a zone or
 // a registered domain: the account of its parent in a login of several
-// accounts, else the account of the login.
-func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, parentID string, _ []byte) string {
-	if a, _ := locationOf(parentID); a != "" {
-		return a
+// accounts, else the account of the login when it reaches one.
+func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, parentID string, _ []byte) platform.Owner {
+	if a, _ := locationOf(parentID); a != "" || coversCLIConfig(meta) {
+		return platform.Owner{ID: a}
 	}
-	return meta[metaAccountID]
+	return platform.Owner{ID: meta[metaAccountID]}
+}
+
+var _ app.AccountNamer = (*provider)(nil)
+
+// AccountName is the profile of the aliyun CLI used for account id, as the
+// login last found it. It names a profile, not the account, so the id is
+// always said with it.
+func (*provider) AccountName(ctx context.Context, rt *app.Runtime, profile, id string) (name string, showID bool) {
+	l, err := loginOf(ctx, rt, profile)
+	if err != nil {
+		return "", true
+	}
+	return l.ProfileOf(id), true
 }
 
 func (*provider) ResourceTypes() []platform.ResourceType {

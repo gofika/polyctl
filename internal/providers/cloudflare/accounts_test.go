@@ -225,7 +225,7 @@ func TestGetZoneAmongTheEnabledAccounts(t *testing.T) {
 	if got, want := f.reqs(), []string{"GET /zones?name=example.com&page=1&per_page=50"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("requests: %q", got)
 	}
-	for _, want := range []string{"zone example.com is held by 2 of the enabled accounts", "zone1 in account acc1 (Acme)", "zone3 in account acc2 (Beta)", "zone id", "--account <id or name>"} {
+	for _, want := range []string{"zone example.com is held by 2 of the enabled accounts", "zone1 in account Acme (acc1)", "zone3 in account Beta (acc2)", "zone id", "--account <id or name>"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("ambiguity %q lacks %q", err, want)
 		}

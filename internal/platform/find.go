@@ -463,33 +463,39 @@ type OwnerHinter interface {
 
 // OwnerDescriber is implemented by providers that can say more about one
 // of several resources of an account that hold the same name than its id
-// (the account and the status of a Cloudflare zone), from the resource as
-// the inventory stores it: its id, its parent and its data. The
-// description stands for "<type> <id>" in the candidates of the ambiguity
-// error of domain routing and, unless the provider is an OwnerCellDescriber
-// too, in the options of its question; "" keeps that default.
+// (the status of a Cloudflare zone), from the resource as the inventory
+// stores it: its id, its parent and its data. The description ("zone z1,
+// active") stands for "<type> <id>" in the candidates of the ambiguity
+// error of domain routing, after the place of the resource, and, unless the
+// provider is an OwnerCellDescriber too, in the options of its question; ""
+// keeps that default.
 type OwnerDescriber interface {
 	DescribeOwner(kind ResourceType, id, parentID string, data []byte) string
 }
 
 // OwnerCellDescriber is implemented by an OwnerDescriber that can give the
-// same facts as the cells of an option of that question, each kind of fact
-// in its own position ("" for one the resource does not have), so that the
-// candidates line up. No cells keep the default cells of the question.
+// facts of an option of that question as cells, the account included, each
+// kind of fact in its own position ("" for one the resource does not have),
+// so that the candidates line up. No cells keep the default cells of the
+// question.
 type OwnerCellDescriber interface {
 	OwnerCells(kind ResourceType, id, parentID string, data []byte) []string
 }
 
 // OwnerAccounter is implemented by providers that can name, without a
 // request, the account of the platform that holds a zone or a registered
-// domain of a login: the Cloudflare account of a zone (its name, else its
-// id), the Google Cloud project, the AWS or Alibaba Cloud account id, the
-// name.com username, the GoDaddy credential. It reads the metadata of the
-// login and the resource as the inventory stores it (its id, its parent
-// and its data), and returns "" when neither says it: a row stored before
-// the platform recorded the account names none until its next sync.
+// domain of a login: the Cloudflare account of a zone, the Google Cloud
+// project, the AWS or Alibaba Cloud account, the name.com username, the
+// GoDaddy credential. It reads the metadata of the login and the resource as
+// the inventory stores it (its id, its parent and its data), and returns no
+// owner when neither says it: a row stored before the platform recorded the
+// account names none until its next sync.
+//
+// Without a resource (no kind, id, parent and data) it is the account of a
+// login that reaches exactly one, and none for a login that may reach
+// several: a message must not name an account that may not be the one.
 type OwnerAccounter interface {
-	OwnerAccount(meta map[string]string, kind ResourceType, id, parentID string, data []byte) string
+	OwnerAccount(meta map[string]string, kind ResourceType, id, parentID string, data []byte) Owner
 }
 
 // CoverageChanger is implemented by providers whose account covers a set

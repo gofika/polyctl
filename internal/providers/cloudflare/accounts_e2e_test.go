@@ -317,7 +317,7 @@ func TestDomainRoutingAmbiguousAccounts(t *testing.T) {
 	if code != cli.ExitAmbiguous {
 		t.Fatalf("exit %d, %s", code, stderr)
 	}
-	for _, want := range []string{"cloudflare/both account acc1 (Acme) zone zone-ex active", "cloudflare/both account acc2 (Beta) zone zone-dup pending",
+	for _, want := range []string{"cloudflare/both, account Acme (acc1), zone zone-ex, active", "cloudflare/both, account Beta (acc2), zone zone-dup, pending",
 		"`polyctl cloudflare` commands", "--account <id or name>", "zone id"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("the ambiguity lacks %q: %s", want, stderr)
@@ -504,7 +504,7 @@ func TestZoneNameInTwoAccounts(t *testing.T) {
 		if code != cli.ExitAmbiguous {
 			t.Fatalf("%v: exit %d, %s", args, code, stderr)
 		}
-		for _, want := range []string{"account acc1 (Acme) zone zone-ex active", "account acc2 (Beta) zone zone-dup pending", "pass --account <id or name>, or the zone id, to choose"} {
+		for _, want := range []string{"account Acme (acc1), zone zone-ex, active", "account Beta (acc2), zone zone-dup, pending", "pass --account <id or name>, or the zone id, to choose"} {
 			if !strings.Contains(stderr, want) {
 				t.Errorf("%v: the ambiguity lacks %q: %s", args, want, stderr)
 			}
@@ -608,7 +608,7 @@ func TestRoutedZoneSeveralAccounts(t *testing.T) {
 		if code != cli.ExitAmbiguous {
 			t.Fatalf("%v: exit %d, %s", args, code, stderr)
 		}
-		for _, want := range []string{"account acc1 (Account acc1) zone " + ex.id + " active", "account acc2 (Account acc2) zone " + dup.id + " pending",
+		for _, want := range []string{"account Account acc1 (acc1), zone " + ex.id + ", active", "account Account acc2 (acc2), zone " + dup.id + ", pending",
 			"pass --account <id or name>, or the zone id, to choose"} {
 			if !strings.Contains(stderr, want) {
 				t.Errorf("%v: the ambiguity lacks %q: %s", args, want, stderr)
@@ -1004,7 +1004,7 @@ func TestR2BucketNameInTwoAccounts(t *testing.T) {
 		if code != cli.ExitAmbiguous {
 			t.Fatalf("synced %t: exit %d, %s", sync, code, stderr)
 		}
-		for _, want := range []string{"cloudflare/both account acc1", "cloudflare/both account acc2", "pass --account <id or name> to choose"} {
+		for _, want := range []string{"cloudflare/both, account acc1", "cloudflare/both, account acc2", "pass --account <id or name> to choose"} {
 			if !strings.Contains(stderr, want) {
 				t.Errorf("synced %t: the ambiguity lacks %q: %s", sync, want, stderr)
 			}

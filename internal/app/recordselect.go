@@ -165,6 +165,9 @@ type RecordDelete struct {
 	// or --id <id>". "" for a command that has no way to; it is not shown
 	// for a single record.
 	Exact string
+	// Target is the place of the records, named in the heading of the
+	// list.
+	Target platform.Target
 	// Declined is the note of a no, for a command that does more than
 	// delete ("nothing was written"). Default: "no record was deleted".
 	Declined string
@@ -180,7 +183,14 @@ func (rt *Runtime) ConfirmRecordDelete(ctx context.Context, d RecordDelete) erro
 	if rt.Flags.Yes {
 		return nil
 	}
-	_ = output.RenderGrid(rt.Stderr, output.Count(len(d.Records.Rows), "record", "records"), d.Records)
+	title := output.Count(len(d.Records.Rows), "record", "records")
+	if via := d.Target.Via(); via != "" {
+		title += " " + via
+		rt.said.add(title)
+		_ = output.Render(rt.Stderr, rt.Stderr, output.Table, title, nil, func() output.Grid { return d.Records })
+	} else {
+		_ = output.RenderGrid(rt.Stderr, title, d.Records)
+	}
 	hint := ""
 	if d.Exact != "" && len(d.Records.Rows) > 1 {
 		hint = "to delete one of them only, " + d.Exact
@@ -566,6 +576,7 @@ type RecordsDelete struct {
 // the error says so at the end (a platform.PartialError for several
 // records). The inventory rows of the deleted records are removed.
 func (rt *Runtime) DeleteRecords(ctx context.Context, d RecordsDelete) (done bool, err error) {
+	d.Target = rt.Locate(ctx, d.Target)
 	unbinder, _ := d.DNS.(platform.RecordUnbinder)
 	owners := make([]string, len(d.Records))
 	var bound []string
@@ -583,6 +594,8 @@ func (rt *Runtime) DeleteRecords(ctx context.Context, d RecordsDelete) (done boo
 	if dry, err := rt.WouldWrite(d.Target, changes...); dry || err != nil {
 		return false, err
 	}
+	// The place is named once: with the one record, else above them.
+	via := " " + d.Target.Via()
 	if len(d.Records) > 1 {
 		// The list is shown in both flows, so the caller sees what is
 		// affected: before the question, or with the refusal that asks for
@@ -591,9 +604,13 @@ func (rt *Runtime) DeleteRecords(ctx context.Context, d RecordsDelete) (done boo
 		if len(bound) > 0 {
 			question += fmt.Sprintf(" (%d of them by unbinding them from %s)", len(bound), strings.Join(bound, ", "))
 		}
-		if err := rt.ConfirmRecordDelete(ctx, RecordDelete{Records: d.Grid(d.Records), Question: question, Exact: d.Exact}); err != nil {
+		if err := rt.ConfirmRecordDelete(ctx, RecordDelete{Records: d.Grid(d.Records), Question: question, Exact: d.Exact, Target: d.Target}); err != nil {
 			return false, err
 		}
+		if rt.Flags.Yes {
+			rt.Infof("deleting %d records of zone %s%s:", len(d.Records), d.Zone.Name, via)
+		}
+		via = ""
 	}
 	db, _ := rt.DB()
 	var failed []error
@@ -622,7 +639,7 @@ func (rt *Runtime) DeleteRecords(ctx context.Context, d RecordsDelete) (done boo
 		if db != nil {
 			_ = db.Delete(ctx, inventory.Set{Platform: d.Target.Platform, Profile: d.Target.Profile}, platform.ResDNSRecord, r.ID)
 		}
-		rt.Infof("deleted %s %s %s via %s/%s", r.Name, r.Type, r.Value, d.Target.Platform, d.Target.Profile)
+		rt.Infof("deleted %s %s %s%s", r.Name, r.Type, r.Value, via)
 	}
 	if len(failed) > 0 {
 		if len(d.Records) == 1 {

@@ -1265,11 +1265,11 @@ func TestDomainRoutingCoversEnabledProjects(t *testing.T) {
 	g.addZone("p2", "dup", "dup.example", "public")
 	h.rt.Flags.Refresh = true
 	_, err = h.rt.ResolveDomain(ctx, "dup.example", platform.ResZone)
-	if exitClass(err) != "ambiguous" || !strings.Contains(err.Error(), "p1/dup") || !strings.Contains(err.Error(), "p2/dup") ||
+	if exitClass(err) != "ambiguous" || !strings.Contains(err.Error(), "gcp/lab, project p1, zone dup") || !strings.Contains(err.Error(), "gcp/lab, project p2, zone dup") ||
 		!strings.Contains(err.Error(), "gcp dns ... --project <id>") || !strings.Contains(err.Error(), "<project>/<managed zone>") {
 		t.Fatalf("same DNS name in two projects = %v", err)
 	}
-	p := h.answer(prompttest.Label("p2/dup"))
+	p := h.answer(prompttest.Label("project p2"))
 	h.rt.Flags.NonInteractive = false
 	tg, err = h.rt.ResolveDomain(ctx, "dup.example", platform.ResZone)
 	if err != nil || tg.ResourceID != "p2/dup" {

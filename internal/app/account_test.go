@@ -210,7 +210,7 @@ func TestResolveDomainRoutesInsideOneProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(tgt.String(), "godaddy/proj (zone proj-shop.com)") {
+	if !strings.Contains(tgt.String(), "godaddy/proj") || tgt.Domain != "proj-shop.com" {
 		t.Errorf("Target.String() = %q", tgt.String())
 	}
 	recs, _, err := h.rt.ZoneRecords(ctx, tgt)
@@ -238,7 +238,7 @@ func TestResolveDomainRoutesInsideOneProfile(t *testing.T) {
 		t.Fatalf("same zone in both accounts of proj = %v, want *app.AmbiguousError", err)
 	}
 	joined := strings.Join(amb.Candidates, " | ")
-	if !strings.Contains(joined, "godaddy/proj (zone z-both-gd)") || !strings.Contains(joined, "namecom/proj (zone z-both-nc)") {
+	if !strings.Contains(joined, "godaddy/proj, zone z-both-gd") || !strings.Contains(joined, "namecom/proj, zone z-both-nc") {
 		t.Errorf("candidates = %v", amb.Candidates)
 	}
 	// Both candidates are in one profile: only --platform tells them apart.
@@ -1016,7 +1016,7 @@ func TestResolveDomainPlatformFlagPicksAccountInsideProfile(t *testing.T) {
 	h.seedZones("c", zone("z-both-c", "both.com"))
 	_, err := h.rt.ResolveDomain(ctx, "both.com", platform.ResZone)
 	var amb *app.AmbiguousError
-	if !errors.As(err, &amb) || strings.Join(amb.Candidates, " | ") != "godaddy/c (zone z-both-c) | godaddy/proj (zone z-both-gd)" {
+	if !errors.As(err, &amb) || strings.Join(amb.Candidates, " | ") != "godaddy/c, zone z-both-c | godaddy/proj, zone z-both-gd" {
 		t.Fatalf("--platform godaddy with two godaddy owners = %v", err)
 	}
 	if amb.Hint != "pass --profile <name> to choose" {

@@ -149,11 +149,13 @@ type Runtime struct {
 	// dueIndexed holds the accounts and kinds whose set, marked due, a
 	// lookup has indexed in this run, with the error of that indexing.
 	dueIndexed map[dueKey]error
+	// said holds the places the status lines of this run named (saidPlace).
+	said *saidLines
 }
 
 // New creates a Runtime; nothing is loaded until first use.
 func New(flags Flags, stdin io.Reader, stdout, stderr io.Writer) *Runtime {
-	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr}
+	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr, said: &saidLines{}}
 }
 
 // Init validates flags and loads config. Call once before running a command.
@@ -236,7 +238,9 @@ func (rt *Runtime) Verbosef(format string, args ...any) {
 // Control characters of the text (a name or comment from an instance or an
 // API) are escaped, so they cannot change what the terminal shows.
 func (rt *Runtime) Infof(format string, args ...any) {
-	fmt.Fprintln(rt.Stderr, output.Clean(fmt.Sprintf(format, args...)))
+	line := fmt.Sprintf(format, args...)
+	rt.said.add(line)
+	fmt.Fprintln(rt.Stderr, output.Clean(line))
 }
 
 // Prompt returns the line prompts on the runtime's streams, in the flow
@@ -953,7 +957,13 @@ func (e *AmbiguousError) Error() string {
 	if hint == "" {
 		hint = "pass --profile <name> to choose"
 	}
-	return fmt.Sprintf("ambiguous %s: candidates are %v; %s", e.What, e.Candidates, hint)
+	// Names read as a list by themselves; candidates of several words
+	// ("cloudflare/a, account Acme, zone z1") need a separator.
+	sep := " "
+	if slices.ContainsFunc(e.Candidates, func(c string) bool { return strings.Contains(c, " ") }) {
+		sep = "; "
+	}
+	return fmt.Sprintf("ambiguous %s: candidates are [%s]; %s", e.What, strings.Join(e.Candidates, sep), hint)
 }
 
 // Open creates an authenticated client for a profile's account on a platform.

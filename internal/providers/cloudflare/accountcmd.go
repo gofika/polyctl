@@ -320,18 +320,7 @@ func (b *accountBook) localName(ctx context.Context, id string) string {
 			return a.Name
 		}
 	}
-	if n := storedName(b.rt, b.profile, id); n != "" {
-		return n
-	}
-	if db, err := b.rt.DB(); err == nil {
-		rows, _ := db.List(ctx, inventory.Query{Platform: platform.Cloudflare, Profile: b.profile, Type: platform.ResZone})
-		for _, r := range rows {
-			if z := rowZone(r); zoneAccount(z) == id && zoneAccountName(z) != "" {
-				return zoneAccountName(z)
-			}
-		}
-	}
-	return ""
+	return knownNames(ctx, b.rt, b.profile)[id]
 }
 
 // name is localName, with the accounts of the credentials asked for a name

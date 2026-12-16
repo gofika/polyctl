@@ -118,15 +118,15 @@ var _ platform.OwnerAccounter = (*provider)(nil)
 // "token 1a2b3c4d" or "key abcd1234": the API does not say which customer
 // a credential belongs to, and the fingerprint of the token or the start
 // of the key is what tells two logins apart (auth status shows the same).
-func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, _ string, _ []byte) string {
+func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, _ string, _ []byte) platform.Owner {
 	prefix := meta[metaKeyPref]
 	if prefix == "" {
-		return ""
+		return platform.Owner{}
 	}
 	if storedMethod(meta[metaMethod]) == methodAPIKey {
-		return "key " + prefix
+		return platform.Owner{ID: "key " + prefix}
 	}
-	return "token " + prefix
+	return platform.Owner{ID: "token " + prefix}
 }
 
 func (*provider) ResourceTypes() []platform.ResourceType {

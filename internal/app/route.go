@@ -17,15 +17,63 @@ type Target struct {
 	Platform platform.ID           `json:"platform" yaml:"platform"`
 	Profile  string                `json:"profile" yaml:"profile"`
 	Type     platform.ResourceType `json:"resource_type" yaml:"resource_type"`
+	// Project, Account and AccountName are the account that holds the zone
+	// or the registered domain, as in platform.Target; empty when polyctl
+	// does not know it.
+	Project     string `json:"project,omitempty" yaml:"project,omitempty"`
+	Account     string `json:"account,omitempty" yaml:"account,omitempty"`
+	AccountName string `json:"account_name,omitempty" yaml:"account_name,omitempty"`
 	// ResourceID is the zone id (for zones) or the domain name (for domains).
 	ResourceID string `json:"resource_id" yaml:"resource_id"`
 	// Domain is the matched zone / registered domain name.
 	Domain string `json:"domain" yaml:"domain"`
+
+	showID bool // platform.Target.ShowID
 }
 
-// String renders "platform/profile (zone example.com)".
-func (t Target) String() string {
-	return fmt.Sprintf("%s/%s (%s %s)", t.Platform, t.Profile, t.Type, t.Domain)
+// Where is the place of t: the login with the account.
+func (t Target) Where() platform.Target {
+	return platform.Target{Platform: t.Platform, Profile: t.Profile, Project: t.Project, Account: t.Account, AccountName: t.AccountName, ShowID: t.showID}
+}
+
+// ReportTarget is the target of a change report about t.
+func (t Target) ReportTarget() platform.Target {
+	r := t.Where()
+	r.Domain = t.Domain
+	return r
+}
+
+// String names the place: "cloudflare/default, account Acme".
+func (t Target) String() string { return t.Where().String() }
+
+// Via is the place as the end of a message: "via cloudflare/default,
+// account Acme".
+func (t Target) Via() string { return t.Where().Via() }
+
+// targetAt is the routing target of a zone or registered domain of the
+// index that is at where.
+func targetAt(e inventory.IndexEntry, where platform.Target) *Target {
+	return &Target{Platform: e.Platform, Profile: e.Profile, Type: e.Type, Project: where.Project, Account: where.Account,
+		AccountName: where.AccountName, ResourceID: e.ResourceID, Domain: e.Domain, showID: where.ShowID}
+}
+
+// indexTarget is the routing target of an entry of the index, with the
+// account its inventory row names.
+func (rt *Runtime) indexTarget(ctx context.Context, e inventory.IndexEntry) *Target {
+	_, where := rt.indexRow(ctx, e)
+	return targetAt(e, where)
+}
+
+// indexRow is the inventory row behind an entry of the index, empty when
+// there is none, and the place it is at.
+func (rt *Runtime) indexRow(ctx context.Context, e inventory.IndexEntry) (inventory.Resource, platform.Target) {
+	var row inventory.Resource
+	if db, err := rt.DB(); err == nil {
+		if r, err := db.Get(ctx, inventory.Set{Platform: e.Platform, Profile: e.Profile, Type: e.Type}, e.Type, e.ResourceID); err == nil {
+			row = *r
+		}
+	}
+	return row, rt.LocateResource(ctx, e.Platform, e.Profile, e.Type, e.ResourceID, row)
 }
 
 // ErrDomainUnknown is returned when no profile owns the domain.
@@ -101,12 +149,29 @@ func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platfo
 			}
 		}
 		if len(owners) > 1 {
-			var names, labels []string
+			rows := make([]inventory.Resource, len(owners))
+			wheres := make([]platform.Target, len(owners))
+			placed := false
 			profiles, platforms := map[string]bool{}, map[platform.ID]bool{}
-			for _, o := range owners {
-				names = append(names, fmt.Sprintf("%s/%s (%s %s)", o.Platform, o.Profile, o.Type, o.ResourceID))
-				labels = append(labels, prompt.Cells(string(o.Platform)+"/"+o.Profile, string(o.Type), o.Domain, "id "+o.ResourceID))
+			for i, o := range owners {
+				rows[i], wheres[i] = rt.indexRow(ctx, o)
+				// What chooses is the account: its id is always there.
+				wheres[i].ShowID = true
+				placed = placed || wheres[i].Holder() != ""
 				profiles[o.Profile], platforms[o.Platform] = true, true
+			}
+			names, labels := make([]string, len(owners)), make([]string, len(owners))
+			for i, o := range owners {
+				id := o.ResourceID
+				if p := wheres[i].Project; p != "" {
+					id = strings.TrimPrefix(id, p+"/")
+				}
+				names[i] = fmt.Sprintf("%s, %s %s", wheres[i], o.Type, id)
+				cells := []string{wheres[i].Login()}
+				if placed {
+					cells = append(cells, wheres[i].Holder())
+				}
+				labels[i] = prompt.Cells(append(cells, string(o.Type), o.Domain, "id "+id)...)
 			}
 			// Name only the flags that actually narrow the candidates down.
 			var hint string
@@ -131,32 +196,30 @@ func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platfo
 							hint = v
 						}
 					}
-					// And what each of them is, beyond its id (the account
-					// of a Cloudflare zone).
-					// The options show those facts in cells of their own,
-					// and only when every owner has them: a list mixing
-					// them with the default cells would put different
-					// facts in one column.
+					// And what each of them is, beyond its id (the status
+					// of a Cloudflare zone). The options show those facts
+					// in cells of their own, and only when every owner has
+					// them: a list mixing them with the default cells
+					// would put different facts in one column.
 					if d, ok := prov.(platform.OwnerDescriber); ok {
 						cd, _ := prov.(platform.OwnerCellDescriber)
 						described := make([]string, len(owners))
 						complete := true
 						for i, o := range owners {
-							row, err := db.Get(ctx, inventory.Set{Platform: o.Platform, Profile: o.Profile, Type: o.Type}, o.Type, o.ResourceID)
-							if err != nil {
-								complete = false
-								continue
+							row := rows[i]
+							v := ""
+							if row.ID != "" {
+								v = d.DescribeOwner(o.Type, row.ID, row.ParentID, row.Data)
 							}
-							v := d.DescribeOwner(o.Type, row.ID, row.ParentID, row.Data)
 							if v == "" {
 								complete = false
 								continue
 							}
-							names[i] = fmt.Sprintf("%s/%s %s", o.Platform, o.Profile, v)
-							described[i] = prompt.Cells(string(o.Platform)+"/"+o.Profile, v)
+							names[i] = fmt.Sprintf("%s, %s", wheres[i], v)
+							described[i] = prompt.Cells(wheres[i].Login(), wheres[i].Holder(), v)
 							if cd != nil {
 								if cells := cd.OwnerCells(o.Type, row.ID, row.ParentID, row.Data); len(cells) > 0 {
-									described[i] = prompt.Cells(append([]string{string(o.Platform) + "/" + o.Profile}, cells...)...)
+									described[i] = prompt.Cells(append([]string{wheres[i].Login()}, cells...)...)
 								}
 							}
 						}
@@ -179,8 +242,7 @@ func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platfo
 			}
 			owners = owners[i : i+1]
 		}
-		o := owners[0]
-		return &Target{Platform: o.Platform, Profile: o.Profile, Type: o.Type, ResourceID: o.ResourceID, Domain: o.Domain}, nil
+		return rt.indexTarget(ctx, owners[0]), nil
 	}
 
 	notFound := func() error {
@@ -571,7 +633,7 @@ func (rt *Runtime) EntryAccounts(ctx context.Context, entries []inventory.IndexE
 			meta = a.Metadata
 		}
 		r := rows[key{e.Platform, e.Profile, e.Type, e.ResourceID}]
-		out[i].Account = strings.TrimSpace(namer.OwnerAccount(meta, e.Type, e.ResourceID, r.ParentID, r.Data))
+		out[i].Account = strings.TrimSpace(namer.OwnerAccount(meta, e.Type, e.ResourceID, r.ParentID, r.Data).String())
 	}
 	return out, nil
 }

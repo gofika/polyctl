@@ -869,7 +869,7 @@ func TestDNSPlatformFlagPicksAccountInsideProfile(t *testing.T) {
 	if code != ExitAmbiguous {
 		t.Fatalf("dns list without --platform: exit %d, want %d (stderr %q)", code, ExitAmbiguous, stderr)
 	}
-	for _, want := range []string{p1 + "/a (zone z-" + zoneName + ")", p2 + "/a (zone z-" + zoneName + ")", "pass --platform <platform> to choose"} {
+	for _, want := range []string{p1 + "/a, account acct-a, zone z-" + zoneName, p2 + "/a, account acct-a2, zone z-" + zoneName, "pass --platform <platform> to choose"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr lacks %q: %q", want, stderr)
 		}
@@ -933,7 +933,7 @@ func TestDNSPlatformFlagPicksAccountInsideProfile(t *testing.T) {
 	// --platform given, --profile is what is left to choose.
 	seedZone(t, dir, config.AccountRef{Profile: "b", Platform: fakePlatform2}, zoneName)
 	code, _, stderr = mainRun(cfgPath, "dns", "list", zoneName, "--offline")
-	if code != ExitAmbiguous || !strings.Contains(stderr, "pass --profile <name> and/or --platform <platform> to choose") || !strings.Contains(stderr, p2+"/b (zone z-"+zoneName+")") {
+	if code != ExitAmbiguous || !strings.Contains(stderr, "pass --profile <name> and/or --platform <platform> to choose") || !strings.Contains(stderr, p2+"/b, account acct-b, zone z-"+zoneName) {
 		t.Errorf("three owners: exit %d (stderr %q)", code, stderr)
 	}
 	code, _, stderr = mainRun(cfgPath, "dns", "list", zoneName, "--offline", "--platform", p2)
@@ -978,7 +978,7 @@ func TestDomainPlatformFlag(t *testing.T) {
 	// Registrar lookups are ambiguous inside profile a until --platform is given.
 	code, _, stderr = mainRun(cfgPath, "domain", "ns", "get", "both.example", "--offline")
 	if code != ExitAmbiguous || !strings.Contains(stderr, "pass --platform <platform> to choose") || strings.Contains(stderr, "--profile") ||
-		!strings.Contains(stderr, p1+"/a (domain both.example)") || !strings.Contains(stderr, p2+"/a (domain both.example)") {
+		!strings.Contains(stderr, p1+"/a, account acct-a, domain both.example") || !strings.Contains(stderr, p2+"/a, account acct-a2, domain both.example") {
 		t.Errorf("domain ns get without --platform: exit %d (stderr %q)", code, stderr)
 	}
 	for _, id := range []string{p1, p2} {

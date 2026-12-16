@@ -180,7 +180,7 @@ func TestResolveDomainLongestMatch(t *testing.T) {
 			t.Errorf("profile %s synced %d times, want 0", p, n)
 		}
 	}
-	if tgt, _ := h.rt.ResolveDomain(ctx, "www.example.com", platform.ResZone); tgt != nil && !strings.Contains(tgt.String(), "namecom/a (zone example.com)") {
+	if tgt, _ := h.rt.ResolveDomain(ctx, "www.example.com", platform.ResZone); tgt != nil && (tgt.String() != "namecom/a" || tgt.Domain != "example.com") {
 		t.Errorf("Target.String() = %q", tgt.String())
 	}
 }
@@ -194,7 +194,7 @@ func TestResolveDomainAmbiguous(t *testing.T) {
 	if !errors.As(err, &amb) {
 		t.Fatalf("ResolveDomain(shared.com) = %v, want *app.AmbiguousError", err)
 	}
-	if len(amb.Candidates) != 2 || amb.Candidates[0] != "namecom/a (zone z-shared-a)" || amb.Candidates[1] != "namecom/b (zone z-shared-b)" {
+	if len(amb.Candidates) != 2 || amb.Candidates[0] != "namecom/a, zone z-shared-a" || amb.Candidates[1] != "namecom/b, zone z-shared-b" {
 		t.Errorf("candidates = %v", amb.Candidates)
 	}
 	// Both candidates are on one platform: only --profile tells them apart.
@@ -821,7 +821,7 @@ func TestResolveDomainSameProfileDuplicateZonesAmbiguous(t *testing.T) {
 	if !errors.As(err, &amb) {
 		t.Fatalf("two zones of one profile must be ambiguous, got %v", err)
 	}
-	if len(amb.Candidates) != 2 || amb.Candidates[0] != "namecom/a (zone z-dup-1)" || amb.Candidates[1] != "namecom/a (zone z-dup-2)" {
+	if len(amb.Candidates) != 2 || amb.Candidates[0] != "namecom/a, zone z-dup-1" || amb.Candidates[1] != "namecom/a, zone z-dup-2" {
 		t.Errorf("candidates = %v", amb.Candidates)
 	}
 	// Neither flag can tell two zones of one account apart.

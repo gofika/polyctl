@@ -77,21 +77,6 @@ type Change struct {
 	Attrs map[string]string `json:"attrs,omitempty" yaml:"attrs,omitempty"`
 }
 
-// Target names the account (and, where it matters, the region or zone) a
-// change report is about.
-type Target struct {
-	Platform ID     `json:"platform" yaml:"platform"`
-	Profile  string `json:"profile" yaml:"profile"`
-	// Project is the Google Cloud project of the change.
-	Project string `json:"project,omitempty" yaml:"project,omitempty"`
-	// Account is the account of the change, for a login that covers
-	// several (the AWS account id of an AWS profile login).
-	Account string `json:"account,omitempty" yaml:"account,omitempty"`
-	Region  string `json:"region,omitempty" yaml:"region,omitempty"`
-	Zone    string `json:"zone,omitempty" yaml:"zone,omitempty"`
-	Domain  string `json:"domain,omitempty" yaml:"domain,omitempty"`
-}
-
 // Report is the result of a write command: what it changed, or in a dry
 // run what it would change. It is the json / yaml shape of every ensure
 // command and of every write command run with --dry-run.

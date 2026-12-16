@@ -426,11 +426,8 @@ type apiZone struct {
 	Paused      bool     `json:"paused"`
 	Type        string   `json:"type,omitempty"`
 	NameServers []string `json:"name_servers"`
-	Account     struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-	} `json:"account"`
-	Plan struct {
+	Account     account  `json:"account"`
+	Plan        struct {
 		Name     string `json:"name"`
 		LegacyID string `json:"legacy_id,omitempty"`
 	} `json:"plan"`
@@ -485,7 +482,7 @@ func (a *api) findZone(ctx context.Context, idOrName string) (*apiZone, error) {
 		}
 		held := make([]string, 0, len(zs))
 		for _, z := range zs {
-			held = append(held, fmt.Sprintf("%s in account %s", z.ID, accountLabel(z.Account.ID, z.Account.Name)))
+			held = append(held, fmt.Sprintf("%s in account %s", z.ID, z.Account.owner().Full()))
 		}
 		return nil, fmt.Errorf("%w: zone %s is held by %d of the enabled accounts of this login (%s): name it by its zone id, or use the cloudflare commands with --account <id or name>",
 			platform.ErrAmbiguous, name, len(zs), strings.Join(held, ", "))
@@ -500,16 +497,8 @@ func (a *api) findZone(ctx context.Context, idOrName string) (*apiZone, error) {
 	return z, nil
 }
 
-// accountLabel names an account in a message: "id (name)", or the id.
-func accountLabel(id, name string) string {
-	switch {
-	case id == "":
-		return "(unknown)"
-	case name == "":
-		return id
-	}
-	return id + " (" + name + ")"
-}
+// owner is the account as messages name it.
+func (a account) owner() platform.Owner { return platform.Owner{ID: a.ID, Name: a.Name} }
 
 func toZone(z apiZone) platform.Zone {
 	extra := map[string]any{
