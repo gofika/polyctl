@@ -566,6 +566,16 @@ func RecordUpdateNote(p ID, old, updated Record) string {
 		proxied := func(r Record) string { return strconv.FormatBool(r.Proxied != nil && *r.Proxied) }
 		add("proxied", proxied(old), proxied(updated))
 	}
+	if p == Aliyun {
+		// The resolution line: an answer without one is of the default line.
+		line := func(r Record) string {
+			if l, _ := r.Extra["line"].(string); l != "" {
+				return l
+			}
+			return "default"
+		}
+		add("line", line(old), line(updated))
+	}
 	comment := func(r Record) string {
 		c, _ := r.Extra["comment"].(string)
 		return strconv.Quote(c)

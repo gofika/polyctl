@@ -22,6 +22,7 @@ func TestRecordUpdateNote(t *testing.T) {
 		{"name and priority", NameCom, mx, with(mx, func(r *Record) { r.Name, r.Priority = "m.example.com", &twenty }),
 			"name example.com -> m.example.com, priority 10 -> 20"},
 		{"the comment", Cloudflare, a, with(a, func(r *Record) { r.Extra = map[string]any{"comment": "web"} }), `comment "" -> "web"`},
+		{"the resolution line", Aliyun, a, with(a, func(r *Record) { r.Extra = map[string]any{"line": "telecom"} }), "line default -> telecom"},
 	} {
 		if got := RecordUpdateNote(c.p, c.old, c.new); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
