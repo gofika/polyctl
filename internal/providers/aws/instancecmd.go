@@ -47,7 +47,7 @@ func (l *locatedInstance) name() string {
 func (l *locatedInstance) resource() string { return "instance/" + l.name() }
 
 func (l *locatedInstance) target() platform.Target {
-	return l.c.at(l.profile, l.region)
+	return l.c.reportAt(context.Background(), l.profile, l.region)
 }
 
 // where names the place of the instance for messages.
@@ -861,7 +861,7 @@ A name that an instance of the region already has is refused.`,
 			if region, err = newRegion(ctx, rt, c, prof.Name, region, platform.ResInstance, "instance"); err != nil {
 				return err
 			}
-			target := c.at(prof.Name, region)
+			target := c.reportAt(ctx, prof.Name, region)
 
 			if name == "" {
 				if name, err = rt.AskInput("<name>", "Name of the new instance", "", func(s string) error {

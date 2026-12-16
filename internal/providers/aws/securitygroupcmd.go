@@ -56,7 +56,7 @@ type sgScope struct {
 }
 
 func (s *sgScope) target() platform.Target {
-	return s.c.at(s.profile, s.region)
+	return s.c.reportAt(context.Background(), s.profile, s.region)
 }
 
 func (s *sgScope) where() string { return s.target().String() }

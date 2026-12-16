@@ -24,6 +24,16 @@ func (c *client) at(profile, region string) platform.Target {
 	return t
 }
 
+// reportAt is at for the target of a change: a login that covers one
+// account and does not record it (keys entered by hand) asks sts once, so
+// that the report and its json always have the account.
+func (c *client) reportAt(ctx context.Context, profile, region string) platform.Target {
+	if c != nil && !c.multi() {
+		c.ownerAccount(ctx)
+	}
+	return c.at(profile, region)
+}
+
 // knownAccount is ownerAccount without a request: "" while the account is
 // not known.
 func (c *client) knownAccount() string {

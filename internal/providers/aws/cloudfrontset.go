@@ -795,7 +795,7 @@ func (l *locatedDist) waitDeployed(ctx context.Context, rt *app.Runtime, name st
 }
 
 func (l *locatedDist) target() platform.Target {
-	t := l.c.at(l.profile, "")
+	t := l.c.reportAt(context.Background(), l.profile, "")
 	if t.Account == "" {
 		t.Account = l.d.Account
 	}

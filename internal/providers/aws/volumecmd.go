@@ -81,7 +81,7 @@ func (l *locatedVolume) id() string       { return awssdk.ToString(l.vol.VolumeI
 func (l *locatedVolume) state() string    { return string(l.vol.State) }
 func (l *locatedVolume) resource() string { return "volume/" + l.id() }
 func (l *locatedVolume) target() platform.Target {
-	return l.c.at(l.profile, l.region)
+	return l.c.reportAt(context.Background(), l.profile, l.region)
 }
 
 // reread reads the volume again; on failure it is kept as known.
@@ -963,7 +963,7 @@ tag; a name that a volume of the region already has is refused.`,
 					return err
 				}
 			}
-			target := c.at(profile, region)
+			target := c.reportAt(ctx, profile, region)
 			sizeSet := cmd.Flags().Changed("size")
 			if snapshot == "" && size <= 0 {
 				// The interactive flow: a completed snapshot of the region,

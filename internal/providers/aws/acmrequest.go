@@ -187,7 +187,7 @@ it through them. On Cloudflare they must not be proxied.`),
 				return err
 			}
 			region = c.regionOr(region)
-			target := c.at(profile, region)
+			target := c.reportAt(ctx, profile, region)
 			target.Domain = domain
 			resource := "certificate/" + domain
 			desc := strings.Join(append([]string{primary}, names...), ", ") + "; " + alg + "; DNS"

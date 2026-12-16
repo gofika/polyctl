@@ -96,7 +96,7 @@ func (l *locatedDB) status() string   { return awssdk.ToString(l.db.DBInstanceSt
 func (l *locatedDB) class() string    { return awssdk.ToString(l.db.DBInstanceClass) }
 func (l *locatedDB) resource() string { return "db-instance/" + l.id() }
 func (l *locatedDB) target() platform.Target {
-	return l.c.at(l.profile, l.region)
+	return l.c.reportAt(context.Background(), l.profile, l.region)
 }
 
 // where names the place of the instance for messages.
@@ -994,7 +994,7 @@ the wait runs out of time, the instance is kept.`),
 			if spec.SubnetGroup == "" && len(spec.SecurityGroups) == 0 && spec.ParameterGroup == "" {
 				rt.Infof("note: no subnet group, security group or parameter group given: AWS uses the default VPC with its default subnet group and security group")
 			}
-			target := c.at(profile, region)
+			target := c.reportAt(ctx, profile, region)
 			resource := "db-instance/" + id
 			detail := fmt.Sprintf("mysql %s %s %dGB %s az=%s", version, spec.Class, size, spec.StorageType, az)
 			changes := []platform.Change{{Resource: resource, Action: platform.Created, ID: id, Detail: detail,
