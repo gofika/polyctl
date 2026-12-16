@@ -203,7 +203,7 @@ An expired certificate is refused.`),
 				return err
 			}
 			region = c.regionOr(region)
-			target := c.at(profile, region)
+			target := c.reportAt(ctx, profile, region)
 			target.Domain = domain
 			resource := "certificate/" + domain
 			serial := b.Serial

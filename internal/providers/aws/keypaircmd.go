@@ -245,7 +245,7 @@ To reuse the key pair that already holds a key, use "key-pair ensure".`,
 			if region == "" {
 				region = c.region
 			}
-			target := c.at(prof.Name, region)
+			target := c.reportAt(cmd.Context(), prof.Name, region)
 			if key == nil || name == "" {
 				var reuse *platform.KeyPair
 				if key, name, reuse, err = askImport(cmd.Context(), rt, c, region, &keys, key, name); err != nil {
@@ -364,7 +364,7 @@ fails.`),
 			if region == "" {
 				region = c.region
 			}
-			target := c.at(prof.Name, region)
+			target := c.reportAt(cmd.Context(), prof.Name, region)
 			lister := &keyPairLister{c: c, region: region}
 			if in.Key != nil && in.Name != "" {
 				// The key pair named on the command line must hold the key

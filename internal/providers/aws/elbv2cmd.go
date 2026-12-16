@@ -83,7 +83,7 @@ type lbScope struct {
 }
 
 func (s *lbScope) target() platform.Target {
-	return s.c.at(s.profile, s.region)
+	return s.c.reportAt(context.Background(), s.profile, s.region)
 }
 
 func (s *lbScope) where() string { return s.target().String() }

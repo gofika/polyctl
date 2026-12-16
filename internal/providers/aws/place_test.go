@@ -9,6 +9,7 @@ import (
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/aws/aws-sdk-go-v2/service/route53domains"
 	r53dtypes "github.com/aws/aws-sdk-go-v2/service/route53domains/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/gofika/polyctl/internal/app"
 )
@@ -83,6 +84,40 @@ func TestRecordMessagesNameTheAccount(t *testing.T) {
 		}
 		if got := h.stdout.String(); !strings.Contains(got, `"account": "`+acctMain+`"`) {
 			t.Errorf("%v: no account in %s", tc.args, got)
+		}
+	}
+}
+
+// A login with keys entered by hand does not record its account: the
+// target of a change has it all the same, asked once from sts.
+func TestReportNamesTheAccountOfKeys(t *testing.T) {
+	for _, args := range [][]string{
+		{"ec2", "security-group", "delete", "old"},
+		{"ec2", "instance", "stop", "web"},
+		{"ec2", "volume", "delete", "vol-0777"},
+		{"rds", "instance", "stop", "db1"},
+		{"ec2", "key-pair", "ensure", "laptop"},
+		{"acm", "certificate", "request", "new.example.com", "--no-wait"},
+	} {
+		for _, dry := range []bool{true, false} {
+			h := newAWSHarness(t, app.Flags{Yes: true, DryRun: dry}, nil)
+			who := &fakeSTS{out: &sts.GetCallerIdentityOutput{Account: awssdk.String(fakeAccountID)}}
+			newSTS = func(awssdk.Config) stsAPI { return who }
+			h.add("ap-east-1", &fakeKeyPair{name: "laptop", id: "key-1"})
+			h.addSG("ap-east-1", &fakeSG{id: "sg-0old", name: "old"})
+			h.addInstance("ap-east-1", running("i-0aaaaaaaaaaaaaaa1", "web"))
+			h.addVolume("ap-east-1", &fakeVol{id: "vol-0777", name: "old-data", size: 8, typ: "gp3", state: "available"})
+			h.addDB("ap-east-1", "db1", "available")
+			if err := h.run(args...); err != nil {
+				t.Errorf("%v: %v", args, err)
+				continue
+			}
+			if at := h.report().Target; at.Account != fakeAccountID || at.Profile != "lab" {
+				t.Errorf("%v (dry run %v): target %+v", args, dry, at)
+			}
+			if got := h.stderr.String(); strings.Contains(got, "aws/lab") && !strings.Contains(got, "aws/lab, account "+fakeAccountID) {
+				t.Errorf("%v: stderr %q", args, got)
+			}
 		}
 	}
 }
