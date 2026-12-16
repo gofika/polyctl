@@ -224,7 +224,7 @@ func bucketArgs(ctx context.Context, rt *app.Runtime, args []string) ([]string, 
 	for _, r := range found {
 		account := ""
 		if len(accounts[r.Profile]) > 1 {
-			account = "account " + r.AccountID
+			account = rowTarget(ctx, rt, r).Holder()
 		}
 		label := prompt.Cells(r.Name, "cloudflare/"+r.Profile, account)
 		value := r.Name

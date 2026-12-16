@@ -153,3 +153,49 @@ func TestPlaceOfAccountsWithoutATellingName(t *testing.T) {
 		}
 	}
 }
+
+// The R2 domain commands name the account of the bucket in the line that
+// says where the bucket is, and not again in what they did.
+func TestR2CommandsNameTheAccount(t *testing.T) {
+	const bucket = "bucket media via cloudflare/both, account Beta"
+	for _, c := range []struct {
+		name  string
+		bound bool
+		args  []string
+		want  string
+	}{
+		{"attach", false, []string{"attach", "media", "cdn.example.net"}, "bound cdn.example.net to bucket media (enabled=true zone=example.net)\n"},
+		{"attach, dry run", false, []string{"attach", "media", "cdn.example.net", "--dry-run"}, "dry run: would create r2/media/domain/cdn.example.net (enabled=true zone=example.net)\n"},
+		{"update", true, []string{"update", "media", "cdn.example.net", "--min-tls", "1.2"}, "updated custom domain cdn.example.net of bucket media: min_tls - -> 1.2\n"},
+		{"ensure", true, []string{"ensure", "media", "cdn.example.net"}, bucket},
+		{"detach", true, []string{"detach", "media", "cdn.example.net", "--yes"}, "unbound cdn.example.net from bucket media\n"},
+		{"get", true, []string{"get", "media", "cdn.example.net"}, bucket},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, format := range []string{"", "json", "yaml"} {
+				e := newR2Env(t)
+				e.f.accounts["acc2"].buckets = []string{"media"}
+				if c.bound {
+					e.f.bind("acc2", "media", "cdn.example.net", "zone-beta", true, "")
+				}
+				e.loginBoth("acc1")
+				args := append([]string{"cloudflare", "r2", "domain"}, append(c.args, "--profile", "both")...)
+				if format != "" {
+					args = append(args, "-o", format)
+				}
+				code, stdout, stderr := e.run(args...)
+				if code != cli.ExitOK {
+					t.Fatalf("exit %d, %s%s", code, stdout, stderr)
+				}
+				if format != "" {
+					heldIn(t, c.name, stdout, format, "acc2", "Beta")
+					continue
+				}
+				places(t, c.name, stderr, bucket)
+				if !strings.Contains(stderr, c.want) {
+					t.Errorf("lacks %q:\n%s", c.want, stderr)
+				}
+			}
+		})
+	}
+}

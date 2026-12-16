@@ -27,7 +27,7 @@ func TestOptionLabelsKeepTheirCells(t *testing.T) {
 		{"owner of a domain without a status or an account name",
 			prompt.Cells(append([]string{"cloudflare/work"}, (&provider{}).OwnerCells(platform.ResZone, "z1", "acc1", []byte(`{}`))...)...),
 			"cloudflare/work  -  -  account acc1  z1"},
-		{"ambiguous bucket", (&r2Acct{profile: "work", account: "acc1"}).candCells(), "cloudflare/work  account acc1"},
+		{"ambiguous bucket", (&r2Acct{account: "acc1", at: platform.Target{Platform: platform.Cloudflare, Profile: "work", AccountName: "Acme"}}).candCells(), "cloudflare/work  Acme  account acc1"},
 		{"custom domain", bucketDomainLabel(r2CustomDomain{Domain: "cdn.example.com", Enabled: true, MinTLS: "1.2", ZoneName: "example.com"}),
 			"cdn.example.com  enabled  tls 1.2  zone example.com"},
 		{"custom domain without a minimum TLS version", bucketDomainLabel(r2CustomDomain{Domain: "cdn.example.com", ZoneName: "example.com"}),

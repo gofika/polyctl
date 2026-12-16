@@ -923,7 +923,7 @@ func TestR2BucketListSeveralAccounts(t *testing.T) {
 	if code != cli.ExitOK || !strings.HasPrefix(stdout, "ACCOUNT  BUCKET") || !strings.Contains(stderr, "4 buckets in 2 accounts, profile both\n") {
 		t.Fatalf("bucket list: exit %d, %s%s", code, stdout, stderr)
 	}
-	for _, want := range [][]string{{"acc1", "assets"}, {"acc2", "assets"}, {"acc1", "logs"}, {"acc2", "media"}} {
+	for _, want := range [][]string{{"Acme", "assets"}, {"Beta", "assets"}, {"Acme", "logs"}, {"Beta", "media"}} {
 		found := false
 		for _, line := range strings.Split(stdout, "\n") {
 			found = found || reflect.DeepEqual(strings.Fields(line)[:min(2, len(strings.Fields(line)))], want)
@@ -939,7 +939,7 @@ func TestR2BucketListSeveralAccounts(t *testing.T) {
 	// reads each bucket in its own account.
 	e.f.reset()
 	code, stdout, stderr = e.run("cloudflare", "r2", "bucket", "list", "--profile", "both", "--account", "acc2")
-	if code != cli.ExitOK || !strings.HasPrefix(stdout, "BUCKET  CREATED\n") || !strings.Contains(stderr, ", account acc2, profile both\n") || strings.Contains(stdout, "logs") || !strings.Contains(stdout, "media") || len(e.f.requests) != 0 {
+	if code != cli.ExitOK || !strings.HasPrefix(stdout, "BUCKET  CREATED\n") || !strings.Contains(stderr, ", account Beta, profile both\n") || strings.Contains(stdout, "logs") || !strings.Contains(stdout, "media") || len(e.f.requests) != 0 {
 		t.Errorf("--account acc2: exit %d, %s%s, requests %v", code, stdout, stderr, e.f.requests)
 	}
 	code, stdout, stderr = e.run("cloudflare", "r2", "bucket", "list", "--profile", "both", "--account", "Beta", "--wide", "-o", "json")
@@ -1004,7 +1004,7 @@ func TestR2BucketNameInTwoAccounts(t *testing.T) {
 		if code != cli.ExitAmbiguous {
 			t.Fatalf("synced %t: exit %d, %s", sync, code, stderr)
 		}
-		for _, want := range []string{"cloudflare/both, account acc1", "cloudflare/both, account acc2", "pass --account <id or name> to choose"} {
+		for _, want := range []string{"cloudflare/both, account Acme (acc1)", "cloudflare/both, account Beta (acc2)", "pass --account <id or name> to choose"} {
 			if !strings.Contains(stderr, want) {
 				t.Errorf("synced %t: the ambiguity lacks %q: %s", sync, want, stderr)
 			}
@@ -1017,7 +1017,7 @@ func TestR2BucketNameInTwoAccounts(t *testing.T) {
 	e.f.reset()
 	code, stdout, stderr := e.run("cloudflare", "r2", "domain", "list", "assets", "--profile", "both", "--account", "acc2", "-o", "json")
 	if code != cli.ExitOK || !strings.Contains(stdout, "cdn.example.net") || !strings.Contains(stdout, `"account_id": "acc2"`) ||
-		!strings.Contains(stderr, "bucket assets via account acc2 of cloudflare/both") || e.f.count("GET /accounts/acc2/r2/buckets?") != 0 {
+		!strings.Contains(stderr, "bucket assets via cloudflare/both, account Beta\n") || e.f.count("GET /accounts/acc2/r2/buckets?") != 0 {
 		t.Errorf("--account acc2: exit %d, %s%s, requests %v", code, stdout, stderr, e.f.requests)
 	}
 	code, stdout, stderr = e.run("cloudflare", "r2", "domain", "list", "assets", "--profile", "both", "--account", "acc1", "-o", "json")
@@ -1036,7 +1036,7 @@ func TestR2BucketNameInTwoAccounts(t *testing.T) {
 		t.Errorf("pick: exit %d, %s%s", code, stdout, stderr)
 	}
 	if a := p.Find(`Ambiguous R2 bucket "assets" (several accounts hold a bucket of that name); use which one?`); a == nil || len(a.Options) != 2 ||
-		!strings.Contains(prompttest.Labels(a.Options), "cloudflare/both  account acc1") {
+		!strings.Contains(prompttest.Labels(a.Options), "cloudflare/both  Acme  account acc1") {
 		t.Errorf("questions asked: %v", p.Titles())
 	}
 	p.Done()
@@ -1047,7 +1047,7 @@ func TestR2BucketNameInTwoAccounts(t *testing.T) {
 	if code != cli.ExitOK || !strings.Contains(stdout, "cdn.example.net") {
 		t.Errorf("pick without a name: exit %d, %s%s", code, stdout, stderr)
 	}
-	if a := p.Find("R2 bucket"); a == nil || prompttest.Values(a.Options) != "acc1/assets acc2/assets" || !strings.Contains(prompttest.Labels(a.Options), "assets  cloudflare/both  account acc2") {
+	if a := p.Find("R2 bucket"); a == nil || prompttest.Values(a.Options) != "acc1/assets acc2/assets" || !strings.Contains(prompttest.Labels(a.Options), "assets  cloudflare/both  account Beta") {
 		t.Errorf("bucket options: %v", p.Titles())
 	}
 	p.Done()
@@ -1062,7 +1062,7 @@ func TestR2DomainInTheSecondAccount(t *testing.T) {
 	e.loginBoth("acc1")
 
 	code, _, stderr := e.run("cloudflare", "r2", "domain", "list", "media", "--profile", "both")
-	if code != cli.ExitOK || !strings.Contains(stderr, "bucket media via account acc2 of cloudflare/both") || e.f.count("GET /accounts/acc2/r2/buckets?") != 1 {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bucket media via cloudflare/both, account Beta\n") || e.f.count("GET /accounts/acc2/r2/buckets?") != 1 {
 		t.Fatalf("live: exit %d, %s, requests %v", code, stderr, e.f.requests)
 	}
 	if code, _, stderr := e.run("sync", "--profile", "both", "--platform", "cloudflare", "--type", "r2_bucket"); code != cli.ExitOK {
@@ -1070,25 +1070,25 @@ func TestR2DomainInTheSecondAccount(t *testing.T) {
 	}
 	e.f.reset()
 	code, _, stderr = e.run("cloudflare", "r2", "domain", "list", "media", "--profile", "both")
-	if code != cli.ExitOK || !strings.Contains(stderr, "bucket media via account acc2 of cloudflare/both (local inventory)") || e.f.count("GET /accounts/acc1/r2/buckets?")+e.f.count("GET /accounts/acc2/r2/buckets?") != 0 {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bucket media via cloudflare/both, account Beta (local inventory)") || e.f.count("GET /accounts/acc1/r2/buckets?")+e.f.count("GET /accounts/acc2/r2/buckets?") != 0 {
 		t.Errorf("inventory: exit %d, %s, requests %v", code, stderr, e.f.requests)
 	}
 	// A bucket of neither account: the accounts searched are named.
 	code, _, stderr = e.run("cloudflare", "r2", "domain", "list", "nosuch", "--profile", "both")
-	if code != cli.ExitNotFound || !strings.Contains(stderr, "bucket nosuch not found in the enabled accounts of cloudflare/both (acc1, acc2)") {
+	if code != cli.ExitNotFound || !strings.Contains(stderr, "bucket nosuch not found in the enabled accounts of cloudflare/both (Acme, Beta)") {
 		t.Errorf("missing bucket: exit %d, %s", code, stderr)
 	}
 	// An account without R2 is skipped and named.
 	e.f.accounts["acc1"].r2Disabled = true
 	code, _, stderr = e.run("cloudflare", "r2", "domain", "list", "nosuch", "--profile", "both")
-	if code != cli.ExitNotFound || !strings.Contains(stderr, "these accounts were skipped: both account acc1 (R2 is not enabled)") {
+	if code != cli.ExitNotFound || !strings.Contains(stderr, "these accounts were skipped: cloudflare/both, account Acme (R2 is not enabled)") {
 		t.Errorf("missing bucket, acc1 without R2: exit %d, %s", code, stderr)
 	}
 	e.f.accounts["acc1"].r2Disabled = false
 
 	// The zone of a binding is one of the account of the bucket.
 	code, stdout, stderr := e.run("cloudflare", "r2", "domain", "attach", "media", "cdn.example.net", "--profile", "both", "-o", "json")
-	if code != cli.ExitOK || !strings.Contains(stderr, "bound cdn.example.net to bucket media via account acc2 of cloudflare/both") {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bound cdn.example.net to bucket media (enabled=true zone=example.net)") {
 		t.Fatalf("attach: exit %d, %s%s", code, stdout, stderr)
 	}
 	if body := e.f.body("POST /accounts/acc2/r2/buckets/media/domains/custom"); body["zoneId"] != "zone-beta" {
@@ -1099,7 +1099,7 @@ func TestR2DomainInTheSecondAccount(t *testing.T) {
 	}
 	// A zone of the other account does not hold the domain of the bucket.
 	code, _, stderr = e.run("cloudflare", "r2", "domain", "attach", "media", "cdn.example.com", "--profile", "both")
-	if code != cli.ExitNotFound || !strings.Contains(stderr, "no zone for cdn.example.com found in account acc2 of cloudflare/both") {
+	if code != cli.ExitNotFound || !strings.Contains(stderr, "no zone for cdn.example.com found in cloudflare/both, account Beta") {
 		t.Errorf("zone of the other account: exit %d, %s", code, stderr)
 	}
 	code, _, stderr = e.run("cloudflare", "r2", "domain", "detach", "media", "cdn.example.net", "--profile", "both", "--yes")
@@ -1114,7 +1114,7 @@ func TestR2DomainInTheSecondAccount(t *testing.T) {
 		t.Errorf("disabled account without --account: exit %d, %s", code, stderr)
 	}
 	code, _, stderr = e.run("cloudflare", "r2", "domain", "attach", "media", "cdn.example.net", "--profile", "both", "--account", "acc2")
-	if code != cli.ExitOK || !strings.Contains(stderr, "via account acc2 of cloudflare/both") {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bucket media via cloudflare/both, account Beta\n") {
 		t.Fatalf("attach in a disabled account: exit %d, %s", code, stderr)
 	}
 	for _, r := range e.cachedRecords("cdn.example.net") {
@@ -1163,7 +1163,7 @@ func TestR2LoginWithoutAnAccount(t *testing.T) {
 		t.Errorf("bucket list: exit %d, %s%s", code, stdout, stderr)
 	}
 	code, stdout, stderr = e.run("cloudflare", "r2", "domain", "list", "media", "--profile", "both")
-	if code != cli.ExitOK || !strings.Contains(stdout, "cdn.example.net") || !strings.Contains(stderr, "bucket media via account acc2 of cloudflare/both") {
+	if code != cli.ExitOK || !strings.Contains(stdout, "cdn.example.net") || !strings.Contains(stderr, "bucket media via cloudflare/both, account Beta") {
 		t.Errorf("domain list: exit %d, %s%s", code, stdout, stderr)
 	}
 	code, stdout, stderr = e.run("cloudflare", "r2", "bucket", "list", "--profile", "both", "--account", "Beta")

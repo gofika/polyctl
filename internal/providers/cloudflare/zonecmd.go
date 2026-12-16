@@ -365,6 +365,9 @@ func newZoneAccount(ctx context.Context, rt *app.Runtime, c *Client) (string, er
 	if err != nil {
 		return "", fmt.Errorf("list the accounts of cloudflare/%s: %w", c.profile.Name, err)
 	}
+	if complete {
+		c.keepNames(ctx, accounts)
+	}
 	var places []app.Place
 	add := func(id, name string) {
 		if id != "" && c.api.covers(id) && !slices.ContainsFunc(places, func(p app.Place) bool { return p.ID == id }) {
