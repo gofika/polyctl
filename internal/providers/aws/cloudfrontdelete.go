@@ -274,6 +274,7 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 		return err
 	}
 	cert := l.unusedCertificate(ctx, rt)
+	flags := l.c.sameLogin(ctx, rt)
 
 	rt.Infof("distribution %s%s", id, rt.Via(l.target()))
 	rt.Infof("  domain       %s", l.d.Domain)
@@ -321,9 +322,9 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 	}
 	if err := rt.Ensure(ctx, "aws.cloudfront.distribution.delete", l.target(), &plan); err != nil {
 		if _, late := errors.AsType[*platform.WaitTimeoutError](err); late || errors.Is(err, context.Canceled) {
-			rt.Infof("distribution %s is not deleted yet; run `polyctl aws cloudfront distribution delete %s` again to go on", name, id)
+			rt.Infof("distribution %s is not deleted yet; run `polyctl aws cloudfront distribution delete %s` again to go on", name, id+flags)
 		} else if served && !l.d.Enabled {
-			rt.Infof("distribution %s is disabled now and was not deleted; run `polyctl aws cloudfront distribution delete %s` again once the cause is gone, or let it serve again with `polyctl aws cloudfront distribution enable %s`", name, id, id)
+			rt.Infof("distribution %s is disabled now and was not deleted; run `polyctl aws cloudfront distribution delete %s` again once the cause is gone, or let it serve again with `polyctl aws cloudfront distribution enable %s`", name, id+flags, id+flags)
 		}
 		return err
 	}
@@ -335,7 +336,7 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 		rt.Infof("the local inventory lacks the current DNS records of %s; look with: polyctl dns list %s --name %s --refresh, and delete a CNAME that points at the distribution with: polyctl dns delete %s %s CNAME %s", a, base, shellquote.Arg(a), base, shellquote.Arg(a), l.d.Domain)
 	}
 	if cert != "" && deletes {
-		rt.Infof("nothing else uses certificate %s; delete it with: polyctl aws acm certificate delete %s (ACM may list the distribution as its user for a few more minutes)", cert, cert)
+		rt.Infof("nothing else uses certificate %s; delete it with: polyctl aws acm certificate delete %s (ACM may list the distribution as its user for a few more minutes)", cert, cert+flags)
 	}
 	return nil
 }

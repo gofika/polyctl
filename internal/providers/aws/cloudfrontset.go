@@ -367,8 +367,14 @@ func (c *client) cfCertificates(ctx context.Context, aliases []string) ([]platfo
 	return out, nil
 }
 
-// requestHint is the command that requests a certificate for names.
-func requestHint(names []string) string {
+// requestHint is the command that requests a certificate for names in the
+// account of c: CloudFront uses only those of the account of the
+// distribution.
+func (c *client) requestHint(ctx context.Context, rt *app.Runtime, names []string) string {
+	return requestCommand(names) + c.sameAccount(ctx, rt)
+}
+
+func requestCommand(names []string) string {
 	args := []string{"polyctl", "aws", "acm", "certificate", "request", names[0], "--region", cfCertRegion}
 	// A wildcard brings its parent with it, which --san then refuses.
 	parent, wildcard := strings.CutPrefix(names[0], "*.")
@@ -388,6 +394,16 @@ func certNames(c platform.Certificate) []string {
 	return nameSet(append([]string{c.Domain}, c.Names...)...)
 }
 
+// certPlace is where the certificates CloudFront takes for a distribution
+// of the account of c are.
+func (c *client) certPlace() string {
+	profile := ""
+	if c.cov != nil {
+		profile = c.cov.profile
+	}
+	return c.at(profile, cfCertRegion).String()
+}
+
 // findCertificate is the certificate for aliases when none is named.
 func findCertificate(ctx context.Context, rt *app.Runtime, c *client, aliases []string) (*platform.Certificate, error) {
 	cs, err := c.cfCertificates(ctx, aliases)
@@ -395,10 +411,10 @@ func findCertificate(ctx context.Context, rt *app.Runtime, c *client, aliases []
 		return nil, err
 	}
 	if len(cs) == 0 {
-		return nil, fmt.Errorf("%w: no issued certificate of %s covers %s; request one with `%s`, or name one with --certificate",
-			platform.ErrNotFound, cfCertRegion, strings.Join(aliases, ", "), requestHint(aliases))
+		return nil, fmt.Errorf("%w: no issued certificate in %s covers %s; request one with `%s`, or name one with --certificate",
+			platform.ErrNotFound, c.certPlace(), strings.Join(aliases, ", "), c.requestHint(ctx, rt, aliases))
 	}
-	noteCertificate(rt, cs[0], true)
+	c.noteCertificate(ctx, rt, cs[0], true)
 	return &cs[0], nil
 }
 
@@ -436,8 +452,8 @@ func namedCertificate(ctx context.Context, rt *app.Runtime, c *client, ref strin
 			}
 		}
 		if len(found) == 0 {
-			return nil, fmt.Errorf("%w: no certificate for %s in %s (CloudFront uses only those of that region); request one with `%s`",
-				platform.ErrNotFound, domain, cfCertRegion, requestHint([]string{domain}))
+			return nil, fmt.Errorf("%w: no certificate for %s in %s (CloudFront uses only those of that region and the account of the distribution); request one with `%s`",
+				platform.ErrNotFound, domain, c.certPlace(), c.requestHint(ctx, rt, []string{domain}))
 		}
 	}
 	// The usable ones first, the best of them in front.
@@ -459,7 +475,7 @@ func namedCertificate(ctx context.Context, rt *app.Runtime, c *client, ref strin
 	})
 	for _, cert := range found {
 		if _, ok := cfKeyRank(cert); ok && cert.Status == acmIssued && len(uncovered(cert, aliases)) == 0 {
-			noteCertificate(rt, cert, !strings.HasPrefix(ref, "arn:"))
+			c.noteCertificate(ctx, rt, cert, !strings.HasPrefix(ref, "arn:"))
 			return &cert, nil
 		}
 	}
@@ -472,18 +488,18 @@ func namedCertificate(ctx context.Context, rt *app.Runtime, c *client, ref strin
 	}
 	missing := uncovered(best, aliases)
 	return nil, fmt.Errorf("certificate %s (%s) does not cover %s; request one that does with `%s`",
-		best.ID, strings.Join(certNames(best), ", "), strings.Join(missing, ", "), requestHint(aliases))
+		best.ID, strings.Join(certNames(best), ", "), strings.Join(missing, ", "), c.requestHint(ctx, rt, aliases))
 }
 
 // noteCertificate says which certificate was chosen, and warns about one
 // Chrome is going to block.
-func noteCertificate(rt *app.Runtime, c platform.Certificate, chosen bool) {
+func (c *client) noteCertificate(ctx context.Context, rt *app.Runtime, cert platform.Certificate, chosen bool) {
 	if chosen {
-		rt.Infof("certificate %s (%s, %s)", c.ID, c.Domain, normalizeKeyAlgorithm(c.KeyAlgorithm))
+		rt.Infof("certificate %s (%s, %s)", cert.ID, cert.Domain, normalizeKeyAlgorithm(cert.KeyAlgorithm))
 	}
-	if p256Blocked(c) {
-		rt.Infof("warning: certificate %s is an Amazon-issued P-256 one, which Chrome blocks from 2027-03-15; request a P-384 one with `%s --key-algorithm EC_secp384r1`",
-			c.ID, requestHint(certNames(c)))
+	if p256Blocked(cert) {
+		rt.Infof("warning: certificate %s is an Amazon-issued P-256 one, which Chrome blocks from 2027-03-15; request a P-384 one with `%s --key-algorithm EC_secp384r1%s`",
+			cert.ID, requestCommand(certNames(cert)), c.sameAccount(ctx, rt))
 	}
 }
 

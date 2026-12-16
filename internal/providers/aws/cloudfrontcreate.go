@@ -40,6 +40,9 @@ type distCreation struct {
 	// token is the caller reference: the same command in the same account
 	// has the same one, so a repeated create finds what the first one made.
 	token string
+	// again are the flags of a command that changes one that exists
+	// (sameLogin).
+	again string
 }
 
 func (n *distCreation) aliases() []string {
@@ -164,7 +167,7 @@ func (n *distCreation) existing(ctx context.Context, all bool) (*locatedDist, er
 			return nil, err
 		}
 		if diff != "" {
-			err := fmt.Errorf("distribution %s (%s) exists already with other settings (%s); change it with `polyctl aws cloudfront distribution update %s`", r.d.name(), r.d.ID, diff, r.d.ID)
+			err := fmt.Errorf("distribution %s (%s) exists already with other settings (%s); change it with `polyctl aws cloudfront distribution update %s`", r.d.name(), r.d.ID, diff, r.d.ID+n.again)
 			if !shared {
 				// The comment is a part of the reference.
 				err = fmt.Errorf("%w, or create another one with a --comment of its own", err)
@@ -424,6 +427,7 @@ func newDistCreation(ctx context.Context, rt *app.Runtime, f *distFlags, tags ma
 			return nil, err
 		}
 	}
+	n.again = n.c.sameLogin(ctx, rt)
 	if n.s, err = f.settings(ctx, n.c); err != nil {
 		return nil, err
 	}
