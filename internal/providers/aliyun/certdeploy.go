@@ -87,7 +87,7 @@ func deployStore(ctx context.Context, acct *platform.DeployAccount, c *client, r
 	}
 	certs, _, err := c.listCASCertificatesIn(ctx, scope)
 	if errors.Is(err, platform.ErrForbidden) {
-		o.Warnf("%s: the CAS certificates of %s cannot be listed (%v); taking the store as empty", acct.Profile, scope.Endpoint, err)
+		o.Warnf("%s: the CAS certificates of %s cannot be listed (%v); taking the store as empty", c.at(acct.Profile, ""), scope.Endpoint, err)
 		certs, err = nil, nil
 	}
 	if err != nil {
@@ -164,7 +164,7 @@ func (d albDeployer) Discover(ctx context.Context, acct *platform.DeployAccount,
 		lbs, err := a.listLoadBalancers(ctx)
 		if errors.Is(err, errNoALBEndpoint) && len(acct.Regions) == 0 {
 			// The profile region has no ALB: nothing to deploy to.
-			o.Warnf("%s: ALB is not available in the profile region %s; name the regions of the load balancers with --region or cert.aliyun.regions", acct.Profile, region)
+			o.Warnf("%s: ALB is not available in the profile region %s; name the regions of the load balancers with --region or cert.aliyun.regions", at, region)
 			continue
 		}
 		if err != nil {
@@ -211,7 +211,7 @@ func (d albDeployer) Discover(ctx context.Context, acct *platform.DeployAccount,
 					continue
 				}
 				if len(full.Certificates) == 0 || full.Certificates[0] == "" {
-					o.Warnf("%s listener %s of %s has no certificate", acct.Profile, l.ID, lbName)
+					o.Warnf("%s: listener %s of %s has no certificate", c.at(acct.Profile, region), l.ID, lbName)
 					skip("listener " + l.ID + " has no default certificate")
 					continue
 				}
@@ -224,7 +224,7 @@ func (d albDeployer) Discover(ctx context.Context, acct *platform.DeployAccount,
 				cc, ok := st.byID(casID)
 				if !ok {
 					if cc, err = c.casCertificateDetail(ctx, st.scope, casID); err != nil {
-						o.Warnf("%s listener %s: certificate %s is not in the CAS store %s, its expiry is unknown: %v", acct.Profile, l.ID, raw, st.scope.Endpoint, err)
+						o.Warnf("%s: listener %s: certificate %s is not in the CAS store %s, its expiry is unknown: %v", c.at(acct.Profile, region), l.ID, raw, st.scope.Endpoint, err)
 						skip(fmt.Sprintf("certificate %s is not in the CAS certificate list (deleted when it expired?); expiry unknown", raw))
 						continue
 					}
