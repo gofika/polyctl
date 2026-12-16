@@ -154,7 +154,7 @@ func resolveLiveZone(ctx context.Context, rt *app.Runtime, arg string) (*zoneSco
 	if acc := z.Account.ID; !c.api.covers(acc) {
 		// The row was of an account the login works on; the zone is not.
 		dropZone(ctx, rt, res.Profile, res.ID)
-		return nil, disabledZoneErr(z.Name, z.ID, acc)
+		return nil, disabledZoneErr(z.Name, z.ID, z.Account)
 	}
 	storeZone(ctx, rt, res.Profile, *z)
 	return newZoneScope(ctx, rt, c, res.Profile, z), nil

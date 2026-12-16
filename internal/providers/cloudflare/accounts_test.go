@@ -252,7 +252,7 @@ func TestGetZoneAmongTheEnabledAccounts(t *testing.T) {
 	if !errors.Is(err, platform.ErrNotFound) {
 		t.Fatalf("disabled by id: %v", err)
 	}
-	for _, want := range []string{"zone example.net (zone4) is in account acc3, which is disabled for this login", "polyctl cloudflare account enable acc3", "--account acc3"} {
+	for _, want := range []string{"zone example.net (zone4) is in account Gamma (acc3), which is disabled for this login", "polyctl cloudflare account enable acc3", "--account acc3"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("not found %q lacks %q", err, want)
 		}

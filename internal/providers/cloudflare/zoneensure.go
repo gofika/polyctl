@@ -249,7 +249,7 @@ func (e *zoneEnsure) createZone(ctx context.Context) (platform.Change, error) {
 	e.z, e.created, e.wrote = z, true, true
 	storeZone(ctx, e.rt, e.profile, *z)
 	if !cacheable(e.rt, e.profile, e.account) {
-		e.rt.Infof("note: account %s is disabled, so the new zone is not in the inventory (polyctl cloudflare account enable %s)", e.account, e.account)
+		e.rt.Infof("note: account %s is disabled, so the new zone is not in the inventory (polyctl cloudflare account enable %s)", z.Account.owner().Full(), e.account)
 	}
 	return platform.Change{ID: z.ID, Detail: fmt.Sprintf("id=%s status=%s", z.ID, z.Status)}, nil
 }

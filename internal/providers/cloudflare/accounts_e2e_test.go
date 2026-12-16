@@ -283,7 +283,7 @@ func TestSyncBucketsSeveralAccounts(t *testing.T) {
 	if got, want := e.rows("both", platform.ResR2Bucket), []string{"acc1/assets acc1", "acc1/logs acc1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("buckets without R2 in acc2: %v", got)
 	}
-	if want := []string{"note: cloudflare/both: R2 is not usable in 1 account(s): acc2 (R2 is not enabled)"}; !reflect.DeepEqual(*warned, want) {
+	if want := []string{"note: cloudflare/both: R2 is not usable in 1 account: Beta (acc2): R2 is not enabled"}; !reflect.DeepEqual(*warned, want) {
 		t.Errorf("warnings: %q", *warned)
 	}
 	// ... and so does the listing; only when no account of the login can
@@ -301,7 +301,7 @@ func TestSyncBucketsSeveralAccounts(t *testing.T) {
 		t.Fatalf("sync without R2 at all: exit %d, %s", code, out)
 	}
 	// One line for all of them.
-	if want := []string{"note: cloudflare/both: R2 is not usable in 2 account(s): acc1 (R2 is not enabled), acc2 (R2 is not enabled)"}; !reflect.DeepEqual(*warned, want) {
+	if want := []string{"note: cloudflare/both: R2 is not usable in 2 accounts: Acme (acc1): R2 is not enabled; Beta (acc2): R2 is not enabled"}; !reflect.DeepEqual(*warned, want) {
 		t.Errorf("warnings: %q", *warned)
 	}
 }
@@ -390,7 +390,7 @@ func TestZoneListSeveralAccounts(t *testing.T) {
 	}
 	// The zone id of another account than --account is a usage error.
 	code, _, stderr = e.run("cloudflare", "zone", "get", "zone-beta", "--profile", "both", "--account", "acc1")
-	if code != cli.ExitUsage || !strings.Contains(stderr, "is of account acc2, not of --account acc1") {
+	if code != cli.ExitUsage || !strings.Contains(stderr, "is of account Beta (acc2), not of --account acc1") {
 		t.Errorf("zone id of another account: exit %d, %s", code, stderr)
 	}
 }
@@ -634,7 +634,7 @@ func TestRoutedZoneSeveralAccounts(t *testing.T) {
 		t.Errorf("by id: exit %d, %s%s", code, stdout, stderr)
 	}
 	code, _, stderr = e.run("cloudflare", "zone", "setting", "get", dup.id, "ssl", "--profile", "both", "--account", "acc1")
-	if code != cli.ExitUsage || !strings.Contains(stderr, "is of account acc2, not of --account acc1") {
+	if code != cli.ExitUsage || !strings.Contains(stderr, "is of account Account acc2 (acc2), not of --account acc1") {
 		t.Errorf("zone id with the other --account: exit %d, %s", code, stderr)
 	}
 	// On a terminal: the two zones with their accounts.
@@ -829,7 +829,7 @@ func TestZoneCreateInADisabledAccount(t *testing.T) {
 	if code != cli.ExitOK || e.createdIn() != "acc2" {
 		t.Fatalf("create in the disabled account: exit %d, in %q, %s", code, e.createdIn(), stderr)
 	}
-	if !strings.Contains(stderr, "account acc2 is disabled, so the new zone is not in the inventory (polyctl cloudflare account enable acc2)") {
+	if !strings.Contains(stderr, "account Account acc2 (acc2) is disabled, so the new zone is not in the inventory (polyctl cloudflare account enable acc2)") {
 		t.Errorf("no note about the inventory: %s", stderr)
 	}
 	if got := e.zoneRows("both"); got != "" {
