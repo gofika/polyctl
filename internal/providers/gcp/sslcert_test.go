@@ -382,7 +382,7 @@ func TestSSLCertificateScopeIsOptional(t *testing.T) {
 		{"update", "web", "--cert-file", nw.certFile, "--key-file", nw.keyFile},
 	} {
 		err := h.run(append([]string{"compute", "ssl-certificate"}, args...)...)
-		if exitClass(err) != "ambiguous" || !has(err, `certificate "web"`, "regional, us-central1", "global", "--region <r> or --global") {
+		if exitClass(err) != "ambiguous" || !has(err, `certificate "web"`, "region us-central1", "global", "--region <r> or --global") {
 			t.Errorf("%s of a name in two scopes = %v", args[0], err)
 		}
 		if w := h.gce.lbWrites(); len(w) != 0 {

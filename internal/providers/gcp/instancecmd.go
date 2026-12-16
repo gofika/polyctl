@@ -39,11 +39,11 @@ func (l *locatedInstance) region() string   { return regionOf(l.zone) }
 func (l *locatedInstance) resource() string { return "instance/" + l.inst.Name }
 
 func (l *locatedInstance) target() platform.Target {
-	return platform.Target{Platform: platform.GCP, Profile: l.profile, Project: l.c.project, Zone: l.zone}
+	return l.c.at(l.zone)
 }
 
 func (l *locatedInstance) label() string {
-	return fmt.Sprintf("%s (gcp/%s, project %s, zone %s)", l.inst.Name, l.profile, l.c.project, l.zone)
+	return fmt.Sprintf("%s (%s)", l.inst.Name, l.target())
 }
 
 // gcpAccounts returns the GCP accounts selected by --profile.
@@ -321,7 +321,7 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, all
 	in, err := c.getInstance(ctx, h.inst.Zone, h.inst.Name)
 	if errors.Is(err, platform.ErrNotFound) {
 		dropInstance(ctx, rt, h.profile, h.inst.ID)
-		return nil, fmt.Errorf("%w: instance %s in zone %s of project %s (gcp/%s) no longer exists (the local inventory was stale)", platform.ErrNotFound, h.inst.Name, h.inst.Zone, c.project, h.profile)
+		return nil, fmt.Errorf("%w: instance %s in %s no longer exists (the local inventory was stale)", platform.ErrNotFound, h.inst.Name, c.at(h.inst.Zone))
 	}
 	if err != nil {
 		return nil, err
@@ -1043,7 +1043,7 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 		}
 	}
 	zone, region := o.zone, regionOf(o.zone)
-	target := platform.Target{Platform: platform.GCP, Profile: profile, Project: c.project, Zone: zone}
+	target := c.at(zone)
 	warn := func(s string) { rt.Infof("%s", s) }
 
 	// Observe (read-only, in a dry run too).
@@ -1081,7 +1081,7 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 		return err
 	}
 	if existing != nil {
-		return fmt.Errorf("instance %s already exists in zone %s of project %s (%s): use `polyctl gcp compute instance get %s`, or choose another name", name, zone, c.project, existing.Status, name)
+		return fmt.Errorf("instance %s already exists in %s (%s): use `polyctl gcp compute instance get %s`, or choose another name", name, c.at(zone), existing.Status, name)
 	}
 	o.size = nil
 	// A size resolves to an E2 type, which is x86_64; a machine type has
@@ -1481,7 +1481,7 @@ for the instance is removed.`),
 				}
 			}
 			internal, external := ips(l.inst)
-			rt.Infof("instance %s", l.label())
+			rt.Infof("instance %s %s", l.name(), l.target().Via())
 			rt.Infof("  status        %s", l.inst.Status)
 			rt.Infof("  machine type  %s", lastSegment(l.inst.MachineType))
 			rt.Infof("  internal ip   %s", orNone(internal))
@@ -1522,7 +1522,7 @@ for the instance is removed.`),
 			}
 			if !rt.DryRun() {
 				rt.Infof("This cannot be undone! The instance and its auto-delete disks will be permanently deleted!")
-				ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete instance %s?", l.label()), false)
+				ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete instance %s?", l.name()), false)
 				if err != nil {
 					return err
 				}
@@ -1587,9 +1587,7 @@ a terminal, leave it out to choose the instance from a list.`,
 				return fmt.Errorf("instance %s is %s: a reset applies to a RUNNING instance only (start it with `polyctl gcp compute instance start %s`)", l.label(), l.inst.Status, l.name())
 			}
 			internal, external := ips(l.inst)
-			rt.Infof("instance %s", l.name())
-			rt.Infof("  project       %s (gcp/%s)", l.c.project, l.profile)
-			rt.Infof("  zone          %s", l.zone)
+			rt.Infof("instance %s %s", l.name(), l.target().Via())
 			rt.Infof("  status        %s", l.inst.Status)
 			rt.Infof("  internal ip   %s", orNone(internal))
 			rt.Infof("  external ip   %s", orNone(external))
@@ -1598,7 +1596,7 @@ a terminal, leave it out to choose the instance from a list.`,
 				return err
 			}
 			rt.Infof("This is a hard reset: the operating system is not shut down gracefully and is restarted at once; unsaved data is lost.")
-			ok, err := rt.Confirm(ctx, fmt.Sprintf("Hard-reset instance %s (no graceful OS shutdown)?", l.label()), false)
+			ok, err := rt.Confirm(ctx, fmt.Sprintf("Hard-reset instance %s (no graceful OS shutdown)?", l.name()), false)
 			if err != nil {
 				return err
 			}
@@ -1689,7 +1687,7 @@ already is reported unchanged.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("ip forwarding of %s is %v (status %s)", l.name(), ipForward, l.inst.Status)
+			rt.Infof("ip forwarding of instance %s set: %v -> %v%s (status %s)", l.name(), cur, ipForward, rt.Via(l.target()), l.inst.Status)
 			return rt.RenderReport(platform.Report{Target: l.target(), Changes: []platform.Change{change}})
 		},
 	}

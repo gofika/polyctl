@@ -128,7 +128,7 @@ is stopped, changed and started again: a few minutes of downtime.`,
 					return err
 				}
 				if mt != nil && size.Matches(int(mt.GuestCpus), int(mt.MemoryMb)) {
-					rt.Infof("instance %s already is %s (%s)", l.name(), size, cur)
+					rt.Infof("instance %s%s: already is %s (%s)", l.name(), rt.Via(target), size, cur)
 					return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: []platform.Change{
 						{Resource: l.resource() + "/machine-type", Action: platform.Unchanged, Detail: cur + " (" + size.String() + ")"}}})
 				}
@@ -140,7 +140,7 @@ is stopped, changed and started again: a few minutes of downtime.`,
 				typ, typeDesc = ch.Type, ch.Type+" "+ch.label()
 			}
 			if cur == typ {
-				rt.Infof("instance %s already is %s", l.name(), typ)
+				rt.Infof("instance %s%s: already is %s", l.name(), rt.Via(target), typ)
 				return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: []platform.Change{
 					{Resource: l.resource() + "/machine-type", Action: platform.Unchanged, Detail: typ}}})
 			}
@@ -268,7 +268,7 @@ is stopped, changed and started again: a few minutes of downtime.`,
 			if origInt != "" && newInt != origInt {
 				rt.Infof("warning: IP changed: %s -> %s (internal)", origInt, orNone(newInt))
 			}
-			rt.Infof("instance %s resized %s -> %s (%s) in %s", name, cur, typ, l.inst.Status, time.Since(began).Round(time.Second))
+			rt.Infof("instance %s resized %s -> %s%s (%s, after %s)", name, cur, typ, rt.Via(target), l.inst.Status, time.Since(began).Round(time.Second))
 			if port > 0 {
 				if l.inst.Status != statusRunning {
 					rt.Infof("note: --wait-port %d skipped: instance %s is %s", port, name, l.inst.Status)

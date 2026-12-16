@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -129,7 +130,43 @@ type scope struct {
 	c       *client
 }
 
-func (s scope) String() string { return "gcp/" + s.profile + " project " + s.project }
+func (s scope) String() string { return placeOf(s.profile, s.project, "").String() }
+
+// placeOf is the place of something in a project: in a zone or a region of
+// it, or in neither (location "" or "global").
+func placeOf(profile, project, location string) platform.Target {
+	t := platform.Target{Platform: platform.GCP, Profile: profile, Project: project}
+	switch {
+	case location == "" || location == "global":
+	case zoneNameRE.MatchString(location):
+		t.Zone = location
+	default:
+		t.Region = location
+	}
+	return t
+}
+
+// zoneNameRE matches a zone (us-central1-a), not a region (us-central1).
+var zoneNameRE = regexp.MustCompile(`-[a-z]$`)
+
+// at is the place of something in the project of c, in a zone or a region
+// of it ("" for neither), as messages and reports name it.
+func (c *client) at(location string) platform.Target {
+	profile := ""
+	if c.cov != nil {
+		profile = c.cov.profile
+	}
+	return placeOf(profile, c.project, location)
+}
+
+// placed adds the project of c to an error that does not name it.
+func (c *client) placed(err error) error {
+	at := c.at("").String()
+	if err == nil || strings.Contains(err.Error(), at) {
+		return err
+	}
+	return fmt.Errorf("%w (%s)", err, at)
+}
 
 // gcpScopes returns the scopes of the call: every enabled project of
 // every GCP account selected by --profile, or, with --project, that
@@ -183,14 +220,14 @@ func flushScopes(scopes []scope) {
 	}
 }
 
-// scopeLabels names scopes for a message: "gcp/a project p1, gcp/a
+// scopeLabels names scopes for a message: "gcp/a, project p1; gcp/a,
 // project p2".
 func scopeLabels(scopes []scope) string {
 	names := make([]string, 0, len(scopes))
 	for _, s := range scopes {
 		names = append(names, s.String())
 	}
-	return strings.Join(names, ", ")
+	return strings.Join(names, "; ")
 }
 
 // regionFlags are the flags that choose among the scopes of a regional or
@@ -211,9 +248,12 @@ type cand struct {
 }
 
 func (c cand) String() string {
-	s := "gcp/" + c.profile + " project " + c.project
-	if c.where != "" {
-		s += " " + c.where
+	// "regional, us-central1" and "zone us-central1-a" are a region and a
+	// zone of the place.
+	where := strings.TrimPrefix(strings.TrimPrefix(c.where, "regional, "), "zone ")
+	s := placeOf(c.profile, c.project, where).String()
+	if where == "global" {
+		s += ", global"
 	}
 	var extra []string
 	for _, v := range []string{c.id, c.detail} {

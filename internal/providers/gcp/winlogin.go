@@ -590,7 +590,7 @@ func runPasswordReset(ctx context.Context, rt *app.Runtime, ref, zone, user stri
 	if l.inst.Status != statusRunning {
 		return fmt.Errorf("instance %s is %s: the guest agent sets a password only while the instance runs; start it first (`polyctl gcp compute instance start %s`)", l.label(), l.inst.Status, l.name())
 	}
-	rt.Infof("instance %s", l.label())
+	rt.Infof("instance %s %s", l.name(), l.target().Via())
 	rt.Infof("  status  %s", l.inst.Status)
 	rt.Infof("  user    %s (created as an administrator when missing)", user)
 	change := platform.Change{Resource: l.resource() + "/windows-login", Action: platform.Updated, ID: id,
@@ -599,7 +599,7 @@ func runPasswordReset(ctx context.Context, rt *app.Runtime, ref, zone, user stri
 		return err
 	}
 	rt.Infof("The current password of user %s stops working.", user)
-	ok, err := rt.Confirm(ctx, fmt.Sprintf("Reset the Windows password of user %s on instance %s?", user, l.label()), false)
+	ok, err := rt.Confirm(ctx, fmt.Sprintf("Reset the Windows password of user %s on instance %s?", user, l.name()), false)
 	if err != nil {
 		return err
 	}

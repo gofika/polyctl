@@ -151,6 +151,13 @@ type zoneRef struct {
 	Zone    string
 }
 
+// at is the place of the zone.
+func (z *zoneRef) at(profile string) platform.Target {
+	t := placeOf(profile, z.Project, "")
+	t.Domain = z.Name
+	return t
+}
+
 func zoneRefOf(z platform.Zone) *zoneRef {
 	project, zone := splitZoneID(z.ID)
 	return &zoneRef{ID: z.ID, Name: z.Name, Project: project, Zone: zone}
@@ -235,7 +242,7 @@ func resolveZone(ctx context.Context, rt *app.Runtime, profile, arg string) (*zo
 	}
 	full := strings.Contains(arg, "/")
 	if rt.Flags.Offline || (strings.Contains(arg, ".") && !full) {
-		return nil, fmt.Errorf("%w: managed zone %q in gcp/%s (run with --refresh if it was created recently)", platform.ErrNotFound, arg, profile)
+		return nil, fmt.Errorf("%w: managed zone %q in %s (run with --refresh if it was created recently)", platform.ErrNotFound, arg, placeOf(profile, pinnedProject(rt), ""))
 	}
 	c, err := openProfile(ctx, rt, profile)
 	if err != nil {
@@ -408,6 +415,7 @@ reads it from Google Cloud again.`,
 			if err != nil {
 				return err
 			}
+			place := ref.at(profile)
 			var z *platform.Zone
 			cached := false
 			if rt.Flags.Offline || !rt.Flags.Refresh {
@@ -424,7 +432,7 @@ reads it from Google Cloud again.`,
 			}
 			if z == nil {
 				if rt.Flags.Offline {
-					return fmt.Errorf("%w: managed zone %q in gcp/%s", platform.ErrNotFound, args[0], profile)
+					return fmt.Errorf("%w: managed zone %q in %s", platform.ErrNotFound, args[0], place)
 				}
 				c, err := openProfile(cmd.Context(), rt, profile)
 				if err != nil {
@@ -434,8 +442,8 @@ reads it from Google Cloud again.`,
 					return err
 				}
 			}
-			rt.Infof("zone %s in project %s via gcp/%s%s", ref.Zone, ref.Project, profile, cacheNote(cached))
-			return rt.Render(z, func() output.Grid {
+			rt.Infof("zone %s %s%s", ref.Zone, place.Via(), cacheNote(cached))
+			return rt.Render(zoneDetail{Zone: z, Held: place.Held()}, func() output.Grid {
 				return output.KV(
 					"zone", ref.Zone,
 					"project", ref.Project,
@@ -452,8 +460,15 @@ reads it from Google Cloud again.`,
 	}
 }
 
+// zoneDetail is one managed zone with the login and the project it is in.
+type zoneDetail struct {
+	*platform.Zone `yaml:",inline"`
+	platform.Held  `yaml:",inline"`
+}
+
 type recordResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Zone    zoneRef           `json:"zone" yaml:"zone"`
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Records []platform.Record `json:"records" yaml:"records"`
@@ -635,8 +650,9 @@ what "record delete --id" takes.`,
 				recs = f
 			}
 			sortRecords(recs)
-			rt.Infof("zone %s (%s) via gcp/%s%s", z.ID, z.Name, profile, cacheNote(cached))
-			return rt.Render(recordResult{Profile: profile, Zone: *z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			place := z.at(profile)
+			rt.Infof("zone %s (%s) %s%s", z.Zone, z.Name, place.Via(), cacheNote(cached))
+			return rt.Render(recordResult{Held: place.Held(), Zone: *z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")
@@ -713,7 +729,7 @@ and SPF values are quoted for you.`,
 				}
 				raw = append(raw, rd)
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.GCP, Profile: profile, Project: z.Project, Domain: z.Name}, platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Updated, Detail: "set to " + strings.Join(values, ",")}); done || err != nil {
+			if done, err := rt.WouldWrite(z.at(profile), platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Updated, Detail: "set to " + strings.Join(values, ",")}); done || err != nil {
 				return err
 			}
 			c, _, err := openClient(cmd.Context(), rt)
@@ -729,8 +745,9 @@ and SPF values are quoted for you.`,
 			}
 			recs := recordsFromRRSet(z.ID, rs)
 			refreshRecords(cmd.Context(), rt, c, profile, z)
-			rt.Infof("set %s %s to %d value(s) in zone %s via gcp/%s", fqdn, typ, len(recs), z.ID, profile)
-			return rt.Render(recordResult{Profile: profile, Zone: *z, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			place := z.at(profile)
+			rt.Infof("set %s %s to %s in zone %s %s", fqdn, strings.ToUpper(typ), strings.Join(values, ", "), z.Zone, place.Via())
+			return rt.Render(recordResult{Held: place.Held(), Zone: *z, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
 	app.FormerRecordFlags(cmd, true)
@@ -888,7 +905,7 @@ nothing.`),
 			case value != "":
 				change.Detail = value
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.GCP, Profile: profile, Project: z.Project, Domain: z.Name}, change); done || err != nil {
+			if done, err := rt.WouldWrite(z.at(profile), change); done || err != nil {
 				return err
 			}
 			c, _, err := openClient(cmd.Context(), rt)
@@ -927,7 +944,7 @@ nothing.`),
 					if err != nil {
 						return err
 					}
-					if err := rt.ConfirmRecordDelete(cmd.Context(), app.RecordDelete{Records: recordGrid(recs), Exact: app.ExactRecordHint(typeArg, true, true),
+					if err := rt.ConfirmRecordDelete(cmd.Context(), app.RecordDelete{Target: z.at(profile), Records: recordGrid(recs), Exact: app.ExactRecordHint(typeArg, true, true),
 						Question: fmt.Sprintf("Delete the %s record set of %s (%d value(s))?", strings.ToUpper(typ), fqdn, len(recs)),
 						Refusal:  fmt.Sprintf("delete the %s record set of %s", strings.ToUpper(typ), fqdn)}); err != nil {
 						return err
@@ -939,8 +956,8 @@ nothing.`),
 				what = fmt.Sprintf("record set %s %s", fqdn, strings.ToUpper(typ))
 			}
 			refreshRecords(cmd.Context(), rt, c, profile, z)
-			rt.Infof("deleted %s in zone %s via gcp/%s", what, z.ID, profile)
-			return rt.Render(map[string]string{"deleted": what, "zone": z.ID, "profile": profile}, func() output.Grid { return output.Grid{} })
+			rt.Infof("deleted %s in zone %s%s", what, z.Zone, rt.Via(z.at(profile)))
+			return rt.Render(map[string]string{"deleted": what, "zone": z.ID, "profile": profile, "project": z.Project}, func() output.Grid { return output.Grid{} })
 		},
 	}
 	cmd.Flags().String("type", "", "record type")
@@ -1026,7 +1043,7 @@ func cachedInstances(ctx context.Context, rt *app.Runtime, profile string) ([]In
 			if platform.AsRegionSyncError(err) == nil {
 				return nil, false, err
 			}
-			rt.Infof("warning: gcp/%s project %s: %v", profile, c.project, err)
+			rt.Infof("warning: %s: %v", c.at(""), err)
 		}
 		out := make([]Instance, 0, len(res))
 		for _, r := range res {
@@ -1208,7 +1225,7 @@ that is stopped already is reported unchanged.`,
 			if err = conv(err); err != nil {
 				return err
 			}
-			rt.Infof("%s %s in %s: operation %s is %s via gcp/%s", verb, l.name(), l.zone, res.Operation, res.Status, l.profile)
+			rt.Infof("%s of instance %s: operation %s is %s%s", verb, l.name(), res.Operation, res.Status, rt.Via(l.target()))
 			l.reread(ctx, rt)
 			if wait {
 				change.Detail += "; " + l.inst.Status

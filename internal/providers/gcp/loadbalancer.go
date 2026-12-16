@@ -230,8 +230,8 @@ func (e *lbEnsure) precheck(ctx context.Context) error {
 			return err
 		}
 		if sc == nil {
-			return fmt.Errorf("%w: SSL certificate %s (%s, gcp/%s): upload it first with `polyctl gcp compute ssl-certificate create %s --region %s --cert-file ... --key-file ...`",
-				platform.ErrNotFound, e.sslCert, e.scope.label(), e.profile, e.sslCert, e.scope.region)
+			return fmt.Errorf("%w: SSL certificate %s (%s) in %s: upload it first with `polyctl gcp compute ssl-certificate create %s --region %s --cert-file ... --key-file ...`",
+				platform.ErrNotFound, e.sslCert, e.scope.label(), e.c.at(""), e.sslCert, e.scope.region)
 		}
 	}
 	subnets, err := e.c.subnetworksOf(ctx, e.scope.region, e.network)
@@ -243,8 +243,8 @@ func (e *lbEnsure) precheck(ctx context.Context) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("network %s has no active proxy-only subnetwork in region %s (gcp/%s): a regional external load balancer needs one (purpose REGIONAL_MANAGED_PROXY, role ACTIVE); create it first, for example: gcloud compute networks subnets create proxy-only-%s --purpose=REGIONAL_MANAGED_PROXY --role=ACTIVE --network=%s --region=%s --range=<CIDR, e.g. 10.129.0.0/23>",
-		e.network, e.scope.region, e.profile, e.scope.region, e.network, e.scope.region)
+	return fmt.Errorf("network %s has no active proxy-only subnetwork in %s: a regional external load balancer needs one (purpose REGIONAL_MANAGED_PROXY, role ACTIVE); create it first, for example: gcloud compute networks subnets create proxy-only-%s --purpose=REGIONAL_MANAGED_PROXY --role=ACTIVE --network=%s --region=%s --range=<CIDR, e.g. 10.129.0.0/23>",
+		e.network, e.c.at(e.scope.region), e.scope.region, e.network, e.scope.region)
 }
 
 // firewallSteps: the health check rule of the network (a missing

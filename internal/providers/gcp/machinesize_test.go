@@ -121,7 +121,7 @@ func TestResolveMachineSize(t *testing.T) {
 	}
 	f.mu.Unlock()
 	for _, s := range []string{"2H4G", "2H3G"} {
-		if _, err := c.resolveMachineSize(ctx, "europe-west1-b", mustSize(t, s)); !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "offers no E2") {
+		if _, err := c.resolveMachineSize(ctx, "europe-west1-b", mustSize(t, s)); !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "no E2 machine types in") {
 			t.Errorf("no E2 %s = %v", s, err)
 		}
 	}

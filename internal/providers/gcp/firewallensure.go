@@ -622,7 +622,7 @@ missing is written, so the command can be run again and again.`,
 				}
 			}
 			if _, err := c.network(ctx, network); err != nil {
-				return fmt.Errorf("%w (gcp/%s)", err, profile)
+				return c.placed(err)
 			}
 			desc := ""
 			if fl.Changed("description") {
@@ -639,7 +639,7 @@ missing is written, so the command can be run again and again.`,
 				l := located
 				plan.Add(c.EnsureInstanceTag(l.zone, l.inst, tag, wait, timeout, func(in *compute.Instance) { storeInstance(ctx, rt, l.c, l.profile, in) }))
 			}
-			return rt.Ensure(ctx, "gcp.compute.firewall.ensure", platform.Target{Platform: platform.GCP, Profile: profile, Project: c.project, Region: region}, &plan)
+			return rt.Ensure(ctx, "gcp.compute.firewall.ensure", c.at(region), &plan)
 		},
 	}
 	rf.register(cmd, true)
@@ -807,7 +807,7 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 		return err
 	}
 	if _, err := c.network(ctx, network); err != nil {
-		return fmt.Errorf("%w (gcp/%s)", err, profile)
+		return c.placed(err)
 	}
 	ranges := spec.sources
 	if spec.direction == dirEgress {
@@ -821,5 +821,5 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 	}
 	var plan platform.Plan
 	plan.Add(step)
-	return rt.Ensure(ctx, "gcp.compute.firewall.ensure", firewallTarget(c, profile), &plan)
+	return rt.Ensure(ctx, "gcp.compute.firewall.ensure", c.at(""), &plan)
 }

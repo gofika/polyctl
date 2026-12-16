@@ -179,7 +179,7 @@ func pickCert(ctx context.Context, rt *app.Runtime, c *client, profile, name str
 		return certTarget{}, err
 	}
 	if len(unreachable) > 0 {
-		rt.Infof("warning: unreachable scopes: %s", strings.Join(unreachable, ", "))
+		rt.Infof("warning: %s: unreachable scopes: %s", c.at(""), strings.Join(unreachable, ", "))
 	}
 	users, err := c.proxyUsers(ctx)
 	if err != nil {
@@ -204,7 +204,7 @@ func pickCert(ctx context.Context, rt *app.Runtime, c *client, profile, name str
 	var sc *compute.SslCertificate
 	switch {
 	case name != "" && len(found) == 0:
-		return certTarget{}, fmt.Errorf("%w: certificate %s in any scope of project %s (gcp/%s)", platform.ErrNotFound, name, c.project, profile)
+		return certTarget{}, fmt.Errorf("%w: certificate %s in any scope of %s", platform.ErrNotFound, name, c.at(""))
 	case name != "":
 		cands := make([]cand, 0, len(found))
 		for _, f := range found {

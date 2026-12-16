@@ -58,7 +58,7 @@ func TestInstanceOfTwoProjectsIsAmbiguous(t *testing.T) {
 	}
 
 	_, err := get("web")
-	if exitClass(err) != "ambiguous" || !has(err, "gcp/lab project proj us-central1-a (", "gcp/lab project p2 us-central1-a (", "RUNNING)",
+	if exitClass(err) != "ambiguous" || !has(err, "gcp/lab, project proj, zone us-central1-a (", "gcp/lab, project p2, zone us-central1-a (", "RUNNING)",
 		"pass --project <id>, or the instance id, to choose") || strings.Contains(err.Error(), "--zone") || strings.Contains(err.Error(), "--profile") {
 		t.Fatalf("same name in two projects = %v", err)
 	}
@@ -214,7 +214,7 @@ func TestFirewallAcrossProjects(t *testing.T) {
 		t.Errorf("get only-p2 = %+v", v)
 	}
 	err := h.run("compute", "firewall", "get", "allow-ssh")
-	if exitClass(err) != "ambiguous" || !has(err, "gcp/lab project p2", "gcp/lab project proj", "pass --project <id> to choose") {
+	if exitClass(err) != "ambiguous" || !has(err, "gcp/lab, project p2", "gcp/lab, project proj", "pass --project <id> to choose") {
 		t.Fatalf("a rule of two projects = %v", err)
 	}
 	if err := h.run("compute", "firewall", "get", "allow-ssh", "--project", "p2"); err != nil {
@@ -427,7 +427,7 @@ func TestLoadBalancerAcrossProjects(t *testing.T) {
 		t.Errorf("list = %+v", rows)
 	}
 	err := h.run("compute", "load-balancer", "get", "lb-x")
-	if exitClass(err) != "ambiguous" || !has(err, "gcp/lab project p2 regional, us-central1", "gcp/lab project proj regional, us-central1", "pass --project <id> to choose") {
+	if exitClass(err) != "ambiguous" || !has(err, "gcp/lab, project p2, region us-central1", "gcp/lab, project proj, region us-central1", "pass --project <id> to choose") {
 		t.Fatalf("a load balancer of two projects = %v", err)
 	}
 	var d lbDetail
@@ -486,7 +486,7 @@ func TestListsSkipProjectWithoutTheAPI(t *testing.T) {
 		t.Errorf("stderr = %q\nwant it to hold %q", got, want)
 	}
 	// The status line counts the project that answered alone.
-	if got := h.stderr.String(); !strings.Contains(got, "1 firewall rule in project proj via gcp/lab") {
+	if got := h.stderr.String(); !strings.Contains(got, "1 firewall rule via gcp/lab, project proj") {
 		t.Errorf("stderr = %q\nwant the status line to name the project that answered", got)
 	}
 	// The second sweep of the run skips it again and does not repeat the

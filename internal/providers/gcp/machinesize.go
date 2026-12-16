@@ -153,15 +153,15 @@ func (c *client) resolveMachineSize(ctx context.Context, zone string, s platform
 		if near == "" {
 			near = e2CustomName(nc, nm)
 		}
-		return machineChoice{}, fmt.Errorf("%w: no predefined or custom E2 machine type of %s (%d vCPUs, %s GiB) in zone %s of project %s "+
+		return machineChoice{}, fmt.Errorf("%w: no predefined or custom E2 machine type of %s (%d vCPUs, %s GiB) in %s "+
 			"(a custom E2 type needs an even number of 2 to 32 vCPUs, 0.5 to 8 GiB of memory per vCPU, at most 128 GiB, in multiples of 0.25 GiB): "+
 			"the nearest E2 size is %s (%s); pass that, or an exact machine type with --machine-type",
-			platform.ErrNotFound, s, s.Cores, s.Memory(), zone, c.project, sizeText(nc, nm), near)
+			platform.ErrNotFound, s, s.Cores, s.Memory(), c.at(zone), sizeText(nc, nm), near)
 	}
 	if _, err := c.machineType(ctx, zone, e2ProbeType); err != nil {
 		if errors.Is(err, platform.ErrInvalidInput) {
-			return machineChoice{}, fmt.Errorf("%w: zone %s of project %s offers no E2 machine types for size %s: pass another --zone, or an exact machine type with --machine-type",
-				platform.ErrNotFound, zone, c.project, s)
+			return machineChoice{}, fmt.Errorf("%w: no E2 machine types in %s for size %s: pass another --zone, or an exact machine type with --machine-type",
+				platform.ErrNotFound, c.at(zone), s)
 		}
 		return machineChoice{}, err
 	}

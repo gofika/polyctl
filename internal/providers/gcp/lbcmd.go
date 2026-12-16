@@ -280,14 +280,15 @@ func runLBEnsure(ctx context.Context, rt *app.Runtime, e *lbEnsure, plan *platfo
 		}
 	}
 	res := lbEnsureResult{Target: lbEnsureTarget{Target: target, Project: e.c.project}, DryRun: rep.DryRun, LoadBalancer: e.summary(), Changes: rep.Changes}
-	if rerr := rt.Render(res, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+	if rerr := rt.RenderTitled(rt.ReportTitle(rep), res, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
 		err = rerr
 	}
 	if err != nil {
 		if !rep.DryRun && !errors.Is(err, app.ErrUsage) {
 			rt.Infof("the components above that were created stay; fix the cause and run the same ensure again: it reuses them and goes on from the failed step")
-			rt.NotifyFailure(ctx, app.Failure{Event: "gcp.compute.load-balancer.ensure.failed", Platform: string(platform.GCP), Profile: e.profile,
-				Error: err.Error(), Changes: rep.Changes})
+			f := app.FailureAt("gcp.compute.load-balancer.ensure.failed", rep.Target, err)
+			f.Changes = rep.Changes
+			rt.NotifyFailure(ctx, f)
 		}
 		return err
 	}
@@ -339,7 +340,7 @@ instances of the backend services that pass their health check.`,
 			perProject, err := sweepProjects(ctx, c, func(ctx context.Context, c *client) ([]projectRows, error) {
 				x, err := c.loadLBIndex(ctx)
 				if err != nil {
-					return nil, fmt.Errorf("%w (gcp/%s)", err, profile)
+					return nil, c.placed(err)
 				}
 				own := projectRows{project: c.project, unreachable: x.unreachable}
 				for _, e := range x.entries() {
@@ -356,7 +357,7 @@ instances of the backend services that pass their health check.`,
 			rows := []lbRow{}
 			for _, p := range perProject {
 				if len(p.unreachable) > 0 {
-					rt.Infof("warning: project %s: unreachable scopes: %s", p.project, strings.Join(p.unreachable, ", "))
+					rt.Infof("warning: %s: unreachable scopes: %s", c.inProject(p.project).at(""), strings.Join(p.unreachable, ", "))
 				}
 				rows = append(rows, p.rows...)
 			}
@@ -369,12 +370,7 @@ instances of the backend services that pass their health check.`,
 				}
 				return rows[i].Port < rows[j].Port
 			})
-			title, said := "", []string(nil)
-			if len(rows) == 0 {
-				rt.Infof("note: no load balancers in %s (gcp/%s)", c.projectsLabel(ctx), profile)
-			} else {
-				title, said = c.listTitle(ctx, output.Count(len(rows), "forwarding rule", "forwarding rules"), profile)
-			}
+			title, said := c.listTitle(ctx, countOrNo(len(rows), "forwarding rule", "forwarding rules", "load balancers"), profile)
 			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGrid(rows, said) })
 		}),
 	}
@@ -499,15 +495,12 @@ func lbScopes(ctx context.Context, rt *app.Runtime, ref string) ([]scope, error)
 	if len(found) == 0 {
 		var names []string
 		for _, a := range accounts {
-			names = append(names, "gcp/"+a.Profile)
-		}
-		if pin := pinnedProject(rt); pin != "" {
-			names[len(names)-1] += " (project " + pin + ")"
+			names = append(names, placeOf(a.Profile, pinnedProject(rt), "").String())
 		}
 		if syncErr != nil {
 			return nil, fmt.Errorf("cannot tell where load balancer %q is: %w", ref, syncErr)
 		}
-		return nil, fmt.Errorf("%w: load balancer %q: no forwarding rule of that name or load balancer in %s", platform.ErrNotFound, ref, strings.Join(names, ", "))
+		return nil, fmt.Errorf("%w: load balancer %q: no forwarding rule of that name or load balancer in %s", platform.ErrNotFound, ref, strings.Join(names, "; "))
 	}
 	return found, nil
 }
@@ -961,7 +954,7 @@ not static goes with its forwarding rule.`,
 			s := t.scope()
 			s.timeout = timeout
 			dels := t.deletions()
-			rt.Infof("load balancer %s (%s, gcp/%s, project %s):", t.name, s.label(), t.profile, t.c.project)
+			rt.Infof("load balancer %s (%s)%s:", t.name, s.label(), rt.Via(t.c.at("")))
 			var plan platform.Plan
 			for _, d := range dels {
 				res := string(d.kind) + "/" + d.name
@@ -984,9 +977,9 @@ not static goes with its forwarding rule.`,
 					}})
 			}
 			rt.Infof("  kept: instance groups, health checks, firewall rules and static addresses")
-			target := platform.Target{Platform: platform.GCP, Profile: t.profile, Project: t.c.project, Region: t.region}
+			target := t.c.at(t.region)
 			if !rt.DryRun() {
-				ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete load balancer %s (%s, project %s)?", t.name, s.label(), t.c.project), false)
+				ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete load balancer %s (%s)?", t.name, s.label()), false)
 				if err != nil {
 					return err
 				}

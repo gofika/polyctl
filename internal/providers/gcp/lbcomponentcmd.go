@@ -207,7 +207,7 @@ func locateComponent(ctx context.Context, rt *app.Runtime, kind lbKind, name str
 	}
 	switch len(hits) {
 	case 0:
-		return nil, fmt.Errorf("%w: %s %q in %s", platform.ErrNotFound, kind, name, strings.Join(searched, ", "))
+		return nil, fmt.Errorf("%w: %s %q in %s", platform.ErrNotFound, kind, name, strings.Join(searched, "; "))
 	case 1:
 		return &hits[0], nil
 	}
@@ -391,7 +391,7 @@ func componentListCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 			perProject, err := sweepProjects(ctx, c, func(ctx context.Context, c *client) ([]projectRows, error) {
 				list, unreachable, err := c.listComponents(ctx, spec.kind)
 				if err != nil {
-					return nil, fmt.Errorf("%w (gcp/%s)", err, profile)
+					return nil, c.placed(err)
 				}
 				own := projectRows{project: c.project, unreachable: unreachable}
 				for _, x := range list {
@@ -411,17 +411,12 @@ func componentListCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 			var cells [][]string
 			for _, p := range perProject {
 				if len(p.unreachable) > 0 {
-					rt.Infof("warning: project %s: unreachable scopes: %s", p.project, strings.Join(p.unreachable, ", "))
+					rt.Infof("warning: %s: unreachable scopes: %s", c.inProject(p.project).at(""), strings.Join(p.unreachable, ", "))
 				}
 				values = append(values, p.values...)
 				cells = append(cells, p.cells...)
 			}
-			title, said := "", []string(nil)
-			if len(values) == 0 {
-				rt.Infof("note: no %s in %s (gcp/%s)", spec.plural, c.projectsLabel(ctx), profile)
-			} else {
-				title, said = c.listTitle(ctx, output.Count(len(values), spec.noun, spec.plural), profile)
-			}
+			title, said := c.listTitle(ctx, countOrNo(len(values), spec.noun, spec.plural, spec.plural), profile)
 			headers := append([]string{spec.headers[0], headerProject}, spec.headers[1:]...)
 			return rt.RenderTitled(title, values, func() output.Grid {
 				return output.Grid{Headers: headers, Rows: cells, Empty: "no " + spec.plural,
@@ -497,7 +492,7 @@ func componentDeleteCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 				return err
 			}
 			res := string(spec.kind) + "/" + l.name
-			rt.Infof("%s (%s, gcp/%s, project %s)", res, l.where(), l.profile, l.c.project)
+			rt.Infof("%s (%s)%s", res, l.where(), rt.Via(l.c.at("")))
 			if _, g := spec.detail(ctx, l); len(g.Rows) > 0 {
 				for _, r := range g.Rows {
 					rt.Infof("  %s", strings.Join(r, "  "))
@@ -508,7 +503,7 @@ func componentDeleteCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 			if done, err := rt.WouldWrite(target, change); done || err != nil {
 				return err
 			}
-			ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete %s %s (%s, project %s)?", spec.kind, l.name, l.where(), l.c.project), false)
+			ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete %s %s (%s)?", spec.kind, l.name, l.where()), false)
 			if err != nil {
 				return err
 			}
@@ -532,7 +527,7 @@ func componentDeleteCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 					_ = db.Delete(ctx, inventorySetLB(l.profile), platform.ResLoadBalancer, l.c.ruleOf(l.obj.(*compute.ForwardingRule)).inventoryID())
 				}
 			}
-			rt.Infof("deleted %s in project %s via gcp/%s", res, l.c.project, l.profile)
+			rt.Infof("deleted %s%s", res, rt.Via(target))
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}

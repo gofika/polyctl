@@ -79,7 +79,7 @@ func TestListsFoldWhatRowsShare(t *testing.T) {
 	if got := strings.Fields(strings.SplitN(h.stdout.String(), "\n", 2)[0]); !reflect.DeepEqual(got, []string{"NAME", "DIR", "PRI", "ALLOW", "SOURCES"}) {
 		t.Errorf("firewall list headers = %v\n%s", got, h.stdout.String())
 	}
-	if got, want := h.stderr.String(), "2 firewall rules in project proj via gcp/lab, network default\n"; got != want {
+	if got, want := h.stderr.String(), "2 firewall rules via gcp/lab, project proj, network default\n"; got != want {
 		t.Errorf("firewall list heading = %q, want %q", got, want)
 	}
 
@@ -93,13 +93,13 @@ func TestListsFoldWhatRowsShare(t *testing.T) {
 		!strings.Contains(out, "global") || !strings.Contains(out, "us-central1") {
 		t.Errorf("forwarding-rule list:\n%s", out)
 	}
-	if got, want := h.stderr.String(), "2 forwarding rules in project proj via gcp/lab\n"; got != want {
+	if got, want := h.stderr.String(), "2 forwarding rules via gcp/lab, project proj\n"; got != want {
 		t.Errorf("forwarding-rule list heading = %q, want %q", got, want)
 	}
 	if err := h.run("compute", "forwarding-rule", "list", "--global"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := h.stderr.String(), "1 forwarding rule in project proj via gcp/lab, region global\n"; got != want {
+	if got, want := h.stderr.String(), "1 forwarding rule via gcp/lab, project proj, region global\n"; got != want {
 		t.Errorf("global forwarding-rule list heading = %q, want %q", got, want)
 	}
 }
