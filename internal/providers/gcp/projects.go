@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/googleapi"
 
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -423,17 +424,26 @@ func (c *client) projectsLabel(ctx context.Context) string {
 	return "projects " + projectNames(projects)
 }
 
-// listTitle is the title of a list over the enabled projects, "3
-// networks in projects p1, p2 via gcp/lab" for the counted rows "3
-// networks" (output.Count), and the context columns of its table that the title says
-// already (output.Grid.Said): PROJECT when the list covers one project,
-// which the title names.
+// listTitle is the title of a list over the enabled projects for the
+// counted rows "3 networks" (output.Count): "3 networks via gcp/lab,
+// project p1", or "3 networks in projects p1, p2 via gcp/lab" when it
+// covers several. said are the context columns of its table that the title
+// says already (output.Grid.Said): PROJECT when the list covers one.
 func (c *client) listTitle(ctx context.Context, counted, profile string) (title string, said []string) {
 	where := c.projectsLabel(ctx)
-	if strings.HasPrefix(where, "project ") {
-		said = []string{headerProject}
+	if project, ok := strings.CutPrefix(where, "project "); ok {
+		return counted + " " + placeOf(profile, project, "").Via(), []string{headerProject}
 	}
-	return fmt.Sprintf("%s in %s via gcp/%s", counted, where, profile), said
+	return fmt.Sprintf("%s in %s %s", counted, where, placeOf(profile, "", "").Via()), nil
+}
+
+// countOrNo counts the rows of a list for its title; for none it says what
+// there is none of, "no VPC networks".
+func countOrNo(n int, one, many, none string) string {
+	if n == 0 {
+		return "no " + none
+	}
+	return output.Count(n, one, many)
 }
 
 // Headers of the context columns the lists of this platform share.

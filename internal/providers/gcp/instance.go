@@ -260,7 +260,7 @@ func (c *client) machineType(ctx context.Context, zone, typ string) (*compute.Ma
 	if err != nil {
 		err = computeErr(err)
 		if errors.Is(err, platform.ErrNotFound) {
-			return nil, fmt.Errorf("%w: machine type %s does not exist in zone %s of project %s (the equivalent of `gcloud compute machine-types list --zones %s`)", platform.ErrInvalidInput, typ, zone, c.project, zone)
+			return nil, fmt.Errorf("%w: machine type %s does not exist in %s (the equivalent of `gcloud compute machine-types list --zones %s`)", platform.ErrInvalidInput, typ, c.at(zone), zone)
 		}
 		return nil, err
 	}
@@ -292,7 +292,7 @@ func (c *client) network(ctx context.Context, name string) (*compute.Network, er
 	if err != nil {
 		err = computeErr(err)
 		if errors.Is(err, platform.ErrNotFound) {
-			return nil, fmt.Errorf("%w: network %s in project %s", platform.ErrNotFound, name, c.project)
+			return nil, fmt.Errorf("%w: network %s in %s", platform.ErrNotFound, name, c.at(""))
 		}
 		return nil, err
 	}
@@ -305,7 +305,7 @@ func (c *client) subnetwork(ctx context.Context, region, name string) (*compute.
 	if err != nil {
 		err = computeErr(err)
 		if errors.Is(err, platform.ErrNotFound) {
-			return nil, fmt.Errorf("%w: subnetwork %s in region %s of project %s", platform.ErrNotFound, name, region, c.project)
+			return nil, fmt.Errorf("%w: subnetwork %s in %s", platform.ErrNotFound, name, c.at(region))
 		}
 		return nil, err
 	}

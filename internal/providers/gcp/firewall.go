@@ -56,7 +56,7 @@ func (c *client) getFirewall(ctx context.Context, name string) (*compute.Firewal
 	if err != nil {
 		err = computeErr(err)
 		if errors.Is(err, platform.ErrNotFound) {
-			return nil, fmt.Errorf("%w: firewall rule %s in project %s", platform.ErrNotFound, name, c.project)
+			return nil, fmt.Errorf("%w: firewall rule %s in %s", platform.ErrNotFound, name, c.at(""))
 		}
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func (c *client) insertFirewall(ctx context.Context, fw *compute.Firewall, wait 
 	op, err := c.compute.Firewalls.Insert(c.project, fw).Context(ctx).Do()
 	if err != nil {
 		if isReason(err, "alreadyExists") {
-			return fmt.Errorf("firewall rule %s already exists in project %s: use `polyctl gcp compute firewall ensure` to converge it, or `update` to change it: %w", fw.Name, c.project, err)
+			return fmt.Errorf("firewall rule %s already exists in %s: use `polyctl gcp compute firewall ensure` to converge it, or `update` to change it: %w", fw.Name, c.at(""), err)
 		}
 		return computeErr(err)
 	}
@@ -139,7 +139,7 @@ func (c *client) deleteFirewall(ctx context.Context, name string, wait bool) err
 	if err != nil {
 		err = computeErr(err)
 		if errors.Is(err, platform.ErrNotFound) {
-			return fmt.Errorf("%w: firewall rule %s in project %s", platform.ErrNotFound, name, c.project)
+			return fmt.Errorf("%w: firewall rule %s in %s", platform.ErrNotFound, name, c.at(""))
 		}
 		return err
 	}

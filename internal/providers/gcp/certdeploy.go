@@ -564,7 +564,7 @@ func (d lbDeployer) pruneProject(ctx context.Context, c *client, acct *platform.
 		return nil, err
 	}
 	if len(unreachable) > 0 {
-		o.Warnf("%s, project %s: the certificates of %s could not be listed", acct.Profile, c.project, strings.Join(unreachable, ", "))
+		o.Warnf("%s: the certificates of %s could not be listed", placeOf(acct.Profile, c.project, ""), strings.Join(unreachable, ", "))
 	}
 	users, err := c.proxyUsers(ctx)
 	if err != nil {

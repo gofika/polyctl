@@ -356,12 +356,7 @@ mode, MTU and number of subnetworks.`,
 				}
 				return rows[i].Name < rows[j].Name
 			})
-			title, said := "", []string(nil)
-			if len(rows) == 0 {
-				rt.Infof("note: no VPC networks in %s (gcp/%s)", c.projectsLabel(cmd.Context()), profile)
-			} else {
-				title, said = c.listTitle(cmd.Context(), output.Count(len(rows), "network", "networks"), profile)
-			}
+			title, said := c.listTitle(cmd.Context(), countOrNo(len(rows), "network", "networks", "VPC networks"), profile)
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAME", headerProject, "MODE", "ROUTING", "MTU", "SUBNETS"}, Empty: "no networks",
 					Context: []string{headerProject}, Said: said, Optional: []string{"ROUTING"}}
@@ -424,7 +419,7 @@ project first.`),
 			}
 			n, err := c.network(ctx, name)
 			if err != nil {
-				return fmt.Errorf("%w (gcp/%s)", err, profile)
+				return c.placed(err)
 			}
 			v := networkFromAPI(n)
 			v.Project = c.project
@@ -436,7 +431,7 @@ project first.`),
 				v.Subnets = append(v.Subnets, subnetFromAPI(s))
 			}
 			sortSubnets(v.Subnets)
-			rt.Infof("network %s in project %s via gcp/%s", v.Name, c.project, profile)
+			rt.Infof("network %s %s", v.Name, c.at("").Via())
 			return rt.Render(v, func() output.Grid {
 				g := output.KV("name", v.Name, "project", v.Project, "mode", v.Mode, "routing", v.RoutingMode, "mtu", mtuLabel(v.MTU),
 					"description", v.Description, "created", v.CreationTimestamp)
@@ -509,12 +504,7 @@ ranges, purpose and role.`,
 			if rows == nil {
 				rows = []subnetView{}
 			}
-			title, said := "", []string(nil)
-			if len(rows) == 0 {
-				rt.Infof("note: no matching subnetworks in %s (gcp/%s)", c.projectsLabel(ctx), profile)
-			} else {
-				title, said = c.listTitle(ctx, output.Count(len(rows), "subnetwork", "subnetworks"), profile)
-			}
+			title, said := c.listTitle(ctx, countOrNo(len(rows), "subnetwork", "subnetworks", "matching subnetworks"), profile)
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				g := subnetGrid(rows)
 				g.Said = said

@@ -57,10 +57,6 @@ func ruleNetwork(ctx context.Context, rt *app.Runtime, c *client, profile, flag 
 	return builtinNetwork(ctx, rt, c)
 }
 
-func firewallTarget(c *client, profile string) platform.Target {
-	return platform.Target{Platform: platform.GCP, Profile: profile, Project: c.project}
-}
-
 func firewallListCmd(rt *app.Runtime) *cobra.Command {
 	var network string
 	cmd := &cobra.Command{
@@ -118,16 +114,11 @@ in each project: the rule with the lower number wins.`,
 				v.Project = r.project
 				rows = append(rows, v)
 			}
-			where := c.projectsLabel(cmd.Context())
-			title, said := "", []string(nil)
-			switch {
-			case len(rows) > 0:
-				title, said = c.listTitle(cmd.Context(), output.Count(len(rows), "firewall rule", "firewall rules"), profile)
-			case network != "":
-				rt.Infof("note: no firewall rules on network %s in %s (gcp/%s)", network, where, profile)
-			default:
-				rt.Infof("note: no firewall rules in %s (gcp/%s)", where, profile)
+			counted := countOrNo(len(rows), "firewall rule", "firewall rules", "firewall rules")
+			if len(rows) == 0 && network != "" {
+				counted += " on network " + network
 			}
+			title, said := c.listTitle(cmd.Context(), counted, profile)
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAME", headerProject, headerNetwork, "DIR", "PRI", "ALLOW", "SOURCES", "TARGET-TAGS"}, Empty: "no firewall rules",
 					Context: []string{headerProject, headerNetwork}, Said: said, Optional: []string{"TARGET-TAGS"}}
@@ -207,7 +198,7 @@ protocols, ranges and target tags.`,
 			}
 			fw, err := c.getFirewall(cmd.Context(), name)
 			if err != nil {
-				return fmt.Errorf("%w (gcp/%s)", err, profile)
+				return c.placed(err)
 			}
 			v := firewallFromAPI(fw)
 			v.Project = c.project
@@ -404,13 +395,13 @@ The network is --network, else defaults.gcp.network, else "default".`,
 				return err
 			}
 			if existing != nil {
-				return fmt.Errorf("firewall rule %s already exists in project %s (network %s, gcp/%s): use `polyctl gcp compute firewall ensure` to converge it, or `update` to change it", name, c.project, lastSegment(existing.Network), profile)
+				return fmt.Errorf("firewall rule %s already exists in %s (network %s): use `polyctl gcp compute firewall ensure` to converge it, or `update` to change it", name, c.at(""), lastSegment(existing.Network))
 			}
 			if _, err := c.network(ctx, network); err != nil {
-				return fmt.Errorf("%w (gcp/%s)", err, profile)
+				return c.placed(err)
 			}
 			change := platform.Change{Resource: "firewall/" + name, Action: platform.Created, Detail: ruleDesc(network, spec)}
-			if done, err := rt.WouldWrite(firewallTarget(c, profile), change); done || err != nil {
+			if done, err := rt.WouldWrite(c.at(""), change); done || err != nil {
 				return err
 			}
 			wctx, cancel, conv := deadline(ctx, timeout, change.Resource, "created")
@@ -421,8 +412,8 @@ The network is --network, else defaults.gcp.network, else "default".`,
 			if !wait {
 				change.Detail += " (requested)"
 			}
-			rt.Infof("created firewall rule %s on network %s in project %s via gcp/%s", name, network, c.project, profile)
-			return rt.RenderReport(platform.Report{Target: firewallTarget(c, profile), Changes: []platform.Change{change}})
+			rt.Infof("created firewall rule %s on network %s%s", name, network, rt.Via(c.at("")))
+			return rt.RenderReport(platform.Report{Target: c.at(""), Changes: []platform.Change{change}})
 		},
 	}
 	rf.register(cmd, true)
@@ -537,7 +528,7 @@ rule and create it again.`,
 			}
 			fw, err := c.getFirewall(ctx, name)
 			if err != nil {
-				return fmt.Errorf("%w (gcp/%s)", err, profile)
+				return c.placed(err)
 			}
 			switch {
 			case fw.Direction == dirEgress && (fl.Changed("source-range") || fl.Changed("add-source-range")):
@@ -606,10 +597,10 @@ rule and create it again.`,
 				patch.ForceSendFields = append(patch.ForceSendFields, "Priority")
 				details = append(details, fmt.Sprintf("priority %d -> %d", fw.Priority, rf.priority))
 			}
-			target := firewallTarget(c, profile)
+			target := c.at("")
 			res := "firewall/" + name
 			if len(details) == 0 {
-				rt.Infof("firewall rule %s already is as requested; nothing sent", name)
+				rt.Infof("firewall rule %s%s: already as requested, nothing sent", name, rt.Via(target))
 				return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: []platform.Change{
 					{Resource: res, Action: platform.Unchanged, Detail: "already as requested"}}})
 			}
@@ -640,7 +631,7 @@ rule and create it again.`,
 			if !wait {
 				change.Detail += " (requested)"
 			}
-			rt.Infof("updated firewall rule %s in project %s via gcp/%s", name, c.project, profile)
+			rt.Infof("updated firewall rule %s: %s%s", name, change.Detail, rt.Via(target))
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})
 		},
 	}
@@ -720,7 +711,7 @@ create it again.`,
 			}
 			fw, err := c.getFirewall(ctx, name)
 			if err != nil {
-				return fmt.Errorf("%w (gcp/%s)", err, profile)
+				return c.placed(err)
 			}
 			tags := strings.Join(fw.TargetTags, ",")
 			if tags == "" {
@@ -730,17 +721,17 @@ create it again.`,
 			if fw.Direction == dirEgress {
 				ranges = fw.DestinationRanges
 			}
-			rt.Infof("firewall rule %s (gcp/%s, project %s)", name, profile, c.project)
+			rt.Infof("firewall rule %s%s", name, rt.Via(c.at("")))
 			rt.Infof("  network       %s", lastSegment(fw.Network))
 			rt.Infof("  direction     %s, priority %d", fw.Direction, fw.Priority)
 			rt.Infof("  rule          %s", ruleLabel(fw))
 			rt.Infof("  ranges        %s", strings.Join(ranges, ", "))
 			rt.Infof("  target tags   %s", tags)
 			change := platform.Change{Resource: "firewall/" + name, Action: platform.Deleted, Detail: "network " + lastSegment(fw.Network)}
-			if done, err := rt.WouldWrite(firewallTarget(c, profile), change); done || err != nil {
+			if done, err := rt.WouldWrite(c.at(""), change); done || err != nil {
 				return err
 			}
-			ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete firewall rule %s (network %s, project %s)?", name, lastSegment(fw.Network), c.project), false)
+			ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete firewall rule %s (network %s)?", name, lastSegment(fw.Network)), false)
 			if err != nil {
 				return err
 			}
@@ -755,8 +746,8 @@ create it again.`,
 			if !wait {
 				change.Detail += " (requested)"
 			}
-			rt.Infof("deleted firewall rule %s in project %s via gcp/%s", name, c.project, profile)
-			return rt.RenderReport(platform.Report{Target: firewallTarget(c, profile), Changes: []platform.Change{change}})
+			rt.Infof("deleted firewall rule %s%s", name, rt.Via(c.at("")))
+			return rt.RenderReport(platform.Report{Target: c.at(""), Changes: []platform.Change{change}})
 		},
 	}
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)

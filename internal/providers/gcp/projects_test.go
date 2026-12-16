@@ -682,7 +682,7 @@ func TestZoneOfTwoProjectsIsAmbiguous(t *testing.T) {
 	if exitClass(err) != "ambiguous" {
 		t.Fatalf("non-interactive = %v, want ambiguous", err)
 	}
-	for _, want := range []string{"gcp/lab project p1 (zone main, example.com  public)", "gcp/lab project p2 (zone main, example.org  public)",
+	for _, want := range []string{"gcp/lab, project p1 (zone main, example.com  public)", "gcp/lab, project p2 (zone main, example.org  public)",
 		"pass --project <id>, or the zone id <project>/<managed zone>, to choose"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not hold %q", err, want)

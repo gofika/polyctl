@@ -119,10 +119,6 @@ func loadCertMaterial(rt *app.Runtime, certFile, keyFile string) (*platform.Cert
 	return platform.ParseCertMaterial(c, k, instanceClock.Now())
 }
 
-func sslTarget(c *client, profile, region string) platform.Target {
-	return platform.Target{Platform: platform.GCP, Profile: profile, Project: c.project, Region: region}
-}
-
 // storeSSLCert upserts a certificate into the inventory.
 func storeSSLCert(ctx context.Context, rt *app.Runtime, c *client, profile string, sc *compute.SslCertificate) {
 	db, err := rt.DB()
@@ -217,7 +213,7 @@ left.`,
 						return nil, err
 					}
 				} else if certs, err = (certScope{c: c, region: region}).listCerts(ctx); err != nil {
-					return nil, fmt.Errorf("%w (gcp/%s)", err, profile)
+					return nil, c.placed(err)
 				}
 				users, err := c.proxyUsers(ctx)
 				if err != nil {
@@ -252,7 +248,7 @@ left.`,
 			orphans := 0
 			for _, p := range perProject {
 				if len(p.unreachable) > 0 {
-					rt.Infof("warning: project %s: unreachable scopes: %s", p.project, strings.Join(p.unreachable, ", "))
+					rt.Infof("warning: %s: unreachable scopes: %s", c.inProject(p.project).at(""), strings.Join(p.unreachable, ", "))
 				}
 				for _, v := range p.rows {
 					if v.Type == certSelfManaged && len(v.UsedBy) == 0 {
@@ -261,23 +257,15 @@ left.`,
 				}
 				rows = append(rows, p.rows...)
 			}
-			where := c.projectsLabel(ctx)
-			if !all {
-				where = (certScope{region: region}).label() + " certificates of " + where
+			counted := countOrNo(len(rows), "certificate", "certificates", "SSL certificates")
+			if len(rows) == 0 && filter {
+				counted = fmt.Sprintf("no certificate expires within %d days", expiring)
 			}
-			title, said := "", []string(nil)
-			switch {
-			case len(rows) == 0 && filter:
-				rt.Infof("note: no certificate expires within %d days in %s (gcp/%s)", expiring, where, profile)
-			case len(rows) == 0:
-				rt.Infof("note: no SSL certificates in %s (gcp/%s)", where, profile)
-			default:
-				title, said = c.listTitle(ctx, output.Count(len(rows), "certificate", "certificates"), profile)
-				if !all {
-					// The title names the scope of --region / --global.
-					title = fmt.Sprintf("%s in %s via gcp/%s", output.Count(len(rows), "certificate", "certificates"), where, profile)
-					said = append(said, headerRegion)
-				}
+			title, said := c.listTitle(ctx, counted, profile)
+			if !all {
+				// The title names the scope of --region / --global.
+				title += ", region " + regionCell(region)
+				said = append(said, headerRegion)
 			}
 			if orphans > 0 {
 				// The legend of the * mark follows the table.
@@ -389,10 +377,10 @@ update" replaces one.`),
 			}
 			existing, err := s.findCert(ctx, name)
 			if err != nil {
-				return fmt.Errorf("%w (gcp/%s)", err, profile)
+				return c.placed(err)
 			}
 			if existing != nil {
-				return fmt.Errorf("certificate %s already exists (%s, project %s, gcp/%s): certificates cannot be changed; use `polyctl gcp compute ssl-certificate update %s` to replace it", name, s.label(), c.project, profile, name)
+				return fmt.Errorf("certificate %s already exists (%s) in %s: certificates cannot be changed; use `polyctl gcp compute ssl-certificate update %s` to replace it", name, s.label(), c.at(""), name)
 			}
 			domain := platform.CertDomain(mat.Names(), mat.Leaf.Subject.CommonName)
 			if description == "" {
@@ -400,7 +388,7 @@ update" replaces one.`),
 			}
 			change := platform.Change{Resource: "ssl-certificate/" + name, Action: platform.Created, ID: s.certURL(name),
 				Detail: fmt.Sprintf("%s, %s, expires %s", s.label(), strings.Join(mat.Names(), ","), mat.Leaf.NotAfter.UTC().Format("2006-01-02"))}
-			if done, err := rt.WouldWrite(sslTarget(c, profile, region), change); done || err != nil {
+			if done, err := rt.WouldWrite(c.at(region), change); done || err != nil {
 				return err
 			}
 			if err := s.insertCert(ctx, name, description, mat); err != nil {
@@ -409,8 +397,8 @@ update" replaces one.`),
 			if sc, err := s.getCert(ctx, name); err == nil {
 				storeSSLCert(ctx, rt, c, profile, sc)
 			}
-			rt.Infof("created certificate %s (%s) in project %s via gcp/%s", name, s.label(), c.project, profile)
-			return rt.RenderReport(platform.Report{Target: sslTarget(c, profile, region), Changes: []platform.Change{change}})
+			rt.Infof("created certificate %s (%s)%s", name, s.label(), rt.Via(c.at("")))
+			return rt.RenderReport(platform.Report{Target: c.at(region), Changes: []platform.Change{change}})
 		},
 	}
 	sf.register(cmd, "certificate")
@@ -484,10 +472,10 @@ A certificate that holds the new content already is reported unchanged.`,
 				return err
 			}
 			s := certScope{c: c, region: region}
-			target := sslTarget(c, profile, region)
+			target := c.at(region)
 			old, err := s.getCert(ctx, name)
 			if err != nil {
-				return fmt.Errorf("certificate %s (%s, gcp/%s): %w", name, s.label(), profile, err)
+				return fmt.Errorf("certificate %s (%s) of %s: %w", name, s.label(), c.at(""), err)
 			}
 			if old.Type == certManaged {
 				return fmt.Errorf("certificate %s is Google-managed: Google renews it, and polyctl does not replace it", name)
@@ -605,7 +593,7 @@ update" or "load-balancer cert set".`,
 			s := certScope{c: c, region: region}
 			sc, err := s.getCert(ctx, name)
 			if err != nil {
-				return fmt.Errorf("certificate %s (%s, gcp/%s): %w", name, s.label(), profile, err)
+				return fmt.Errorf("certificate %s (%s) of %s: %w", name, s.label(), c.at(""), err)
 			}
 			users, err := s.usersOf(ctx, name)
 			if err != nil {
@@ -620,16 +608,16 @@ update" or "load-balancer cert set".`,
 			if !f.Expire.IsZero() {
 				expires = f.Expire.Format(time.RFC3339)
 			}
-			rt.Infof("certificate %s (gcp/%s, project %s)", name, profile, c.project)
+			rt.Infof("certificate %s%s", name, rt.Via(c.at("")))
 			rt.Infof("  scope     %s", s.label())
 			rt.Infof("  type      %s", sslCertificateFrom(sc).Type)
 			rt.Infof("  domains   %s", strings.Join(f.Domains, ", "))
 			rt.Infof("  expires   %s", expires)
 			change := platform.Change{Resource: "ssl-certificate/" + name, Action: platform.Deleted, ID: s.certURL(name), Detail: s.label()}
-			if done, err := rt.WouldWrite(sslTarget(c, profile, region), change); done || err != nil {
+			if done, err := rt.WouldWrite(c.at(region), change); done || err != nil {
 				return err
 			}
-			ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete certificate %s (%s, project %s)?", name, s.label(), c.project), false)
+			ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete certificate %s (%s)?", name, s.label()), false)
 			if err != nil {
 				return err
 			}
@@ -643,8 +631,8 @@ update" or "load-balancer cert set".`,
 				return err
 			}
 			dropSSLCert(ctx, rt, c, profile, region, name)
-			rt.Infof("deleted certificate %s in project %s via gcp/%s", name, c.project, profile)
-			return rt.RenderReport(platform.Report{Target: sslTarget(c, profile, region), Changes: []platform.Change{change}})
+			rt.Infof("deleted certificate %s%s", name, rt.Via(c.at("")))
+			return rt.RenderReport(platform.Report{Target: c.at(region), Changes: []platform.Change{change}})
 		},
 	}
 	sf.register(cmd, "certificate")

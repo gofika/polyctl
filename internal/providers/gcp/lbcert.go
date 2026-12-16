@@ -195,7 +195,7 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string, all boo
 		s := certScope{c: c, region: h.rule.Region, timeout: timeout}
 		m, err := s.urlMapOfTarget(ctx, h.rule.Target)
 		if err != nil {
-			return nil, fmt.Errorf("forwarding rule %s (%s, project %s, gcp/%s): %w", h.rule.Name, s.label(), c.project, h.profile, err)
+			return nil, fmt.Errorf("forwarding rule %s (%s) of %s: %w", h.rule.Name, s.label(), c.at(""), err)
 		}
 		return &lbRef{profile: h.profile, scope: s, urlMap: m}, nil
 	}
@@ -249,7 +249,7 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string, all boo
 		if !all {
 			where = (certScope{region: region}).label() + " scope"
 		}
-		return nil, fmt.Errorf("%w: load balancer %q: no forwarding rule or URL map of that name in %s of %s", platform.ErrNotFound, ref, where, strings.Join(searched, ", "))
+		return nil, fmt.Errorf("%w: load balancer %q: no forwarding rule or URL map of that name in %s of %s", platform.ErrNotFound, ref, where, strings.Join(searched, "; "))
 	case 1:
 		h := hits[0]
 		return &lbRef{profile: h.profile, scope: certScope{c: h.c, region: h.region, timeout: timeout}, urlMap: ref}, nil
@@ -582,7 +582,7 @@ func planCertSet(ctx context.Context, rt *app.Runtime, lb *lbRef, o lbCertOption
 		return append(steps, rp.cleanup...), nil
 	}
 	if s.global() {
-		return nil, fmt.Errorf("global load balancer %s (URL map %s, gcp/%s) has no target HTTPS proxy: polyctl upgrades regional load balancers only; create the HTTPS proxy and its :443 forwarding rule first", o.lbName, lb.urlMap, lb.profile)
+		return nil, fmt.Errorf("global load balancer %s (URL map %s) of %s has no target HTTPS proxy: polyctl upgrades regional load balancers only; create the HTTPS proxy and its :443 forwarding rule first", o.lbName, lb.urlMap, s.c.at(""))
 	}
 	// Upgrade: HTTP proxy -> HTTPS proxy + :443 rule.
 	httpProxy, err := httpProxyOf(ctx, s, lb.urlMap)
@@ -590,7 +590,7 @@ func planCertSet(ctx context.Context, rt *app.Runtime, lb *lbRef, o lbCertOption
 		return nil, err
 	}
 	if httpProxy == nil {
-		return nil, fmt.Errorf("%w: load balancer %s (URL map %s, %s, gcp/%s) has neither a target HTTPS nor an HTTP proxy", platform.ErrNotFound, o.lbName, lb.urlMap, s.label(), lb.profile)
+		return nil, fmt.Errorf("%w: load balancer %s (URL map %s, %s) of %s has neither a target HTTPS nor an HTTP proxy", platform.ErrNotFound, o.lbName, lb.urlMap, s.label(), s.c.at(""))
 	}
 	httpsName := prefixedName(httpProxy.Name, cfg.NamingTemplate("gcp_proxy_prefix"), "https")
 	if existing, err := s.getProxy(ctx, httpsName); err == nil {

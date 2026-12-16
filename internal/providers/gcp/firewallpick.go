@@ -183,11 +183,7 @@ func askFirewallName(ctx context.Context, rt *app.Runtime, clients ...*client) (
 			if fw == nil {
 				continue
 			}
-			where := ""
-			if len(clients) > 1 {
-				where = ", project " + c.project
-			}
-			return fmt.Errorf("firewall rule %s already exists (network %s%s): use ensure or update to change it", s, lastSegment(fw.Network), where)
+			return fmt.Errorf("firewall rule %s already exists in %s (network %s): use ensure or update to change it", s, c.at(""), lastSegment(fw.Network))
 		}
 		return nil
 	})
