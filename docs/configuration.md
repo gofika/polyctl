@@ -141,7 +141,7 @@ defaults:                         # defaults.<platform>.<key>
       default_tags: { backup: daily }              # added to Name=<id> and defaults.aws.tags
     acm:
       default_key_algorithm: EC_secp384r1          # aws acm certificate request --key-algorithm
-      default_key_types: [EC_secp384r1, EC_prime256v1, RSA_2048] # aws acm certificate list / get --key-type
+      default_key_types: [EC_secp384r1, EC_prime256v1, RSA_2048] # aws acm certificate list / get --key-type (default_key_algorithm is always added)
       wildcard: true                               # aws acm certificate request --wildcard
   gcp:
     network: default
