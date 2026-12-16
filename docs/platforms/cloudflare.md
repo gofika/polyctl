@@ -153,7 +153,7 @@ polyctl cf zone ensure example.com --preset optimized --dry-run -o json
 polyctl cf zone delete example.com --yes
 ```
 
-A zone command covers every enabled account of the login, or the one of `--account`; a new zone goes to `--account`, else to the only enabled account (several: a list on a terminal, exit code 5 in scripts). A zone name that two accounts in the scope of the call hold a zone of is asked about on a terminal and exit code 5 otherwise (see [Accounts](#accounts)). `zone list` names the account of each zone (`ACCOUNT`).
+A zone command covers every enabled account of the login, or the one of `--account`; a new zone goes to `--account`, else to the only enabled account (several: a list on a terminal, exit code 5 in scripts). A zone name that two accounts in the scope of the call hold a zone of is asked about on a terminal and exit code 5 otherwise (see [Accounts](#accounts)). `zone list` names the account of each zone (`ACCOUNT`; `account` and `account_name` in JSON).
 
 Credentials that cannot list their accounts are offered the account their login stores and the accounts of their zones; with none of those, a new zone needs `--account <id>` (exit code 2 without it). The zone lifecycle commands read the platform, so `--offline` is refused (exit code 6).
 
