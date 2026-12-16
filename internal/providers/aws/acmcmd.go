@@ -812,8 +812,12 @@ of the request, and keep them: ACM renews the certificate through them.`),
 		ValidArgsFunction: completeCert(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
+			kt, err := parseKeyTypes("--key-type", keyTypes)
+			if err != nil {
+				return err
+			}
 			if len(args) == 0 {
-				arn, err := pickCertARN(ctx, rt, region)
+				arn, err := pickCertARN(ctx, rt, region, kt)
 				if err != nil {
 					return err
 				}
@@ -855,7 +859,7 @@ of the request, and keep them: ACM renews the certificate through them.`),
 				if err != nil {
 					return err
 				}
-				hits, err := findCerts(ctx, rt, domain, certQuery{region: region, keyTypes: keyTypes})
+				hits, err := findCerts(ctx, rt, domain, certQuery{region: region, keyTypes: kt})
 				if err != nil {
 					return err
 				}
