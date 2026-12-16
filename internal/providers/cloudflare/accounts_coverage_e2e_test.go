@@ -424,7 +424,7 @@ func TestAccountsOfCredentialsThatSeeNone(t *testing.T) {
 	if code != cli.ExitUsage || !strings.Contains(stderr, "--account: the credentials of cloudflare/none cannot list accounts, so an account name cannot be looked up: pass the account id") {
 		t.Errorf("--account by name: exit %d, %s%s", code, stdout, stderr)
 	}
-	if code, stdout, stderr = e.run("cloudflare", "zone", "list", "--profile", "none", "--account", "acc4"); code != cli.ExitOK {
+	if code, stdout, stderr = e.run("cloudflare", "zone", "list", "--profile", "none", "--account", "acc4"); code != cli.ExitOK || !strings.Contains(stderr, "no zones via cloudflare/none, account acc4\n") {
 		t.Errorf("--account by id: exit %d, %s%s", code, stdout, stderr)
 	}
 	// A new zone needs its account named: none can be listed to choose

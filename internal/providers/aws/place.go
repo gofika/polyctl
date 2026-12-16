@@ -53,20 +53,47 @@ func rowAt(ctx context.Context, rt *app.Runtime, profile, account, region string
 	return rt.Locate(ctx, platform.Target{Platform: platform.AWS, Profile: profile, Account: account, Region: region})
 }
 
-// listAt is what a list names in its title: the login, with its account
-// when it has one only (the ACCOUNT column names those of a login that has
-// several), and the region when the list is of one.
-func listAt(ctx context.Context, rt *app.Runtime, profile, region string) platform.Target {
+// loginAt is the place of something of a login as a whole: with the
+// account when the login has one only.
+func loginAt(ctx context.Context, rt *app.Runtime, profile, region string) platform.Target {
 	return rowAt(ctx, rt, profile, "", region)
 }
 
-// liveAt is listAt for a list read with c, which may know the account of a
-// login that has one only before the config does.
-func liveAt(ctx context.Context, rt *app.Runtime, c *client, profile, region string) platform.Target {
-	if c.cov != nil && c.cov.src.multi() {
-		return listAt(ctx, rt, profile, region)
+// listPlace is what the title of a list of n rows names. c is the client
+// that read them (nil for the inventory), region the --region of the call,
+// and home the region of the home account without it ("" for the one of c).
+//
+// The ACCOUNT column names the accounts of a login of several, and folds
+// into the heading when there is one; a list without rows has no column, so
+// its title names the account when the list is of one only. The region is
+// named when every account was read in the same one.
+func listPlace(ctx context.Context, rt *app.Runtime, c *client, profile, region, home string, n int) platform.Target {
+	explicit := region != ""
+	if !explicit {
+		if region = home; region == "" && c != nil {
+			region = c.region
+		}
 	}
-	return rt.Locate(ctx, c.at(profile, region))
+	v := viewOf(ctx, rt, profile, region)
+	if !v.multi() {
+		if c == nil {
+			return loginAt(ctx, rt, profile, region)
+		}
+		return rt.Locate(ctx, c.at(profile, region))
+	}
+	account := v.only(c)
+	region = v.sharedRegion(account, explicit)
+	if n > 0 {
+		account = ""
+	}
+	return rowAt(ctx, rt, profile, account, region)
+}
+
+// globalPlace is listPlace for what has no region.
+func globalPlace(ctx context.Context, rt *app.Runtime, c *client, profile string, n int) platform.Target {
+	t := listPlace(ctx, rt, c, profile, "", "", n)
+	t.Region = ""
+	return t
 }
 
 // zoneAt is the place of a hosted zone: the account its row names, or the
@@ -100,5 +127,5 @@ func scopesAt(ctx context.Context, rt *app.Runtime, scopes []scope, profile, reg
 	if len(scopes) == 1 {
 		return scopes[0].c.at(profile, region)
 	}
-	return listAt(ctx, rt, profile, region)
+	return loginAt(ctx, rt, profile, region)
 }

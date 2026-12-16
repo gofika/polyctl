@@ -65,7 +65,7 @@ fingerprint and the creation time of each.`,
 			kps := []keyPairInfo{}
 			var view accountView
 			fromInventory := false
-			where := region
+			home := ""
 			if region != "" {
 				if rt.Flags.Offline {
 					return app.ErrOffline
@@ -98,7 +98,7 @@ fingerprint and the creation time of each.`,
 					if err != nil {
 						return nil, err
 					}
-					where = c.region
+					home = c.region
 					return c.Sync(ctx, platform.ResKeyPair)
 				})
 				if err != nil {
@@ -116,19 +116,19 @@ fingerprint and the creation time of each.`,
 					if !view.keep(k.Account) {
 						continue
 					}
-					if where == "" {
-						where = k.Region
+					if home == "" && view.l.HomeAccount == k.Account {
+						home = k.Region
 					}
 					kps = append(kps, k)
 				}
 				sortKeyPairs(kps)
+				if home == "" {
+					home = profileRegion(rt, profName)
+				}
 				fromInventory = cached
 			}
-			at := region
-			if len(kps) == 0 {
-				at = where
-			}
-			title := app.ListTitle(output.CountOrNo(len(kps), "key pair", "key pairs", "key pairs"), listAt(cmd.Context(), rt, profName, at), fromInventory)
+			at := listPlace(cmd.Context(), rt, nil, profName, region, home, len(kps))
+			title := app.ListTitle(output.CountOrNo(len(kps), "key pair", "key pairs", "key pairs"), at, fromInventory)
 			return rt.RenderTitled(title, kps, func() output.Grid {
 				accounts := make([]string, len(kps))
 				for i, k := range kps {

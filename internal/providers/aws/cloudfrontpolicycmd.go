@@ -115,7 +115,7 @@ account has. The list is read from AWS every time.`),
 			if err != nil {
 				return err
 			}
-			where := listAt(ctx, rt, prof.Name, "")
+			where := globalPlace(ctx, rt, c, prof.Name, len(ps))
 			title := app.ListTitle(output.CountOrNo(len(ps), "CloudFront policy", "CloudFront policies", "CloudFront policies"), where, false)
 			out := make([]cfPolicyRow, len(ps))
 			accounts := make([]string, len(ps))

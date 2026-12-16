@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -614,17 +615,12 @@ inventory.`,
 				if c, err = openProfile(ctx, rt, profile); err != nil {
 					return err
 				}
-				region = c.regionOr(region)
 			}
-			explicit := region != "" || instance != ""
 			// Every enabled account is asked (the account of the instance
 			// with --instance), each in --region or the region of its
 			// profile.
 			found, err := sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]volumeRow, error) {
-				r := region
-				if !explicit {
-					r = ac.regionOr("")
-				}
+				r := ac.regionOr(region)
 				vols, err := ac.listVolumes(ctx, r, filters)
 				if err != nil {
 					return nil, err
@@ -648,10 +644,7 @@ inventory.`,
 			}
 			rows := append([]volumeRow{}, found...)
 			v := viewOf(ctx, rt, profile, region)
-			where := liveAt(ctx, rt, c, profile, region)
-			if c.multi() && !explicit {
-				where.Region = ""
-			}
+			where := listPlace(ctx, rt, c, profile, region, "", len(rows))
 			title := app.ListTitle(output.CountOrNo(len(rows), "volume", "volumes", noneOf("volumes", instance != "" || filters != volumeFilters{})), where, false)
 			return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
 		}),
@@ -670,14 +663,11 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 	if err != nil {
 		return err
 	}
-	explicit := region != ""
-	if region == "" {
-		region = profileRegion(rt, profile)
-	}
-	view := viewOf(ctx, rt, profile, region)
+	home := profileRegion(rt, profile)
+	view := viewOf(ctx, rt, profile, cmp.Or(region, home))
 	accounts := []config.AccountRef{{Profile: profile, Platform: platform.AWS}}
 	hits, err := volumeInventoryHits(ctx, rt, accounts, "volumes", false, func(v volumeInfo) bool {
-		if want := view.regionOf(v.Account, explicit); want != "" && v.Region != want || f.State != "" && v.State != f.State || f.AZ != "" && v.AZ != f.AZ {
+		if want := view.regionOf(v.Account, region != ""); want != "" && v.Region != want || f.State != "" && v.State != f.State || f.AZ != "" && v.AZ != f.AZ {
 			return false
 		}
 		if f.Name != "" {
@@ -694,17 +684,13 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 		return err
 	}
 	rows := []volumeRow{}
-	v := view
 	for _, h := range hits {
 		rows = append(rows, volumeRowOf(profile, h.v, nil))
 	}
 	slices.SortFunc(rows, func(a, b volumeRow) int { return strings.Compare(a.ID, b.ID) })
-	where := listAt(ctx, rt, profile, region)
-	if v.multi() {
-		where.Region = ""
-	}
+	where := listPlace(ctx, rt, nil, profile, region, home, len(rows))
 	title := app.ListTitle(output.CountOrNo(len(rows), "volume", "volumes", noneOf("volumes", f != volumeFilters{})), where, true)
-	return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
+	return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(view, rows) })
 }
 
 // volumeListGridOf is volumeListGrid with the account of each volume when

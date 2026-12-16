@@ -352,10 +352,14 @@ account, or of the one --account names, with the account of each.`,
 				// Several accounts are a column, one is in the title.
 				at := zoneAccounts(cmd.Context(), rt, profile, zones)
 				place := platform.Target{Platform: platform.Cloudflare, Profile: profile}
-				if len(at) == 1 {
+				switch {
+				case len(at) == 1:
 					place = at[zoneAccount(zones[0])]
+				case len(zones) == 0:
+					place.Account = sc.pin
+					place = rt.Locate(cmd.Context(), place)
 				}
-				title := app.ListTitle(output.Count(len(zones), "zone", "zones"), place, cached)
+				title := app.ListTitle(output.CountOrNo(len(zones), "zone", "zones", "zones"), place, cached)
 				res := zoneListResult{Profile: profile, Cached: cached, Zones: zones}
 				for _, z := range zones {
 					res.held = append(res.held, at[zoneAccount(z)].Held())

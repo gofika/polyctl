@@ -40,11 +40,16 @@ func rowAt(ctx context.Context, rt *app.Runtime, profile, account, region string
 	return rt.Locate(ctx, platform.Target{Platform: platform.Aliyun, Profile: profile, Account: account, Region: region})
 }
 
-// listAt is what a list names in its title: the login, with its account
-// when it has one only (the ACCOUNT column names those of a login that has
-// several).
-func listAt(ctx context.Context, rt *app.Runtime, profile string) platform.Target {
-	return rowAt(ctx, rt, profile, "", "")
+// listAt is what a list of n rows names in its title: the login, with its
+// account when it has one only. The ACCOUNT column names those of a login
+// that has several; a list without rows has no column, so its title names
+// the account when the list is of one only (app.LoginAccounts.OnlyID).
+func listAt(ctx context.Context, rt *app.Runtime, profile string, n int) platform.Target {
+	account := ""
+	if v := viewOf(ctx, rt, profile); n == 0 && v.multi() {
+		account = v.l.OnlyID(rt)
+	}
+	return rowAt(ctx, rt, profile, account, "")
 }
 
 // heldAt is the place of the DNS domain or the registered domain (kind)

@@ -163,7 +163,8 @@ func snapshotListCmd(rt *app.Runtime) *cobra.Command {
 				rows = append(rows, r)
 				accounts = append(accounts, awssdk.ToString(s.OwnerId))
 			}
-			title := app.ListTitle(output.CountOrNo(len(rows), "snapshot", "snapshots", noneOf("snapshots", volume != "" || state != "" || name != "")), listAt(ctx, rt, profile, region), false)
+			where := listPlace(ctx, rt, c, profile, regionFlag, "", len(rows))
+			title := app.ListTitle(output.CountOrNo(len(rows), "snapshot", "snapshots", noneOf("snapshots", volume != "" || state != "" || name != "")), where, false)
 			return rt.RenderTitled(title, rows, func() output.Grid { return view.withAccounts(snapshotListGrid(rows), accounts) })
 		}),
 	}

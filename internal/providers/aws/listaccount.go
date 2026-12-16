@@ -49,6 +49,40 @@ func (v accountView) regionOf(account string, explicit bool) string {
 	return v.l.RegionOf(account, v.region, explicit)
 }
 
+// only is the account a list is of when it is of one only, "" for several
+// and while it is not known (app.LoginAccounts.OnlyID). c is the client of
+// the list (nil for none), which may be bound to one account.
+func (v accountView) only(c *client) string {
+	if c != nil && !c.multi() {
+		return c.knownAccount()
+	}
+	return v.l.OnlyID(v.rt)
+}
+
+// sharedRegion is the region a list shows of account, or of every account
+// in its scope ("" for account): "" when they differ, or one is not known.
+func (v accountView) sharedRegion(account string, explicit bool) string {
+	if explicit {
+		return v.region
+	}
+	ids := []string{account}
+	if account == "" {
+		ids = v.l.Enabled()
+	}
+	shared := ""
+	for i, id := range ids {
+		r := v.regionOf(id, false)
+		if r == "" {
+			r = v.l.RegionOf(id, "", false)
+		}
+		if i > 0 && r != shared {
+			return ""
+		}
+		shared = r
+	}
+	return shared
+}
+
 // withAccounts adds the ACCOUNT context column to a grid of a login of
 // several accounts (app.LoginAccounts.WithAccounts).
 func (v accountView) withAccounts(g output.Grid, accounts []string) output.Grid {

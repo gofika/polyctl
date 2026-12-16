@@ -121,3 +121,79 @@ func TestReportNamesTheAccountOfKeys(t *testing.T) {
 		}
 	}
 }
+
+// The title of a list names the region its rows were read from: the one of
+// the account of --account, none when the accounts are read in different
+// ones. A list without rows has no ACCOUNT column, so its title names the
+// account of --account.
+func TestListTitlesOfSeveralAccounts(t *testing.T) {
+	const prod = " via aws/lab, account prod (" + acctProd + ")"
+	lists := []struct {
+		what   string
+		region bool
+		args   []string
+	}{
+		{"snapshots", true, []string{"ec2", "snapshot", "list"}},
+		{"volumes", true, []string{"ec2", "volume", "list"}},
+		{"instances", true, []string{"ec2", "instance", "list"}},
+		{"matching instances", true, []string{"ec2", "instance", "list", "--state", "running"}},
+		{"key pairs", true, []string{"ec2", "key-pair", "list"}},
+		{"security groups", true, []string{"ec2", "security-group", "list"}},
+		{"security groups", true, []string{"ec2", "security-group", "list", "--name", "x"}},
+		{"target groups", true, []string{"elbv2", "target-group", "list"}},
+		{"load balancers", true, []string{"elbv2", "load-balancer", "list"}},
+		{"certificates", true, []string{"acm", "certificate", "list"}},
+		{"RDS instances", true, []string{"rds", "instance", "list"}},
+		{"CloudFront distributions", false, []string{"cloudfront", "distribution", "list"}},
+	}
+	for _, l := range lists {
+		in := func(region string) string {
+			if l.region && region != "" {
+				return ", region " + region
+			}
+			return ""
+		}
+		h := newMultiHarness(t, app.Flags{Output: "table"})
+		h.ec2.regions, h.prod.regions = map[string][]*fakeKeyPair{}, map[string][]*fakeKeyPair{}
+		if err := h.run(l.args...); err != nil {
+			t.Errorf("%v: %v", l.args, err)
+		}
+		if got, want := h.stderr.String(), "no "+l.what+" via aws/lab\n"; got != want {
+			t.Errorf("%v: %q, want %q", l.args, got, want)
+		}
+		if err := h.run(append([]string{"--account", "prod"}, l.args...)...); err != nil {
+			t.Errorf("%v --account prod: %v", l.args, err)
+		}
+		got := strings.Replace(h.stderr.String(), " (local inventory)", "", 1)
+		if want := "no " + l.what + prod + in("eu-west-1") + "\n"; got != want {
+			t.Errorf("%v --account prod: %q, want %q", l.args, got, want)
+		}
+	}
+
+	// With rows, the folded ACCOUNT column says the account. Each account
+	// is read in the region of its own profile.
+	h := newMultiHarness(t, app.Flags{Output: "table"})
+	inProd := &awsHarness{t: t, ec2: h.prod}
+	inProd.addVolume("eu-west-1", &fakeVol{id: "vol-0prod", name: "data", size: 8})
+	inProd.addSnap("eu-west-1", &fakeSnap{id: "snap-0prod", volID: "vol-0prod", size: 8})
+	inProd.addCert(&fakeCert{arn: "arn:aws:acm:us-east-1:" + acctProd + ":certificate/11111111-2222-3333-4444-555555555555", region: "us-east-1", domain: "www.example.com", status: acmIssued, keyAlg: "RSA_2048"})
+	for _, tc := range []struct {
+		pin, head string
+		args      []string
+	}{
+		{"", "1 volume via aws/lab, account prod, az eu-west-1a", []string{"ec2", "volume", "list"}},
+		{"prod", "1 volume via aws/lab, region eu-west-1, account prod, az eu-west-1a", []string{"ec2", "volume", "list"}},
+		{"", "1 snapshot via aws/lab, account prod", []string{"ec2", "snapshot", "list"}},
+		{acctProd, "1 snapshot via aws/lab, region eu-west-1, account prod", []string{"ec2", "snapshot", "list"}},
+		{"", "1 certificate via aws/lab, account prod, region us-east-1", []string{"acm", "certificate", "list", "--region", "us-east-1"}},
+		{"default", "no certificates via aws/lab, account default (" + acctMain + "), region us-east-1", []string{"acm", "certificate", "list", "--region", "us-east-1"}},
+	} {
+		args := tc.args
+		if tc.pin != "" {
+			args = append([]string{"--account", tc.pin}, args...)
+		}
+		if err := h.run(args...); err != nil || h.stderr.String() != tc.head+"\n" {
+			t.Errorf("%v --account %q: %v, %q, want %q", tc.args, tc.pin, err, h.stderr.String(), tc.head)
+		}
+	}
+}

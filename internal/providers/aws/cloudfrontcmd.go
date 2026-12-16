@@ -291,7 +291,7 @@ change to its edge locations, then Deployed.`,
 				return err
 			}
 			slices.SortFunc(ds, func(a, b distribution) int { return strings.Compare(a.name()+"|"+a.ID, b.name()+"|"+b.ID) })
-			where := listAt(ctx, rt, profile, "")
+			where := globalPlace(ctx, rt, nil, profile, len(ds))
 			title := app.ListTitle(output.CountOrNo(len(ds), distWhat, distWhat+"s", distWhat+"s"), where, cached)
 			out := make([]distView, len(ds))
 			accounts := make([]string, len(ds))

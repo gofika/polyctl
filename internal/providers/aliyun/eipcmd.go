@@ -262,7 +262,7 @@ same; --bound keeps the others.`),
 				}
 				eips = append(eips, e)
 			}
-			rt.Infof("%s", listTitle(output.CountOrNo(len(eips), "EIP", "EIPs", "EIPs"), listAt(ctx, rt, prof), regions, cached))
+			rt.Infof("%s", listTitle(output.CountOrNo(len(eips), "EIP", "EIPs", "EIPs"), listAt(ctx, rt, prof, len(eips)), regions, cached))
 			view := viewOf(ctx, rt, prof)
 			return rt.Render(eips, func() output.Grid {
 				accounts := make([]string, len(eips))
