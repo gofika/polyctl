@@ -297,7 +297,7 @@ func routeLiveZone(ctx context.Context, rt *app.Runtime, sc acctScope, ref strin
 		if err != nil {
 			return nil, inventory.Resource{}, err
 		}
-		if ref, err = pickCachedZone(rt, zones, sc); err != nil {
+		if ref, err = pickCachedZone(ctx, rt, zones, sc); err != nil {
 			return nil, inventory.Resource{}, err
 		}
 	}

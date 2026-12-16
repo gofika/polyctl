@@ -158,7 +158,7 @@ func resolveZone(ctx context.Context, rt *app.Runtime, arg string) (*platform.Zo
 		return nil, profile, err
 	}
 	if arg == "" {
-		if arg, err = pickCachedZone(rt, zones, sc); err != nil {
+		if arg, err = pickCachedZone(ctx, rt, zones, sc); err != nil {
 			return nil, profile, err
 		}
 	}

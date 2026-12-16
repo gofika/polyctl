@@ -60,8 +60,14 @@ func targetAt(e inventory.IndexEntry, where platform.Target) *Target {
 // indexTarget is the routing target of an entry of the index, with the
 // account its inventory row names.
 func (rt *Runtime) indexTarget(ctx context.Context, e inventory.IndexEntry) *Target {
+	return targetAt(e, rt.LocateEntry(ctx, e))
+}
+
+// LocateEntry is the place of the zone or registered domain of an entry of
+// the index, with the account its inventory row names.
+func (rt *Runtime) LocateEntry(ctx context.Context, e inventory.IndexEntry) platform.Target {
 	_, where := rt.indexRow(ctx, e)
-	return targetAt(e, where)
+	return where
 }
 
 // indexRow is the inventory row behind an entry of the index, empty when
