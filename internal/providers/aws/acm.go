@@ -89,11 +89,13 @@ var acmSyncKeyTypes = func() []string {
 }()
 
 // acmDefaultKeyTypes are the key types list and get include by default.
-var acmDefaultKeyTypes = []string{"EC_prime256v1", "RSA_2048"}
+var acmDefaultKeyTypes = []string{"EC_secp384r1", "EC_prime256v1", "RSA_2048"}
 
 // acmDefaultKeyAlgorithm is the key algorithm of a request by default. It
-// is always sent: ACM falls back to RSA_2048 without it.
-const acmDefaultKeyAlgorithm = "EC_prime256v1"
+// is always sent: ACM falls back to RSA_2048 without it. P-256 is not the
+// default because ACM signs those certificates with P-256 CAs, which Chrome
+// blocks from 2027-03-15.
+const acmDefaultKeyAlgorithm = "EC_secp384r1"
 
 // acmStatuses are the certificate states ACM reports.
 var acmStatuses = func() []string {
