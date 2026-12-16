@@ -240,18 +240,6 @@ type zoneListResult struct {
 // them, each with its profile and the other fields of the result.
 func (r zoneListResult) ListRows() any { return r.Zones }
 
-// heldBy is the part of a result that says which login and which account
-// the zone was read or changed through.
-type heldBy struct {
-	Profile     string `json:"profile" yaml:"profile"`
-	Account     string `json:"account,omitempty" yaml:"account,omitempty"`
-	AccountName string `json:"account_name,omitempty" yaml:"account_name,omitempty"`
-}
-
-func heldByOf(t platform.Target) heldBy {
-	return heldBy{Profile: t.Profile, Account: t.Account, AccountName: t.AccountName}
-}
-
 // zoneTarget is the target of a command that works on z, a zone of the
 // login of profile: the account is the one that holds the zone.
 func zoneTarget(ctx context.Context, rt *app.Runtime, profile string, z platform.Zone) platform.Target {
@@ -259,16 +247,16 @@ func zoneTarget(ctx context.Context, rt *app.Runtime, profile string, z platform
 }
 
 type zoneResult struct {
-	heldBy `yaml:",inline"`
+	platform.Held `yaml:",inline"`
 
 	Zone *platform.Zone `json:"zone" yaml:"zone"`
 }
 
 type recordsResult struct {
-	heldBy  `yaml:",inline"`
-	Zone    *platform.Zone    `json:"zone" yaml:"zone"`
-	Cached  bool              `json:"cached" yaml:"cached"`
-	Records []platform.Record `json:"records" yaml:"records"`
+	platform.Held `yaml:",inline"`
+	Zone          *platform.Zone    `json:"zone" yaml:"zone"`
+	Cached        bool              `json:"cached" yaml:"cached"`
+	Records       []platform.Record `json:"records" yaml:"records"`
 }
 
 // zoneAccounts are the places of the accounts of the zones of a profile, by
@@ -392,7 +380,7 @@ account, or of the one --account names, with the account of each.`,
 				if err != nil {
 					return err
 				}
-				return rt.Render(zoneResult{heldBy: heldByOf(zoneTarget(cmd.Context(), rt, profile, *z)), Zone: z}, func() output.Grid { return zoneKV(z) })
+				return rt.Render(zoneResult{Held: zoneTarget(cmd.Context(), rt, profile, *z).Held(), Zone: z}, func() output.Grid { return zoneKV(z) })
 			},
 		},
 		newZoneCreateCmd(rt), newZoneEnsureCmd(rt), newZoneDeleteCmd(rt), newZoneSettingCmd(rt),
@@ -504,7 +492,7 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 			sortRecords(recs)
 			target := zoneTarget(cmd.Context(), rt, profile, *z)
 			rt.Infof("zone %s %s%s", z.Name, target.Via(), cacheNote(cached))
-			return rt.Render(recordsResult{heldBy: heldByOf(target), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			return rt.Render(recordsResult{Held: target.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
@@ -596,7 +584,7 @@ the name already has are kept.`,
 			}
 			storeRecord(cmd.Context(), rt, profile, z, *out)
 			rt.Infof("created %s %s -> %s in zone %s %s", out.Name, out.Type, out.Value, z.Name, target.Via())
-			return rt.Render(recordsResult{heldBy: heldByOf(target), Zone: z, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
+			return rt.Render(recordsResult{Held: target.Held(), Zone: z, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
@@ -727,7 +715,7 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 			}
 			storeRecord(cmd.Context(), rt, profile, z, *out)
 			rt.Infof("updated %s %s in zone %s: %s %s", cur.Name, cur.Type, z.Name, platform.RecordUpdateNote(platform.Cloudflare, *cur, *out), place.Via())
-			return rt.Render(recordsResult{heldBy: heldByOf(place), Zone: z, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
+			return rt.Render(recordsResult{Held: place.Held(), Zone: z, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
 		},
 	}
 	cmd.Flags().StringVar(&id, "id", "", "update the one record with this id, as dns list shows it")
@@ -746,11 +734,11 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 // record when one was deleted, as the command printed it when it took one
 // record id.
 type deleteResult struct {
-	heldBy  `yaml:",inline"`
-	ZoneID  string            `json:"zone_id" yaml:"zone_id"`
-	Zone    string            `json:"zone" yaml:"zone"`
-	Deleted string            `json:"deleted,omitempty" yaml:"deleted,omitempty"`
-	Records []platform.Record `json:"records" yaml:"records"`
+	platform.Held `yaml:",inline"`
+	ZoneID        string            `json:"zone_id" yaml:"zone_id"`
+	Zone          string            `json:"zone" yaml:"zone"`
+	Deleted       string            `json:"deleted,omitempty" yaml:"deleted,omitempty"`
+	Records       []platform.Record `json:"records" yaml:"records"`
 }
 
 func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
@@ -811,7 +799,7 @@ from its bucket.`),
 			if done, err := rt.DeleteRecords(cmd.Context(), del); !done || err != nil {
 				return err
 			}
-			res := deleteResult{heldBy: heldByOf(place), ZoneID: z.ID, Zone: z.Name, Records: chosen.Records}
+			res := deleteResult{Held: place.Held(), ZoneID: z.ID, Zone: z.Name, Records: chosen.Records}
 			if len(chosen.Records) == 1 {
 				res.Deleted = chosen.Records[0].ID
 			}
@@ -825,11 +813,11 @@ from its bucket.`),
 // --- cache -----------------------------------------------------------------
 
 type purgeOutput struct {
-	heldBy  `yaml:",inline"`
-	Zone    string       `json:"zone" yaml:"zone"`
-	ZoneID  string       `json:"zone_id" yaml:"zone_id"`
-	Request purgeRequest `json:"request" yaml:"request"`
-	ID      string       `json:"id,omitempty" yaml:"id,omitempty"`
+	platform.Held `yaml:",inline"`
+	Zone          string       `json:"zone" yaml:"zone"`
+	ZoneID        string       `json:"zone_id" yaml:"zone_id"`
+	Request       purgeRequest `json:"request" yaml:"request"`
+	ID            string       `json:"id,omitempty" yaml:"id,omitempty"`
 }
 
 // purgeLabel says what a purge removes: "everything", or
@@ -924,7 +912,7 @@ everything, or only what you name:`,
 			if err != nil {
 				return err
 			}
-			out := purgeOutput{heldBy: heldByOf(target), Zone: z.Name, ZoneID: z.ID, Request: req}
+			out := purgeOutput{Held: target.Held(), Zone: z.Name, ZoneID: z.ID, Request: req}
 			if res != nil {
 				out.ID = res.ID
 			}
@@ -950,10 +938,10 @@ everything, or only what you name:`,
 // --- zone settings ---------------------------------------------------------
 
 type settingOutput struct {
-	heldBy  `yaml:",inline"`
-	Zone    string       `json:"zone" yaml:"zone"`
-	ZoneID  string       `json:"zone_id" yaml:"zone_id"`
-	Setting *zoneSetting `json:"setting" yaml:"setting"`
+	platform.Held `yaml:",inline"`
+	Zone          string       `json:"zone" yaml:"zone"`
+	ZoneID        string       `json:"zone_id" yaml:"zone_id"`
+	Setting       *zoneSetting `json:"setting" yaml:"setting"`
 }
 
 func settingKV(zone string, s *zoneSetting) output.Grid {
@@ -1018,7 +1006,7 @@ func settingCmd(rt *app.Runtime, use, short, long, example, setting string, allo
 			if err != nil {
 				return err
 			}
-			return rt.Render(settingOutput{heldBy: heldByOf(target), Zone: z.Name, ZoneID: z.ID, Setting: res}, func() output.Grid { return settingKV(z.Name, res) })
+			return rt.Render(settingOutput{Held: target.Held(), Zone: z.Name, ZoneID: z.ID, Setting: res}, func() output.Grid { return settingKV(z.Name, res) })
 		},
 	}
 }
