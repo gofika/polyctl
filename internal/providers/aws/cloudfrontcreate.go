@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -132,21 +133,26 @@ func (n *distCreation) made(ref string) bool {
 }
 
 // existing finds the distribution an earlier run of the same create made,
-// or nil. One that has the aliases but other settings is an error that
-// names the command to change it.
-func (n *distCreation) existing(ctx context.Context) (*locatedDist, error) {
+// or nil: one that has an alias asked for, or the caller reference of this
+// command. Only a read of a distribution tells its reference, so without
+// all just those with the origin asked for are read; all reads every one,
+// as the origin may have been changed since. One with other settings is an
+// error that names the command to change it.
+func (n *distCreation) existing(ctx context.Context, all bool) (*locatedDist, error) {
 	ds, err := n.c.listDistributions(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, d := range ds {
 		shared := slices.ContainsFunc(d.Aliases, func(a string) bool { return slices.Contains(n.aliases(), platform.NormalizeDomain(a)) })
-		// Without aliases only the caller reference tells, which a list
-		// does not have.
-		if !shared && (len(n.aliases()) > 0 || len(d.Aliases) > 0 || len(d.Origins) != 1 || d.Origins[0].Host != n.target.host) {
+		if !shared && !all && !slices.ContainsFunc(d.Origins, func(o cfOrigin) bool { return o.Host == n.target.host }) {
 			continue
 		}
 		r, err := n.c.getDistribution(ctx, d.ID)
+		if errors.Is(err, platform.ErrNotFound) {
+			// Deleted since it was listed.
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -158,7 +164,12 @@ func (n *distCreation) existing(ctx context.Context) (*locatedDist, error) {
 			return nil, err
 		}
 		if diff != "" {
-			return nil, fmt.Errorf("distribution %s (%s) exists already with other settings (%s); change it with `polyctl aws cloudfront distribution update %s`", r.d.name(), r.d.ID, diff, r.d.ID)
+			err := fmt.Errorf("distribution %s (%s) exists already with other settings (%s); change it with `polyctl aws cloudfront distribution update %s`", r.d.name(), r.d.ID, diff, r.d.ID)
+			if !shared {
+				// The comment is a part of the reference.
+				err = fmt.Errorf("%w, or create another one with a --comment of its own", err)
+			}
+			return nil, err
 		}
 		return &locatedDist{cfRead: r, c: n.c, profile: n.profile}, nil
 	}
@@ -200,9 +211,9 @@ func (n *distCreation) differs(r *cfRead) (string, error) {
 }
 
 // create creates the distribution. When CloudFront knows the caller
-// reference, either a first attempt whose answer was lost made it, or one
-// of an earlier run has been deleted since, whose reference cannot be used
-// again.
+// reference, either a first attempt whose answer was lost made it, or an
+// earlier run whose distribution has been changed since (an error of
+// existing), or deleted: its reference cannot be used again.
 func (n *distCreation) create(ctx context.Context) (*locatedDist, error) {
 	cfg, err := n.config()
 	if err != nil {
@@ -210,7 +221,7 @@ func (n *distCreation) create(ctx context.Context) (*locatedDist, error) {
 	}
 	r, err := n.c.createDistribution(ctx, cfg, n.tags)
 	if platform.HasErrorCode(err, "DistributionAlreadyExists", "CNAMEAlreadyExists") {
-		if l, ferr := n.existing(ctx); ferr != nil || l != nil {
+		if l, ferr := n.existing(ctx, platform.HasErrorCode(err, "DistributionAlreadyExists")); ferr != nil || l != nil {
 			return l, ferr
 		}
 		if platform.HasErrorCode(err, "DistributionAlreadyExists") {
@@ -458,7 +469,7 @@ func (n *distCreation) run(ctx context.Context, rt *app.Runtime, wait bool, time
 	n.token = platform.ClientToken("cloudfront-distribution", account, n.target.host, aliases, spec, n.disabled)
 	resource := "distribution/" + n.name()
 
-	l, err := n.existing(ctx)
+	l, err := n.existing(ctx, false)
 	if err != nil {
 		return err
 	}
