@@ -534,7 +534,9 @@ func TestCertificateChoice(t *testing.T) {
 	add("EC_secp384r1", acmAmazonIssued, cfCertRegion, acmPendingValidation, false)
 	add("EC_secp521r1", acmImported, cfCertRegion, acmIssued, false)
 	p256 := add("EC_prime256v1", acmAmazonIssued, cfCertRegion, acmIssued, false)
-	if got := pick(); got != p256.arn || !strings.Contains(h.stderr.String(), "2027-03-15") {
+	// The warning asks for a certificate with the names of this one.
+	if got := pick(); got != p256.arn || !strings.Contains(h.stderr.String(), "2027-03-15") ||
+		!strings.Contains(h.stderr.String(), "`polyctl aws acm certificate request example.com --region us-east-1 --wildcard=false --san www.example.com --key-algorithm EC_secp384r1`") {
 		t.Errorf("only a P-256 one = %s\n%s", got, h.stderr)
 	}
 	imported := add("EC_prime256v1", acmImported, cfCertRegion, acmIssued, false)
@@ -566,6 +568,21 @@ func TestCertificateChoice(t *testing.T) {
 	}
 	if err := h.run("cloudfront", "distribution", "update", "E1", "--certificate", "none.example.net"); !errors.Is(err, platform.ErrNotFound) {
 		t.Errorf("missing = %v", err)
+	}
+}
+
+func TestRequestHint(t *testing.T) {
+	const cmd = "polyctl aws acm certificate request "
+	for _, c := range []struct{ names, want string }{
+		{"www.example.com", "www.example.com --region us-east-1 --wildcard=false"},
+		{"www.example.com shop.example.org", "www.example.com --region us-east-1 --wildcard=false --san shop.example.org"},
+		{"example.com *.example.com", "example.com --region us-east-1 --wildcard=false --san '*.example.com'"},
+		// The request of a wildcard has its parent, and refuses it as --san.
+		{"*.example.com example.com a.example.org", "'*.example.com' --region us-east-1 --san a.example.org"},
+	} {
+		if got := requestHint(strings.Fields(c.names)); got != cmd+c.want {
+			t.Errorf("%s = %s", c.names, got)
+		}
 	}
 }
 

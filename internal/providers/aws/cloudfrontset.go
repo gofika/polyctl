@@ -297,7 +297,7 @@ func p256Blocked(c platform.Certificate) bool {
 // wildcard of its level: what CloudFront asks of an alias.
 func certCovers(c platform.Certificate, alias string) bool {
 	_, parent, _ := strings.Cut(alias, ".")
-	return slices.ContainsFunc(nameSet(append([]string{c.Domain}, c.Names...)...), func(n string) bool {
+	return slices.ContainsFunc(certNames(c), func(n string) bool {
 		return n == alias || !strings.HasPrefix(alias, "*.") && n == "*."+parent
 	})
 }
@@ -347,16 +347,25 @@ func (c *client) cfCertificates(ctx context.Context, aliases []string) ([]platfo
 	return out, nil
 }
 
-// requestHint is the command that requests a certificate for aliases.
-func requestHint(aliases []string) string {
-	s := "polyctl aws acm certificate request " + shellquote.Arg(aliases[0]) + " --region " + cfCertRegion
-	if !strings.HasPrefix(aliases[0], "*.") {
-		s += " --wildcard=false"
+// requestHint is the command that requests a certificate for names.
+func requestHint(names []string) string {
+	args := []string{"polyctl", "aws", "acm", "certificate", "request", names[0], "--region", cfCertRegion}
+	// A wildcard brings its parent with it, which --san then refuses.
+	parent, wildcard := strings.CutPrefix(names[0], "*.")
+	if !wildcard {
+		args = append(args, "--wildcard=false")
 	}
-	for _, a := range aliases[1:] {
-		s += " --san " + shellquote.Arg(a)
+	for _, n := range names[1:] {
+		if !wildcard || n != parent {
+			args = append(args, "--san", n)
+		}
 	}
-	return s
+	return shellquote.Join(args...)
+}
+
+// certNames are all the names of a certificate.
+func certNames(c platform.Certificate) []string {
+	return nameSet(append([]string{c.Domain}, c.Names...)...)
 }
 
 // findCertificate is the certificate for aliases when none is named.
@@ -400,7 +409,7 @@ func namedCertificate(ctx context.Context, rt *app.Runtime, c *client, ref strin
 				}
 				cert = *d
 			}
-			if slices.ContainsFunc(append([]string{cert.Domain}, cert.Names...), func(n string) bool {
+			if slices.ContainsFunc(certNames(cert), func(n string) bool {
 				return certMatchesDomain(platform.Certificate{Domain: n}, domain)
 			}) {
 				found = append(found, cert)
@@ -443,7 +452,7 @@ func namedCertificate(ctx context.Context, rt *app.Runtime, c *client, ref strin
 	}
 	missing := uncovered(best, aliases)
 	return nil, fmt.Errorf("certificate %s (%s) does not cover %s; request one that does with `%s`",
-		best.ID, strings.Join(nameSet(append([]string{best.Domain}, best.Names...)...), ", "), strings.Join(missing, ", "), requestHint(aliases))
+		best.ID, strings.Join(certNames(best), ", "), strings.Join(missing, ", "), requestHint(aliases))
 }
 
 // noteCertificate says which certificate was chosen, and warns about one
@@ -453,8 +462,8 @@ func noteCertificate(rt *app.Runtime, c platform.Certificate, chosen bool) {
 		rt.Infof("certificate %s (%s, %s)", c.ID, c.Domain, normalizeKeyAlgorithm(c.KeyAlgorithm))
 	}
 	if p256Blocked(c) {
-		rt.Infof("warning: certificate %s is an Amazon-issued P-256 one, which Chrome blocks from 2027-03-15; request a P-384 one with `polyctl aws acm certificate request %s --region %s --key-algorithm EC_secp384r1`",
-			c.ID, shellquote.Arg(c.Domain), cfCertRegion)
+		rt.Infof("warning: certificate %s is an Amazon-issued P-256 one, which Chrome blocks from 2027-03-15; request a P-384 one with `%s --key-algorithm EC_secp384r1`",
+			c.ID, requestHint(certNames(c)))
 	}
 }
 
