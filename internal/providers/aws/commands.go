@@ -23,11 +23,11 @@ import (
 func Command(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "aws",
-		Short: "Manage AWS: Route 53, EC2, load balancers, certificates and RDS",
+		Short: "Manage AWS: Route 53, EC2, ELB, ACM, RDS and CloudFront",
 		Long: help("",
 			`Manage AWS resources: Route 53 zones and records, registered domains,
 EC2 instances with their key pairs, security groups and volumes, load
-balancers, ACM certificates and RDS databases.`,
+balancers, ACM certificates, RDS databases and CloudFront distributions.`,
 			`Start here:
   polyctl aws whoami             check the login and show the account
   polyctl aws ec2 instance list  list the EC2 instances of your region
@@ -44,10 +44,10 @@ reads them from AWS again.`),
 	}
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.AWS, "On AWS it shows the account id, the ARN and the user id of the login, and\nits default region."),
-		accountCmd(rt), route53Cmd(rt), route53domainsCmd(rt), ec2Cmd(rt), elbv2Cmd(rt), acmCmd(rt), rdsCmd(rt))
+		accountCmd(rt), route53Cmd(rt), route53domainsCmd(rt), ec2Cmd(rt), elbv2Cmd(rt), acmCmd(rt), rdsCmd(rt), cloudfrontCmd(rt))
 	for _, sub := range cmd.Commands() {
 		switch sub.Name() {
-		case "route53", "route53domains", "ec2", "elbv2", "acm", "rds":
+		case "route53", "route53domains", "ec2", "elbv2", "acm", "rds", "cloudfront":
 			addAccountFlag(rt, sub)
 		}
 	}
