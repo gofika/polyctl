@@ -33,15 +33,15 @@ commands have no --region.`,
 	}
 	dist := &cobra.Command{
 		Use:   "distribution",
-		Short: "Change, list and show CloudFront distributions",
+		Short: "Change, delete, list and show CloudFront distributions",
 		Long: help(docCloudFront,
-			`Change, enable, disable, list and show CloudFront distributions.
+			`Change, enable, disable, delete, list and show CloudFront distributions.
 A change takes minutes to reach every edge location.`,
 			distRefHelp,
 			`A name that several distributions have is asked about on a terminal. In
 scripts it is exit code 5: pass --profile, --account or the id.`),
 	}
-	dist.AddCommand(distListCmd(rt), distGetCmd(rt), distUpdateCmd(rt), distStateCmd(rt, true), distStateCmd(rt, false))
+	dist.AddCommand(distListCmd(rt), distGetCmd(rt), distUpdateCmd(rt), distStateCmd(rt, true), distStateCmd(rt, false), distDeleteCmd(rt))
 	cmd.AddCommand(dist, cfInvalidationCmd(rt), cfPolicyCmd(rt))
 	return cmd
 }
