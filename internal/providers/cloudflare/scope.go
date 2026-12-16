@@ -71,8 +71,10 @@ func loginDisabled(rt *app.Runtime, profile string) ([]string, error) {
 }
 
 // knownNames are the names of the accounts of a profile as far as polyctl
-// knows them without a request, by id: as the last listing of the accounts
-// told them, as the cached zones carry them and as the login stored them.
+// knows them without a request, by id: as the cached zones carry them, else
+// as the last listing of the accounts told them, else as the login stored
+// them. The name the login stored is as old as the login: an account may
+// have been renamed since.
 func knownNames(ctx context.Context, rt *app.Runtime, profile string) map[string]string {
 	names := keptNames(ctx, rt.Memo(platform.Cloudflare, profile))
 	if db, err := rt.DB(); err == nil {
@@ -83,7 +85,7 @@ func knownNames(ctx context.Context, rt *app.Runtime, profile string) map[string
 			}
 		}
 	}
-	if id, name, _, err := loginAccounts(rt, profile); err == nil && id != "" && name != "" {
+	if id, name, _, err := loginAccounts(rt, profile); err == nil && id != "" && name != "" && names[id] == "" {
 		names[id] = name
 	}
 	return names
@@ -129,7 +131,7 @@ func rowAccount(r inventory.Resource) string {
 // the stored account, and those the cached zones carry) when it names one
 // account.
 func knownAccount(ctx context.Context, rt *app.Runtime, profile, ref string) (string, bool) {
-	def, defName, disabled, err := loginAccounts(rt, profile)
+	def, _, disabled, err := loginAccounts(rt, profile)
 	if err != nil || ref == "" {
 		return "", false
 	}
@@ -142,7 +144,7 @@ func knownAccount(ctx context.Context, rt *app.Runtime, profile, ref string) (st
 			ids = append(ids, id)
 		}
 	}
-	add(def, defName)
+	add(def, rt.LocateAccount(ctx, platform.Cloudflare, profile, def).AccountName)
 	if db, err := rt.DB(); err == nil {
 		rows, _ := db.List(ctx, inventory.Query{Platform: platform.Cloudflare, Profile: profile, Type: platform.ResZone})
 		for _, r := range rows {

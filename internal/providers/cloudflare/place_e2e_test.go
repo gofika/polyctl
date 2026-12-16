@@ -3,12 +3,15 @@ package cloudflare_test
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/gofika/polyctl/internal/cli"
+	"github.com/gofika/polyctl/internal/config"
+	"github.com/gofika/polyctl/internal/platform"
 )
 
 // places checks that the messages of a command name the place once, as the
@@ -236,5 +239,42 @@ func TestZoneListRowsHaveTheAccount(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Errorf("not listed: %v", want)
+	}
+}
+
+// An account renamed at Cloudflare has its new name in every command after
+// a sync, also when the login stored the old one.
+func TestRenamedAccountAfterASync(t *testing.T) {
+	e := newR2Env(t)
+	e.f.accounts["acc1"].buckets = []string{"media"}
+	cfg, err := config.Load(filepath.Join(e.dir, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := cfg.Account("acme", platform.Cloudflare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Metadata["account_id"], a.Metadata["account_name"] = "acc1", "Acme"
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	e.f.accounts["acc1"].name = "Renamed"
+	if code, _, stderr := e.run("sync", "--profile", "acme", "--platform", "cloudflare"); code != cli.ExitOK {
+		t.Fatalf("sync: exit %d, %s", code, stderr)
+	}
+	code, stdout, stderr := e.run("cloudflare", "r2", "bucket", "list", "--profile", "acme", "-o", "json")
+	if code != cli.ExitOK {
+		t.Fatalf("exit %d, %s", code, stderr)
+	}
+	if rows := listRows(t, stdout); len(rows) != 1 || rows[0]["account_name"] != "Renamed" {
+		t.Errorf("buckets: %s", stdout)
+	}
+	if code, _, stderr = e.run("dns", "list", "example.com", "--profile", "acme"); code != cli.ExitOK || !strings.Contains(stderr, "via cloudflare/acme, account Renamed") {
+		t.Errorf("dns list: exit %d, %s", code, stderr)
+	}
+	// The old name is no account of the login any more.
+	if code, _, stderr = e.run("cloudflare", "zone", "list", "--profile", "acme", "--account", "Acme", "--offline"); code != cli.ExitOffline {
+		t.Errorf("--account with the old name: exit %d, %s", code, stderr)
 	}
 }
