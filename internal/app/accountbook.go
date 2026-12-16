@@ -271,15 +271,23 @@ func (l LoginAccounts) Reaches(id string) bool {
 	return slices.ContainsFunc(l.Accounts, func(a platform.ReachAccount) bool { return a.ID == id })
 }
 
+// ProfileOf is the profile used for account id, "" when none is known.
+func (l LoginAccounts) ProfileOf(id string) string {
+	for _, a := range l.Accounts {
+		if a.ID == id {
+			return a.Profile
+		}
+	}
+	return ""
+}
+
 // Cell names an account in a table: the profile used for it, else its id.
 func (l LoginAccounts) Cell(account string) string {
 	if account == "" {
 		account = l.HomeAccount
 	}
-	for _, a := range l.Accounts {
-		if a.ID == account {
-			return a.Profile
-		}
+	if p := l.ProfileOf(account); p != "" {
+		return p
 	}
 	return account
 }

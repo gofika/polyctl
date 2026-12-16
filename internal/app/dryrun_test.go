@@ -91,3 +91,51 @@ func TestWaitFlags(t *testing.T) {
 		t.Errorf("contradiction without a waiting default = %v", err)
 	}
 }
+
+// A change report and a dry run name the login with the account, once.
+func TestChangesNameThePlaceOnce(t *testing.T) {
+	var out, errb bytes.Buffer
+	rt := New(Flags{}, strings.NewReader(""), &out, &errb)
+	target := platform.Target{Platform: platform.Cloudflare, Profile: "default", Account: "acc1", AccountName: "Acme"}
+	ch := func(r string, a platform.Action) platform.Change { return platform.Change{Resource: r, Action: a} }
+	stderr := func(f func()) string {
+		errb.Reset()
+		rt.said = &saidLines{}
+		f()
+		return errb.String()
+	}
+	for _, tc := range []struct {
+		name string
+		run  func()
+		want string
+	}{
+		{"one dry run change", func() {
+			_, _ = rt.WouldWrite(target, ch("record/a/A", platform.Created))
+		}, "dry run: would create record/a/A via cloudflare/default, account Acme\n"},
+		{"several dry run changes", func() {
+			_, _ = rt.WouldWrite(target, ch("a", platform.Created), ch("b", platform.Deleted))
+		}, "dry run: 2 changes via cloudflare/default, account Acme:\ndry run: would create a\ndry run: would delete b\n"},
+		{"nothing to change", func() { _, _ = rt.WouldWrite(target) }, "dry run: nothing would change via cloudflare/default, account Acme\n"},
+		{"an account that is not known", func() {
+			_, _ = rt.WouldWrite(platform.Target{Platform: platform.Cloudflare, Profile: "default"}, ch("a", platform.Created))
+		}, "dry run: would create a via cloudflare/default\n"},
+		{"a report", func() {
+			_ = rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{ch("a", platform.Created), ch("b", platform.Unchanged), ch("c", platform.Unchanged)}})
+		}, "created 1, unchanged 2 via cloudflare/default, account Acme\n"},
+		{"a report after a message that names the place", func() {
+			rt.Infof("created a%s", rt.Via(target))
+			rt.Infof("created b%s", rt.Via(target))
+			_ = rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{ch("a", platform.Created)}})
+		}, "created a via cloudflare/default, account Acme\ncreated b\n"},
+		{"a report after a message about another account", func() {
+			rt.Infof("read x via cloudflare/default, account Acme Two")
+			_ = rt.RenderReport(platform.Report{Target: target})
+		}, "read x via cloudflare/default, account Acme Two\nno change via cloudflare/default, account Acme\n"},
+		{"a report without a target", func() { _ = rt.RenderReport(platform.Report{}) }, ""},
+	} {
+		rt.Flags.DryRun = strings.Contains(tc.want, "dry run")
+		if got := stderr(tc.run); got != tc.want {
+			t.Errorf("%s: stderr = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

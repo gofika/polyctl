@@ -190,7 +190,7 @@ func routeZone(ctx context.Context, rt *app.Runtime, ref string) (*Client, inven
 			return nil, inventory.Resource{}, err
 		}
 	}
-	cand := func(r inventory.Resource) zoneCand { return candOfZone(r.Profile, rowZone(r)) }
+	cand := func(r inventory.Resource) zoneCand { return candOfRow(r.Profile, r) }
 	// A name is looked up in zone sets that are not due: an account that
 	// was enabled since they were synced may hold a zone of it too.
 	lookup := app.ResourceLookup{Platform: platform.Cloudflare, Kind: platform.ResZone, Ref: ref, Keep: keep, SyncDue: strings.Contains(ref, "."),

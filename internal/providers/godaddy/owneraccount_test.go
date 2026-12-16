@@ -21,7 +21,7 @@ func TestOwnerAccount(t *testing.T) {
 		{map[string]string{metaMethod: methodPAT}, ""},
 		{nil, ""},
 	} {
-		if got := p.OwnerAccount(tc.meta, platform.ResDomain, "example.com", "", nil); got != tc.want {
+		if got := p.OwnerAccount(tc.meta, platform.ResDomain, "example.com", "", nil).ID; got != tc.want {
 			t.Errorf("OwnerAccount(%v) = %q, want %q", tc.meta, got, tc.want)
 		}
 	}

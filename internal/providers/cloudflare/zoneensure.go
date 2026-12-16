@@ -116,7 +116,7 @@ func (e *zoneEnsure) run(ctx context.Context, event string) error {
 	case len(zs) > 1 && e.create:
 		held := make([]string, 0, len(zs))
 		for _, z := range zs {
-			held = append(held, fmt.Sprintf("%s in account %s", z.ID, accountLabel(z.Account.ID, z.Account.Name)))
+			held = append(held, fmt.Sprintf("%s in account %s", z.ID, z.Account.owner().Full()))
 		}
 		return fmt.Errorf("zone %s already exists in %d accounts of profile %s (%s); use 'polyctl cloudflare zone ensure' with --account", e.domain, len(zs), e.profile, strings.Join(held, ", "))
 	case len(zs) > 1:

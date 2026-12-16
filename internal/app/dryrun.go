@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -15,11 +16,6 @@ import (
 // DryRun reports whether --dry-run was given: write commands report what
 // they would change and write nothing. Read-only commands ignore it.
 func (rt *Runtime) DryRun() bool { return rt.Flags.DryRun }
-
-// ReportTarget converts a routing target to the target of a change report.
-func (t Target) ReportTarget() platform.Target {
-	return platform.Target{Platform: t.Platform, Profile: t.Profile, Domain: t.Domain}
-}
 
 // ChangeGrid is the table of a change report: RESOURCE, ACTION, DETAIL. The
 // detail column falls back to the resource id.
@@ -37,19 +33,53 @@ func ChangeGrid(changes []platform.Change) output.Grid {
 
 // RenderReport prints a change report: the table of ChangeGrid, or the
 // report itself ({target, dry_run, changes[]}) in json and yaml. An empty
-// report still prints its header, or "changes": [].
+// report still prints its header, or "changes": []. The account of the
+// target is filled in (Locate), and a heading on stderr says what was done
+// and where, "created 1, unchanged 2 via cloudflare/default, account Acme",
+// unless a status line of the command named the place already.
 func (rt *Runtime) RenderReport(rep platform.Report) error {
 	if rep.Changes == nil {
 		rep.Changes = []platform.Change{}
 	}
-	return rt.Render(rep, func() output.Grid { return ChangeGrid(rep.Changes) })
+	rep.Target = rt.Locate(context.Background(), rep.Target)
+	title := ""
+	if via := rep.Target.Via(); via != "" && !rt.saidPlace(rep.Target) {
+		title = changeCounts(rep) + " " + via
+	}
+	return rt.RenderTitled(title, rep, func() output.Grid { return ChangeGrid(rep.Changes) })
+}
+
+// changeCounts says what a report did: "created 1, unchanged 2", after
+// "dry run: " for one that did nothing.
+func changeCounts(rep platform.Report) string {
+	var labels []string
+	counts := map[string]int{}
+	for _, c := range rep.Changes {
+		l := c.Action.Label()
+		if counts[l] == 0 {
+			labels = append(labels, l)
+		}
+		counts[l]++
+	}
+	for i, l := range labels {
+		labels[i] = fmt.Sprintf("%s %d", l, counts[l])
+	}
+	s := strings.Join(labels, ", ")
+	if s == "" {
+		s = "no change"
+	}
+	if rep.DryRun {
+		s = "dry run: " + s
+	}
+	return s
 }
 
 // WouldWrite is the --dry-run gate of a write command that does not build a
 // Plan (single-record writes, power actions). Without --dry-run it returns
 // false and the command goes on to write. With --dry-run it prints the
 // report of the changes in their dry-run form ("would create ...") and a
-// note on stderr, and returns true: the command must then return the error
+// note on stderr that names the place (Locate fills in the account), and
+// returns true: the command must then return the error
 // (nil) without writing anything and without asking for a confirmation.
 // Call it after the read-only work that tells what would change, and
 // before any confirmation.
@@ -57,14 +87,25 @@ func (rt *Runtime) WouldWrite(target platform.Target, changes ...platform.Change
 	if !rt.Flags.DryRun {
 		return false, nil
 	}
+	target = rt.Locate(context.Background(), target)
+	// The place is named once: in the line of a single change, else in a
+	// line above the changes.
+	via := target.Via()
+	if via != "" {
+		via = " " + via
+	}
+	switch {
+	case len(changes) == 0:
+		rt.Infof("dry run: nothing would change%s", via)
+	case len(changes) > 1 && via != "":
+		rt.Infof("dry run: %d changes%s:", len(changes), via)
+		via = ""
+	}
 	rep := platform.Report{Target: target, DryRun: true, Changes: make([]platform.Change, 0, len(changes))}
 	for _, c := range changes {
 		c.Action = c.Action.DryRun()
 		rep.Changes = append(rep.Changes, c)
-		rt.Infof("dry run: %s %s%s", c.Action.Label(), c.Resource, detailNote(c))
-	}
-	if len(changes) == 0 {
-		rt.Infof("dry run: nothing would change")
+		rt.Infof("dry run: %s %s%s%s", c.Action.Label(), c.Resource, detailNote(c), via)
 	}
 	return true, rt.RenderReport(rep)
 }
@@ -84,7 +125,7 @@ func detailNote(c platform.Change) string {
 // that what was done before the failure can still be shown.
 func (rt *Runtime) RunPlan(ctx context.Context, target platform.Target, plan *platform.Plan) (platform.Report, error) {
 	changes, err := plan.Run(ctx, rt.Flags.DryRun)
-	return platform.Report{Target: target, DryRun: rt.Flags.DryRun, Changes: changes}, err
+	return platform.Report{Target: rt.Locate(ctx, target), DryRun: rt.Flags.DryRun, Changes: changes}, err
 }
 
 // Ensure runs plan and prints its report: the common tail of every ensure
@@ -98,8 +139,9 @@ func (rt *Runtime) Ensure(ctx context.Context, event string, target platform.Tar
 		err = rerr
 	}
 	if err != nil && !rep.DryRun && !errors.Is(err, ErrUsage) {
-		rt.NotifyFailure(ctx, Failure{Event: event + ".failed", Platform: string(target.Platform), Profile: target.Profile,
-			Domain: target.Domain, Error: err.Error(), Changes: rep.Changes})
+		f := FailureAt(event+".failed", rep.Target, err)
+		f.Changes = rep.Changes
+		rt.NotifyFailure(ctx, f)
 	}
 	return err
 }

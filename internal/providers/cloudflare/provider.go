@@ -232,38 +232,47 @@ func (*provider) OwnerHint(kind platform.ResourceType, _ []string) string {
 
 var _ platform.OwnerDescriber = (*provider)(nil)
 
-// DescribeOwner says which account a cached zone is of and what its status
-// is, as the candidates of the cloudflare commands do: the zones of one
-// name in several accounts differ in nothing else a person can read.
+// DescribeOwner says which zone a cached row is and what its status is, as
+// the candidates of the cloudflare commands do.
 func (*provider) DescribeOwner(kind platform.ResourceType, id, parentID string, data []byte) string {
 	if kind != platform.ResZone {
 		return ""
 	}
-	r := inventory.Resource{ID: id, ParentID: parentID, Data: data}
-	c := candOfZone("", rowZone(r))
-	if c.account == "" {
-		c.account = parentID
-	}
-	return strings.TrimPrefix(c.String(), "cloudflare/ ")
+	return candOfRow("", inventory.Resource{ID: id, ParentID: parentID, Data: data}).facts()
 }
 
 var _ platform.OwnerAccounter = (*provider)(nil)
 
-// OwnerAccount is the Cloudflare account a cached zone is in: its name,
-// as zone list shows it, or its id when the row has no name. The id is
-// also the parent of the row.
-func (*provider) OwnerAccount(_ map[string]string, kind platform.ResourceType, id, parentID string, data []byte) string {
-	if kind != platform.ResZone {
-		return ""
+// OwnerAccount is the Cloudflare account a cached zone or bucket is in:
+// the parent of the row, else the account the zone carries, with the name
+// the zone carries. Without a resource there is none: a login works on
+// every account its credentials see.
+func (*provider) OwnerAccount(_ map[string]string, kind platform.ResourceType, id, parentID string, data []byte) platform.Owner {
+	switch kind {
+	case platform.ResZone:
+	case platform.ResR2Bucket:
+		return platform.Owner{ID: parentID}
+	default:
+		return platform.Owner{}
 	}
-	z := rowZone(inventory.Resource{ID: id, ParentID: parentID, Data: data})
-	if name := zoneAccountName(z); name != "" {
-		return name
+	r := inventory.Resource{ID: id, ParentID: parentID, Data: data}
+	return platform.Owner{ID: rowAccount(r), Name: zoneAccountName(rowZone(r))}
+}
+
+var _ app.AccountNamer = (*provider)(nil)
+
+// AccountName is the name of an account as the login and the cached zones
+// of the profile carry it. The id is said with it when another account of
+// them has the same name.
+func (*provider) AccountName(ctx context.Context, rt *app.Runtime, profile, id string) (name string, showID bool) {
+	names := knownNames(ctx, rt, profile)
+	name = names[id]
+	for other, n := range names {
+		if other != id && name != "" && strings.EqualFold(n, name) {
+			return name, true
+		}
 	}
-	if account := zoneAccount(z); account != "" {
-		return account
-	}
-	return parentID
+	return name, false
 }
 
 var _ platform.OwnerCellDescriber = (*provider)(nil)
@@ -275,12 +284,7 @@ func (*provider) OwnerCells(kind platform.ResourceType, id, parentID string, dat
 	if kind != platform.ResZone {
 		return nil
 	}
-	r := inventory.Resource{ID: id, ParentID: parentID, Data: data}
-	c := candOfZone("", rowZone(r))
-	if c.account == "" {
-		c.account = parentID
-	}
-	return c.factCells()
+	return candOfRow("", inventory.Resource{ID: id, ParentID: parentID, Data: data}).factCells()
 }
 
 var _ platform.LoginMethodChooser = (*provider)(nil)

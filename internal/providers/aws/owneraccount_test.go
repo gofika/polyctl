@@ -13,11 +13,13 @@ import (
 
 // The account of a hosted zone or a registered domain is the parent of its
 // row, else the account of a console login; a row synced before, by a login
-// with access keys, names none.
+// with access keys, names none, and neither does one of a login that covers
+// the profiles of the AWS files, whose own account may be another.
 func TestOwnerAccount(t *testing.T) {
 	p := &provider{}
 	console := map[string]string{metaMethod: methodConsole, metaAccountID: "111111111111"}
 	keys := map[string]string{metaMethod: methodKeys, metaRegion: "us-east-1"}
+	files := map[string]string{metaMethod: methodProfile, metaAccountID: "111111111111"}
 	for _, tc := range []struct {
 		meta   map[string]string
 		parent string
@@ -27,8 +29,10 @@ func TestOwnerAccount(t *testing.T) {
 		{console, "123456789012", "123456789012"},
 		{console, "", "111111111111"},
 		{keys, "", ""},
+		{files, "123456789012", "123456789012"},
+		{files, "", ""},
 	} {
-		if got := p.OwnerAccount(tc.meta, platform.ResZone, "Z1", tc.parent, nil); got != tc.want {
+		if got := p.OwnerAccount(tc.meta, platform.ResZone, "Z1", tc.parent, nil).ID; got != tc.want {
 			t.Errorf("OwnerAccount(%v, parent %q) = %q, want %q", tc.meta, tc.parent, got, tc.want)
 		}
 	}

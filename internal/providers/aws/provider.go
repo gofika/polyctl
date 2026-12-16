@@ -154,12 +154,26 @@ var _ platform.OwnerAccounter = (*provider)(nil)
 
 // OwnerAccount is the id of the AWS account that holds a hosted zone or a
 // registered domain: the parent of the row, which a sync sets from sts
-// GetCallerIdentity, else the account of a console login.
-func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, parentID string, _ []byte) string {
-	if parentID != "" {
-		return parentID
+// GetCallerIdentity, else the account of a login that reaches one (console,
+// keys).
+func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _, parentID string, _ []byte) platform.Owner {
+	if parentID != "" || meta[metaMethod] == methodProfile {
+		return platform.Owner{ID: parentID}
 	}
-	return meta[metaAccountID]
+	return platform.Owner{ID: meta[metaAccountID]}
+}
+
+var _ app.AccountNamer = (*provider)(nil)
+
+// AccountName is the profile of the AWS files used for account id, as the
+// login last found it. It names a profile, not the account, so the id is
+// always said with it.
+func (*provider) AccountName(ctx context.Context, rt *app.Runtime, profile, id string) (name string, showID bool) {
+	l, err := loginOf(ctx, rt, profile)
+	if err != nil {
+		return "", true
+	}
+	return l.ProfileOf(id), true
 }
 
 var _ platform.CoverageChanger = (*provider)(nil)

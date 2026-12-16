@@ -99,7 +99,7 @@ func (a *r2Acct) where() string {
 }
 
 // cand is the account as a candidate of an ambiguous bucket name.
-func (a *r2Acct) cand() string { return "cloudflare/" + a.profile + " account " + a.account }
+func (a *r2Acct) cand() string { return "cloudflare/" + a.profile + ", account " + a.account }
 
 // candCells is the candidate as an option of the pick that settles the
 // lookup: "cloudflare/work  account acc1".

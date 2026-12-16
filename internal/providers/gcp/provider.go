@@ -134,14 +134,14 @@ var _ platform.OwnerAccounter = (*provider)(nil)
 
 // OwnerAccount is the project of a managed zone: the first part of its id,
 // which is also the parent of its row.
-func (*provider) OwnerAccount(_ map[string]string, kind platform.ResourceType, id, parentID string, _ []byte) string {
+func (*provider) OwnerAccount(_ map[string]string, kind platform.ResourceType, id, parentID string, _ []byte) platform.Owner {
 	if kind != platform.ResZone {
-		return ""
+		return platform.Owner{}
 	}
 	if project, _ := splitZoneID(id); project != "" {
-		return project
+		return platform.Owner{ID: project}
 	}
-	return parentID
+	return platform.Owner{ID: parentID}
 }
 
 var _ platform.OwnerHinter = (*provider)(nil)

@@ -70,14 +70,23 @@ func loginDisabled(rt *app.Runtime, profile string) ([]string, error) {
 	return disabled, err
 }
 
-// storedName is the name the login stores for account id, "" when it
-// stores none for it.
-func storedName(rt *app.Runtime, profile, id string) string {
-	stored, name, _, err := loginAccounts(rt, profile)
-	if err != nil || stored != id {
-		return ""
+// knownNames are the names of the accounts of a profile as far as polyctl
+// knows them without a request, by id: as the cached zones carry them and
+// as the login stored them.
+func knownNames(ctx context.Context, rt *app.Runtime, profile string) map[string]string {
+	names := map[string]string{}
+	if db, err := rt.DB(); err == nil {
+		rows, _ := db.List(ctx, inventory.Query{Platform: platform.Cloudflare, Profile: profile, Type: platform.ResZone})
+		for _, r := range rows {
+			if id, name := rowAccount(r), zoneAccountName(rowZone(r)); id != "" && name != "" {
+				names[id] = name
+			}
+		}
 	}
-	return name
+	if id, name, _, err := loginAccounts(rt, profile); err == nil && id != "" && name != "" {
+		names[id] = name
+	}
+	return names
 }
 
 // zoneAccount is the account id a zone carries, "" when it names none.
@@ -270,7 +279,7 @@ func matchAccount(rt *app.Runtime, profile, ref, prefix string, accounts []accou
 	case len(named) > 1:
 		cands := make([]string, 0, len(named))
 		for _, a := range named {
-			cands = append(cands, fmt.Sprintf("%s (%s)", a.Name, a.ID))
+			cands = append(cands, a.owner().Full())
 		}
 		amb := &app.AmbiguousError{What: fmt.Sprintf("account %q", ref), Candidates: cands, Hint: "pass the account id to choose"}
 		a, err := app.OneOfBy(rt, amb, named, func(a account) string { return a.ID }, func(a account) string {
@@ -442,14 +451,21 @@ type zoneCand struct {
 	id, status           string
 }
 
-func (c zoneCand) String() string {
-	s := "cloudflare/" + c.profile
-	if c.account != "" {
-		s += " account " + accountLabel(c.account, c.accountName)
-	}
-	s += " zone " + c.id
+// where is the place of the candidate. The account is what chooses: its id
+// is always said.
+func (c zoneCand) where() platform.Target {
+	return platform.Target{Platform: platform.Cloudflare, Profile: c.profile, Account: c.account, AccountName: c.accountName, ShowID: true}
+}
+
+// String is the candidate in the error: "cloudflare/work, account Acme
+// (acc1), zone <id>, active".
+func (c zoneCand) String() string { return c.where().String() + ", " + c.facts() }
+
+// facts is the candidate without its place: "zone <id>, active".
+func (c zoneCand) facts() string {
+	s := "zone " + c.id
 	if c.status != "" {
-		s += " " + c.status
+		s += ", " + c.status
 	}
 	return s
 }
@@ -478,6 +494,14 @@ func (c zoneCand) factCells() []string {
 
 func candOfZone(profile string, z platform.Zone) zoneCand {
 	return zoneCand{profile: profile, account: zoneAccount(z), accountName: zoneAccountName(z), id: z.ID, status: z.Status}
+}
+
+// candOfRow is the candidate of a cached zone row, whose parent is the
+// account also when the zone names none.
+func candOfRow(profile string, r inventory.Resource) zoneCand {
+	c := candOfZone(profile, rowZone(r))
+	c.account = rowAccount(r)
+	return c
 }
 
 func candOfAPIZone(profile string, z apiZone) zoneCand {

@@ -349,7 +349,7 @@ func (rt *Runtime) nsRegistrar(ctx context.Context, domain string) NSView {
 	}
 	var errs []error
 	for _, e := range entries {
-		t := &Target{Platform: e.Platform, Profile: e.Profile, Type: e.Type, ResourceID: e.ResourceID, Domain: e.Domain}
+		t := rt.indexTarget(ctx, e)
 		reg, err := rt.OpenRegistrar(ctx, t)
 		var d *platform.Domain
 		if err == nil {
@@ -386,7 +386,7 @@ func (rt *Runtime) nsZones(ctx context.Context, domain string) ([]NSView, []erro
 	}
 	var errs []error
 	for _, e := range entries {
-		t := &Target{Platform: e.Platform, Profile: e.Profile, Type: e.Type, ResourceID: e.ResourceID, Domain: e.Domain}
+		t := rt.indexTarget(ctx, e)
 		v := NSView{Platform: e.Platform, Profile: e.Profile, ZoneID: e.ResourceID, NS: []string{}}
 		z, err := rt.nsZone(ctx, t)
 		if errors.Is(err, platform.ErrNotFound) {

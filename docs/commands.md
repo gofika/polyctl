@@ -431,7 +431,7 @@ A registrar (name.com, GoDaddy) indexes a domain it holds as a zone only while i
 
 ```text
 $ polyctl dns list example.com
-error: ambiguous owner of zone "example.com": candidates are [cloudflare/acme (zone 9a1...) cloudflare/acme-old (zone 4c2...)]; pass --profile <name> to choose
+error: ambiguous owner of zone "example.com": candidates are [cloudflare/acme, account Acme (1f0...), zone 9a1..., active; cloudflare/acme-old, account Acme Old (77b...), zone 4c2..., pending]; pass --profile <name> to choose
 
 $ polyctl dns list example.com --profile acme
 zone example.com via cloudflare/acme
