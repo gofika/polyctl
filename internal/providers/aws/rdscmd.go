@@ -560,15 +560,17 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 				}
 				return err
 			}
-			switch {
-			case region == "all":
-				listRegion = ""
-			case region != "":
-				listRegion = region
-			case listRegion == "":
+			if listRegion == "" {
 				listRegion = profileRegion(rt, profile)
 			}
-			where := listAt(ctx, rt, profile, listRegion)
+			home := listRegion
+			switch region {
+			case "":
+			case "all":
+				listRegion = ""
+			default:
+				listRegion = region
+			}
 			out := []dbView{}
 			seen := map[string]bool{}
 			view := viewOf(ctx, rt, profile, listRegion)
@@ -607,9 +609,9 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			// The region is a column of the table, or in its heading when
 			// every instance shares it: the title names the login only,
 			// and the region asked when there is none.
-			at := listAt(ctx, rt, profile, "")
-			if len(out) == 0 {
-				at = where
+			at := listPlace(ctx, rt, nil, profile, region, home, len(out))
+			if len(out) > 0 || region == "all" {
+				at.Region = ""
 			}
 			title := app.ListTitle(output.CountOrNo(len(out), "RDS instance", "RDS instances", "RDS instances"), at, cached)
 			return rt.RenderTitled(title, out, func() output.Grid {

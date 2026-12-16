@@ -667,56 +667,59 @@ Give several key algorithms or states separated by commas.`),
 				}
 			}
 			var certs []platform.Certificate
-			where := listAt(ctx, rt, profile, "")
+			var c *client
+			home := ""
 			cached := false
 			if live {
 				if rt.Flags.Offline {
 					return app.ErrOffline
 				}
-				c, err := openProfile(ctx, rt, profile)
-				if err != nil {
+				if c, err = openProfile(ctx, rt, profile); err != nil {
 					return err
 				}
-				regions := []string{c.regionOr(region)}
-				if all {
-					if regions, err = c.enabledRegions(ctx); err != nil {
-						return err
+				// Every enabled account is asked, each in --region or the
+				// region of its profile.
+				if certs, err = sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]platform.Certificate, error) {
+					regions := []string{ac.regionOr(region)}
+					if all {
+						var err error
+						if regions, err = ac.enabledRegions(ctx); err != nil {
+							return nil, err
+						}
 					}
-				} else {
-					where.Region = regions[0]
+					var out []platform.Certificate
+					for _, r := range regions {
+						got, err := ac.ListCertificates(ctx, platform.CertificateFilter{Region: r, KeyTypes: kt, Statuses: st})
+						if err != nil {
+							return nil, err
+						}
+						out = append(out, got...)
+					}
+					return out, nil
+				}); err != nil {
+					return err
 				}
-				for _, r := range regions {
-					got, err := c.ListCertificates(ctx, platform.CertificateFilter{Region: r, KeyTypes: kt, Statuses: st})
-					if err != nil {
-						return err
-					}
-					for _, cert := range got {
-						storeCert(ctx, rt, profile, cert)
-					}
-					certs = append(certs, got...)
+				for _, cert := range certs {
+					storeCert(ctx, rt, profile, cert)
 				}
 			} else {
 				set := inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResCertificate}
-				listRegion := ""
 				rows, fromCache, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
 					c, err := openLogin(ctx, rt)
 					if err != nil {
 						return nil, err
 					}
-					listRegion = c.region
+					home = c.region
 					return c.Sync(ctx, platform.ResCertificate)
 				})
 				if err != nil {
 					return err
 				}
 				cached = fromCache
-				if listRegion == "" {
-					listRegion = profileRegion(rt, profile)
+				if home == "" {
+					home = profileRegion(rt, profile)
 				}
-				if !all && listRegion != "" {
-					where.Region = listRegion
-				}
-				view := viewOf(ctx, rt, profile, listRegion)
+				view := viewOf(ctx, rt, profile, home)
 				for _, r := range rows {
 					var a acmCertificate
 					if err := r.Decode(&a); err != nil {
@@ -755,9 +758,9 @@ Give several key algorithms or states separated by commas.`),
 			// The region is a column of the table, or in its heading when
 			// every certificate shares it: the title names the login only,
 			// and the region asked when there is none.
-			at := listAt(ctx, rt, profile, "")
-			if len(rows) == 0 {
-				at = where
+			at := listPlace(ctx, rt, c, profile, region, home, len(rows))
+			if len(rows) > 0 || all {
+				at.Region = ""
 			}
 			title := app.ListTitle(output.CountOrNo(len(rows), "certificate", "certificates", "certificates"), at, cached)
 			v := viewOf(ctx, rt, profile, "")

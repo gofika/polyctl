@@ -193,8 +193,8 @@ every time.`,
 			slices.SortFunc(kept, func(a, b platform.LBTargetGroup) int { return strings.Compare(a.Name, b.Name) })
 			where := s.target()
 			view := accountView{}
-			if lbID == "" && s.c.multi() {
-				where = listAt(ctx, rt, s.profile, s.region)
+			if lbID == "" {
+				where = listPlace(ctx, rt, s.c, s.profile, region, "", len(kept))
 				view = viewOf(ctx, rt, s.profile, s.region)
 			}
 			title := app.ListTitle(output.CountOrNo(len(kept), "target group", "target groups", "target groups"), where, false)

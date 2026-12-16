@@ -306,6 +306,34 @@ func (l LoginAccounts) PinnedID(rt *Runtime) string {
 	return ref
 }
 
+// Enabled are the accounts the memo knows that are not disabled.
+func (l LoginAccounts) Enabled() []string {
+	var out []string
+	for _, a := range l.Accounts {
+		if !slices.Contains(l.Disabled, a.ID) {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}
+
+// OnlyID is the account a call is about when it is about one only: the one
+// of --account, else the single enabled account of the login. It is "" for
+// several, and while the memo does not know the account. The title of a
+// list without rows names it: there is no ACCOUNT column to say it.
+func (l LoginAccounts) OnlyID(rt *Runtime) string {
+	if pin := l.PinnedID(rt); pin != "" {
+		if l.Reaches(pin) {
+			return pin
+		}
+		return ""
+	}
+	if ids := l.Enabled(); len(ids) == 1 {
+		return ids[0]
+	}
+	return ""
+}
+
 // Keeps reports whether a cached row of account ("" for a row stored
 // before rows carried it: the home account) is in the scope of the call:
 // the account of --account with it, any account that is not disabled

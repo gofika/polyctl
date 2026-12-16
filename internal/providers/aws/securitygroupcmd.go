@@ -494,12 +494,6 @@ number of ingress rules of each.`,
 				if err != nil {
 					return err
 				}
-				r := c.regionOr(region)
-				where = liveAt(ctx, rt, c, prof.Name, r)
-				if c.multi() {
-					where.Region = region
-					view = viewOf(ctx, rt, prof.Name, region)
-				}
 				// Every enabled account is asked, each in --region or in
 				// the region of its profile.
 				var mu sync.Mutex
@@ -514,12 +508,13 @@ number of ingress rules of each.`,
 				}); err != nil {
 					return err
 				}
+				view = viewOf(ctx, rt, prof.Name, region)
+				where = listPlace(ctx, rt, c, prof.Name, region, "", len(sgs))
 			default:
 				profName, err := rt.ProfileFor(platform.AWS)
 				if err != nil {
 					return err
 				}
-				where = listAt(ctx, rt, profName, "")
 				set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResSecurityGroup}
 				rows, fromInventory, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
 					c, err := openLogin(ctx, rt)
@@ -550,6 +545,7 @@ number of ingress rules of each.`,
 					}
 					return strings.Compare(a.ID, b.ID)
 				})
+				where = listPlace(ctx, rt, nil, profName, "", profileRegion(rt, profName), len(sgs))
 				cached = fromInventory
 			}
 			if sgs == nil {

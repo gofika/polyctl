@@ -218,7 +218,7 @@ record count and nameservers.`,
 			if err != nil {
 				return err
 			}
-			at := listAt(cmd.Context(), rt, name)
+			at := listAt(cmd.Context(), rt, name, len(rows))
 			res := zoneList{Held: at.Held(), Cached: cached, Zones: make([]platform.Zone, 0, len(rows))}
 			accounts := make([]string, 0, len(rows))
 			for _, r := range rows {
@@ -791,7 +791,7 @@ their status, expiry date and nameservers.`,
 			if err != nil {
 				return err
 			}
-			at := listAt(cmd.Context(), rt, prof)
+			at := listAt(cmd.Context(), rt, prof, len(rows))
 			res := domainList{Held: at.Held(), Cached: cached, Domains: make([]platform.Domain, 0, len(rows))}
 			accounts := make([]string, 0, len(rows))
 			for _, r := range rows {
@@ -869,7 +869,7 @@ func loadDomain(rt *app.Runtime, ctx context.Context, prof, name string) (*platf
 	}
 	r, err := db.Get(ctx, set, platform.ResDomain, name)
 	if err != nil {
-		return nil, false, fmt.Errorf("domain %s in the local inventory of %s: %w", name, listAt(ctx, rt, prof), err)
+		return nil, false, fmt.Errorf("domain %s in the local inventory of %s: %w", name, rowAt(ctx, rt, prof, "", ""), err)
 	}
 	var d platform.Domain
 	if err := r.Decode(&d); err != nil {
@@ -1083,8 +1083,8 @@ every state.`,
 				list = append(list, in)
 				accounts = append(accounts, rowAccount(r))
 			}
-			at := listAt(cmd.Context(), rt, prof)
-			title := listTitle(output.Count(len(list), "instance", "instances"), at, regions, cached)
+			at := listAt(cmd.Context(), rt, prof, len(rows))
+			title := listTitle(output.CountOrNo(len(list), "instance", "instances", "instances"), at, regions, cached)
 			view := viewOf(cmd.Context(), rt, prof)
 			return rt.RenderTitled(title, instanceList{Held: at.Held(), Region: regionsLabel(regions), Cached: cached, Instances: list}, func() output.Grid {
 				return view.withAccounts(instanceGrid(list), accounts)

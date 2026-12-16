@@ -373,7 +373,7 @@ records and nameservers.`,
 			if err != nil {
 				return err
 			}
-			at := listAt(cmd.Context(), rt, profName, "")
+			at := loginAt(cmd.Context(), rt, profName, "")
 			res := zoneResult{Held: at.Held(), Cached: cached, Zones: make([]platform.Zone, 0, len(rows))}
 			view := viewOf(cmd.Context(), rt, profName, "")
 			var accounts []string
@@ -390,10 +390,7 @@ records and nameservers.`,
 				res.held = append(res.held, rowAt(cmd.Context(), rt, profName, account, "").Held())
 				accounts = append(accounts, account)
 			}
-			title := ""
-			if len(res.Zones) > 0 {
-				title = app.ListTitle(output.Count(len(res.Zones), "hosted zone", "hosted zones"), at, cached)
-			}
+			title := app.ListTitle(output.CountOrNo(len(res.Zones), "hosted zone", "hosted zones", "hosted zones"), globalPlace(cmd.Context(), rt, nil, profName, len(res.Zones)), cached)
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(zoneGrid(res.Zones), accounts) })
 		}),
 	}
@@ -1005,7 +1002,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			if err != nil {
 				return err
 			}
-			at := listAt(cmd.Context(), rt, profName, "")
+			at := loginAt(cmd.Context(), rt, profName, "")
 			res := domainResult{Held: at.Held(), Cached: cached, Domains: make([]platform.Domain, 0, len(rows))}
 			view := viewOf(cmd.Context(), rt, profName, "")
 			var accounts []string
@@ -1022,10 +1019,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				res.held = append(res.held, rowAt(cmd.Context(), rt, profName, account, "").Held())
 				accounts = append(accounts, account)
 			}
-			title := ""
-			if len(res.Domains) > 0 {
-				title = app.ListTitle(output.Count(len(res.Domains), "registered domain", "registered domains"), at, cached)
-			}
+			title := app.ListTitle(output.CountOrNo(len(res.Domains), "registered domain", "registered domains", "registered domains"), globalPlace(cmd.Context(), rt, nil, profName, len(res.Domains)), cached)
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(domainGrid(res.Domains), accounts) })
 		}),
 	}
@@ -1302,10 +1296,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 					return err
 				}
 				v := viewOf(cmd.Context(), rt, profName, res.Region)
-				where := liveAt(cmd.Context(), rt, c, profName, res.Region)
-				if c.multi() && region == "" {
-					where.Region = ""
-				}
+				where := listPlace(cmd.Context(), rt, c, profName, region, "", len(res.Instances))
 				title := app.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", noneOf("instances", len(filters.States)+len(filters.Types) > 0 || filters.Name != "")), where, false)
 				return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 			}
@@ -1348,10 +1339,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				}
 				res.Instances = append(res.Instances, i)
 			}
-			where := listAt(cmd.Context(), rt, profName, res.Region)
-			if v.multi() {
-				where.Region = ""
-			}
+			where := listPlace(cmd.Context(), rt, nil, profName, "", res.Region, len(res.Instances))
 			// The same title whether the inventory or the platform answered.
 			title := app.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", "instances"), where, cached)
 			return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })

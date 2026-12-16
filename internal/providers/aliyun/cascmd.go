@@ -182,7 +182,7 @@ start and end date (UTC) and the days left.`,
 			if len(views) == 0 {
 				note = "note: "
 			}
-			rt.Infof("%s%s", note, app.ListTitle(counted, listAt(cmd.Context(), rt, prof), cached))
+			rt.Infof("%s%s", note, app.ListTitle(counted, listAt(cmd.Context(), rt, prof, len(views)), cached))
 			return rt.Render(views, func() output.Grid {
 				g := output.Grid{Headers: []string{"ID", "NAME", "COMMON_NAME", "START", "END", "DAYS"}, Empty: "no certificates",
 					Optional: []string{"NAME", "COMMON_NAME", "START", "END"}}

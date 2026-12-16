@@ -583,7 +583,7 @@ the text.`),
 				}
 				out = append(out, l)
 			}
-			at := listAt(ctx, rt, prof)
+			at := listAt(ctx, rt, prof, len(out))
 			var said []string
 			if region != "" {
 				at.Region = region
@@ -1670,7 +1670,7 @@ with their protocol, VPC, status and number of servers.`,
 			if gs == nil {
 				gs = []albServerGroup{}
 			}
-			title := w.title(output.CountOrNo(len(gs), "server group", "server groups", "server groups"))
+			title := w.title(ctx, output.CountOrNo(len(gs), "server group", "server groups", "server groups"), len(gs))
 			accounts := make([]string, len(gs))
 			for i, g := range gs {
 				accounts[i] = g.Account
@@ -2336,7 +2336,7 @@ status and resource group.`,
 			if list == nil {
 				list = []albACL{}
 			}
-			title := w.title(output.CountOrNo(len(list), "ACL", "ACLs", "ACLs"))
+			title := w.title(ctx, output.CountOrNo(len(list), "ACL", "ACLs", "ACLs"), len(list))
 			accounts := make([]string, len(list))
 			for i, x := range list {
 				accounts[i] = x.Account

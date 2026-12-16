@@ -566,8 +566,9 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				}
 			}
 			var rows []lbRow
-			var where platform.Target
 			var view accountView
+			var c *client
+			profile, home := "", ""
 			cached := false
 			if region != "" {
 				if rt.Flags.Offline {
@@ -577,7 +578,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				where = liveAt(ctx, rt, s.c, s.profile, s.region)
+				c, profile = s.c, s.profile
 				view = viewOf(ctx, rt, s.profile, s.region)
 				// Every enabled account is asked in --region.
 				if rows, err = sweepAccounts(ctx, s.c, func(ctx context.Context, ac *client) ([]lbRow, error) {
@@ -592,31 +593,26 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					return err
 				}
 			} else {
-				profName, err := rt.ProfileFor(platform.AWS)
-				if err != nil {
+				var err error
+				if profile, err = rt.ProfileFor(platform.AWS); err != nil {
 					return err
 				}
-				set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResLoadBalancer}
-				listRegion := ""
+				set := inventory.Set{Platform: platform.AWS, Profile: profile, Type: platform.ResLoadBalancer}
 				invRows, fromInventory, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
 					c, err := openLogin(ctx, rt)
 					if err != nil {
 						return nil, err
 					}
-					listRegion = c.region
+					home = c.region
 					return c.Sync(ctx, platform.ResLoadBalancer)
 				})
 				if err != nil {
 					return err
 				}
-				if listRegion == "" {
-					listRegion = profileRegion(rt, profName)
+				if home == "" {
+					home = profileRegion(rt, profile)
 				}
-				view = viewOf(ctx, rt, profName, listRegion)
-				where = listAt(ctx, rt, profName, "")
-				if !view.multi() {
-					where.Region = listRegion
-				}
+				view = viewOf(ctx, rt, profile, home)
 				for _, r := range invRows {
 					var l loadBalancer
 					if err := r.Decode(&l); err != nil {
@@ -649,7 +645,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			rows = kept
 			slices.SortFunc(rows, func(a, b lbRow) int { return strings.Compare(a.Name+"|"+a.ARN, b.Name+"|"+b.ARN) })
-			title := app.ListTitle(output.CountOrNo(len(rows), "load balancer", "load balancers", "load balancers"), where, cached)
+			title := app.ListTitle(output.CountOrNo(len(rows), "load balancer", "load balancers", "load balancers"), listPlace(ctx, rt, c, profile, region, home, len(rows)), cached)
 			if len(rows) == 0 {
 				rows = []lbRow{}
 			}

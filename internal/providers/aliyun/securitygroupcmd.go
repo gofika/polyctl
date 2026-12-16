@@ -455,7 +455,7 @@ RULES counts the rules of both directions.`,
 				counted += " of " + vpc
 				said = []string{"VPC"}
 			}
-			title := listTitle(counted, listAt(ctx, rt, prof), regions, cached)
+			title := listTitle(counted, listAt(ctx, rt, prof, len(sgs)), regions, cached)
 			view := viewOf(ctx, rt, prof)
 			return rt.RenderTitled(title, sgs, func() output.Grid {
 				accounts := make([]string, len(sgs))

@@ -550,7 +550,7 @@ pass --all.`),
 			if vpcs == nil {
 				vpcs = []vpcInfo{}
 			}
-			title := w.title(output.CountOrNo(len(vpcs), "VPC", "VPCs", "VPCs"))
+			title := w.title(ctx, output.CountOrNo(len(vpcs), "VPC", "VPCs", "VPCs"), len(vpcs))
 			accounts := make([]string, len(vpcs))
 			for i, v := range vpcs {
 				accounts[i] = v.Account
@@ -925,7 +925,7 @@ their VPC, zone, CIDR block and free addresses.`,
 			if list == nil {
 				list = []vSwitch{}
 			}
-			title := w.title(output.CountOrNo(len(list), "vSwitch", "vSwitches", "vSwitches") + of)
+			title := w.title(ctx, output.CountOrNo(len(list), "vSwitch", "vSwitches", "vSwitches")+of, len(list))
 			accounts := make([]string, len(list))
 			for i, v := range list {
 				accounts[i] = v.Account

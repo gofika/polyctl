@@ -431,8 +431,15 @@ type swept struct {
 	view    listView
 }
 
-// title is the title of the list, for its counted rows (output.CountOrNo).
-func (w swept) title(counted string) string { return listTitle(counted, w.at, w.regions, false) }
+// title is the title of the list of n rows, counted says how many of what
+// (output.CountOrNo).
+func (w swept) title(ctx context.Context, counted string, n int) string {
+	at := w.at
+	if at.Account == "" && w.view.rt != nil {
+		at = listAt(ctx, w.view.rt, at.Profile, n)
+	}
+	return listTitle(counted, at, w.regions, false)
+}
 
 // sweepScopes is a list read live in the selected profile (the one of the
 // round of app.ListRunE): fn runs in the scope of the account of
@@ -449,7 +456,7 @@ func sweepScopes[T any](ctx context.Context, rt *app.Runtime, region string, fn 
 	if err != nil {
 		return nil, swept{}, err
 	}
-	w := swept{at: listAt(ctx, rt, p.Name), view: viewOf(ctx, rt, p.Name)}
+	w := swept{at: rowAt(ctx, rt, p.Name, "", ""), view: viewOf(ctx, rt, p.Name)}
 	if !c.multi() {
 		s := accountScope(c, p.Name, region)
 		rows, err := fn(ctx, s)

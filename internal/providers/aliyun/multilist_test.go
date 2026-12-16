@@ -418,3 +418,33 @@ func TestMultiAccountUnknownPinnedAccountListIsNotFound(t *testing.T) {
 		t.Fatalf("--account nosuch: %v, stdout %q", err, h.stdout.String())
 	}
 }
+
+// A list without rows has no ACCOUNT column: its title names the account
+// when the list is of one only.
+func TestMultiAccountEmptyListNamesTheAccount(t *testing.T) {
+	for _, tc := range []struct {
+		meta map[string]string
+		args []string
+		want string
+	}{
+		{nil, []string{"instance", "list"}, "no instances via aliyun/ali, regions cn-beijing, cn-shanghai\n"},
+		{nil, []string{"instance", "list", "--account", "b"}, "no instances via aliyun/ali, account b (1002), region cn-shanghai\n"},
+		{map[string]string{app.MetaDisabledAccounts: "1002"}, []string{"security-group", "list"}, "no security groups via aliyun/ali, account a (1001), region cn-beijing\n"},
+		{nil, []string{"vpc", "list", "--account", "1002"}, "no VPCs via aliyun/ali, account b (1002), region cn-shanghai\n"},
+	} {
+		h := newMultiHarness(t, app.Flags{Output: "table"}, tc.meta)
+		h.api.on("DescribeInstances", func(q url.Values) (int, any) { return 200, map[string]any{"TotalCount": 0} })
+		h.api.on("DescribeSecurityGroups", func(q url.Values) (int, any) { return 200, map[string]any{"TotalCount": 0} })
+		h.api.on("DescribeVpcs", func(q url.Values) (int, any) { return 200, map[string]any{"TotalCount": 0} })
+		args := append([]string{"ecs"}, tc.args...)
+		if tc.args[0] == "vpc" {
+			args = append([]string{"vpc"}, tc.args...)
+		}
+		if err := h.run(args...); err != nil {
+			t.Errorf("%v: %v", tc.args, err)
+		}
+		if got := h.stderr.String(); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
