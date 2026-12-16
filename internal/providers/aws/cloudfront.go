@@ -26,6 +26,9 @@ type cloudfrontAPI interface {
 	UpdateDistribution(ctx context.Context, in *cloudfront.UpdateDistributionInput, optFns ...func(*cloudfront.Options)) (*cloudfront.UpdateDistributionOutput, error)
 	DeleteDistribution(ctx context.Context, in *cloudfront.DeleteDistributionInput, optFns ...func(*cloudfront.Options)) (*cloudfront.DeleteDistributionOutput, error)
 
+	ListTagsForResource(ctx context.Context, in *cloudfront.ListTagsForResourceInput, optFns ...func(*cloudfront.Options)) (*cloudfront.ListTagsForResourceOutput, error)
+	TagResource(ctx context.Context, in *cloudfront.TagResourceInput, optFns ...func(*cloudfront.Options)) (*cloudfront.TagResourceOutput, error)
+
 	ListCachePolicies(ctx context.Context, in *cloudfront.ListCachePoliciesInput, optFns ...func(*cloudfront.Options)) (*cloudfront.ListCachePoliciesOutput, error)
 	ListOriginRequestPolicies(ctx context.Context, in *cloudfront.ListOriginRequestPoliciesInput, optFns ...func(*cloudfront.Options)) (*cloudfront.ListOriginRequestPoliciesOutput, error)
 	ListOriginAccessControls(ctx context.Context, in *cloudfront.ListOriginAccessControlsInput, optFns ...func(*cloudfront.Options)) (*cloudfront.ListOriginAccessControlsOutput, error)
@@ -362,10 +365,7 @@ func (c *client) updateDistribution(ctx context.Context, id, etag string, cfg *c
 // createDistribution creates a distribution. CloudFront refuses a second
 // one with the same caller reference, so the call can be repeated.
 func (c *client) createDistribution(ctx context.Context, cfg *cftypes.DistributionConfig, tags map[string]string) (*cfRead, error) {
-	in := &cloudfront.CreateDistributionWithTagsInput{DistributionConfigWithTags: &cftypes.DistributionConfigWithTags{DistributionConfig: cfg, Tags: &cftypes.Tags{Items: []cftypes.Tag{}}}}
-	for _, k := range slices.Sorted(maps.Keys(tags)) {
-		in.DistributionConfigWithTags.Tags.Items = append(in.DistributionConfigWithTags.Tags.Items, cftypes.Tag{Key: awssdk.String(k), Value: awssdk.String(tags[k])})
-	}
+	in := &cloudfront.CreateDistributionWithTagsInput{DistributionConfigWithTags: &cftypes.DistributionConfigWithTags{DistributionConfig: cfg, Tags: cfTags(tags)}}
 	out, err := c.cf.CreateDistributionWithTags(ctx, in)
 	if err != nil {
 		return nil, cfErr("CreateDistributionWithTags", err, "CreateDistribution", "TagResource")
@@ -374,6 +374,35 @@ func (c *client) createDistribution(ctx context.Context, cfg *cftypes.Distributi
 		return nil, errors.New("cloudfront:CreateDistributionWithTags answered without the distribution")
 	}
 	return c.readOf(ctx, out.Distribution, out.ETag), nil
+}
+
+func cfTags(tags map[string]string) *cftypes.Tags {
+	out := &cftypes.Tags{Items: []cftypes.Tag{}}
+	for _, k := range slices.Sorted(maps.Keys(tags)) {
+		out.Items = append(out.Items, cftypes.Tag{Key: awssdk.String(k), Value: awssdk.String(tags[k])})
+	}
+	return out
+}
+
+// distributionTags reads the tags of a distribution by its ARN.
+func (c *client) distributionTags(ctx context.Context, arn string) (map[string]string, error) {
+	out, err := c.cf.ListTagsForResource(ctx, &cloudfront.ListTagsForResourceInput{Resource: awssdk.String(arn)})
+	if err != nil {
+		return nil, cfErr("ListTagsForResource", err)
+	}
+	tags := map[string]string{}
+	if out.Tags != nil {
+		for _, t := range out.Tags.Items {
+			tags[awssdk.ToString(t.Key)] = awssdk.ToString(t.Value)
+		}
+	}
+	return tags, nil
+}
+
+// tagDistribution adds tags to a distribution; its others stay.
+func (c *client) tagDistribution(ctx context.Context, arn string, tags map[string]string) error {
+	_, err := c.cf.TagResource(ctx, &cloudfront.TagResourceInput{Resource: awssdk.String(arn), Tags: cfTags(tags)})
+	return cfErr("TagResource", err)
 }
 
 // deleteDistribution deletes a disabled and deployed distribution.

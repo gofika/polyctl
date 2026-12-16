@@ -38,7 +38,7 @@ func useFakeCFClock(t *testing.T) *fakeClock {
 func (s *fakeCFs) writes() []string {
 	var out []string
 	for _, c := range s.calls {
-		if strings.HasPrefix(c, "Create") || strings.HasPrefix(c, "Update") || strings.HasPrefix(c, "Delete") {
+		if strings.HasPrefix(c, "Create") || strings.HasPrefix(c, "Update") || strings.HasPrefix(c, "Delete") || strings.HasPrefix(c, "Tag") {
 			out = append(out, c)
 		}
 	}

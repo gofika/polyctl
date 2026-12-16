@@ -381,3 +381,33 @@ func TestDistributionCreateDenied(t *testing.T) {
 		t.Errorf("denied = %v", err)
 	}
 }
+
+// The tags of a repeated create reach the distribution the first one made.
+func TestDistributionCreateAgainWithTags(t *testing.T) {
+	h, _, _ := newDistCreateHarness(t, app.Flags{})
+	args := []string{"--origin", "o.example.com", "--alias", "www.example.com", "--tag", "env=prod"}
+	if err := h.createDist(args...); err != nil {
+		t.Fatal(err)
+	}
+	const name = "distribution/www.example.com"
+	args = append(args, "--tag", "team=x")
+	h.rt.Flags.DryRun = true
+	if err := h.createDist(args...); err != nil || len(h.cf().writes()) != 1 {
+		t.Fatalf("dry run = %v, writes %v", err, h.cf().writes())
+	}
+	if got := changesOf(h.report()); !slices.Contains(got, name+"/tags would_update set team=x") {
+		t.Errorf("dry run = %q", got)
+	}
+	h.rt.Flags.DryRun = false
+	for _, want := range []string{name + "/tags updated set team=x", name + "/tags unchanged env=prod, team=x"} {
+		if err := h.createDist(args...); err != nil {
+			t.Fatal(err)
+		}
+		if got := changesOf(h.report()); !slices.Contains(got, want) {
+			t.Errorf("changes = %q, want %q", got, want)
+		}
+	}
+	if tags := h.cf().tags["ENEW1"]; !maps.Equal(tags, map[string]string{"env": "prod", "team": "x", "polyctl:managed": "true"}) || h.cf().count("TagResource") != 1 {
+		t.Errorf("tags = %v, calls %v", tags, h.cf().calls)
+	}
+}

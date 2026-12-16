@@ -291,15 +291,57 @@ func (f *fakeCF) CreateDistributionWithTags(_ context.Context, in *cloudfront.Cr
 	d.changed(s.deployReads)
 	s.dists = append(s.dists, d)
 	if t := in.DistributionConfigWithTags.Tags; t != nil {
-		if s.tags == nil {
-			s.tags = map[string]map[string]string{}
-		}
-		s.tags[id] = map[string]string{}
-		for _, kv := range t.Items {
-			s.tags[id][awssdk.ToString(kv.Key)] = awssdk.ToString(kv.Value)
-		}
+		s.tag(id, t)
 	}
 	return &cloudfront.CreateDistributionWithTagsOutput{Distribution: d.copy(), ETag: awssdk.String(d.etag())}, nil
+}
+
+// distOfARN is the id in the ARN of a distribution.
+func (s *fakeCFs) distOfARN(arn *string) (string, error) {
+	d, err := s.dist(awssdk.ToString(arn)[strings.LastIndex(awssdk.ToString(arn), "/")+1:])
+	if err != nil {
+		return "", &cftypes.NoSuchResource{Message: awssdk.String("The specified resource does not exist.")}
+	}
+	return d.id(), nil
+}
+
+func (f *fakeCF) ListTagsForResource(_ context.Context, in *cloudfront.ListTagsForResourceInput, _ ...func(*cloudfront.Options)) (*cloudfront.ListTagsForResourceOutput, error) {
+	s, done, err := f.enter("ListTagsForResource")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	id, err := s.distOfARN(in.Resource)
+	if err != nil {
+		return nil, err
+	}
+	return &cloudfront.ListTagsForResourceOutput{Tags: cfTags(s.tags[id])}, nil
+}
+
+func (f *fakeCF) TagResource(_ context.Context, in *cloudfront.TagResourceInput, _ ...func(*cloudfront.Options)) (*cloudfront.TagResourceOutput, error) {
+	s, done, err := f.enter("TagResource")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	id, err := s.distOfARN(in.Resource)
+	if err != nil {
+		return nil, err
+	}
+	s.tag(id, in.Tags)
+	return &cloudfront.TagResourceOutput{}, nil
+}
+
+func (s *fakeCFs) tag(id string, tags *cftypes.Tags) {
+	if s.tags == nil {
+		s.tags = map[string]map[string]string{}
+	}
+	if s.tags[id] == nil {
+		s.tags[id] = map[string]string{}
+	}
+	for _, kv := range tags.Items {
+		s.tags[id][awssdk.ToString(kv.Key)] = awssdk.ToString(kv.Value)
+	}
 }
 
 func (f *fakeCF) UpdateDistribution(_ context.Context, in *cloudfront.UpdateDistributionInput, _ ...func(*cloudfront.Options)) (*cloudfront.UpdateDistributionOutput, error) {
