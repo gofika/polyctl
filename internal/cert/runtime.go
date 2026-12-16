@@ -224,9 +224,9 @@ func route(ctx context.Context, rt *app.Runtime, root string) (*Route, error) {
 	}
 	dns, err := rt.OpenDNS(ctx, t)
 	if err != nil {
-		return nil, fmt.Errorf("%s/%s: %w", t.Platform, t.Profile, err)
+		return nil, fmt.Errorf("%s: %w", t, err)
 	}
-	r := &Route{DNS: dns, Platform: t.Platform, Profile: t.Profile, ZoneID: t.ResourceID, Zone: t.Domain}
+	r := &Route{DNS: dns, Where: t.Where(), ZoneID: t.ResourceID, Zone: t.Domain}
 	if zg, ok := dns.(platform.ZoneGetter); ok {
 		if z, err := zg.GetZone(ctx, t.ResourceID); err == nil {
 			r.ZoneNS = z.Nameservers
@@ -240,9 +240,9 @@ func route(ctx context.Context, rt *app.Runtime, root string) (*Route, error) {
 			}
 		}
 	} else {
-		rt.Verbosef("zones of %s/%s: %v", t.Platform, t.Profile, err)
+		rt.Verbosef("zones of %s: %v", t, err)
 	}
-	rt.Infof("zone %s via %s/%s", t.Domain, t.Platform, t.Profile)
+	rt.Infof("zone %s %s", t.Domain, t.Via())
 	return r, nil
 }
 

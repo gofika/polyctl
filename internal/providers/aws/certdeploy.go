@@ -151,7 +151,7 @@ func (d acmDeployer) discoverIn(ctx context.Context, c *client, acct *platform.D
 			if full.NotAfter != nil {
 				notAfter = full.NotAfter.UTC()
 			}
-			targets = append(targets, platform.DeployTarget{Deployer: acmDeployerID, Platform: platform.AWS, Profile: acct.Profile, Region: region,
+			targets = append(targets, platform.DeployTarget{Deployer: acmDeployerID, Platform: platform.AWS, Profile: acct.Profile, Account: account, Region: region,
 				Kind: "acm-certificate", ID: s.ID, Name: name, CurrentCertID: s.ID, CurrentDomains: nameSet(append([]string{full.Domain}, full.Names...)...),
 				CurrentNotAfter: notAfter, CurrentSerial: full.Serial,
 				Attrs: map[string]string{"key_algorithm": normalizeKeyAlgorithm(full.KeyAlgorithm), "in_use_by": strings.Join(full.InUseBy, ","), "account": account}})

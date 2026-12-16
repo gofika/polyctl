@@ -112,7 +112,7 @@ func TestCertDeployIssuesDeploysAndIsIdempotent(t *testing.T) {
 	if !slices.Equal(rows, []string{"acme-account/letsencrypt created", "cert/example.com created", "fake-lb/a/lb-1 updated"}) || iss.obtains != 1 {
 		t.Fatalf("rows = %v (obtains %d)", rows, iss.obtains)
 	}
-	if a := rep.Changes[2].Attrs; a["deployer"] != "fake-lb" || a["profile"] != "a" || a["domain"] != "example.com" || a["cert_name"] != "n-example.com" {
+	if a := rep.Changes[2].Attrs; a["deployer"] != "fake-lb" || a["profile"] != "a" || a["account"] != "acct-a" || a["domain"] != "example.com" || a["cert_name"] != "n-example.com" {
 		t.Errorf("attrs = %v", a)
 	}
 	hist, err := os.ReadFile(filepath.Join(dir, "certs", "history.log"))
@@ -121,7 +121,7 @@ func TestCertDeployIssuesDeploysAndIsIdempotent(t *testing.T) {
 	}
 	// Nothing due any more: no order, no write; the table has its header.
 	out, _, err = run(t, cfgPath, "cert", "deploy", "--all")
-	if err != nil || !strings.HasPrefix(out, "RESOURCE") || !strings.Contains(out, "unchanged") || iss.obtains != 1 || len(d.writes) != 1 {
+	if err != nil || !strings.HasPrefix(out, "RESOURCE        ACCOUNT  ACTION") || !strings.Contains(out, "fake-lb/a/lb-1  acct-a   unchanged") || iss.obtains != 1 || len(d.writes) != 1 {
 		t.Errorf("second run = %q, %v (obtains %d, writes %v)", out, err, iss.obtains, d.writes)
 	}
 	// A named domain: the current certificate is already there.

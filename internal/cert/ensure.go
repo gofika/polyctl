@@ -42,18 +42,15 @@ type EnsureOptions struct {
 // Route is the DNS account that receives the challenge records of a root
 // domain.
 type Route struct {
-	DNS      platform.DNSService
-	Platform platform.ID
-	Profile  string
-	ZoneID   string
-	Zone     string
+	DNS platform.DNSService
+	// Where is the login with the account that holds the zone.
+	Where  platform.Target
+	ZoneID string
+	Zone   string
 	// ZoneNS are the nameservers the platform assigned to the zone, when
 	// it says.
 	ZoneNS []string
 }
-
-// Label is "platform/profile".
-func (r *Route) Label() string { return string(r.Platform) + "/" + r.Profile }
 
 // DNSSettings tune the challenge records and their propagation check.
 type DNSSettings struct {
@@ -103,9 +100,13 @@ type ReportTarget struct {
 	Store string `json:"store" yaml:"store"`
 	// ACME is the ACME directory URL.
 	ACME string `json:"acme" yaml:"acme"`
-	// DNS is the DNS account of the challenge records (platform/profile),
-	// when the run needed one.
-	DNS string `json:"dns,omitempty" yaml:"dns,omitempty"`
+	// DNS is the login of the challenge records (platform/profile, as in
+	// cert.dns_accounts), when the run needed one; the others are the
+	// account of it that holds the zone, as in platform.Target.
+	DNS            string `json:"dns,omitempty" yaml:"dns,omitempty"`
+	DNSProject     string `json:"dns_project,omitempty" yaml:"dns_project,omitempty"`
+	DNSAccount     string `json:"dns_account,omitempty" yaml:"dns_account,omitempty"`
+	DNSAccountName string `json:"dns_account_name,omitempty" yaml:"dns_account_name,omitempty"`
 }
 
 // Result is the change report of `cert ensure`.
@@ -234,7 +235,8 @@ func Ensure(ctx context.Context, env *Env, o EnsureOptions) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	res.Target.DNS = route.Label()
+	res.Target.DNS, res.Target.DNSProject = route.Where.Login(), route.Where.Project
+	res.Target.DNSAccount, res.Target.DNSAccountName = route.Where.Account, route.Where.AccountName
 	if env.LiveNS != nil {
 		if w := nsWarning(root, route.ZoneNS, env.LiveNS(ctx, root)); w != "" {
 			env.infof("%s", w)
@@ -247,7 +249,7 @@ func Ensure(ctx context.Context, env *Env, o EnsureOptions) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	detail := fmt.Sprintf("%s; issue [%s] via dns-01, DNS account %s", reason, strings.Join(Names(root), " "), route.Label())
+	detail := fmt.Sprintf("%s; issue [%s] via dns-01, DNS records in %s", reason, strings.Join(Names(root), " "), route.Where)
 	if o.DryRun {
 		if acct == nil || acct.URI == "" {
 			// No account, or a key whose registration did not succeed:
@@ -481,7 +483,7 @@ func certChange(resource string, action platform.Action, b *Bundle, now time.Tim
 func checkChallengeName(ctx context.Context, route *Route, root string) error {
 	recs, err := route.DNS.ListRecords(ctx, route.ZoneID)
 	if err != nil {
-		return fmt.Errorf("read the records of zone %s on %s: %w", route.Zone, route.Label(), err)
+		return fmt.Errorf("read the records of zone %s in %s: %w", route.Zone, route.Where, err)
 	}
 	name := challengeFQDN(root)
 	for _, r := range recs {
@@ -544,7 +546,7 @@ func obtain(ctx context.Context, env *Env, o EnsureOptions, route *Route, acct *
 		return nil, err
 	}
 	provider := &DNSProvider{
-		Ctx: ctx, DNS: route.DNS, ZoneID: route.ZoneID, Zone: route.Zone, TTL: ChallengeTTL(route.Platform),
+		Ctx: ctx, DNS: route.DNS, ZoneID: route.ZoneID, Zone: route.Zone, TTL: ChallengeTTL(route.Where.Platform),
 		PropagationTimeout: env.DNS.PropagationTimeout, PollInterval: env.DNS.PollInterval, SettleDelay: env.DNS.SettleDelay,
 		Sleep: env.Sleep, Warnf: env.Infof, Verbosef: env.Verbosef, Ledger: st.Challenges(root),
 	}
@@ -552,7 +554,7 @@ func obtain(ctx context.Context, env *Env, o EnsureOptions, route *Route, acct *
 		Ctx: ctx, Resolvers: env.DNS.Resolvers, Min: env.DNS.MinResolvers, QueryTimeout: env.DNS.QueryTimeout,
 		SettleDelay: env.DNS.SettleDelay, Sleep: env.Sleep, Lookup: env.Lookup, Verbosef: env.Verbosef,
 	}
-	env.infof("issuing a certificate for %s via dns-01 (zone %s on %s)...", strings.Join(Names(root), ", "), route.Zone, route.Label())
+	env.infof("issuing a certificate for %s via dns-01...", strings.Join(Names(root), ", "))
 	chain, err := env.Issuer.Obtain(ctx, acct, ObtainRequest{
 		Domains: Names(root), Key: key, KeyType: o.KeyType, Provider: provider, Propagation: prop,
 		Resolvers: env.DNS.Resolvers, CertTimeout: env.CertTimeout,
@@ -561,7 +563,7 @@ func obtain(ctx context.Context, env *Env, o EnsureOptions, route *Route, acct *
 		err = describeObtainError(err, prop, st.PendingKeyPath(root))
 		if errors.Is(err, platform.ErrUnauthorized) || errors.Is(err, platform.ErrForbidden) || errors.Is(err, platform.ErrNotSupported) {
 			// The DNS account refused the challenge records: name it.
-			err = fmt.Errorf("DNS account %s: %w", route.Label(), err)
+			err = fmt.Errorf("write the challenge records in zone %s of %s: %w", route.Zone, route.Where, err)
 		}
 		return nil, err
 	}

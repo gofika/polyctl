@@ -294,7 +294,7 @@ func (d lbDeployer) discoverProject(ctx context.Context, c *client, acct *platfo
 				serial = leaf.SerialNumber.Text(16)
 				family = keyFamily(leaf.PublicKey)
 			}
-			targets = append(targets, platform.DeployTarget{Deployer: gcpDeployerID, Platform: platform.GCP, Profile: acct.Profile, Region: s.scopeName(),
+			targets = append(targets, platform.DeployTarget{Deployer: gcpDeployerID, Platform: platform.GCP, Profile: acct.Profile, Project: c.project, Region: s.scopeName(),
 				Kind: "gcp-https-proxy", ID: sc.Name, Name: name, Group: name, CurrentCertID: sc.Name, CurrentDomains: f.Domains,
 				CurrentNotAfter: f.Expire, CurrentSerial: serial, Attrs: map[string]string{"proxy": p.Name, "project": c.project, "fingerprint": f.Fingerprint, "key_family": family}})
 		}
