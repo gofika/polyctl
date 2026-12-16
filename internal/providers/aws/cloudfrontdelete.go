@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -65,6 +66,56 @@ func dnsPointers(ctx context.Context, rt *app.Runtime, domain string) ([]dnsPoin
 		}
 		p.shared = slices.ContainsFunc(zones, func(e inventory.IndexEntry) bool { return e.Platform != r.Platform || e.Profile != r.Profile })
 		out = append(out, p)
+	}
+	return out, nil
+}
+
+// unknownAliasDNS returns the aliases whose DNS the inventory cannot answer
+// for: none of records is of the alias, and the records of its zone were
+// never synced or are out of date, or it has no such zone.
+func unknownAliasDNS(ctx context.Context, rt *app.Runtime, aliases []string, records []dnsPointer) ([]string, error) {
+	db, err := rt.DB()
+	if err != nil {
+		return nil, err
+	}
+	known := func(alias string) (bool, error) {
+		zones, err := db.LookupDomain(ctx, platform.Candidates(alias), platform.ResZone)
+		if err != nil || len(zones) == 0 {
+			return false, err
+		}
+		for _, z := range zones {
+			if z.Domain != zones[0].Domain {
+				break // a parent zone, which does not serve the alias
+			}
+			fresh := false
+			// The records are synced by account and by zone.
+			for _, scope := range []string{"", z.ResourceID} {
+				st, err := db.GetState(ctx, inventory.Set{Platform: z.Platform, Profile: z.Profile, Type: platform.ResDNSRecord, Scope: scope})
+				if err != nil {
+					return false, err
+				}
+				fresh = fresh || st.Fresh(time.Now())
+			}
+			if !fresh {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
+	var out []string
+	for _, a := range aliases {
+		if slices.ContainsFunc(records, func(p dnsPointer) bool {
+			return platform.NormalizeDomain(p.rec.Name) == platform.NormalizeDomain(a)
+		}) {
+			continue
+		}
+		ok, err := known(a)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			out = append(out, a)
+		}
 	}
 	return out, nil
 }
@@ -143,7 +194,8 @@ it goes on where it stopped. --no-wait disables the distribution and
 returns; run it again later to delete it.`,
 			`DNS records and the certificate are not deleted. The records of the
 local inventory that still point at the distribution are named, and the
-certificate when nothing else uses it, each with its delete command.`,
+certificate when nothing else uses it, each with its delete command. An
+alias whose DNS records the inventory lacks is named as well.`,
 			distArgHelp,
 			confirmHelp(`  The distribution is shown and you confirm once, for every step.`)),
 		Example: `  polyctl aws cloudfront distribution delete www.example.com
@@ -194,6 +246,10 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 	if err != nil {
 		return err
 	}
+	unknown, err := unknownAliasDNS(ctx, rt, l.d.Aliases, records)
+	if err != nil {
+		return err
+	}
 	cert := l.unusedCertificate(ctx, rt)
 
 	rt.Infof("distribution %s in %s", id, l.where())
@@ -202,6 +258,9 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 	rt.Infof("  origin       %s", orNone(originCell(l.d)))
 	rt.Infof("  state        %s, %s", l.d.state(), l.d.Status)
 	rt.Infof("  dns records  %d of the local inventory point at it", len(records))
+	if len(unknown) > 0 {
+		rt.Infof("               it lacks the current records of %s", strings.Join(unknown, ", "))
+	}
 	if !rt.DryRun() {
 		q := fmt.Sprintf("Delete distribution %s (%s)?", name, id)
 		if l.d.Enabled {
@@ -248,8 +307,12 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 	for _, p := range records {
 		rt.Infof("%s %s (%s/%s) still points at %s; delete it with: %s", platform.NormalizeDomain(p.rec.Name), p.rec.Type, p.platform, p.profile, l.d.Domain, p.command())
 	}
+	for _, a := range unknown {
+		base := strings.TrimPrefix(a, "*.")
+		rt.Infof("the local inventory lacks the current DNS records of %s; look with: polyctl dns list %s --name %s --refresh, and delete a CNAME that points at the distribution with: polyctl dns delete %s %s CNAME %s", a, base, shellquote.Arg(a), base, shellquote.Arg(a), l.d.Domain)
+	}
 	if cert != "" && deletes {
-		rt.Infof("nothing else uses certificate %s; delete it with: polyctl aws acm certificate delete %s", cert, cert)
+		rt.Infof("nothing else uses certificate %s; delete it with: polyctl aws acm certificate delete %s (ACM may list the distribution as its user for a few more minutes)", cert, cert)
 	}
 	return nil
 }
