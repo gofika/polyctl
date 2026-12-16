@@ -48,3 +48,17 @@ func TestMessagesNameTheProject(t *testing.T) {
 		}
 	}
 }
+
+// A place in a project is a zone or a region by the form of its name, also
+// for an AI zone.
+func TestPlaceOfTellsZonesFromRegions(t *testing.T) {
+	for location, want := range map[string]string{
+		"us-central1-a": "zone", "us-central1-ai1a": "zone", "us-south1-ai1b": "zone", "northamerica-northeast1-c": "zone",
+		"us-central1": "region", "europe-west12": "region", "global": "", "": "",
+	} {
+		got := placeOf("lab", "p1", location)
+		if (want == "zone") != (got.Zone == location && location != "") || (want == "region") != (got.Region == location && location != "") {
+			t.Errorf("%q: zone %q, region %q, want a %s", location, got.Zone, got.Region, want)
+		}
+	}
+}
