@@ -20,7 +20,7 @@ Platform-neutral commands that take a domain (or an address) and find the accoun
 
 `cert deploy` uses the same two flags to select the accounts it deploys to. `find` searches every account; its `--platform` takes a comma-separated list, as on `sync`.
 
-The status line on stderr always names the account used, for example `zone example.com via cloudflare/acme (local inventory)`.
+The status line on stderr always names the login and the account of it that holds the domain, for example `zone example.com via cloudflare/acme, account Acme (local inventory)`: one login can cover several accounts. What a command changed names them the same way (`deleted www.example.com A 203.0.113.7 via cloudflare/acme, account Acme`). In JSON and YAML the target has the fields `account`, `account_name` and, for Google Cloud, `project`. An account polyctl does not know is left out.
 
 ## DNS
 
@@ -434,7 +434,7 @@ $ polyctl dns list example.com
 error: ambiguous owner of zone "example.com": candidates are [cloudflare/acme, account Acme (1f0...), zone 9a1..., active; cloudflare/acme-old, account Acme Old (77b...), zone 4c2..., pending]; pass --profile <name> to choose
 
 $ polyctl dns list example.com --profile acme
-zone example.com via cloudflare/acme
+zone example.com via cloudflare/acme, account Acme
 ...
 ```
 

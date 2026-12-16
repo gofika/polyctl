@@ -328,7 +328,7 @@ JSON and YAML contain the full result, every field on every row, including routi
 
 ```json
 {
-  "target": { "platform": "cloudflare", "profile": "acme", "resource_type": "zone", "resource_id": "9a1...", "domain": "example.com" },
+  "target": { "platform": "cloudflare", "profile": "acme", "resource_type": "zone", "account": "1f0...", "account_name": "Acme", "resource_id": "9a1...", "domain": "example.com" },
   "cached": true,
   "records": [
     { "id": "f3c...", "zone_id": "9a1...", "name": "www.example.com", "type": "A", "value": "203.0.113.10", "ttl": 1, "proxied": true }
@@ -362,11 +362,13 @@ security-group/web/rule     created       tcp 443 0.0.0.0/0
 record/www.example.com/A    would update  203.0.113.10 -> 203.0.113.20
 ```
 
+A line on stderr above it says what was done and where, for example `created 1, unchanged 1, updated 1 via aws/acme, account prod (123456789012), region ap-east-1` (after `dry run: ` with `--dry-run`), unless another status line of the command named the place already. `account` (an id), `account_name` and, for Google Cloud, `project` are in the target when polyctl knows them.
+
 Actions: `created`, `updated`, `unchanged`, `skipped`, `deleted`, `failed`; in a dry run `would create`, `would update`, `would delete` (`would_create` etc. in JSON/YAML). JSON form:
 
 ```json
 {
-  "target": { "platform": "aws", "profile": "acme", "region": "ap-east-1" },
+  "target": { "platform": "aws", "profile": "acme", "account": "123456789012", "account_name": "prod", "region": "ap-east-1" },
   "dry_run": false,
   "changes": [
     { "resource": "security-group/web", "action": "unchanged", "id": "sg-0abc" },
