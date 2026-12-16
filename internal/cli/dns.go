@@ -157,7 +157,7 @@ Details: docs/commands.md#dns`,
 				}
 				return recs[i].Type < recs[j].Type
 			})
-			rt.Infof("zone %s via %s/%s%s", t.Domain, t.Platform, t.Profile, cacheNote(cached))
+			rt.Infof("zone %s %s%s", t.Domain, t.Via(), cacheNote(cached))
 			return rt.Render(dnsResult{Target: t, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs, t.Platform)
 			})
@@ -304,7 +304,7 @@ Details: docs/commands.md#dns-add`,
 				return err
 			}
 			rememberRecord(cmd.Context(), rt, t, "", *out)
-			rt.Infof("created %s %s -> %s via %s/%s", out.Name, out.Type, out.Value, t.Platform, t.Profile)
+			rt.Infof("created %s %s -> %s %s", out.Name, out.Type, out.Value, t.Via())
 			return rt.Render(dnsResult{Target: t, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out}, t.Platform)
 			})
@@ -512,7 +512,7 @@ func runDNSDeleteAll(ctx context.Context, rt *app.Runtime, domain string, rawTyp
 			forgetRecord(ctx, rt, t, id)
 		},
 	})
-	rt.Infof("zone %s via %s/%s", t.Domain, t.Platform, t.Profile)
+	rt.Infof("zone %s %s", t.Domain, t.Via())
 	n := plan.Deletes()
 	if n == 0 {
 		if noID := countDisposition(plan.Items, platform.DispNoID); noID > 0 {
@@ -521,7 +521,7 @@ func runDNSDeleteAll(ctx context.Context, rt *app.Runtime, domain string, rawTyp
 			rt.Infof("no records to clean up")
 		}
 	} else if !dryRun && !rt.Flags.Yes {
-		printDeleteAllSummary(rt, t, plan.Items, n)
+		printDeleteAllSummary(rt, t.Domain, plan.Items, n)
 		ok, err := rt.Confirm(ctx, fmt.Sprintf("delete %d records in zone %s", n, t.Domain), false)
 		if err != nil {
 			return err
@@ -565,8 +565,8 @@ func countDisposition(items []platform.DeleteAllItem, d platform.Disposition) in
 }
 
 // printDeleteAllSummary shows on stderr what dns delete --all is about to
-// do, before its confirmation.
-func printDeleteAllSummary(rt *app.Runtime, t *app.Target, items []platform.DeleteAllItem, n int) {
+// do, before its confirmation. The place of the zone has been said.
+func printDeleteAllSummary(rt *app.Runtime, zone string, items []platform.DeleteAllItem, n int) {
 	pick := func(d ...platform.Disposition) []platform.DeleteAllItem {
 		var out []platform.DeleteAllItem
 		for _, it := range items {
@@ -579,7 +579,7 @@ func printDeleteAllSummary(rt *app.Runtime, t *app.Target, items []platform.Dele
 		return out
 	}
 	deleting := pick(platform.DispNormal, platform.DispBound)
-	rt.Infof("about to delete %d DNS records of %s (%s/%s); this cannot be undone:", n, t.Domain, t.Platform, t.Profile)
+	rt.Infof("about to delete %d DNS records of %s; this cannot be undone:", n, zone)
 	rt.Infof("  %s", platform.TypeCounts(deleting, func(typ string) string {
 		bound := 0
 		for _, it := range deleting {
@@ -781,6 +781,8 @@ Details: docs/commands.md#dns-ensure`,
 			if _, err := zoneRecords(); err != nil {
 				return err
 			}
+			// Before the questions, so that they are about a named place.
+			rt.Infof("zone %s %s", t.Domain, t.Via())
 			// The names that hold records of other types are settled, and
 			// the replacements confirmed, before anything is written.
 			repl := &ensureReplace{rt: rt, t: t}
@@ -807,7 +809,6 @@ Details: docs/commands.md#dns-ensure`,
 			if err := repl.confirm(ctx); err != nil {
 				return err
 			}
-			rt.Infof("zone %s via %s/%s", t.Domain, t.Platform, t.Profile)
 			return rt.Ensure(ctx, "dns.ensure", t.ReportTarget(), plan)
 		},
 	}

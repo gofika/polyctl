@@ -176,7 +176,7 @@ Details: docs/commands.md#domains`,
 			return rt.Render(info, func() output.Grid {
 				pairs := []string{"DOMAIN", info.Domain}
 				if info.Registrar != nil {
-					pairs = append(pairs, "REGISTRAR", fmt.Sprintf("%s/%s", info.Registrar.Platform, info.Registrar.Profile))
+					pairs = append(pairs, "REGISTRAR", info.Registrar.String())
 				}
 				if d := info.Details; d != nil {
 					pairs = append(pairs,
@@ -188,7 +188,7 @@ Details: docs/commands.md#domains`,
 						"NAMESERVERS", strings.Join(d.Nameservers, " "))
 				}
 				if info.Zone != nil {
-					pairs = append(pairs, "DNS ZONE", fmt.Sprintf("%s via %s/%s (id %s)", info.Zone.Domain, info.Zone.Platform, info.Zone.Profile, info.Zone.ResourceID))
+					pairs = append(pairs, "DNS ZONE", fmt.Sprintf("%s %s (id %s)", info.Zone.Domain, info.Zone.Via(), info.Zone.ResourceID))
 					if z := info.ZoneInfo; z != nil && len(z.Nameservers) > 0 {
 						pairs = append(pairs, "ZONE NS", strings.Join(z.Nameservers, " "))
 					}
@@ -227,7 +227,7 @@ Details: docs/commands.md#domains`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("%s via %s/%s%s", d.Name, t.Platform, t.Profile, cacheNote(cached))
+			rt.Infof("%s %s%s", d.Name, t.Via(), cacheNote(cached))
 			return rt.Render(map[string]any{"domain": d.Name, "nameservers": d.Nameservers, "target": t}, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
 				for _, ns := range d.Nameservers {
@@ -291,7 +291,7 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 			} else {
 				d = &platform.Domain{Name: t.Domain, Nameservers: ns}
 			}
-			rt.Infof("nameservers of %s updated via %s/%s", t.Domain, t.Platform, t.Profile)
+			rt.Infof("nameservers of %s set to %s %s", t.Domain, strings.Join(d.Nameservers, ", "), t.Via())
 			reindexZonesAfterNSChange(cmd.Context(), rt, t)
 			return rt.Render(map[string]any{"domain": d.Name, "nameservers": d.Nameservers, "target": t}, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}}
@@ -745,16 +745,16 @@ func nsCheckGrid(r *app.NSCheckResult) output.Grid {
 		}
 		if !v.Available {
 			s := "unavailable"
-			if v.Account() != "" {
-				s += " [" + v.Account() + "]"
+			if v.Where() != "" {
+				s += " [" + v.Where() + "]"
 			}
 			if v.Reason != "" {
 				s += ": " + v.Reason
 			}
 			return s
 		}
-		if v.Account() != "" {
-			notes = append([]string{v.Account()}, notes...)
+		if v.Where() != "" {
+			notes = append([]string{v.Where()}, notes...)
 		}
 		s := nsList(v.NS)
 		if len(notes) > 0 {
