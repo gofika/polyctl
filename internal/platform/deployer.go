@@ -152,6 +152,18 @@ func DeployResource(deployer, profile, name string) string {
 	return deployer + "/" + profile + "/" + name
 }
 
+// DeployAttrs are the attrs every change of a deployer carries: the
+// deployer and the place it was made in.
+func DeployAttrs(deployer string, at Target) map[string]string {
+	a := map[string]string{"deployer": deployer, "platform": string(at.Platform), "profile": at.Profile}
+	for k, v := range map[string]string{"project": at.Project, "account": at.Account, "account_name": at.AccountName, "region": at.Region} {
+		if v != "" {
+			a[k] = v
+		}
+	}
+	return a
+}
+
 // DeployOptions are the settings of a cert deploy run that deployers use.
 type DeployOptions struct {
 	// Days: in --all mode a target is updated when its certificate has at

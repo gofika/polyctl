@@ -492,12 +492,7 @@ func failureOf(base app.Failure, t platform.DeployTarget) app.Failure {
 
 // targetAttrs are the attrs every change of a target carries.
 func targetAttrs(t platform.DeployTarget, now time.Time) map[string]string {
-	a := map[string]string{"deployer": t.Deployer, "platform": string(t.Platform), "profile": t.Profile}
-	for k, v := range map[string]string{"project": t.Project, "account": t.Account, "account_name": t.AccountName, "region": t.Region} {
-		if v != "" {
-			a[k] = v
-		}
-	}
+	a := platform.DeployAttrs(t.Deployer, t.Where())
 	if t.CurrentCertID != "" {
 		a["old_cert_id"] = t.CurrentCertID
 	}

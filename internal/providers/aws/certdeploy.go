@@ -121,10 +121,9 @@ func (d acmDeployer) discoverIn(ctx context.Context, c *client, acct *platform.D
 		for _, s := range certs {
 			name := region + "/" + s.ID
 			res := platform.DeployResource(acmDeployerID, acct.Profile, name)
-			attrs := map[string]string{"deployer": acmDeployerID, "platform": string(platform.AWS), "profile": acct.Profile, "region": region}
-			if account != "" {
-				attrs["account"] = account
-			}
+			at := at
+			at.Account, at.Region = account, region
+			attrs := platform.DeployAttrs(acmDeployerID, at)
 			if root, err := platform.RegisteredDomain(platform.CertDomain(append([]string{s.Domain}, s.Names...), "")); err == nil {
 				attrs["domain"] = root
 			}

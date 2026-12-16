@@ -301,3 +301,22 @@ func TestACMDeployerPrune(t *testing.T) {
 		t.Errorf("rows = %v", acmRows(rep))
 	}
 }
+
+// The row of a skipped certificate names its account as the row of a target
+// does.
+func TestACMDeployerSkippedRowsNameTheAccount(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{})
+	c, err := openProfile(t.Context(), h.rt, "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &acmDeploy{t: t, h: h.awsHarness, c: c}
+	h.addCert(&fakeCert{region: "ap-east-1", domain: "amazon.example.com", status: acmIssued, notAfter: at(5)})
+	rep, err := d.run(cert.DeployOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Changes) != 1 || rep.Changes[0].Attrs["account"] != acctMain || rep.Changes[0].Attrs["account_name"] != "default" {
+		t.Errorf("changes = %+v", rep.Changes)
+	}
+}

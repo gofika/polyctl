@@ -254,7 +254,7 @@ func (d lbDeployer) discoverProject(ctx context.Context, c *client, acct *platfo
 		}
 		name := deployName(c, s, p.Name)
 		res := platform.DeployResource(gcpDeployerID, acct.Profile, name)
-		attrs := map[string]string{"deployer": gcpDeployerID, "platform": string(platform.GCP), "profile": acct.Profile, "project": c.project, "region": s.scopeName()}
+		attrs := platform.DeployAttrs(gcpDeployerID, platform.Target{Platform: platform.GCP, Profile: acct.Profile, Project: c.project, Region: s.scopeName()})
 		if p.CertificateMap != "" {
 			skipped = append(skipped, platform.Change{Resource: res, Action: platform.Skipped, Attrs: attrs,
 				Detail: "uses the certificate map " + lastSegment(p.CertificateMap) + "; not managed by polyctl"})
@@ -445,7 +445,8 @@ func (d lbDeployer) PlanBatch(ctx context.Context, acct *platform.DeployAccount,
 		name, ok := newOf[root]
 		if !ok {
 			res := platform.DeployResource(gcpDeployerID, acct.Profile, deployName(c, s, "ssl-certificate/"))
-			attrs := map[string]string{"deployer": gcpDeployerID, "platform": string(platform.GCP), "profile": acct.Profile, "project": c.project, "region": s.scopeName(), "domain": root}
+			attrs := platform.DeployAttrs(gcpDeployerID, platform.Target{Platform: platform.GCP, Profile: acct.Profile, Project: c.project, Region: s.scopeName()})
+			attrs["domain"] = root
 			if it.Cert.Pending {
 				name = deployCertName(root, time.Time{})
 				attrs["cert_name"] = name
