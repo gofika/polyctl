@@ -2,7 +2,6 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -512,15 +511,7 @@ func certInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.A
 	rt.Infof("looking up %s: syncing the certificates of %d account(s)...", what, len(stale))
 	var syncErr error
 	for _, a := range stale {
-		reps, err := rt.SyncAccount(ctx, a, []platform.ResourceType{platform.ResCertificate})
-		if err == nil {
-			for _, r := range reps {
-				if r.Err != nil {
-					err = r.Err
-					break
-				}
-			}
-		}
+		err := syncCerts(ctx, rt, a)
 		if err != nil {
 			rt.Infof("warning: sync %s: %v", a.Label(), err)
 			if syncErr == nil {
@@ -810,23 +801,12 @@ of the request, and keep them: ACM renews the certificate through them.`),
 
   # by ARN, with its validation records, as JSON
   polyctl aws acm certificate get "$CERT_ARN" --validation-records -o json`,
-		Args: app.ArgsOrInteractive(rt, 1, nil),
+		Args:              app.ArgsOrInteractive(rt, 1, nil),
+		ValidArgsFunction: completeCert(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			if len(args) == 0 {
-				// The interactive flow: a certificate of the inventory.
-				arn, err := rt.PickResource(ctx, app.ResourcePick{Platform: platform.AWS, Kind: platform.ResCertificate,
-					Title: "Certificate", Arg: "<domain|arn>", What: "ACM certificate",
-					Filter: func(r inventory.Resource) bool {
-						var c acmCertificate
-						return r.Decode(&c) == nil && c.ARN != "" && (region == "" || c.Region == region)
-					},
-					Label: func(r inventory.Resource) string {
-						var c acmCertificate
-						_ = r.Decode(&c)
-						return certOptionLabel(c.certificate(), "aws/"+r.Profile+"/"+c.Region)
-					},
-					Value: func(r inventory.Resource) string { return r.ID }})
+				arn, err := pickCertARN(ctx, rt, region)
 				if err != nil {
 					return err
 				}
@@ -840,12 +820,9 @@ of the request, and keep them: ACM renews the certificate through them.`),
 			var found *platform.Certificate
 			cached := rt.Flags.Offline
 			if strings.HasPrefix(ref, "arn:") {
-				a, ok := parseACMARN(ref)
-				if !ok {
-					return app.UsageErrf("%q is not an ACM certificate ARN (arn:aws:acm:<region>:<account-id>:certificate/<id>)", ref)
-				}
-				if region != "" && region != a.Region {
-					return app.UsageErrf("--region %s differs from the region of %s (%s)", region, ref, a.Region)
+				a, err := certARNArg(ref, region)
+				if err != nil {
+					return err
 				}
 				if rt.Flags.Offline {
 					accounts, err := awsAccounts(rt)
@@ -862,108 +839,18 @@ of the request, and keep them: ACM renews the certificate through them.`),
 					profile, found = hits[0].profile, &hits[0].cert
 				} else {
 					var err error
-					if profile, err = acmProfileForAccount(ctx, rt, a.Account); err != nil {
+					if profile, found, err = readCertARN(ctx, rt, ref, a); err != nil {
 						return err
 					}
-					c, err := openAccount(ctx, rt, profile, a.Account)
-					if err != nil {
-						return err
-					}
-					if found, err = c.DescribeCertificate(ctx, a.Region, ref); err != nil {
-						if errors.Is(err, platform.ErrNotFound) {
-							dropCert(ctx, rt, profile, ref)
-						}
-						return err
-					}
-					storeCert(ctx, rt, profile, *found)
 				}
 			} else {
 				domain, _, err := certDomainArg(ref)
 				if err != nil {
 					return err
 				}
-				var settings acmSettings
-				var hits []certHit
-				if region != "" {
-					if rt.Flags.Offline {
-						return app.ErrOffline
-					}
-					// Every account of every profile is asked in that region.
-					logins, err := awsAccounts(rt)
-					if err != nil {
-						return err
-					}
-					var failure error
-					for _, login := range logins {
-						if settings, err = acmDefaults(rt, login.Profile); err != nil {
-							return err
-						}
-						kt := settings.keyTypes
-						if len(keyTypes) > 0 {
-							if kt, err = parseKeyTypes("--key-type", keyTypes); err != nil {
-								return err
-							}
-						}
-						scopes, err := scopesOf(ctx, rt, []config.AccountRef{login})
-						if err != nil {
-							return err
-						}
-						for _, sc := range scopes {
-							certs, err := sc.c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: kt})
-							if err != nil {
-								if len(logins) == 1 && len(scopes) == 1 {
-									return err
-								}
-								rt.Infof("warning: looking up the certificate of %s in %s: %v", domain, sc, err)
-								if failure == nil {
-									failure = fmt.Errorf("%s: %w", sc, err)
-								}
-								continue
-							}
-							for _, cert := range certs {
-								storeCert(ctx, rt, login.Profile, cert)
-								if certMatchesDomain(cert, domain) {
-									hits = append(hits, certHit{profile: login.Profile, account: sc.account, cert: cert})
-								}
-							}
-						}
-					}
-					if len(hits) == 0 && failure != nil {
-						// An account that could not be asked may hold it.
-						return fmt.Errorf("cannot tell where the certificate of %s is: %w", domain, failure)
-					}
-				} else {
-					accounts, err := awsAccounts(rt)
-					if err != nil {
-						return err
-					}
-					// The key types of each login, from its own defaults
-					// unless --key-type names them.
-					kts := map[string][]string{}
-					for _, a := range accounts {
-						if _, ok := kts[a.Profile]; ok {
-							continue
-						}
-						if settings, err = acmDefaults(rt, a.Profile); err != nil {
-							return err
-						}
-						kt := settings.keyTypes
-						if len(keyTypes) > 0 {
-							if kt, err = parseKeyTypes("--key-type", keyTypes); err != nil {
-								return err
-							}
-						}
-						kts[a.Profile] = kt
-					}
-					hits, err = certInventoryHits(ctx, rt, accounts, "the certificate of "+domain, func(profile string, c acmCertificate) bool {
-						return certMatchesDomain(c.certificate(), domain) && slices.Contains(kts[profile], normalizeKeyAlgorithm(c.KeyAlgorithm))
-					})
-					if err != nil {
-						return err
-					}
-				}
-				if len(hits) == 0 {
-					return fmt.Errorf("%w: no certificate of domain %s in the selected AWS accounts (ACM certificates belong to one region: check --region; other key types need --key-type)", platform.ErrNotFound, domain)
+				hits, err := findCerts(ctx, rt, domain, certQuery{region: region, keyTypes: keyTypes})
+				if err != nil {
+					return err
 				}
 				groups := map[string]bool{}
 				var names, profiles, accts, regions []string
@@ -994,17 +881,9 @@ of the request, and keep them: ACM renews the certificate through them.`),
 				}
 				found = &best
 				if !rt.Flags.Offline {
-					c, err := openAccount(ctx, rt, profile, account)
-					if err != nil {
+					if found, err = readCert(ctx, rt, profile, account, best.Region, best.ID); err != nil {
 						return err
 					}
-					if found, err = c.DescribeCertificate(ctx, best.Region, best.ID); err != nil {
-						if errors.Is(err, platform.ErrNotFound) {
-							dropCert(ctx, rt, profile, best.ID)
-						}
-						return err
-					}
-					storeCert(ctx, rt, profile, *found)
 				}
 			}
 			pending := found.Status == acmPendingValidation
