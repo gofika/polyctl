@@ -1,17 +1,21 @@
 package cloudflare_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/gofika/polyctl/internal/cli"
 	"github.com/gofika/polyctl/internal/config"
+	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
 // places checks that the messages of a command name the place once, as the
@@ -276,5 +280,52 @@ func TestRenamedAccountAfterASync(t *testing.T) {
 	// The old name is no account of the login any more.
 	if code, _, stderr = e.run("cloudflare", "zone", "list", "--profile", "acme", "--account", "Acme", "--offline"); code != cli.ExitOffline {
 		t.Errorf("--account with the old name: exit %d, %s", code, stderr)
+	}
+}
+
+// Without a domain, zone create offers the registered domains, each with
+// the account that holds it.
+func TestZoneCreatePickNamesTheAccountOfTheRegistrar(t *testing.T) {
+	e := newZoneEnv(t)
+	cfg, err := config.Load(filepath.Join(e.dir, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Profiles["ops"] = &config.Profile{Platforms: map[platform.ID]*config.Account{platform.AWS: {Metadata: map[string]string{"method": "profile"}}}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := inventory.Open(filepath.Join(e.dir, "inventory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.Replace(context.Background(), inventory.Set{Platform: platform.AWS, Profile: "ops", Type: platform.ResDomain}, []platform.Resource{
+		{Type: platform.ResDomain, ID: "new.example", Name: "new.example", Domain: "new.example", ParentID: "123456789012", Data: platform.Domain{Name: "new.example"}},
+	}, time.Hour)
+	_ = db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := prompttest.New(t, prompttest.Abort{})
+	e.runPick(p, "cloudflare", "zone", "create", "--profile", "acme")
+	a := p.Find("Domain of the new zone")
+	if a == nil || !strings.Contains(prompttest.Labels(a.Options), "new.example  registered at aws/ops, account 123456789012") {
+		t.Errorf("asked %+v", a)
+	}
+}
+
+// Two accounts of one name are told apart in the pick of a zone.
+func TestZonePickTellsAccountsOfOneNameApart(t *testing.T) {
+	e := newR2Env(t)
+	e.f.accounts["acc2"].name = "Acme"
+	e.loginBoth("acc1")
+	p := prompttest.New(t, prompttest.Abort{})
+	e.runPick(p, "cloudflare", "zone", "get", "--profile", "both")
+	a := p.Find("Zone")
+	if a == nil {
+		t.Fatal("no zone was asked for")
+	}
+	if l := prompttest.Labels(a.Options); !strings.Contains(l, "account Acme (acc1)") || !strings.Contains(l, "account Acme (acc2)") {
+		t.Errorf("zones offered:\n%s", l)
 	}
 }

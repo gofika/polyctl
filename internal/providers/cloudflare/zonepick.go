@@ -28,22 +28,19 @@ func zoneLabel(z platform.Zone, account, profile string) string {
 // pickCachedZone asks for one of the zones of the scope of a profile (the
 // <zone> of the commands that work on the profile's zones); zones of
 // several accounts are shown with their account. No zone is nothing to do.
-func pickCachedZone(rt *app.Runtime, zones []platform.Zone, sc acctScope) (string, error) {
+func pickCachedZone(ctx context.Context, rt *app.Runtime, zones []platform.Zone, sc acctScope) (string, error) {
 	sorted := append([]platform.Zone(nil), zones...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
 	several := severalAccounts(sorted)
 	var opts []prompt.Option
 	for _, z := range sorted {
 		account := ""
-		if acc := zoneAccount(z); several && acc != "" {
-			account = nonEmpty(zoneAccountName(z), acc)
+		if several {
+			account = zoneTarget(ctx, rt, sc.profile, z).AccountLabel()
 		}
 		opts = append(opts, prompt.Option{Label: zoneLabel(z, account, sc.profile), Value: z.ID})
 	}
-	what := "zone in cloudflare/" + sc.profile
-	if sc.pin != "" {
-		what = "zone in account " + sc.pin + " of cloudflare/" + sc.profile
-	}
+	what := "zone in " + rt.LocateAccount(ctx, platform.Cloudflare, sc.profile, sc.pin).String()
 	return rt.Choose(app.Choice{Title: "Zone", Options: opts, Arg: "<zone>", What: what})
 }
 
@@ -73,12 +70,11 @@ func pickLiveZone(ctx context.Context, rt *app.Runtime, keep func(inventory.Reso
 	return rt.PickResource(ctx, app.ResourcePick{Platform: platform.Cloudflare, Kind: platform.ResZone, Title: "Zone", Arg: "<zone>",
 		Filter: keep,
 		Label: func(r inventory.Resource) string {
-			z := rowZone(r)
 			account := ""
-			if acc := rowAccount(r); acc != "" && several[r.Profile] {
-				account = nonEmpty(zoneAccountName(z), acc)
+			if several[r.Profile] {
+				account = rt.LocateResource(ctx, r.Platform, r.Profile, r.Type, r.ID, r).AccountLabel()
 			}
-			return zoneLabel(z, account, r.Profile)
+			return zoneLabel(rowZone(r), account, r.Profile)
 		}})
 }
 
@@ -348,7 +344,7 @@ func newZoneDomain(ctx context.Context, rt *app.Runtime, args []string) (string,
 					continue
 				}
 				seen[e.Domain] = true
-				opts = append(opts, prompt.Option{Label: prompt.Cells(e.Domain, fmt.Sprintf("registered at %s/%s", e.Platform, e.Profile)), Value: e.Domain})
+				opts = append(opts, prompt.Option{Label: prompt.Cells(e.Domain, "registered at "+rt.LocateEntry(ctx, e).String()), Value: e.Domain})
 			}
 		}
 	}
