@@ -20,27 +20,28 @@ import (
 func cloudfrontCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cloudfront",
-		Short: "Inspect CloudFront distributions, invalidations and policies",
+		Short: "Manage CloudFront distributions and invalidations, list policies",
 		Long: help(docCloudFront,
-			`Inspect the distributions of Amazon CloudFront, their invalidations and
-the policies of their cache behaviors. CloudFront is global: its
+			`Manage the distributions of Amazon CloudFront and their invalidations,
+and list the policies of their cache behaviors. CloudFront is global: its
 commands have no --region.`,
 			`Start here:
-  polyctl aws cloudfront distribution list         list the distributions
-  polyctl aws cloudfront distribution get <name>   show one distribution
-  polyctl aws cloudfront invalidation list <name>  list its invalidations
-  polyctl aws cloudfront policy list               list the policies`),
+  polyctl aws cloudfront distribution list              list them
+  polyctl aws cloudfront distribution get <name>        show one
+  polyctl aws cloudfront invalidation list <name>       list its invalidations
+  polyctl aws cloudfront policy list                    list the policies`),
 	}
 	dist := &cobra.Command{
 		Use:   "distribution",
-		Short: "List and show CloudFront distributions",
+		Short: "Change, list and show CloudFront distributions",
 		Long: help(docCloudFront,
-			`List and show CloudFront distributions.`,
+			`Change, enable, disable, list and show CloudFront distributions.
+A change takes minutes to reach every edge location.`,
 			distRefHelp,
 			`A name that several distributions have is asked about on a terminal. In
 scripts it is exit code 5: pass --profile, --account or the id.`),
 	}
-	dist.AddCommand(distListCmd(rt), distGetCmd(rt))
+	dist.AddCommand(distListCmd(rt), distGetCmd(rt), distUpdateCmd(rt), distStateCmd(rt, true), distStateCmd(rt, false))
 	cmd.AddCommand(dist, cfInvalidationCmd(rt), cfPolicyCmd(rt))
 	return cmd
 }

@@ -44,7 +44,9 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:ListCertificates`, `acm:ImportCertificate` | the `acm certificate` commands |
 | `cloudfront:ListDistributions`, `cloudfront:GetDistribution` | the `cloudfront distribution` commands; the first also to sync the `distribution` type |
 | `cloudfront:ListInvalidations`, `cloudfront:GetInvalidation` | the `cloudfront invalidation` commands, with the two above |
-| `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them); the first two also `cloudfront policy list` |
+| `cloudfront:ListCachePolicies`, `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListOriginAccessControls` | the names in `cloudfront distribution get` (ids are shown without them); the first two also `cloudfront policy list` and the policy flags, the last one an S3 origin |
+| `cloudfront:UpdateDistribution` | `cloudfront distribution update`, `enable` and `disable`; a new certificate also needs `acm:ListCertificates` and `acm:DescribeCertificate` in `us-east-1` |
+| `cloudfront:CreateOriginAccessControl` | giving a distribution an S3 origin |
 
 ## Common behavior
 
@@ -127,6 +129,11 @@ aws acm certificate list|get|request|import ...
 aws rds instance list|get|create|start|stop|resize|delete|ensure ...
 
 aws cloudfront distribution list | get <name>
+aws cloudfront distribution update <name> [--origin <host>] [--origin-id <id>] [--origin-protocol <p>] [--origin-path <path>]
+                        [--alias <domain>]... [--add-alias <domain>]... [--remove-alias <domain>]... [--certificate <domain|arn>]
+                        [--min-tls <policy>] [--cache-policy <name>] [--origin-request-policy <name>|none] [--viewer-protocol <p>]
+                        [--price-class all|200|100] [--default-root-object <name>] [--comment <text>] [--wait [--timeout 30m]]
+aws cloudfront distribution enable|disable <name> [--wait [--timeout 30m]]
 aws cloudfront invalidation list <name> | get <name> <invalidation-id>
 aws cloudfront policy list [--type cache|origin-request]
 ```
@@ -404,6 +411,28 @@ CloudFront is global: its commands have no `--region`, and one call lists every 
 - `distribution list` shows the aliases (the first one, and how many more), the CloudFront domain, the state (`enabled`, `disabled`), the status, the host of the origin of the default behavior and the id, from the inventory while it is fresh (`distribution`, 1 hour). `InProgress` means CloudFront is still bringing a change to its edge locations; `--refresh` reads the status again. `-o json` has the full list of `aliases` and `origins`, `certificate_arn`, `price_class`, `web_acl`, `comment` and `last_modified`.
 - `distribution get <name>` reads the distribution from AWS: origins (protocol, host, path, origin access control), the cache behaviors in the order CloudFront matches them, with the default one last, certificate and minimum TLS version, price class, HTTP versions, WAF web ACL, standard logging (legacy), default root object, comment. Cache policies, origin request policies and origin access controls are shown by name, and by id with a warning when the credentials cannot list them; a response headers policy is shown by id. A behavior without a cache policy has the legacy cache settings. In `-o json` each behavior has both `cache_policy` and `cache_policy_id`, `origin_request_policy` and `origin_request_policy_id`.
 - `--offline` shows the inventory's copy. A list of distributions tells neither the default root object nor the logging: they are `null` in JSON unless a `get` read the distribution after the last sync.
+
+**Settings** that `distribution update` changes:
+
+| Flag | Values |
+| --- | --- |
+| `--origin` | a host; the name or ARN of an internet-facing load balancer, which stands for its DNS name; or the endpoint of an S3 bucket, `<bucket>.s3.<region>.amazonaws.com`. An internal load balancer and a VPC origin are exit code 7. The website endpoint of a bucket is a custom origin, reached over HTTP |
+| `--origin-protocol` | `https-only` (the default of a new custom origin), `http-only` (that of a website endpoint, and of a load balancer that listens on port 80 and not on 443), `match-viewer` |
+| `--origin-path` | a path put before that of every request, such as `/app`; `""` removes it |
+| `--certificate` | an issued ACM certificate of `us-east-1` in the distribution's account, by domain or ARN. It must cover every alias, with the name itself or a wildcard of the same level |
+| `--min-tls` | the CloudFront security policy, `TLSv1.2_2021` when the distribution gets its first certificate of its own. Without one CloudFront fixes it at `TLSv1` |
+| `--cache-policy`, `--origin-request-policy` | a policy of the default cache behavior, by name or id. A managed one is found without its `Managed-` prefix. `--origin-request-policy none` removes it |
+| `--viewer-protocol` | `redirect-to-https`, `https-only` or `allow-all`, for the default cache behavior |
+| `--price-class` | `all`, `200` or `100` |
+| `--default-root-object` | an object such as `index.html`; `""` removes it |
+
+**Certificate choice**: when aliases need a certificate and `--certificate` names none, or a domain several certificates have, polyctl takes an issued one that covers every alias: P-384 first, then RSA, then P-256. Chrome blocks Amazon-issued P-256 certificates from 2027-03-15, so one of these comes last and is taken with a warning. With no certificate that fits, the command fails and prints the `acm certificate request` command for one.
+
+**S3 origin**: polyctl creates an origin access control named `polyctl-<bucket>-oac`, or uses the one there is, so CloudFront signs its requests and the bucket stays private. polyctl does not manage S3: it prints the statement the bucket policy needs.
+
+- `distribution update <name>` reads the configuration, changes what the flags name and writes it back, so every other setting stays, also one polyctl does not show. When somebody else changed the distribution in between, it is read again and the change is made on top of theirs. Settings that are right already are reported `unchanged`, and with nothing to change nothing is written. `--alias` replaces the aliases; `--add-alias` and `--remove-alias` change them. A certificate that covers the new aliases is kept. The origin flags change the only origin; with several, `--origin-id` says which (a terminal asks, scripts get exit code 5). On a terminal without flags polyctl asks what to change.
+- `distribution enable <name>` and `distribution disable <name>` turn it on and off; `disable` is confirmed.
+- `update`, `enable` and `disable` return once CloudFront has the change; `--wait` waits until it is at every edge location (`--timeout`, default 30m).
 
 **policy list** shows the cache policies and the origin request policies, read from AWS every time (exit code 6 with `--offline`): the custom ones of every enabled account, then the managed ones (`Managed-CachingOptimized`, `Managed-AllViewer`, ...), which are the same in every account and listed once per profile. `--type cache|origin-request` keeps one kind. `-o json` has `managed` and, for a cache policy, `min_ttl`, `default_ttl` and `max_ttl` in seconds; `account_id` is that of a custom policy.
 
