@@ -23,6 +23,10 @@ type ResourcePick struct {
 	// command that needs the input to create something) rather than
 	// "nothing to do".
 	Required bool
+	// KeepProfile says the row does not choose the profile the command
+	// works with: it is a value of something else (the load balancer a new
+	// distribution is put in front of, which may be of another login).
+	KeepProfile bool
 	// Filter keeps the usable rows only (a running instance for stop, an
 	// unlocked domain for lock, ...); nil keeps every row.
 	Filter func(inventory.Resource) bool
@@ -43,7 +47,8 @@ type ResourcePick struct {
 // (not with --offline). The value returned is the row's id unless
 // p.Value says otherwise. The profile of the row picked is the one the
 // command then works with on its platform (ProfileFor returns it), so two
-// rows of the same value in two profiles are not asked about again. The
+// rows of the same value in two profiles are not asked about again (unless
+// p.KeepProfile). The
 // non-interactive flow returns the usage error "<Arg> is required" without
 // reading anything.
 func (rt *Runtime) PickResource(ctx context.Context, p ResourcePick) (string, error) {
@@ -59,7 +64,7 @@ func (rt *Runtime) PickResource(ctx context.Context, p ResourcePick) (string, er
 		return "", err
 	}
 	r := rows[v]
-	if rt.Flags.Profile == "" {
+	if rt.Flags.Profile == "" && !p.KeepProfile {
 		rt.settleProfile(r.Platform, r.Profile)
 	}
 	return p.value(r), nil

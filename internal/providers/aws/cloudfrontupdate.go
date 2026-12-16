@@ -64,8 +64,11 @@ func noteBucketPolicy(rt *app.Runtime, bucket string, st bucketStatement) {
 }
 
 // askOrigin asks for an origin: a load balancer of the inventory, or a
-// host typed in.
-func askOrigin(ctx context.Context, rt *app.Runtime) (string, error) {
+// host typed in. required says the command cannot do without (a create);
+// for an update no load balancer to choose is nothing to do. The load
+// balancer does not choose the login of a new distribution: an origin may
+// be of any account.
+func askOrigin(ctx context.Context, rt *app.Runtime, required bool) (string, error) {
 	const lb, host = "lb", "host"
 	kind, err := rt.Choose(app.Choice{Title: "Origin", Arg: "--origin", Required: true, Options: []prompt.Option{
 		{Label: "A load balancer", Value: lb}, {Label: "Another host, or the endpoint of an S3 bucket", Value: host}}})
@@ -73,8 +76,8 @@ func askOrigin(ctx context.Context, rt *app.Runtime) (string, error) {
 		return "", err
 	}
 	if kind == lb {
-		return rt.PickResource(ctx, app.ResourcePick{Platform: platform.AWS, Kind: platform.ResLoadBalancer, Title: "Load balancer", Arg: "--origin", Required: true,
-			What: "internet-facing AWS load balancer",
+		return rt.PickResource(ctx, app.ResourcePick{Platform: platform.AWS, Kind: platform.ResLoadBalancer, Title: "Load balancer", Arg: "--origin", Required: required,
+			What: "internet-facing AWS load balancer", KeepProfile: true,
 			Filter: func(r inventory.Resource) bool {
 				var v platform.LoadBalancer
 				return r.Decode(&v) == nil && v.Scheme != "internal"
@@ -466,14 +469,14 @@ func askDistUpdate(ctx context.Context, rt *app.Runtime, l *locatedDist, u *dist
 		if err != nil {
 			return err
 		}
-		c, err := app.PickOfBy(rt, app.Choice{Title: "Certificate", Arg: "--certificate", Required: true, What: "issued certificate of us-east-1 that covers the aliases"}, cs,
+		c, err := app.PickOfBy(rt, app.Choice{Title: "Certificate", Arg: "--certificate", What: "issued certificate of us-east-1 that covers the aliases"}, cs,
 			func(c platform.Certificate) string { return c.ID }, func(c platform.Certificate) string { return certOptionLabel(c) })
 		if err != nil {
 			return err
 		}
 		u.certificate = c.ID
 	case "origin":
-		u.origin, err = askOrigin(ctx, rt)
+		u.origin, err = askOrigin(ctx, rt, false)
 	case "origin-protocol":
 		u.originProtocol, err = choose("Origin protocol", "", originProtocols)
 	case "origin-path":

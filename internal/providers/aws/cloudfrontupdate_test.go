@@ -773,3 +773,19 @@ func TestDistributionUpdateBucketPolicy(t *testing.T) {
 		t.Errorf("an origin access identity = %+v", st)
 	}
 }
+
+// An update that has nothing to choose from is nothing to do, not a wrong
+// use of the command.
+func TestDistributionUpdateNothingToChoose(t *testing.T) {
+	for _, answers := range [][]any{
+		{prompttest.Label("E1"), "certificate"},
+		{prompttest.Label("E1"), "origin", "lb"},
+	} {
+		h, _ := newCFHarness(t, app.Flags{NonInteractiveSet: true})
+		h.ec2.addDist(fakeAccountID, "E1", "www.example.com")
+		h.rt.Picker = prompttest.New(t, answers...)
+		if err := h.run("cloudfront", "distribution", "update"); !errors.Is(err, platform.ErrNothingToDo) || len(h.cf().writes()) > 0 {
+			t.Errorf("%v = %v", answers, err)
+		}
+	}
+}
