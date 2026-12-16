@@ -280,15 +280,13 @@ func runLBEnsure(ctx context.Context, rt *app.Runtime, e *lbEnsure, plan *platfo
 		}
 	}
 	res := lbEnsureResult{Target: lbEnsureTarget{Target: target, Project: e.c.project}, DryRun: rep.DryRun, LoadBalancer: e.summary(), Changes: rep.Changes}
-	if rerr := rt.RenderTitled(rt.ReportTitle(rep), res, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+	if rerr := rt.RenderReportAs(rep, res); rerr != nil && err == nil {
 		err = rerr
 	}
 	if err != nil {
 		if !rep.DryRun && !errors.Is(err, app.ErrUsage) {
 			rt.Infof("the components above that were created stay; fix the cause and run the same ensure again: it reuses them and goes on from the failed step")
-			f := app.FailureAt("gcp.compute.load-balancer.ensure.failed", rep.Target, err)
-			f.Changes = rep.Changes
-			rt.NotifyFailure(ctx, f)
+			rt.EnsureFailed(ctx, "gcp.compute.load-balancer.ensure", rep, err)
 		}
 		return err
 	}

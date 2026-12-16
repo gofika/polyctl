@@ -11,7 +11,6 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/inventory"
-	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -664,15 +663,12 @@ func (e *instanceEnsure) run(ctx context.Context) error {
 	if err == nil && !rep.DryRun && out.Result.PublicIP != "" {
 		rt.Infof("instance %s (%s): public ip %s", e.name, out.Result.InstanceID, out.Result.PublicIP)
 	}
-	if rerr := rt.Render(out, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+	if rerr := rt.RenderReportAs(rep, out); rerr != nil && err == nil {
 		err = rerr
 	}
 	if werr := e.win.finish(ctx); werr != nil {
 		err = errors.Join(err, werr)
 	}
-	if err != nil && !rep.DryRun && !errors.Is(err, app.ErrUsage) {
-		rt.NotifyFailure(ctx, app.Failure{Event: "aliyun.ecs.instance.ensure.failed", Platform: string(platform.Aliyun), Profile: e.s.profile,
-			Error: err.Error(), Changes: rep.Changes})
-	}
+	rt.EnsureFailed(ctx, "aliyun.ecs.instance.ensure", rep, err)
 	return err
 }

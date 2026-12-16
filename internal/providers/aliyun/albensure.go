@@ -512,7 +512,9 @@ func (e *albEnsure) run(ctx context.Context) error {
 	if err := e.build(ctx); err != nil {
 		return err
 	}
-	rep, err := e.rt.RunPlan(ctx, e.sc.target(), &e.plan)
+	target := e.sc.target()
+	target.Domain = e.domain
+	rep, err := e.rt.RunPlan(ctx, target, &e.plan)
 	if rep.Changes == nil {
 		rep.Changes = []platform.Change{}
 	}
@@ -524,7 +526,7 @@ func (e *albEnsure) run(ctx context.Context) error {
 		out.LoadBalancer.DNSName = e.lb.DNSName
 	}
 	out.Addresses = append(out.Addresses, e.addresses...)
-	if rerr := e.rt.Render(out, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+	if rerr := e.rt.RenderReportAs(rep, out); rerr != nil && err == nil {
 		err = rerr
 	}
 	if e.rt.Format() == output.Table {
@@ -535,10 +537,7 @@ func (e *albEnsure) run(ctx context.Context) error {
 			e.rt.Infof("the load balancer does not exist yet: its addresses appear once a real run created it")
 		}
 	}
-	if err != nil && !rep.DryRun && !errors.Is(err, app.ErrUsage) {
-		e.rt.NotifyFailure(ctx, app.Failure{Event: "aliyun.alb.load_balancer.ensure.failed", Platform: string(platform.Aliyun), Profile: e.sc.profile,
-			Domain: e.domain, Error: err.Error(), Changes: rep.Changes})
-	}
+	e.rt.EnsureFailed(ctx, "aliyun.alb.load_balancer.ensure", rep, err)
 	return err
 }
 

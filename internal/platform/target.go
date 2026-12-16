@@ -29,8 +29,14 @@ type Target struct {
 }
 
 // Login is the login alone, "cloudflare/default": the identifier of flags,
-// config keys and of a message about the login as a whole.
-func (t Target) Login() string { return string(t.Platform) + "/" + t.Profile }
+// config keys and of a message about the login as a whole. A target of
+// several logins has no profile: it is the platform alone.
+func (t Target) Login() string {
+	if t.Profile == "" {
+		return string(t.Platform)
+	}
+	return string(t.Platform) + "/" + t.Profile
+}
 
 // AccountLabel names the account: "Acme", "prod (123456789012)", or its id
 // when it has no name; "" when the account is not known.

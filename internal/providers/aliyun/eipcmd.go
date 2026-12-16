@@ -627,13 +627,10 @@ func renderEIPEnsure(ctx context.Context, rt *app.Runtime, s *ecsScope, plan *pl
 		}
 		out.Result.EIPs = append(out.Result.EIPs, r)
 	}
-	if rerr := rt.Render(out, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+	if rerr := rt.RenderReportAs(rep, out); rerr != nil && err == nil {
 		err = rerr
 	}
-	if err != nil && !rep.DryRun && !errors.Is(err, app.ErrUsage) {
-		rt.NotifyFailure(ctx, app.Failure{Event: "aliyun.eip.address.ensure.failed", Platform: string(platform.Aliyun), Profile: s.profile,
-			Error: err.Error(), Changes: rep.Changes})
-	}
+	rt.EnsureFailed(ctx, "aliyun.eip.address.ensure", rep, err)
 	return err
 }
 
