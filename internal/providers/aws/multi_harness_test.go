@@ -85,7 +85,7 @@ func routeFakes(t *testing.T, byKey map[string]*fakeEC2s, fallback *fakeEC2s) {
 		}
 		return fallback
 	}
-	oldEC2, oldSSM, oldELB, oldRDS, oldACM, oldSTS := newEC2, newSSM, newELB, newRDS, newACM, newSTS
+	oldEC2, oldSSM, oldELB, oldRDS, oldACM, oldCF, oldSTS := newEC2, newSSM, newELB, newRDS, newACM, newCloudFront, newSTS
 	// The caller of a static key "KEY<account>" is that account.
 	newSTS = func(cfg awssdk.Config) stsAPI {
 		if cfg.Credentials != nil {
@@ -110,7 +110,8 @@ func routeFakes(t *testing.T, byKey map[string]*fakeEC2s, fallback *fakeEC2s) {
 	newELB = func(cfg awssdk.Config) elbAPI { return &fakeELB{shared: pick(cfg), region: cfg.Region} }
 	newRDS = func(cfg awssdk.Config) rdsAPI { return &fakeRDS{shared: pick(cfg), region: cfg.Region} }
 	newACM = func(cfg awssdk.Config) acmAPI { return &fakeACM{shared: pick(cfg), region: cfg.Region} }
+	newCloudFront = func(cfg awssdk.Config) cloudfrontAPI { return &fakeCF{shared: pick(cfg)} }
 	t.Cleanup(func() {
-		newEC2, newSSM, newELB, newRDS, newACM, newSTS = oldEC2, oldSSM, oldELB, oldRDS, oldACM, oldSTS
+		newEC2, newSSM, newELB, newRDS, newACM, newCloudFront, newSTS = oldEC2, oldSSM, oldELB, oldRDS, oldACM, oldCF, oldSTS
 	})
 }

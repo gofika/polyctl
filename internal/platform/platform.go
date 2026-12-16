@@ -79,6 +79,9 @@ const (
 	ResKeyPair ResourceType = "key_pair"
 	// ResR2Bucket is a Cloudflare R2 bucket (of the default jurisdiction).
 	ResR2Bucket ResourceType = "r2_bucket"
+	// ResDistribution is a distribution of a content delivery network
+	// (CloudFront).
+	ResDistribution ResourceType = "distribution"
 )
 
 // ResourceTypeInfo describes one inventory resource type.
@@ -107,6 +110,7 @@ var resourceTypes = []ResourceTypeInfo{
 	{ResEIP, time.Hour, "elastic / static public IP addresses"},
 	{ResKeyPair, 24 * time.Hour, "SSH key pairs"},
 	{ResR2Bucket, time.Hour, "Cloudflare R2 buckets"},
+	{ResDistribution, time.Hour, "CDN distributions"},
 }
 
 // ResourceTypes returns every known inventory resource type, in display

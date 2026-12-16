@@ -100,7 +100,7 @@ profiles:
 | Key | Meaning |
 | --- | --- |
 | `credential_store` | `auto` tries the keyring and falls back to the file (with a warning); `keyring` fails without a keyring; `file` always uses `credentials.json`. |
-| `ttl.<type>` | How long a synced set stays fresh. Built-in defaults: `dns_record: 1h`, `zone: 24h`, `domain: 24h`, `instance: 15m`, `security_group: 1h`, `load_balancer: 1h`, `certificate: 24h`, `volume: 1h`, `db_instance: 15m`, `eip: 1h`, `key_pair: 24h`, `r2_bucket: 1h`, `default: 24h` (used for unset types). |
+| `ttl.<type>` | How long a synced set stays fresh. Built-in defaults: `dns_record: 1h`, `zone: 24h`, `domain: 24h`, `instance: 15m`, `security_group: 1h`, `load_balancer: 1h`, `certificate: 24h`, `volume: 1h`, `db_instance: 15m`, `eip: 1h`, `key_pair: 24h`, `r2_bucket: 1h`, `distribution: 1h`, `default: 24h` (used for unset types). |
 | `output` | Default output format. |
 | `profiles.<name>.platforms.<platform>` | The profile's account on one platform: `cloudflare`, `namecom`, `godaddy`, `aws`, `gcp`, `aliyun`. |
 | `….metadata` | Non-secret values the provider needs (account id, region, project, login method). Written by `auth login`; editable by hand. A GCP account holds `project` (the home project, which the login checked the credentials against) and, when any is disabled, `disabled_projects` (comma-separated ids). A Cloudflare login holds `account_id` and `account_name` only for credentials known to reach one account, and, when any is disabled, `disabled_accounts` (comma-separated ids). An AWS login made with an AWS profile holds `aws_profile` (the home profile, which checks the credentials) and, when any is disabled, `disabled_accounts` (comma-separated account ids). An Alibaba Cloud login made with the aliyun CLI holds `method: aliyun_profile`, `site`, `region` only when given, and, when any is disabled, `disabled_accounts`; one of an earlier release that also holds `aliyun_profile` copied that CLI profile's key and works on its one account until the next login. `polyctl gcp project enable` / `disable`, `polyctl cloudflare account enable` / `disable`, `polyctl aws account enable` / `disable` and `polyctl aliyun account enable` / `disable` write the disabled lists. Every other project or account the credentials see is enabled and is not stored ([Accounts: Enabled and disabled](accounts.md#enabled-and-disabled)); none is a default, and any can be disabled. In a `config.yaml` written by an earlier release `project`, `account_id` and `aws_profile` named the default; they keep loading with the meaning above. The keys `projects` (0.4.0) and `accounts`, which listed the projects or accounts an account worked on, are no longer read: everything visible is enabled, and polyctl removes the key the next time it writes the metadata of that account. |
@@ -285,6 +285,7 @@ Resource types (values of `--type`; each platform syncs the ones it supports):
 | `eip` | elastic / static public IPs |
 | `key_pair` | SSH key pairs |
 | `r2_bucket` | Cloudflare R2 buckets (default jurisdiction); the id of a row is `<account id>/<bucket>`, since a bucket name is unique in its account only |
+| `distribution` | CDN distributions (CloudFront) |
 
 ```text
 polyctl sync [--platform cloudflare,aws] [--profile <name>] [--type domain,zone,...]
