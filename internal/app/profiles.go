@@ -312,6 +312,22 @@ func (rt *Runtime) SettleProfile(id platform.ID, profile string) {
 	rt.settleProfile(id, profile)
 }
 
+// KeepingProfile runs fn, the lookup of a value of something else (the load
+// balancer a new distribution is put in front of, which may be of another
+// login), without settling the profile of platform id: ProfileFor answers
+// after fn as it did before.
+func (rt *Runtime) KeepingProfile(id platform.ID, fn func() error) error {
+	prev, had := rt.chosenProfile[id]
+	defer func() {
+		if had {
+			rt.chosenProfile[id] = prev
+		} else {
+			delete(rt.chosenProfile, id)
+		}
+	}()
+	return fn()
+}
+
 // settleProfile makes profile the answer of ProfileFor(id) for the rest of
 // the run.
 func (rt *Runtime) settleProfile(id platform.ID, profile string) {
