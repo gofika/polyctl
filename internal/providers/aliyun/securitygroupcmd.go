@@ -455,9 +455,9 @@ RULES counts the rules of both directions.`,
 				where += " (" + vpc + ")"
 				said = []string{"VPC"}
 			}
-			title := fmt.Sprintf("%s in %s%s", output.Count(len(sgs), "security group", "security groups"), where, cacheNote(cached))
+			title := fmt.Sprintf("%s in %s%s", output.Count(len(sgs), "security group", "security groups"), where, output.CacheNote(cached))
 			if len(sgs) == 0 {
-				title = fmt.Sprintf("no security groups in %s%s", where, cacheNote(cached))
+				title = fmt.Sprintf("no security groups in %s%s", where, output.CacheNote(cached))
 			}
 			view := viewOf(ctx, rt, prof)
 			return rt.RenderTitled(title, sgs, func() output.Grid {

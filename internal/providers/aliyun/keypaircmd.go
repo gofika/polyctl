@@ -125,9 +125,9 @@ their fingerprint and creation time.`,
 			}
 			where := regionsLabel(regions)
 			if len(kps) == 0 {
-				rt.Infof("no key pairs in %s via aliyun/%s%s", where, prof, cacheNote(cached))
+				rt.Infof("no key pairs in %s via aliyun/%s%s", where, prof, output.CacheNote(cached))
 			} else {
-				rt.Infof("%s in %s via aliyun/%s%s", output.Count(len(kps), "key pair", "key pairs"), where, prof, cacheNote(cached))
+				rt.Infof("%s in %s via aliyun/%s%s", output.Count(len(kps), "key pair", "key pairs"), where, prof, output.CacheNote(cached))
 			}
 			view := viewOf(cmd.Context(), rt, prof)
 			return rt.Render(kps, func() output.Grid {

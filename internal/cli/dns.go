@@ -157,7 +157,7 @@ Details: docs/commands.md#dns`,
 				}
 				return recs[i].Type < recs[j].Type
 			})
-			rt.Infof("zone %s %s%s", t.Domain, t.Via(), cacheNote(cached))
+			rt.Infof("zone %s %s%s", t.Domain, t.Via(), output.CacheNote(cached))
 			return rt.Render(dnsResult{Target: t, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs, t.Platform)
 			})
@@ -166,13 +166,6 @@ Details: docs/commands.md#dns`,
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
 	return cmd
-}
-
-func cacheNote(cached bool) string {
-	if cached {
-		return " (local inventory)"
-	}
-	return ""
 }
 
 // newDNSAddCmd is `dns add`: always create one more record.

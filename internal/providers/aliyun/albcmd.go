@@ -589,9 +589,9 @@ the text.`),
 				where += "/" + region
 				said = []string{"REGION"}
 			}
-			title := fmt.Sprintf("%s in %s%s", output.Count(len(out), "load balancer", "load balancers"), where, cacheNote(cached))
+			title := fmt.Sprintf("%s in %s%s", output.Count(len(out), "load balancer", "load balancers"), where, output.CacheNote(cached))
 			if len(out) == 0 {
-				title = fmt.Sprintf("no load balancers in %s%s", where, cacheNote(cached))
+				title = fmt.Sprintf("no load balancers in %s%s", where, output.CacheNote(cached))
 			}
 			view := viewOf(ctx, rt, prof)
 			return rt.RenderTitled(title, out, func() output.Grid {

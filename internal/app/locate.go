@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -130,4 +131,13 @@ func (rt *Runtime) Via(t platform.Target) string {
 		return ""
 	}
 	return " " + via
+}
+
+// ListTitle is the title of a list read from at: "3 volumes via aws/acme,
+// account prod (123456789012), region us-east-1", with "(local inventory)"
+// when the inventory answered. counted says how many of what
+// (output.Count, output.CountOrNo). at names the account of a login that
+// has one only: the ACCOUNT column names those of a login that has several.
+func ListTitle(counted string, at platform.Target, cached bool) string {
+	return counted + " " + at.Via() + output.CacheNote(cached)
 }

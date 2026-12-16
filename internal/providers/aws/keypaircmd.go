@@ -131,9 +131,9 @@ fingerprint and the creation time of each.`,
 			case len(kps) == 0:
 				rt.Infof("no key pairs %s", listAt(cmd.Context(), rt, profName, "").Via())
 			case region != "":
-				title = listTitle(len(kps), "key pair", "key pairs", listAt(cmd.Context(), rt, profName, region), false)
+				title = app.ListTitle(output.Count(len(kps), "key pair", "key pairs"), listAt(cmd.Context(), rt, profName, region), false)
 			default:
-				title = listTitle(len(kps), "key pair", "key pairs", listAt(cmd.Context(), rt, profName, ""), fromInventory)
+				title = app.ListTitle(output.Count(len(kps), "key pair", "key pairs"), listAt(cmd.Context(), rt, profName, ""), fromInventory)
 			}
 			return rt.RenderTitled(title, kps, func() output.Grid {
 				accounts := make([]string, len(kps))

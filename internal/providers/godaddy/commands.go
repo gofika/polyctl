@@ -105,12 +105,6 @@ type domainResult struct {
 // them, each with its profile and the other fields of the result.
 func (r domainResult) ListRows() any { return r.Domains }
 
-// domainDetail is one domain with the login and the account it is in.
-type domainDetail struct {
-	*platform.Domain `yaml:",inline"`
-	platform.Held    `yaml:",inline"`
-}
-
 // nameserversResult is the output of domain ns get and domain ns set.
 type nameserversResult struct {
 	Domain        string   `json:"domain" yaml:"domain"`
@@ -205,20 +199,13 @@ nameservers.`,
 			}
 			sort.Slice(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
 			place := at(cmd.Context(), rt, name, "")
-			rt.Infof("%s %s%s", output.Count(len(domains), "domain", "domains"), place.Via(), cacheNote(cached))
+			rt.Infof("%s", app.ListTitle(output.Count(len(domains), "domain", "domains"), place, cached))
 			return rt.Render(domainResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid { return domainGrid(domains) })
 		}),
 	}
 	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only list domains with these statuses, comma-separated: ACTIVE,EXPIRED")
 	app.FlagValue(cmd.Flags(), "status", "statuses")
 	return cmd
-}
-
-func cacheNote(cached bool) string {
-	if cached {
-		return " (local inventory)"
-	}
-	return ""
 }
 
 // loadDomain returns one domain, from the inventory when it is fresh (or
@@ -329,8 +316,8 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				return err
 			}
 			place := at(cmd.Context(), rt, profile, d.Name)
-			rt.Infof("domain %s %s%s", d.Name, place.Via(), cacheNote(cached))
-			return rt.Render(domainDetail{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), output.CacheNote(cached))
+			return rt.Render(platform.HeldDomain{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -362,7 +349,7 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			place := at(cmd.Context(), rt, profile, d.Name)
-			rt.Infof("domain %s %s%s", d.Name, place.Via(), cacheNote(cached))
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), output.CacheNote(cached))
 			return rt.Render(nameserversResult{Domain: d.Name, Nameservers: d.Nameservers, Held: place.Held()}, func() output.Grid { return nsGrid(d.Nameservers) })
 		},
 	}
@@ -461,7 +448,7 @@ func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
 				d.Locked = &lock
 			}
 			rt.Infof("transfer lock of %s set to %v %s", name, lock, place.Via())
-			return rt.Render(domainDetail{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
+			return rt.Render(platform.HeldDomain{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -520,7 +507,7 @@ func newDomainAutoRenewCmd(rt *app.Runtime) *cobra.Command {
 				d.AutoRenew = &on
 			}
 			rt.Infof("auto-renew of %s set to %v %s", name, on, place.Via())
-			return rt.Render(domainDetail{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
+			return rt.Render(platform.HeldDomain{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -712,7 +699,7 @@ type.`,
 				return recs[i].Value < recs[j].Value
 			})
 			place := at(cmd.Context(), rt, profile, zone)
-			rt.Infof("zone %s %s%s", zone, place.Via(), cacheNote(cached))
+			rt.Infof("zone %s %s%s", zone, place.Via(), output.CacheNote(cached))
 			return rt.Render(dnsResult{Held: place.Held(), Zone: zone, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}

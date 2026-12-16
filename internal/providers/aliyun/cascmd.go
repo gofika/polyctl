@@ -178,9 +178,9 @@ start and end date (UTC) and the days left.`,
 				views = append(views, v)
 			}
 			if len(views) == 0 {
-				rt.Infof("note: no uploaded certificates%s via aliyun/%s%s", casFilterNote(name, expired, filterWithin, within), prof, cacheNote(cached))
+				rt.Infof("note: no uploaded certificates%s via aliyun/%s%s", casFilterNote(name, expired, filterWithin, within), prof, output.CacheNote(cached))
 			} else {
-				rt.Infof("%s via aliyun/%s%s", output.Count(len(views), "certificate", "certificates"), prof, cacheNote(cached))
+				rt.Infof("%s via aliyun/%s%s", output.Count(len(views), "certificate", "certificates"), prof, output.CacheNote(cached))
 			}
 			return rt.Render(views, func() output.Grid {
 				g := output.Grid{Headers: []string{"ID", "NAME", "COMMON_NAME", "START", "END", "DAYS"}, Empty: "no certificates",

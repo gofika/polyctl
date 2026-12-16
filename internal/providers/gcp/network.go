@@ -356,7 +356,7 @@ mode, MTU and number of subnetworks.`,
 				}
 				return rows[i].Name < rows[j].Name
 			})
-			title, said := c.listTitle(cmd.Context(), countOrNo(len(rows), "network", "networks", "VPC networks"), profile)
+			title, said := c.listTitle(cmd.Context(), output.CountOrNo(len(rows), "network", "networks", "VPC networks"), profile)
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAME", headerProject, "MODE", "ROUTING", "MTU", "SUBNETS"}, Empty: "no networks",
 					Context: []string{headerProject}, Said: said, Optional: []string{"ROUTING"}}
@@ -504,7 +504,7 @@ ranges, purpose and role.`,
 			if rows == nil {
 				rows = []subnetView{}
 			}
-			title, said := c.listTitle(ctx, countOrNo(len(rows), "subnetwork", "subnetworks", "matching subnetworks"), profile)
+			title, said := c.listTitle(ctx, output.CountOrNo(len(rows), "subnetwork", "subnetworks", "matching subnetworks"), profile)
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				g := subnetGrid(rows)
 				g.Said = said

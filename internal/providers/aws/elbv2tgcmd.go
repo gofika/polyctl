@@ -201,7 +201,7 @@ every time.`,
 			if len(kept) == 0 {
 				rt.Infof("no target groups %s", where.Via())
 			} else {
-				title = listTitle(len(kept), "target group", "target groups", where, false)
+				title = app.ListTitle(output.Count(len(kept), "target group", "target groups"), where, false)
 			}
 			rows := make([]tgRow, len(kept))
 			accounts := make([]string, len(kept))

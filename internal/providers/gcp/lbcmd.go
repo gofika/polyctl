@@ -368,7 +368,7 @@ instances of the backend services that pass their health check.`,
 				}
 				return rows[i].Port < rows[j].Port
 			})
-			title, said := c.listTitle(ctx, countOrNo(len(rows), "forwarding rule", "forwarding rules", "load balancers"), profile)
+			title, said := c.listTitle(ctx, output.CountOrNo(len(rows), "forwarding rule", "forwarding rules", "load balancers"), profile)
 			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGrid(rows, said) })
 		}),
 	}

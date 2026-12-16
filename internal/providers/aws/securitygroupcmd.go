@@ -555,7 +555,7 @@ number of ingress rules of each.`,
 			if sgs == nil {
 				sgs = []platform.SecurityGroup{}
 			}
-			title := listTitle(len(sgs), "security group"+of, "security groups"+of, where, cached)
+			title := app.ListTitle(output.Count(len(sgs), "security group"+of, "security groups"+of), where, cached)
 			if len(sgs) == 0 {
 				if cached {
 					rt.Infof("security groups %s (local inventory)", where.Via())

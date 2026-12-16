@@ -12,7 +12,6 @@ import (
 	"google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/googleapi"
 
-	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -435,15 +434,6 @@ func (c *client) listTitle(ctx context.Context, counted, profile string) (title 
 		return counted + " " + placeOf(profile, project, "").Via(), []string{headerProject}
 	}
 	return fmt.Sprintf("%s in %s %s", counted, where, placeOf(profile, "", "").Via()), nil
-}
-
-// countOrNo counts the rows of a list for its title; for none it says what
-// there is none of, "no VPC networks".
-func countOrNo(n int, one, many, none string) string {
-	if n == 0 {
-		return "no " + none
-	}
-	return output.Count(n, one, many)
 }
 
 // Headers of the context columns the lists of this platform share.
