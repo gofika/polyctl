@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aliyun/alibaba-cloud-sdk-go/sdk/requests"
@@ -73,16 +74,17 @@ func (s *casStore) byName(name string) (casCertificate, bool) {
 	return casCertificate{}, false
 }
 
-// deployStore returns the CAS store the listeners of region use, listed on
-// first use. A store CAS refuses to list (HTTP 403) is a warning and taken
-// as empty.
+// deployStore returns the CAS store of the account of c the listeners of
+// region use, listed on first use. A store CAS refuses to list (HTTP 403) is
+// a warning and taken as empty.
 func deployStore(ctx context.Context, acct *platform.DeployAccount, c *client, region string, o platform.DeployOptions) (*casStore, error) {
 	scope, err := c.casFor(region)
 	if err != nil {
 		return nil, err
 	}
 	stores := platform.Cached(acct, "aliyun-cas-stores", func() map[string]*casStore { return map[string]*casStore{} })
-	if st, ok := stores[scope.Endpoint]; ok {
+	key := c.account + "/" + scope.Endpoint
+	if st, ok := stores[key]; ok {
 		return st, nil
 	}
 	certs, _, err := c.listCASCertificatesIn(ctx, scope)
@@ -94,7 +96,7 @@ func deployStore(ctx context.Context, acct *platform.DeployAccount, c *client, r
 		return nil, err
 	}
 	st := &casStore{scope: scope, certs: certs, uploaded: map[string]string{}}
-	stores[scope.Endpoint] = st
+	stores[key] = st
 	return st, nil
 }
 
@@ -144,15 +146,49 @@ func deployRegions(acct *platform.DeployAccount, c *client) []string {
 	return []string{c.region}
 }
 
-// Discover lists the HTTPS listeners of every load balancer of the
-// regions with the certificate each holds by default. A stopped listener,
-// one that does not settle within a minute, one without a certificate and
-// one whose certificate CAS does not know are skipped.
-func (d albDeployer) Discover(ctx context.Context, acct *platform.DeployAccount, o platform.DeployOptions) ([]platform.DeployTarget, []platform.Change, error) {
+// deploySweep runs fn in every enabled account the client covers, one at a
+// time: the accounts share the cache of the run, and fn prints.
+func deploySweep[T any](ctx context.Context, acct *platform.DeployAccount, fn func(ctx context.Context, ac *client) ([]T, error)) ([]T, error) {
 	c, err := deployClient(acct)
+	if err != nil {
+		return nil, err
+	}
+	var mu sync.Mutex
+	return sweepAccounts(ctx, c, func(ctx context.Context, ac *client) ([]T, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return fn(ctx, ac)
+	})
+}
+
+// Discover lists the HTTPS listeners of every load balancer of the regions,
+// in every enabled account of the login, with the certificate each holds by
+// default. A stopped listener, one that does not settle within a minute,
+// one without a certificate and one whose certificate CAS does not know are
+// skipped.
+func (d albDeployer) Discover(ctx context.Context, acct *platform.DeployAccount, o platform.DeployOptions) ([]platform.DeployTarget, []platform.Change, error) {
+	type account struct {
+		targets []platform.DeployTarget
+		skipped []platform.Change
+	}
+	found, err := deploySweep(ctx, acct, func(ctx context.Context, ac *client) ([]account, error) {
+		targets, skipped, err := d.discoverIn(ctx, ac, acct, o)
+		return []account{{targets, skipped}}, err
+	})
 	if err != nil {
 		return nil, nil, err
 	}
+	var targets []platform.DeployTarget
+	var skipped []platform.Change
+	for _, f := range found {
+		targets = append(targets, f.targets...)
+		skipped = append(skipped, f.skipped...)
+	}
+	return targets, skipped, nil
+}
+
+// discoverIn is Discover in the account of c.
+func (d albDeployer) discoverIn(ctx context.Context, c *client, acct *platform.DeployAccount, o platform.DeployOptions) ([]platform.DeployTarget, []platform.Change, error) {
 	at := c.at(acct.Profile, "")
 	var targets []platform.DeployTarget
 	var skipped []platform.Change
@@ -186,7 +222,7 @@ func (d albDeployer) Discover(ctx context.Context, acct *platform.DeployAccount,
 				name := fmt.Sprintf("%s(HTTPS:%d)", lbName, l.Port)
 				skip := func(detail string) {
 					skipped = append(skipped, platform.Change{Resource: platform.DeployResource(albDeployerID, acct.Profile, name), Action: platform.Skipped,
-						ID: l.ID, Detail: detail, Attrs: map[string]string{"deployer": albDeployerID, "platform": string(platform.Aliyun), "profile": acct.Profile, "region": region}})
+						ID: l.ID, Detail: detail, Attrs: platform.DeployAttrs(albDeployerID, c.at(acct.Profile, region))})
 				}
 				switch l.Status {
 				case albListenerRunning:
@@ -256,14 +292,20 @@ func (d albDeployer) Plan(ctx context.Context, acct *platform.DeployAccount, t p
 	if err != nil {
 		return nil, err
 	}
+	// The target is worked on in its account.
+	if c.multi() {
+		if c, err = c.inAccount(ctx, t.Account); err != nil {
+			return nil, err
+		}
+	}
 	st, err := deployStore(ctx, acct, c, t.Region, o)
 	if err != nil {
 		return nil, err
 	}
 	var steps []platform.Step
 	certRes := platform.DeployResource(albDeployerID, acct.Profile, "cert")
-	certAttrs := map[string]string{"deployer": albDeployerID, "platform": string(platform.Aliyun), "profile": acct.Profile, "region": t.Region,
-		"domain": cert.Root, "endpoint": st.scope.Endpoint}
+	certAttrs := platform.DeployAttrs(albDeployerID, t.Where())
+	certAttrs["domain"], certAttrs["endpoint"] = cert.Root, st.scope.Endpoint
 	certID, name := "", ""
 	if cert.Pending {
 		if name, err = deployCASName(o, cert.Root, platform.Pending); err != nil {
@@ -390,10 +432,13 @@ func serialPrefix(serial string) string {
 // a dangling id). The check reads every region; when it cannot finish,
 // nothing is deleted.
 func (d albDeployer) Prune(ctx context.Context, acct *platform.DeployAccount, o platform.DeployOptions) ([]platform.Step, error) {
-	c, err := deployClient(acct)
-	if err != nil {
-		return nil, err
-	}
+	return deploySweep(ctx, acct, func(ctx context.Context, ac *client) ([]platform.Step, error) {
+		return pruneIn(ctx, ac, acct, o)
+	})
+}
+
+// pruneIn is Prune in the account of c.
+func pruneIn(ctx context.Context, c *client, acct *platform.DeployAccount, o platform.DeployOptions) ([]platform.Step, error) {
 	now := o.Clock()
 	type expiredCert struct {
 		st *casStore
@@ -430,6 +475,7 @@ func (d albDeployer) Prune(ctx context.Context, acct *platform.DeployAccount, o 
 		return nil, err
 	}
 	var steps []platform.Step
+	attrs := platform.DeployAttrs(albDeployerID, c.at(acct.Profile, ""))
 	for _, e := range expired {
 		res := platform.DeployResource(albDeployerID, acct.Profile, "cert/"+e.c.ID)
 		date := e.c.EndDate
@@ -438,11 +484,11 @@ func (d albDeployer) Prune(ctx context.Context, acct *platform.DeployAccount, o 
 		}
 		desc := fmt.Sprintf("cert=%s expired (%s) %s", e.c.ID, date, e.c.Name)
 		if users := refs.of(e.c.ID); len(users) > 0 {
-			steps = append(steps, platform.Step{Resource: res, Action: platform.Skipped, ID: e.c.ID, Desc: desc + "; still used by " + users[0].String()})
+			steps = append(steps, platform.Step{Resource: res, Action: platform.Skipped, ID: e.c.ID, Attrs: attrs, Desc: desc + "; still used by " + users[0].String()})
 			continue
 		}
 		st, id := e.st, e.c.ID
-		steps = append(steps, platform.Step{Resource: res, Action: platform.Deleted, ID: id, Desc: desc,
+		steps = append(steps, platform.Step{Resource: res, Action: platform.Deleted, ID: id, Desc: desc, Attrs: attrs,
 			Apply: func(ctx context.Context) (platform.Change, error) {
 				return platform.Change{}, c.deleteCASCertificateIn(ctx, st.scope, id)
 			}})
