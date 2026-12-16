@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aliyun/alibaba-cloud-sdk-go/sdk"
@@ -149,12 +150,31 @@ func (c *client) route(r requests.AcsRequest, endpoint string) {
 	r.SetScheme("https")
 }
 
+// newServiceMu guards the construction of SDK clients: the first client of
+// a service fills the endpoint map of its package without a lock, and
+// accounts and regions are read at the same time.
+var newServiceMu sync.Mutex
+
+// newService creates an SDK client of one service (its
+// NewClientWithOptions) for region. A client serves one goroutine: the SDK
+// sets the timeout on it before every request.
+func newService[C interface{ SetTransport(http.RoundTripper) }](ctx context.Context, c *client, region string,
+	create func(string, *sdk.Config, auth.Credential) (C, error)) (C, error) {
+	newServiceMu.Lock()
+	cl, err := create(region, sdkConfig(ctx), c.credential())
+	newServiceMu.Unlock()
+	if err != nil {
+		return cl, err
+	}
+	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
+	return cl, nil
+}
+
 func (c *client) dnsClient(ctx context.Context) (*alidns.Client, error) {
-	cl, err := alidns.NewClientWithOptions(c.region, sdkConfig(ctx), c.credential())
+	cl, err := newService(ctx, c, c.region, alidns.NewClientWithOptions)
 	if err != nil {
 		return nil, err
 	}
-	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
 	return cl, nil
 }
 
@@ -188,20 +208,18 @@ func (c *client) routeRegistrar(r requests.AcsRequest) {
 
 func (c *client) domainClient(ctx context.Context) (*domain.Client, error) {
 	region, _ := c.registrarEndpoint()
-	cl, err := domain.NewClientWithOptions(region, sdkConfig(ctx), c.credential())
+	cl, err := newService(ctx, c, region, domain.NewClientWithOptions)
 	if err != nil {
 		return nil, err
 	}
-	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
 	return cl, nil
 }
 
 func (c *client) stsClient(ctx context.Context) (*sts.Client, error) {
-	cl, err := sts.NewClientWithOptions(c.region, sdkConfig(ctx), c.credential())
+	cl, err := newService(ctx, c, c.region, sts.NewClientWithOptions)
 	if err != nil {
 		return nil, err
 	}
-	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
 	return cl, nil
 }
 
@@ -209,11 +227,10 @@ func (c *client) ecsClient(ctx context.Context, region string) (*ecs.Client, err
 	if region == "" {
 		region = c.region
 	}
-	cl, err := ecs.NewClientWithOptions(region, sdkConfig(ctx), c.credential())
+	cl, err := newService(ctx, c, region, ecs.NewClientWithOptions)
 	if err != nil {
 		return nil, err
 	}
-	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
 	return cl, nil
 }
 

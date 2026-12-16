@@ -69,11 +69,10 @@ type vSwitch struct {
 func vpcEndpoint(region string) string { return "vpc." + region + ".aliyuncs.com" }
 
 func (c *client) vpcClient(ctx context.Context, region string) (*vpc.Client, error) {
-	cl, err := vpc.NewClientWithOptions(region, sdkConfig(ctx), c.credential())
+	cl, err := newService(ctx, c, region, vpc.NewClientWithOptions)
 	if err != nil {
 		return nil, err
 	}
-	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
 	return cl, nil
 }
 

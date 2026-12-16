@@ -379,7 +379,11 @@ func TestResolveTypeSizePriceAndDiskRefusals(t *testing.T) {
 	if _, err := c.resolveTypeSize(context.Background(), "cn-shanghai", r); err == nil || !strings.Contains(err.Error(), "InvalidParameter") {
 		t.Fatalf("price error = %v", err)
 	}
-	delete(cat.priceErr, "ecs.e-c1m2.large/cn-shanghai-c")
+	// The stopped resolution may still have requests at the old fake.
+	api = newFakeAPI(t)
+	cat = sizeCatalog()
+	cat.register(api)
+	c = api.client()
 
 	// A type that offers no cloud_essd_entry gets the next category...
 	cat.disks["ecs.e-c1m2.large"] = []string{"cloud_efficiency", "cloud_essd"}

@@ -94,11 +94,10 @@ func bssEndpoint(site string) (region, host string) {
 // and returns the account's currency.
 func (c *client) queryBalance(ctx context.Context, site string) (string, error) {
 	region, host := bssEndpoint(site)
-	cl, err := bssopenapi.NewClientWithOptions(region, sdkConfig(ctx), c.credential())
+	cl, err := newService(ctx, c, region, bssopenapi.NewClientWithOptions)
 	if err != nil {
 		return "", err
 	}
-	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
 	req := bssopenapi.CreateQueryAccountBalanceRequest()
 	c.route(req, host)
 	resp, err := cl.QueryAccountBalance(req)
