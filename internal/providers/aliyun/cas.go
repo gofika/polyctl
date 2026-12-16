@@ -159,11 +159,10 @@ func (c *client) casClientFor(ctx context.Context, s casScope) (*cas.Client, cas
 	if casCentral(region) {
 		region = casRegionCentral
 	}
-	cl, err := cas.NewClientWithOptions(region, sdkConfig(ctx), c.credential())
+	cl, err := newService(ctx, c, region, cas.NewClientWithOptions)
 	if err != nil {
 		return nil, s, err
 	}
-	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
 	return cl, s, nil
 }
 

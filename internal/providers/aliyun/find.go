@@ -338,6 +338,10 @@ func (c *client) albResources(ctx context.Context, region string) ([]platform.Re
 		return nil, nil
 	}
 	got, err := platform.SyncRegions(ctx, ids, regionConcurrency, func(ctx context.Context, id string) ([]platform.Resource, error) {
+		a, err := c.albClient(ctx, region)
+		if err != nil {
+			return nil, err
+		}
 		req := alb.CreateGetLoadBalancerAttributeRequest()
 		a.route(req)
 		req.LoadBalancerId = id

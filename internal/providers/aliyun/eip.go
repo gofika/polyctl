@@ -290,11 +290,10 @@ func (c *client) associateEIP(ctx context.Context, region, allocationID, instanc
 }
 
 func (c *client) resourceManagerClient(ctx context.Context) (*resourcemanager.Client, error) {
-	cl, err := resourcemanager.NewClientWithOptions(c.region, sdkConfig(ctx), c.credential())
+	cl, err := newService(ctx, c, c.region, resourcemanager.NewClientWithOptions)
 	if err != nil {
 		return nil, err
 	}
-	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
 	return cl, nil
 }
 

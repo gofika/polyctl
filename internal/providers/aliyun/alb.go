@@ -56,11 +56,10 @@ type albClient struct {
 }
 
 func (c *client) albClient(ctx context.Context, region string) (*albClient, error) {
-	cl, err := alb.NewClientWithOptions(region, sdkConfig(ctx), c.credential())
+	cl, err := newService(ctx, c, region, alb.NewClientWithOptions)
 	if err != nil {
 		return nil, err
 	}
-	cl.SetTransport(ctxTransport{ctx: ctx, base: c.transport})
 	return &albClient{c: c, region: region, cl: cl}, nil
 }
 
