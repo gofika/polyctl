@@ -174,7 +174,7 @@ Details: docs/commands.md#deploying-certificates`,
 			}
 			rep, err := cert.Deploy(ctx, env, o)
 			if rep != nil {
-				if rerr := rt.Render(rep, func() output.Grid { return app.ChangeGrid(rep.Changes) }); rerr != nil && err == nil {
+				if rerr := rt.Render(rep, func() output.Grid { return deployGrid(rep.Changes) }); rerr != nil && err == nil {
 					err = rerr
 				}
 			}
@@ -198,6 +198,20 @@ Details: docs/commands.md#deploying-certificates`,
 	_ = cmd.RegisterFlagCompletionFunc("deployer", cobra.FixedCompletions(platform.DeployerIDs(), cobra.ShellCompDirectiveNoFileComp))
 	addRouteFlags(rt, cmd)
 	return cmd
+}
+
+// deployGrid is the table of a deployment: the one of a change report, with
+// the account of each target where the login does not say it. The project
+// of a Google Cloud target is in its name already.
+func deployGrid(changes []platform.Change) output.Grid {
+	g := app.ChangeGrid(changes)
+	g.Headers = slices.Insert(g.Headers, 1, app.HeaderAccount)
+	g.Optional = append(g.Optional, app.HeaderAccount)
+	for i, c := range changes {
+		label := platform.Owner{ID: c.Attrs["account"], Name: c.Attrs["account_name"]}.Full()
+		g.Rows[i] = slices.Insert(g.Rows[i], 1, label)
+	}
+	return g
 }
 
 // selectDeployers returns the deployers of --deployer (every one when
@@ -325,7 +339,8 @@ func certDeployEnv(rt *app.Runtime, cfg *config.Config, accounts []config.Accoun
 				rt.Verbosef("inventory: certificates of %s: %v", ref.Label(), err)
 			}
 		},
-		Infof: rt.Infof,
+		Locate: rt.Locate,
+		Infof:  rt.Infof,
 	}
 	if !rt.Flags.Yes {
 		env.ConfirmPrune = func(ctx context.Context, resources []string) (bool, error) {

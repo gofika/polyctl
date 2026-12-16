@@ -99,7 +99,12 @@ type DeployTarget struct {
 	Deployer string
 	Platform ID
 	Profile  string
-	Region   string
+	// Account or Project is the account of the login that holds the target,
+	// when the login covers several; AccountName and ShowID are as in
+	// Target.
+	Account, AccountName, Project string
+	ShowID                        bool
+	Region                        string
 	// Kind is the type of the target (alb-listener, gcp-https-proxy,
 	// acm-certificate).
 	Kind string
@@ -132,6 +137,11 @@ func (t DeployTarget) DaysLeft(now time.Time) int {
 // Domain is the domain of the current certificate: its first name that is
 // not a wildcard, else its first wildcard without "*.".
 func (t DeployTarget) Domain() string { return CertDomain(t.CurrentDomains, "") }
+
+// Where is the place of the target.
+func (t DeployTarget) Where() Target {
+	return Target{Platform: t.Platform, Profile: t.Profile, Account: t.Account, AccountName: t.AccountName, Project: t.Project, ShowID: t.ShowID, Region: t.Region}
+}
 
 // Resource is the name of the target in a change report:
 // <deployer>/<profile>/<name>.

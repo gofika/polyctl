@@ -76,8 +76,11 @@ type DeployEnv struct {
 	// Written is called for every account a run wrote certificates in, so
 	// that the inventory can be updated (nil: nothing).
 	Written func(ctx context.Context, ref config.AccountRef, c platform.Client)
-	Now     func() time.Time
-	Infof   func(format string, args ...any)
+	// Locate completes the place of a target with what is known of its
+	// account (app.Runtime.Locate; nil: as the deployer gives it).
+	Locate func(ctx context.Context, t platform.Target) platform.Target
+	Now    func() time.Time
+	Infof  func(format string, args ...any)
 }
 
 func (e *DeployEnv) now() time.Time {
@@ -337,10 +340,13 @@ func (r *deployRun) deployer(ctx context.Context, d platform.CertDeployer, acct 
 		if ctx.Err() != nil {
 			break // cancelled: every target left would fail the same way
 		}
+		if r.env.Locate != nil {
+			w := r.env.Locate(ctx, t.Where())
+			t.Account, t.AccountName, t.Project, t.ShowID = w.Account, w.AccountName, w.Project, w.ShowID
+		}
 		res := t.Resource()
 		attrs := targetAttrs(t, now)
-		f := base
-		f.Target = t.Name
+		f := failureOf(base, t)
 		domain := t.Domain()
 		root, err := RootDomain(domain)
 		if err != nil {
@@ -419,8 +425,8 @@ func (r *deployRun) deployer(ctx context.Context, d platform.CertDeployer, acct 
 		}
 		r.total++
 		first := g.items[0].Target
-		f := base
-		f.Target, f.Domain = first.Name, rootOf(first)
+		f := failureOf(base, first)
+		f.Domain = rootOf(first)
 		res := first.Resource()
 		attrs := targetAttrs(first, now)
 		steps, err := bd.PlanBatch(ctx, acct, g.key, g.items, r.po)
@@ -478,11 +484,19 @@ func rootOf(t platform.DeployTarget) string {
 	return root
 }
 
+// failureOf is the failure base of a deployer about target t.
+func failureOf(base app.Failure, t platform.DeployTarget) app.Failure {
+	base.Target, base.Project, base.Account, base.AccountName = t.Name, t.Project, t.Account, t.AccountName
+	return base
+}
+
 // targetAttrs are the attrs every change of a target carries.
 func targetAttrs(t platform.DeployTarget, now time.Time) map[string]string {
 	a := map[string]string{"deployer": t.Deployer, "platform": string(t.Platform), "profile": t.Profile}
-	if t.Region != "" {
-		a["region"] = t.Region
+	for k, v := range map[string]string{"project": t.Project, "account": t.Account, "account_name": t.AccountName, "region": t.Region} {
+		if v != "" {
+			a[k] = v
+		}
 	}
 	if t.CurrentCertID != "" {
 		a["old_cert_id"] = t.CurrentCertID
