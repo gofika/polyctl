@@ -17,7 +17,7 @@ import (
 func TestACMRequestAndImportGoToTheProfileThatHoldsTheCertificate(t *testing.T) {
 	h, _ := newACMHarness(t, app.Flags{NonInteractive: true}, nil)
 	h.addProfile(t)
-	held := h.addCert(&fakeCert{region: "ap-east-1", domain: "*.example.com", names: []string{"*.example.com", "example.com"}, status: acmIssued, notAfter: expires(2030)})
+	held := h.addCert(&fakeCert{region: "ap-east-1", domain: "*.example.com", names: []string{"*.example.com", "example.com"}, status: acmIssued, notAfter: expires(2030), keyAlg: "EC_secp384r1"})
 	if err := h.run("acm", "certificate", "request", "example.com", "--no-wait"); err != nil {
 		t.Fatalf("request: %v\n%s", err, h.stderr.String())
 	}

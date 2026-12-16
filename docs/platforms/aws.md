@@ -315,7 +315,17 @@ Errors: AWS `ValidationError` is exit code 2 (exit code 1 for target registratio
 
 ACM certificates belong to one region of one account. CloudFront uses `us-east-1`; a load balancer uses its own region.
 
-**Key types**: ACM lists only RSA certificates unless key types are named, so `list` and `get` take `--key-type` (repeatable or comma-separated; default `EC_prime256v1,RSA_2048` from `defaults.aws.acm.default_key_types`, each profile with its own). Values: `RSA_1024`, `RSA_2048`, `RSA_3072`, `RSA_4096`, `EC_prime256v1`, `EC_secp384r1`, `EC_secp521r1`, `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`.
+**Key types**: ACM lists only RSA certificates unless key types are named, so `list` and `get` take `--key-type` (repeatable or comma-separated; default `EC_secp384r1,EC_prime256v1,RSA_2048` from `defaults.aws.acm.default_key_types`, each profile with its own). Values: `RSA_1024`, `RSA_2048`, `RSA_3072`, `RSA_4096`, `EC_prime256v1`, `EC_secp384r1`, `EC_secp521r1`, `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`.
+
+**Replace P-256 certificates ACM issued**: ACM signs an `EC_prime256v1` certificate with P-256 CAs, and Chrome [blocks every chain with a P-256 CA](https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o) from 2027-03-15, whenever the certificate was issued. ACM cannot change the key algorithm of a certificate, so request a new one and set its ARN where the old one is used:
+
+```sh
+polyctl aws acm certificate list --region all --key-type EC_prime256v1   # AMAZON_ISSUED ones are affected
+polyctl aws acm certificate get <arn>                                    # what uses it
+polyctl aws acm certificate request example.com --region us-east-1       # EC_secp384r1 by default
+```
+
+An imported certificate depends on the CA that signed it: Let's Encrypt signs with P-384 and RSA CAs, so its P-256 certificates are not affected.
 
 - `certificate list` reads the inventory of the profile's region; `--region <r>` asks AWS, `--region all` lists every cached region. Filters: `--status` (`PENDING_VALIDATION`, `ISSUED`, `INACTIVE`, `EXPIRED`, `VALIDATION_TIMED_OUT`, `REVOKED`, `FAILED`), `--domain` (the certificates whose primary name is the domain or its wildcard; several certificates of one domain are all listed). `--key-type` and `--status` are repeatable or comma-separated.
 - `certificate get <domain|arn>` — a domain matches certificates whose primary name is the domain or its wildcard (other names are not matched); the inventory of every region of every selected account says where they are (it is synced once when it does not know the domain). They must all be in one account and region: otherwise a terminal asks which, and elsewhere it is exit code 5 (pass `--profile`, `--region` or the ARN). Of several, the best is shown: `ISSUED` before `PENDING_VALIDATION`, then the later expiry, then the newer one, with expired, failed and revoked ones last; `list --domain` shows them all. `--region` asks that region of every account of every profile (or of `--profile`) directly. An ARN is read in its own region (another `--region` is exit code 2). On a terminal, without an argument, the certificate is chosen from those of the inventory. `--validation-records` adds the DNS validation records; they are always shown for `PENDING_VALIDATION`, with the hours left of ACM's 72-hour window and the `dns ensure` command to write them. A certificate that is not validated within 72 hours becomes `VALIDATION_TIMED_OUT`. An ARN whose account several profiles log in to is read through the first of them by name, named in a note; `--profile` picks another.
@@ -326,9 +336,9 @@ ACM certificates belong to one region of one account. CloudFront uses `us-east-1
   ```
 
   - Default `*.<domain>` plus `<domain>` (`--wildcard`, `defaults.aws.acm.wildcard`); `--wildcard=false` requests `<domain>` alone. `--san` adds names (10 per certificate by default).
-  - `--key-algorithm` (default `defaults.aws.acm.default_key_algorithm`, built-in `EC_prime256v1`; one of the key types above). It is always sent, since ACM would pick `RSA_2048` otherwise.
+  - `--key-algorithm` (default `defaults.aws.acm.default_key_algorithm`, built-in `EC_secp384r1`; one of the key types above). It is always sent, since ACM would pick `RSA_2048` otherwise.
   - An equivalent certificate (below) is looked for in every profile, each with its own defaults, and reused in the profile and account that hold it; a new one is requested in the account of `--profile`, of the only profile with an AWS account, or of the profile chosen as for any create, and in `--region` (or the profile's region). On a terminal a missing `<domain>` is chosen from the domains of the inventory, or typed. `--tag key=value` adds tags to those of `defaults.aws.tags`.
-  - An existing certificate with the same names and key algorithm (pending or issued) is reused (`unchanged`); it never creates duplicates. A certificate of the domain with other names does not count (a note names it). A failed, revoked or deleted certificate is not reused: a new run requests a new one. Each run sends a fresh idempotency token, so a retry inside the run returns the same certificate.
+  - An existing certificate with the same names and key algorithm (pending or issued) is reused (`unchanged`); it never creates duplicates. A certificate of the domain with other names or another key algorithm does not count (a note names it). A failed, revoked or deleted certificate is not reused: a new run requests a new one. Each run sends a fresh idempotency token, so a retry inside the run returns the same certificate.
   - Waits for the validation records (2 second polls, `--timeout 5m`; `--no-wait` reads the certificate once) and prints the `polyctl dns ensure <domain> --record <name>:CNAME:<value>:300:false` command that writes them. **`request` does not write DNS** and does not wait for issuance. Keep the records while the certificate is in use: ACM renews through them. On Cloudflare they must not be proxied. The certificate is kept when the wait fails: read the records later with `certificate get <arn> --validation-records`. With `-o json` the records are in `validation_records`:
 
     ```sh

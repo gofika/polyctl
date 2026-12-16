@@ -617,8 +617,8 @@ func acmListCmd(rt *app.Runtime) *cobra.Command {
 state, type, key algorithm and expiry date.`,
 			app.HelpFill(regionListHelp("certificates", "--region <region> asks")+" --region all lists every region the inventory holds."),
 			`Filters:
-  --key-type  key algorithms, such as RSA_4096 (default: EC_prime256v1
-              and RSA_2048)
+  --key-type  key algorithms, such as RSA_4096 (default:
+              EC_secp384r1, EC_prime256v1 and RSA_2048)
   --status    states, such as ISSUED or PENDING_VALIDATION
   --domain    certificates whose main name is the domain or its
               wildcard
@@ -1035,7 +1035,7 @@ of the request, and keep them: ACM renews the certificate through them.`),
 			return nil
 		},
 	}
-	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "key algorithms to look a domain up in, "+certKeyTypeHint)
+	cmd.Flags().StringSliceVar(&keyTypes, "key-type", nil, "only these key algorithms, "+certKeyTypeHint)
 	app.FlagValue(cmd.Flags(), "key-type", "types")
 	cmd.Flags().StringVar(&region, "region", "", "look the domain up in this region only, in every enabled account of every profile")
 	cmd.Flags().BoolVar(&withRecords, "validation-records", false, "show the DNS validation records, even of a certificate that is issued")

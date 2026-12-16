@@ -43,7 +43,7 @@ func TestACMRequest(t *testing.T) {
 		tags[awssdk.ToString(tg.Key)] = awssdk.ToString(tg.Value)
 	}
 	if awssdk.ToString(in.DomainName) != "*.example.com" || strings.Join(in.SubjectAlternativeNames, ",") != "example.com" ||
-		in.ValidationMethod != acmtypes.ValidationMethodDns || in.KeyAlgorithm != "EC_prime256v1" || len(awssdk.ToString(in.IdempotencyToken)) != 32 ||
+		in.ValidationMethod != acmtypes.ValidationMethodDns || in.KeyAlgorithm != "EC_secp384r1" || len(awssdk.ToString(in.IdempotencyToken)) != 32 ||
 		tags["team"] != "ops" || tags["env"] != "prod" {
 		t.Errorf("request input = %+v, tags %v", in, tags)
 	}
@@ -81,7 +81,7 @@ func TestACMRequest(t *testing.T) {
 	if a := actions(out.Report); a["certificate/example.com unchanged"] != 1 || a["certificate/example.com/validation unchanged"] != 1 || len(out.ValidationRecords) != 1 {
 		t.Errorf("second run = %+v", out)
 	}
-	if l := h.acm().lists[0]; len(l.Includes.KeyTypes) != 1 || l.Includes.KeyTypes[0] != "EC_prime256v1" {
+	if l := h.acm().lists[0]; len(l.Includes.KeyTypes) != len(acmSyncKeyTypes) {
 		t.Errorf("lookup input = %+v", l)
 	}
 
@@ -141,13 +141,29 @@ func TestACMRequest(t *testing.T) {
 
 func TestACMRequestTruncatedNamesAndIssued(t *testing.T) {
 	h, _ := newACMHarness(t, app.Flags{}, nil)
-	c := h.addCert(&fakeCert{region: "ap-east-1", domain: "*.example.com", names: []string{"*.example.com", "example.com", "a.example.org"}, status: acmIssued, truncated: true})
+	c := h.addCert(&fakeCert{region: "ap-east-1", domain: "*.example.com", names: []string{"*.example.com", "example.com", "a.example.org"}, status: acmIssued, truncated: true, keyAlg: "EC_secp384r1"})
 	if err := h.run("acm", "certificate", "request", "example.com", "--san", "a.example.org"); err != nil {
 		t.Fatal(err)
 	}
 	out := h.requestOut()
 	if len(h.acmWrites()) != 0 || out.ARN != c.arn || actions(out.Report)["certificate/example.com unchanged"] != 1 {
 		t.Errorf("out = %+v, writes %v", out, h.acmWrites())
+	}
+}
+
+// A P-256 certificate of the same names is not reused by default: its
+// replacement is requested, and a note names it.
+func TestACMRequestReplacesP256(t *testing.T) {
+	h, _ := newACMHarness(t, app.Flags{}, nil)
+	old := h.addCert(&fakeCert{region: "ap-east-1", domain: "*.example.com", names: []string{"*.example.com", "example.com"}, status: acmIssued, keyAlg: "EC_prime256v1"})
+	if err := h.run("acm", "certificate", "request", "example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.acm().requests; len(r) != 1 || r[0].KeyAlgorithm != "EC_secp384r1" || h.requestOut().ARN == old.arn {
+		t.Errorf("requests = %+v", r)
+	}
+	if s := h.stderr.String(); !strings.Contains(s, old.arn+" (*.example.com, example.com; EC_prime256v1)") {
+		t.Errorf("stderr = %s", s)
 	}
 }
 
@@ -162,7 +178,7 @@ func TestACMRequestDryRun(t *testing.T) {
 		t.Errorf("dry run = %+v", out)
 	}
 	// An existing certificate is unchanged in a dry run too.
-	h.addCert(&fakeCert{region: "ap-east-1", domain: "*.example.com", names: []string{"*.example.com", "example.com"}, status: acmIssued})
+	h.addCert(&fakeCert{region: "ap-east-1", domain: "*.example.com", names: []string{"*.example.com", "example.com"}, status: acmIssued, keyAlg: "EC_secp384r1"})
 	if err := h.run("acm", "certificate", "request", "example.com"); err != nil {
 		t.Fatal(err)
 	}

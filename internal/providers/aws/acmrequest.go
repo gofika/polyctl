@@ -192,8 +192,9 @@ it through them. On Cloudflare they must not be proxied.`),
 			resource := "certificate/" + domain
 			desc := strings.Join(append([]string{primary}, names...), ", ") + "; " + alg + "; DNS"
 
-			// Reuse an equivalent certificate.
-			existing, err := c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: []string{alg}, Statuses: []string{acmPendingValidation, acmIssued}})
+			// Reuse an equivalent certificate. Every key type is listed: one
+			// of another key algorithm is not reused, but named in a note.
+			existing, err := c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: acmSyncKeyTypes, Statuses: []string{acmPendingValidation, acmIssued}})
 			if err != nil {
 				return err
 			}
@@ -215,7 +216,7 @@ it through them. On Cloudflare they must not be proxied.`),
 				if slices.Equal(nameSet(append(have, e.Domain)...), want) && normalizeKeyAlgorithm(e.KeyAlgorithm) == alg {
 					same = append(same, e)
 				} else {
-					others = append(others, fmt.Sprintf("%s (%s)", e.ID, strings.Join(nameSet(append(have, e.Domain)...), ", ")))
+					others = append(others, fmt.Sprintf("%s (%s; %s)", e.ID, strings.Join(nameSet(append(have, e.Domain)...), ", "), normalizeKeyAlgorithm(e.KeyAlgorithm)))
 				}
 			}
 			rep := acmRequestReport{Report: platform.Report{Target: target, DryRun: rt.DryRun()}, ValidationRecords: []acmValidationView{}}
@@ -307,7 +308,7 @@ it through them. On Cloudflare they must not be proxied.`),
 	cmd.Flags().BoolVar(&wildcard, "wildcard", true, "request *.<domain> and <domain>; --wildcard=false requests <domain> alone")
 	cmd.Flags().StringArrayVar(&sans, "san", nil, "additional name of the certificate (repeatable)")
 	app.FlagValue(cmd.Flags(), "san", "name")
-	cmd.Flags().StringVar(&keyAlgorithm, "key-algorithm", acmDefaultKeyAlgorithm, "key algorithm, such as EC_prime256v1, EC_secp384r1 or RSA_2048")
+	cmd.Flags().StringVar(&keyAlgorithm, "key-algorithm", acmDefaultKeyAlgorithm, "key algorithm, such as EC_secp384r1 or RSA_2048")
 	cmd.Flags().StringArrayVar(&tagArgs, "tag", nil, "tag of the certificate, key=value (repeatable)")
 	app.FlagValue(cmd.Flags(), "tag", "key=value")
 	cmd.Flags().StringVar(&region, "region", "", certRegionFlag)

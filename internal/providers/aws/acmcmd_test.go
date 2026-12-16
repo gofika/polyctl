@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	acmtypes "github.com/aws/aws-sdk-go-v2/service/acm/types"
+
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/inventory"
@@ -55,7 +57,7 @@ func TestACMList(t *testing.T) {
 		t.Errorf("sync list input = %+v", l)
 	}
 	rows := h.listRows()
-	// Default key types: EC_prime256v1 and RSA_2048; the profile's region only.
+	// Default key types: EC_secp384r1, EC_prime256v1 and RSA_2048; the profile's region only.
 	if got := rowDomains(rows); got != "*.example.com/EC_prime256v1,example.com/RSA_2048" {
 		t.Errorf("rows = %s", got)
 	}
@@ -111,7 +113,7 @@ func TestACMListRegionAndRefresh(t *testing.T) {
 		t.Errorf("rows = %s", got)
 	}
 	l := h.acm().lists
-	if len(l) != 2 || len(l[0].Includes.KeyTypes) != 2 || l[0].Includes.KeyTypes[0] != "EC_prime256v1" || l[0].Includes.KeyTypes[1] != "RSA_2048" {
+	if len(l) != 2 || !slices.Equal(l[0].Includes.KeyTypes, []acmtypes.KeyAlgorithm{"EC_secp384r1", "EC_prime256v1", "RSA_2048"}) {
 		t.Errorf("list inputs = %+v", l)
 	}
 	h.acm().pageSize = 0

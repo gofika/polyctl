@@ -150,7 +150,7 @@ needs a certificate of us-east-1, a load balancer one of its own region.`
 // The descriptions of the flags the certificate commands share.
 const (
 	certRegionFlag  = "region of the certificate, instead of your default region"
-	certKeyTypeHint = "comma-separated (default: EC_prime256v1,RSA_2048)"
+	certKeyTypeHint = "comma-separated (default: EC_secp384r1,EC_prime256v1,RSA_2048)"
 )
 
 // dbArgHelp says what the <id|endpoint-dns> of an RDS command takes.

@@ -134,7 +134,7 @@ func TestListCertificatesPagesAndIncludes(t *testing.T) {
 		t.Errorf("certs = %+v", certs)
 	}
 	lists := h.acm().lists
-	if len(lists) != 2 || lists[0].Includes == nil || len(lists[0].Includes.KeyTypes) != 2 || awssdk.ToInt32(lists[0].MaxItems) != 1000 {
+	if len(lists) != 2 || lists[0].Includes == nil || len(lists[0].Includes.KeyTypes) != 3 || awssdk.ToInt32(lists[0].MaxItems) != 1000 {
 		t.Errorf("list inputs = %+v", lists)
 	}
 }
