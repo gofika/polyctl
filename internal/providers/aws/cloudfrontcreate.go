@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -33,7 +34,8 @@ type distCreation struct {
 	s       *distSettings
 	// disabled and stated are --disabled and whether it was given.
 	disabled, stated bool
-	tags             map[string]string
+	// tags are those of a new distribution, asked those of --tag.
+	tags, asked map[string]string
 	// token is the caller reference: the same command in the same account
 	// has the same one, so a repeated create finds what the first one made.
 	token string
@@ -222,6 +224,32 @@ func (n *distCreation) create(ctx context.Context) (*locatedDist, error) {
 	return &locatedDist{cfRead: r, c: n.c, profile: n.profile}, nil
 }
 
+// tagStep gives the distribution the tags it lacks of those asked for. No
+// other command sets them, so a repeated create does.
+func (l *locatedDist) tagStep(ctx context.Context, resource string, asked map[string]string) (platform.Step, error) {
+	have, err := l.c.distributionTags(ctx, l.d.ARN)
+	if err != nil {
+		return platform.Step{}, err
+	}
+	missing := map[string]string{}
+	var all, set []string
+	for _, k := range slices.Sorted(maps.Keys(asked)) {
+		all = append(all, k+"="+asked[k])
+		if v, ok := have[k]; !ok || v != asked[k] {
+			missing[k] = asked[k]
+			set = append(set, k+"="+asked[k])
+		}
+	}
+	s := platform.Step{Resource: resource + "/tags", ID: l.d.ID, Desc: strings.Join(all, ", ")}
+	if len(missing) > 0 {
+		s.Action, s.Desc = platform.Updated, "set "+strings.Join(set, ", ")
+		s.Apply = func(ctx context.Context) (platform.Change, error) {
+			return platform.Change{}, l.c.tagDistribution(ctx, l.d.ARN, missing)
+		}
+	}
+	return s, nil
+}
+
 // aliasDNS are the commands that point the aliases at the distribution, and
 // notes for the names no command of polyctl can point there.
 func aliasDNS(ctx context.Context, rt *app.Runtime, d distribution) (commands, notes []string) {
@@ -356,7 +384,7 @@ distribution is deployed, some minutes; --no-wait returns at once.`,
 // the certificate for an ARN, else that of any create), the certificate
 // and the policies.
 func newDistCreation(ctx context.Context, rt *app.Runtime, f *distFlags, tags map[string]string) (*distCreation, error) {
-	n := &distCreation{f: f}
+	n := &distCreation{f: f, asked: tags}
 	var err error
 	if n.target, err = resolveOrigin(ctx, rt, f.origin, cfDefaultPorts); err != nil {
 		return nil, err
@@ -438,6 +466,13 @@ func (n *distCreation) run(ctx context.Context, rt *app.Runtime, wait bool, time
 	if l != nil {
 		l.store(ctx, rt)
 		plan.Add(platform.Step{Resource: resource, ID: l.d.ID, Desc: l.d.Domain + ", " + l.d.state()})
+		if len(n.asked) > 0 {
+			step, err := l.tagStep(ctx, resource, n.asked)
+			if err != nil {
+				return err
+			}
+			plan.Add(step)
+		}
 		if wait {
 			plan.Add(l.deployStep(rt, n.name(), false, timeout))
 		}
