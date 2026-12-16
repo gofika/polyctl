@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"sync"
 
@@ -15,8 +16,50 @@ import (
 // CLI. It reads what polyctl has stored and requests nothing. showID says
 // the name does not tell alone which account it is: another account of the
 // login has it too, or it is the name of a local profile.
+//
+// The names of a login are read at once: a list names the account of each
+// of its rows (accountNames).
 type AccountNamer interface {
-	AccountName(ctx context.Context, rt *Runtime, profile, id string) (name string, showID bool)
+	AccountNames(ctx context.Context, rt *Runtime, profile string) func(id string) (name string, showID bool)
+}
+
+// accountNames keeps what the AccountNamer of each login told in this run.
+type accountNames struct {
+	mu     sync.Mutex
+	logins map[string]loginNames
+}
+
+// loginNames are the names of one login. They hold while what they were
+// read from does: the metadata of the login and the inventory.
+type loginNames struct {
+	meta   map[string]string
+	writes uint64
+	name   func(id string) (name string, showID bool)
+}
+
+// accountName is the name n has for the account of t.
+func (rt *Runtime) accountName(ctx context.Context, n AccountNamer, t platform.Target) (name string, showID bool) {
+	if rt.names == nil {
+		return n.AccountNames(ctx, rt, t.Profile)(t.Account)
+	}
+	l := loginNames{meta: maps.Clone(rt.loginMeta(t))}
+	if rt.db != nil {
+		l.writes = rt.db.Writes()
+	}
+	rt.names.mu.Lock()
+	kept, ok := rt.names.logins[t.Login()]
+	rt.names.mu.Unlock()
+	if ok && kept.writes == l.writes && maps.Equal(kept.meta, l.meta) {
+		return kept.name(t.Account)
+	}
+	l.name = n.AccountNames(ctx, rt, t.Profile)
+	rt.names.mu.Lock()
+	defer rt.names.mu.Unlock()
+	if rt.names.logins == nil {
+		rt.names.logins = map[string]loginNames{}
+	}
+	rt.names.logins[t.Login()] = l
+	return l.name(t.Account)
 }
 
 // Locate completes a target with what is known of its account without a
@@ -39,7 +82,7 @@ func (rt *Runtime) Locate(ctx context.Context, t platform.Target) platform.Targe
 		}
 	}
 	if n, ok := prov.(AccountNamer); ok && t.Account != "" {
-		name, showID := n.AccountName(ctx, rt, t.Profile, t.Account)
+		name, showID := rt.accountName(ctx, n, t)
 		if t.AccountName == "" {
 			t.AccountName = name
 		}

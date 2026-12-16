@@ -261,18 +261,18 @@ func (*provider) OwnerAccount(_ map[string]string, kind platform.ResourceType, i
 
 var _ app.AccountNamer = (*provider)(nil)
 
-// AccountName is the name of an account as the login and the cached zones
-// of the profile carry it. The id is said with it when another account of
-// them has the same name.
-func (*provider) AccountName(ctx context.Context, rt *app.Runtime, profile, id string) (name string, showID bool) {
+// AccountNames gives the names knownNames has. The id is said with a name
+// that another account of them has too.
+func (*provider) AccountNames(ctx context.Context, rt *app.Runtime, profile string) func(id string) (name string, showID bool) {
 	names := knownNames(ctx, rt, profile)
-	name = names[id]
-	for other, n := range names {
-		if other != id && name != "" && strings.EqualFold(n, name) {
-			return name, true
-		}
+	holders := map[string]int{}
+	for _, n := range names {
+		holders[strings.ToLower(n)]++
 	}
-	return name, false
+	return func(id string) (string, bool) {
+		name := names[id]
+		return name, holders[strings.ToLower(name)] > 1
+	}
 }
 
 var _ platform.OwnerCellDescriber = (*provider)(nil)

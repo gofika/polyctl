@@ -151,11 +151,13 @@ type Runtime struct {
 	dueIndexed map[dueKey]error
 	// said holds the places the status lines of this run named (saidPlace).
 	said *saidLines
+	// names holds the account names of the logins (accountName).
+	names *accountNames
 }
 
 // New creates a Runtime; nothing is loaded until first use.
 func New(flags Flags, stdin io.Reader, stdout, stderr io.Writer) *Runtime {
-	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr, said: &saidLines{}}
+	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr, said: &saidLines{}, names: &accountNames{}}
 }
 
 // Init validates flags and loads config. Call once before running a command.

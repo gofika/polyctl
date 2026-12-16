@@ -164,15 +164,15 @@ func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _
 
 var _ app.AccountNamer = (*provider)(nil)
 
-// AccountName is the profile of the AWS files used for account id, as the
-// login last found it. It names a profile, not the account, so the id is
+// AccountNames gives the profile of the AWS files used for an account id, as
+// the login last found it. It names a profile, not the account, so the id is
 // always said with it.
-func (*provider) AccountName(ctx context.Context, rt *app.Runtime, profile, id string) (name string, showID bool) {
+func (*provider) AccountNames(ctx context.Context, rt *app.Runtime, profile string) func(id string) (name string, showID bool) {
 	l, err := loginOf(ctx, rt, profile)
 	if err != nil {
-		return "", true
+		return func(string) (string, bool) { return "", true }
 	}
-	return l.ProfileOf(id), true
+	return func(id string) (string, bool) { return l.ProfileOf(id), true }
 }
 
 var _ platform.CoverageChanger = (*provider)(nil)
