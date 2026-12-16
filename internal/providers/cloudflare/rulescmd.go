@@ -77,7 +77,7 @@ type rulesZone struct {
 	ID   string `json:"id" yaml:"id"`
 	Name string `json:"name" yaml:"name"`
 
-	heldBy `yaml:",inline"`
+	platform.Held `yaml:",inline"`
 }
 
 // newRuleCmd builds the `rule` group of a phase.
@@ -121,7 +121,7 @@ takes: save it, edit it and write it back.`,
 			if err != nil {
 				return s.rulesError(ctx, rt, ph, nil, err)
 			}
-			out := rulesList{Zone: rulesZone{ID: s.z.ID, Name: s.name(), heldBy: heldByOf(s.at)}, Phase: ph.Phase, Rules: cleanRules(rs)}
+			out := rulesList{Zone: rulesZone{ID: s.z.ID, Name: s.name(), Held: s.at.Held()}, Phase: ph.Phase, Rules: cleanRules(rs)}
 			if rs != nil {
 				out.RulesetID = rs.ID
 			}

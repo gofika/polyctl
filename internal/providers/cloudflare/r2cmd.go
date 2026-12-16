@@ -450,9 +450,9 @@ type r2DomainView struct {
 
 // r2DomainResult is one custom domain with its bucket and where that is.
 type r2DomainResult struct {
-	heldBy       `yaml:",inline"`
-	Bucket       string `json:"bucket" yaml:"bucket"`
-	r2DomainView `yaml:",inline"`
+	platform.Held `yaml:",inline"`
+	Bucket        string `json:"bucket" yaml:"bucket"`
+	r2DomainView  `yaml:",inline"`
 }
 
 type r2DomainListResult struct {
@@ -909,7 +909,7 @@ pending or initializing is normal right after binding.`,
 			if err != nil {
 				return err
 			}
-			v := r2DomainResult{heldBy: heldByOf(a.at), Bucket: bucket, r2DomainView: viewOf(*d, zoneNamesOf(ctx, rt, a.profile))}
+			v := r2DomainResult{Held: a.at.Held(), Bucket: bucket, r2DomainView: viewOf(*d, zoneNamesOf(ctx, rt, a.profile))}
 			return rt.Render(v, func() output.Grid {
 				return output.KV("domain", v.Domain, "bucket", bucket, "profile", a.profile, "enabled", fmt.Sprint(v.Enabled),
 					"zone", v.zoneLabel(), "zone_id", dash(v.ZoneID), "min_tls", v.minTLSLabel(),

@@ -24,12 +24,12 @@ var foundationPollInterval = 5 * time.Second
 
 // settingRow is the json / yaml shape of one setting.
 type settingRow struct {
-	ID         string `json:"id" yaml:"id"`
-	Value      any    `json:"value" yaml:"value"`
-	Editable   bool   `json:"editable" yaml:"editable"`
-	ModifiedOn string `json:"modified_on" yaml:"modified_on"`
-	Zone       string `json:"zone" yaml:"zone"`
-	heldBy     `yaml:",inline"`
+	ID            string `json:"id" yaml:"id"`
+	Value         any    `json:"value" yaml:"value"`
+	Editable      bool   `json:"editable" yaml:"editable"`
+	ModifiedOn    string `json:"modified_on" yaml:"modified_on"`
+	Zone          string `json:"zone" yaml:"zone"`
+	platform.Held `yaml:",inline"`
 	// NameserversType is set for foundation_dns only: the nameservers.type
 	// of the zone's DNS settings, such as cloudflare.advanced.
 	NameserversType string `json:"nameservers_type,omitempty" yaml:"nameservers_type,omitempty"`
@@ -60,7 +60,7 @@ func noteCustomNS(rt *app.Runtime, s *zoneScope, cur *zoneSetting) {
 func settingRows(s *zoneScope, settings []zoneSetting) []settingRow {
 	out := make([]settingRow, 0, len(settings))
 	for _, v := range settings {
-		out = append(out, settingRow{ID: v.ID, Value: v.Value, Editable: v.Editable, ModifiedOn: v.ModifiedOn, Zone: s.name(), heldBy: heldByOf(s.at), NameserversType: v.NSType})
+		out = append(out, settingRow{ID: v.ID, Value: v.Value, Editable: v.Editable, ModifiedOn: v.ModifiedOn, Zone: s.name(), Held: s.at.Held(), NameserversType: v.NSType})
 	}
 	return out
 }

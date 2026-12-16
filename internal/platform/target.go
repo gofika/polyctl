@@ -116,3 +116,18 @@ func (o Owner) Full() string {
 	}
 	return o.Name + " (" + o.ID + ")"
 }
+
+// Held is the part of the json and yaml of a command that says which login
+// and which account (or project) of it the thing was read or changed
+// through. A result type embeds it, with `yaml:",inline"`.
+type Held struct {
+	Profile     string `json:"profile" yaml:"profile"`
+	Project     string `json:"project,omitempty" yaml:"project,omitempty"`
+	Account     string `json:"account,omitempty" yaml:"account,omitempty"`
+	AccountName string `json:"account_name,omitempty" yaml:"account_name,omitempty"`
+}
+
+// Held is the login and the account of t for a result.
+func (t Target) Held() Held {
+	return Held{Profile: t.Profile, Project: t.Project, Account: t.Account, AccountName: t.AccountName}
+}
