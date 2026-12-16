@@ -61,6 +61,12 @@ func openClient(ctx context.Context, rt *app.Runtime) (*client, platform.Profile
 	return gc, p, nil
 }
 
+// at is the place of domain, "" for the account as a whole: the login and
+// its GoDaddy account.
+func at(ctx context.Context, rt *app.Runtime, profile, domain string) platform.Target {
+	return rt.Locate(ctx, platform.Target{Platform: platform.GoDaddy, Profile: profile, Domain: domain})
+}
+
 // ---- domain ----
 
 func newDomainCmd(rt *app.Runtime) *cobra.Command {
@@ -89,7 +95,8 @@ their transfer lock and their automatic renewal.`),
 }
 
 type domainResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Domains []platform.Domain `json:"domains" yaml:"domains"`
 }
@@ -97,6 +104,19 @@ type domainResult struct {
 // ListRows gives the rows of the list (output.Listed): a list prints
 // them, each with its profile and the other fields of the result.
 func (r domainResult) ListRows() any { return r.Domains }
+
+// domainDetail is one domain with the login and the account it is in.
+type domainDetail struct {
+	*platform.Domain `yaml:",inline"`
+	platform.Held    `yaml:",inline"`
+}
+
+// nameserversResult is the output of domain ns get and domain ns set.
+type nameserversResult struct {
+	Domain        string   `json:"domain" yaml:"domain"`
+	Nameservers   []string `json:"nameservers" yaml:"nameservers"`
+	platform.Held `yaml:",inline"`
+}
 
 func domainGrid(domains []platform.Domain) output.Grid {
 	g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains",
@@ -184,8 +204,9 @@ nameservers.`,
 				domains = append(domains, d)
 			}
 			sort.Slice(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
-			rt.Infof("%s via godaddy/%s%s", output.Count(len(domains), "domain", "domains"), name, cacheNote(cached))
-			return rt.Render(domainResult{Profile: name, Cached: cached, Domains: domains}, func() output.Grid { return domainGrid(domains) })
+			place := at(cmd.Context(), rt, name, "")
+			rt.Infof("%s %s%s", output.Count(len(domains), "domain", "domains"), place.Via(), cacheNote(cached))
+			return rt.Render(domainResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid { return domainGrid(domains) })
 		}),
 	}
 	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only list domains with these statuses, comma-separated: ACTIVE,EXPIRED")
@@ -230,7 +251,7 @@ func loadDomain(ctx context.Context, rt *app.Runtime, name string) (*platform.Do
 			return nil, profile, false, err
 		}
 		if rt.Flags.Offline {
-			return nil, profile, false, fmt.Errorf("%w: domain %s is not in the local inventory", platform.ErrNotFound, name)
+			return nil, profile, false, fmt.Errorf("%w: domain %s is not in the local inventory of %s", platform.ErrNotFound, name, at(ctx, rt, profile, name))
 		}
 	}
 	c, _, err := rt.Open(ctx, profile, platform.GoDaddy)
@@ -307,8 +328,9 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("domain %s via godaddy/%s%s", d.Name, profile, cacheNote(cached))
-			return rt.Render(d, func() output.Grid { return domainKV(d) })
+			place := at(cmd.Context(), rt, profile, d.Name)
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), cacheNote(cached))
+			return rt.Render(domainDetail{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -339,8 +361,9 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rt.Infof("domain %s via godaddy/%s%s", d.Name, profile, cacheNote(cached))
-			return rt.Render(map[string]any{"domain": d.Name, "nameservers": d.Nameservers}, func() output.Grid { return nsGrid(d.Nameservers) })
+			place := at(cmd.Context(), rt, profile, d.Name)
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), cacheNote(cached))
+			return rt.Render(nameserversResult{Domain: d.Name, Nameservers: d.Nameservers, Held: place.Held()}, func() output.Grid { return nsGrid(d.Nameservers) })
 		},
 	}
 }
@@ -381,7 +404,8 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			name := platform.NormalizeDomain(args[0])
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.GoDaddy, Profile: p.Name, Domain: name}, app.NameserverChange(name, ns)); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, name)
+			if done, err := rt.WouldWrite(place, app.NameserverChange(name, ns)); done || err != nil {
 				return err
 			}
 			if err := c.SetNameservers(cmd.Context(), name, ns); err != nil {
@@ -391,8 +415,8 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 			if len(d.Nameservers) == 0 {
 				d.Nameservers = ns
 			}
-			rt.Infof("nameservers of %s updated via godaddy/%s", name, p.Name)
-			return rt.Render(map[string]any{"domain": d.Name, "nameservers": d.Nameservers}, func() output.Grid { return nsGrid(d.Nameservers) })
+			rt.Infof("nameservers of %s set to %s %s", name, strings.Join(ns, ","), place.Via())
+			return rt.Render(nameserversResult{Domain: d.Name, Nameservers: d.Nameservers, Held: place.Held()}, func() output.Grid { return nsGrid(d.Nameservers) })
 		},
 	}
 	return cmd
@@ -425,7 +449,8 @@ func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
 				return err
 			}
 			name := platform.NormalizeDomain(args[0])
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.GoDaddy, Profile: p.Name, Domain: name}, app.ResourceChange("domain", name+"/lock", platform.Updated, fmt.Sprintf("locked=%v", lock))); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, name)
+			if done, err := rt.WouldWrite(place, app.ResourceChange("domain", name+"/lock", platform.Updated, fmt.Sprintf("locked=%v", lock))); done || err != nil {
 				return err
 			}
 			if err := c.SetLocked(cmd.Context(), name, lock); err != nil {
@@ -435,8 +460,8 @@ func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
 			if d.Locked == nil {
 				d.Locked = &lock
 			}
-			rt.Infof("transfer lock of %s set to %v via godaddy/%s", name, lock, p.Name)
-			return rt.Render(d, func() output.Grid { return domainKV(d) })
+			rt.Infof("transfer lock of %s set to %v %s", name, lock, place.Via())
+			return rt.Render(domainDetail{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -483,7 +508,8 @@ func newDomainAutoRenewCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			name := platform.NormalizeDomain(args[0])
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.GoDaddy, Profile: p.Name, Domain: name}, app.ResourceChange("domain", name+"/autorenew", platform.Updated, fmt.Sprintf("autorenew=%v", on))); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, name)
+			if done, err := rt.WouldWrite(place, app.ResourceChange("domain", name+"/autorenew", platform.Updated, fmt.Sprintf("autorenew=%v", on))); done || err != nil {
 				return err
 			}
 			if err := c.SetAutoRenew(cmd.Context(), name, on); err != nil {
@@ -493,8 +519,8 @@ func newDomainAutoRenewCmd(rt *app.Runtime) *cobra.Command {
 			if d.AutoRenew == nil {
 				d.AutoRenew = &on
 			}
-			rt.Infof("auto-renew of %s set to %v via godaddy/%s", name, on, p.Name)
-			return rt.Render(d, func() output.Grid { return domainKV(d) })
+			rt.Infof("auto-renew of %s set to %v %s", name, on, place.Via())
+			return rt.Render(domainDetail{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
 		},
 	}
 }
@@ -574,7 +600,8 @@ state, use "polyctl dns".`),
 }
 
 type dnsResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Zone    string            `json:"zone" yaml:"zone"`
 	Cached  bool              `json:"cached" yaml:"cached"`
 	Records []platform.Record `json:"records" yaml:"records"`
@@ -684,8 +711,9 @@ type.`,
 				}
 				return recs[i].Value < recs[j].Value
 			})
-			rt.Infof("zone %s via godaddy/%s%s", zone, profile, cacheNote(cached))
-			return rt.Render(dnsResult{Profile: profile, Zone: zone, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			place := at(cmd.Context(), rt, profile, zone)
+			rt.Infof("zone %s %s%s", zone, place.Via(), cacheNote(cached))
+			return rt.Render(dnsResult{Held: place.Held(), Zone: zone, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
@@ -747,7 +775,8 @@ kept: to replace them, use "polyctl godaddy dns upsert".`,
 				return err
 			}
 			rec := buildRecord(zone, in.Name, checked[0], ttl)
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.GoDaddy, Profile: p.Name, Domain: zone}, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Created, Detail: rec.Value}); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, zone)
+			if done, err := rt.WouldWrite(place, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Created, Detail: rec.Value}); done || err != nil {
 				return err
 			}
 			out, err := c.CreateRecord(cmd.Context(), zone, rec)
@@ -755,8 +784,8 @@ kept: to replace them, use "polyctl godaddy dns upsert".`,
 				return err
 			}
 			refreshZoneCache(cmd.Context(), rt, c, p.Name, zone)
-			rt.Infof("added %s %s -> %s via godaddy/%s", out.Name, out.Type, out.Value, p.Name)
-			return rt.Render(dnsResult{Profile: p.Name, Zone: zone, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
+			rt.Infof("added %s %s -> %s %s", out.Name, out.Type, out.Value, place.Via())
+			return rt.Render(dnsResult{Held: place.Held(), Zone: zone, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
 		},
 	}
 	app.FormerRecordFlags(cmd, false)
@@ -829,7 +858,8 @@ use "polyctl godaddy dns add".`,
 			for _, v := range checked {
 				recs = append(recs, buildRecord(zone, rel, v, ttl))
 			}
-			if done, err := rt.WouldWrite(platform.Target{Platform: platform.GoDaddy, Profile: p.Name, Domain: zone}, platform.Change{Resource: app.RecordResource(platform.FQDN(rel, zone), typ), Action: platform.Updated, Detail: "set to " + strings.Join(values, ",")}); done || err != nil {
+			place := at(cmd.Context(), rt, p.Name, zone)
+			if done, err := rt.WouldWrite(place, platform.Change{Resource: app.RecordResource(platform.FQDN(rel, zone), typ), Action: platform.Updated, Detail: "set to " + strings.Join(values, ",")}); done || err != nil {
 				return err
 			}
 			out, err := c.ReplaceRecords(cmd.Context(), zone, typ, rel, recs)
@@ -837,8 +867,8 @@ use "polyctl godaddy dns add".`,
 				return err
 			}
 			refreshZoneCache(cmd.Context(), rt, c, p.Name, zone)
-			rt.Infof("upserted %s %s with %d record(s) via godaddy/%s", platform.FQDN(rel, zone), strings.ToUpper(typ), len(out), p.Name)
-			return rt.Render(dnsResult{Profile: p.Name, Zone: zone, Records: out}, func() output.Grid { return recordGrid(out) })
+			rt.Infof("set %s %s to %s %s", platform.FQDN(rel, zone), strings.ToUpper(typ), strings.Join(values, ", "), place.Via())
+			return rt.Render(dnsResult{Held: place.Held(), Zone: zone, Records: out}, func() output.Grid { return recordGrid(out) })
 		},
 	}
 	app.FormerRecordFlags(cmd, true)
@@ -856,7 +886,8 @@ var deleteForm = app.RecordTargetForm{FormerFlags: []string{"name", "type"}, For
 // deleted, and the name and the type when they are those of one record set
 // (as the command printed them when it deleted a record set as a whole).
 type deleteResult struct {
-	Profile string            `json:"profile" yaml:"profile"`
+	platform.Held `yaml:",inline"`
+
 	Zone    string            `json:"zone" yaml:"zone"`
 	Type    string            `json:"type,omitempty" yaml:"type,omitempty"`
 	Name    string            `json:"name,omitempty" yaml:"name,omitempty"`
@@ -913,13 +944,14 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			del := app.RecordsDelete{Target: platform.Target{Platform: platform.GoDaddy, Profile: p.Name, Domain: domain},
+			place := at(cmd.Context(), rt, p.Name, domain)
+			del := app.RecordsDelete{Target: place,
 				Zone: zone, DNS: c, Records: chosen.Records, Grid: recordGrid, Exact: sel.Exact(chosen)}
 			if done, err := rt.DeleteRecords(cmd.Context(), del); !done || err != nil {
 				return err
 			}
 			refreshZoneCache(cmd.Context(), rt, c, p.Name, domain)
-			res := deleteResult{Profile: p.Name, Zone: domain, Records: chosen.Records}
+			res := deleteResult{Held: place.Held(), Zone: domain, Records: chosen.Records}
 			for _, r := range chosen.Records {
 				res.Deleted = append(res.Deleted, r.ID)
 			}
