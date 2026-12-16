@@ -415,7 +415,7 @@ func sshKeyListCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 			for _, e := range entries {
 				rows = append(rows, s.row(e))
 			}
-			title := output.Count(len(rows), "key", "keys") + " of instance " + s.inst.label()
+			title := output.Count(len(rows), "key", "keys") + " of instance " + s.inst.label() + rt.Via(s.inst.Target)
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				// USER and SOURCE say where a key is kept: with one user
 				// and one place they go into the heading. MARKS is the
@@ -702,12 +702,13 @@ func sshKeyRemoveCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 				}
 			}
 			if deletes > 0 && !rt.DryRun() {
+				rt.Infof("removing %s from instance %s%s:", output.Count(deletes, "SSH key", "SSH keys"), s.inst.label(), rt.Via(s.inst.Target))
 				for _, st := range steps {
 					if st.Action == platform.Deleted {
 						rt.Infof("  %s  %s", st.Resource, st.Desc)
 					}
 				}
-				ok, err := rt.Confirm(ctx, fmt.Sprintf("Remove %d SSH key(s) from instance %s?", deletes, s.inst.label()), false)
+				ok, err := rt.Confirm(ctx, fmt.Sprintf("Remove %s from instance %s?", output.Count(deletes, "SSH key", "SSH keys"), s.inst.label()), false)
 				if err != nil {
 					return err
 				}
@@ -1113,6 +1114,7 @@ func (sc SSHKeyCommand) open(ctx context.Context, rt *Runtime, f *sshKeyFlags, a
 	if err != nil {
 		return nil, err
 	}
+	inst.Target = rt.Locate(ctx, inst.Target)
 	s := &sshKeySession{rt: rt, sc: sc, inst: inst}
 	defer func() {
 		// The caller closes an opened session; a failed one releases the

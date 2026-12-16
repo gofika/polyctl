@@ -407,7 +407,7 @@ func TestSSHKeyEscapesComments(t *testing.T) {
 	// The keys differ in comment and mark, and share the user and the
 	// file; the mark of a key stays in its row.
 	if head := strings.Join(strings.Fields(strings.SplitN(out, "\n", 2)[0]), " "); head != "TYPE FINGERPRINT COMMENT MARKS" ||
-		!strings.Contains(out, "  in use\n") || !strings.Contains(r.h.stderr.String(), "2 keys of instance web-1 (i-1), user ec2-user, source authorized_keys\n") {
+		!strings.Contains(out, "  in use\n") || !strings.Contains(r.h.stderr.String(), "2 keys of instance web-1 (i-1) via namecom/a, region r1, user ec2-user, source authorized_keys\n") {
 		t.Errorf("list %q / %q", out, r.h.stderr.String())
 	}
 	if strings.ContainsAny(out, "\x1b\x07\b") || !strings.Contains(out, `x\x1b]52;c;aGk=\x07\x1b[2K\x08renamed`) {
