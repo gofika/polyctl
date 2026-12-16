@@ -558,6 +558,9 @@ func RecordUpdateNote(p ID, old, updated Record) string {
 		return strconv.Itoa(*r.Priority)
 	}
 	add("priority", prio(old), prio(updated))
+	if p == Cloudflare && updated.TTL == 0 {
+		updated.TTL = 1 // Cloudflare stores 0 as 1 (automatic)
+	}
 	add("ttl", TTLLabel(p, old), TTLLabel(p, updated))
 	if p == Cloudflare {
 		proxied := func(r Record) string { return strconv.FormatBool(r.Proxied != nil && *r.Proxied) }
