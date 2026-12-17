@@ -258,7 +258,7 @@ func computeDetachDiskCmd(rt *app.Runtime) *cobra.Command {
 			`Detach a persistent disk from an instance. The disk keeps its data, can
 be attached again, and is not deleted with the instance. A disk that is
 not attached to the instance is reported unchanged.`,
-			fmt.Sprintf(attachArgsHelp, ", or its device name on the instance"),
+			fmt.Sprintf(attachArgsHelp, ", else its device name on the instance"),
 			`A boot disk is detached from a stopped instance only, and the instance
 does not start until it has a boot disk again ("attach-disk --boot").`,
 			confirmHelp(`  The disk is shown, and you confirm. Unmount it inside a running
@@ -291,11 +291,7 @@ does not start until it has a boot disk again ("attach-disk --boot").`,
 				if err := checkComputeName(ref, "<disk>"); err != nil {
 					return err
 				}
-				for _, x := range l.inst.Disks {
-					if x != nil && (lastSegment(x.Source) == ref || x.DeviceName == ref) {
-						ad = x
-					}
-				}
+				ad = attachedByRef(l.inst, ref)
 			}
 			if ad == nil {
 				d, err := l.c.disk(ctx, l.zone, ref)
@@ -354,6 +350,23 @@ does not start until it has a boot disk again ("attach-disk --boot").`,
 	cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
+}
+
+// attachedByRef is the disk the instance holds that is called ref, else
+// the one whose device name is ref (a disk may be called as the device of
+// another); nil for none.
+func attachedByRef(in *compute.Instance, ref string) *compute.AttachedDisk {
+	var byDevice *compute.AttachedDisk
+	for _, ad := range in.Disks {
+		switch {
+		case ad == nil:
+		case lastSegment(ad.Source) == ref:
+			return ad
+		case ad.DeviceName == ref && byDevice == nil:
+			byDevice = ad
+		}
+	}
+	return byDevice
 }
 
 // pickAttached asks which disk of the instance of l a command means, on a
