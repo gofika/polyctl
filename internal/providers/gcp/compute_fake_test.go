@@ -95,6 +95,9 @@ type fakeCompute struct {
 	lbParts *lbParts
 	// agent emulates the Windows guest agent (winlogin_test.go).
 	agent *fakeAgent
+	// console holds the serial ports other than the agent's, by instance
+	// self link and port ("<link>#1").
+	console map[string]*fakeConsole
 	// unreachable is a scope ("zones/x", "regions/x") every aggregated list
 	// cannot reach. With returnPartialSuccess=true the list names it in
 	// unreachables; without, or with unreachableWarning, the scope's entry
@@ -985,6 +988,12 @@ func (h *gcpHarness) addProfile() {
 // this run.
 func (h *gcpHarness) run(args ...string) error {
 	h.t.Helper()
+	return h.runContext(context.Background(), args...)
+}
+
+// runContext is run under ctx: a test cancels it for a Ctrl-C.
+func (h *gcpHarness) runContext(ctx context.Context, args ...string) error {
+	h.t.Helper()
 	h.rt.Flags.Yes = false
 	var kept []string
 	for _, a := range args {
@@ -1005,7 +1014,7 @@ func (h *gcpHarness) run(args ...string) error {
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
-	return cmd.ExecuteContext(context.Background())
+	return cmd.ExecuteContext(ctx)
 }
 
 func (h *gcpHarness) jsonOut(v any) {

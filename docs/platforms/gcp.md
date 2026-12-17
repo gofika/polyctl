@@ -151,6 +151,7 @@ gcp compute instance detach-disk <name|id> <disk|device> [--zone <z>] [--yes]
 gcp compute instance metadata list <name|id> | get <name|id> <key> [--zone <z>]
 gcp compute instance metadata set <name|id> [<key>=<value>...] [--from-file <key>=<path>]... [--zone <z>]
 gcp compute instance metadata remove <name|id> <key|pattern>... [--zone <z>] [--yes]
+gcp compute instance serial-output <name|id> [--port 1] [--start <byte>] [--follow] [--zone <z>]
 
 gcp compute disk list [--zone <z>] | get <disk> [--zone <z>]
 gcp compute disk create <name> --zone <z> [--os <os> [--os-version <v>] [--arch x86_64|arm64] | --image <path> | --from-snapshot <snapshot>] [--size <GB>] [--type pd-balanced]
@@ -199,7 +200,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 ### Finding an instance
 
-`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `password`, `ssh-key` and `access` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
+`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `serial-output`, `password`, `ssh-key` and `access` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
 
 - One name in several zones, projects or accounts: on a terminal polyctl asks which instance is meant (the list shows id, status, zone, addresses, project and account). In the non-interactive flow it is exit code 5; the error lists the candidates and names what chooses: `--project`, `--zone`, `--profile` (those that differ) or the instance id.
 - `--zone` pins the instance: only an instance in that zone is used (instance names are unique only within a zone). It also finds an instance the inventory does not know. A name held only in other zones is exit code 4, and the error names those zones.
@@ -298,9 +299,23 @@ polyctl gcp compute instance metadata remove lua-work windows-keys 'windows-star
 - `list <name|id>` shows the items of the instance's own metadata (not those of the project) with their size and the first line of the value; `-o json` gives every value whole.
 - `get <name|id> <key>` prints one value as it is, for scripts, with a newline added when it does not end with one. On a terminal its control characters are escaped; redirected to a file, its bytes are kept. A key the instance does not have is exit code 4. On a terminal, without `<key>`, the item is chosen from a list.
 - `set <name|id>` writes `<key>=<value>` arguments (a value may hold `=`) and `--from-file <key>=<path>` files (repeatable, `~` expanded), on a running or stopped instance. Every other item is kept: the metadata is sent back with its fingerprint, and read again and retried once when it changed meanwhile, as for [SSH keys](#ssh-keys). A value that is set already is `unchanged`; when all are, nothing is written. A key is letters, digits, `-` and `_`, at most 128 characters, and a value holds at most 256 KB; a key given twice is exit code 2. `ssh-keys` and `sshKeys` are written by `ssh-key add`, `windows-keys` by `password --reset`: `set` refuses them (exit code 2). On a terminal, without a value, one key and value are asked.
-- A startup script runs at every boot: `startup-script` on Linux, `windows-startup-script-ps1` on Windows. `set` warns when the key is the one of the other system, and on a running instance notes that `instance reboot` runs the script now.
+- A startup script runs at every boot: `startup-script` on Linux, `windows-startup-script-ps1` on Windows. `set` warns when the key is the one of the other system, and on a running instance notes that `instance reboot` runs the script now. What the script prints shows up on the console: [serial-output](#serial-output).
 - `remove <name|id> <key>...` takes keys and patterns with `*` and `?` (quote them for the shell). It lists the items that match with their size and asks for confirmation (`--yes` in scripts). A key that matches nothing is skipped; nothing to remove is exit code 0. Any item can be removed, `ssh-keys` and `windows-keys` included. On a terminal, without `<key>`, the items are ticked in a list.
 - IAM: `compute.instances.get` and `compute.instances.setMetadata`, in `roles/compute.instanceAdmin.v1`.
+
+### serial-output
+
+```sh
+polyctl gcp compute instance serial-output lua-work
+polyctl gcp compute instance serial-output lua-work --follow
+polyctl gcp compute instance serial-output lua-work --start -4096 > console.log
+```
+
+- `serial-output <name|id>` prints what a running instance wrote to a serial port (`getSerialPortOutput`): `--port 1`, the default, is the console, with the boot and the startup scripts, so you can see whether a script ran without logging in. Port 4 is the one the Windows guest agent answers on.
+- A port keeps the last 1 MB. `--start <byte>` starts from a byte of the output, and a negative one counts back from the end (`--start -4096`: the last 4 KB). A note on stderr says which `--start` reads on from there, and another when the output before the requested byte is gone.
+- `--follow` reads the port every 2 seconds and prints what comes, until Ctrl-C or until the instance stops, both exit code 0. It prints text: with `-o json` or `-o yaml` it is exit code 2.
+- On a terminal the console's colours, cursor moves and carriage returns are left out and other control characters escaped; redirected to a file or a pipe, the output is written as it is. `-o json` prints one read: `contents`, with `start` and `next` (the `--start` of the next read).
+- The output can be read only while the instance runs: a read of a stopped instance fails, and the error names its status. IAM: `compute.instances.getSerialPortOutput`, in `roles/compute.instanceAdmin.v1`.
 
 ### Machine sizes
 

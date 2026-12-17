@@ -146,8 +146,8 @@ func (f *fakeCompute) handleAgent(w http.ResponseWriter, r *http.Request, in *co
 		}
 		writeJSONStatus(w, 200, f.op("setMetadata", in.SelfLink))
 	case "serialPort":
-		if r.URL.Query().Get("port") != "4" {
-			apiError(w, fakeErr{400, "invalid", "unexpected port " + r.URL.Query().Get("port")})
+		if port := r.URL.Query().Get("port"); port != "4" {
+			f.handleConsole(w, r, in, port)
 			return
 		}
 		a.reads++
