@@ -385,7 +385,7 @@ polyctl gcp compute instance reinstall web-1 --image projects/my-images/global/i
   1. the temporary IPs made static, when that is asked for (see IPs below);
   2. the new disk created;
   3. a running instance stopped;
-  4. with `--snapshot`, a snapshot of the old boot disk and of each disk `--detach-data-disks` detaches, taken while the instance is stopped and named as [snapshot create](#snapshots) names them;
+  4. with `--snapshot`, a snapshot of the old boot disk and of each disk `--detach-data-disks` detaches, taken while the instance is stopped and named as [snapshot create](#snapshots) names them (`-2` after the time when two long disk names are cut alike);
   5. with `--detach-data-disks`, the other persistent disks detached, then the old boot disk;
   6. the new disk attached as the boot disk;
   7. SSH keys and the `--startup-script-file` written into the metadata;

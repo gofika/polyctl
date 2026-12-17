@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -196,13 +197,25 @@ func (c *client) deleteSnapshot(ctx context.Context, name string, wait bool) err
 
 // snapshotName is the default name of a snapshot of disk: the name of the
 // disk and the UTC time, data-1-20261218-030405, the name of the disk cut
-// so that the whole fits in 63 characters.
-func snapshotName(disk string) string {
+// so that the whole fits in 63 characters. A name in taken gets -2, -3, ...
+// after the time: two long disk names may be cut alike.
+func snapshotName(disk string, taken ...string) string {
 	stamp := "-" + instanceClock.Now().UTC().Format("20060102-150405")
-	if limit := 63 - len(stamp); len(disk) > limit {
-		disk = strings.TrimRight(disk[:limit], "-")
+	name := withSuffix(disk, stamp)
+	for n := 2; slices.Contains(taken, name); n++ {
+		name = withSuffix(disk, stamp+"-"+strconv.Itoa(n))
 	}
-	return disk + stamp
+	return name
+}
+
+// withSuffix is name followed by suffix, name cut (and the "-" it then
+// ends with dropped) so that the whole fits in the 63 characters of a
+// resource name.
+func withSuffix(name, suffix string) string {
+	if limit := 63 - len(suffix); len(name) > limit {
+		name = strings.TrimRight(name[:limit], "-")
+	}
+	return name + suffix
 }
 
 // storedSize writes the bytes a snapshot stores: 512MB, 3.2GB; "" for 0.

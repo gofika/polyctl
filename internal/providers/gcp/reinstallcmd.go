@@ -385,11 +385,7 @@ func newBootDiskName(ctx context.Context, c *client, zone, instance string) (str
 	now := instanceClock.Now().UTC()
 	var tried []string
 	for _, suffix := range []string{"-boot", "-boot-" + now.Format("20060102"), "-boot-" + now.Format("20060102-150405")} {
-		name := instance
-		if limit := 63 - len(suffix); len(name) > limit {
-			name = strings.TrimRight(name[:limit], "-")
-		}
-		name += suffix
+		name := withSuffix(instance, suffix)
 		_, err := c.disk(ctx, zone, name)
 		if errors.Is(err, platform.ErrNotFound) {
 			return name, nil
@@ -734,7 +730,7 @@ func (r *reinstall) addMetadata(key, detail string, edit func(md *compute.Metada
 // stopped, and waits until the snapshot is READY.
 func (r *reinstall) addSnapshot(disk string, sizeGB int64, what string) {
 	l := r.l
-	name := snapshotName(disk)
+	name := snapshotName(disk, r.snapOrder...)
 	r.snaps[disk] = name
 	r.snapOrder = append(r.snapOrder, name)
 	desc := fmt.Sprintf("of disk %s (%dGB), %s", disk, sizeGB, what)

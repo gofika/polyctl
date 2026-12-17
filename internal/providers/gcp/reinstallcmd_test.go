@@ -179,6 +179,36 @@ func TestReinstallDryRun(t *testing.T) {
 	}
 }
 
+// Two long disk names that are cut alike get two snapshot names.
+func TestReinstallSnapshotNames(t *testing.T) {
+	h := reinstallHarness(t, app.Flags{})
+	long := strings.Repeat("d", 50)
+	h.gce.mu.Lock()
+	in := h.gce.instances["proj/us-central1-a/lua-work"]
+	for _, n := range []string{"1", "2"} {
+		in.Disks = append(in.Disks, &compute.AttachedDisk{Type: "PERSISTENT", DeviceName: "data-" + n, Mode: "READ_WRITE",
+			Source: apiBase + "projects/proj/zones/us-central1-a/disks/" + long + "-" + n})
+	}
+	h.gce.mu.Unlock()
+	for _, n := range []string{"1", "2"} {
+		h.gce.addDisk("us-central1-a", &compute.Disk{Name: long + "-" + n, SizeGb: 10})
+	}
+	if err := h.runDry("compute", "instance", "reinstall", "lua-work", "--os", "debian", "--detach-data-disks", "--snapshot"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	var snaps []string
+	for _, r := range rows(h.report()) {
+		if s, ok := strings.CutPrefix(r, "snapshot/"); ok {
+			snaps = append(snaps, strings.Fields(s)[0])
+		}
+	}
+	want := []string{"lua-work-boot-20260101-000000", "lua-work-disk-20260101-000000",
+		strings.Repeat("d", 47) + "-20260101-000000", strings.Repeat("d", 45) + "-20260101-000000-2"}
+	if !slices.Equal(snaps, want) {
+		t.Errorf("snapshots = %v", snaps)
+	}
+}
+
 // A new boot disk that cannot be attached: the old disks go back, the
 // instance runs again, the new disk is kept, and the keys of Windows stay.
 func TestReinstallRollbackAttach(t *testing.T) {
