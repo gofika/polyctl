@@ -188,18 +188,8 @@ func matchAnswer(text, modulus string) *agentAnswer {
 // license of the windows-cloud project or the WINDOWS guest OS feature.
 func instanceWindows(in *compute.Instance) bool {
 	for _, d := range in.Disks {
-		if d == nil || !d.Boot {
-			continue
-		}
-		for _, l := range d.Licenses {
-			if strings.Contains(l, "projects/"+osImageProjects["windows"]+"/") {
-				return true
-			}
-		}
-		for _, f := range d.GuestOsFeatures {
-			if f != nil && strings.EqualFold(f.Type, "WINDOWS") {
-				return true
-			}
+		if d != nil && d.Boot && windowsLicensed(d.Licenses, d.GuestOsFeatures) {
+			return true
 		}
 	}
 	return false

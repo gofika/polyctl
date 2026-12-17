@@ -49,6 +49,7 @@ type fakeCompute struct {
 	instances    map[string]*compute.Instance // project/zone/name
 	addresses    map[string]*compute.Address  // project/region/name
 	disks        map[string]*compute.Disk     // project/zone/name
+	snapshots    map[string]*compute.Snapshot // project/name
 	images       map[string][]*compute.Image  // image project
 	machineTypes map[string]bool              // zone/type
 	// machineArch is the Architecture the fake reports for a machine type
@@ -110,7 +111,7 @@ type fakeCompute struct {
 func newFakeCompute(t *testing.T) *fakeCompute {
 	f := &fakeCompute{t: t,
 		instances: map[string]*compute.Instance{}, addresses: map[string]*compute.Address{}, disks: map[string]*compute.Disk{},
-		images: map[string][]*compute.Image{}, machineTypes: map[string]bool{}, machineArch: map[string]string{}, machineDeprecated: map[string]string{}, networks: map[string]*compute.Network{},
+		snapshots: map[string]*compute.Snapshot{}, images: map[string][]*compute.Image{}, machineTypes: map[string]bool{}, machineArch: map[string]string{}, machineDeprecated: map[string]string{}, networks: map[string]*compute.Network{},
 		subnets: map[string][]*compute.Subnetwork{}, projectMeta: map[string]*compute.Metadata{}, ops: map[string]*compute.Operation{},
 		firewalls: map[string]*compute.Firewall{}, busy: map[string]string{},
 		fail: map[string]fakeErr{}, opFail: map[string]compute.OperationErrorErrors{}, stuck: map[string]string{},
@@ -174,7 +175,7 @@ func (f *fakeCompute) writes() []string {
 			parts := strings.Split(strings.Trim(path, "/"), "/")
 			tail := path
 			for i, p := range parts {
-				if p == "instances" || p == "addresses" {
+				if p == "instances" || p == "addresses" || p == "disks" || p == "snapshots" {
 					tail = strings.Join(parts[i:], "/")
 					break
 				}
@@ -514,12 +515,12 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		notFound(w, "machineTypes/"+rest[3])
-	case len(rest) == 4 && rest[0] == "zones" && rest[2] == "disks":
-		if d := f.disks[project+"/"+rest[1]+"/"+rest[3]]; d != nil {
-			writeJSONStatus(w, 200, d)
-			return
-		}
-		notFound(w, "disks/"+rest[3])
+	case len(rest) >= 3 && rest[0] == "zones" && rest[2] == "disks":
+		f.handleDisks(w, r, project, rest[1], rest[3:])
+	case len(rest) == 2 && rest[0] == "aggregated" && rest[1] == "disks":
+		f.handleAggregatedDisks(w, project)
+	case len(rest) >= 2 && rest[0] == "global" && rest[1] == "snapshots":
+		f.handleSnapshots(w, r, project, rest[2:])
 	case len(rest) >= 3 && rest[0] == "zones" && rest[2] == "instances":
 		f.handleInstances(w, r, project, rest[1], rest[3:])
 	case len(rest) >= 3 && rest[0] == "regions" && rest[2] == "addresses":

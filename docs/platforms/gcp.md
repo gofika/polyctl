@@ -1,6 +1,6 @@
 # GCP
 
-Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, firewall rules, networks, SSL certificates and load balancers.
+Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks, firewall rules, networks, SSL certificates and load balancers.
 
 - [Login and permissions](#login-and-permissions)
 - [Projects](#projects)
@@ -8,6 +8,7 @@ Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, firewall rule
 - [Command summary](#command-summary)
 - [Cloud DNS](#cloud-dns)
 - [Instances](#instances)
+- [Disks and snapshots](#disks-and-snapshots)
 - [Firewall rules](#firewall-rules)
 - [Networks and subnetworks](#networks-and-subnetworks)
 - [SSL certificates](#ssl-certificates)
@@ -118,7 +119,7 @@ note: gcp/acme: skipped 2 project(s) in which an API is not enabled or billing i
 - Failures of `firewall ensure` and `load-balancer ensure` are also sent to `hooks.on_failure` (`gcp.compute.firewall.ensure.failed`, `gcp.compute.load-balancer.ensure.failed`).
 - Lists across every zone and region (instances, addresses, forwarding rules, certificates, load balancer components) ask the API for partial results. A zone or region the API cannot reach is reported as a failure of `<project>/<zone or region>`: a sync keeps that scope's inventory rows from the previous sync instead of dropping them (when the global scope of a project cannot be reached, the sync of that type fails for the project and keeps all its rows), list commands print a warning naming the scopes, and lookups that must see every scope (subnetworks, URL maps, the proxies using a certificate, `cert deploy` targets) fail with exit code 1.
 - Every command works on the enabled projects of the account, or on the project of `--project`; see [Projects](#projects). Rows and change reports name the project (`project` in JSON, a PROJECT column in tables, `target.project` in reports).
-- Inventory types: `zone`, `dns_record`, `instance`, `load_balancer`, `eip` (static addresses), `certificate`. Firewall rules, networks and subnetworks are always read live.
+- Inventory types: `zone`, `dns_record`, `instance`, `load_balancer`, `eip` (static addresses), `certificate`. Firewall rules, networks, subnetworks and disks are always read live.
 
 ## Command summary
 
@@ -145,6 +146,10 @@ gcp compute instance update <name|id> --ip-forward[=false] [--zone <z>]
 gcp compute instance password <name|id> [--zone <z>] [--reset [--user <name>] [--password-timeout 10m]]
 gcp compute instance ssh-key list|add|remove <name|id> ...     # see Instances
 gcp compute instance access <name|id> [--ip <addr>] [--zone <z>]
+
+gcp compute disk list [--zone <z>] | get <disk> [--zone <z>]
+gcp compute disk create <name> --zone <z> [--os <os> [--os-version <v>] [--arch x86_64|arm64] | --image <path> | --from-snapshot <snapshot>] [--size <GB>] [--type pd-balanced]
+gcp compute disk delete <disk> [--zone <z>] [--yes]
 
 gcp compute firewall list [--network <n>] | get <name>
 gcp compute firewall create <name> --allow <proto[:ports]>... (--source-range <cidr>... | --direction egress --destination-range <cidr>...) [...]
@@ -321,6 +326,32 @@ polyctl gcp compute instance password win-1 --reset --yes   # set a new one
 - A name whose login is stored for several instances is a pick on a terminal and exit code 5 otherwise; the candidates show the project and zone of each, and the instance id, `--project` or `--zone` chooses. The login is stored by zone and instance id, so `--project` tells the instances apart by the inventory: it leaves out an instance the inventory knows to be of another project.
 - `--reset` sets a new password on a running Windows instance (also one polyctl did not create) for the stored user, else `polyctl-admin`, or `--user`. The old password stops working, so it asks for confirmation. A Linux instance is exit code 2, a stopped one exit code 1, no answer within `--password-timeout` exit code 1.
 - **How the password is set.** Compute Engine Windows images have no password of their own, so polyctl asks the guest agent for one the way `gcloud compute reset-windows-password` does: it generates an RSA-2048 key for the request (kept in memory only), writes its public half into the `windows-keys` metadata of the instance, reads the password the agent encrypted with it from serial port 4 (every 10 seconds, up to `--password-timeout`) and decrypts it. The user is created when it does not exist, as an administrator. `--user` and `--password-timeout` need `--reset` (exit code 2 without it). A dry run generates, writes and asks nothing.
+
+## Disks and snapshots
+
+Zonal persistent disks of the enabled projects, always read live: they are not in the inventory. Regional disks, replicated in two zones, are left out of the lists and lookups.
+
+```sh
+polyctl gcp compute disk list --zone asia-east2-b
+polyctl gcp compute disk get app-prod-boot -o json
+polyctl gcp compute disk create web-2-boot --zone asia-east2-b --os debian --os-version 13
+polyctl gcp compute disk create data-2 --zone asia-east2-b --size 200 --type pd-ssd
+polyctl gcp compute disk delete app-prod-disk --yes
+```
+
+- `list` shows the disks of every enabled project, in every zone or in the zone of `--zone`: `SIZE`, `TYPE`, `STATUS`, `SYSTEM`, `IMAGE` (the source image), `USED-BY` (the instances the disk is attached to) and, for each of them, `BOOT` (it is the boot disk) and `AUTO-DELETE` (it is deleted with the instance). A zone the API cannot reach is a warning that names it; the other zones are listed.
+- `SYSTEM` is `windows` for a disk with a Windows license, else the `--os` name of the image project of its licenses or of its source image (`debian`, `ubuntu`, ...), else empty.
+- JSON and YAML: a list of `{"profile", "project", "zone", "name", "id", "size_gb", "type", "status", "system", "source_image", "source_snapshot", "licenses", "architecture", "guest_os_features", "labels", "users", "attachments", "creation_timestamp", "last_attach_timestamp", "last_detach_timestamp"}`; each attachment is `{"instance", "boot", "auto_delete", "device_name", "mode"}`. `get` prints one such object.
+- `get <disk>` adds the licenses, the guest OS features (`UEFI_COMPATIBLE`, ...), the labels and how each instance holds the disk (boot or not, auto-delete, device name, read-write or read-only).
+- **Finding a disk.** `get` and `delete` take the name and find the disk in every zone of every enabled project of every selected account. `--zone` pins the zone and `--project` the project. One name in several places is a pick on a terminal and exit code 5 otherwise, the error naming `--zone`, `--project` or `--profile`; none is exit code 4, naming where it was searched. Without `<disk>` a terminal lists the disks.
+- `create <name>` makes a disk in `--zone`, in the project of `--project`, else in the only enabled project (several: a list on a terminal, exit code 5 in scripts). The disk holds one of:
+  - `--os` (and `--os-version`): the latest public image of that system, picked as [instance create](#create) picks it, for `--arch` (`x86_64` unless given; `arm64` for an Arm instance);
+  - `--image`: that image (`projects/<p>/global/images/<name>` or `.../family/<family>`);
+  - `--from-snapshot`: a READY snapshot of the project;
+  - none of them: nothing; `--size` is then required.
+- `--size` defaults to the minimum of the image or the disk size of the snapshot; less is exit code 2. `--type` is `pd-balanced` unless given. A disk of that name in the zone is exit code 1. The command waits until the disk is ready (`--no-wait`, `--timeout`). On a terminal the zone, the name (checked as it is typed) and the content are asked: an image per system, the READY snapshots of the project newest first, or an empty disk of a size typed in.
+- `delete <disk>` refuses a disk that is attached to an instance (exit code 1, naming `instance detach-disk`). It shows the disk with its newest READY snapshot, or a warning that it has none, and asks for confirmation (`--yes` in scripts). The snapshots of the disk are kept. A disk that is being deleted already is `unchanged`. On a terminal, without `<disk>`, the detached disks are offered.
+- IAM: `compute.disks.list`, `compute.disks.get`, `compute.disks.create`, `compute.disks.delete`, `compute.images.useReadOnly` (a disk from an image), `compute.snapshots.list` and `compute.snapshots.useReadOnly` (a disk from a snapshot), and `compute.instances.list` (`list`) or `compute.instances.get` (`get`) to show how instances hold a disk; all are in `roles/compute.instanceAdmin.v1`, and the disk, image and snapshot ones in `roles/compute.storageAdmin`.
 
 ## Firewall rules
 
