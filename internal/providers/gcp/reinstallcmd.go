@@ -627,7 +627,7 @@ func (r *reinstall) ipSteps(ctx context.Context, cmd *cobra.Command) error {
 		}
 	}
 	if promote {
-		steps, err := promoteSteps(ctx, rt, l, true, true, func(s string) { rt.Infof("%s", s) })
+		steps, err := promoteSteps(ctx, rt, l, true, false, func(s string) { rt.Infof("%s", s) })
 		if err != nil {
 			return err
 		}
