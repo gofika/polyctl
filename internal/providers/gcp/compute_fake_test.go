@@ -99,9 +99,9 @@ type fakeCompute struct {
 	late    map[string]func()
 	effects []*lateEffect
 	// onRequest runs with each request, under the lock, to change the fake
-	// as a run goes on.
-	onRequest func(f *fakeCompute, method, path string)
-	seq       int
+	// as a run goes on; afterRequest once the request is answered.
+	onRequest, afterRequest func(f *fakeCompute, method, path string)
+	seq                     int
 	// lbState holds the load balancer resources (sslcert_fake_test.go).
 	lbState *lbFake
 	// lbParts holds the other load balancer components (lb_fake_test.go).
@@ -416,6 +416,9 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 	f.tickLate()
 	if f.onRequest != nil {
 		f.onRequest(f, r.Method, r.URL.Path)
+	}
+	if f.afterRequest != nil {
+		defer f.afterRequest(f, r.Method, r.URL.Path)
 	}
 	path := r.URL.Path
 	if path == "/token" {
