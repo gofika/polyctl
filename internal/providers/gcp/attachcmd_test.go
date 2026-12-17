@@ -186,3 +186,24 @@ func TestDetachDisk(t *testing.T) {
 	}
 	p.Done()
 }
+
+// A disk called as the device of another: the name wins.
+func TestDetachDiskNameFirst(t *testing.T) {
+	h := diskHarness(t, app.Flags{})
+	h.gce.addDisk("us-central1-a", &compute.Disk{Name: "data", SizeGb: 10})
+	h.gce.mu.Lock()
+	in := h.gce.instances["proj/us-central1-a/app-prod"]
+	in.Disks = slices.Insert(in.Disks, 1, &compute.AttachedDisk{Type: "PERSISTENT", DeviceName: "other", Mode: "READ_WRITE",
+		Source: apiBase + "projects/proj/zones/us-central1-a/disks/data"})
+	h.gce.mu.Unlock()
+	if err := h.run("compute", "instance", "detach-disk", "app-prod", "data", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ad := range h.gce.instance("us-central1-a", "app-prod").Disks {
+		got = append(got, lastSegment(ad.Source))
+	}
+	if !slices.Equal(got, []string{"app-prod-boot", "app-prod-disk"}) {
+		t.Errorf("disks = %v", got)
+	}
+}
