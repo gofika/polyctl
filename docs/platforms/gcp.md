@@ -141,6 +141,7 @@ gcp compute instance start|stop <name|id> [--zone <z>] [--wait] [--timeout 10m]
 gcp compute instance create <name> [flags]                      # see Instances
 gcp compute instance delete <name|id> [--zone <z>] [--release-ips] [--wait] [--timeout 10m]   # alias: terminate
 gcp compute instance resize <name|id> --machine-type <type|size> [--zone <z>] [--start[=false]] [--wait-port <n>] [--timeout 10m]
+gcp compute instance reinstall <name|id> (--os <os> [--os-version <v>] | --image <path>) [--boot-disk-size <GB>] [--disk-type <type>] [--snapshot] [--detach-data-disks] [--delete-old-boot-disk] [--promote-ips[=false]] [--startup-script-file <f>] [--ssh-key-file <f>] [--zone <z>] [--yes]
 gcp compute instance reboot <name|id|ip> [--zone <z>] [--wait] [--timeout 3m]
 gcp compute instance update <name|id> --ip-forward[=false] [--zone <z>]
 gcp compute instance password <name|id> [--zone <z>] [--reset [--user <name>] [--password-timeout 10m]]
@@ -201,7 +202,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 ### Finding an instance
 
-`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `serial-output`, `password`, `ssh-key`, `access` and `address promote` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
+`get`, `start`, `stop`, `delete`, `resize`, `reinstall`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `serial-output`, `password`, `ssh-key`, `access` and `address promote` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
 
 - One name in several zones, projects or accounts: on a terminal polyctl asks which instance is meant (the list shows id, status, zone, addresses, project and account). In the non-interactive flow it is exit code 5; the error lists the candidates and names what chooses: `--project`, `--zone`, `--profile` (those that differ) or the instance id.
 - `--zone` pins the instance: only an instance in that zone is used (instance names are unique only within a zone). It also finds an instance the inventory does not know. A name held only in other zones is exit code 4, and the error names those zones.
@@ -352,6 +353,36 @@ polyctl gcp compute instance resize web-1 --machine-type e2-standard-8 --yes
 - Making an IP static reuses an address that already holds it. When that fails for the external IP, the command stops before the instance is stopped; for the internal IP it is a warning. An address that changed anyway is reported on stderr, and `--wait-port` tries the internal IP, then the external one.
 - Each step (stop, change, start) waits, polling every 5 seconds, up to `--timeout`. A failed type change leaves the instance stopped with its old type: run the command again.
 - On a terminal, a missing instance is chosen from the inventory and a missing `--machine-type` from the machine types of the instance's zone (x86_64, current families, not deprecated, the E2 presets first), or typed as a size. In the non-interactive flow `--machine-type` is required (exit code 2).
+
+### reinstall
+
+```sh
+polyctl gcp compute instance reinstall lua-work --os debian --detach-data-disks --snapshot \
+  --startup-script-file setup.sh --ssh-key-file ~/.ssh/id_ed25519.pub --dry-run
+polyctl gcp compute instance reinstall web-1 --image projects/my-images/global/images/family/web --yes
+```
+
+- `reinstall <name|id>` installs a Linux system on an instance: a new boot disk is made from the image and takes the place of the old one. The instance is kept, and with it its internal and external IPs, network tags, machine type, service account and scopes, labels, Shielded VM settings and deletion protection. `--os` (and `--os-version`) is the latest public image of that system, picked as [create](#create) picks it for the architecture of the machine type; `--image` is an image path or family. A Windows image is exit code 7: a Windows Server instance is made with `instance create --os windows`.
+- The new disk has the minimum size of the image unless `--boot-disk-size` (smaller is exit code 2), the type of the old boot disk unless `--disk-type`, and the device name, interface and auto-delete of the old one. It is named `<name>-boot`, or `<name>-boot-<yyyymmdd>` (then with `-<hhmmss>`) when the zone has a disk of that name; `--boot-disk-name` names it. Before anything is written, the image is checked against the instance as [attach-disk --boot](#attach-disk-detach-disk) checks a disk, and UEFI support of the old and the new disk must match.
+- The steps, in this order, each waited for up to `--timeout` (a snapshot at least 30 minutes):
+  1. the temporary IPs made static, when that is asked for (see IPs below);
+  2. the new disk created;
+  3. a running instance stopped;
+  4. with `--snapshot`, a snapshot of the old boot disk and of each disk `--detach-data-disks` detaches, taken while the instance is stopped and named as [snapshot create](#snapshots) names them;
+  5. with `--detach-data-disks`, the other persistent disks detached, then the old boot disk;
+  6. the new disk attached as the boot disk;
+  7. SSH keys and the `--startup-script-file` written into the metadata;
+  8. the instance started, when it was running (`--start` starts a stopped one, `--start=false` leaves a running one stopped).
+- Once the instance runs from the new disk (or is ready to), the metadata items of Windows (`windows-keys`, `windows-startup-script-*`, `windows-shutdown-script-*`, `sysprep-specialize-script-*`) are removed, and the disks it keeps are labelled: `polyctl-old-boot-of=<instance>` on the old boot disk, `polyctl-detached-from=<instance>` on the detached ones. A label that cannot be set is a warning. The stored Windows login of the instance is removed.
+- **Rollback.** When a step fails before the instance runs from the new disk, Ctrl-C included, the instance gets back what it had: the new disk is detached, the old boot disk and the detached disks are attached again as they were, the metadata items the reinstall wrote get their old values, and an instance that was running is started. A rollback deletes nothing; the new disk is kept and the `disk delete` that removes it is printed. A rollback step that fails ends it, and the commands that finish it are printed. Either way the exit code is 1.
+- `--delete-old-boot-disk` deletes the old boot disk once the instance runs from the new one, after a snapshot of it unless `--snapshot=false`, and only when that snapshot is `READY`. A delete that fails keeps the disk (exit code 1; the new system stays).
+- **IPs.** An ephemeral external IP changes when the instance stops. On a terminal the reinstall offers to make it static first, as [address promote](#address-promote) does. In scripts a temporary external IP is exit code 2 unless `--promote-ips` makes the temporary IPs static or `--promote-ips=false` lets the external one change. An ephemeral internal IP stays with the instance through a stop: it is a note, and `--promote-ips` makes it static too.
+- **Logging in.** As for a Linux [create](#create): `--ssh-key`, `--ssh-key-file` and `defaults.gcp.ssh_keys` go into the instance's `ssh-keys` metadata, unless it or the project metadata holds them already. Without a key, the instance needs keys in its metadata, project keys it accepts, or OS Login; otherwise a terminal offers a local key and a script gets exit code 2. A `startup-script` the instance has is kept and runs on the new system; `--startup-script-file` replaces it. What it prints: [serial-output](#serial-output).
+- Data disks that stay attached are not mounted by the new system, and local SSDs stay attached.
+- Refused before anything is written: an instance of a managed instance group (change its template), an instance that is neither `RUNNING` nor `TERMINATED`, one without a zonal boot disk, and one whose boot disk is encrypted with a customer-supplied key (exit code 7). A boot disk encrypted with a Cloud KMS key is a warning: the new disk is encrypted with a Google-managed key.
+- On a terminal, a missing instance is chosen from the inventory and a missing `--os` from the systems, and the reinstall is confirmed (`--yes` in scripts). Before that, stderr shows the instance, the new disk, what happens to each disk, what is kept and the downtime. `--dry-run` lists the steps and writes nothing.
+- At the end stderr names the new boot disk, the IPs with their addresses, the network tags, and the disks and snapshots kept. With Shielded VM integrity monitoring, a note says that the boots of the new system fail the integrity baseline of the old one until a new one is learnt (`gcloud compute instances update <name> --zone <z> --shielded-learn-integrity-policy`). After a Linux system, a note says that the host keys are new (`ssh-keygen -R <ip>`). `--wait-port <n>` then waits until that TCP port accepts connections.
+- IAM: the permissions of `stop` and `start`, [attach-disk and detach-disk](#attach-disk-detach-disk), [metadata set](#metadata), [disk create and delete](#disks-and-snapshots), [snapshot create](#snapshots) and, when IPs are made static, [address promote](#address-promote); and `compute.disks.setLabels`.
 
 ### delete
 

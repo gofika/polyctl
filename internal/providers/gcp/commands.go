@@ -989,10 +989,11 @@ with several, a terminal lists them and scripts pass --project.`),
 	}
 	instance := &cobra.Command{
 		Use:   "instance",
-		Short: "Create, inspect, resize, start, stop and delete instances",
+		Short: "Create, inspect, resize, reinstall, start, stop and delete instances",
 		Long: help(docInstances,
-			`Manage Compute Engine instances: create, inspect, start, stop, resize
-and delete them, and manage how you log in to them.`,
+			`Manage Compute Engine instances: create, inspect, start, stop, resize,
+reinstall and delete them, attach their disks, read their metadata and
+serial output, and manage how you log in to them.`,
 			`An instance is named by its name or its numeric id. polyctl finds its
 project and zone itself, in the GCP accounts of all your profiles.
 --profile, --project and --zone limit the search.`,
@@ -1001,7 +1002,7 @@ project and zone itself, in the GCP accounts of all your profiles.
   - password shows or resets the login of a Windows instance.`),
 	}
 	instance.AddCommand(newComputeListCmd(rt), computeGetCmd(rt), computeCreateCmd(rt), computeDeleteCmd(rt),
-		computeResizeCmd(rt), computeRebootCmd(rt), computeUpdateCmd(rt),
+		computeResizeCmd(rt), computeReinstallCmd(rt), computeRebootCmd(rt), computeUpdateCmd(rt),
 		newComputePowerCmd(rt, "start"), newComputePowerCmd(rt, "stop"), computeAttachDiskCmd(rt), computeDetachDiskCmd(rt),
 		computeMetadataCmd(rt), computeSerialOutputCmd(rt), computePasswordCmd(rt), computeSSHKeyCmd(rt), computeAccessCmd(rt))
 	cmd.AddCommand(instance, newDiskCmd(rt), newSnapshotCmd(rt), newAddressCmd(rt), newFirewallCmd(rt), newNetworkCmd(rt), newSubnetCmd(rt), newSSLCertificateCmd(rt), newLoadBalancerCmd(rt),

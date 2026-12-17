@@ -81,6 +81,7 @@ type imageCandidate struct {
 	Status       string // Status: "READY", "PENDING", "FAILED", "DELETING" or "" (not reported)
 	Created      string // CreationTimestamp, RFC 3339
 	DiskSizeGB   int64
+	Features     []*compute.GuestOsFeature
 }
 
 // imageChoice is the image create boots from.
@@ -101,6 +102,10 @@ type imageChoice struct {
 	// Windows says the image declares the WINDOWS guest OS feature (an
 	// image of one's own built from a Windows Server image).
 	Windows bool
+	// Features are the guest OS features of the image (UEFI_COMPATIBLE),
+	// FeaturesKnown says they were read from it.
+	Features      []*compute.GuestOsFeature
+	FeaturesKnown bool
 }
 
 func (c imageCandidate) created() time.Time {
@@ -311,7 +316,8 @@ func selectImage(osName, version, arch string, images []imageCandidate) (imageCa
 }
 
 func candidateFrom(img *compute.Image) imageCandidate {
-	c := imageCandidate{Name: img.Name, Architecture: img.Architecture, Status: img.Status, Created: img.CreationTimestamp, DiskSizeGB: img.DiskSizeGb}
+	c := imageCandidate{Name: img.Name, Architecture: img.Architecture, Status: img.Status, Created: img.CreationTimestamp, DiskSizeGB: img.DiskSizeGb,
+		Features: img.GuestOsFeatures}
 	if img.Deprecated != nil {
 		c.Deprecated = img.Deprecated.State
 	}
@@ -357,7 +363,8 @@ func (c *client) resolveImage(ctx context.Context, osName, version, arch, machin
 	if !known {
 		min = defaultImageMinDiskGB
 	}
-	return imageChoice{Path: "projects/" + project + "/global/images/" + img.Name, Name: img.Name, Label: osName, MinDiskGB: min, Known: known, Arch: img.arch()}, nil
+	return imageChoice{Path: "projects/" + project + "/global/images/" + img.Name, Name: img.Name, Label: osName, MinDiskGB: min, Known: known, Arch: img.arch(),
+		Windows: hasGuestFeature(img.Features, "WINDOWS"), Features: img.Features, FeaturesKnown: true}, nil
 }
 
 // imagePathRe matches --image: projects/<p>/global/images/<name> or
@@ -414,14 +421,11 @@ func (c *client) explicitImage(ctx context.Context, path string, warn func(strin
 	if !known {
 		min = defaultImageMinDiskGB
 	}
-	choice := imageChoice{Path: "projects/" + project + "/global/images/" + img.Name, Name: img.Name, Label: "custom", MinDiskGB: min, Known: known}
+	choice := imageChoice{Path: "projects/" + project + "/global/images/" + img.Name, Name: img.Name, Label: "custom", MinDiskGB: min, Known: known,
+		Features: img.GuestOsFeatures, FeaturesKnown: true}
 	if a := strings.ToUpper(img.Architecture); a == archX86 || a == archARM {
 		choice.Arch = a
 	}
-	for _, f := range img.GuestOsFeatures {
-		if f != nil && strings.EqualFold(f.Type, "WINDOWS") {
-			choice.Windows = true
-		}
-	}
+	choice.Windows = hasGuestFeature(img.GuestOsFeatures, "WINDOWS")
 	return choice, nil
 }
