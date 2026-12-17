@@ -704,7 +704,7 @@ func TestCobraErrorsAreUsageErrors(t *testing.T) {
 	// The Cloudflare tree answers to its platform id and to the cf alias.
 	for _, tree := range []string{"cloudflare", "cf"} {
 		_, _, err := run(t, cfgPath, tree, "dns", "list")
-		if ExitCodeFor(err) != ExitUsage || !strings.Contains(err.Error(), "accepts 1 arg") {
+		if ExitCodeFor(err) != ExitUsage || !strings.Contains(err.Error(), "<zone> is required: usage: polyctl cloudflare dns list <zone>") {
 			t.Errorf("%s dns list without zone = %v (exit %d)", tree, err, ExitCodeFor(err))
 		}
 	}

@@ -119,8 +119,8 @@ func TestNonInteractiveNeverPrompts(t *testing.T) {
 		{[]string{"auth", "logout"}, "--profile <name> is required"},
 		{[]string{"auth", "logout", p1}, "--profile <name> is required"},
 		{[]string{"auth", "logout", "--yes"}, "--profile <name> is required"},
-		{[]string{"auth", "login", p1, p2}, "accepts 1 arg(s), received 2"},
-		{[]string{"auth", "rename", "a"}, "accepts 2 arg(s), received 1"},
+		{[]string{"auth", "login", p1, p2}, `unexpected argument "` + p2 + `": usage: polyctl auth login <platform>`},
+		{[]string{"auth", "rename", "a"}, "<new> is required: usage: polyctl auth rename <old> <new>"},
 	} {
 		code, stdout, stderr := mainRun(cfgPath, tc.args...)
 		if code != ExitUsage || !strings.Contains(stderr, tc.want) || stdout != "" {
@@ -765,7 +765,7 @@ func TestAuthRenameErrors(t *testing.T) {
 		{[]string{"a", "has/slash"}, ExitUsage, "must not contain spaces or slashes"},
 		{[]string{"a", "has\ttab"}, ExitUsage, "must not contain spaces or slashes"},
 		{[]string{"a", ""}, ExitUsage, "must not be empty"},
-		{[]string{"a"}, ExitUsage, "accepts 2 arg(s)"},
+		{[]string{"a"}, ExitUsage, "<new> is required"},
 	} {
 		code, stdout, stderr := mainRun(cfgPath, append([]string{"auth", "rename"}, tc.args...)...)
 		if code != tc.code || !strings.Contains(stderr, tc.want) || stdout != "" {

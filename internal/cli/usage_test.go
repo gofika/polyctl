@@ -349,3 +349,67 @@ func TestPrintErrorEscapesControls(t *testing.T) {
 		t.Errorf("note %q", b.String())
 	}
 }
+
+// Every command says, in a script, which argument is missing or not
+// expected, with its usage line: never only how many arguments it takes.
+func TestArgumentCountErrorsNameTheArguments(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	rt := app.New(app.Flags{}, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	root := NewRoot(rt)
+	rt.Flags.NonInteractive = true
+	many := strings.Fields(strings.Repeat("x ", 101))
+	checked := 0
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, s := range c.Commands() {
+			walk(s)
+		}
+		if c.Args == nil || isGroup(c) {
+			return
+		}
+		for _, args := range [][]string{nil, many} {
+			err := c.Args(c, args)
+			if err == nil {
+				continue
+			}
+			checked++
+			if msg := err.Error(); !errors.Is(err, app.ErrUsage) || strings.Contains(msg, "arg(s)") || strings.Contains(msg, "unknown command") {
+				t.Errorf("%s with %d arguments: %v", c.CommandPath(), len(args), err)
+			}
+		}
+	}
+	walk(root)
+	if checked < 100 {
+		t.Fatalf("only %d refusals checked", checked)
+	}
+	for _, tc := range []struct {
+		use  string
+		args []string
+		want string
+	}{
+		{"stop <name|id>", nil, "<name|id> is required: usage: polyctl stop <name|id>"},
+		{"rename <old> <new>", nil, "<old> and <new> are required: usage: polyctl rename <old> <new>"},
+		{"rename <old> <new>", []string{"a"}, "<new> is required: usage: polyctl rename <old> <new>"},
+		{"get <name>", []string{"a", "b"}, `unexpected argument "b": usage: polyctl get <name>`},
+		{"list", []string{"a"}, `unexpected argument "a": usage: polyctl list`},
+		{"delete <domain> <name> [<type> [<value>]]", []string{"d"}, "<name> is required: usage: polyctl delete <domain> <name> [<type> [<value>]]"},
+		{"ensure [<name>]", nil, "<name> is required: usage: polyctl ensure [<name>]"},
+		{"check <name>...", nil, "<name>... is required: usage: polyctl check <name>..."},
+	} {
+		c := &cobra.Command{Use: tc.use, Args: cobra.ExactArgs(len(specOf(&cobra.Command{Use: tc.use}).required))}
+		if strings.HasPrefix(tc.use, "ensure") {
+			c.Args = cobra.ExactArgs(1)
+		}
+		if strings.HasPrefix(tc.use, "check") {
+			c.Args = cobra.MinimumNArgs(1)
+		}
+		root := &cobra.Command{Use: "polyctl"}
+		root.AddCommand(c)
+		err := usageArgs(c.Args)(c, tc.args)
+		if !errors.Is(err, app.ErrUsage) || !strings.HasSuffix(err.Error(), tc.want) {
+			t.Errorf("%s %q: %v; want %q", tc.use, tc.args, err, tc.want)
+		}
+	}
+}
