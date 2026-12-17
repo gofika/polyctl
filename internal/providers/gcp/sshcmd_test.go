@@ -358,7 +358,7 @@ func TestSSHIAP(t *testing.T) {
 			c := (*calls)[0]
 			id := strconv.FormatUint(h.gce.instance("us-central1-a", "lua-work").Id, 10)
 			want := []string{"-o", "HostKeyAlias=compute." + id, "-o", "ProxyCommand=" + proxyCommand(runtime.GOOS, proxyWords(t, "22")),
-				"-p", "22", "ops@compute." + id, "systemctl", "status", "danted"}
+				"-p", "22", "--", "ops@compute." + id, "systemctl", "status", "danted"}
 			if !slices.Equal(c.args, want) || !c.echoed || c.err != "" {
 				t.Errorf("ssh call = %+v, want args %q", c, want)
 			}
@@ -404,7 +404,7 @@ func TestSSHDirect(t *testing.T) {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	id := strconv.FormatUint(h.gce.instance("us-central1-a", "lua-work").Id, 10)
-	want := []string{"-o", "HostKeyAlias=compute." + id, "-o", "StrictHostKeyChecking=accept-new", "-i", key, "-v", "-p", "2222", "ops@203.0.113.3"}
+	want := []string{"-o", "HostKeyAlias=compute." + id, "-o", "StrictHostKeyChecking=accept-new", "-i", key, "-v", "-p", "2222", "--", "ops@203.0.113.3"}
 	if len(*calls) != 1 || !slices.Equal((*calls)[0].args, want) || (*calls)[0].env != nil {
 		t.Errorf("ssh calls = %+v, want %q", *calls, want)
 	}
@@ -626,7 +626,7 @@ func TestSSHStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out := h.stderr.String(); !strings.Contains(out, "would run: ssh -o HostKeyAlias=compute.") ||
-		!strings.Contains(out, "iap-stdio lua-work --zone us-central1-a --port 22 --project proj --profile lab") || !strings.Contains(out, " -p 22 ops@compute.") || !strings.HasSuffix(strings.TrimSpace(out), " uptime") {
+		!strings.Contains(out, "iap-stdio lua-work --zone us-central1-a --port 22 --project proj --profile lab") || !strings.Contains(out, " -p 22 -- ops@compute.") || !strings.HasSuffix(strings.TrimSpace(out), " uptime") {
 		t.Errorf("stderr:\n%s", out)
 	}
 	h.gce.mu.Lock()
