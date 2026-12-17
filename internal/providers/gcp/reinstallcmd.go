@@ -211,6 +211,8 @@ type reinstall struct {
 	// snaps maps a disk to the name of its snapshot, in snapOrder.
 	snaps     map[string]string
 	snapOrder []string
+	// changing are the temporary external IPs the stop changes.
+	changing []string
 	// keys go into the ssh-keys metadata; before holds the metadata
 	// values the swap writes, as they were (nil: absent), for the
 	// rollback; cleanup are the Windows keys removed after it.
@@ -594,11 +596,13 @@ func keyUsers(keys []sshKey) string {
 	return strings.Join(users, ", ")
 }
 
-// ipSteps adds the rows of the IPs of nic0: unchanged for a static one,
-// while a temporary one is made static first when promote says so. A
+// ipSteps adds the rows of the IPs address promote makes static (the
+// internal IP of nic0, the first external IP): unchanged for a static
+// one, while a temporary one is made static first when promote says so. A
 // temporary external IP changes with the stop, so a script decides with
 // --promote-ips and a terminal asks; a temporary internal one stays with
-// the instance through the stop.
+// the instance through the stop. The other temporary external IPs are a
+// warning.
 func (r *reinstall) ipSteps(ctx context.Context, cmd *cobra.Command) error {
 	l, rt := r.l, r.rt
 	list, err := l.c.listAddresses(ctx, l.region())
@@ -608,6 +612,15 @@ func (r *reinstall) ipSteps(ctx context.Context, cmd *cobra.Command) error {
 	internal, external := ips(l.inst)
 	tmpExt := external != "" && addressByIP(list, external, addrExternal) == nil
 	tmpInt := internal != "" && addressByIP(list, internal, addrInternal) == nil
+	for _, ni := range l.inst.NetworkInterfaces {
+		for _, ac := range ni.AccessConfigs {
+			if ac == nil || ac.NatIP == "" || ac.NatIP == external || addressByIP(list, ac.NatIP, addrExternal) != nil {
+				continue
+			}
+			r.changing = append(r.changing, ac.NatIP)
+			rt.Infof("warning: the temporary external IP %s of network interface %s changes when the instance stops: polyctl makes only the first external IP (%s) static", ac.NatIP, ni.Name, external)
+		}
+	}
 	promote := false
 	switch {
 	case !tmpExt && !tmpInt:
@@ -646,6 +659,7 @@ func (r *reinstall) ipSteps(ctx context.Context, cmd *cobra.Command) error {
 			a := addressByIP(list, ip.ip, ip.typ)
 			r.plan.Add(platform.Step{Resource: "address/" + a.Name, Action: platform.Unchanged, ID: ip.ip, Desc: ip.ip + " already static"})
 		case ip.typ == addrExternal:
+			r.changing = append([]string{ip.ip}, r.changing...)
 			rt.Infof("warning: the external IP %s is temporary: the instance gets another one when it starts", ip.ip)
 		default:
 			rt.Infof("note: the internal IP %s is temporary; the instance keeps it through the stop", ip.ip)
@@ -897,8 +911,19 @@ func (r *reinstall) summary() {
 	if l.inst.Tags != nil {
 		tags = l.inst.Tags.Items
 	}
-	rt.Infof("  kept           IPs %s, %s; network tags %s; machine type %s; service account %s", orNone(internal), orNone(external), orNone(strings.Join(tags, ", ")),
+	keptIPs := "IPs " + orNone(internal) + ", " + orNone(external)
+	if slices.Contains(r.changing, external) {
+		keptIPs = "internal IP " + orNone(internal)
+	}
+	rt.Infof("  kept           %s; network tags %s; machine type %s; service account %s", keptIPs, orNone(strings.Join(tags, ", ")),
 		lastSegment(l.inst.MachineType), orNone(serviceAccountOf(l.inst)))
+	switch len(r.changing) {
+	case 0:
+	case 1:
+		rt.Infof("  changes        the temporary external IP %s: the instance gets another one when it starts", r.changing[0])
+	default:
+		rt.Infof("  changes        the temporary external IPs %s: the instance gets others when it starts", strings.Join(r.changing, ", "))
+	}
 	switch {
 	case r.orig == statusRunning && r.start:
 		rt.Infof("  downtime       from the stop to the start: a few minutes, more for snapshots (taken while it is stopped)")

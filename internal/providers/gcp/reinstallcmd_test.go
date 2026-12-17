@@ -317,8 +317,39 @@ func TestReinstallTemporaryIP(t *testing.T) {
 	if _, external := ips(h.gce.instance("us-central1-a", "lua-work")); external == "203.0.113.3" || external == "" {
 		t.Errorf("external IP = %q", external)
 	}
-	if !strings.Contains(h.stderr.String(), "warning: the external IP 203.0.113.3 is temporary: the instance gets another one when it starts") {
-		t.Errorf("stderr:\n%s", h.stderr.String())
+	errOut := h.stderr.String()
+	for _, s := range []string{
+		"warning: the external IP 203.0.113.3 is temporary: the instance gets another one when it starts",
+		"  kept           internal IP 10.128.0.3; network tags web;",
+		"  changes        the temporary external IP 203.0.113.3: the instance gets another one when it starts",
+	} {
+		if !strings.Contains(errOut, s) {
+			t.Errorf("stderr lacks %q:\n%s", s, errOut)
+		}
+	}
+}
+
+// A temporary external IP of another network interface changes too: a
+// warning, and the summary says so.
+func TestReinstallOtherInterface(t *testing.T) {
+	h := reinstallHarness(t, app.Flags{})
+	h.gce.mu.Lock()
+	in := h.gce.instances["proj/us-central1-a/lua-work"]
+	in.NetworkInterfaces = append(in.NetworkInterfaces, &compute.NetworkInterface{Name: "nic1", NetworkIP: "10.130.0.5",
+		AccessConfigs: []*compute.AccessConfig{{Type: "ONE_TO_ONE_NAT", Name: "External NAT", NatIP: "198.51.100.7"}}})
+	h.gce.mu.Unlock()
+	if err := h.runDry("compute", "instance", "reinstall", "lua-work", "--os", "debian"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	errOut := h.stderr.String()
+	for _, s := range []string{
+		"warning: the temporary external IP 198.51.100.7 of network interface nic1 changes when the instance stops: polyctl makes only the first external IP (203.0.113.3) static",
+		"  kept           IPs 10.128.0.3, 203.0.113.3; network tags web;",
+		"  changes        the temporary external IP 198.51.100.7: the instance gets another one when it starts",
+	} {
+		if !strings.Contains(errOut, s) {
+			t.Errorf("stderr lacks %q:\n%s", s, errOut)
+		}
 	}
 }
 
