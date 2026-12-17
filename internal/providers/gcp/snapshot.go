@@ -139,8 +139,8 @@ func (c *client) snapshot(ctx context.Context, name string) (*compute.Snapshot, 
 
 // takeSnapshot takes a snapshot called name of a disk of the project.
 // Without wait it returns once the snapshot is requested; with wait it
-// waits until the snapshot is READY, which timeout bounds. It returns the
-// snapshot as last read.
+// waits until the snapshot is READY, which timeout bounds as a whole (the
+// operation, then the status). It returns the snapshot as last read.
 func (c *client) takeSnapshot(ctx context.Context, zone, disk, name, description string, wait bool, timeout time.Duration) (*compute.Snapshot, error) {
 	body := &compute.Snapshot{Name: name, SourceDisk: c.diskURL(zone, disk), Description: description}
 	op, err := c.compute.Snapshots.Insert(c.project, body).Context(ctx).Do()
@@ -158,7 +158,8 @@ func (c *client) takeSnapshot(ctx context.Context, zone, disk, name, description
 	if err := c.waitGlobalOp(wctx, op); err != nil {
 		return nil, conv(err)
 	}
-	return c.waitSnapshot(ctx, name, timeout)
+	s, err := c.waitSnapshot(wctx, name, timeout)
+	return s, conv(err)
 }
 
 // waitSnapshot waits until a snapshot is READY; FAILED ends the wait.
