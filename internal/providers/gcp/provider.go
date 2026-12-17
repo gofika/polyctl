@@ -236,6 +236,7 @@ func (*provider) Open(ctx context.Context, p platform.Profile) (platform.Client,
 	if err != nil {
 		return nil, err
 	}
+	c.ts = ts
 	c.cov.profile, c.cov.disabled = p.Name, disabledProjects(p.Metadata)
 	return c, nil
 }

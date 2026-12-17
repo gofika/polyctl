@@ -1002,7 +1002,14 @@ func (r *reinstall) report(ctx context.Context, began time.Time) {
 			l.name(), l.name(), l.zone)
 	}
 	if !r.wasWindows {
-		rt.Infof("note: the new system has new SSH host keys: drop the old ones from known_hosts (`ssh-keygen -R <ip>`)")
+		// instance ssh keeps the host key under compute.<id>.
+		var drop []string
+		for _, h := range []string{external, internal, "compute." + strconv.FormatUint(l.inst.Id, 10)} {
+			if h != "" {
+				drop = append(drop, "ssh-keygen -R "+h)
+			}
+		}
+		rt.Infof("note: the new system has new SSH host keys: drop the old ones from ~/.ssh/known_hosts (`%s`)", strings.Join(drop, "; "))
 	}
 }
 

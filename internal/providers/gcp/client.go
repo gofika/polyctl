@@ -38,6 +38,10 @@ type client struct {
 	dns     *dns.Service
 	compute *compute.Service
 	crm     *cloudresourcemanager.Service
+	// ts gives the access tokens of the account, for the requests that
+	// are not API calls (an IAP tunnel); nil when the client was built
+	// with other options.
+	ts oauth2.TokenSource
 }
 
 var _ platform.Client = (*client)(nil)
