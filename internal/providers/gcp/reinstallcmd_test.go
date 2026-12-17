@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -569,6 +570,29 @@ func TestReinstallRollbackLateWrite(t *testing.T) {
 		if !strings.Contains(h.stderr.String(), s) {
 			t.Errorf("stderr lacks %q:\n%s", s, h.stderr.String())
 		}
+	}
+}
+
+// Ctrl-C right after the new disk is asked for: the instance is not
+// touched, and the disk the create made all the same is named.
+func TestReinstallInterruptedCreate(t *testing.T) {
+	h := reinstallHarness(t, app.Flags{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.gce.afterRequest = func(f *fakeCompute, method, path string) {
+		if method == "POST" && strings.HasSuffix(path, "/zones/us-central1-a/disks") {
+			cancel()
+		}
+	}
+	err := h.runContext(ctx, "compute", "instance", "reinstall", "app-prod", "--os", "debian", "--yes")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v\n%s", err, h.stderr.String())
+	}
+	if w := h.gce.writes(); !slices.Equal(w, []string{"POST disks"}) {
+		t.Errorf("writes: %v", w)
+	}
+	if want := "note: the new disk app-prod-boot-20260101 is kept: delete it with `polyctl gcp compute disk delete app-prod-boot-20260101`"; !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("stderr lacks %q:\n%s", want, h.stderr.String())
 	}
 }
 

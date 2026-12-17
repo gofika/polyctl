@@ -218,10 +218,11 @@ type reinstall struct {
 	before  map[string]*string
 	cleanup []string
 	plan    platform.Plan
-	// created says the new disk exists, began that a step changed the
-	// instance, swapped that it runs (or is ready to run) from the new
-	// disk, deleted that the old boot disk is deleted.
-	created, began, swapped, deleted bool
+	// inserting says the new disk was asked for, created that it exists,
+	// began that a step changed the instance, swapped that it runs (or is
+	// ready to run) from the new disk, deleted that the old boot disk is
+	// deleted.
+	inserting, created, began, swapped, deleted bool
 }
 
 func runReinstall(cmd *cobra.Command, rt *app.Runtime, o *reinstallOptions, args []string) error {
@@ -456,6 +457,7 @@ func (r *reinstall) build(ctx context.Context, cmd *cobra.Command) error {
 	r.plan.Add(platform.Step{Resource: "disk/" + newName, Action: platform.Created, Desc: desc, Apply: func(ctx context.Context) (platform.Change, error) {
 		wctx, cancel, conv := deadline(ctx, o.timeout, "disk/"+newName, "created")
 		defer cancel()
+		r.inserting = true
 		if err := l.c.insertDisk(wctx, l.zone, r.newDisk, true); err != nil {
 			return platform.Change{}, conv(err)
 		}
@@ -968,9 +970,7 @@ func (r *reinstall) run(ctx context.Context) error {
 		return err
 	}
 	if !r.swapped {
-		if r.created {
-			rt.Infof("note: the new disk %s is kept: delete it with `polyctl gcp compute disk delete %s`", r.newDisk.Name, r.newDisk.Name)
-		}
+		r.noteNewDisk(ctx)
 		return err
 	}
 	r.report(ctx, began)
@@ -987,6 +987,29 @@ func (r *reinstall) run(ctx context.Context) error {
 		rt.Infof("port %d of %s accepts connections", r.o.port, addr)
 	}
 	return err
+}
+
+// noteNewDisk names the new disk a reinstall that failed leaves behind:
+// one it created, or one whose create was cut short (Ctrl-C, --timeout)
+// but went through all the same.
+func (r *reinstall) noteNewDisk(ctx context.Context) {
+	name := r.newDisk.Name
+	if !r.created {
+		if !r.inserting {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		_, err := r.l.c.disk(ctx, r.l.zone, name)
+		switch {
+		case errors.Is(err, platform.ErrNotFound):
+			return
+		case err != nil:
+			r.rt.Infof("note: the create of the new disk %s was cut short, and the disk cannot be read (%v): `polyctl gcp compute disk get %s` tells whether it exists", name, err, name)
+			return
+		}
+	}
+	r.rt.Infof("note: the new disk %s is kept: delete it with `polyctl gcp compute disk delete %s`", name, name)
 }
 
 // recheck reads the instance again before the first change: one whose
