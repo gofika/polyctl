@@ -34,6 +34,7 @@ const (
 	docSnapshots     = "snapshots"
 	docAttach        = "attach-disk-detach-disk"
 	docMetadata      = "metadata"
+	docSerial        = "serial-output"
 )
 
 // help joins the paragraphs of the help of a command and ends it with the
