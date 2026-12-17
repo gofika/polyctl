@@ -757,6 +757,11 @@ type createOptions struct {
 	disk, bootDiskSize                                                  int64
 	sshKeys, sshKeyFiles, tags                                          []string
 	spot, ipForward, staticIP, sshInstanceOnly                          bool
+	// metadata and startupScriptFile are --metadata and
+	// --startup-script-file; items are what they set, in that order.
+	metadata          []string
+	startupScriptFile string
+	items             []metadataPair
 	// access is --access: open the login port to this machine.
 	access bool
 	wf     app.WaitFlags
@@ -792,6 +797,13 @@ func createDesc(o *createOptions, bootGB int64, tags []string, users []string) s
 	}
 	if len(users) > 0 {
 		parts = append(parts, "ssh keys "+strings.Join(users, ","))
+	}
+	if len(o.items) > 0 {
+		keys := make([]string, 0, len(o.items))
+		for _, it := range o.items {
+			keys = append(keys, it.key)
+		}
+		parts = append(parts, "metadata "+strings.Join(keys, ","))
 	}
 	if o.spot {
 		parts = append(parts, "spot")
@@ -864,6 +876,10 @@ The image is the latest Debian, unless you pass --os or --image.`,
 	app.FlagValue(f, "ssh-key-file", "file")
 	f.StringVar(&o.sshUser, "ssh-user", "", "user of the keys that have no user: prefix")
 	f.BoolVar(&o.sshInstanceOnly, "ssh-key-instance-only", false, "write the keys to the instance even when the project metadata already holds them")
+	f.StringArrayVar(&o.metadata, "metadata", nil, "metadata item of the instance, <key>=<value> (repeatable)")
+	app.FlagValue(f, "metadata", "key=value")
+	f.StringVar(&o.startupScriptFile, "startup-script-file", "", "script run at every boot, as startup-script (windows-startup-script-ps1 on Windows)")
+	app.FlagValue(f, "startup-script-file", "file")
 	f.StringArrayVar(&o.tags, "tag", nil, "network tag (repeatable; added to defaults.gcp.tags)")
 	app.FlagValue(f, "tag", "tag")
 	f.StringVar(&o.network, "network", "", "VPC network (default: defaults.gcp.network, else default)")
@@ -963,6 +979,10 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 	}
 	if strings.TrimSpace(o.serviceAccount) == "" {
 		return app.UsageErrf("--service-account is empty (pass an e-mail, or default)")
+	}
+	script, err := o.readMetadata()
+	if err != nil {
+		return err
 	}
 	if o.image == "" && !o.windows() {
 		// An --image is known to be Windows or not once it is read.
@@ -1156,6 +1176,15 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 	if !windows {
 		if err := windowsCreateFlags(cmd, "image "+img.Name+" is not a Windows image"); err != nil {
 			return err
+		}
+	}
+	if script != nil {
+		script.key = scriptKey(windows)
+		o.items = append(o.items, *script)
+	}
+	for _, it := range o.items {
+		if w := scriptMismatch(windows, it.key); w != "" {
+			rt.Infof("warning: the new instance %s", w)
 		}
 	}
 	if len(keys) == 0 && !windows {
@@ -1421,8 +1450,15 @@ func instanceBody(c *client, o *createOptions, name, zone, region, subnet, image
 	if len(tags) > 0 {
 		in.Tags = &compute.Tags{Items: tags}
 	}
+	var items []*compute.MetadataItems
 	if len(keys) > 0 {
-		in.Metadata = &compute.Metadata{Items: []*compute.MetadataItems{sshKeysMetadata(keys)}}
+		items = append(items, sshKeysMetadata(keys))
+	}
+	for _, it := range o.items {
+		items = append(items, &compute.MetadataItems{Key: it.key, Value: &it.value})
+	}
+	if len(items) > 0 {
+		in.Metadata = &compute.Metadata{Items: items}
 	}
 	return in
 }

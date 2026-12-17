@@ -112,11 +112,16 @@ func (f *fakeCompute) handleAgent(w http.ResponseWriter, r *http.Request, in *co
 			apiError(w, fakeErr{412, "conditionNotMet", "Supplied fingerprint does not match current metadata fingerprint."})
 			return
 		}
+		before := ""
+		if in.Metadata != nil {
+			before, _ = metadataValue(in.Metadata, windowsKeysKey)
+		}
 		body.Fingerprint = "md-" + strconv.Itoa(f.next())
 		in.Metadata = &body
 		a.metadata = append(a.metadata, &body)
 		for _, it := range body.Items {
-			if it.Key != windowsKeysKey || it.Value == nil {
+			// The agent answers a new entry; other writes keep the item.
+			if it.Key != windowsKeysKey || it.Value == nil || *it.Value == before {
 				continue
 			}
 			lines := strings.Split(*it.Value, "\n")

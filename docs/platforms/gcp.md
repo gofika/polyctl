@@ -148,6 +148,9 @@ gcp compute instance ssh-key list|add|remove <name|id> ...     # see Instances
 gcp compute instance access <name|id> [--ip <addr>] [--zone <z>]
 gcp compute instance attach-disk <name|id> <disk> [--boot] [--auto-delete[=false]] [--device-name <name>] [--zone <z>]
 gcp compute instance detach-disk <name|id> <disk|device> [--zone <z>] [--yes]
+gcp compute instance metadata list <name|id> | get <name|id> <key> [--zone <z>]
+gcp compute instance metadata set <name|id> [<key>=<value>...] [--from-file <key>=<path>]... [--zone <z>]
+gcp compute instance metadata remove <name|id> <key|pattern>... [--zone <z>] [--yes]
 
 gcp compute disk list [--zone <z>] | get <disk> [--zone <z>]
 gcp compute disk create <name> --zone <z> [--os <os> [--os-version <v>] [--arch x86_64|arm64] | --image <path> | --from-snapshot <snapshot>] [--size <GB>] [--type pd-balanced]
@@ -196,7 +199,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 ### Finding an instance
 
-`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `attach-disk`, `detach-disk`, `password`, `ssh-key` and `access` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
+`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `password`, `ssh-key` and `access` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
 
 - One name in several zones, projects or accounts: on a terminal polyctl asks which instance is meant (the list shows id, status, zone, addresses, project and account). In the non-interactive flow it is exit code 5; the error lists the candidates and names what chooses: `--project`, `--zone`, `--profile` (those that differ) or the instance id.
 - `--zone` pins the instance: only an instance in that zone is used (instance names are unique only within a zone). It also finds an instance the inventory does not know. A name held only in other zones is exit code 4, and the error names those zones.
@@ -240,6 +243,8 @@ polyctl gcp compute instance create win-1 --machine-type e2-standard-4 --zone us
 | `--ssh-key-file` | | Every key line of the file (repeatable, `~` expanded). |
 | `--ssh-user` | | User for keys without a `user:` prefix; otherwise the whole part before `@` of the e-mail address that ends the key comment (`john.smith@laptop` gives `john.smith`). |
 | `--ssh-key-instance-only` | off | Write keys to instance metadata even when project metadata already holds them. |
+| `--metadata` | | Metadata item `<key>=<value>` of the instance (repeatable), under the rules of [metadata set](#metadata). |
+| `--startup-script-file` | | Script the instance runs at every boot: `startup-script`, or `windows-startup-script-ps1` for a Windows image. Together with `--metadata` of either key it is exit code 2. |
 | `--tag` | | Network tag (repeatable; added to `defaults.gcp.tags`). |
 | `--service-account` | `default` | Service account e-mail, or the default compute service account. |
 | `--spot` | off | Spot instance (no automatic restart). |
@@ -281,6 +286,21 @@ polyctl gcp compute instance attach-disk lua-work debian-boot --boot --auto-dele
 - `detach-disk <name|id> <disk>` takes the name of the disk or its device name. It shows how the instance holds the disk and asks for confirmation (`--yes` in scripts); on a running instance it reminds you to unmount the disk first. The disk keeps its data and is no longer deleted with the instance. A disk the instance does not hold is `unchanged`; a name that is neither a disk of the instance's zone nor a device of the instance is exit code 4. A boot disk is detached from a stopped instance only (exit code 1 otherwise), and the instance does not start before it has a boot disk again.
 - On a terminal, a missing instance is chosen from the inventory, the disk of `attach-disk` from the disks of the instance's zone that no instance uses, and the disk of `detach-disk` from the disks of the instance.
 - Both wait for the operation by default (`--no-wait`, `--timeout`). IAM: `compute.instances.attachDisk`, `compute.instances.detachDisk`, `compute.instances.setDiskAutoDelete` and `compute.disks.use`, in `roles/compute.instanceAdmin.v1`.
+
+### metadata
+
+```sh
+polyctl gcp compute instance metadata list lua-work
+polyctl gcp compute instance metadata set web-1 env=prod --from-file startup-script=./setup.sh
+polyctl gcp compute instance metadata remove lua-work windows-keys 'windows-startup-script-*' 'sysprep-specialize-script-*' --yes
+```
+
+- `list <name|id>` shows the items of the instance's own metadata (not those of the project) with their size and the first line of the value; `-o json` gives every value whole.
+- `get <name|id> <key>` prints one value as it is, for scripts, with a newline added when it does not end with one. On a terminal its control characters are escaped; redirected to a file, its bytes are kept. A key the instance does not have is exit code 4. On a terminal, without `<key>`, the item is chosen from a list.
+- `set <name|id>` writes `<key>=<value>` arguments (a value may hold `=`) and `--from-file <key>=<path>` files (repeatable, `~` expanded), on a running or stopped instance. Every other item is kept: the metadata is sent back with its fingerprint, and read again and retried once when it changed meanwhile, as for [SSH keys](#ssh-keys). A value that is set already is `unchanged`; when all are, nothing is written. A key is letters, digits, `-` and `_`, at most 128 characters, and a value holds at most 256 KB; a key given twice is exit code 2. `ssh-keys` and `sshKeys` are written by `ssh-key add`, `windows-keys` by `password --reset`: `set` refuses them (exit code 2). On a terminal, without a value, one key and value are asked.
+- A startup script runs at every boot: `startup-script` on Linux, `windows-startup-script-ps1` on Windows. `set` warns when the key is the one of the other system, and on a running instance notes that `instance reboot` runs the script now.
+- `remove <name|id> <key>...` takes keys and patterns with `*` and `?` (quote them for the shell). It lists the items that match with their size and asks for confirmation (`--yes` in scripts). A key that matches nothing is skipped; nothing to remove is exit code 0. Any item can be removed, `ssh-keys` and `windows-keys` included. On a terminal, without `<key>`, the items are ticked in a list.
+- IAM: `compute.instances.get` and `compute.instances.setMetadata`, in `roles/compute.instanceAdmin.v1`.
 
 ### Machine sizes
 
