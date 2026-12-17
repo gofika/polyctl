@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -447,5 +448,50 @@ func TestReinstallSSHKeys(t *testing.T) {
 	if !slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, "ssh-key/ops unchanged present in project metadata") }) ||
 		!slices.Contains(got, "instance/app-prod/metadata/ssh-keys created add 1 SSH key(s): deploy") {
 		t.Errorf("rows:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// hookReader runs hook before its first read.
+type hookReader struct {
+	r    io.Reader
+	hook func()
+}
+
+func (h *hookReader) Read(p []byte) (int, error) {
+	if h.hook != nil {
+		h.hook()
+		h.hook = nil
+	}
+	return h.r.Read(p)
+}
+
+// An instance that changes while the question waits is left as it is:
+// the reinstall reads it again before the first change.
+func TestReinstallChangedMeanwhile(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(in *compute.Instance)
+		want   string
+	}{
+		{"stopped", func(in *compute.Instance) { in.Status = statusTerminated }, "it is TERMINATED now, not RUNNING"},
+		{"disk", func(in *compute.Instance) { in.Disks = in.Disks[:1] }, "its disks are not those of the plan"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := reinstallHarness(t, app.Flags{})
+			h.rt.Flags.NonInteractive = false
+			h.answer()
+			h.rt.Stdin = &hookReader{r: strings.NewReader("y\n"), hook: func() {
+				h.gce.mu.Lock()
+				tc.change(h.gce.instances["proj/us-central1-a/app-prod"])
+				h.gce.mu.Unlock()
+			}}
+			err := h.run("compute", "instance", "reinstall", "app-prod", "--os", "debian")
+			if exitClass(err) != "general" || !strings.Contains(err.Error(), "changed since the plan: "+tc.want+"; nothing was changed") {
+				t.Errorf("err = %v\n%s", err, h.stderr.String())
+			}
+			if w := h.gce.writes(); len(w) != 0 {
+				t.Errorf("wrote %v", w)
+			}
+		})
 	}
 }
