@@ -31,6 +31,7 @@ const (
 	docLBInspect     = "list-get-delete"
 	docComponents    = "components"
 	docDisks         = "disks-and-snapshots"
+	docSnapshots     = "snapshots"
 )
 
 // help joins the paragraphs of the help of a command and ends it with the

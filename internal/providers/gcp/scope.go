@@ -250,6 +250,53 @@ func openScope(ctx context.Context, rt *app.Runtime, s scope) (*client, error) {
 	return c.inProject(s.project), nil
 }
 
+// walkScopes reads every scope of the call (gcpScopes) with read, which
+// returns what it found in the project of c. plural names the resource for
+// the error of --offline ("disks are read live"). A project in which the
+// API is not enabled is skipped with a note, unless --project named it;
+// with several scopes, one that cannot be read is a warning, and missed is
+// why: a lookup that then finds nothing cannot tell where the resource is.
+// searched names the scopes read.
+func walkScopes[T any](ctx context.Context, rt *app.Runtime, plural string, read func(ctx context.Context, c *client, sc scope) ([]T, error)) (hits []T, searched []string, missed error, err error) {
+	if rt.Flags.Offline {
+		return nil, nil, nil, fmt.Errorf("%w: %s are read live", app.ErrOffline, plural)
+	}
+	if rt.Flags.Profile != "" {
+		if _, err := gcpProfile(rt); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	scopes, err := gcpScopes(ctx, rt)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	m := misses{rt: rt, scopes: len(scopes)}
+	for _, sc := range scopes {
+		searched = append(searched, sc.String())
+		c, err := openScope(ctx, rt, sc)
+		if err != nil {
+			if err := m.add(sc, err); err != nil {
+				return nil, nil, nil, err
+			}
+			continue
+		}
+		got, err := read(ctx, c, sc)
+		if err != nil {
+			if !c.pinned && isAPIDisabled(err) {
+				c.noteOff(c.project, err)
+				continue
+			}
+			if err := m.add(sc, err); err != nil {
+				return nil, nil, nil, fmt.Errorf("%w (%s)", err, sc)
+			}
+			continue
+		}
+		hits = append(hits, got...)
+	}
+	flushScopes(scopes)
+	return hits, searched, m.first, nil
+}
+
 // flushScopes tells, once per account, the projects a walk over scopes
 // skipped because an API is not enabled in them (noteOff).
 func flushScopes(scopes []scope) {

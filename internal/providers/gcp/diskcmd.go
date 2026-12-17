@@ -255,7 +255,7 @@ one is refused (exit code 2). The type is pd-balanced unless you pass
 			ctx := cmd.Context()
 			name := strings.TrimSpace(app.Arg(args, 0))
 			if name != "" || !rt.Interactive() {
-				if err := checkDiskName(name, "<name>"); err != nil {
+				if err := checkComputeName(name, "<name>"); err != nil {
 					return err
 				}
 			}
@@ -287,7 +287,7 @@ one is refused (exit code 2). The type is pd-balanced unless you pass
 				}
 			}
 			if snapshot != "" {
-				if err := checkDiskName(snapshot, "--from-snapshot"); err != nil {
+				if err := checkComputeName(snapshot, "--from-snapshot"); err != nil {
 					return err
 				}
 			}
@@ -329,7 +329,7 @@ one is refused (exit code 2). The type is pd-balanced unless you pass
 			if name == "" {
 				if name, err = rt.AskInput("<name>", "Name of the new disk (in "+zone+")", "", func(s string) error {
 					s = strings.TrimSpace(s)
-					if err := checkDiskName(s, "<name>"); err != nil {
+					if err := checkComputeName(s, "<name>"); err != nil {
 						return err
 					}
 					return diskFree(ctx, c, zone, s)

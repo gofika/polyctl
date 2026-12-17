@@ -316,64 +316,38 @@ func diskLabel(l locatedDisk) string {
 // several scopes, one that cannot be read is a warning; when none of the
 // others holds the disk, the lookup cannot tell where it is (misses).
 func disksNamed(ctx context.Context, rt *app.Runtime, name, zone string, keep func(*compute.Disk) bool) ([]locatedDisk, []string, error) {
-	if rt.Flags.Offline {
-		return nil, nil, fmt.Errorf("%w: disks are read live", app.ErrOffline)
-	}
-	if rt.Flags.Profile != "" {
-		if _, err := gcpProfile(rt); err != nil {
-			return nil, nil, err
+	hits, searched, missed, err := walkScopes(ctx, rt, "disks", func(ctx context.Context, c *client, sc scope) ([]locatedDisk, error) {
+		var disks []*compute.Disk
+		if name != "" && zone != "" {
+			d, err := c.disk(ctx, zone, name)
+			if errors.Is(err, platform.ErrNotFound) {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			disks = []*compute.Disk{d}
+		} else {
+			var unreachable []string
+			var err error
+			if disks, unreachable, err = c.listDisks(ctx, zone); err != nil {
+				return nil, err
+			}
+			if len(unreachable) > 0 {
+				rt.Infof("warning: %s: unreachable zones: %s", sc, strings.Join(unreachable, ", "))
+			}
 		}
-	}
-	scopes, err := gcpScopes(ctx, rt)
+		var out []locatedDisk
+		for _, d := range disks {
+			if (name == "" || d.Name == name) && (keep == nil || keep(d)) {
+				out = append(out, locatedDisk{c: c, profile: sc.profile, zone: lastSegment(d.Zone), disk: d})
+			}
+		}
+		return out, nil
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	var hits []locatedDisk
-	var searched []string
-	m := misses{rt: rt, scopes: len(scopes)}
-	for _, sc := range scopes {
-		searched = append(searched, sc.String())
-		c, err := openScope(ctx, rt, sc)
-		if err != nil {
-			if err := m.add(sc, err); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-		var disks []*compute.Disk
-		var unreachable []string
-		if name != "" && zone != "" {
-			d, derr := c.disk(ctx, zone, name)
-			if derr == nil {
-				disks = []*compute.Disk{d}
-			}
-			if errors.Is(derr, platform.ErrNotFound) {
-				derr = nil
-			}
-			err = derr
-		} else {
-			disks, unreachable, err = c.listDisks(ctx, zone)
-		}
-		if err != nil {
-			if !c.pinned && isAPIDisabled(err) {
-				c.noteOff(c.project, err)
-				continue
-			}
-			if err := m.add(sc, err); err != nil {
-				return nil, nil, fmt.Errorf("%w (%s)", err, sc)
-			}
-			continue
-		}
-		if len(unreachable) > 0 {
-			rt.Infof("warning: %s: unreachable zones: %s", sc, strings.Join(unreachable, ", "))
-		}
-		for _, d := range disks {
-			if (name == "" || d.Name == name) && (keep == nil || keep(d)) {
-				hits = append(hits, locatedDisk{c: c, profile: sc.profile, zone: lastSegment(d.Zone), disk: d})
-			}
-		}
-	}
-	flushScopes(scopes)
 	sort.SliceStable(hits, func(i, j int) bool {
 		a, b := hits[i], hits[j]
 		if a.profile != b.profile {
@@ -387,11 +361,11 @@ func disksNamed(ctx context.Context, rt *app.Runtime, name, zone string, keep fu
 		}
 		return a.disk.Name < b.disk.Name
 	})
-	if len(hits) == 0 && m.first != nil {
+	if len(hits) == 0 && missed != nil {
 		if name == "" {
-			return nil, nil, fmt.Errorf("cannot list every disk: %w", m.first)
+			return nil, nil, fmt.Errorf("cannot list every disk: %w", missed)
 		}
-		return nil, nil, fmt.Errorf("cannot tell where disk %q is: %w", name, m.first)
+		return nil, nil, fmt.Errorf("cannot tell where disk %q is: %w", name, missed)
 	}
 	return hits, searched, nil
 }
@@ -399,7 +373,7 @@ func disksNamed(ctx context.Context, rt *app.Runtime, name, zone string, keep fu
 // locateDisk finds the disk called name: one is the answer, several are a
 // pick on a terminal and exit code 5 in scripts, none is exit code 4.
 func locateDisk(ctx context.Context, rt *app.Runtime, name, zone string) (*locatedDisk, error) {
-	if err := checkDiskName(name, "<disk>"); err != nil {
+	if err := checkComputeName(name, "<disk>"); err != nil {
 		return nil, err
 	}
 	hits, searched, err := disksNamed(ctx, rt, name, zone, nil)
@@ -451,9 +425,9 @@ func diskArg(ctx context.Context, rt *app.Runtime, args []string, zone, what str
 // detachedDisk keeps the disks no instance uses.
 func detachedDisk(d *compute.Disk) bool { return len(d.Users) == 0 }
 
-// checkDiskName validates the name of a disk (arg names it in the
-// message).
-func checkDiskName(name, arg string) error {
+// checkComputeName validates the name of a disk or a snapshot (arg names
+// it in the message).
+func checkComputeName(name, arg string) error {
 	if instanceNameRe.MatchString(name) {
 		return nil
 	}

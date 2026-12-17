@@ -1002,7 +1002,7 @@ project and zone itself, in the GCP accounts of all your profiles.
 	instance.AddCommand(newComputeListCmd(rt), computeGetCmd(rt), computeCreateCmd(rt), computeDeleteCmd(rt),
 		computeResizeCmd(rt), computeRebootCmd(rt), computeUpdateCmd(rt),
 		newComputePowerCmd(rt, "start"), newComputePowerCmd(rt, "stop"), computePasswordCmd(rt), computeSSHKeyCmd(rt), computeAccessCmd(rt))
-	cmd.AddCommand(instance, newDiskCmd(rt), newFirewallCmd(rt), newNetworkCmd(rt), newSubnetCmd(rt), newSSLCertificateCmd(rt), newLoadBalancerCmd(rt),
+	cmd.AddCommand(instance, newDiskCmd(rt), newSnapshotCmd(rt), newFirewallCmd(rt), newNetworkCmd(rt), newSubnetCmd(rt), newSSLCertificateCmd(rt), newLoadBalancerCmd(rt),
 		newBackendServiceCmd(rt), newForwardingRuleCmd(rt), newHealthCheckCmd(rt), newInstanceGroupCmd(rt))
 	addProjectFlag(rt, cmd)
 	return cmd
