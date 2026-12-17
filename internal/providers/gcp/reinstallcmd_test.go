@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -493,5 +494,69 @@ func TestReinstallChangedMeanwhile(t *testing.T) {
 				t.Errorf("wrote %v", w)
 			}
 		})
+	}
+}
+
+// Ctrl-C while the startup script is being written: the rollback waits for
+// that write before it reads the metadata, so the old system does not boot
+// with the script of the new one. The way back is printed before it starts.
+func TestReinstallRollbackLateWrite(t *testing.T) {
+	h := reinstallHarness(t, app.Flags{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.gce.mu.Lock()
+	h.gce.late["setMetadata"] = cancel
+	h.gce.mu.Unlock()
+	script, _ := startupScript(t)
+	err := h.runContext(ctx, "compute", "instance", "reinstall", "app-prod", "--os", "debian", "--startup-script-file", script, "--yes")
+	if err == nil || !strings.Contains(err.Error(), "rolled back: instance app-prod has its old disks again") {
+		t.Fatalf("err = %v\n%s", err, h.stderr.String())
+	}
+	if _, ok := h.metadataOf()[startupScriptKey]; ok {
+		t.Errorf("the old system boots with the startup script of the new one: %v", h.metadataOf())
+	}
+	if got := h.attached(); !slices.Equal(got, []string{"app-prod-boot:persistent-disk-0:boot:auto", "app-prod-disk:data"}) {
+		t.Errorf("disks = %v", got)
+	}
+	if in := h.gce.instance("us-central1-a", "app-prod"); in.Status != statusRunning {
+		t.Errorf("status = %s", in.Status)
+	}
+	for _, s := range []string{
+		"rolling back: instance app-prod gets its old disks back; if this is cut short, these commands finish it:\n" +
+			"  polyctl gcp compute instance detach-disk app-prod app-prod-boot-20260101 --zone us-central1-a\n" +
+			"  polyctl gcp compute instance attach-disk app-prod app-prod-boot --boot --auto-delete --device-name persistent-disk-0 --zone us-central1-a\n" +
+			"  polyctl gcp compute instance metadata remove app-prod startup-script --zone us-central1-a\n" +
+			"  polyctl gcp compute instance start app-prod --zone us-central1-a\n",
+	} {
+		if !strings.Contains(h.stderr.String(), s) {
+			t.Errorf("stderr lacks %q:\n%s", s, h.stderr.String())
+		}
+	}
+}
+
+// An instance the rollback cannot read: every command of the way back is
+// printed.
+func TestReinstallRollbackUnread(t *testing.T) {
+	h := reinstallHarness(t, app.Flags{})
+	h.gce.mu.Lock()
+	h.gce.opFailOnce["attachDisk"] = compute.OperationErrorErrors{Code: "INVALID_USAGE", Message: "the disk cannot be attached"}
+	h.gce.mu.Unlock()
+	h.gce.onRequest = func(f *fakeCompute, method, path string) {
+		if method == "POST" && strings.HasSuffix(path, "/attachDisk") {
+			f.fail["GET /projects/proj/zones/us-central1-a/instances/app-prod"] = fakeErr{403, "forbidden", "Required 'compute.instances.get' permission"}
+		}
+	}
+	err := h.run("compute", "instance", "reinstall", "app-prod", "--os", "debian", "--detach-data-disks", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "the rollback failed too: read instance app-prod") {
+		t.Fatalf("err = %v\n%s", err, h.stderr.String())
+	}
+	want := "these commands give it its old disks back:\n" +
+		"  polyctl gcp compute instance stop app-prod --zone us-central1-a\n" +
+		"  polyctl gcp compute instance detach-disk app-prod app-prod-boot-20260101 --zone us-central1-a\n" +
+		"  polyctl gcp compute instance attach-disk app-prod app-prod-boot --boot --auto-delete --device-name persistent-disk-0 --zone us-central1-a\n" +
+		"  polyctl gcp compute instance attach-disk app-prod app-prod-disk --device-name data --zone us-central1-a\n" +
+		"  polyctl gcp compute instance start app-prod --zone us-central1-a\n"
+	if !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("stderr lacks %q:\n%s", want, h.stderr.String())
 	}
 }

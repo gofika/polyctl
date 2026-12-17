@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -337,6 +338,57 @@ func (c *client) disk(ctx context.Context, zone, name string) (*compute.Disk, er
 		return nil, computeErr(err)
 	}
 	return d, nil
+}
+
+// settled reports a status an instance stays in until something changes
+// it, as opposed to one on the way to another (STAGING, STOPPING, ...).
+func settled(status string) bool {
+	return status == statusRunning || stopped(status) || status == statusSuspended
+}
+
+// waitSettled polls an instance until its status is settled.
+func (c *client) waitSettled(ctx context.Context, zone, name string, timeout time.Duration) (*compute.Instance, error) {
+	var last *compute.Instance
+	err := platform.WaitUntil(ctx, platform.WaitOptions{
+		Resource: "instance/" + name, Want: "a settled status", Timeout: timeout, Interval: instancePollInterval, Clock: instanceClock,
+	}, func(ctx context.Context) (platform.WaitState, string, error) {
+		in, err := c.getInstance(ctx, zone, name)
+		if err != nil {
+			return platform.KeepWaiting, "", err
+		}
+		last = in
+		if settled(in.Status) {
+			return platform.WaitDone, in.Status, nil
+		}
+		return platform.KeepWaiting, in.Status, nil
+	})
+	return last, err
+}
+
+// waitPending waits for the operations of the zone that still run on one
+// of targets (resource keys: projects/<p>/zones/<z>/instances/<name>):
+// those a request left behind when its wait was interrupted or ran out of
+// time, and which would change the resource under the next request. The
+// latest 100 operations of the zone are looked at; one that ends with an
+// error is done all the same.
+func (c *client) waitPending(ctx context.Context, zone string, timeout time.Duration, targets ...string) error {
+	list, err := c.compute.ZoneOperations.List(c.project, zone).OrderBy("creationTimestamp desc").MaxResults(100).Context(ctx).Do()
+	if err != nil {
+		return computeErr(err)
+	}
+	for _, op := range list.Items {
+		if op == nil || op.Status == "DONE" || !slices.Contains(targets, resourceKey(op.TargetLink)) {
+			continue
+		}
+		wctx, cancel, conv := deadline(ctx, timeout, "operation/"+op.Name, "DONE")
+		err := conv(c.waitZoneOp(wctx, zone, op))
+		cancel()
+		var failed *OperationError
+		if err != nil && !errors.As(err, &failed) {
+			return err
+		}
+	}
+	return nil
 }
 
 // waitStatus polls an instance every 5 seconds until it reports want.

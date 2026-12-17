@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"sort"
@@ -1069,25 +1070,77 @@ type fix struct {
 // failed before the instance ran from the new disk: its old boot disk and
 // data disks, attached as they were, the metadata the reinstall wrote,
 // and a running state if it ran. It goes on when the command was
-// interrupted, and deletes nothing. A step that fails ends it, and the
-// commands that finish it by hand are printed.
+// interrupted, and deletes nothing. It first waits for what an
+// interrupted step left running (an attach, a metadata write, a stop),
+// and prints the commands that do the same by hand before it starts: a
+// second Ctrl-C ends polyctl at once. A step that fails ends it, and the
+// commands that finish it are printed again.
 func (r *reinstall) rollback(ctx context.Context) ([]platform.Change, error) {
 	ctx = context.WithoutCancel(ctx)
 	rt, l, c := r.rt, r.l, r.l.c
 	zone, name := l.zone, l.name()
-	rt.Infof("rolling back: instance %s gets its old disks back", name)
+	instanceKey := "projects/" + c.project + "/zones/" + zone + "/instances/" + name
+	if err := c.waitPending(ctx, zone, r.o.timeout, instanceKey, resourceKey(c.diskURL(zone, r.newDisk.Name))); err != nil {
+		rt.Infof("warning: cannot wait for the operations still running on instance %s: %v", name, err)
+	}
 	in, err := c.getInstance(ctx, zone, name)
+	if err == nil && !settled(in.Status) {
+		in, err = c.waitSettled(ctx, zone, name, r.o.timeout)
+	}
 	if err != nil {
+		rt.Infof("the rollback cannot read instance %s (%v); these commands give it its old disks back:", name, err)
+		for _, f := range r.rollbackFixes(nil) {
+			rt.Infof("  %s", f.command)
+		}
 		return nil, fmt.Errorf("read instance %s: %w", name, err)
 	}
 	l.inst = in
+	fixes := r.rollbackFixes(in)
+	if len(fixes) > 0 {
+		rt.Infof("rolling back: instance %s gets its old disks back; if this is cut short, these commands finish it:", name)
+		for _, f := range fixes {
+			rt.Infof("  %s", f.command)
+		}
+	}
+	var out []platform.Change
+	for i, f := range fixes {
+		wctx, cancel, conv := deadline(ctx, r.o.timeout, f.res, f.detail)
+		err := conv(f.run(wctx))
+		cancel()
+		if err != nil {
+			out = append(out, platform.Change{Resource: f.res, Action: platform.Failed, Detail: "rollback: " + err.Error()})
+			rt.Infof("the rollback stopped at: %s; to finish it:", f.detail)
+			for _, g := range fixes[i:] {
+				rt.Infof("  %s", g.command)
+			}
+			return out, err
+		}
+		out = append(out, platform.Change{Resource: f.res, Action: platform.Updated, Detail: "rollback: " + f.detail})
+	}
+	l.reread(ctx, rt)
+	return out, nil
+}
+
+// rollbackFixes are the steps that give the instance, as in holds it, what
+// it had: a stop when disks are to be swapped on a running instance, the
+// new disk detached, the missing disks attached, the metadata restored
+// and a start. With in nil (it could not be read), all of them.
+func (r *reinstall) rollbackFixes(in *compute.Instance) []fix {
+	l, c := r.l, r.l.c
+	zone, name := l.zone, l.name()
 	at := " --zone " + zone
-	newURL := c.diskURL(zone, r.newDisk.Name)
-	newAD := attachedAs(in, newURL)
-	oldMissing := attachedAs(in, r.oldAD.Source) == nil
+	unknown := in == nil
+	if unknown {
+		in = &compute.Instance{}
+	}
+	newAD := attachedAs(in, c.diskURL(zone, r.newDisk.Name))
+	if unknown {
+		newAD = r.newAD
+	}
+	oldMissing := unknown || attachedAs(in, r.oldAD.Source) == nil
 	var missing []*compute.AttachedDisk
 	for _, ad := range r.detach {
-		if attachedAs(in, ad.Source) == nil {
+		if unknown || attachedAs(in, ad.Source) == nil {
 			missing = append(missing, ad)
 		}
 	}
@@ -1123,9 +1176,12 @@ func (r *reinstall) rollback(ctx context.Context) ([]platform.Change, error) {
 	for _, ad := range missing {
 		attach(ad)
 	}
-	if keys := changedMetadata(in.Metadata, r.before); len(keys) > 0 {
-		fixes = append(fixes, fix{res: l.resource() + "/metadata", detail: "restored " + strings.Join(keys, ", "),
-			command: "restore the metadata " + strings.Join(keys, ", ") + " of instance " + name + " (`polyctl gcp compute instance metadata`)",
+	keys := changedMetadata(in.Metadata, r.before)
+	if unknown {
+		keys = slices.Sorted(maps.Keys(r.before))
+	}
+	if len(keys) > 0 {
+		fixes = append(fixes, fix{res: l.resource() + "/metadata", detail: "restored " + strings.Join(keys, ", "), command: r.restoreCommand(keys),
 			run: func(ctx context.Context) error {
 				return c.editInstanceMetadata(ctx, zone, name, func(md *compute.Metadata) bool { return restoreMetadata(md, r.before) })
 			}})
@@ -1134,23 +1190,30 @@ func (r *reinstall) rollback(ctx context.Context) ([]platform.Change, error) {
 		fixes = append(fixes, fix{res: l.resource() + "/start", detail: "started", command: "polyctl gcp compute instance start " + name + at,
 			run: r.startInstance})
 	}
-	var out []platform.Change
-	for i, f := range fixes {
-		wctx, cancel, conv := deadline(ctx, r.o.timeout, f.res, f.detail)
-		err := conv(f.run(wctx))
-		cancel()
-		if err != nil {
-			out = append(out, platform.Change{Resource: f.res, Action: platform.Failed, Detail: "rollback: " + err.Error()})
-			rt.Infof("the rollback stopped at: %s; to finish it:", f.detail)
-			for _, g := range fixes[i:] {
-				rt.Infof("  %s", g.command)
-			}
-			return out, err
+	return fixes
+}
+
+// restoreCommand is what gives the metadata keys their values back by
+// hand: a remove for those the reinstall added, and for those it changed
+// a set to the value they had.
+func (r *reinstall) restoreCommand(keys []string) string {
+	name, at := r.l.name(), " --zone "+r.l.zone
+	var added, changed []string
+	for _, k := range keys {
+		if r.before[k] == nil {
+			added = append(added, k)
+		} else {
+			changed = append(changed, k)
 		}
-		out = append(out, platform.Change{Resource: f.res, Action: platform.Updated, Detail: "rollback: " + f.detail})
 	}
-	l.reread(ctx, rt)
-	return out, nil
+	var cmds []string
+	if len(added) > 0 {
+		cmds = append(cmds, "polyctl gcp compute instance metadata remove "+name+" "+strings.Join(added, " ")+at)
+	}
+	if len(changed) > 0 {
+		cmds = append(cmds, "set the metadata "+strings.Join(changed, ", ")+" of instance "+name+" back to the values they had (`polyctl gcp compute instance metadata set`)")
+	}
+	return strings.Join(cmds, "; ")
 }
 
 // changedMetadata are the keys of before whose value md no longer has,
