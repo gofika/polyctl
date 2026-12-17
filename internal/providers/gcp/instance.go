@@ -340,6 +340,25 @@ func (c *client) disk(ctx context.Context, zone, name string) (*compute.Disk, er
 	return d, nil
 }
 
+// sourceDisk reads the disk an instance holds, by the source URL of the
+// attachment: a zonal or a regional disk, of any project.
+func (c *client) sourceDisk(ctx context.Context, source string) (*compute.Disk, error) {
+	var d *compute.Disk
+	var err error
+	switch p := strings.Split(resourceKey(source), "/"); {
+	case len(p) == 6 && p[0] == "projects" && p[2] == "zones" && p[4] == "disks":
+		d, err = c.compute.Disks.Get(p[1], p[3], p[5]).Context(ctx).Do()
+	case len(p) == 6 && p[0] == "projects" && p[2] == "regions" && p[4] == "disks":
+		d, err = c.compute.RegionDisks.Get(p[1], p[3], p[5]).Context(ctx).Do()
+	default:
+		return nil, fmt.Errorf("disk %s is not a zonal or regional disk", source)
+	}
+	if err != nil {
+		return nil, computeErr(err)
+	}
+	return d, nil
+}
+
 // settled reports a status an instance stays in until something changes
 // it, as opposed to one on the way to another (STAGING, STOPPING, ...).
 func settled(status string) bool {
