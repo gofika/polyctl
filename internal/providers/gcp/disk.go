@@ -132,10 +132,8 @@ func attachmentsOf(d *compute.Disk, instances map[string]*compute.Instance) []di
 	for _, u := range d.Users {
 		a := diskAttachment{Instance: lastSegment(u)}
 		if in := instances[resourceKey(u)]; in != nil {
-			for _, ad := range in.Disks {
-				if ad != nil && resourceKey(ad.Source) == resourceKey(d.SelfLink) {
-					a.Boot, a.AutoDelete, a.DeviceName, a.Mode = ad.Boot, ad.AutoDelete, ad.DeviceName, ad.Mode
-				}
+			if ad := attachedAs(in, d.SelfLink); ad != nil {
+				a.Boot, a.AutoDelete, a.DeviceName, a.Mode = ad.Boot, ad.AutoDelete, ad.DeviceName, ad.Mode
 			}
 		}
 		out = append(out, a)
@@ -267,6 +265,79 @@ func (c *client) setDiskLabel(ctx context.Context, zone, name, key, value string
 		return computeErr(err)
 	}
 	return c.waitZoneOp(ctx, zone, op)
+}
+
+// attachDisk attaches a disk of the zone of an instance to it; with wait
+// it waits for the operation.
+func (c *client) attachDisk(ctx context.Context, zone, instance string, ad *compute.AttachedDisk, wait bool) error {
+	op, err := c.compute.Instances.AttachDisk(c.project, zone, instance, ad).Context(ctx).Do()
+	if err != nil {
+		return computeErr(err)
+	}
+	if !wait {
+		return opError(op)
+	}
+	return c.waitZoneOp(ctx, zone, op)
+}
+
+// detachDisk detaches the disk of an instance with that device name; with
+// wait it waits for the operation.
+func (c *client) detachDisk(ctx context.Context, zone, instance, device string, wait bool) error {
+	op, err := c.compute.Instances.DetachDisk(c.project, zone, instance, device).Context(ctx).Do()
+	if err != nil {
+		return computeErr(err)
+	}
+	if !wait {
+		return opError(op)
+	}
+	return c.waitZoneOp(ctx, zone, op)
+}
+
+// setDiskAutoDelete says whether the disk of an instance with that device
+// name is deleted with the instance, and waits for the operation.
+func (c *client) setDiskAutoDelete(ctx context.Context, zone, instance, device string, autoDelete bool) error {
+	op, err := c.compute.Instances.SetDiskAutoDelete(c.project, zone, instance, autoDelete, device).Context(ctx).Do()
+	if err != nil {
+		return computeErr(err)
+	}
+	return c.waitZoneOp(ctx, zone, op)
+}
+
+// attachedAs is how the instance holds the disk with that resource path,
+// nil when it does not hold it.
+func attachedAs(in *compute.Instance, disk string) *compute.AttachedDisk {
+	for _, ad := range in.Disks {
+		if ad != nil && resourceKey(ad.Source) == resourceKey(disk) {
+			return ad
+		}
+	}
+	return nil
+}
+
+// bootDisk is the boot disk of an instance, nil when it has none.
+func bootDisk(in *compute.Instance) *compute.AttachedDisk {
+	for _, ad := range in.Disks {
+		if ad != nil && ad.Boot {
+			return ad
+		}
+	}
+	return nil
+}
+
+// attachmentText says how an instance holds a disk: "boot disk, device
+// persistent-disk-0, auto-delete".
+func attachmentText(ad *compute.AttachedDisk) string {
+	parts := []string{"data disk"}
+	if ad.Boot {
+		parts[0] = "boot disk"
+	}
+	if ad.DeviceName != "" {
+		parts = append(parts, "device "+ad.DeviceName)
+	}
+	if ad.AutoDelete {
+		parts = append(parts, "auto-delete")
+	}
+	return strings.Join(parts, ", ")
 }
 
 // ------------------------------------------------------------ lookup

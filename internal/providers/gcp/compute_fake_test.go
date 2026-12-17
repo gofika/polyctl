@@ -218,8 +218,8 @@ func (f *fakeCompute) addInstance(project, zone, name, internal, external string
 		NetworkInterfaces: []*compute.NetworkInterface{{Network: apiBase + "projects/" + project + "/global/networks/default",
 			Subnetwork: apiBase + "projects/" + project + "/regions/" + region + "/subnetworks/default", NetworkIP: internal,
 			AccessConfigs: []*compute.AccessConfig{{Name: "External NAT", Type: "ONE_TO_ONE_NAT", NatIP: external}}}},
-		Disks: []*compute.AttachedDisk{{Boot: true, AutoDelete: true, Type: "PERSISTENT", DiskSizeGb: 10,
-			Source: apiBase + "projects/" + project + "/zones/" + zone + "/disks/" + boot}},
+		Disks: []*compute.AttachedDisk{{Boot: true, AutoDelete: true, Type: "PERSISTENT", DiskSizeGb: 10, DeviceName: "persistent-disk-0",
+			Mode: "READ_WRITE", Source: apiBase + "projects/" + project + "/zones/" + zone + "/disks/" + boot}},
 		Tags:              &compute.Tags{Items: []string{"web"}},
 		CreationTimestamp: "2026-11-17T10:00:00.000-08:00",
 	}
@@ -727,6 +727,8 @@ func (f *fakeCompute) handleInstances(w http.ResponseWriter, r *http.Request, pr
 	switch action {
 	case "setMetadata", "serialPort":
 		f.handleAgent(w, r, in, action)
+	case "attachDisk", "detachDisk", "setDiskAutoDelete":
+		f.handleAttachment(w, r, project, zone, in, action)
 	case "setTags":
 		var body compute.Tags
 		_ = json.NewDecoder(r.Body).Decode(&body)

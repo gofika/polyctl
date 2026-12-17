@@ -301,3 +301,97 @@ func (f *fakeCompute) addSnapshot(name, zone, disk string, sizeGB int64, created
 func fakeDiskTime(day int) string {
 	return fmt.Sprintf("2026-11-%02dT00:00:00.000-08:00", day)
 }
+
+// handleAttachment serves attachDisk, detachDisk and setDiskAutoDelete of
+// an instance, with the rules of Compute Engine this repository relies
+// on: a boot disk is attached to or detached from a stopped instance
+// only, an instance has one boot disk, and a disk is attached read-write
+// to one instance.
+func (f *fakeCompute) handleAttachment(w http.ResponseWriter, r *http.Request, project, zone string, in *compute.Instance, action string) {
+	q := r.URL.Query()
+	attachedAs := func(device string) int {
+		for i, ad := range in.Disks {
+			if ad.DeviceName == device {
+				return i
+			}
+		}
+		return -1
+	}
+	switch action {
+	case "attachDisk":
+		var ad compute.AttachedDisk
+		if err := json.NewDecoder(r.Body).Decode(&ad); err != nil {
+			apiError(w, fakeErr{400, "invalid", err.Error()})
+			return
+		}
+		dp, dz, dn := diskPathParts(ad.Source)
+		d := f.disks[dp+"/"+dz+"/"+dn]
+		if d == nil || dp != project || dz != zone {
+			notFound(w, ad.Source)
+			return
+		}
+		if users := f.diskOut(project, zone, d).Users; len(users) > 0 {
+			apiError(w, fakeErr{400, "resourceInUseByAnotherResource", "The disk resource '" + resourceKey(ad.Source) + "' is already being used by '" + resourceKey(users[0]) + "'"})
+			return
+		}
+		if ad.Boot {
+			if !stopped(in.Status) {
+				apiError(w, fakeErr{400, "invalid", "Invalid resource usage: 'A boot disk can only be attached to a stopped instance.'"})
+				return
+			}
+			for _, x := range in.Disks {
+				if x.Boot {
+					apiError(w, fakeErr{400, "invalid", "Invalid resource usage: 'The instance already has a boot disk.'"})
+					return
+				}
+			}
+		}
+		if ad.DeviceName == "" {
+			ad.DeviceName = fmt.Sprintf("persistent-disk-%d", len(in.Disks))
+		}
+		if attachedAs(ad.DeviceName) >= 0 {
+			apiError(w, fakeErr{400, "invalid", "Invalid value for field 'resource.deviceName': '" + ad.DeviceName + "'. Device name is already in use."})
+			return
+		}
+		op := f.op("attachDisk", in.SelfLink)
+		if op.Error == nil {
+			if ad.Mode == "" {
+				ad.Mode = "READ_WRITE"
+			}
+			ad.Type, ad.Source, ad.DiskSizeGb = "PERSISTENT", apiBase+resourceKey(ad.Source), d.SizeGb
+			ad.Licenses, ad.GuestOsFeatures = d.Licenses, d.GuestOsFeatures
+			if ad.Boot {
+				in.Disks = append([]*compute.AttachedDisk{&ad}, in.Disks...)
+			} else {
+				in.Disks = append(in.Disks, &ad)
+			}
+		}
+		writeJSONStatus(w, 200, op)
+	case "detachDisk":
+		i := attachedAs(q.Get("deviceName"))
+		if i < 0 {
+			apiError(w, fakeErr{400, "invalid", "Invalid value for field 'deviceName': '" + q.Get("deviceName") + "'. No attached disk found with that device name."})
+			return
+		}
+		if in.Disks[i].Boot && !stopped(in.Status) {
+			apiError(w, fakeErr{400, "invalid", "Invalid resource usage: 'A boot disk can only be detached from a stopped instance.'"})
+			return
+		}
+		op := f.op("detachDisk", in.SelfLink)
+		if op.Error == nil {
+			in.Disks = append(in.Disks[:i:i], in.Disks[i+1:]...)
+		}
+		writeJSONStatus(w, 200, op)
+	case "setDiskAutoDelete":
+		i := attachedAs(q.Get("deviceName"))
+		if i < 0 {
+			apiError(w, fakeErr{400, "invalid", "No attached disk found with device name '" + q.Get("deviceName") + "'."})
+			return
+		}
+		op := f.op("setDiskAutoDelete", in.SelfLink)
+		if op.Error == nil {
+			in.Disks[i].AutoDelete = q.Get("autoDelete") == "true"
+		}
+		writeJSONStatus(w, 200, op)
+	}
+}
