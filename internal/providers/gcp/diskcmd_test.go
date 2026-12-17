@@ -23,7 +23,6 @@ func diskHarness(t *testing.T, flags app.Flags) *gcpHarness {
 	boot := h.gce.disks["proj/us-central1-a/app-prod-boot"]
 	boot.SizeGb, boot.Licenses = 120, []string{apiBase + "projects/windows-cloud/global/licenses/windows-server-2022-dc"}
 	boot.SourceImage = apiBase + "projects/windows-cloud/global/images/windows-server-2022-dc-v20240101"
-	in.Disks[0].DeviceName, in.Disks[0].Mode = "persistent-disk-0", "READ_WRITE"
 	in.Disks = append(in.Disks, &compute.AttachedDisk{AutoDelete: false, Type: "PERSISTENT", DeviceName: "data", Mode: "READ_WRITE",
 		Source: apiBase + "projects/proj/zones/us-central1-a/disks/app-prod-disk"})
 	h.gce.mu.Unlock()

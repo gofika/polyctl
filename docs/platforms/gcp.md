@@ -146,6 +146,8 @@ gcp compute instance update <name|id> --ip-forward[=false] [--zone <z>]
 gcp compute instance password <name|id> [--zone <z>] [--reset [--user <name>] [--password-timeout 10m]]
 gcp compute instance ssh-key list|add|remove <name|id> ...     # see Instances
 gcp compute instance access <name|id> [--ip <addr>] [--zone <z>]
+gcp compute instance attach-disk <name|id> <disk> [--boot] [--auto-delete[=false]] [--device-name <name>] [--zone <z>]
+gcp compute instance detach-disk <name|id> <disk|device> [--zone <z>] [--yes]
 
 gcp compute disk list [--zone <z>] | get <disk> [--zone <z>]
 gcp compute disk create <name> --zone <z> [--os <os> [--os-version <v>] [--arch x86_64|arm64] | --image <path> | --from-snapshot <snapshot>] [--size <GB>] [--type pd-balanced]
@@ -194,7 +196,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 ### Finding an instance
 
-`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `password`, `ssh-key` and `access` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
+`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `attach-disk`, `detach-disk`, `password`, `ssh-key` and `access` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
 
 - One name in several zones, projects or accounts: on a terminal polyctl asks which instance is meant (the list shows id, status, zone, addresses, project and account). In the non-interactive flow it is exit code 5; the error lists the candidates and names what chooses: `--project`, `--zone`, `--profile` (those that differ) or the instance id.
 - `--zone` pins the instance: only an instance in that zone is used (instance names are unique only within a zone). It also finds an instance the inventory does not know. A name held only in other zones is exit code 4, and the error names those zones.
@@ -264,6 +266,21 @@ Notes:
 ### access
 
 `access <name|id>` `[--ip <addr>]` (shared behaviour in [Opening the login port](../instances.md#opening-the-login-port)) opens SSH (Windows: RDP) of an existing instance to this machine's public IPv4 address: the bastion rule of the instance's network (as in [create](#create)) gets this machine's entry, and the instance gets its network tag next to its other tags (`setInstanceTags` with the tags' fingerprint, read again and retried once when they changed meanwhile; the instance may be stopped). An IPv6 `--ip` is exit code 2: the rule takes IPv4 ranges only. An instance with 64 network tags already is exit code 1 before anything changes. IAM: as for create, plus `compute.instances.setTags`.
+
+### attach-disk, detach-disk
+
+```sh
+polyctl gcp compute instance attach-disk web-1 data-2
+polyctl gcp compute instance detach-disk app-prod app-prod-disk --yes
+polyctl gcp compute instance attach-disk app-prod debian-boot --boot --auto-delete
+```
+
+- `attach-disk <name|id> <disk>` attaches a disk of the zone and project of the instance, read-write. A disk of that name only in another zone or project is exit code 1, naming where it is and how to move it (a snapshot, and a disk made of it in the instance's zone); none is exit code 4. A data disk can be attached to a running instance; mount it inside the instance, where it shows up as `/dev/disk/by-id/google-<device name>`. `--device-name` names the device (Compute Engine picks `persistent-disk-<n>` otherwise).
+- A disk attached to the instance already is `unchanged`; `--auto-delete` or `--auto-delete=false` then changes only whether it is deleted with the instance (`setDiskAutoDelete`). A disk attached to another instance is exit code 1, naming the `detach-disk` that frees it.
+- `--boot` attaches the boot disk, under the rules of Compute Engine: the instance is stopped (`TERMINATED`) and has no boot disk (exit code 1 otherwise, naming `instance stop` or `detach-disk`), the disk has the architecture of the machine type, and an instance with Shielded VM gets a disk that supports UEFI (`UEFI_COMPATIBLE`). Compute Engine also wants the old and the new boot disk both to support UEFI or neither; `attach-disk` cannot see a boot disk detached before, [reinstall](#reinstall) checks it. Start the instance afterwards.
+- `detach-disk <name|id> <disk>` takes the name of the disk or its device name. It shows how the instance holds the disk and asks for confirmation (`--yes` in scripts); on a running instance it reminds you to unmount the disk first. The disk keeps its data and is no longer deleted with the instance. A disk the instance does not hold is `unchanged`; a name that is neither a disk of the instance's zone nor a device of the instance is exit code 4. A boot disk is detached from a stopped instance only (exit code 1 otherwise), and the instance does not start before it has a boot disk again.
+- On a terminal, a missing instance is chosen from the inventory, the disk of `attach-disk` from the disks of the instance's zone that no instance uses, and the disk of `detach-disk` from the disks of the instance.
+- Both wait for the operation by default (`--no-wait`, `--timeout`). IAM: `compute.instances.attachDisk`, `compute.instances.detachDisk`, `compute.instances.setDiskAutoDelete` and `compute.disks.use`, in `roles/compute.instanceAdmin.v1`.
 
 ### Machine sizes
 
