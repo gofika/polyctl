@@ -322,6 +322,27 @@ func TestReinstallTemporaryIP(t *testing.T) {
 	}
 }
 
+// The internal IP stays with the instance through the stop: one that
+// --promote-ips cannot make static is a skipped row, and the reinstall
+// goes on.
+func TestReinstallInternalPromote(t *testing.T) {
+	h := reinstallHarness(t, app.Flags{})
+	h.gce.mu.Lock()
+	delete(h.gce.addresses, "proj/us-central1/lua-work-priv-ip")
+	h.gce.mu.Unlock()
+	h.gce.addAddress("us-central1", &compute.Address{Name: "lua-work-internal-ip", Address: "10.128.0.9", AddressType: addrInternal, Subnetwork: "default"})
+	if err := h.run("compute", "instance", "reinstall", "lua-work", "--os", "debian", "--promote-ips", "--yes"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	want := "address/lua-work-internal-ip skipped address lua-work-internal-ip already exists with IP 10.128.0.9, while the instance uses 10.128.0.3"
+	if got := rows(h.report()); !slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, want) }) {
+		t.Errorf("rows lack %q:\n%s", want, strings.Join(got, "\n"))
+	}
+	if internal, _ := ips(h.gce.instance("us-central1-a", "lua-work")); internal != "10.128.0.3" {
+		t.Errorf("internal IP = %s", internal)
+	}
+}
+
 // On a terminal, a temporary external IP is offered to be made static,
 // and the reinstall is confirmed.
 func TestReinstallAsks(t *testing.T) {
