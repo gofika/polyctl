@@ -2,13 +2,23 @@ package gcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"google.golang.org/api/compute/v1"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
 )
+
+// snapshotWaitTimeout bounds the wait of snapshot create --wait: a large
+// disk takes long.
+const snapshotWaitTimeout = 30 * time.Minute
 
 // Snapshot statuses, as the Compute Engine API writes them.
 const (
@@ -126,14 +136,50 @@ func (c *client) snapshot(ctx context.Context, name string) (*compute.Snapshot, 
 	return s, nil
 }
 
-// insertSnapshot takes a snapshot; it waits for the operation, which ends
-// once the snapshot is taken (it may still be UPLOADING then).
-func (c *client) insertSnapshot(ctx context.Context, s *compute.Snapshot) error {
-	op, err := c.compute.Snapshots.Insert(c.project, s).Context(ctx).Do()
+// takeSnapshot takes a snapshot called name of a disk of the project.
+// Without wait it returns once the snapshot is requested; with wait it
+// waits until the snapshot is READY, which timeout bounds. It returns the
+// snapshot as last read.
+func (c *client) takeSnapshot(ctx context.Context, zone, disk, name, description string, wait bool, timeout time.Duration) (*compute.Snapshot, error) {
+	body := &compute.Snapshot{Name: name, SourceDisk: c.diskURL(zone, disk), Description: description}
+	op, err := c.compute.Snapshots.Insert(c.project, body).Context(ctx).Do()
 	if err != nil {
-		return computeErr(err)
+		return nil, computeErr(err)
 	}
-	return c.waitGlobalOp(ctx, op)
+	if !wait {
+		if err := opError(op); err != nil {
+			return nil, err
+		}
+		return &compute.Snapshot{Name: name, Status: snapshotCreating}, nil
+	}
+	wctx, cancel, conv := deadline(ctx, timeout, "snapshot/"+name, snapshotReady)
+	defer cancel()
+	if err := c.waitGlobalOp(wctx, op); err != nil {
+		return nil, conv(err)
+	}
+	return c.waitSnapshot(ctx, name, timeout)
+}
+
+// waitSnapshot waits until a snapshot is READY; FAILED ends the wait.
+func (c *client) waitSnapshot(ctx context.Context, name string, timeout time.Duration) (*compute.Snapshot, error) {
+	var last *compute.Snapshot
+	err := platform.WaitUntil(ctx, platform.WaitOptions{
+		Resource: "snapshot/" + name, Want: snapshotReady, Timeout: timeout, Interval: instancePollInterval, Clock: instanceClock,
+	}, func(ctx context.Context) (platform.WaitState, string, error) {
+		s, err := c.snapshot(ctx, name)
+		if err != nil {
+			return platform.KeepWaiting, "", err
+		}
+		last = s
+		switch s.Status {
+		case snapshotReady:
+			return platform.WaitDone, s.Status, nil
+		case snapshotFailed, snapshotDeleting:
+			return platform.WaitFailed, s.Status, nil
+		}
+		return platform.KeepWaiting, s.Status, nil
+	})
+	return last, err
 }
 
 // deleteSnapshot deletes a snapshot; with wait it waits for the operation.
@@ -146,4 +192,137 @@ func (c *client) deleteSnapshot(ctx context.Context, name string, wait bool) err
 		return opError(op)
 	}
 	return c.waitGlobalOp(ctx, op)
+}
+
+// snapshotName is the default name of a snapshot of disk: the name of the
+// disk and the UTC time, data-1-20261218-030405, the name of the disk cut
+// so that the whole fits in 63 characters.
+func snapshotName(disk string) string {
+	stamp := "-" + instanceClock.Now().UTC().Format("20060102-150405")
+	if limit := 63 - len(stamp); len(disk) > limit {
+		disk = strings.TrimRight(disk[:limit], "-")
+	}
+	return disk + stamp
+}
+
+// storedSize writes the bytes a snapshot stores: 512MB, 3.2GB; "" for 0.
+func storedSize(n int64) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n < 1<<30:
+		return fmt.Sprintf("%dMB", (n+1<<20-1)>>20)
+	}
+	return strconv.FormatFloat(float64(n)/(1<<30), 'f', 1, 64) + "GB"
+}
+
+// ------------------------------------------------------------ lookup
+
+// locatedSnapshot is a snapshot found for a command, with the client of
+// the project that holds it.
+type locatedSnapshot struct {
+	c       *client
+	profile string
+	snap    *compute.Snapshot
+}
+
+func (l *locatedSnapshot) name() string            { return l.snap.Name }
+func (l *locatedSnapshot) resource() string        { return "snapshot/" + l.snap.Name }
+func (l *locatedSnapshot) target() platform.Target { return l.c.at("") }
+func (l *locatedSnapshot) label() string           { return fmt.Sprintf("%s (%s)", l.snap.Name, l.target()) }
+
+// view is the output shape of the snapshot.
+func (l *locatedSnapshot) view() snapshotView {
+	v := snapshotFromAPI(l.snap)
+	v.Profile, v.Project = l.profile, l.c.project
+	return v
+}
+
+// snapshotLabel is the label of a snapshot in a list to choose from:
+// "app-prod-boot-1  120GB  READY  of app-prod-boot  2026-12-01T...  project
+// p1  gcp/lab".
+func snapshotLabel(l locatedSnapshot) string {
+	v := snapshotFromAPI(l.snap)
+	return prompt.Cells(v.Name, fmt.Sprintf("%dGB", v.DiskSizeGB), v.Status, "of "+dash(v.Disk), v.CreationTimestamp,
+		"project "+l.c.project, "gcp/"+l.profile)
+}
+
+// snapshotsNamed finds the snapshots called name (every one for "") in
+// every enabled project of every selected GCP account that keep accepts
+// (nil: all), newest first. searched names the scopes read.
+func snapshotsNamed(ctx context.Context, rt *app.Runtime, name string, keep func(*compute.Snapshot) bool) ([]locatedSnapshot, []string, error) {
+	hits, searched, missed, err := walkScopes(ctx, rt, "snapshots", func(ctx context.Context, c *client, sc scope) ([]locatedSnapshot, error) {
+		var snaps []*compute.Snapshot
+		if name != "" {
+			s, err := c.snapshot(ctx, name)
+			if errors.Is(err, platform.ErrNotFound) {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			snaps = []*compute.Snapshot{s}
+		} else {
+			var err error
+			if snaps, err = c.listSnapshots(ctx, ""); err != nil {
+				return nil, err
+			}
+		}
+		var out []locatedSnapshot
+		for _, s := range snaps {
+			if keep == nil || keep(s) {
+				out = append(out, locatedSnapshot{c: c, profile: sc.profile, snap: s})
+			}
+		}
+		return out, nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	sort.SliceStable(hits, func(i, j int) bool {
+		a, b := hits[i], hits[j]
+		if ta, tb := parseAPITime(a.snap.CreationTimestamp), parseAPITime(b.snap.CreationTimestamp); !ta.Equal(tb) {
+			return ta.After(tb)
+		}
+		if a.c.project != b.c.project {
+			return a.c.project < b.c.project
+		}
+		return a.snap.Name < b.snap.Name
+	})
+	if len(hits) == 0 && missed != nil {
+		if name == "" {
+			return nil, nil, fmt.Errorf("cannot list every snapshot: %w", missed)
+		}
+		return nil, nil, fmt.Errorf("cannot tell where snapshot %q is: %w", name, missed)
+	}
+	return hits, searched, nil
+}
+
+// locateSnapshot finds the snapshot called name: one is the answer,
+// several (in several projects) are a pick on a terminal and exit code 5
+// in scripts, none is exit code 4.
+func locateSnapshot(ctx context.Context, rt *app.Runtime, name string) (*locatedSnapshot, error) {
+	if err := checkComputeName(name, "<snapshot>"); err != nil {
+		return nil, err
+	}
+	hits, searched, err := snapshotsNamed(ctx, rt, name, nil)
+	if err != nil {
+		return nil, err
+	}
+	switch len(hits) {
+	case 0:
+		return nil, fmt.Errorf("%w: snapshot %q in %s", platform.ErrNotFound, name, strings.Join(searched, "; "))
+	case 1:
+		return &hits[0], nil
+	}
+	cands := make([]cand, 0, len(hits))
+	for _, h := range hits {
+		cands = append(cands, cand{profile: h.profile, project: h.c.project, id: strconv.FormatUint(h.snap.Id, 10),
+			detail: fmt.Sprintf("of %s, %s", dash(lastSegment(h.snap.SourceDisk)), h.snap.CreationTimestamp)})
+	}
+	h, err := app.OneOf(rt, ambiguous("snapshot", name, cands, "", ""), hits, snapshotLabel)
+	if err != nil {
+		return nil, err
+	}
+	return &h, nil
 }

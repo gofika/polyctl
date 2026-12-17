@@ -154,56 +154,30 @@ type located struct {
 // every selected GCP account (in the project of --project) that fit q
 // (those named name, when it is given), and the scopes searched.
 func componentsOf(ctx context.Context, rt *app.Runtime, kind lbKind, name string, q componentQuery) ([]located, []string, error) {
-	if rt.Flags.Offline {
-		return nil, nil, fmt.Errorf("%w: %ss are read live", app.ErrOffline, kind)
-	}
-	if rt.Flags.Profile != "" {
-		if _, err := gcpProfile(rt); err != nil {
-			return nil, nil, err
-		}
-	}
-	scopes, err := gcpScopes(ctx, rt)
-	if err != nil {
-		return nil, nil, err
-	}
-	var hits []located
-	var searched []string
-	m := misses{rt: rt, scopes: len(scopes)}
-	for _, sc := range scopes {
-		searched = append(searched, sc.String())
-		c, err := openScope(ctx, rt, sc)
-		if err != nil {
-			if err := m.add(sc, err); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
+	hits, searched, missed, err := walkScopes(ctx, rt, string(kind)+"s", func(ctx context.Context, c *client, sc scope) ([]located, error) {
 		list, unreachable, err := c.listComponents(ctx, kind)
 		if err != nil {
-			if !c.pinned && isAPIDisabled(err) {
-				c.noteOff(c.project, err)
-				continue
-			}
-			if err := m.add(sc, err); err != nil {
-				return nil, nil, fmt.Errorf("%w (%s)", err, sc)
-			}
-			continue
+			return nil, err
 		}
 		if len(unreachable) > 0 {
 			rt.Infof("warning: %s: unreachable scopes: %s", sc, strings.Join(unreachable, ", "))
 		}
+		var out []located
 		for _, x := range list {
 			if (name == "" || x.name == name) && q.fits(x) {
-				hits = append(hits, located{component: x, profile: sc.profile, c: c})
+				out = append(out, located{component: x, profile: sc.profile, c: c})
 			}
 		}
+		return out, nil
+	})
+	if err != nil {
+		return nil, nil, err
 	}
-	flushScopes(scopes)
-	if len(hits) == 0 && m.first != nil {
+	if len(hits) == 0 && missed != nil {
 		if name == "" {
-			return nil, nil, fmt.Errorf("cannot list every %s: %w", kind, m.first)
+			return nil, nil, fmt.Errorf("cannot list every %s: %w", kind, missed)
 		}
-		return nil, nil, fmt.Errorf("cannot tell where %s %q is: %w", kind, name, m.first)
+		return nil, nil, fmt.Errorf("cannot tell where %s %q is: %w", kind, name, missed)
 	}
 	return hits, searched, nil
 }

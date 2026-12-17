@@ -1,6 +1,6 @@
 # GCP
 
-Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks, firewall rules, networks, SSL certificates and load balancers.
+Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks and snapshots, firewall rules, networks, SSL certificates and load balancers.
 
 - [Login and permissions](#login-and-permissions)
 - [Projects](#projects)
@@ -119,7 +119,7 @@ note: gcp/acme: skipped 2 project(s) in which an API is not enabled or billing i
 - Failures of `firewall ensure` and `load-balancer ensure` are also sent to `hooks.on_failure` (`gcp.compute.firewall.ensure.failed`, `gcp.compute.load-balancer.ensure.failed`).
 - Lists across every zone and region (instances, addresses, forwarding rules, certificates, load balancer components) ask the API for partial results. A zone or region the API cannot reach is reported as a failure of `<project>/<zone or region>`: a sync keeps that scope's inventory rows from the previous sync instead of dropping them (when the global scope of a project cannot be reached, the sync of that type fails for the project and keeps all its rows), list commands print a warning naming the scopes, and lookups that must see every scope (subnetworks, URL maps, the proxies using a certificate, `cert deploy` targets) fail with exit code 1.
 - Every command works on the enabled projects of the account, or on the project of `--project`; see [Projects](#projects). Rows and change reports name the project (`project` in JSON, a PROJECT column in tables, `target.project` in reports).
-- Inventory types: `zone`, `dns_record`, `instance`, `load_balancer`, `eip` (static addresses), `certificate`. Firewall rules, networks, subnetworks and disks are always read live.
+- Inventory types: `zone`, `dns_record`, `instance`, `load_balancer`, `eip` (static addresses), `certificate`. Firewall rules, networks, subnetworks, disks and snapshots are always read live.
 
 ## Command summary
 
@@ -150,6 +150,9 @@ gcp compute instance access <name|id> [--ip <addr>] [--zone <z>]
 gcp compute disk list [--zone <z>] | get <disk> [--zone <z>]
 gcp compute disk create <name> --zone <z> [--os <os> [--os-version <v>] [--arch x86_64|arm64] | --image <path> | --from-snapshot <snapshot>] [--size <GB>] [--type pd-balanced]
 gcp compute disk delete <disk> [--zone <z>] [--yes]
+gcp compute snapshot list [--disk <disk>] [--zone <z>]
+gcp compute snapshot create [<snapshot>] --disk <disk> [--zone <z>] [--description <text>] [--wait] [--timeout 30m]
+gcp compute snapshot delete <snapshot> [--yes]
 
 gcp compute firewall list [--network <n>] | get <name>
 gcp compute firewall create <name> --allow <proto[:ports]>... (--source-range <cidr>... | --direction egress --destination-range <cidr>...) [...]
@@ -329,7 +332,7 @@ polyctl gcp compute instance password win-1 --reset --yes   # set a new one
 
 ## Disks and snapshots
 
-Zonal persistent disks of the enabled projects, always read live: they are not in the inventory. Regional disks, replicated in two zones, are left out of the lists and lookups.
+Zonal persistent disks and the snapshots of disks of the enabled projects, always read live: they are not in the inventory. Regional disks, replicated in two zones, are left out of the lists and lookups.
 
 ```sh
 polyctl gcp compute disk list --zone asia-east2-b
@@ -352,6 +355,20 @@ polyctl gcp compute disk delete app-prod-disk --yes
 - `--size` defaults to the minimum of the image or the disk size of the snapshot; less is exit code 2. `--type` is `pd-balanced` unless given. A disk of that name in the zone is exit code 1. The command waits until the disk is ready (`--no-wait`, `--timeout`). On a terminal the zone, the name (checked as it is typed) and the content are asked: an image per system, the READY snapshots of the project newest first, or an empty disk of a size typed in.
 - `delete <disk>` refuses a disk that is attached to an instance (exit code 1, naming `instance detach-disk`). It shows the disk with its newest READY snapshot, or a warning that it has none, and asks for confirmation (`--yes` in scripts). The snapshots of the disk are kept. A disk that is being deleted already is `unchanged`. On a terminal, without `<disk>`, the detached disks are offered.
 - IAM: `compute.disks.list`, `compute.disks.get`, `compute.disks.create`, `compute.disks.delete`, `compute.images.useReadOnly` (a disk from an image), `compute.snapshots.list` and `compute.snapshots.useReadOnly` (a disk from a snapshot), and `compute.instances.list` (`list`) or `compute.instances.get` (`get`) to show how instances hold a disk; all are in `roles/compute.instanceAdmin.v1`, and the disk, image and snapshot ones in `roles/compute.storageAdmin`.
+
+### Snapshots
+
+```sh
+polyctl gcp compute snapshot create --disk app-prod-boot --wait
+polyctl gcp compute snapshot list --disk app-prod-boot
+polyctl gcp compute snapshot delete app-prod-boot-20261218-030405 --yes
+```
+
+- A snapshot is a copy of a disk as it was at one moment. It is kept in the project of the disk, in the storage location Compute Engine picks (the multi-region nearest to the disk), and outlives the disk. [`disk create --from-snapshot`](#disks-and-snapshots) makes a disk of it.
+- `create [<snapshot>] --disk <disk>` takes a snapshot of the disk, found as `disk get` finds it (`--zone` pins the zone; on a terminal, without `--disk`, the disks are listed). Without `<snapshot>` it is named after the disk and the UTC time, `<disk>-<yyyymmdd>-<hhmmss>`, the disk's name cut to fit 63 characters. A snapshot of that name in the project is exit code 1. A disk in use by a running instance is snapshotted as it is at that moment, with a note: stop the instance first for a clean copy. Without `--wait` the command returns once the snapshot is requested (`CREATING`); `--wait` waits until it is `READY` (`--timeout`, default `30m`), and a snapshot that ends `FAILED` is exit code 1.
+- `list` shows the snapshots of every enabled project, newest first: `DISK` (the disk it is of), `SIZE` (the size of that disk), `STORED` (what the snapshot stores, and is billed for), `STATUS`, `SYSTEM` (as for disks), `CREATED` and `LOCATION`. `--disk` keeps the snapshots of the disks of that name, a disk deleted since included, and `--zone` those of the disks of that zone. JSON and YAML: a list of `{"profile", "project", "name", "id", "disk", "disk_zone", "disk_size_gb", "storage_bytes", "status", "storage_locations", "system", "licenses", "labels", "creation_timestamp"}`.
+- `delete <snapshot>` finds the snapshot by name in every enabled project (several: a pick on a terminal, exit code 5 otherwise, naming `--project` or `--profile`; none: exit code 4). It shows the disk the snapshot is of, with a warning when that disk no longer exists (the snapshot may be the last copy of its data), and asks for confirmation (`--yes` in scripts). Disks made from the snapshot are kept. A snapshot that is being deleted already is `unchanged`.
+- IAM: `compute.snapshots.list`, `compute.snapshots.get`, `compute.snapshots.create`, `compute.snapshots.delete` and `compute.disks.createSnapshot`, in `roles/compute.storageAdmin` and `roles/compute.instanceAdmin.v1`.
 
 ## Firewall rules
 
