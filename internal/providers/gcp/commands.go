@@ -74,9 +74,10 @@ func looksUpByName(c *cobra.Command) bool {
 // noteSameName adds paragraph, which says what happens to a name that is
 // held more than once, to the help of every command below c that looks a
 // resource up by name. The password command says it itself, in the list
-// of the exit codes a script meets.
+// of the exit codes a script meets; a hidden command is run by polyctl
+// with exact names.
 func noteSameName(c *cobra.Command, paragraph string) {
-	if looksUpByName(c) && c.Name() != "password" {
+	if !c.Hidden && looksUpByName(c) && c.Name() != "password" {
 		addParagraph(c, paragraph)
 	}
 	for _, sub := range c.Commands() {
@@ -1004,7 +1005,7 @@ project and zone itself, in the GCP accounts of all your profiles.
 	instance.AddCommand(newComputeListCmd(rt), computeGetCmd(rt), computeCreateCmd(rt), computeDeleteCmd(rt),
 		computeResizeCmd(rt), computeReinstallCmd(rt), computeRebootCmd(rt), computeUpdateCmd(rt),
 		newComputePowerCmd(rt, "start"), newComputePowerCmd(rt, "stop"), computeAttachDiskCmd(rt), computeDetachDiskCmd(rt),
-		computeMetadataCmd(rt), computeSerialOutputCmd(rt), computeSSHCmd(rt), computePasswordCmd(rt), computeSSHKeyCmd(rt), computeAccessCmd(rt))
+		computeMetadataCmd(rt), computeSerialOutputCmd(rt), computeSSHCmd(rt), computeIAPStdioCmd(rt), computePasswordCmd(rt), computeSSHKeyCmd(rt), computeAccessCmd(rt))
 	cmd.AddCommand(instance, newDiskCmd(rt), newSnapshotCmd(rt), newAddressCmd(rt), newFirewallCmd(rt), newNetworkCmd(rt), newSubnetCmd(rt), newSSLCertificateCmd(rt), newLoadBalancerCmd(rt),
 		newBackendServiceCmd(rt), newForwardingRuleCmd(rt), newHealthCheckCmd(rt), newInstanceGroupCmd(rt))
 	addProjectFlag(rt, cmd)

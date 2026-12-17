@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -154,38 +155,43 @@ func (t iapTarget) closeErr(err error) error {
 	return errors.New(msg)
 }
 
-// serve carries the bytes between conn and the instance until one side
-// ends, then closes both. An end of either side is not an error; a tunnel
-// that fails is, and so is one that IAP closes with a code.
-func (tn *iapTunnel) serve(ctx context.Context, conn net.Conn) error {
+// serve carries the bytes between the local side (r and w: the stdin and
+// stdout of iap-stdio, which ssh runs) and the instance until one side
+// ends. An end of either side is not an error; a tunnel that fails is, and
+// so is one that IAP closes with a code. It does not wait for a read of r
+// that is still blocked once the tunnel is closed: the process ends.
+func (tn *iapTunnel) serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sent := make(chan error, 1)
-	go func() { sent <- tn.send(ctx, conn) }()
-	err := tn.receive(ctx, conn)
-	// The instance ended the connection, or the tunnel failed: conn is
-	// closed, which ends send.
-	_ = conn.Close()
-	serr := <-sent
+	go func() {
+		err := tn.send(ctx, r)
+		// The error is in sent before the tunnel closes, which ends
+		// receive: serve finds it there.
+		sent <- err
+		if err != nil {
+			_ = tn.ws.CloseNow()
+		}
+	}()
+	err := tn.receive(ctx, w)
 	_ = tn.ws.CloseNow()
 	if err == nil {
-		err = serr
+		select {
+		case err = <-sent:
+		default:
+		}
 	}
 	return err
 }
 
-// close closes a tunnel that carried nothing.
-func (tn *iapTunnel) close() { _ = tn.ws.Close(websocket.StatusNormalClosure, "") }
-
-// send sends what conn reads as DATA frames. The end of conn closes the
-// tunnel; a write that fails closes it too, which ends receive.
-func (tn *iapTunnel) send(ctx context.Context, conn net.Conn) error {
+// send sends what r reads as DATA frames. The end of r closes the tunnel;
+// a write that fails is an error, unless the tunnel was closed already.
+func (tn *iapTunnel) send(ctx context.Context, r io.Reader) error {
 	buf := make([]byte, iapMaxData)
 	for {
-		n, err := conn.Read(buf)
+		n, err := r.Read(buf)
 		if n > 0 {
 			if werr := tn.ws.Write(ctx, websocket.MessageBinary, iapDataFrame(buf[:n])); werr != nil {
-				_ = tn.ws.CloseNow()
 				if ctx.Err() != nil || errors.Is(werr, net.ErrClosed) {
 					return nil
 				}
@@ -199,9 +205,9 @@ func (tn *iapTunnel) send(ctx context.Context, conn net.Conn) error {
 	}
 }
 
-// receive writes the DATA frames of the tunnel to conn, and acknowledges
+// receive writes the DATA frames of the tunnel to w, and acknowledges
 // them, until the tunnel closes.
-func (tn *iapTunnel) receive(ctx context.Context, conn net.Conn) error {
+func (tn *iapTunnel) receive(ctx context.Context, w io.Writer) error {
 	msg := tn.first
 	tn.first = nil
 	for {
@@ -216,7 +222,7 @@ func (tn *iapTunnel) receive(ctx context.Context, conn net.Conn) error {
 				if !ok {
 					return tn.protocolErr("a DATA frame shorter than its length")
 				}
-				if _, err := conn.Write(data); err != nil {
+				if _, err := w.Write(data); err != nil {
 					return nil // the local side went away
 				}
 				tn.recv += uint64(len(data))

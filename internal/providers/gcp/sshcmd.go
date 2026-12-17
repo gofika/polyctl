@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/api/compute/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 	"github.com/gofika/polyctl/internal/shellquote"
@@ -29,15 +31,18 @@ type sshOptions struct {
 	sshFlags             []string
 }
 
-// runSSH runs the system's ssh with args on the terminal of the run and
-// returns its exit status; tests replace it.
-var runSSH = func(ctx context.Context, rt *app.Runtime, args []string) (int, error) {
+// runSSH runs the system's ssh with args on the terminal of the run, env
+// added to its environment, and returns its exit status; tests replace it.
+var runSSH = func(ctx context.Context, rt *app.Runtime, args, env []string) (int, error) {
 	path, err := lookPath("ssh")
 	if err != nil {
 		return 0, errors.New("ssh is not installed (not found on PATH): install the OpenSSH client")
 	}
 	c := exec.Command(path, args...)
 	c.Stdin, c.Stdout, c.Stderr = rt.Stdin, rt.Stdout, rt.Stderr
+	if env != nil {
+		c.Env = append(os.Environ(), env...)
+	}
 	err = c.Run()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
@@ -139,83 +144,76 @@ func runInstanceSSH(cmd *cobra.Command, rt *app.Runtime, o *sshOptions, args []s
 			return err
 		}
 	}
-	host := ""
-	if !o.iap {
+	id := strconv.FormatUint(l.inst.Id, 10)
+	port := strconv.Itoa(o.port)
+	opts := []string{"-o", "HostKeyAlias=compute." + id}
+	host, how := "", ""
+	var env []string
+	status := ""
+	if o.iap {
+		// ssh reaches the instance through iap-stdio, which opens the
+		// tunnel (iapstdio.go); the host is only a name for ssh.
+		exe, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("cannot find the polyctl program for the ProxyCommand of ssh: %w", err)
+		}
+		dir, err := rt.ConfigDir()
+		if err != nil {
+			return err
+		}
+		host = "compute." + id
+		how = fmt.Sprintf(" through IAP (tunnel to %s%s)", iapTarget{Instance: l.name(), Port: o.port}, rt.Via(l.target()))
+		proxy := proxyCommand(runtime.GOOS, []string{exe, "gcp", "compute", "instance", "iap-stdio", l.name(),
+			"--zone", l.zone, "--port", port, "--project", l.c.project, "--profile", l.profile})
+		opts = append(opts, "-o", "ProxyCommand="+proxy)
+		if !rt.DryRun() {
+			tmp, err := os.MkdirTemp("", "polyctl-iap-")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(tmp)
+			status = filepath.Join(tmp, "status")
+			// iap-stdio reads the same configuration and asks nothing: its
+			// stdin is the connection.
+			env = []string{envIAPStatus + "=" + status, config.EnvConfigDir + "=" + dir, app.EnvNonInteractive + "=1"}
+		}
+	} else {
 		if _, host = ips(l.inst); host == "" {
 			return fmt.Errorf("instance %s has no external IP: pass --iap to connect through IAP", l.label())
 		}
+		how = fmt.Sprintf(" (%s)%s", host, rt.Via(l.target()))
 	}
-	opts := []string{"-o", "HostKeyAlias=compute." + strconv.FormatUint(l.inst.Id, 10)}
 	if o.acceptNew {
 		opts = append(opts, "-o", "StrictHostKeyChecking=accept-new")
 	}
 	if o.identity != "" {
 		opts = append(opts, "-i", o.identity)
 	}
-	opts = append(opts, o.sshFlags...)
-	line := func(port, host string) []string {
-		return append(append(slices.Clone(opts), "-p", port, user+"@"+host), remote...)
-	}
-	target := iapTarget{Project: l.c.project, Zone: l.zone, Instance: l.name(), Interface: "nic0", Port: o.port}
+	line := append(append(append(opts, o.sshFlags...), "-p", port, user+"@"+host), remote...)
 	if rt.DryRun() {
-		if o.iap {
-			rt.Infof("would open an IAP tunnel to %s%s, then run: ssh %s", target, rt.Via(l.target()), shellquote.Join(line("<local port>", "127.0.0.1")...))
-		} else {
-			rt.Infof("would run: ssh %s", shellquote.Join(line(strconv.Itoa(o.port), host)...))
-		}
+		rt.Infof("would run: ssh %s", shellquote.Join(line...))
 		return nil
 	}
-	port := strconv.Itoa(o.port)
-	var bridged chan error
-	var ln net.Listener
-	if o.iap {
-		tn, err := dialIAP(ctx, l.c.ts, target)
-		if err != nil {
-			return err
-		}
-		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
-			tn.close()
-			return err
-		}
-		host, port = "127.0.0.1", strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
-		bridged = make(chan error, 1)
-		go func() {
-			conn, err := ln.Accept()
-			_ = ln.Close()
-			if err != nil {
-				tn.close()
-				bridged <- nil
-				return
-			}
-			bridged <- tn.serve(ctx, conn)
-		}()
-		rt.Infof("ssh %s@%s through IAP (tunnel to %s%s)", user, l.name(), target, rt.Via(l.target()))
-	} else {
-		rt.Infof("ssh %s@%s (%s)%s", user, l.name(), host, rt.Via(l.target()))
+	rt.Infof("ssh %s@%s%s", user, l.name(), how)
+	code, err := runSSH(ctx, rt, line, env)
+	var terr error
+	if status != "" {
+		terr = readIAPStatus(status)
 	}
-	code, err := runSSH(ctx, rt, line(port, host))
-	if ln != nil {
-		// ssh is done: a tunnel it never used is closed.
-		_ = ln.Close()
-	}
-	return sshResult(ctx, code, err, bridged)
+	return sshResult(ctx, code, err, terr)
 }
 
-// sshResult is the error of an ssh run: ssh that could not run, then a
-// tunnel that failed (which explains why ssh failed), then the exit status
-// of ssh.
-func sshResult(ctx context.Context, code int, err error, bridged chan error) error {
-	var terr error
-	if bridged != nil {
-		terr = <-bridged
-	}
+// sshResult is the error of an ssh run: ssh that could not run, then none
+// when ssh succeeded, then the error of the tunnel (which explains why ssh
+// failed), then the exit status of ssh.
+func sshResult(ctx context.Context, code int, err, terr error) error {
 	switch {
 	case err != nil:
 		return err
-	case terr != nil:
-		return terr
 	case code == 0:
 		return nil
+	case terr != nil:
+		return terr
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case code == 255:
