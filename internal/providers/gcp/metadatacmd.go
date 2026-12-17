@@ -561,8 +561,14 @@ match nothing are skipped; nothing to remove is not an error.`,
 			if !ok {
 				return fmt.Errorf("%w: cancelled; the metadata of instance %s was not changed", platform.ErrNothingToDo, l.name())
 			}
+			// The items listed and confirmed, not those a pattern matches by
+			// the time of the write.
+			listed := map[string]bool{}
+			for _, ch := range changes {
+				listed[ch.ID] = true
+			}
 			if err := l.c.editInstanceMetadata(ctx, l.zone, l.name(), func(md *compute.Metadata) bool {
-				return removeMetadata(md, matches)
+				return removeMetadata(md, func(key string) bool { return listed[key] })
 			}); err != nil {
 				return err
 			}

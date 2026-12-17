@@ -305,6 +305,28 @@ func TestMetadataRemove(t *testing.T) {
 	}
 }
 
+// An item that comes in between the list and the write is kept, though
+// the pattern matches it: only the items listed and confirmed go.
+func TestMetadataRemoveListedOnly(t *testing.T) {
+	h := metadataHarness(t, app.Flags{})
+	added := false
+	h.gce.onRequest = func(f *fakeCompute, method, path string) {
+		if method == "POST" && strings.HasSuffix(path, "/setMetadata") && !added {
+			added = true
+			md := f.instances["proj/us-central1-a/app-prod"].Metadata
+			setMetadataItem(md, "windows-startup-script-cmd", "echo late")
+			md.Fingerprint = "md-late"
+		}
+	}
+	if err := h.run("compute", "instance", "metadata", "remove", "app-prod", "windows-startup-script-*", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	md := h.metadataOf()
+	if _, ok := md[windowsStartupScriptKey]; ok || md["windows-startup-script-cmd"] != "echo late" {
+		t.Errorf("metadata = %v", md)
+	}
+}
+
 // On a terminal, remove without <key> lists the items to tick.
 func TestMetadataRemovePick(t *testing.T) {
 	h := metadataHarness(t, app.Flags{})
