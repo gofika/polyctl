@@ -175,15 +175,26 @@ func albPick(ch app.Choice, read func(ctx context.Context, sc *albScope) ([]prom
 
 // pickScopes are the scopes of a pick: every enabled account of every
 // selected profile (the account of --account alone), each in region,
-// else in the region of the account. An account that cannot be opened is
-// a warning.
-func pickScopes(ctx context.Context, rt *app.Runtime, region string) ([]*ecsScope, error) {
+// else in the region of the account. With several profiles, one that
+// cannot be opened, or whose accounts cannot be listed, is a warning, and
+// so is an account that cannot be entered: failure is the first of them,
+// which a pick that finds nothing to offer returns (app.GoesOnWithout).
+func pickScopes(ctx context.Context, rt *app.Runtime, region string) (scopes []*ecsScope, failure error, err error) {
 	profiles, err := rt.ListProfiles(platform.Aliyun)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []*ecsScope
 	var notReached error
+	miss := func(at string, err error) error {
+		if !app.GoesOnWithout(err, len(profiles)) {
+			return err
+		}
+		rt.Infof("warning: %s: %v", at, err)
+		if failure == nil {
+			failure = fmt.Errorf("%s: %w", at, err)
+		}
+		return nil
+	}
 	for _, p := range profiles {
 		c, err := openNamed(rt, ctx, p)
 		if err != nil {
@@ -193,29 +204,42 @@ func pickScopes(ctx context.Context, rt *app.Runtime, region string) ([]*ecsScop
 				notReached = err
 				continue
 			}
-			return nil, err
+			if err := miss(rowAt(ctx, rt, p, "", "").String(), err); err != nil {
+				return nil, nil, err
+			}
+			continue
 		}
 		if !c.multi() {
-			out = append(out, &ecsScope{c: c, profile: p, region: c.regionOr(region), rt: rt})
+			scopes = append(scopes, &ecsScope{c: c, profile: p, region: c.regionOr(region), rt: rt})
 			continue
 		}
 		accounts, err := c.enabledAccounts(ctx)
 		if err != nil {
-			return nil, err
+			if err := miss(rowAt(ctx, rt, p, "", "").String(), err); err != nil {
+				return nil, nil, err
+			}
+			continue
 		}
 		for _, a := range accounts {
 			ac, err := c.inAccount(ctx, a.ID)
 			if err != nil {
+				// An account of a login is one place among others.
+				if !app.GoesOnWithout(err, 2) {
+					return nil, nil, err
+				}
 				rt.Infof("warning: %s: %v", rowAt(ctx, rt, p, a.ID, ""), err)
+				if failure == nil {
+					failure = fmt.Errorf("%s: %w", rowAt(ctx, rt, p, a.ID, ""), err)
+				}
 				continue
 			}
-			out = append(out, &ecsScope{c: ac, profile: p, region: ac.regionOr(region), rt: rt})
+			scopes = append(scopes, &ecsScope{c: ac, profile: p, region: ac.regionOr(region), rt: rt})
 		}
 	}
-	if len(out) == 0 && notReached != nil {
-		return nil, notReached
+	if len(scopes) == 0 && failure == nil && notReached != nil {
+		return nil, nil, notReached
 	}
-	return out, nil
+	return scopes, failure, nil
 }
 
 // pickAcross asks, on a terminal, for one of the existing things pick
@@ -236,7 +260,7 @@ func pickAcross(ctx context.Context, rt *app.Runtime, region string, pick argPic
 	if rt.Flags.Offline {
 		return nil, "", app.ErrOffline
 	}
-	scopes, err := pickScopes(ctx, rt, region)
+	scopes, failure, err := pickScopes(ctx, rt, region)
 	if err != nil {
 		return nil, "", err
 	}
@@ -245,11 +269,10 @@ func pickAcross(ctx context.Context, rt *app.Runtime, region string, pick argPic
 		value string
 	}
 	byKey := map[string]picked{}
-	var failure error
 	for i, s := range scopes {
 		opts, err := pick.read(ctx, s)
 		if err != nil {
-			if errors.Is(err, context.Canceled) {
+			if !app.GoesOnWithout(err, 2) {
 				return nil, "", err
 			}
 			rt.Infof("warning: %s: %v", s.where(), err)

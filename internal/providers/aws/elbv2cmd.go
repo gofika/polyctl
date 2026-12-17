@@ -258,13 +258,19 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string) (*lbSco
 	var failure error
 	asked := map[string]bool{}
 	ask := func(sc scope, region string) {
-		s := &lbScope{c: sc.c, profile: sc.profile, region: sc.c.regionOr(region)}
+		s := &lbScope{c: sc.c, profile: sc.profile}
+		if sc.err == nil {
+			s.region = sc.c.regionOr(region)
+		}
 		key := sc.profile + "|" + sc.account + "|" + s.region
 		if asked[key] {
 			return
 		}
 		asked[key] = true
-		lb, err := find(s)
+		lb, err := (*platform.LoadBalancer)(nil), sc.err
+		if err == nil {
+			lb, err = find(s)
+		}
 		if err == nil {
 			if lb != nil {
 				found = append(found, lbCandidate{s: s, lb: *lb})

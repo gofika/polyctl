@@ -120,3 +120,27 @@ func TestSGEnsurePick(t *testing.T) {
 		t.Errorf("stdout = %s", h.stdout.String())
 	}
 }
+
+// A profile that cannot be opened (it has no credentials) does not stop a
+// pick over several profiles: it is a warning, and the groups of the other
+// profile are offered. With nothing to offer, its failure is the answer.
+func TestSGPickGoesOnWithoutAFailedLogin(t *testing.T) {
+	t.Setenv(app.EnvNonInteractive, "")
+	h, f := sgHarness(t, app.Flags{})
+	h.addEmptyProfile()
+	h.rt.Picker = prompttest.New(t)
+	if err := h.run("ecs", "security-group", "get"); err == nil || errors.Is(err, platform.ErrNothingToDo) || !strings.Contains(err.Error(), "aliyun/zz") {
+		t.Errorf("no group = %v", err)
+	}
+	f.addGroup("sg-1", "web", "vpc-main")
+	p := prompttest.New(t, "sg-1")
+	h.rt.Picker = p
+	h.stderr.Reset()
+	if err := h.run("ecs", "security-group", "get"); err != nil {
+		t.Fatalf("pick: %v\n%s", err, h.stderr.String())
+	}
+	p.Done()
+	if !strings.Contains(h.stderr.String(), "warning: aliyun/zz") || !strings.Contains(h.stdout.String(), `"sg-1"`) {
+		t.Errorf("stderr %q, stdout %q", h.stderr.String(), h.stdout.String())
+	}
+}

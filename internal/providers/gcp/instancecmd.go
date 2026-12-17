@@ -257,10 +257,14 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, all
 			return nil, err
 		}
 		var found []*locatedInstance
+		m := misses{rt: rt, scopes: len(scopes)}
 		for _, sc := range scopes {
 			c, err := openScope(ctx, rt, sc)
 			if err != nil {
-				return nil, err
+				if err := m.add(sc, err); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			in, err := c.findInstance(ctx, zone, ref)
 			if err != nil {
@@ -268,13 +272,19 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, all
 					c.noteOff(c.project, err)
 					continue
 				}
-				return nil, err
+				if err := m.add(sc, err); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			if in != nil {
 				found = append(found, &locatedInstance{c: c, profile: sc.profile, zone: zone, inst: in})
 			}
 		}
 		flushScopes(scopes)
+		if len(found) == 0 && m.first != nil {
+			return nil, fmt.Errorf("cannot tell where instance %q is in zone %s: %w", ref, zone, m.first)
+		}
 		if len(found) == 1 {
 			storeInstance(ctx, rt, found[0].c, found[0].profile, found[0].inst)
 			return found[0], nil
@@ -338,17 +348,27 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, all
 // 3). Without --project there is nothing to ask.
 func liveInstanceHits(ctx context.Context, rt *app.Runtime, accounts []config.AccountRef, ref string, byIP bool) ([]instanceHit, error) {
 	var hits []instanceHit
+	var asked []config.AccountRef
 	for _, a := range accounts {
-		if !pinDisabled(rt, a.Profile) && !pinUnheld(rt) {
-			continue
+		if pinDisabled(rt, a.Profile) || pinUnheld(rt) {
+			asked = append(asked, a)
 		}
+	}
+	m := misses{rt: rt, scopes: len(asked)}
+	for _, a := range asked {
 		c, err := openProfile(ctx, rt, a.Profile)
-		if err != nil {
-			return nil, err
+		var res []platform.Resource
+		if err == nil {
+			res, err = c.syncInstances(ctx)
+			if platform.AsRegionSyncError(err) != nil {
+				err = nil
+			}
 		}
-		res, err := c.syncInstances(ctx)
-		if err != nil && platform.AsRegionSyncError(err) == nil {
-			return nil, err
+		if err != nil {
+			if err := m.add(placeOf(a.Profile, pinnedProject(rt), ""), err); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		var byID, other []instanceHit
 		for _, r := range res {
@@ -369,6 +389,9 @@ func liveInstanceHits(ctx context.Context, rt *app.Runtime, accounts []config.Ac
 			other = byID
 		}
 		hits = append(hits, other...)
+	}
+	if len(hits) == 0 && m.first != nil {
+		return nil, fmt.Errorf("cannot tell where instance %q is: %w", ref, m.first)
 	}
 	return hits, nil
 }

@@ -524,15 +524,22 @@ func resolveLBTarget(ctx context.Context, rt *app.Runtime, ref, region string, a
 		return nil, err
 	}
 	var hits []*lbTarget
+	m := misses{rt: rt, scopes: len(scopes)}
 	for _, sc := range scopes {
 		p := sc.profile
 		c, err := openScope(ctx, rt, sc)
 		if err != nil {
-			return nil, err
+			if err := m.add(sc, err); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		x, err := c.loadLBIndex(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("%w (%s)", err, sc)
+			if err := m.add(sc, err); err != nil {
+				return nil, fmt.Errorf("%w (%s)", err, sc)
+			}
+			continue
 		}
 		entries := x.entries()
 		byScope := map[string][]lbEntry{}
@@ -567,6 +574,9 @@ func resolveLBTarget(ctx context.Context, rt *app.Runtime, ref, region string, a
 	// like any others: neither is preferred.
 	switch len(hits) {
 	case 0:
+		if m.first != nil {
+			return nil, fmt.Errorf("cannot tell where load balancer %q is: %w", ref, m.first)
+		}
 		where := ""
 		if !all {
 			where = " in the " + (certScope{region: region}).label() + " scope"

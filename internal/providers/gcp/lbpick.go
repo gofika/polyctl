@@ -47,11 +47,15 @@ func lbTargets(ctx context.Context, rt *app.Runtime, region string, all bool, ke
 		return nil, err
 	}
 	var out []*lbTarget
+	m := misses{rt: rt, scopes: len(scopes)}
 	for _, sc := range scopes {
 		a := struct{ Profile string }{sc.profile}
 		c, err := openScope(ctx, rt, sc)
 		if err != nil {
-			return nil, err
+			if err := m.add(sc, err); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		x, err := c.loadLBIndex(ctx)
 		if err != nil {
@@ -59,7 +63,10 @@ func lbTargets(ctx context.Context, rt *app.Runtime, region string, all bool, ke
 				c.noteOff(c.project, err)
 				continue
 			}
-			return nil, fmt.Errorf("%w (%s)", err, sc)
+			if err := m.add(sc, err); err != nil {
+				return nil, fmt.Errorf("%w (%s)", err, sc)
+			}
+			continue
 		}
 		if len(x.unreachable) > 0 {
 			rt.Infof("warning: %s: unreachable scopes: %s", sc, strings.Join(x.unreachable, ", "))
@@ -86,6 +93,9 @@ func lbTargets(ctx context.Context, rt *app.Runtime, region string, all bool, ke
 		}
 	}
 	flushScopes(scopes)
+	if len(out) == 0 && m.first != nil {
+		return nil, fmt.Errorf("cannot list every load balancer: %w", m.first)
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].profile != out[j].profile {
 			return out[i].profile < out[j].profile

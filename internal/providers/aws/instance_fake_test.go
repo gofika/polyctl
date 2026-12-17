@@ -1002,3 +1002,34 @@ func TestInstanceRegionLookupSearchesEveryProfile(t *testing.T) {
 		t.Fatalf("--profile prod: %v", err)
 	}
 }
+
+// A login that cannot be opened (its credentials are gone) does not stop a
+// lookup by name over several logins: the instance the other login holds is
+// found, and when none is, the lookup cannot tell where it is (it is not
+// "not found": the login that failed may hold it).
+func TestInstanceLookupGoesOnWithoutAFailedLogin(t *testing.T) {
+	h := newInstanceHarness(t, app.Flags{})
+	h.addInstance("ap-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa1", name: "web", typ: "t3.nano", state: stateRunning})
+	h.addProfile(t)
+	if err := creds.NewFile(h.dir).Delete(creds.Key("prod", string(platform.AWS))); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.run("ec2", "instance", "get", "web"); err != nil || !strings.Contains(h.stdout.String(), "i-0aaaaaaaaaaaaaaa1") {
+		t.Errorf("get = %v, %q, %q", err, h.stdout, h.stderr)
+	}
+	for _, args := range [][]string{{"nosuch"}, {"nosuch", "--region", "ap-east-1"}} {
+		h.stderr.Reset()
+		err := h.run(append([]string{"ec2", "instance", "get"}, args...)...)
+		if err == nil || errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), `cannot tell where instance "nosuch" is: aws/prod`) ||
+			!strings.Contains(h.stderr.String(), "warning: looking up instance \"nosuch\" in aws/prod") {
+			t.Errorf("%v: %v, %q", args, err, h.stderr)
+		}
+	}
+	// With one login, its failure is the answer.
+	if err := creds.NewFile(h.dir).Delete(creds.Key("lab", string(platform.AWS))); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.run("ec2", "instance", "get", "web", "--profile", "lab"); err == nil || strings.Contains(err.Error(), "cannot tell") {
+		t.Errorf("one login = %v", err)
+	}
+}

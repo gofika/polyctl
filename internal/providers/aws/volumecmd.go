@@ -301,6 +301,12 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 			// that has it holds it.
 			var first error
 			for _, sc := range scopes {
+				if sc.err != nil {
+					if first == nil {
+						first = fmt.Errorf("%s: %w", sc, sc.err)
+					}
+					continue
+				}
 				v, err := sc.c.describeVolume(ctx, region, ref)
 				switch {
 				case err == nil:
@@ -348,8 +354,11 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 	var found []*locatedVolume
 	var failure error
 	for _, sc := range scopes {
-		r := sc.c.regionOr(region)
-		vols, err := sc.c.findVolumes(ctx, r, ref)
+		r, vols, err := region, []ec2types.Volume(nil), sc.err
+		if err == nil {
+			r = sc.c.regionOr(region)
+			vols, err = sc.c.findVolumes(ctx, r, ref)
+		}
 		if err == nil {
 			for _, v := range vols {
 				found = append(found, &locatedVolume{c: sc.c, profile: sc.profile, region: r, vol: v})

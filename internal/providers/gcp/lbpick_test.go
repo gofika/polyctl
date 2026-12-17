@@ -1,11 +1,14 @@
 package gcp
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/creds"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -112,5 +115,31 @@ func TestLBPicks(t *testing.T) {
 	}
 	if err := h.run("compute", "load-balancer", "delete", "--yes"); err == nil || !strings.Contains(err.Error(), "arg") {
 		t.Errorf("non-interactive delete = %v", err)
+	}
+}
+
+// A GCP login that cannot be opened (its credentials are gone) does not stop
+// a lookup over several logins: what another login holds is found, and a
+// name none holds cannot be told (it is not "not found": the login that
+// failed may hold it). With one login its failure is the answer.
+func TestComponentLookupGoesOnWithoutAFailedLogin(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	h.gce.addCheck("europe-west1", "check-80", 80)
+	h.addProfile()
+	if err := creds.NewFile(h.dir).Delete(creds.Key("prod", string(platform.GCP))); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.run("compute", "health-check", "get", "check-80"); err != nil || !strings.Contains(h.stdout.String(), "check-80") {
+		t.Errorf("get = %v, %q", err, h.stderr)
+	}
+	if !strings.Contains(h.stderr.String(), "warning: gcp/prod: ") {
+		t.Errorf("no warning about the login that failed: %q", h.stderr)
+	}
+	err := h.run("compute", "health-check", "get", "nosuch")
+	if err == nil || errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), `cannot tell where health-check "nosuch" is: gcp/prod: `) {
+		t.Errorf("miss = %v", err)
+	}
+	if err := h.run("compute", "health-check", "get", "check-80", "--profile", "prod"); err == nil || strings.Contains(err.Error(), "cannot tell") {
+		t.Errorf("one login = %v", err)
 	}
 }
