@@ -152,6 +152,7 @@ gcp compute instance metadata list <name|id> | get <name|id> <key> [--zone <z>]
 gcp compute instance metadata set <name|id> [<key>=<value>...] [--from-file <key>=<path>]... [--zone <z>]
 gcp compute instance metadata remove <name|id> <key|pattern>... [--zone <z>] [--yes]
 gcp compute instance serial-output <name|id> [--port 1] [--start <byte>] [--follow] [--zone <z>]
+gcp compute address promote <name|id> [--zone <z>]               # the temporary IPs of an instance, made static
 
 gcp compute disk list [--zone <z>] | get <disk> [--zone <z>]
 gcp compute disk create <name> --zone <z> [--os <os> [--os-version <v>] [--arch x86_64|arm64] | --image <path> | --from-snapshot <snapshot>] [--size <GB>] [--type pd-balanced]
@@ -200,7 +201,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 ### Finding an instance
 
-`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `serial-output`, `password`, `ssh-key` and `access` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
+`get`, `start`, `stop`, `delete`, `resize`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `serial-output`, `password`, `ssh-key`, `access` and `address promote` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
 
 - One name in several zones, projects or accounts: on a terminal polyctl asks which instance is meant (the list shows id, status, zone, addresses, project and account). In the non-interactive flow it is exit code 5; the error lists the candidates and names what chooses: `--project`, `--zone`, `--profile` (those that differ) or the instance id.
 - `--zone` pins the instance: only an instance in that zone is used (instance names are unique only within a zone). It also finds an instance the inventory does not know. A name held only in other zones is exit code 4, and the error names those zones.
@@ -316,6 +317,17 @@ polyctl gcp compute instance serial-output app-prod --start -4096 > console.log
 - `--follow` reads the port every 2 seconds and prints what comes, until Ctrl-C or until the instance stops, both exit code 0. It prints text: with `-o json` or `-o yaml` it is exit code 2.
 - On a terminal the console's colours, cursor moves and carriage returns are left out and other control characters escaped; redirected to a file or a pipe, the output is written as it is. `-o json` prints one read: `contents`, with `start` and `next` (the `--start` of the next read).
 - The output can be read only while the instance runs: a read of a stopped instance fails, and the error names its status. IAM: `compute.instances.getSerialPortOutput`, in `roles/compute.instanceAdmin.v1`.
+
+### address promote
+
+```sh
+polyctl gcp compute address promote app-prod --dry-run
+```
+
+- `address promote <name|id>` reserves the ephemeral external and internal IP of the instance's first network interface as static addresses that keep the IPs, with the names of [create](#create) (`naming.gcp_instance_external_ip` / `naming.gcp_instance_internal_ip`, by default `{name}-external-ip` and `{name}-internal-ip`). The instance keeps running. An external address keeps the network tier of its IP.
+- An IP that a static address holds already is `unchanged`, under whatever name; an instance without an IP to make static is exit code 0. A name that a static address of another IP holds already is exit code 1 before anything is reserved: release or rename that address first.
+- A static IP stays with the instance when it stops, and is kept after the instance is deleted until it is released (`instance delete --release-ips`). `resize` of a running instance promotes the IPs the same way before it stops the instance.
+- IAM: `compute.addresses.list`, `compute.addresses.create`, `compute.addresses.get` and `compute.subnetworks.use` (an internal address), in `roles/compute.networkAdmin`.
 
 ### Machine sizes
 

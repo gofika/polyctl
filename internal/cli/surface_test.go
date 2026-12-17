@@ -403,7 +403,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"gcp compute instance resize", "gcp compute instance reboot", "gcp compute instance update",
 		"gcp compute instance terminate", "gcp compute instance attach-disk", "gcp compute instance detach-disk",
 		"gcp compute instance metadata list", "gcp compute instance metadata get", "gcp compute instance metadata set",
-		"gcp compute instance metadata remove", "gcp compute instance serial-output",
+		"gcp compute instance metadata remove", "gcp compute instance serial-output", "gcp compute address promote",
 		"gcp compute disk list", "gcp compute disk get", "gcp compute disk create", "gcp compute disk delete",
 		"gcp compute snapshot list", "gcp compute snapshot create", "gcp compute snapshot delete",
 		"gcp compute network list", "gcp compute network get", "gcp compute subnet list",

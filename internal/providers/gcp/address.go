@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/api/compute/v1"
 
+	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -207,9 +208,12 @@ func (c *client) internalAddressStep(region, name, subnet string, existing *comp
 }
 
 // promoteSpec describes the promotion of an instance's ephemeral IP to a
-// static address before the instance is stopped.
+// static address.
 type promoteSpec struct {
 	Region, Name, IP, Type string
+	// Stop says the promotion comes before the instance is stopped, as the
+	// messages say.
+	Stop bool
 	// SubnetURL is the NIC's subnetwork (internal addresses only).
 	SubnetURL string
 	// NetworkTier is the tier of the access config holding an external IP
@@ -262,7 +266,11 @@ func (c *client) promoteStep(p promoteSpec) (step platform.Step, ok bool, err er
 	if p.ByName != nil {
 		msg := fmt.Sprintf("address %s already exists with IP %s, while the instance uses %s: the IP cannot be made static under that name", p.Name, p.ByName.Address, p.IP)
 		if p.Fatal {
-			return platform.Step{}, false, fmt.Errorf("%s; release or rename that address first (otherwise the IP changes when the instance stops)", msg)
+			why := ""
+			if p.Stop {
+				why = " (otherwise the IP changes when the instance stops)"
+			}
+			return platform.Step{}, false, fmt.Errorf("%s; release or rename that address first%s", msg, why)
 		}
 		return platform.Step{Resource: res, Action: platform.Skipped, Desc: msg}, true, nil
 	}
@@ -285,7 +293,11 @@ func (c *client) promoteStep(p promoteSpec) (step platform.Step, ok bool, err er
 			}
 			if err != nil {
 				if p.Fatal {
-					return platform.Change{}, fmt.Errorf("promote %s to a static address (the instance was not stopped): %w", p.IP, err)
+					why := ""
+					if p.Stop {
+						why = " (the instance was not stopped)"
+					}
+					return platform.Change{}, fmt.Errorf("promote %s to a static address%s: %w", p.IP, why, err)
 				}
 				msg := fmt.Sprintf("could not promote %s to a static address: %v", p.IP, err)
 				if p.Warn != nil {
@@ -295,6 +307,53 @@ func (c *client) promoteStep(p promoteSpec) (step platform.Step, ok bool, err er
 			}
 			return platform.Change{Detail: p.IP + " is static now"}, nil
 		}}, true, nil
+}
+
+// promoteSteps are the steps that make the IPs of nic0 of the instance of
+// l static, under the names of create (instanceAddressNames): the
+// external IP, then the internal one. Each is unchanged when an address
+// holds it already; an IP the instance does not have has no step. stop
+// says the instance is stopped next. A failure to promote the internal IP
+// is fatal with internalFatal, else a warning (warn) and a skipped row.
+func promoteSteps(ctx context.Context, rt *app.Runtime, l *locatedInstance, stop, internalFatal bool, warn func(string)) ([]platform.Step, error) {
+	extName, intName, err := instanceAddressNames(rt, l.name(), l.zone)
+	if err != nil {
+		return nil, err
+	}
+	region := l.region()
+	list, err := l.c.listAddresses(ctx, region)
+	if err != nil {
+		return nil, err
+	}
+	find := func(n string) *compute.Address {
+		for _, a := range list {
+			if a.Name == n {
+				return a
+			}
+		}
+		return nil
+	}
+	internal, external := ips(l.inst)
+	subnet := ""
+	if len(l.inst.NetworkInterfaces) > 0 {
+		subnet = l.inst.NetworkInterfaces[0].Subnetwork
+	}
+	var steps []platform.Step
+	for _, p := range []promoteSpec{
+		{Region: region, Name: extName, IP: external, Type: addrExternal, Stop: stop, NetworkTier: accessTier(l.inst, external), Fatal: true,
+			List: list, ByName: find(extName), Warn: warn},
+		{Region: region, Name: intName, IP: internal, Type: addrInternal, Stop: stop, SubnetURL: subnet, Fatal: internalFatal,
+			List: list, ByName: find(intName), Warn: warn},
+	} {
+		step, ok, err := l.c.promoteStep(p)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			steps = append(steps, step)
+		}
+	}
+	return steps, nil
 }
 
 // releaseStep is the delete --release-ips step of the address name: a

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"google.golang.org/api/compute/v1"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
@@ -154,42 +153,16 @@ is stopped, changed and started again: a few minutes of downtime.`,
 					return err
 				}
 			}
-			region := l.region()
 			origInt, origExt := ips(l.inst)
 			warn := func(s string) { rt.Infof("%s", s) }
 			var plan platform.Plan
 			if orig == statusRunning {
-				extName, intName, err := instanceAddressNames(rt, l.name(), l.zone)
+				steps, err := promoteSteps(ctx, rt, l, true, false, warn)
 				if err != nil {
 					return err
 				}
-				list, err := l.c.listAddresses(ctx, region)
-				if err != nil {
-					return err
-				}
-				find := func(n string) *compute.Address {
-					for _, a := range list {
-						if a.Name == n {
-							return a
-						}
-					}
-					return nil
-				}
-				subnet := ""
-				if len(l.inst.NetworkInterfaces) > 0 {
-					subnet = l.inst.NetworkInterfaces[0].Subnetwork
-				}
-				for _, p := range []promoteSpec{
-					{Region: region, Name: extName, IP: origExt, Type: addrExternal, NetworkTier: accessTier(l.inst, origExt), Fatal: true, List: list, ByName: find(extName), Warn: warn},
-					{Region: region, Name: intName, IP: origInt, Type: addrInternal, SubnetURL: subnet, List: list, ByName: find(intName), Warn: warn},
-				} {
-					step, ok, err := l.c.promoteStep(p)
-					if err != nil {
-						return err
-					}
-					if ok {
-						plan.Add(step)
-					}
+				for _, step := range steps {
+					plan.Add(step)
 				}
 			}
 			name := l.name()
