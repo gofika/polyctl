@@ -917,6 +917,11 @@ func (r *reinstall) question() string {
 func (r *reinstall) run(ctx context.Context) error {
 	rt, l := r.rt, r.l
 	began := time.Now()
+	if !rt.DryRun() {
+		if err := r.recheck(ctx); err != nil {
+			return err
+		}
+	}
 	rep, err := rt.RunPlan(ctx, l.target(), &r.plan)
 	if err != nil && r.began && !r.swapped && !rep.DryRun {
 		rt.Infof("the reinstall failed: %v", err)
@@ -955,6 +960,41 @@ func (r *reinstall) run(ctx context.Context) error {
 		rt.Infof("port %d of %s accepts connections", r.o.port, addr)
 	}
 	return err
+}
+
+// recheck reads the instance again before the first change: one whose
+// status or disks changed since the plan was made (while the question
+// waited, say) ends the run before anything is written.
+func (r *reinstall) recheck(ctx context.Context) error {
+	l := r.l
+	in, err := l.c.getInstance(ctx, l.zone, l.name())
+	if err != nil {
+		return err
+	}
+	what := ""
+	switch {
+	case in.Status != r.orig && !(stopped(in.Status) && stopped(r.orig)):
+		what = fmt.Sprintf("it is %s now, not %s", in.Status, r.orig)
+	case diskLayout(in) != diskLayout(l.inst):
+		what = "its disks are not those of the plan"
+	}
+	if what != "" {
+		return fmt.Errorf("instance %s changed since the plan: %s; nothing was changed, run the reinstall again", l.label(), what)
+	}
+	l.inst = in
+	return nil
+}
+
+// diskLayout says how an instance holds its disks: the source, device
+// name and boot flag of each.
+func diskLayout(in *compute.Instance) string {
+	var parts []string
+	for _, ad := range in.Disks {
+		if ad != nil {
+			parts = append(parts, fmt.Sprintf("%s|%s|%t", resourceKey(ad.Source), ad.DeviceName, ad.Boot))
+		}
+	}
+	return strings.Join(parts, ",")
 }
 
 // report says, after the swap, what the instance has now and what was
