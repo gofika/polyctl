@@ -111,14 +111,15 @@ func isHelp(cmd *cobra.Command) bool {
 func usageErr(format string, args ...any) error { return app.UsageErrf(format, args...) }
 
 // usageArgs wraps a cobra positional-args validator so its error maps to
-// ExitUsage like every other command-line mistake.
+// ExitUsage like every other command-line mistake, and says what is missing
+// or not expected in the words of the usage line (argsError).
 func usageArgs(v cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(c *cobra.Command, a []string) error {
 		if err := v(c, a); err != nil {
 			if errors.Is(err, app.ErrUsage) {
 				return err // already one, with its own message
 			}
-			return usageErr("%v", err)
+			return argsError(c, a, err)
 		}
 		return nil
 	}

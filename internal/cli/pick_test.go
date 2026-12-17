@@ -28,7 +28,7 @@ func TestDNSListPicksTheZone(t *testing.T) {
 		t.Errorf("abort: exit %d, %v, %q", r.code, r.err, r.stderr)
 	}
 	r = runFlow(t, context.Background(), cfgPath, nil, strings.NewReader(""), "dns", "list", "--offline")
-	if r.code != ExitUsage || !strings.Contains(r.stderr+r.err.Error(), "accepts 1 arg(s), received 0") {
+	if r.code != ExitUsage || !strings.Contains(r.stderr+r.err.Error(), "<domain> is required: usage: polyctl dns list <domain>") {
 		t.Errorf("non-interactive: exit %d, %v", r.code, r.err)
 	}
 }
