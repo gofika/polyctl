@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,7 +91,17 @@ type fakeCompute struct {
 	// stuck leaves instances in the status they reach after an action
 	// ("stop" -> STOPPING) so waits time out.
 	stuck map[string]string
-	seq   int
+	// late delays the effect of the next request of an action
+	// (setMetadata), as an operation runs on after the command that made
+	// it was interrupted: it takes effect when its operation is waited
+	// for, or after lateAfter more requests. The func runs as the request
+	// comes in, to interrupt the command then.
+	late    map[string]func()
+	effects []*lateEffect
+	// onRequest runs with each request, under the lock, to change the fake
+	// as a run goes on.
+	onRequest func(f *fakeCompute, method, path string)
+	seq       int
 	// lbState holds the load balancer resources (sslcert_fake_test.go).
 	lbState *lbFake
 	// lbParts holds the other load balancer components (lb_fake_test.go).
@@ -119,7 +130,7 @@ func newFakeCompute(t *testing.T) *fakeCompute {
 		snapshots: map[string]*compute.Snapshot{}, images: map[string][]*compute.Image{}, machineTypes: map[string]bool{}, machineArch: map[string]string{}, machineDeprecated: map[string]string{}, networks: map[string]*compute.Network{},
 		subnets: map[string][]*compute.Subnetwork{}, projectMeta: map[string]*compute.Metadata{}, ops: map[string]*compute.Operation{},
 		firewalls: map[string]*compute.Firewall{}, busy: map[string]string{},
-		fail: map[string]fakeErr{}, opFail: map[string]compute.OperationErrorErrors{}, opFailOnce: map[string]compute.OperationErrorErrors{}, stuck: map[string]string{},
+		fail: map[string]fakeErr{}, opFail: map[string]compute.OperationErrorErrors{}, opFailOnce: map[string]compute.OperationErrorErrors{}, stuck: map[string]string{}, late: map[string]func(){},
 		agent: newFakeAgent()}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.srv.Close)
@@ -260,6 +271,42 @@ func notFound(w http.ResponseWriter, what string) {
 	apiError(w, fakeErr{404, "notFound", "The resource '" + what + "' was not found"})
 }
 
+// lateAfter is the number of requests after which a late effect happens
+// by itself.
+const lateAfter = 3
+
+// lateEffect is the effect of a request that comes later (fakeCompute.late).
+type lateEffect struct {
+	op    string
+	left  int
+	apply func()
+}
+
+// tickLate counts a request: the late effects whose time has come happen.
+func (f *fakeCompute) tickLate() {
+	kept := f.effects[:0]
+	for _, e := range f.effects {
+		if e.left--; e.left <= 0 {
+			e.apply()
+			continue
+		}
+		kept = append(kept, e)
+	}
+	f.effects = kept
+}
+
+// finishLate makes the late effect of an operation that is waited for
+// happen now.
+func (f *fakeCompute) finishLate(op string) {
+	f.effects = slices.DeleteFunc(f.effects, func(e *lateEffect) bool {
+		if e.op == op {
+			e.apply()
+			return true
+		}
+		return false
+	})
+}
+
 // op records a finished-later operation of an action.
 func (f *fakeCompute) op(action, target string) *compute.Operation {
 	op := &compute.Operation{Name: fmt.Sprintf("op-%d", f.next()), OperationType: action, Status: "RUNNING", TargetLink: target}
@@ -366,6 +413,10 @@ func copyRecorded(w http.ResponseWriter, rec *httptest.ResponseRecorder) {
 func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 	call := r.Method + " " + r.URL.RequestURI()
 	f.calls = append(f.calls, call)
+	f.tickLate()
+	if f.onRequest != nil {
+		f.onRequest(f, r.Method, r.URL.Path)
+	}
 	path := r.URL.Path
 	if path == "/token" {
 		writeJSONStatus(w, 200, map[string]any{"access_token": "sa-token", "token_type": "Bearer", "expires_in": 3600})
@@ -486,12 +537,22 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		notFound(w, "networks/"+rest[2])
+	case len(rest) == 3 && rest[0] == "zones" && rest[2] == "operations":
+		// The latest first, as orderBy=creationTimestamp desc asks.
+		var items []*compute.Operation
+		for _, op := range f.ops {
+			items = append(items, op)
+		}
+		seq := func(op *compute.Operation) int { n, _ := strconv.Atoi(strings.TrimPrefix(op.Name, "op-")); return n }
+		sort.Slice(items, func(i, j int) bool { return seq(items[i]) > seq(items[j]) })
+		writeJSONStatus(w, 200, &compute.OperationList{Items: items})
 	case len(rest) >= 4 && rest[0] == "zones" && rest[2] == "operations" || len(rest) >= 4 && rest[0] == "regions" && rest[2] == "operations":
 		op := f.ops[rest[3]]
 		if op == nil {
 			notFound(w, "operations/"+rest[3])
 			return
 		}
+		f.finishLate(op.Name)
 		op.Status = "DONE"
 		writeJSONStatus(w, 200, op)
 	case len(rest) == 1 && rest[0] == "zones":
@@ -735,6 +796,22 @@ func (f *fakeCompute) handleInstances(w http.ResponseWriter, r *http.Request, pr
 	action := rest[1]
 	switch action {
 	case "setMetadata", "serialPort":
+		if hook, ok := f.late[action]; ok {
+			delete(f.late, action)
+			before := in.Metadata
+			rec := httptest.NewRecorder()
+			f.handleAgent(rec, r, in, action)
+			after := in.Metadata
+			in.Metadata = before
+			var op compute.Operation
+			_ = json.Unmarshal(rec.Body.Bytes(), &op)
+			f.effects = append(f.effects, &lateEffect{op: op.Name, left: lateAfter, apply: func() { in.Metadata = after }})
+			copyRecorded(w, rec)
+			if hook != nil {
+				hook()
+			}
+			return
+		}
 		f.handleAgent(w, r, in, action)
 	case "attachDisk", "detachDisk", "setDiskAutoDelete":
 		f.handleAttachment(w, r, project, zone, in, action)
