@@ -30,6 +30,7 @@ const (
 	docLBEnsure      = "ensure"
 	docLBInspect     = "list-get-delete"
 	docComponents    = "components"
+	docDisks         = "disks-and-snapshots"
 )
 
 // help joins the paragraphs of the help of a command and ends it with the
@@ -101,6 +102,15 @@ choose the instance from a list.`
 // instanceZoneFlag is the description of the --zone of the commands that
 // take an instance.
 const instanceZoneFlag = "zone of the instance; with it the instance is read live, so a new one is found too"
+
+// diskArgHelp says what the <disk> of a disk command takes.
+const diskArgHelp = `<disk> is the name of the disk; polyctl finds its account, project and
+zone itself, and --zone pins the zone. On a terminal, leave it out to
+choose the disk from a list.`
+
+// diskZoneFlag is the description of the --zone of the commands that take
+// a disk.
+const diskZoneFlag = "zone of the disk; without it every zone is searched"
 
 // machineSizeHelp says what --machine-type of instance resize takes.
 const machineSizeHelp = `--machine-type is a machine type (e2-standard-8) or a size such as 4H8G:

@@ -320,7 +320,7 @@ func candidateFrom(img *compute.Image) imageCandidate {
 
 // resolveImage finds the latest public image of osName (version "" for
 // the latest release) for arch, the architecture of the machine type
-// (machineType and zone name it in messages): every page of the OS's
+// (machineType, when there is one, and zone name it in messages): every page of the OS's
 // image project is listed (most images there are deprecated) and
 // selectImage picks one. Nothing found is "not found" (exit code 4):
 // polyctl never falls back to another system or architecture.
@@ -345,8 +345,12 @@ func (c *client) resolveImage(ctx context.Context, osName, version, arch, machin
 		if version != "" {
 			what += " " + version
 		}
-		return imageChoice{}, fmt.Errorf("%w: no current %s image of %s in project %s for machine type %s (zone %s, region %s); check --os / --os-version, or pass --image projects/<project>/global/images/<name>",
-			platform.ErrNotFound, archText(arch), what, project, machineType, zone, regionOf(zone))
+		forType := ""
+		if machineType != "" {
+			forType = " for machine type " + machineType
+		}
+		return imageChoice{}, fmt.Errorf("%w: no current %s image of %s in project %s%s (zone %s, region %s); check --os / --os-version, or pass --image projects/<project>/global/images/<name>",
+			platform.ErrNotFound, archText(arch), what, project, forType, zone, regionOf(zone))
 	}
 	min := img.DiskSizeGB
 	known := min > 0
