@@ -153,6 +153,7 @@ gcp compute instance metadata list <name|id> | get <name|id> <key> [--zone <z>]
 gcp compute instance metadata set <name|id> [<key>=<value>...] [--from-file <key>=<path>]... [--zone <z>]
 gcp compute instance metadata remove <name|id> <key|pattern>... [--zone <z>] [--yes]
 gcp compute instance serial-output <name|id> [--port 1] [--start <byte>] [--follow] [--zone <z>]
+gcp compute instance ssh <name|id> [--iap] [--user <name>] [--identity-file <f>] [--port 22] [--ssh-flag <option>]... [--accept-new-host-key] [--zone <z>] [-- <command>...]
 gcp compute address promote <name|id> [--zone <z>]               # the temporary IPs of an instance, made static
 
 gcp compute disk list [--zone <z>] | get <disk> [--zone <z>]
@@ -202,7 +203,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 ### Finding an instance
 
-`get`, `start`, `stop`, `delete`, `resize`, `reinstall`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `serial-output`, `password`, `ssh-key`, `access` and `address promote` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
+`get`, `start`, `stop`, `delete`, `resize`, `reinstall`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `serial-output`, `ssh`, `password`, `ssh-key`, `access` and `address promote` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
 
 - One name in several zones, projects or accounts: on a terminal polyctl asks which instance is meant (the list shows id, status, zone, addresses, project and account). In the non-interactive flow it is exit code 5; the error lists the candidates and names what chooses: `--project`, `--zone`, `--profile` (those that differ) or the instance id.
 - `--zone` pins the instance: only an instance in that zone is used (instance names are unique only within a zone). It also finds an instance the inventory does not know. A name held only in other zones is exit code 4, and the error names those zones.
@@ -319,6 +320,22 @@ polyctl gcp compute instance serial-output lua-work --start -4096 > console.log
 - On a terminal the console's colours, cursor moves and carriage returns are left out and other control characters escaped; redirected to a file or a pipe, the output is written as it is. `-o json` prints one read: `contents`, with `start` and `next` (the `--start` of the next read).
 - The output can be read only while the instance runs: a read of a stopped instance fails, and the error names its status. IAM: `compute.instances.getSerialPortOutput`, in `roles/compute.instanceAdmin.v1`.
 
+### ssh
+
+```sh
+polyctl gcp compute instance ssh lua-work --iap
+polyctl gcp compute instance ssh lua-work --iap -- curl -s --socks5 127.0.0.1:10800 https://ifconfig.me
+polyctl gcp compute instance ssh web-1 --user deploy --ssh-flag=-L8080:localhost:80
+```
+
+- `ssh <name|id>` runs the system's `ssh` (OpenSSH) to a running instance: to its external IP, or with `--iap` through the TCP forwarding of [IAP](https://cloud.google.com/iap/docs/using-tcp-forwarding). Words after `--` are the command ssh runs on the instance instead of a login shell. polyctl changes nothing on the instance, its firewall rules or its metadata; to add a key, use [ssh-key add](#ssh-keys).
+- **IAP.** polyctl opens the tunnel itself, the way `gcloud compute start-iap-tunnel` does, with the access token of the account: a WebSocket to `tunnel.cloudproxy.app` that reaches `--port` (22) of the instance's first network interface, and hands it to ssh through a port of `127.0.0.1` for this one connection. The instance needs no external IP. A firewall rule of its network must let IAP's range `35.235.240.0/20` reach the port, and the account needs `iap.tunnelInstances.accessViaIAP` (in `roles/iap.tunnelResourceAccessor`). A tunnel IAP refuses is an error before ssh runs, with IAP's close code and reason. For 4003 (`failed to connect to backend`) the error names the firewall rule and the port, exit code 1; for 4033 (`not authorized`) the permission, exit code 3. A tunnel that drops is not reconnected: the ssh session ends.
+- **User.** `--user`, else the user of the keys the instance accepts: its `ssh-keys` metadata, and the project's unless `block-project-ssh-keys=TRUE`, expired `google-ssh` keys left out. The user whose key matches a local public key (the `.pub` next to `--identity-file`, else `~/.ssh/*.pub`) wins; else the only user. Several are a list on a terminal and exit code 5 in scripts. With OS Login, or without any key, `--user` is required (exit code 2): OS Login names the user after the account.
+- **Host key.** ssh keeps it in `~/.ssh/known_hosts` under the name `compute.<instance id>` (`HostKeyAlias`), whatever the address, so direct and IAP logins share one entry. A host key ssh does not know is asked about by ssh on a terminal; `--accept-new-host-key` trusts it (`StrictHostKeyChecking=accept-new`), for scripts. A key that changed (after [reinstall](#reinstall)) is refused by ssh until the entry is removed: `ssh-keygen -R compute.<id>`.
+- `--identity-file` is passed as `ssh -i`, and each `--ssh-flag` as an option of ssh (repeatable: port forwarding, `-t` for a remote command that needs a terminal, `-v`). Other settings come from `~/.ssh/config` and the SSH agent as usual.
+- Exit code: 0 when ssh exits 0. A remote command or a session that ends with another status is exit code 1, the status in the error; ssh's own failures (status 255) are exit code 1 too, after ssh's message. `--dry-run` prints the ssh command line and connects nothing. A stopped instance is exit code 1, naming `instance start`; one without an external IP, naming `--iap`.
+- IAM: `compute.instances.get` and `compute.projects.get` (the keys of the project), and for `--iap` the IAP permission above.
+
 ### address promote
 
 ```sh
@@ -381,7 +398,7 @@ polyctl gcp compute instance reinstall web-1 --image projects/my-images/global/i
 - Data disks that stay attached are not mounted by the new system, and local SSDs stay attached.
 - Refused before anything is written: an instance of a managed instance group (change its template), an instance that is neither `RUNNING` nor `TERMINATED`, one without a zonal boot disk, and one whose boot disk is encrypted with a customer-supplied key (exit code 7). A boot disk encrypted with a Cloud KMS key is a warning: the new disk is encrypted with a Google-managed key.
 - On a terminal, a missing instance is chosen from the inventory and a missing `--os` from the systems, and the reinstall is confirmed (`--yes` in scripts). Before that, stderr shows the instance, the new disk, what happens to each disk, what is kept and the downtime. `--dry-run` lists the steps and writes nothing.
-- At the end stderr names the new boot disk, the IPs with their addresses, the network tags, and the disks and snapshots kept. With Shielded VM integrity monitoring, a note says that the boots of the new system fail the integrity baseline of the old one until a new one is learnt (`gcloud compute instances update <name> --zone <z> --shielded-learn-integrity-policy`). After a Linux system, a note says that the host keys are new (`ssh-keygen -R <ip>`). `--wait-port <n>` then waits until that TCP port accepts connections.
+- At the end stderr names the new boot disk, the IPs with their addresses, the network tags, and the disks and snapshots kept. With Shielded VM integrity monitoring, a note says that the boots of the new system fail the integrity baseline of the old one until a new one is learnt (`gcloud compute instances update <name> --zone <z> --shielded-learn-integrity-policy`). After a Linux system, a note names the `ssh-keygen -R` commands that drop the old host keys from `~/.ssh/known_hosts`: those of the IPs, and `compute.<id>`, under which [ssh](#ssh) keeps them. `--wait-port <n>` then waits until that TCP port accepts connections.
 - IAM: the permissions of `stop` and `start`, [attach-disk and detach-disk](#attach-disk-detach-disk), [metadata set](#metadata), [disk create and delete](#disks-and-snapshots), [snapshot create](#snapshots) and, when IPs are made static, [address promote](#address-promote); and `compute.disks.setLabels`.
 
 ### delete
