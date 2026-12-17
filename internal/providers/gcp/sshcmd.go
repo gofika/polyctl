@@ -189,7 +189,10 @@ func runInstanceSSH(cmd *cobra.Command, rt *app.Runtime, o *sshOptions, args []s
 	if o.identity != "" {
 		opts = append(opts, "-i", o.identity)
 	}
-	line := append(append(append(opts, o.sshFlags...), "-p", port, user+"@"+host), remote...)
+	// After --, ssh takes the destination and the command as they are:
+	// without it, ssh reads options after the destination too, so a
+	// command word that starts with - would be one.
+	line := append(append(append(opts, o.sshFlags...), "-p", port, "--", user+"@"+host), remote...)
 	if rt.DryRun() {
 		rt.Infof("would run: ssh %s", shellquote.Join(line...))
 		return nil
