@@ -976,8 +976,9 @@ func newComputeCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "compute",
 		Short: "Manage Compute Engine: instances, firewall rules and load balancers",
 		Long: help(docCommon,
-			`Manage Compute Engine: instances, the firewall rules and networks around
-them, SSL certificates and load balancers.`,
+			`Manage Compute Engine: instances with their disks and snapshots, the
+firewall rules and networks around them, SSL certificates and load
+balancers.`,
 			`Start here:
   polyctl gcp compute instance list           list the instances
   polyctl gcp compute instance create <name>  create an instance
@@ -1002,7 +1003,7 @@ project and zone itself, in the GCP accounts of all your profiles.
 	instance.AddCommand(newComputeListCmd(rt), computeGetCmd(rt), computeCreateCmd(rt), computeDeleteCmd(rt),
 		computeResizeCmd(rt), computeRebootCmd(rt), computeUpdateCmd(rt),
 		newComputePowerCmd(rt, "start"), newComputePowerCmd(rt, "stop"), computeAttachDiskCmd(rt), computeDetachDiskCmd(rt),
-		computePasswordCmd(rt), computeSSHKeyCmd(rt), computeAccessCmd(rt))
+		computeMetadataCmd(rt), computePasswordCmd(rt), computeSSHKeyCmd(rt), computeAccessCmd(rt))
 	cmd.AddCommand(instance, newDiskCmd(rt), newSnapshotCmd(rt), newFirewallCmd(rt), newNetworkCmd(rt), newSubnetCmd(rt), newSSLCertificateCmd(rt), newLoadBalancerCmd(rt),
 		newBackendServiceCmd(rt), newForwardingRuleCmd(rt), newHealthCheckCmd(rt), newInstanceGroupCmd(rt))
 	addProjectFlag(rt, cmd)
