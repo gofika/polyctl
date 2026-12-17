@@ -419,6 +419,17 @@ func (rt *Runtime) eachListRound(id platform.ID, run func() error) error {
 	return nil
 }
 
+// GoesOnWithout reports whether a lookup over the logins of a platform goes
+// on when one of them (or one account of it) cannot be opened or read, err
+// saying why: with several logins it does, and that login is a place whose
+// lookups fail with err, a warning when it is asked while another one
+// answers, and the reason the lookup cannot tell where a thing is when no
+// other holds it. With one login, a question left or a cancelled command,
+// the lookup ends with err.
+func GoesOnWithout(err error, logins int) bool {
+	return logins > 1 && !stopsList(err)
+}
+
 // stopsList reports whether err ends a list over several profiles at once:
 // a question left or the command cancelled. No other profile is asked
 // about, and the exit code says so.

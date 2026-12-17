@@ -144,6 +144,10 @@ type scope struct {
 	profile string
 	account string
 	c       *client
+	// err is why the login or the account cannot be read (opening it
+	// failed), with c nil: a lookup asks it like any other scope and gets
+	// err, a warning while another scope answers (app.GoesOnWithout).
+	err error
 }
 
 func (s scope) String() string {
@@ -163,32 +167,40 @@ func awsScopes(ctx context.Context, rt *app.Runtime) ([]scope, error) {
 }
 
 // scopesOf opens each login once and returns one scope for every account
-// its lookups read (sweep).
+// its lookups read (sweep). With several logins, one that cannot be opened
+// or swept is a scope that holds the error (scope.err), and so is an
+// account that cannot be entered: the lookups ask it in turn.
 func scopesOf(ctx context.Context, rt *app.Runtime, logins []config.AccountRef) ([]scope, error) {
 	var out []scope
 	var notReached error
 	for _, a := range logins {
 		c, err := openProfile(ctx, rt, a.Profile)
-		if err != nil {
-			// --account names an account of one login: the others are
-			// left out, unless none reaches it.
-			if rt.PinnedAccount() != "" && len(logins) > 1 && errors.Is(err, platform.ErrNotFound) {
-				notReached = err
-				continue
-			}
-			return nil, err
+		// --account names an account of one login: the others are left
+		// out, unless none reaches it.
+		if err != nil && rt.PinnedAccount() != "" && len(logins) > 1 && errors.Is(err, platform.ErrNotFound) {
+			notReached = err
+			continue
 		}
-		accounts, err := c.sweep(ctx)
+		var accounts []awsAccount
+		if err == nil {
+			accounts, err = c.sweep(ctx)
+		}
 		if err != nil {
-			return nil, err
+			if !app.GoesOnWithout(err, len(logins)) {
+				return nil, err
+			}
+			out = append(out, scope{profile: a.Profile, err: err})
+			continue
 		}
 		for _, acc := range accounts {
 			ac, err := c.inAccount(ctx, acc.ID)
 			if err != nil {
-				rt.Infof("warning: %s: %v", rowAt(ctx, rt, a.Profile, acc.ID, ""), err)
-				continue
+				if !app.GoesOnWithout(err, 2) {
+					return nil, err
+				}
+				ac = nil
 			}
-			out = append(out, scope{profile: a.Profile, account: acc.ID, c: ac})
+			out = append(out, scope{profile: a.Profile, account: acc.ID, c: ac, err: err})
 		}
 	}
 	if len(out) == 0 && notReached != nil {

@@ -170,7 +170,10 @@ func certsInRegion(ctx context.Context, rt *app.Runtime, logins []config.Account
 			return nil, err
 		}
 		for _, sc := range scopes {
-			certs, err := sc.c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: kts[login.Profile]})
+			certs, err := []platform.Certificate(nil), sc.err
+			if err == nil {
+				certs, err = sc.c.ListCertificates(ctx, platform.CertificateFilter{Region: region, KeyTypes: kts[login.Profile]})
+			}
 			if err != nil {
 				if len(logins) == 1 && len(scopes) == 1 {
 					return nil, err

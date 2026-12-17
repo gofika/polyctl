@@ -128,6 +128,10 @@ type scope struct {
 	profile string
 	project string
 	c       *client
+	// err is why the account cannot be read (opening it or listing its
+	// projects failed): openScope returns it, so a walk asks it like any
+	// other scope (see misses).
+	err error
 }
 
 func (s scope) String() string { return placeOf(s.profile, s.project, "").String() }
@@ -181,17 +185,23 @@ func gcpScopes(ctx context.Context, rt *app.Runtime) ([]scope, error) {
 }
 
 // scopesOf opens each account once and returns one scope for every
-// project its lists read (sweep).
+// project its lists read (sweep). With several accounts, one that cannot
+// be opened or whose projects cannot be listed is a scope holding the
+// error (scope.err).
 func scopesOf(ctx context.Context, rt *app.Runtime, accounts []config.AccountRef) ([]scope, error) {
 	var out []scope
 	for _, a := range accounts {
 		c, err := openProfile(ctx, rt, a.Profile)
-		if err != nil {
-			return nil, err
+		var projects []string
+		if err == nil {
+			projects, err = c.sweep(ctx)
 		}
-		projects, err := c.sweep(ctx)
 		if err != nil {
-			return nil, err
+			if !app.GoesOnWithout(err, len(accounts)) {
+				return nil, err
+			}
+			out = append(out, scope{profile: a.Profile, err: err})
+			continue
 		}
 		for _, p := range projects {
 			out = append(out, scope{profile: a.Profile, project: p, c: c})
@@ -200,9 +210,36 @@ func scopesOf(ctx context.Context, rt *app.Runtime, accounts []config.AccountRef
 	return out, nil
 }
 
+// misses collects the scopes a walk over several of them could not read:
+// each one is a warning, and the first is why the walk cannot tell where
+// something is when no other scope holds it (app.GoesOnWithout). With one
+// scope, its failure ends the walk.
+type misses struct {
+	rt     *app.Runtime
+	scopes int
+	first  error
+}
+
+// add records err, the failure to read sc. It returns err when the walk
+// ends with it, nil when the walk goes on.
+func (m *misses) add(sc fmt.Stringer, err error) error {
+	if !app.GoesOnWithout(err, m.scopes) {
+		return err
+	}
+	m.rt.Infof("warning: %s: %v", sc, err)
+	if m.first == nil {
+		m.first = fmt.Errorf("%s: %w", sc, err)
+	}
+	return nil
+}
+
 // openScope returns the client of a scope: the client of its account
-// moved to its project, opened here when the scope does not carry it.
+// moved to its project, opened here when the scope does not carry it. A
+// scope of an account that could not be opened returns why.
 func openScope(ctx context.Context, rt *app.Runtime, s scope) (*client, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
 	c := s.c
 	if c == nil {
 		var err error

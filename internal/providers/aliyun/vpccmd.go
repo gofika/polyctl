@@ -483,7 +483,7 @@ func openDefaultVPC(ctx context.Context, rt *app.Runtime, region string, missing
 	}
 	// The message names the default VPC of each region looked in.
 	var where []string
-	if scopes, err := pickScopes(ctx, rt, region); err == nil {
+	if scopes, _, err := pickScopes(ctx, rt, region); err == nil {
 		for _, sc := range scopes {
 			if name, err := defaultVPCName(rt, sc.region); err == nil && !slices.Contains(where, fmt.Sprintf("%q in %s", name, sc.region)) {
 				where = append(where, fmt.Sprintf("%q in %s", name, sc.region))

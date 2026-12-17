@@ -325,6 +325,12 @@ func resolveDB(ctx context.Context, rt *app.Runtime, ref, region string) (*locat
 		var found []*locatedDB
 		var first error
 		for _, sc := range scopes {
+			if sc.err != nil {
+				if first == nil {
+					first = fmt.Errorf("%s: %w", sc, sc.err)
+				}
+				continue
+			}
 			db, err := sc.c.describeDB(ctx, region, strings.ToLower(ref))
 			switch {
 			case err == nil:

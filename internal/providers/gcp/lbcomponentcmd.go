@@ -168,11 +168,15 @@ func componentsOf(ctx context.Context, rt *app.Runtime, kind lbKind, name string
 	}
 	var hits []located
 	var searched []string
+	m := misses{rt: rt, scopes: len(scopes)}
 	for _, sc := range scopes {
 		searched = append(searched, sc.String())
 		c, err := openScope(ctx, rt, sc)
 		if err != nil {
-			return nil, nil, err
+			if err := m.add(sc, err); err != nil {
+				return nil, nil, err
+			}
+			continue
 		}
 		list, unreachable, err := c.listComponents(ctx, kind)
 		if err != nil {
@@ -180,7 +184,10 @@ func componentsOf(ctx context.Context, rt *app.Runtime, kind lbKind, name string
 				c.noteOff(c.project, err)
 				continue
 			}
-			return nil, nil, fmt.Errorf("%w (%s)", err, sc)
+			if err := m.add(sc, err); err != nil {
+				return nil, nil, fmt.Errorf("%w (%s)", err, sc)
+			}
+			continue
 		}
 		if len(unreachable) > 0 {
 			rt.Infof("warning: %s: unreachable scopes: %s", sc, strings.Join(unreachable, ", "))
@@ -192,6 +199,12 @@ func componentsOf(ctx context.Context, rt *app.Runtime, kind lbKind, name string
 		}
 	}
 	flushScopes(scopes)
+	if len(hits) == 0 && m.first != nil {
+		if name == "" {
+			return nil, nil, fmt.Errorf("cannot list every %s: %w", kind, m.first)
+		}
+		return nil, nil, fmt.Errorf("cannot tell where %s %q is: %w", kind, name, m.first)
+	}
 	return hits, searched, nil
 }
 

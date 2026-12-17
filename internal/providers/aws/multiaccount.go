@@ -357,10 +357,13 @@ func pickInScopes[T any](ctx context.Context, rt *app.Runtime, region string, ch
 	}
 	byKey := map[string]picked{}
 	for i, sc := range scopes {
-		r := sc.c.regionOr(region)
-		things, err := read(ctx, sc, r)
+		r, things, err := region, []T(nil), sc.err
+		if err == nil {
+			r = sc.c.regionOr(region)
+			things, err = read(ctx, sc, r)
+		}
 		if err != nil {
-			if errors.Is(err, context.Canceled) {
+			if !app.GoesOnWithout(err, 2) {
 				return scope{}, "", err
 			}
 			rt.Infof("warning: %s: %v", sc, err)

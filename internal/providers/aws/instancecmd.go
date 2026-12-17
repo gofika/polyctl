@@ -74,13 +74,16 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, region string, a
 	var found []*locatedInstance
 	var failure error
 	ask := func(s scope, region string) {
-		region = s.c.regionOr(region)
-		all, err := s.c.findInstances(ctx, region, ref)
+		err := s.err
 		if err == nil {
-			for _, in := range all {
-				found = append(found, &locatedInstance{c: s.c, profile: s.profile, account: s.account, region: region, inst: in})
+			region = s.c.regionOr(region)
+			var all []ec2types.Instance
+			if all, err = s.c.findInstances(ctx, region, ref); err == nil {
+				for _, in := range all {
+					found = append(found, &locatedInstance{c: s.c, profile: s.profile, account: s.account, region: region, inst: in})
+				}
+				return
 			}
-			return
 		}
 		rt.Infof("warning: looking up instance %q in %s: %v", ref, s, err)
 		if failure == nil {
