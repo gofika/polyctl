@@ -366,6 +366,36 @@ func (r *reinstall) read(ctx context.Context, cmd *cobra.Command) error {
 		return app.UsageErrf("--delete-old-boot-disk deletes the old boot disk once instance %s runs from the new disk, which it does not without --start: pass --start, or delete disk %s later (`polyctl gcp compute disk delete %s`)",
 			l.name(), old.Name, old.Name)
 	}
+	return r.checkDataKeys(ctx)
+}
+
+// checkDataKeys refuses a data disk encrypted with a customer-supplied
+// key, which polyctl does not take: a rollback attaches a detached one
+// again, and an instance starts with one attached, only when given the
+// key. One that stays on an instance that stays stopped needs none.
+func (r *reinstall) checkDataKeys(ctx context.Context) error {
+	l := r.l
+	if !r.o.detachData && !r.start && r.orig != statusRunning {
+		return nil
+	}
+	for _, ad := range l.inst.Disks {
+		if ad == nil || ad.Boot || ad.Type == "SCRATCH" {
+			continue
+		}
+		d, err := l.c.sourceDisk(ctx, ad.Source)
+		if err != nil {
+			return err
+		}
+		if k := d.DiskEncryptionKey; k == nil || k.Sha256 == "" {
+			continue
+		}
+		why := "the instance starts with it attached only when given the key"
+		if r.o.detachData {
+			why = "a rollback attaches it again only when given the key"
+		}
+		return fmt.Errorf("%w: disk %s of instance %s is encrypted with a customer-supplied key, which polyctl does not take, and %s: detach it first (`polyctl gcp compute instance detach-disk %s %s`)",
+			platform.ErrNotSupported, d.Name, l.label(), why, l.name(), d.Name)
+	}
 	return nil
 }
 

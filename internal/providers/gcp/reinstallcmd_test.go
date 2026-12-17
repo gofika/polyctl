@@ -373,6 +373,12 @@ func TestReinstallRefuses(t *testing.T) {
 		{"customer key", func(h *gcpHarness) {
 			h.gce.disks["proj/us-central1-a/lua-work-boot"].DiskEncryptionKey = &compute.CustomerEncryptionKey{Sha256: "c2hh"}
 		}, []string{"--os", "debian"}, "unsupported", "customer-supplied key"},
+		{"customer key, data disk detached", func(h *gcpHarness) {
+			h.gce.disks["proj/us-central1-a/lua-work-disk"].DiskEncryptionKey = &compute.CustomerEncryptionKey{Sha256: "c2hh"}
+		}, []string{"--os", "debian", "--detach-data-disks"}, "unsupported", "disk lua-work-disk of instance lua-work (gcp/lab, project proj, zone us-central1-a) is encrypted with a customer-supplied key, which polyctl does not take, and a rollback attaches it again only when given the key: detach it first (`polyctl gcp compute instance detach-disk lua-work lua-work-disk`)"},
+		{"customer key, data disk kept", func(h *gcpHarness) {
+			h.gce.disks["proj/us-central1-a/lua-work-disk"].DiskEncryptionKey = &compute.CustomerEncryptionKey{Sha256: "c2hh"}
+		}, []string{"--os", "debian"}, "unsupported", "the instance starts with it attached only when given the key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := reinstallHarness(t, app.Flags{})
@@ -432,11 +438,13 @@ func TestReinstallDeleteOld(t *testing.T) {
 }
 
 // A stopped instance stays stopped, without a stop or a start, unless
-// --start says otherwise.
+// --start says otherwise. A data disk with a customer-supplied key that
+// stays attached needs no key then.
 func TestReinstallStopped(t *testing.T) {
 	h := reinstallHarness(t, app.Flags{})
 	h.gce.mu.Lock()
 	h.gce.instances["proj/us-central1-a/lua-work"].Status = statusTerminated
+	h.gce.disks["proj/us-central1-a/lua-work-disk"].DiskEncryptionKey = &compute.CustomerEncryptionKey{Sha256: "c2hh"}
 	h.gce.mu.Unlock()
 	if err := h.run("compute", "instance", "reinstall", "lua-work", "--os", "debian", "--yes"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
