@@ -361,6 +361,10 @@ func (r *reinstall) read(ctx context.Context, cmd *cobra.Command) error {
 	if cmd.Flags().Changed("start") {
 		r.start = o.start
 	}
+	if o.deleteOld && !r.start {
+		return app.UsageErrf("--delete-old-boot-disk deletes the old boot disk once instance %s runs from the new disk, which it does not without --start: pass --start, or delete disk %s later (`polyctl gcp compute disk delete %s`)",
+			l.name(), old.Name, old.Name)
+	}
 	return nil
 }
 
@@ -760,7 +764,8 @@ func (r *reinstall) labelStep(disk, key string) platform.Step {
 }
 
 // deleteOldStep deletes the old boot disk once the instance runs from the
-// new one, and its snapshot, if one was asked for, is READY.
+// new one (it started: read rejects --delete-old-boot-disk without a
+// start), and its snapshot, if one was asked for, is READY.
 func (r *reinstall) deleteOldStep() platform.Step {
 	l, old := r.l, r.oldDisk.Name
 	snap := r.snaps[old]
@@ -769,7 +774,7 @@ func (r *reinstall) deleteOldStep() platform.Step {
 		desc += "; snapshot " + snap + " keeps it"
 	}
 	return platform.Step{Resource: "disk/" + old, Action: platform.Deleted, Desc: desc, ContinueOnError: true, Apply: func(ctx context.Context) (platform.Change, error) {
-		if !r.swapped {
+		if !r.swapped || l.inst.Status != statusRunning {
 			return platform.Change{Action: platform.Skipped, Detail: "kept: the instance does not run from the new disk"}, nil
 		}
 		if snap != "" {

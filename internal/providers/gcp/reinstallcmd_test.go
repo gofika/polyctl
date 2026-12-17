@@ -335,6 +335,9 @@ func TestReinstallRefuses(t *testing.T) {
 			setMetadataItem(h.gce.instances["proj/us-central1-a/app-prod"].Metadata, "created-by", "projects/1/zones/us-central1-a/instanceGroupManagers/web")
 		}, []string{"--os", "debian"}, "general", "managed instance group web"},
 		{"suspended", func(h *gcpHarness) { h.gce.instances["proj/us-central1-a/app-prod"].Status = "SUSPENDED" }, []string{"--os", "debian"}, "general", "is SUSPENDED"},
+		{"delete old without a start", func(h *gcpHarness) { h.gce.instances["proj/us-central1-a/app-prod"].Status = statusTerminated },
+			[]string{"--os", "debian", "--delete-old-boot-disk"}, "usage", "--delete-old-boot-disk deletes the old boot disk once instance app-prod runs from the new disk"},
+		{"delete old, --start=false", nil, []string{"--os", "debian", "--delete-old-boot-disk", "--start=false"}, "usage", "pass --start"},
 		{"customer key", func(h *gcpHarness) {
 			h.gce.disks["proj/us-central1-a/app-prod-boot"].DiskEncryptionKey = &compute.CustomerEncryptionKey{Sha256: "c2hh"}
 		}, []string{"--os", "debian"}, "unsupported", "customer-supplied key"},
