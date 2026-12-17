@@ -36,6 +36,7 @@ const (
 	docMetadata       = "metadata"
 	docSerial         = "serial-output"
 	docAddressPromote = "address-promote"
+	docReinstall      = "reinstall"
 )
 
 // help joins the paragraphs of the help of a command and ends it with the

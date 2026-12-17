@@ -436,14 +436,24 @@ func (o *createOptions) readMetadata() (*metadataPair, error) {
 			return nil, app.UsageErrf("--startup-script-file and --metadata %s both set the startup script: pass one", it.key)
 		}
 	}
-	b, err := os.ReadFile(platform.ExpandHome(o.startupScriptFile))
+	p, err := readScriptFile(o.startupScriptFile)
 	if err != nil {
-		return nil, app.UsageErrf("--startup-script-file: %v", err)
+		return nil, err
+	}
+	return &p, nil
+}
+
+// readScriptFile reads the file of --startup-script-file; the key of the
+// pair is the caller's.
+func readScriptFile(path string) (metadataPair, error) {
+	b, err := os.ReadFile(platform.ExpandHome(path))
+	if err != nil {
+		return metadataPair{}, app.UsageErrf("--startup-script-file: %v", err)
 	}
 	if len(b) > metadataValueMax {
-		return nil, app.UsageErrf("--startup-script-file %s: %d bytes, more than the 256 KB a metadata value holds", o.startupScriptFile, len(b))
+		return metadataPair{}, app.UsageErrf("--startup-script-file %s: %d bytes, more than the 256 KB a metadata value holds", path, len(b))
 	}
-	return &metadataPair{value: string(b), from: o.startupScriptFile}, nil
+	return metadataPair{value: string(b), from: path}, nil
 }
 
 // metadataResource names an item of the metadata of an instance in a

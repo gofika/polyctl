@@ -79,6 +79,8 @@ type fakeCompute struct {
 	fail map[string]fakeErr
 	// opFail makes the operation of an action ("insert", "stop", ...) fail.
 	opFail map[string]compute.OperationErrorErrors
+	// opFailOnce makes the next operation of an action fail, once.
+	opFailOnce map[string]compute.OperationErrorErrors
 	// staleFingerprints makes the next n Update calls see a stale fingerprint.
 	staleFingerprints int
 	// staleTags makes the next n SetTags calls see tags changed meanwhile.
@@ -117,7 +119,7 @@ func newFakeCompute(t *testing.T) *fakeCompute {
 		snapshots: map[string]*compute.Snapshot{}, images: map[string][]*compute.Image{}, machineTypes: map[string]bool{}, machineArch: map[string]string{}, machineDeprecated: map[string]string{}, networks: map[string]*compute.Network{},
 		subnets: map[string][]*compute.Subnetwork{}, projectMeta: map[string]*compute.Metadata{}, ops: map[string]*compute.Operation{},
 		firewalls: map[string]*compute.Firewall{}, busy: map[string]string{},
-		fail: map[string]fakeErr{}, opFail: map[string]compute.OperationErrorErrors{}, stuck: map[string]string{},
+		fail: map[string]fakeErr{}, opFail: map[string]compute.OperationErrorErrors{}, opFailOnce: map[string]compute.OperationErrorErrors{}, stuck: map[string]string{},
 		agent: newFakeAgent()}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.srv.Close)
@@ -264,6 +266,10 @@ func (f *fakeCompute) op(action, target string) *compute.Operation {
 	if e, ok := f.opFail[action]; ok {
 		ee := e
 		op.Error = &compute.OperationError{Errors: []*compute.OperationErrorErrors{&ee}}
+	}
+	if e, ok := f.opFailOnce[action]; ok {
+		delete(f.opFailOnce, action)
+		op.Error = &compute.OperationError{Errors: []*compute.OperationErrorErrors{&e}}
 	}
 	f.ops[op.Name] = op
 	return op
