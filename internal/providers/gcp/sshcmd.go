@@ -27,6 +27,7 @@ import (
 type sshOptions struct {
 	zone, user, identity string
 	iap, acceptNew       bool
+	forget               bool
 	port                 int
 	sshFlags             []string
 }
@@ -66,8 +67,10 @@ on the instance instead of a shell.`,
 			instanceArgHelp,
 			`The user is --user, else the user of the instance's SSH keys (and the
 project's) that a local ~/.ssh/*.pub matches, else the only user of the
-keys. The host key is kept in ~/.ssh/known_hosts as compute.<id>,
-whatever the address.`,
+keys.`,
+			`ssh keeps the host key in ~/.ssh/known_hosts as compute.<id>, whatever
+the address. A new system has new keys: --forget-host-key first removes
+the old ones of the instance.`,
 			`On a terminal:
   ssh asks about a host key it does not know; several users are a list.`,
 			`In scripts:
@@ -79,7 +82,11 @@ whatever the address.`,
   polyctl gcp compute instance ssh lua-work --iap -- systemctl status danted
 
   # forward a local port with an ssh option
-  polyctl gcp compute instance ssh web-1 --iap --ssh-flag=-L8080:localhost:80`,
+  polyctl gcp compute instance ssh web-1 --iap --ssh-flag=-L8080:localhost:80
+
+  # after a new system: forget the old host key, trust the new one
+  polyctl gcp compute instance ssh lua-work --iap --forget-host-key \
+    --accept-new-host-key`,
 		Args: sshArgs(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runInstanceSSH(cmd, rt, o, args)
@@ -92,6 +99,7 @@ whatever the address.`,
 	_ = cmd.MarkFlagFilename("identity-file")
 	f.IntVar(&o.port, "port", 22, "SSH port of the instance")
 	f.BoolVar(&o.acceptNew, "accept-new-host-key", false, "trust the host key of an instance that is not in ~/.ssh/known_hosts yet")
+	f.BoolVar(&o.forget, "forget-host-key", false, "first remove the host keys known_hosts holds for the instance (compute.<id>, its IPs)")
 	f.StringArrayVar(&o.sshFlags, "ssh-flag", nil, "option for ssh, such as --ssh-flag=-L8080:localhost:80 (repeatable)")
 	f.StringVar(&o.zone, "zone", "", instanceZoneFlag)
 	return cmd
@@ -193,6 +201,11 @@ func runInstanceSSH(cmd *cobra.Command, rt *app.Runtime, o *sshOptions, args []s
 	// without it, ssh reads options after the destination too, so a
 	// command word that starts with - would be one.
 	line := append(append(append(opts, o.sshFlags...), "-p", port, "--", user+"@"+host), remote...)
+	if o.forget {
+		if err := forgetHostKeys(ctx, rt, l, o.sshFlags); err != nil {
+			return err
+		}
+	}
 	if rt.DryRun() {
 		rt.Infof("would run: ssh %s", shellquote.Join(line...))
 		return nil
