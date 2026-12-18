@@ -1875,9 +1875,10 @@ func computeDeleteCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docDelete,
 			`Delete a Compute Engine instance. This cannot be undone: the instance and
 the disks created with it are deleted for good.`,
-			`What stays, and costs money until you delete it:
-  - disks that were attached later
-  - static addresses, unless you pass --release-ips`,
+			`What stays until you delete it:
+  - disks that were attached later, which are billed
+  - static addresses: an external IPv4 one is billed while reserved.
+    --release-ips deletes the two polyctl named after the instance.`,
 			instanceArgHelp,
 			confirmHelp(`  The instance is shown with its disks and the static addresses it
   keeps, and you confirm the deletion.`),
@@ -1924,7 +1925,11 @@ for the instance is removed.`),
 				named := a.Name == extName || a.Name == intName
 				if usedOnlyBy(a, l.inst.SelfLink) || (named && a.Status == addrReserved) {
 					if !(releaseIPs && named) {
-						kept = append(kept, fmt.Sprintf("%s (%s)", a.Name, a.Address))
+						billed := ""
+						if addressType(a) == addrExternal && ipVersionOf(a.Address) == ipv4 {
+							billed = ", billed while reserved"
+						}
+						kept = append(kept, fmt.Sprintf("%s (%s%s)", a.Name, addressViewOf(l.c.addressRow(a)).Address, billed))
 					}
 				}
 			}
@@ -1942,7 +1947,7 @@ for the instance is removed.`),
 				rt.Infof("  disk          %s %dGB %s", lastSegment(d.Source), d.DiskSizeGb, fate)
 			}
 			if len(kept) > 0 {
-				rt.Infof("  kept          static address(es) %s, billed while reserved", strings.Join(kept, ", "))
+				rt.Infof("  kept          static address(es) %s", strings.Join(kept, ", "))
 			}
 			var plan platform.Plan
 			release := releaseIPs
