@@ -267,6 +267,9 @@ with https: the two share the backend.`),
 // keeps the inventory up to date.
 func runLBEnsure(ctx context.Context, rt *app.Runtime, e *lbEnsure, plan *platform.Plan) error {
 	target := platform.Target{Platform: platform.GCP, Profile: e.profile, Project: e.c.project, Region: e.scope.region, Zone: e.zone}
+	if touchesAddresses(plan) {
+		defer addressesChanged(ctx, rt, e.profile)
+	}
 	rep, err := rt.RunPlan(ctx, target, plan)
 	if rep.Changes == nil {
 		rep.Changes = []platform.Change{}
@@ -994,6 +997,9 @@ not static goes with its forwarding rule.`,
 				if !ok {
 					return fmt.Errorf("%w: cancelled; load balancer %s was not deleted", platform.ErrNothingToDo, t.name)
 				}
+			}
+			if touchesAddresses(&plan) {
+				defer addressesChanged(ctx, rt, t.profile)
 			}
 			rep, err := rt.RunPlan(ctx, target, &plan)
 			if !rep.DryRun {

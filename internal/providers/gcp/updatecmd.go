@@ -353,6 +353,9 @@ func (u *update) run(ctx context.Context) error {
 	}
 	origInt, origExt := ips(l.inst)
 	began := time.Now()
+	if touchesAddresses(&u.plan) {
+		defer addressesChanged(ctx, rt, l.profile)
+	}
 	if err := rt.Ensure(ctx, "gcp.compute.instance.update", l.target(), &u.plan); err != nil || rt.DryRun() {
 		return err
 	}

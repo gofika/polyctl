@@ -513,6 +513,8 @@ func componentDeleteCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 				if db, derr := rt.DB(); derr == nil {
 					_ = db.Delete(ctx, inventorySetLB(l.profile), platform.ResLoadBalancer, l.c.ruleOf(l.obj.(*compute.ForwardingRule)).inventoryID())
 				}
+				// Its static address, if any, is left unused.
+				addressesChanged(ctx, rt, l.profile)
 			}
 			rt.Infof("deleted %s%s", res, rt.Via(target))
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{change}})

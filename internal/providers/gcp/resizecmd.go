@@ -313,6 +313,9 @@ is stopped, changed and started again: a few minutes of downtime.`,
 				}
 			}
 			began := time.Now()
+			if touchesAddresses(&plan) {
+				defer addressesChanged(ctx, rt, l.profile)
+			}
 			if err := rt.Ensure(ctx, "gcp.compute.instance.resize", target, &plan); err != nil || rt.DryRun() {
 				return err
 			}

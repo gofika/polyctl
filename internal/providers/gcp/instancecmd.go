@@ -1724,6 +1724,10 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 			return fmt.Errorf("the Windows login could not be stored, nothing was created: %w", err)
 		}
 	}
+	if o.staticIP {
+		// The addresses are reserved, and the instance uses them.
+		defer addressesChanged(ctx, rt, profile)
+	}
 	err = rt.Ensure(ctx, "gcp.compute.instance.create", target, &plan)
 	if werr := win.finish(ctx); werr != nil {
 		err = errors.Join(err, werr)
@@ -1974,6 +1978,9 @@ for the instance is removed.`),
 					return fmt.Errorf("%w: cancelled; instance %s was not deleted", platform.ErrNothingToDo, l.name())
 				}
 			}
+			// The static addresses of the instance are left unused, or
+			// released.
+			defer addressesChanged(ctx, rt, l.profile)
 			rep, err := rt.RunPlan(ctx, l.target(), &plan)
 			if rerr := rt.RenderReport(rep); rerr != nil && err == nil {
 				err = rerr

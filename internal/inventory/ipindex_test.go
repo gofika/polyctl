@@ -352,6 +352,31 @@ func TestPurgeTreeAndExpire(t *testing.T) {
 	}
 }
 
+// ExpireSet makes one set due and leaves the rows, and the other sets of
+// the profile, as they are.
+func TestExpireSet(t *testing.T) {
+	db, _ := openDB(t)
+	set := inventory.Set{Platform: platform.GCP, Profile: "a", Type: platform.ResEIP}
+	other := inventory.Set{Platform: platform.GCP, Profile: "a", Type: platform.ResInstance}
+	for _, s := range []inventory.Set{set, other} {
+		if err := db.Replace(ctx, s, []platform.Resource{ipRes(s.Type, "1", "p1/us-a", ref(platform.IPExternal, "203.0.113.1"))}, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.ExpireSet(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := db.GetState(ctx, set); err != nil || st == nil || st.Fresh(time.Now()) {
+		t.Errorf("set after ExpireSet = %+v, %v; want stale", st, err)
+	}
+	if st, err := db.GetState(ctx, other); err != nil || !st.Fresh(time.Now()) {
+		t.Errorf("other set after ExpireSet = %+v, %v; want fresh", st, err)
+	}
+	if got := rowIDs(t, db, set); strings.Join(got, ",") != "1" {
+		t.Errorf("ExpireSet dropped rows: %v", got)
+	}
+}
+
 // cfZone is a zone row the way Cloudflare stores it: the id is the zone
 // id and the parent the account.
 func cfZone(id, account, domain string) platform.Resource {
