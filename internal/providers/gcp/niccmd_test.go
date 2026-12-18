@@ -141,8 +141,8 @@ func TestNICUpdateKeepsAddresses(t *testing.T) {
 	}
 	s := h.stderr.String()
 	for _, want := range []string{
-		"warning: static address lua-vpn-pub-ip2 (34.96.243.6) stays reserved, and is billed while it is: polyctl gcp compute address delete lua-vpn-pub-ip2 --region asia-east2 --project proj deletes it, or pass --release-ips",
-		"note: static address lua-vpn-pub-ipv6-2 (2600:1900:41a1:874::/96) stays reserved: polyctl gcp compute address delete lua-vpn-pub-ipv6-2 --region asia-east2 --project proj deletes it",
+		"warning: static address lua-vpn-pub-ip2 (34.96.243.6) stays reserved, and is billed while it is: polyctl gcp compute address delete lua-vpn-pub-ip2 --region asia-east2 --project proj --profile lab deletes it, or pass --release-ips",
+		"note: static address lua-vpn-pub-ipv6-2 (2600:1900:41a1:874::/96) stays reserved: polyctl gcp compute address delete lua-vpn-pub-ipv6-2 --region asia-east2 --project proj --profile lab deletes it",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, s)
