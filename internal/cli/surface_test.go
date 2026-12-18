@@ -747,6 +747,7 @@ func TestDocsListConfirmingCommands(t *testing.T) {
 		{"gcp compute instance password", "GCP", "`password --reset`"},
 		{"gcp compute disk delete", "GCP", "`compute disk delete`"},
 		{"gcp compute snapshot delete", "GCP", "`compute snapshot delete`"},
+		{"gcp compute address delete", "GCP", "`compute address delete`"},
 		{"gcp compute instance detach-disk", "GCP", "`compute instance detach-disk`"},
 		{"gcp compute instance metadata remove", "GCP", "`compute instance metadata remove`"},
 		{"gcp compute instance reinstall", "GCP", "`compute instance reinstall`"},

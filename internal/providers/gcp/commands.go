@@ -1022,67 +1022,69 @@ type instanceResult struct {
 // them, each with its profile and the other fields of the result.
 func (r instanceResult) ListRows() any { return r.Instances }
 
-// cachedInstances serves the instance list through the inventory: the
-// instances of every enabled project, or of the project of --project
-// (read live and not stored when it is disabled, or when the inventory
-// holds no instance of it: the syncs do not cover it, or skipped it
-// because the Compute Engine API is not enabled in it, and the command on
-// that one project keeps its answer).
+// cachedInstances serves the instance list through the inventory (see
+// cachedRows).
 func cachedInstances(ctx context.Context, rt *app.Runtime, profile string) ([]Instance, bool, error) {
-	decode := func(id string, d func(any) error) (Instance, error) {
-		var in Instance
-		if err := d(&in); err != nil {
-			return in, fmt.Errorf("decode cached instance %s: %w", id, err)
-		}
-		return in, nil
-	}
-	live := func() ([]Instance, bool, error) {
+	return cachedRows(ctx, rt, profile, platform.ResInstance, (*client).syncInstances, func(in *Instance) *string { return &in.Project })
+}
+
+// cachedRows serves a list through the inventory: the rows of type t of
+// every enabled project, or of the project of --project (read live with
+// sync and not stored when it is disabled, or when the inventory holds no
+// row of it: the syncs do not cover it, or skipped it because the API is
+// not enabled in it, and the command on that one project keeps its
+// answer). project points at the project of a row: a row stored before
+// rows carried it has the home project of the account.
+func cachedRows[T any](ctx context.Context, rt *app.Runtime, profile string, t platform.ResourceType,
+	sync func(c *client, ctx context.Context) ([]platform.Resource, error), project func(*T) *string) ([]T, bool, error) {
+	live := func() ([]T, bool, error) {
 		c, err := openProfile(ctx, rt, profile)
 		if err != nil {
 			return nil, false, err
 		}
-		res, err := c.syncInstances(ctx)
+		res, err := sync(c, ctx)
 		if err != nil {
-			// Unreachable zones leave the instances of the others.
+			// Unreachable scopes leave the rows of the others.
 			if platform.AsRegionSyncError(err) == nil {
 				return nil, false, err
 			}
 			rt.Infof("warning: %s: %v", c.at(""), err)
 		}
-		out := make([]Instance, 0, len(res))
+		out := make([]T, 0, len(res))
 		for _, r := range res {
-			out = append(out, r.Data.(Instance))
+			out = append(out, r.Data.(T))
 		}
 		return out, false, nil
 	}
 	if pinDisabled(rt, profile) {
 		return live()
 	}
-	set := inventory.Set{Platform: platform.GCP, Profile: profile, Type: platform.ResInstance}
+	set := inventory.Set{Platform: platform.GCP, Profile: profile, Type: t}
 	rows, cached, err := rt.EnsureSet(ctx, set, func(ctx context.Context) ([]platform.Resource, error) {
 		c, err := openAccount(ctx, rt, profile)
 		if err != nil {
 			return nil, err
 		}
-		return c.ListInstances(ctx)
+		return c.Sync(ctx, t)
 	})
 	if err != nil {
 		return nil, cached, err
 	}
 	def := homeProject(rt, profile)
-	out := make([]Instance, 0, len(rows))
+	out := make([]T, 0, len(rows))
 	for _, r := range rows {
-		in, err := decode(r.ID, r.Decode)
-		if err != nil {
-			return nil, cached, err
+		var v T
+		if err := r.Decode(&v); err != nil {
+			return nil, cached, fmt.Errorf("decode cached %s %s: %w", t, r.ID, err)
 		}
-		if !keepProject(rt, profile, in.Project) {
+		p := project(&v)
+		if !keepProject(rt, profile, *p) {
 			continue
 		}
-		if in.Project == "" {
-			in.Project = def
+		if *p == "" {
+			*p = def
 		}
-		out = append(out, in)
+		out = append(out, v)
 	}
 	if len(out) == 0 && pinUnheld(rt) {
 		return live()

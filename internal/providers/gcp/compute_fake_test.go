@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -223,12 +224,38 @@ func (f *fakeCompute) instance(zone, name string) *compute.Instance {
 func (f *fakeCompute) address(region, name string) *compute.Address {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if a := f.addresses["proj/"+region+"/"+name]; a != nil {
-		cp := *a
-		f.addressStatus("proj", &cp)
-		return &cp
+	key := "proj/" + region + "/" + name
+	if a := f.addresses[key]; a != nil {
+		return f.addressOut(key, a)
 	}
 	return nil
+}
+
+// addressOut is an address as the API returns it: with its status and
+// users, and with the region, self link and id of its key
+// (project/region/name, "global" for a global one) when the test gave
+// none.
+func (f *fakeCompute) addressOut(key string, a *compute.Address) *compute.Address {
+	cp := *a
+	project, rest, _ := strings.Cut(key, "/")
+	region, name, _ := strings.Cut(rest, "/")
+	f.addressStatus(project, &cp)
+	scope := "projects/" + project + "/global"
+	if region != "global" {
+		scope = "projects/" + project + "/regions/" + region
+		if cp.Region == "" {
+			cp.Region = apiBase + scope
+		}
+	}
+	if cp.SelfLink == "" {
+		cp.SelfLink = apiBase + scope + "/addresses/" + name
+	}
+	if cp.Id == 0 {
+		h := fnv.New32a()
+		h.Write([]byte(key))
+		cp.Id = uint64(h.Sum32())
+	}
+	return &cp
 }
 
 // addInstance puts a running instance with a boot disk into the fake.
@@ -343,9 +370,10 @@ func (f *fakeCompute) addressStatus(project string, a *compute.Address) {
 			continue
 		}
 		for _, nic := range in.NetworkInterfaces {
-			used := addressType(a) == addrInternal && nic.NetworkIP == a.Address
-			for _, ac := range nic.AccessConfigs {
-				if addressType(a) == addrExternal && ac.NatIP == a.Address {
+			internal := addressType(a) == addrInternal
+			used := internal && (nic.NetworkIP == a.Address || nic.Ipv6Address != "" && sameIP(nic.Ipv6Address, a.Address))
+			for _, ac := range append(slices.Clone(nic.AccessConfigs), nic.Ipv6AccessConfigs...) {
+				if !internal && (ac.NatIP != "" && ac.NatIP == a.Address || ac.ExternalIpv6 != "" && sameIP(ac.ExternalIpv6, a.Address)) {
 					used = true
 				}
 			}
@@ -503,14 +531,12 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 			if p != project {
 				continue
 			}
-			cp := *a
-			f.addressStatus(project, &cp)
 			scope := "regions/" + region
 			if region == "global" {
 				scope = "global"
 			}
 			l := items[scope]
-			l.Addresses = append(l.Addresses, &cp)
+			l.Addresses = append(l.Addresses, f.addressOut(key, a))
 			items[scope] = l
 		}
 		writeJSONStatus(w, 200, &compute.AddressAggregatedList{Items: items})
@@ -610,6 +636,8 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 		f.handleInstances(w, r, project, rest[1], rest[3:])
 	case len(rest) >= 3 && rest[0] == "regions" && rest[2] == "addresses":
 		f.handleAddresses(w, r, project, rest[1], rest[3:])
+	case len(rest) >= 2 && rest[0] == "global" && rest[1] == "addresses":
+		f.handleAddresses(w, r, project, "global", rest[2:])
 	case len(rest) >= 3 && rest[0] == "regions" && rest[2] == "subnetworks":
 		list := f.subnets[project+"/"+rest[1]]
 		if len(rest) == 4 {
@@ -947,9 +975,7 @@ func (f *fakeCompute) handleAddresses(w http.ResponseWriter, r *http.Request, pr
 			}
 			sort.Strings(keys)
 			for _, k := range keys {
-				cp := *f.addresses[k]
-				f.addressStatus(project, &cp)
-				items = append(items, &cp)
+				items = append(items, f.addressOut(k, f.addresses[k]))
 			}
 			writeJSONStatus(w, 200, &compute.AddressList{Items: items})
 		case http.MethodPost:
@@ -989,9 +1015,7 @@ func (f *fakeCompute) handleAddresses(w http.ResponseWriter, r *http.Request, pr
 	}
 	switch r.Method {
 	case http.MethodGet:
-		cp := *a
-		f.addressStatus(project, &cp)
-		writeJSONStatus(w, 200, &cp)
+		writeJSONStatus(w, 200, f.addressOut(prefix+rest[0], a))
 	case http.MethodDelete:
 		delete(f.addresses, prefix+rest[0])
 		writeJSONStatus(w, 200, f.op("deleteAddress", apiBase+"projects/"+project+"/regions/"+region+"/addresses/"+rest[0]))

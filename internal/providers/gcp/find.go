@@ -355,34 +355,22 @@ func (a StaticAddress) resource() platform.Resource {
 // syncAddresses lists every reserved address of the project; the
 // aggregated list holds the global ones too.
 func (c *client) syncAddresses(ctx context.Context) ([]platform.Resource, error) {
-	var out []platform.Resource
-	seen := map[string]bool{}
-	unreachable, err := aggregatedPages(ctx, c.compute.Addresses.AggregatedList(c.project), func(resp *compute.AddressAggregatedList) (string, []string) {
-		u := resp.Unreachables
-		for scope, scoped := range resp.Items {
-			if scoped.Warning != nil {
-				u = append(u, warnedUnreachable(scope, scoped.Warning.Code)...)
-			}
-			for _, a := range scoped.Addresses {
-				key := a.SelfLink
-				if key == "" {
-					key = a.Region + "/" + a.Name
-				}
-				if seen[key] {
-					continue
-				}
-				seen[key] = true
-				v := staticAddressFrom(a)
-				v.Project = c.project
-				out = append(out, v.resource())
-			}
-		}
-		return resp.NextPageToken, u
-	})
+	list, unreachable, err := c.allAddresses(ctx)
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, err
+	}
+	out := make([]platform.Resource, 0, len(list))
+	for _, a := range list {
+		out = append(out, c.addressRow(a).resource())
 	}
 	return out, c.unreachableErr(unreachable)
+}
+
+// addressRow is the inventory form of an address of the project of c.
+func (c *client) addressRow(a *compute.Address) StaticAddress {
+	v := staticAddressFrom(a)
+	v.Project = c.project
+	return v
 }
 
 // FindTypes are the inventory types whose rows carry addresses.

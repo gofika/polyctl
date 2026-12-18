@@ -30,9 +30,16 @@ const (
 	purposeSharedVIP = "SHARED_LOADBALANCER_VIP"
 )
 
-// getAddress reads a regional address, nil when it does not exist.
+// getAddress reads an address of a region, or a global one (region ""),
+// nil when it does not exist.
 func (c *client) getAddress(ctx context.Context, region, name string) (*compute.Address, error) {
-	a, err := c.compute.Addresses.Get(c.project, region, name).Context(ctx).Do()
+	var a *compute.Address
+	var err error
+	if region == "" {
+		a, err = c.compute.GlobalAddresses.Get(c.project, name).Context(ctx).Do()
+	} else {
+		a, err = c.compute.Addresses.Get(c.project, region, name).Context(ctx).Do()
+	}
 	if err != nil {
 		err = computeErr(err)
 		if errors.Is(err, platform.ErrNotFound) {
@@ -63,26 +70,77 @@ func (c *client) insertAddress(ctx context.Context, region string, a *compute.Ad
 	return got, nil
 }
 
-// deleteAddress releases an address and waits for the operation.
-func (c *client) deleteAddress(ctx context.Context, region, name string) error {
-	op, err := c.compute.Addresses.Delete(c.project, region, name).Context(ctx).Do()
-	if err != nil {
+// deleteAddress releases an address of a region, or a global one (region
+// ""); wait waits for the operation.
+func (c *client) deleteAddress(ctx context.Context, region, name string, wait bool) error {
+	var op *compute.Operation
+	var err error
+	if region == "" {
+		op, err = c.compute.GlobalAddresses.Delete(c.project, name).Context(ctx).Do()
+	} else {
+		op, err = c.compute.Addresses.Delete(c.project, region, name).Context(ctx).Do()
+	}
+	switch {
+	case err != nil:
 		return computeErr(err)
+	case !wait:
+		return nil
+	case region == "":
+		return c.waitGlobalOp(ctx, op)
 	}
 	return c.waitRegionOp(ctx, region, op)
 }
 
-// listAddresses lists the addresses of a region.
+// listAddresses lists the addresses of a region, or the global ones
+// (region "").
 func (c *client) listAddresses(ctx context.Context, region string) ([]*compute.Address, error) {
 	var out []*compute.Address
-	err := c.compute.Addresses.List(c.project, region).Pages(ctx, func(l *compute.AddressList) error {
-		out = append(out, l.Items...)
-		return nil
-	})
+	var err error
+	if region == "" {
+		err = c.compute.GlobalAddresses.List(c.project).Pages(ctx, func(l *compute.AddressList) error {
+			out = append(out, l.Items...)
+			return nil
+		})
+	} else {
+		err = c.compute.Addresses.List(c.project, region).Pages(ctx, func(l *compute.AddressList) error {
+			out = append(out, l.Items...)
+			return nil
+		})
+	}
 	if err != nil {
 		return nil, computeErr(err)
 	}
 	return out, nil
+}
+
+// allAddresses lists the addresses of the project, of every region and the
+// global ones; unreachable names the scopes that could not be read.
+func (c *client) allAddresses(ctx context.Context) ([]*compute.Address, []string, error) {
+	var out []*compute.Address
+	seen := map[string]bool{}
+	unreachable, err := aggregatedPages(ctx, c.compute.Addresses.AggregatedList(c.project), func(resp *compute.AddressAggregatedList) (string, []string) {
+		u := resp.Unreachables
+		for scope, scoped := range resp.Items {
+			if scoped.Warning != nil {
+				u = append(u, warnedUnreachable(scope, scoped.Warning.Code)...)
+			}
+			for _, a := range scoped.Addresses {
+				key := a.SelfLink
+				if key == "" {
+					key = a.Region + "/" + a.Name
+				}
+				if !seen[key] {
+					seen[key] = true
+					out = append(out, a)
+				}
+			}
+		}
+		return resp.NextPageToken, u
+	})
+	if err != nil {
+		return nil, nil, computeErr(err)
+	}
+	return out, unreachable, nil
 }
 
 // addressByIP finds the address of a type holding ip, an IPv6 range
@@ -209,7 +267,7 @@ func (c *client) internalAddressStep(region, name, subnet string, existing *comp
 		}
 		return platform.Step{Resource: res, Action: platform.Updated, Desc: fmt.Sprintf("re-reserve in subnet %s (was %s in subnet %s)", subnet, existing.Address, was),
 			Apply: func(ctx context.Context) (platform.Change, error) {
-				if err := c.deleteAddress(ctx, region, name); err != nil {
+				if err := c.deleteAddress(ctx, region, name, true); err != nil {
 					return platform.Change{}, err
 				}
 				a, err := insert(ctx)
@@ -402,7 +460,7 @@ func (c *client) releaseStep(region, name string, existing *compute.Address, ins
 		if a.Status != addrReserved {
 			return platform.Change{Action: platform.Skipped, Detail: fmt.Sprintf("%s by %s; kept", strings.ToLower(a.Status), users(a))}, nil
 		}
-		if err := c.deleteAddress(ctx, region, name); err != nil {
+		if err := c.deleteAddress(ctx, region, name, true); err != nil {
 			return platform.Change{}, err
 		}
 		return platform.Change{Detail: a.Address + " released"}, nil

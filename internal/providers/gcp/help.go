@@ -37,6 +37,7 @@ const (
 	docMetadata         = "metadata"
 	docSerial           = "serial-output"
 	docAddressPromote   = "address-promote"
+	docAddresses        = "static-addresses"
 	docReinstall        = "reinstall"
 	docSSH              = "ssh"
 	docInstanceFirewall = "firewall"

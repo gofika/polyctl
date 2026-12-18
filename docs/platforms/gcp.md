@@ -155,6 +155,9 @@ gcp compute instance metadata set <name|id> [<key>=<value>...] [--from-file <key
 gcp compute instance metadata remove <name|id> <key|pattern>... [--zone <z>] [--yes]
 gcp compute instance serial-output <name|id> [--port 1] [--start <byte>] [--follow] [--zone <z>]
 gcp compute instance ssh <name|id> [--iap] [--user <name>] [--identity-file <f>] [--port 22] [--ssh-flag <option>]... [--forget-host-key] [--accept-new-host-key] [--zone <z>] [-- <command>...]
+gcp compute address list [--region <r> | --global] [--type external|internal] [--status reserved|in-use|reserving] [--ip-version ipv4|ipv6]
+gcp compute address get <name|ip> [--region <r> | --global]
+gcp compute address delete <name|ip> [--region <r> | --global] [--yes] [--no-wait] [--timeout 10m]
 gcp compute address promote <name|id> [--zone <z>]               # the temporary IPs of an instance, made static
 
 gcp compute disk list [--zone <z>] | get <disk> [--zone <z>]
@@ -392,7 +395,7 @@ polyctl gcp compute address promote app-prod --dry-run
 
 - `address promote <name|id>` reserves the ephemeral external and internal IP of the instance's first network interface as static addresses that keep the IPs, with the names of [create](#create) (`naming.gcp_instance_external_ip` / `naming.gcp_instance_internal_ip`, by default `{name}-external-ip` and `{name}-internal-ip`). The instance keeps running. An external address keeps the network tier of its IP.
 - An IP that a static address holds already is `unchanged`, under whatever name; an instance without an IP to make static is exit code 0. A name that a static address of another IP holds already is exit code 1 before anything is reserved: release or rename that address first.
-- A static IP stays with the instance when it stops, and is kept after the instance is deleted until it is released (`instance delete --release-ips`). `resize` of a running instance promotes the IPs the same way before it stops the instance.
+- A static IP stays with the instance when it stops, and is kept after the instance is deleted until it is released ([address delete](#static-addresses), `instance delete --release-ips`). `resize` of a running instance promotes the IPs the same way before it stops the instance.
 - IAM: `compute.addresses.list`, `compute.addresses.create`, `compute.addresses.get` and `compute.subnetworks.use` (an internal address), in `roles/compute.networkAdmin`.
 
 ### Machine sizes
@@ -561,6 +564,23 @@ Read-only, always live.
 - `network list` shows mode (`auto`, `custom`, `legacy`), routing mode, MTU and subnetwork count. `network get <name>` adds the subnetworks with their ranges.
 - `subnet list` lists every region (or `--region`), optionally of one `--network` (exact name). `--proxy-only` keeps only proxy-only subnetworks (purpose `REGIONAL_MANAGED_PROXY`, `GLOBAL_MANAGED_PROXY` or `INTERNAL_HTTPS_LOAD_BALANCER`).
 - Both lists cover every enabled project. `network get <name>` looks for the name in each of them, of every profile (several holders: a pick on a terminal, exit code 5 otherwise, `--project` chooses); without `<name>` on a terminal it asks for the project first when several are enabled.
+
+## Static addresses
+
+The static (reserved) IP addresses of the enabled projects: regional and global, external and internal, IPv4 and IPv6. To make the temporary IPs of an instance static, see [address promote](#address-promote).
+
+```sh
+polyctl gcp compute address list --region asia-east2 --status reserved
+polyctl gcp compute address get app-vpn-pub-ip2 -o json
+polyctl gcp compute address delete 203.0.113.6 --yes
+```
+
+- `list` shows the addresses of every enabled project from the inventory (type `eip`): `ADDRESS` (an IPv6 range with its prefix length, such as `2001:db8:a1:874::/96`), `TYPE` (`EXTERNAL` or `INTERNAL`), `VERSION` (`IPV4` or `IPV6`), `TIER` (the network tier of an external address), `STATUS` (`RESERVED` when nothing uses it, `IN_USE`, `RESERVING`) and `USED-BY` (the resources that use it). `--region <r>` or `--global` keeps one scope. `--type external|internal`, `--status reserved|in-use|reserving` (`in_use` works too) and `--ip-version ipv4|ipv6` keep the addresses of that kind. No address left is exit code 0 with an empty list.
+- JSON and YAML: a list of `{"profile", "name", "id", "project", "scope", "region", "address", "type", "ip_version", "network_tier", "status", "purpose", "network", "subnetwork", "used_by", "users"}`. `scope` is `regional` or `global` (`region` is then empty), `used_by` names the resources that use the address and `users` holds their URLs. `get` prints one such object, with `description` and `creation_timestamp` when the address has them.
+- **Finding an address.** `get` and `delete` take the name or the IP (an IPv6 range with or without its length) and read every region of every enabled project of every selected account live. `--region` or `--global` pins the scope and `--project` the project. One name or IP in several places is a pick on a terminal and exit code 5 otherwise, the error naming `--region <r> or --global`, `--project` or `--profile`; none is exit code 4, naming where it was searched. Without `<name|ip>` a terminal lists the addresses (for `delete`, those nothing uses).
+- `delete` refuses an address in use (exit code 1, naming what uses it). It shows the address with its IP, type, tier and status, and asks for confirmation (`--yes` in scripts). It waits until the address is released (`--no-wait`, `--timeout`), and removes it from the inventory.
+- Billing ([network pricing](https://cloud.google.com/vpc/network-pricing)): a static external IPv4 address is billed while it is reserved, at a higher rate when nothing uses it. External IPv6 addresses of instances and internal addresses are not billed.
+- IAM: `compute.addresses.list`, `compute.addresses.get` and `compute.addresses.delete`, and `compute.globalAddresses.get` / `compute.globalAddresses.delete` for a global address, in `roles/compute.networkAdmin`.
 
 ## SSL certificates
 
