@@ -167,8 +167,9 @@ type nicUpdate struct {
 	index int
 	// addrs are the static addresses of the region of the instance.
 	addrs []*compute.Address
-	// freed are the static addresses the change unassigns.
-	freed []*compute.Address
+	// freed are the static addresses the change unassigns, unassigned
+	// those it has unassigned so far.
+	freed, unassigned []*compute.Address
 	// lines are the changes, as the summary before the confirmation
 	// shows them; notes follow them.
 	lines [][2]string
@@ -361,6 +362,7 @@ func (u *nicUpdate) stackStep(ctx context.Context) error {
 			platform.ErrNotSupported, u.name, l.label())
 	}
 	desc := cur + " -> " + want
+	var freed []*compute.Address
 	switch want {
 	case stackIPv4IPv6:
 		sn, err := u.subnetwork(ctx)
@@ -381,7 +383,7 @@ func (u *nicUpdate) stackStep(ctx context.Context) error {
 				continue
 			}
 			if a := u.static(v6.ip, v6.typ); a != nil {
-				u.freed = append(u.freed, a)
+				freed = append(freed, a)
 				gone = append(gone, ipText(v6.ip, ipStatic, a.Name, ""))
 			} else {
 				gone = append(gone, ipText(v6.ip, ipEphemeral, "", ""))
@@ -391,6 +393,7 @@ func (u *nicUpdate) stackStep(ctx context.Context) error {
 			desc += ", removes IPv6 " + strings.Join(gone, " and ")
 		}
 	}
+	u.freed = append(u.freed, freed...)
 	u.lines = append(u.lines, [2]string{"stack type", desc})
 	u.plan.Add(platform.Step{Resource: res, Action: platform.Updated, Desc: desc, Apply: func(ctx context.Context) (platform.Change, error) {
 		wctx, cancel, conv := deadline(ctx, u.o.timeout, res, want)
@@ -406,6 +409,7 @@ func (u *nicUpdate) stackStep(ctx context.Context) error {
 		if err != nil {
 			return platform.Change{}, conv(err)
 		}
+		u.unassigned = append(u.unassigned, freed...)
 		if want == stackIPv4IPv6 {
 			if internal, external := nicIPv6(u.ni); internal != "" || external != "" {
 				return platform.Change{Detail: cur + " -> " + want + ", IPv6 " + strings.TrimSpace(external+" "+internal)}, nil
@@ -488,7 +492,7 @@ func (u *nicUpdate) externalStep() error {
 	desc := cur + " -> " + to
 	u.lines = append(u.lines, [2]string{"external ip", desc})
 	u.plan.Add(platform.Step{Resource: res, Action: action, Desc: desc, Apply: func(ctx context.Context) (platform.Change, error) {
-		return u.swap(ctx, res, ac, add, cur)
+		return u.swap(ctx, res, ac, curStatic, add, cur)
 	}})
 	return nil
 }
@@ -516,24 +520,32 @@ func (u *nicUpdate) externalAddress(ref string) (*compute.Address, error) {
 	return nil, fmt.Errorf("%w: static address %q in %s", platform.ErrNotFound, ref, u.l.c.at(u.l.region()))
 }
 
-// swap removes the access config old (nil: none) and adds add (nil:
-// none), and reports the external IPv4 the interface has then.
-func (u *nicUpdate) swap(ctx context.Context, res string, old, add *compute.AccessConfig, from string) (platform.Change, error) {
+// swap removes the access config old (nil: none), whose static address
+// is oldStatic (nil: ephemeral), and adds add (nil: none), and reports the
+// external IPv4 the interface has then.
+func (u *nicUpdate) swap(ctx context.Context, res string, old *compute.AccessConfig, oldStatic *compute.Address, add *compute.AccessConfig, from string) (platform.Change, error) {
 	rt, l := u.rt, u.l
 	wctx, cancel, conv := deadline(ctx, u.o.timeout, res, "set")
 	defer cancel()
 	if old != nil {
 		if err := l.c.deleteAccessConfig(wctx, l.zone, l.name(), u.name, old.Name); err != nil {
-			return platform.Change{}, conv(err)
+			return platform.Change{}, u.failed(conv(err))
+		}
+		if oldStatic != nil {
+			u.unassigned = append(u.unassigned, oldStatic)
 		}
 	}
 	if add != nil {
 		if err := l.c.addAccessConfig(wctx, l.zone, l.name(), u.name, add); err != nil {
 			err = conv(err)
 			if old != nil {
+				l.reread(ctx, rt)
 				err = fmt.Errorf("%w; network interface %s of instance %s has no external IPv4 now: run the same command again to go on", err, u.name, l.name())
+				if oldStatic != nil {
+					err = fmt.Errorf("%w, or pass --external-ip %s to give it its address back", err, oldStatic.Name)
+				}
 			}
-			return platform.Change{}, err
+			return platform.Change{}, u.failed(err)
 		}
 	}
 	l.reread(ctx, rt)
@@ -565,6 +577,32 @@ func (u *nicUpdate) lostIPv4(ac *compute.AccessConfig) {
 	u.notes = append(u.notes, fmt.Sprintf("note: instance %s keeps no external IPv4: instance ssh needs --iap", l.name()))
 }
 
+// failed adds to the error of a change that failed the static addresses
+// the command unassigned before: --release-ips releases nothing once a
+// change failed, so they stay reserved.
+func (u *nicUpdate) failed(err error) error {
+	if !u.o.release || len(u.unassigned) == 0 {
+		return err
+	}
+	kept := make([]string, 0, len(u.unassigned))
+	for _, a := range u.unassigned {
+		kept = append(kept, fmt.Sprintf("static address %s stays reserved, %s deletes it", u.addressText(a), u.deleteCommand(a)))
+	}
+	return fmt.Errorf("%w; nothing was released: %s", err, strings.Join(kept, "; "))
+}
+
+// addressText names a static address with its IP: "lua-vpn-pub-ip2
+// (34.96.243.6)", an IPv6 range with its length.
+func (u *nicUpdate) addressText(a *compute.Address) string {
+	return fmt.Sprintf("%s (%s)", a.Name, addressViewOf(u.l.c.addressRow(a)).Address)
+}
+
+// deleteCommand is the command that deletes a static address of the
+// region of the instance.
+func (u *nicUpdate) deleteCommand(a *compute.Address) string {
+	return fmt.Sprintf("polyctl gcp compute address delete %s --region %s --project %s%s", a.Name, u.l.region(), u.l.c.project, profileFlag(u.l.c.accountLabel()))
+}
+
 // freedNotes plans the deletion of the static addresses the change
 // unassigns with --release-ips; without it, says that they stay
 // reserved, and how to delete them.
@@ -572,16 +610,15 @@ func (u *nicUpdate) freedNotes() {
 	if len(u.freed) == 0 {
 		return
 	}
-	region := u.l.region()
 	var names []string
 	for _, a := range u.freed {
-		named := fmt.Sprintf("%s (%s)", a.Name, addressViewOf(u.l.c.addressRow(a)).Address)
+		named := u.addressText(a)
 		names = append(names, named)
 		if u.o.release {
 			u.plan.Add(u.releaseStep(a))
 			continue
 		}
-		del := fmt.Sprintf("polyctl gcp compute address delete %s --region %s --project %s%s", a.Name, region, u.l.c.project, profileFlag(u.l.c.accountLabel()))
+		del := u.deleteCommand(a)
 		if addressType(a) == addrExternal && ipVersionOf(a.Address) == ipv4 {
 			u.notes = append(u.notes, fmt.Sprintf("warning: static address %s stays reserved, and is billed while it is: %s deletes it, or pass --release-ips", named, del))
 		} else {
