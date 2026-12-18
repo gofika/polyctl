@@ -447,7 +447,11 @@ func lbCertSetCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rep, err := rt.RunPlan(ctx, target, &platform.Plan{Steps: steps})
+			plan := &platform.Plan{Steps: steps}
+			if touchesAddresses(plan) {
+				defer addressesChanged(ctx, rt, lb.profile)
+			}
+			rep, err := rt.RunPlan(ctx, target, plan)
 			rep.Changes = append(pre, rep.Changes...)
 			if !rep.DryRun {
 				recordCertChanges(ctx, rt, lb.profile, s, rep.Changes)

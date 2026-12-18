@@ -325,3 +325,43 @@ func TestAddressDelete(t *testing.T) {
 		t.Error("old-ip is still there")
 	}
 }
+
+// The commands that reserve or release static addresses, or change what
+// uses them, make the addresses of the inventory due: the next list reads
+// them again. A dry run leaves the inventory fresh.
+func TestAddressListAfterWrites(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "35.1.0.5")
+	list := func() ([]addressView, bool) {
+		t.Helper()
+		if err := h.run("compute", "address", "list"); err != nil {
+			t.Fatal(err)
+		}
+		var out []addressView
+		h.jsonOut(&out)
+		return out, strings.Contains(h.stderr.String(), "(local inventory)")
+	}
+	if got, _ := list(); len(got) != 0 {
+		t.Fatalf("before = %v", addressNames(got))
+	}
+	if err := h.run("compute", "address", "promote", "web-1"); err != nil {
+		t.Fatal(err)
+	}
+	got, cached := list()
+	if cached || !slices.Equal(addressNames(got), []string{"web-1-external-ip", "web-1-internal-ip"}) || got[0].Status != addrInUse {
+		t.Errorf("after promote: cached %v, %+v", cached, got)
+	}
+	if err := h.runDry("compute", "instance", "delete", "web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, cached := list(); !cached {
+		t.Error("a dry run made the inventory due")
+	}
+	if err := h.run("compute", "instance", "delete", "web-1", "--yes", "--wait"); err != nil {
+		t.Fatal(err)
+	}
+	got, cached = list()
+	if cached || len(got) != 2 || got[0].Status != addrReserved || got[1].Status != addrReserved {
+		t.Errorf("after delete: cached %v, %+v", cached, got)
+	}
+}

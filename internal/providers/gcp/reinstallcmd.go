@@ -1030,6 +1030,9 @@ func (r *reinstall) run(ctx context.Context) error {
 			return err
 		}
 	}
+	if touchesAddresses(&r.plan) {
+		defer addressesChanged(ctx, rt, l.profile)
+	}
 	rep, err := rt.RunPlan(ctx, l.target(), &r.plan)
 	if err != nil && r.began && !r.swapped && !rep.DryRun {
 		rt.Infof("the reinstall failed: %v", err)

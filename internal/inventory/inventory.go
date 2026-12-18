@@ -913,6 +913,15 @@ func (d *DB) Expire(ctx context.Context, p platform.ID, profile string) error {
 	return err
 }
 
+// ExpireSet marks one synced set as due, as Expire marks every set of a
+// profile: the rows stay, and the next read that may go online syncs it
+// again (a command changed what the rows show).
+func (d *DB) ExpireSet(ctx context.Context, s Set) error {
+	_, err := d.sql.ExecContext(ctx, `UPDATE sync_state SET expires_at = 0 WHERE platform=? AND profile=? AND resource_type=? AND scope=?`,
+		string(s.Platform), s.Profile, string(s.Type), s.Scope)
+	return err
+}
+
 // renameSchema records the renames of profiles under way: RenameProfile
 // adds a row in the transaction that moves an account's rows, and EndRename
 // removes it once the config names the profile anew (or the rename was

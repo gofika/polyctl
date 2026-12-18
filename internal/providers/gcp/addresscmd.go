@@ -164,6 +164,33 @@ func dropAddress(ctx context.Context, rt *app.Runtime, profile string, a *comput
 	}
 }
 
+// addressesChanged marks the static addresses of the inventory of profile
+// as due once a command reserved or released addresses, or changed what
+// uses them (an instance, a forwarding rule, an access config): the next
+// list reads them from Google Cloud again. A dry run changed nothing.
+func addressesChanged(ctx context.Context, rt *app.Runtime, profile string) {
+	if rt.DryRun() {
+		return
+	}
+	if db, err := rt.DB(); err == nil {
+		if err := db.ExpireSet(ctx, eipSet(profile)); err != nil {
+			rt.Verbosef("inventory: %v", err)
+		}
+	}
+}
+
+// touchesAddresses reports whether a plan reserves or releases a static
+// address, or creates or deletes a forwarding rule, which may use one.
+func touchesAddresses(p *platform.Plan) bool {
+	for _, s := range p.Steps {
+		if s.Action != platform.Unchanged && s.Action != platform.Skipped &&
+			(strings.HasPrefix(s.Resource, "address/") || strings.HasPrefix(s.Resource, string(kindRule)+"/")) {
+			return true
+		}
+	}
+	return false
+}
+
 // ---------------------------------------------------------------- list
 
 // addressFilter keeps the addresses of the --type, --status and
@@ -650,6 +677,7 @@ the instance is deleted, until "address delete" or "instance delete
 			for _, s := range steps {
 				plan.Add(s)
 			}
+			defer addressesChanged(ctx, rt, l.profile)
 			return rt.Ensure(ctx, "gcp.compute.address.promote", l.c.at(l.region()), &plan)
 		},
 	}
