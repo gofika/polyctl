@@ -298,6 +298,14 @@ func TestAddressDelete(t *testing.T) {
 	if !strings.Contains(h.stderr.String(), "34.96.1.1") || !strings.Contains(h.stderr.String(), "RESERVED") {
 		t.Errorf("stderr = %s", h.stderr.String())
 	}
+	// Without waiting, an error the operation already carries fails the
+	// command, and the inventory keeps the address.
+	h.gce.opFailOnce["deleteAddress"] = compute.OperationErrorErrors{Code: "RESOURCE_IN_USE_BY_ANOTHER_RESOURCE", Message: "in use"}
+	if err := h.run("compute", "address", "delete", "old-ip", "--yes", "--no-wait"); exitClass(err) != "general" || !strings.Contains(err.Error(), "RESOURCE_IN_USE_BY_ANOTHER_RESOURCE") ||
+		strings.Contains(h.stderr.String(), "is being deleted") {
+		t.Errorf("failed operation = %v\n%s", err, h.stderr.String())
+	}
+	h.gce.addAddress("us-central1", &compute.Address{Name: "old-ip", Address: "35.1.0.9", NetworkTier: "PREMIUM"})
 	// By IP, global, without waiting.
 	if err := h.run("compute", "address", "delete", "34.120.0.1", "--yes", "--no-wait"); err != nil {
 		t.Fatal(err)
@@ -314,7 +322,7 @@ func TestAddressDelete(t *testing.T) {
 	}
 	var left []addressView
 	h.jsonOut(&left)
-	if got := addressNames(left); slices.Contains(got, "spare") || slices.Contains(got, "lb-ip") || !strings.Contains(h.stderr.String(), "(local inventory)") {
+	if got := addressNames(left); slices.Contains(got, "spare") || slices.Contains(got, "lb-ip") || !slices.Contains(got, "old-ip") || !strings.Contains(h.stderr.String(), "(local inventory)") {
 		t.Errorf("after delete = %v\n%s", got, h.stderr.String())
 	}
 

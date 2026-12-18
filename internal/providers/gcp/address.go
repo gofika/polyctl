@@ -71,7 +71,8 @@ func (c *client) insertAddress(ctx context.Context, region string, a *compute.Ad
 }
 
 // deleteAddress releases an address of a region, or a global one (region
-// ""); wait waits for the operation.
+// ""); wait waits for the operation, else only an error the operation
+// already carries is reported.
 func (c *client) deleteAddress(ctx context.Context, region, name string, wait bool) error {
 	var op *compute.Operation
 	var err error
@@ -84,7 +85,7 @@ func (c *client) deleteAddress(ctx context.Context, region, name string, wait bo
 	case err != nil:
 		return computeErr(err)
 	case !wait:
-		return nil
+		return opError(op)
 	case region == "":
 		return c.waitGlobalOp(ctx, op)
 	}
