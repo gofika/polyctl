@@ -1032,6 +1032,12 @@ func (f *fakeCompute) handleAddresses(w http.ResponseWriter, r *http.Request, pr
 	case http.MethodGet:
 		writeJSONStatus(w, 200, f.addressOut(prefix+rest[0], a))
 	case http.MethodDelete:
+		// polyctl deletes only the addresses nothing uses (see address.go):
+		// the documentation does not say that Compute Engine refuses the
+		// others, so a delete of one in use fails the test.
+		if out := f.addressOut(prefix+rest[0], a); out.Status == addrInUse {
+			f.t.Errorf("DELETE of address %s, which %s uses", rest[0], strings.Join(out.Users, ", "))
+		}
 		delete(f.addresses, prefix+rest[0])
 		writeJSONStatus(w, 200, f.op("deleteAddress", apiBase+"projects/"+project+"/regions/"+region+"/addresses/"+rest[0]))
 	default:
