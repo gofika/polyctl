@@ -65,6 +65,11 @@ type fakeCompute struct {
 	subnets     map[string][]*compute.Subnetwork
 	projectMeta map[string]*compute.Metadata
 	firewalls   map[string]*compute.Firewall // project/name
+	// policies are the firewall policies getEffectiveFirewalls returns for
+	// an instance (project/name). Its VPC firewall rules are every rule of
+	// the network of the interface: the real API leaves out the ones that
+	// do not apply, which polyctl filters out again.
+	policies map[string][]*compute.InstancesGetEffectiveFirewallsResponseEffectiveFirewallPolicy
 	// firewallRace, when set, runs (under the lock) before the next
 	// firewall insert checks for an existing rule: another run's insert.
 	firewallRace func()
@@ -816,6 +821,8 @@ func (f *fakeCompute) handleInstances(w http.ResponseWriter, r *http.Request, pr
 			return
 		}
 		f.handleAgent(w, r, in, action)
+	case "getEffectiveFirewalls":
+		f.handleEffectiveFirewalls(w, r, project, in)
 	case "attachDisk", "detachDisk", "setDiskAutoDelete":
 		f.handleAttachment(w, r, project, zone, in, action)
 	case "setTags":
