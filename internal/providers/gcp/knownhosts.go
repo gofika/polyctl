@@ -382,6 +382,18 @@ func allOf[T any](s []T, f func(T) bool) bool {
 	return true
 }
 
+// hostKeyCommands are the commands that remove the host keys of an
+// instance from ~/.ssh/known_hosts by hand, for when polyctl cannot look:
+// those of its own names (hostKeyNames).
+func hostKeyCommands(in *compute.Instance) string {
+	names, own := hostKeyNames(in)
+	cmds := make([]string, 0, own)
+	for _, n := range names[:own] {
+		cmds = append(cmds, "ssh-keygen -R "+n)
+	}
+	return strings.Join(cmds, "; ")
+}
+
 // forgetHostKeys removes the host keys the user's known_hosts files hold
 // for an instance (oldHostKeys), before ssh runs; a dry run names them.
 func forgetHostKeys(ctx context.Context, rt *app.Runtime, l *locatedInstance, opts []string) error {
