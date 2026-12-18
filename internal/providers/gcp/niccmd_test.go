@@ -158,6 +158,57 @@ func TestNICUpdateKeepsAddresses(t *testing.T) {
 	}
 }
 
+// A change that fails after the command unassigned static addresses
+// releases nothing: the error names each address that stays reserved,
+// with its address delete command. When the new external IPv4 cannot be
+// added after the old one was removed, the error says so and names the
+// address to give back; the instance is read again for the inventory.
+func TestNICUpdateFails(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	nicFixture(h)
+	add := "POST /projects/proj/zones/asia-east2-c/instances/app-vpn/addAccessConfig"
+	h.gce.fail[add] = fakeErr{400, "badRequest", "The IP address 34.96.1.1 is already being used by another resource."}
+	err := h.nicUpdate("app-vpn", "nic1", "--external-ip", "spare", "--release-ips", "--yes")
+	want := "network interface nic1 of instance app-vpn has no external IPv4 now: run the same command again to go on, or pass --external-ip app-vpn-pub-ip2 to give it its address back; " +
+		"nothing was released: static address app-vpn-pub-ip2 (203.0.113.6) stays reserved, polyctl gcp compute address delete app-vpn-pub-ip2 --region asia-east2 --project proj --profile lab deletes it"
+	if exitClass(err) != "general" || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("add fails = %v", err)
+	}
+	if a := h.gce.address("asia-east2", "app-vpn-pub-ip2"); a == nil || a.Status != addrReserved {
+		t.Errorf("app-vpn-pub-ip2 = %+v", a)
+	}
+	h.gce.mu.Lock()
+	calls := slices.Clone(h.gce.calls)
+	h.gce.mu.Unlock()
+	i := slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, add) })
+	if i < 0 || !slices.ContainsFunc(calls[i+1:], func(c string) bool {
+		return strings.HasPrefix(c, "GET /projects/proj/zones/asia-east2-c/instances/app-vpn")
+	}) {
+		t.Errorf("the instance was not read again: %v", calls)
+	}
+	// The stack type changed, then the removal of the external IPv4
+	// failed: the IPv6 range is unassigned, the IPv4 address is not.
+	h = newGCPHarness(t, app.Flags{}, nil)
+	nicFixture(h)
+	h.gce.fail["POST /projects/proj/zones/asia-east2-c/instances/app-vpn/deleteAccessConfig"] = fakeErr{503, "backendError", "Backend Error"}
+	err = h.nicUpdate("app-vpn", "nic1", "--no-external-ip", "--stack-type", "ipv4-only", "--release-ips", "--yes")
+	want = "; nothing was released: static address app-vpn-pub-ipv6-2 (2001:db8:a1:874::/96) stays reserved, " +
+		"polyctl gcp compute address delete app-vpn-pub-ipv6-2 --region asia-east2 --project proj --profile lab deletes it"
+	if exitClass(err) != "general" || !strings.HasSuffix(err.Error(), want) || strings.Contains(err.Error(), "app-vpn-pub-ip2 (") {
+		t.Errorf("delete fails = %v", err)
+	}
+	if w := h.gce.writes(); slices.ContainsFunc(w, func(c string) bool { return strings.HasPrefix(c, "DELETE addresses/") }) {
+		t.Errorf("an address was released: %v", w)
+	}
+	// Without --release-ips, the warning before the change named them.
+	h = newGCPHarness(t, app.Flags{}, nil)
+	nicFixture(h)
+	h.gce.fail[add] = fakeErr{400, "badRequest", "The IP address 34.96.1.1 is already being used by another resource."}
+	if err := h.nicUpdate("app-vpn", "nic1", "--external-ip", "spare", "--yes"); err == nil || strings.Contains(err.Error(), "nothing was released") {
+		t.Errorf("without --release-ips = %v", err)
+	}
+}
+
 // --external-ip takes a reserved address of the region by name or IP,
 // with its tier, or ephemeral; the static address it replaces is
 // unassigned. The address in place already is unchanged.
