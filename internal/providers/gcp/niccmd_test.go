@@ -337,6 +337,33 @@ func TestNICUpdateSSHNotes(t *testing.T) {
 			t.Errorf("stderr lacks %q:\n%s", want, s)
 		}
 	}
+	// Stopped, with an ephemeral external IP: none at the next start.
+	h.gce.mu.Lock()
+	in := h.gce.instances["proj/us-central1-a/web-1"]
+	in.Status, in.NetworkInterfaces[0].AccessConfigs[0].NatIP = statusTerminated, ""
+	h.gce.mu.Unlock()
+	if err := h.runDry("compute", "instance", "nic", "update", "web-1", "--no-external-ip"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "warning: nic0 of instance web-1 gets no external IP at its next start any more: ssh over the internet stops; ssh through IAP (instance ssh --iap) is not affected"; !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("stderr lacks %q:\n%s", want, h.stderr.String())
+	}
+	// ssh goes to the first interface with an external IP: nic1 when nic0
+	// has none; while nic0 has one, nic1 is not what ssh uses.
+	h = newGCPHarness(t, app.Flags{}, nil)
+	nicFixture(h)
+	if err := h.runDry("compute", "instance", "nic", "update", "lua-vpn", "nic1", "--no-external-ip"); err != nil || strings.Contains(h.stderr.String(), "warning: nic1") {
+		t.Errorf("nic1 behind nic0 = %v\n%s", err, h.stderr.String())
+	}
+	h.gce.mu.Lock()
+	h.gce.instances["proj/asia-east2-c/lua-vpn"].NetworkInterfaces[0].AccessConfigs = nil
+	h.gce.mu.Unlock()
+	if err := h.runDry("compute", "instance", "nic", "update", "lua-vpn", "nic1", "--no-external-ip"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "warning: nic1 of instance lua-vpn loses its external IP 34.96.243.6"; !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("stderr lacks %q:\n%s", want, h.stderr.String())
+	}
 }
 
 // On a terminal: the interface, what to change and the new value are

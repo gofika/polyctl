@@ -545,12 +545,17 @@ func (u *nicUpdate) swap(ctx context.Context, res string, old, add *compute.Acce
 
 // lostIPv4 notes what the removal of the external IPv4 of ac means for
 // ssh, which connects to the external IP of the first interface that has
-// one (nic0 as a rule), and to an instance without any through IAP.
+// one (nic0 as a rule; a stopped instance gets an ephemeral one at its
+// next start), and to an instance without any through IAP.
 func (u *nicUpdate) lostIPv4(ac *compute.AccessConfig) {
 	l := u.l
-	if u.index == 0 && ac.NatIP != "" {
-		u.notes = append(u.notes, fmt.Sprintf("warning: %s of instance %s loses its external IP %s: ssh over the internet to that IP stops; ssh through IAP (instance ssh --iap) is not affected",
-			u.name, l.name(), ac.NatIP))
+	const iap = "ssh through IAP (instance ssh --iap) is not affected"
+	if !slices.ContainsFunc(l.inst.NetworkInterfaces[:u.index], func(ni *compute.NetworkInterface) bool { return natConfig(ni) != nil }) {
+		if ac.NatIP != "" {
+			u.notes = append(u.notes, fmt.Sprintf("warning: %s of instance %s loses its external IP %s: ssh over the internet to that IP stops; %s", u.name, l.name(), ac.NatIP, iap))
+		} else {
+			u.notes = append(u.notes, fmt.Sprintf("warning: %s of instance %s gets no external IP at its next start any more: ssh over the internet stops; %s", u.name, l.name(), iap))
+		}
 	}
 	for i, ni := range l.inst.NetworkInterfaces {
 		if i != u.index && natConfig(ni) != nil {
