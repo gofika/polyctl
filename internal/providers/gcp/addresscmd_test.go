@@ -264,10 +264,18 @@ func TestAddressDelete(t *testing.T) {
 	if err := h.run("compute", "address", "list"); err != nil {
 		t.Fatal(err)
 	}
-	err := h.run("compute", "address", "delete", "lua-vpn-pub-ip2", "--yes")
-	if exitClass(err) != "general" || !strings.Contains(err.Error(), "address lua-vpn-pub-ip2 (34.96.243.6, gcp/lab, project proj, region asia-east2) is in use by instance lua-vpn") ||
-		len(h.gce.writes()) != 0 {
-		t.Errorf("in use = %v, writes %v", err, h.gce.writes())
+	// In use: refused, with the command that unassigns an external IPv4
+	// or an IPv6 range (an internal IPv4 stays with its interface).
+	for name, want := range map[string]string{
+		"lua-vpn-pub-ip2": "address lua-vpn-pub-ip2 (34.96.243.6, gcp/lab, project proj, region asia-east2) is in use by instance lua-vpn: delete it once nothing uses it; " +
+			"polyctl gcp compute instance nic update lua-vpn nic1 --zone asia-east2-c --no-external-ip unassigns it",
+		"lua-vpn-pub-ipv6-2": "is in use by instance lua-vpn: delete it once nothing uses it; polyctl gcp compute instance nic update lua-vpn nic1 --zone asia-east2-c --stack-type ipv4-only unassigns it",
+		"lua-vpn-priv-ip-2":  "is in use by instance lua-vpn: delete it once nothing uses it",
+	} {
+		err := h.run("compute", "address", "delete", name, "--yes")
+		if exitClass(err) != "general" || !strings.HasSuffix(err.Error(), want) || len(h.gce.writes()) != 0 {
+			t.Errorf("%s in use = %v, writes %v", name, err, h.gce.writes())
+		}
 	}
 	if err := h.run("compute", "address", "delete", "spare"); exitClass(err) != "usage" || len(h.gce.writes()) != 0 {
 		t.Errorf("without --yes = %v", err)
