@@ -136,6 +136,11 @@ func TestNICUpdate(t *testing.T) {
 func TestNICUpdateKeepsAddresses(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
 	nicFixture(h)
+	if err := h.run("compute", "address", "list"); err != nil {
+		t.Fatal(err)
+	}
+	// Compute Engine shows the addresses in use a while after the change.
+	h.gce.unassignLag = 2
 	if err := h.nicUpdate("lua-vpn", "nic1", "--no-external-ip", "--stack-type", "ipv4-only", "--yes"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
@@ -151,6 +156,19 @@ func TestNICUpdateKeepsAddresses(t *testing.T) {
 	if w := h.gce.writes(); slices.ContainsFunc(w, func(c string) bool { return strings.Contains(c, "addresses/") }) {
 		t.Errorf("an address was written: %v", w)
 	}
+	// The inventory holds them as the change leaves them.
+	if err := h.run("compute", "address", "list", "--status", "reserved"); err != nil {
+		t.Fatal(err)
+	}
+	var reserved []addressView
+	h.jsonOut(&reserved)
+	if got := addressNames(reserved); !slices.Equal(got, []string{"lua-vpn-pub-ip2", "lua-vpn-pub-ipv6-2", "spare"}) || !strings.Contains(h.stderr.String(), "(local inventory)") {
+		t.Errorf("reserved = %v\n%s", got, h.stderr.String())
+	}
+	h.gce.mu.Lock()
+	h.gce.unassignLag = 0
+	clear(h.gce.lagging)
+	h.gce.mu.Unlock()
 	for _, n := range []string{"lua-vpn-pub-ip2", "lua-vpn-pub-ipv6-2"} {
 		if a := h.gce.address("asia-east2", n); a == nil || a.Status != addrReserved {
 			t.Errorf("address %s = %+v, want RESERVED", n, a)
@@ -206,6 +224,37 @@ func TestNICUpdateFails(t *testing.T) {
 	h.gce.fail[add] = fakeErr{400, "badRequest", "The IP address 34.96.1.1 is already being used by another resource."}
 	if err := h.nicUpdate("lua-vpn", "nic1", "--external-ip", "spare", "--yes"); err == nil || strings.Contains(err.Error(), "nothing was released") {
 		t.Errorf("without --release-ips = %v", err)
+	}
+}
+
+// An address something else took by the time --release-ips gets to it is
+// skipped and kept; the inventory holds it as Compute Engine shows it.
+func TestNICUpdateReleaseTaken(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	nicFixture(h)
+	h.gce.addInstance("proj", "asia-east2-c", "web-9", "10.205.31.50", "")
+	h.gce.afterRequest = func(f *fakeCompute, method, path string) {
+		if method == "POST" && strings.HasSuffix(path, "/instances/lua-vpn/deleteAccessConfig") {
+			f.instances["proj/asia-east2-c/web-9"].NetworkInterfaces[0].AccessConfigs = []*compute.AccessConfig{{Name: "External NAT", Type: natType, NatIP: "34.96.243.6"}}
+		}
+	}
+	if err := h.run("compute", "address", "list"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.nicUpdate("lua-vpn", "nic1", "--no-external-ip", "--release-ips", "--yes"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if got := rows(h.report()); !slices.Contains(got, "address/lua-vpn-pub-ip2 skipped in use by instance web-9; kept") {
+		t.Errorf("rows = %q", got)
+	}
+	if err := h.run("compute", "address", "list"); err != nil {
+		t.Fatal(err)
+	}
+	var all []addressView
+	h.jsonOut(&all)
+	i := slices.IndexFunc(all, func(v addressView) bool { return v.Name == "lua-vpn-pub-ip2" })
+	if i < 0 || all[i].Status != addrInUse || len(all[i].UsedBy) != 1 || !strings.Contains(all[i].UsedBy[0], "web-9") || !strings.Contains(h.stderr.String(), "(local inventory)") {
+		t.Errorf("inventory = %+v\n%s", all, h.stderr.String())
 	}
 }
 

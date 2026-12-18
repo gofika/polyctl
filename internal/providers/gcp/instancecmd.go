@@ -1959,6 +1959,13 @@ for the instance is removed.`),
 						return platform.Change{}, conv(err)
 					}
 					dropInstance(ctx, rt, l.profile, strconv.FormatUint(l.inst.Id, 10))
+					// Its static addresses are left unused, once the
+					// deletion is through.
+					for _, a := range addrs {
+						if slices.ContainsFunc(a.Users, func(u string) bool { return sameResource(u, l.inst.SelfLink) }) {
+							storeAddress(ctx, rt, l.c, l.profile, unassignedFrom(a, l.inst.SelfLink))
+						}
+					}
 					rt.ForgetCredentials(ctx, secrets.Ref{Platform: platform.GCP, Profile: l.profile, Location: l.zone, InstanceID: strconv.FormatUint(l.inst.Id, 10)})
 					if wait || release {
 						return platform.Change{Detail: "zone " + l.zone + "; deleted"}, nil
@@ -1970,6 +1977,15 @@ for the instance is removed.`),
 				for _, n := range []string{extName, intName} {
 					s := l.c.releaseStep(region, n, byName[n], l.inst.SelfLink)
 					s.ContinueOnError = true
+					if apply, a := s.Apply, byName[n]; apply != nil {
+						s.Apply = func(ctx context.Context) (platform.Change, error) {
+							ch, err := apply(ctx)
+							if err == nil && ch.Action == "" {
+								dropAddress(ctx, rt, l.profile, a)
+							}
+							return ch, err
+						}
+					}
 					plan.Add(s)
 				}
 			}
@@ -1983,9 +1999,6 @@ for the instance is removed.`),
 					return fmt.Errorf("%w: cancelled; instance %s was not deleted", platform.ErrNothingToDo, l.name())
 				}
 			}
-			// The static addresses of the instance are left unused, or
-			// released.
-			defer addressesChanged(ctx, rt, l.profile)
 			rep, err := rt.RunPlan(ctx, l.target(), &plan)
 			if rerr := rt.RenderReport(rep); rerr != nil && err == nil {
 				err = rerr
