@@ -101,6 +101,122 @@ func TestInstanceGet(t *testing.T) {
 	}
 }
 
+// get shows the system of the boot disk, which IPs are static, the
+// service account, Shielded VM, scheduling, labels and metadata keys, and
+// --field prints any field of the json, by its old names too.
+func TestInstanceGetDetail(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	in := h.gce.addInstance("proj", "us-central1-a", "lua-work", "10.128.0.5", "203.0.113.10")
+	h.gce.addAddress("us-central1", &compute.Address{Name: "lua-work-pub-ip", Address: "203.0.113.10"})
+	h.gce.addAddress("us-central1", &compute.Address{Name: "lua-work-priv-ip", Address: "10.128.0.5", AddressType: addrInternal, Subnetwork: "default"})
+	in.NetworkInterfaces[0].Name = "nic0"
+	in.NetworkInterfaces[0].AccessConfigs[0].NetworkTier = "PREMIUM"
+	in.NetworkInterfaces = append(in.NetworkInterfaces, &compute.NetworkInterface{Name: "nic1", Network: apiBase + "projects/proj/global/networks/backend",
+		Subnetwork: apiBase + "projects/proj/regions/us-central1/subnetworks/backend", NetworkIP: "10.10.0.3",
+		AccessConfigs: []*compute.AccessConfig{{NatIP: "198.51.100.7", NetworkTier: "STANDARD"}}})
+	winLicense := apiBase + "projects/windows-cloud/global/licenses/windows-server-2022-dc"
+	in.Disks[0].Licenses = []string{winLicense}
+	h.gce.disks["proj/us-central1-a/lua-work-boot"].Licenses = []string{winLicense}
+	h.gce.disks["proj/us-central1-a/lua-work-boot"].SourceImage = apiBase + "projects/windows-cloud/global/images/windows-server-2022-dc-v20261101"
+	h.gce.disks["proj/us-central1-a/lua-work-boot"].GuestOsFeatures = []*compute.GuestOsFeature{{Type: "WINDOWS"}, {Type: "UEFI_COMPATIBLE"}}
+	in.ServiceAccounts = []*compute.ServiceAccount{{Email: "123-compute@developer.gserviceaccount.com", Scopes: []string{scopePrefix + "cloud-platform"}}}
+	in.ShieldedInstanceConfig = &compute.ShieldedInstanceConfig{EnableVtpm: true, EnableIntegrityMonitoring: true}
+	no := false
+	in.Scheduling = &compute.Scheduling{OnHostMaintenance: "MIGRATE", AutomaticRestart: &no, ProvisioningModel: "STANDARD"}
+	in.Labels = map[string]string{"team": "ops", "env": "prod"}
+	script := "echo hi"
+	in.Metadata = &compute.Metadata{Items: []*compute.MetadataItems{{Key: "windows-startup-script-ps1", Value: &script}, {Key: "enable-oslogin", Value: &script}}}
+
+	if err := h.run("compute", "instance", "get", "lua-work"); err != nil {
+		t.Fatal(err)
+	}
+	var d instanceDetail
+	h.jsonOut(&d)
+	if d.System != "windows" || d.SourceImage != "projects/windows-cloud/global/images/windows-server-2022-dc-v20261101" ||
+		!slices.Equal(d.Licenses, []string{"windows-server-2022-dc"}) || !slices.Equal(d.GuestOSFeatures, []string{"UEFI_COMPATIBLE", "WINDOWS"}) {
+		t.Errorf("system = %q %q %v %v", d.System, d.SourceImage, d.Licenses, d.GuestOSFeatures)
+	}
+	if d.InternalIPType != ipStatic || d.InternalIPAddress != "lua-work-priv-ip" || d.ExternalIPType != ipStatic ||
+		d.ExternalIPAddress != "lua-work-pub-ip" || d.NetworkTier != "PREMIUM" {
+		t.Errorf("ips = %+v", d)
+	}
+	if len(d.NetworkInterfaces) != 2 || d.NetworkInterfaces[1] != (instanceNIC{Name: "nic1", Network: "backend", Subnetwork: "backend",
+		InternalIP: "10.10.0.3", InternalIPType: ipEphemeral, ExternalIP: "198.51.100.7", ExternalIPType: ipEphemeral, NetworkTier: "STANDARD"}) {
+		t.Errorf("interfaces = %+v", d.NetworkInterfaces)
+	}
+	if d.ServiceAccount != "123-compute@developer.gserviceaccount.com" || !slices.Equal(d.Scopes, []string{"cloud-platform"}) ||
+		d.SecureBoot || !d.VTPM || !d.IntegrityMonitor || d.ProvisioningModel != "STANDARD" || d.OnHostMaintenance != "MIGRATE" ||
+		d.AutomaticRestart || d.Labels["env"] != "prod" || !slices.Equal(d.MetadataKeys, []string{"enable-oslogin", "windows-startup-script-ps1"}) {
+		t.Errorf("detail = %+v", d)
+	}
+	// The values of the metadata are not shown.
+	if strings.Contains(h.stdout.String(), script) {
+		t.Errorf("get shows a metadata value: %s", h.stdout.String())
+	}
+
+	for field, want := range map[string]string{
+		"external_ip_type": "static", "external_ip_address": "lua-work-pub-ip", "internal_ip_address": "lua-work-priv-ip",
+		"system": "windows", "secure_boot": "false", "integrity_monitoring": "true", "labels": "env=prod,team=ops",
+		"scopes": "cloud-platform", "metadata_keys": "enable-oslogin,windows-startup-script-ps1", "network_tier": "PREMIUM",
+		// The names of before.
+		"external-ip": "203.0.113.10", "internal-ip": "10.128.0.5", "machine-type": "e2-small", "zone": "us-central1-a",
+	} {
+		if err := h.run("compute", "instance", "get", "lua-work", "--field", field); err != nil || h.stdout.String() != want+"\n" {
+			t.Errorf("--field %s = %q, %v; want %q", field, h.stdout.String(), err, want)
+		}
+	}
+	// Objects are no field.
+	if err := h.run("compute", "instance", "get", "lua-work", "--field", "disks"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "external_ip_type") {
+		t.Errorf("--field disks = %v", err)
+	}
+
+	// An ephemeral IP has no address: exit code 1, saying so.
+	delete(h.gce.addresses, "proj/us-central1/lua-work-pub-ip")
+	if err := h.run("compute", "instance", "get", "lua-work", "--field", "external_ip_type"); err != nil || h.stdout.String() != "ephemeral\n" {
+		t.Errorf("--field external_ip_type = %q, %v", h.stdout.String(), err)
+	}
+	err := h.run("compute", "instance", "get", "lua-work", "--field", "external_ip_address")
+	if exitClass(err) != "general" || h.stdout.Len() != 0 || !strings.Contains(err.Error(), "203.0.113.10 is ephemeral") {
+		t.Errorf("--field external_ip_address of an ephemeral IP = %v, %q", err, h.stdout.String())
+	}
+
+	// Addresses that cannot be read: a warning in the view, the error for
+	// a field that needs them.
+	h.gce.fail["GET /projects/proj/regions/us-central1/addresses"] = fakeErr{403, "forbidden", "Required 'compute.addresses.list' permission"}
+	if err := h.run("compute", "instance", "get", "lua-work"); err != nil || !strings.Contains(h.stderr.String(), "cannot tell whether the IPs of lua-work are static") {
+		t.Errorf("get without addresses = %v, %s", err, h.stderr.String())
+	}
+	h.jsonOut(&d)
+	if d.ExternalIPType != "" || d.ExternalIP != "203.0.113.10" {
+		t.Errorf("ip types without addresses = %+v", d)
+	}
+	if err := h.run("compute", "instance", "get", "lua-work", "--field", "internal_ip_type"); exitClass(err) != "auth" {
+		t.Errorf("--field internal_ip_type without addresses = %v", err)
+	}
+	// A field that needs nothing more works all the same.
+	if err := h.run("compute", "instance", "get", "lua-work", "--field", "vtpm"); err != nil || h.stdout.String() != "true\n" {
+		t.Errorf("--field vtpm = %q, %v", h.stdout.String(), err)
+	}
+
+	// The table names what the json has.
+	var rows []string
+	for _, r := range detailGrid(d).Rows {
+		rows = append(rows, strings.Join(r, ": "))
+	}
+	table := strings.Join(rows, "\n")
+	for _, want := range []string{"system: windows", "external ip: 203.0.113.10 (premium tier)", "nic1: network backend, subnetwork backend, internal ip 10.10.0.3, external ip 198.51.100.7 (standard tier)",
+		"shielded vm: secure boot off, vtpm on, integrity monitoring on", "scheduling: standard, migrates on host maintenance, no automatic restart",
+		"labels: env=prod, team=ops", "metadata keys: enable-oslogin, windows-startup-script-ps1"} {
+		if !strings.Contains(table, want) {
+			t.Errorf("table lacks %q:\n%s", want, table)
+		}
+	}
+	d.ExternalIPType, d.ExternalIPAddress = ipStatic, "lua-work-pub-ip"
+	if got := ipText(d.ExternalIP, d.ExternalIPType, d.ExternalIPAddress, d.NetworkTier); got != "203.0.113.10 (static lua-work-pub-ip, premium tier)" {
+		t.Errorf("ipText = %q", got)
+	}
+}
+
 func TestInstanceGetFindsUncachedInstanceByZone(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
 	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "203.0.113.10")

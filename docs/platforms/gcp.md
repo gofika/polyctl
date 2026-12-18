@@ -136,7 +136,7 @@ gcp dns record upsert <zone> <name> <type> <value>... [--ttl 300] [--priority <n
 gcp dns record delete <zone> (<name> [<type> [<value>]] [--priority <n>] | --id <project/zone|TYPE|name|value>) [--yes]   # <type> only for a name with record sets of several types
 
 gcp compute instance list
-gcp compute instance get <name|id> [--zone <z>] [--field external-ip|internal-ip|status|zone|machine-type]
+gcp compute instance get <name|id> [--zone <z>] [--field <name>]   # <name>: a field of -o json, such as external_ip_type
 gcp compute instance start|stop <name|id> [--zone <z>] [--wait] [--timeout 10m]
 gcp compute instance create <name> [flags]                      # see Instances
 gcp compute instance delete <name|id> [--zone <z>] [--release-ips] [--wait] [--timeout 10m]   # alias: terminate
@@ -213,7 +213,11 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 ### get, start, stop, reboot, update
 
-- `get` shows addresses, network, tags, IP forwarding, deletion protection and disks, of an instance in any status. `--field` prints one raw value for scripts (`external-ip`, `internal-ip`, `status`, `zone`, `machine-type`); a field that is empty is exit code 1 with empty stdout and the reason on stderr, as `--field external-ip` on an instance without an external IP.
+- `get` shows an instance in any status, read live:
+  - **System**: `system` is the system of the boot disk as [disk get](#disks-and-snapshots) names it (`windows` for a Windows license, else `debian`, `ubuntu`, ... from the licenses or the image, else empty), with `source_image`, `licenses` and `guest_os_features` of the boot disk.
+  - **IPs**: the internal IP of the first network interface and the first external IP, each with `*_ip_type` `static` (a reserved address of the instance's region holds it, named in `*_ip_address`) or `ephemeral`, and the `network_tier` of the external one. `network_interfaces` lists every interface the same way; the table shows the interfaces after the first. Addresses that cannot be read (`compute.addresses.list`) are a warning, and the types stay empty.
+  - **Settings**: network tags, `service_account` and its `scopes` (without `https://www.googleapis.com/auth/`), Shielded VM (`secure_boot`, `vtpm`, `integrity_monitoring`), scheduling (`provisioning_model` `STANDARD` or `SPOT`, `preemptible`, `on_host_maintenance`, `automatic_restart`, `termination_action`), IP forwarding, deletion protection, `labels`, the keys of the instance's metadata (`metadata_keys`; the values with [metadata get](#metadata)) and the disks.
+- `--field <name>` prints one field of `-o json` for scripts, raw: a list comma-separated, `labels` as `key=value` pairs, a bool `true` or `false`; `disks` and `network_interfaces` are not fields. The names `external-ip`, `internal-ip` and `machine-type` work too. A field that is empty is exit code 1 with empty stdout and the reason on stderr, as `--field external_ip` on an instance without an external IP, or `--field external_ip_address` when that IP is ephemeral. A field that needs the addresses (`*_ip_type`, `*_ip_address`) or the boot disk (`source_image`) and cannot read them fails with that error (exit code 3 for a missing permission).
 - `start` / `stop`: an instance already in that state is `unchanged`. `stop` asks for confirmation. A stopped instance loses its ephemeral external IP; a static address stays bound. `--wait` waits for the operation (`--timeout`), and `start --wait` prints the addresses. On a terminal, without `<name|id>`, `start` offers the stopped instances and `stop` the running ones.
 - `reboot` is a hard reset (like `gcloud compute instances reset`): no graceful OS shutdown, addresses kept; the instance stays `RUNNING` and is never stopped and started. The instance must be `RUNNING` (otherwise exit code 1). Asks for confirmation. An IP that instances of several projects share is ambiguous, like a name. `--wait` waits for the reset (`--timeout`, default `3m`).
 - `update --ip-forward[=false]` switches IP forwarding (`canIpForward`) in place on a running or stopped instance, without a restart: the instance is sent back whole with that field changed, allowing at most a refresh. A value that is already set is `unchanged`. Without the flag it is exit code 2 in the non-interactive flow; on a terminal on or off is asked, the current value marked.

@@ -472,6 +472,12 @@ func orNone(s string) string {
 
 // ---------------------------------------------------------------- get
 
+// The kinds of an IP in the output of `instance get`.
+const (
+	ipStatic    = "static"
+	ipEphemeral = "ephemeral"
+)
+
 // instanceDisk is a disk in the output of `instance get`.
 type instanceDisk struct {
 	Name       string `json:"name" yaml:"name"`
@@ -481,61 +487,105 @@ type instanceDisk struct {
 	AutoDelete bool   `json:"auto_delete" yaml:"auto_delete"`
 }
 
-// instanceDetail is the output of `instance get`.
-type instanceDetail struct {
-	Name               string         `json:"name" yaml:"name"`
-	ID                 string         `json:"id" yaml:"id"`
-	Zone               string         `json:"zone" yaml:"zone"`
-	Status             string         `json:"status" yaml:"status"`
-	MachineType        string         `json:"machine_type" yaml:"machine_type"`
-	InternalIP         string         `json:"internal_ip" yaml:"internal_ip"`
-	ExternalIP         string         `json:"external_ip" yaml:"external_ip"`
-	Network            string         `json:"network" yaml:"network"`
-	Subnetwork         string         `json:"subnetwork" yaml:"subnetwork"`
-	Tags               []string       `json:"tags" yaml:"tags"`
-	CanIPForward       bool           `json:"can_ip_forward" yaml:"can_ip_forward"`
-	DeletionProtection bool           `json:"deletion_protection" yaml:"deletion_protection"`
-	Disks              []instanceDisk `json:"disks" yaml:"disks"`
-	CreationTimestamp  string         `json:"creation_timestamp" yaml:"creation_timestamp"`
-	Profile            string         `json:"profile" yaml:"profile"`
-	Project            string         `json:"project" yaml:"project"`
+// instanceNIC is a network interface in the output of `instance get`.
+// An IP type is static (a reserved address, named in the address field)
+// or ephemeral, "" when there is no IP or the addresses cannot be read.
+type instanceNIC struct {
+	Name              string `json:"name" yaml:"name"`
+	Network           string `json:"network" yaml:"network"`
+	Subnetwork        string `json:"subnetwork" yaml:"subnetwork"`
+	InternalIP        string `json:"internal_ip" yaml:"internal_ip"`
+	InternalIPType    string `json:"internal_ip_type" yaml:"internal_ip_type"`
+	InternalIPAddress string `json:"internal_ip_address" yaml:"internal_ip_address"`
+	ExternalIP        string `json:"external_ip" yaml:"external_ip"`
+	ExternalIPType    string `json:"external_ip_type" yaml:"external_ip_type"`
+	ExternalIPAddress string `json:"external_ip_address" yaml:"external_ip_address"`
+	NetworkTier       string `json:"network_tier" yaml:"network_tier"`
 }
 
-// getFields are the values `get --field` prints.
-var getFields = []string{"external-ip", "internal-ip", "status", "zone", "machine-type"}
+// instanceDetail is the output of `instance get`. Its scalar fields, and
+// lists and maps of them, are the fields of --field. The IPs are those of
+// the first network interface, the external one the first of any.
+type instanceDetail struct {
+	Name        string `json:"name" yaml:"name"`
+	ID          string `json:"id" yaml:"id"`
+	Zone        string `json:"zone" yaml:"zone"`
+	Status      string `json:"status" yaml:"status"`
+	MachineType string `json:"machine_type" yaml:"machine_type"`
+	// System is the --os name of the system of the boot disk ("debian",
+	// "windows"), "" when its licenses and image do not say; SourceImage,
+	// Licenses and GuestOSFeatures are those of the boot disk.
+	System             string            `json:"system" yaml:"system"`
+	SourceImage        string            `json:"source_image" yaml:"source_image"`
+	Licenses           []string          `json:"licenses" yaml:"licenses"`
+	GuestOSFeatures    []string          `json:"guest_os_features" yaml:"guest_os_features"`
+	InternalIP         string            `json:"internal_ip" yaml:"internal_ip"`
+	InternalIPType     string            `json:"internal_ip_type" yaml:"internal_ip_type"`
+	InternalIPAddress  string            `json:"internal_ip_address" yaml:"internal_ip_address"`
+	ExternalIP         string            `json:"external_ip" yaml:"external_ip"`
+	ExternalIPType     string            `json:"external_ip_type" yaml:"external_ip_type"`
+	ExternalIPAddress  string            `json:"external_ip_address" yaml:"external_ip_address"`
+	NetworkTier        string            `json:"network_tier" yaml:"network_tier"`
+	Network            string            `json:"network" yaml:"network"`
+	Subnetwork         string            `json:"subnetwork" yaml:"subnetwork"`
+	NetworkInterfaces  []instanceNIC     `json:"network_interfaces" yaml:"network_interfaces"`
+	Tags               []string          `json:"tags" yaml:"tags"`
+	ServiceAccount     string            `json:"service_account" yaml:"service_account"`
+	Scopes             []string          `json:"scopes" yaml:"scopes"`
+	SecureBoot         bool              `json:"secure_boot" yaml:"secure_boot"`
+	VTPM               bool              `json:"vtpm" yaml:"vtpm"`
+	IntegrityMonitor   bool              `json:"integrity_monitoring" yaml:"integrity_monitoring"`
+	ProvisioningModel  string            `json:"provisioning_model" yaml:"provisioning_model"`
+	Preemptible        bool              `json:"preemptible" yaml:"preemptible"`
+	OnHostMaintenance  string            `json:"on_host_maintenance" yaml:"on_host_maintenance"`
+	AutomaticRestart   bool              `json:"automatic_restart" yaml:"automatic_restart"`
+	TerminationAction  string            `json:"termination_action" yaml:"termination_action"`
+	CanIPForward       bool              `json:"can_ip_forward" yaml:"can_ip_forward"`
+	DeletionProtection bool              `json:"deletion_protection" yaml:"deletion_protection"`
+	Labels             map[string]string `json:"labels" yaml:"labels"`
+	MetadataKeys       []string          `json:"metadata_keys" yaml:"metadata_keys"`
+	Disks              []instanceDisk    `json:"disks" yaml:"disks"`
+	CreationTimestamp  string            `json:"creation_timestamp" yaml:"creation_timestamp"`
+	Profile            string            `json:"profile" yaml:"profile"`
+	Project            string            `json:"project" yaml:"project"`
+}
 
-func (d instanceDetail) field(name string) string {
-	switch name {
-	case "external-ip":
-		return d.ExternalIP
-	case "internal-ip":
-		return d.InternalIP
-	case "status":
-		return d.Status
-	case "zone":
-		return d.Zone
-	case "machine-type":
-		return d.MachineType
+// getFieldAliases are the names --field took before it took those of the
+// json.
+var getFieldAliases = map[string]string{"external-ip": "external_ip", "internal-ip": "internal_ip", "machine-type": "machine_type"}
+
+// getField is the field of the json that --field name prints, "" when
+// there is none.
+func getField(name string) string {
+	if n, ok := getFieldAliases[name]; ok {
+		return n
+	}
+	if slices.Contains(output.FieldNames(instanceDetail{}), name) {
+		return name
 	}
 	return ""
 }
 
-// instanceDisks lists the attached disks; their types are read from the
-// disks themselves (an attached disk only says PERSISTENT).
-func (l *locatedInstance) instanceDisks(ctx context.Context, warn func(string)) []instanceDisk {
+// scopePrefix starts the URL of every OAuth scope of Google APIs.
+const scopePrefix = "https://www.googleapis.com/auth/"
+
+// instanceDisks lists the attached disks, and returns the boot disk as
+// read; their types are read from the disks themselves (an attached disk
+// only says PERSISTENT).
+func (l *locatedInstance) instanceDisks(ctx context.Context, warn func(string)) ([]instanceDisk, *compute.Disk) {
 	out := []instanceDisk{}
+	var boot *compute.Disk
 	warned := false
 	for _, ad := range l.inst.Disks {
 		d := instanceDisk{Name: lastSegment(ad.Source), Boot: ad.Boot, SizeGB: ad.DiskSizeGb, AutoDelete: ad.AutoDelete}
-		zone := l.zone
-		if parts := strings.Split(ad.Source, "/"); len(parts) >= 4 && parts[len(parts)-4] == "zones" {
-			zone = parts[len(parts)-3]
-		}
 		if d.Name != "" {
-			if disk, err := l.c.disk(ctx, zone, d.Name); err == nil {
+			if disk, err := l.attachedDisk(ctx, ad); err == nil {
 				d.Type = lastSegment(disk.Type)
 				if disk.SizeGb > 0 {
 					d.SizeGB = disk.SizeGb
+				}
+				if ad.Boot {
+					boot = disk
 				}
 			} else if !warned {
 				warned = true
@@ -544,20 +594,85 @@ func (l *locatedInstance) instanceDisks(ctx context.Context, warn func(string)) 
 		}
 		out = append(out, d)
 	}
-	return out
+	return out, boot
 }
 
-func detailFrom(l *locatedInstance, disks []instanceDisk) instanceDetail {
-	f := instanceFromAPI(l.inst)
-	d := instanceDetail{Name: f.Name, ID: f.ID, Zone: f.Zone, Status: f.Status, MachineType: f.MachineType, InternalIP: f.InternalIP,
-		ExternalIP: f.ExternalIP, Tags: []string{}, CanIPForward: l.inst.CanIpForward, DeletionProtection: l.inst.DeletionProtection,
-		Disks: disks, CreationTimestamp: f.CreationTimestamp, Profile: l.profile, Project: l.c.project}
-	if l.inst.Tags != nil && len(l.inst.Tags.Items) > 0 {
-		d.Tags = l.inst.Tags.Items
+// attachedDisk reads a zonal disk of the instance's project that the
+// instance holds.
+func (l *locatedInstance) attachedDisk(ctx context.Context, ad *compute.AttachedDisk) (*compute.Disk, error) {
+	zone := l.zone
+	if parts := strings.Split(ad.Source, "/"); len(parts) >= 4 && parts[len(parts)-4] == "zones" {
+		zone = parts[len(parts)-3]
 	}
-	if len(l.inst.NetworkInterfaces) > 0 {
-		d.Network = lastSegment(l.inst.NetworkInterfaces[0].Network)
-		d.Subnetwork = lastSegment(l.inst.NetworkInterfaces[0].Subnetwork)
+	return l.c.disk(ctx, zone, lastSegment(ad.Source))
+}
+
+// detailFrom shows the instance as it was read; disks are its disks as
+// instanceDisks reads them (nil: not read). The kinds of its IPs are
+// addressKinds', the image that of setBootDisk.
+func detailFrom(l *locatedInstance, disks []instanceDisk) instanceDetail {
+	in := l.inst
+	f := instanceFromAPI(in)
+	d := instanceDetail{Name: f.Name, ID: f.ID, Zone: f.Zone, Status: f.Status, MachineType: f.MachineType, InternalIP: f.InternalIP,
+		ExternalIP: f.ExternalIP, Tags: []string{}, NetworkInterfaces: []instanceNIC{}, Scopes: []string{}, CanIPForward: in.CanIpForward,
+		DeletionProtection: in.DeletionProtection, Labels: map[string]string{}, MetadataKeys: []string{}, Disks: disks,
+		CreationTimestamp: f.CreationTimestamp, Profile: l.profile, Project: l.c.project}
+	if in.Tags != nil && len(in.Tags.Items) > 0 {
+		d.Tags = in.Tags.Items
+	}
+	for i, ni := range in.NetworkInterfaces {
+		n := instanceNIC{Name: ni.Name, Network: lastSegment(ni.Network), Subnetwork: lastSegment(ni.Subnetwork), InternalIP: ni.NetworkIP}
+		for _, ac := range ni.AccessConfigs {
+			if ac.NatIP != "" {
+				n.ExternalIP, n.NetworkTier = ac.NatIP, tierOr(ac.NetworkTier)
+				break
+			}
+		}
+		if n.Name == "" {
+			n.Name = fmt.Sprintf("nic%d", i)
+		}
+		d.NetworkInterfaces = append(d.NetworkInterfaces, n)
+	}
+	if len(d.NetworkInterfaces) > 0 {
+		d.Network, d.Subnetwork = d.NetworkInterfaces[0].Network, d.NetworkInterfaces[0].Subnetwork
+	}
+	if d.ExternalIP != "" {
+		d.NetworkTier = tierOr(accessTier(in, d.ExternalIP))
+	}
+	if b := bootDisk(in); b != nil {
+		d.setBootDisk(&compute.Disk{Licenses: b.Licenses, GuestOsFeatures: b.GuestOsFeatures})
+	} else {
+		d.setBootDisk(&compute.Disk{})
+	}
+	if len(in.ServiceAccounts) > 0 && in.ServiceAccounts[0] != nil {
+		d.ServiceAccount = in.ServiceAccounts[0].Email
+		for _, s := range in.ServiceAccounts[0].Scopes {
+			d.Scopes = append(d.Scopes, strings.TrimPrefix(s, scopePrefix))
+		}
+	}
+	if s := in.ShieldedInstanceConfig; s != nil {
+		d.SecureBoot, d.VTPM, d.IntegrityMonitor = s.EnableSecureBoot, s.EnableVtpm, s.EnableIntegrityMonitoring
+	}
+	d.ProvisioningModel, d.AutomaticRestart = "STANDARD", true
+	if s := in.Scheduling; s != nil {
+		if s.ProvisioningModel != "" {
+			d.ProvisioningModel = s.ProvisioningModel
+		}
+		d.Preemptible, d.OnHostMaintenance, d.TerminationAction = s.Preemptible, s.OnHostMaintenance, s.InstanceTerminationAction
+		if s.AutomaticRestart != nil {
+			d.AutomaticRestart = *s.AutomaticRestart
+		}
+	}
+	for k, v := range in.Labels {
+		d.Labels[k] = v
+	}
+	if in.Metadata != nil {
+		for _, it := range in.Metadata.Items {
+			if it != nil {
+				d.MetadataKeys = append(d.MetadataKeys, it.Key)
+			}
+		}
+		sort.Strings(d.MetadataKeys)
 	}
 	if d.Disks == nil {
 		d.Disks = []instanceDisk{}
@@ -565,13 +680,135 @@ func detailFrom(l *locatedInstance, disks []instanceDisk) instanceDetail {
 	return d
 }
 
+// setBootDisk takes the system, image, licenses and guest OS features from
+// the boot disk, as disk get shows them.
+func (d *instanceDetail) setBootDisk(disk *compute.Disk) {
+	v := diskFromAPI(disk)
+	d.System, d.SourceImage, d.Licenses, d.GuestOSFeatures = v.System, v.SourceImage, v.Licenses, v.GuestOSFeatures
+}
+
+// addressKinds says of each IP of d whether it is static, and the name of
+// its address, from the addresses of the instance's region.
+func (l *locatedInstance) addressKinds(ctx context.Context, d *instanceDetail) error {
+	list, err := l.c.listAddresses(ctx, l.region())
+	if err != nil {
+		return err
+	}
+	kind := func(ip, typ string) (string, string) {
+		if ip == "" {
+			return "", ""
+		}
+		if a := addressByIP(list, ip, typ); a != nil {
+			return ipStatic, a.Name
+		}
+		return ipEphemeral, ""
+	}
+	for i := range d.NetworkInterfaces {
+		n := &d.NetworkInterfaces[i]
+		n.InternalIPType, n.InternalIPAddress = kind(n.InternalIP, addrInternal)
+		n.ExternalIPType, n.ExternalIPAddress = kind(n.ExternalIP, addrExternal)
+	}
+	d.InternalIPType, d.InternalIPAddress = kind(d.InternalIP, addrInternal)
+	d.ExternalIPType, d.ExternalIPAddress = kind(d.ExternalIP, addrExternal)
+	return nil
+}
+
+// ipText shows an IP with its kind: "35.241.80.118 (static lua-ip,
+// premium tier)".
+func ipText(ip, typ, address, tier string) string {
+	if ip == "" {
+		return "none"
+	}
+	var notes []string
+	switch typ {
+	case ipStatic:
+		notes = append(notes, "static "+address)
+	case ipEphemeral:
+		notes = append(notes, ipEphemeral)
+	}
+	if tier != "" {
+		notes = append(notes, strings.ToLower(tier)+" tier")
+	}
+	if len(notes) == 0 {
+		return ip
+	}
+	return ip + " (" + strings.Join(notes, ", ") + ")"
+}
+
+// onOff shows a setting that is switched on or off.
+func onOff(name string, on bool) string {
+	if on {
+		return name + " on"
+	}
+	return name + " off"
+}
+
+// schedulingText shows how the instance is scheduled: "standard, migrates
+// on host maintenance, restarts automatically".
+func schedulingText(d instanceDetail) string {
+	parts := []string{strings.ToLower(d.ProvisioningModel)}
+	if d.Preemptible {
+		parts = append(parts, "preemptible")
+	}
+	if d.TerminationAction != "" {
+		parts = append(parts, strings.ToLower(d.TerminationAction)+" when preempted")
+	}
+	switch d.OnHostMaintenance {
+	case "MIGRATE":
+		parts = append(parts, "migrates on host maintenance")
+	case "TERMINATE":
+		parts = append(parts, "stops on host maintenance")
+	}
+	if d.AutomaticRestart {
+		parts = append(parts, "restarts automatically")
+	} else {
+		parts = append(parts, "no automatic restart")
+	}
+	return strings.Join(parts, ", ")
+}
+
 func detailGrid(d instanceDetail) output.Grid {
+	system := d.System
+	if system == "" {
+		system = "unknown"
+	}
 	g := output.KV(
 		"name", d.Name, "id", d.ID, "profile", d.Profile, "project", d.Project, "zone", d.Zone, "status", d.Status,
-		"machine type", d.MachineType, "internal ip", orNone(d.InternalIP), "external ip", orNone(d.ExternalIP),
-		"network", d.Network, "subnetwork", d.Subnetwork, "tags", strings.Join(d.Tags, ", "),
-		"ip forward", strconv.FormatBool(d.CanIPForward), "deletion protection", strconv.FormatBool(d.DeletionProtection),
-		"created", d.CreationTimestamp)
+		"machine type", d.MachineType, "system", system)
+	add := func(k, v string) { g.Rows = append(g.Rows, []string{k, v}) }
+	if d.SourceImage != "" {
+		add("image", d.SourceImage)
+	}
+	if len(d.Licenses) > 0 {
+		add("licenses", strings.Join(d.Licenses, ", "))
+	}
+	if len(d.GuestOSFeatures) > 0 {
+		add("guest os features", strings.Join(d.GuestOSFeatures, ", "))
+	}
+	add("internal ip", ipText(d.InternalIP, d.InternalIPType, d.InternalIPAddress, ""))
+	add("external ip", ipText(d.ExternalIP, d.ExternalIPType, d.ExternalIPAddress, d.NetworkTier))
+	add("network", d.Network)
+	add("subnetwork", d.Subnetwork)
+	for _, n := range d.NetworkInterfaces[min(1, len(d.NetworkInterfaces)):] {
+		add(n.Name, fmt.Sprintf("network %s, subnetwork %s, internal ip %s, external ip %s", n.Network, n.Subnetwork,
+			ipText(n.InternalIP, n.InternalIPType, n.InternalIPAddress, ""), ipText(n.ExternalIP, n.ExternalIPType, n.ExternalIPAddress, n.NetworkTier)))
+	}
+	add("tags", strings.Join(d.Tags, ", "))
+	add("service account", orNone(d.ServiceAccount))
+	if len(d.Scopes) > 0 {
+		add("scopes", strings.Join(d.Scopes, ", "))
+	}
+	add("shielded vm", strings.Join([]string{onOff("secure boot", d.SecureBoot), onOff("vtpm", d.VTPM), onOff("integrity monitoring", d.IntegrityMonitor)}, ", "))
+	add("scheduling", schedulingText(d))
+	add("ip forward", strconv.FormatBool(d.CanIPForward))
+	add("deletion protection", strconv.FormatBool(d.DeletionProtection))
+	if v, _ := output.FieldValue(d, "labels"); v != "" {
+		add("labels", strings.ReplaceAll(v, ",", ", "))
+	}
+	if len(d.MetadataKeys) > 0 {
+		add("metadata keys", strings.Join(d.MetadataKeys, ", "))
+	}
+	add("created", d.CreationTimestamp)
 	for _, disk := range d.Disks {
 		var notes []string
 		if disk.Boot {
@@ -587,7 +824,7 @@ func detailGrid(d instanceDetail) output.Grid {
 		} else {
 			notes = append(notes, "kept on delete")
 		}
-		g.Rows = append(g.Rows, []string{"disk " + disk.Name, strings.Join(notes, ", ")})
+		add("disk "+disk.Name, strings.Join(notes, ", "))
 	}
 	return g
 }
@@ -603,32 +840,75 @@ func noExternalIPReason(name, status string) string {
 	return fmt.Sprintf("instance %s has no external IP: it is %s", name, status)
 }
 
+// getFieldValue is the value --field prints: the field of the json, read
+// with what it needs beyond the instance (its addresses, its boot disk).
+// A field without a value is an error that says why.
+func getFieldValue(ctx context.Context, l *locatedInstance, field string) (string, error) {
+	d := detailFrom(l, nil)
+	switch {
+	case strings.HasSuffix(field, "_ip_type") || strings.HasSuffix(field, "_ip_address"):
+		if err := l.addressKinds(ctx, &d); err != nil {
+			return "", fmt.Errorf("cannot tell whether the IPs of instance %s are static: %w", d.Name, err)
+		}
+	case slices.Contains([]string{"system", "source_image", "licenses", "guest_os_features"}, field):
+		if b := bootDisk(l.inst); b != nil {
+			disk, err := l.attachedDisk(ctx, b)
+			if err == nil {
+				d.setBootDisk(disk)
+			} else if v, _ := output.FieldValue(d, field); v == "" {
+				return "", fmt.Errorf("cannot read the boot disk of instance %s: %w", d.Name, err)
+			}
+		}
+	}
+	v, _ := output.FieldValue(d, field)
+	if v != "" {
+		return v, nil
+	}
+	switch field {
+	case "external_ip", "external_ip_type", "external_ip_address", "network_tier":
+		if d.ExternalIP == "" {
+			return "", errors.New(noExternalIPReason(d.Name, d.Status))
+		}
+		return "", fmt.Errorf("instance %s has no %s: its external IP %s is ephemeral", d.Name, field, d.ExternalIP)
+	case "internal_ip_address":
+		if d.InternalIP != "" {
+			return "", fmt.Errorf("instance %s has no %s: its internal IP %s is ephemeral", d.Name, field, d.InternalIP)
+		}
+	}
+	return "", fmt.Errorf("instance %s has no %s", d.Name, field)
+}
+
 func computeGetCmd(rt *app.Runtime) *cobra.Command {
 	var zone, field string
 	cmd := &cobra.Command{
 		Use:   "get <name|id>",
-		Short: "Show one Compute Engine instance with its addresses and disks",
+		Short: "Show one Compute Engine instance with its system, addresses and disks",
 		Long: help(docInstancePower,
-			`Show one Compute Engine instance: its status, machine type, addresses,
-network, tags and disks. It is read from Google Cloud every time.`,
+			`Show one Compute Engine instance: its status, machine type, system and
+image, addresses (static or ephemeral), network interfaces, tags, service
+account, Shielded VM settings, scheduling, labels, metadata keys (not their
+values) and disks. It is read from Google Cloud every time.`,
 			instanceArgHelp,
 			`In scripts:
-  --field <name> prints the value of one field and nothing else:
-  external-ip, internal-ip, status, zone or machine-type. A field that
-  is empty, such as the external IP of an instance that has none, is
-  exit code 1.`),
+  --field <name> prints one field of -o json and nothing else, such as
+  external_ip, external_ip_type (static or ephemeral), system or
+  secure_boot. A list prints comma-separated, a bool true or false.
+
+  A field that is empty, such as the external IP of an instance that has
+  none, is exit code 1.`),
 		Example: `  polyctl gcp compute instance get web-1
 
-  # the external IP alone, for a script
-  polyctl gcp compute instance get web-1 --field external-ip
+  # whether the external IP is static, for a script
+  polyctl gcp compute instance get web-1 --field external_ip_type
 
   # the one of that name in a zone, as JSON
   polyctl gcp compute instance get web-1 --zone us-central1-a -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if field != "" && !slices.Contains(getFields, field) {
-				return app.UsageErrf("unknown --field %q (one of %s)", field, strings.Join(getFields, ", "))
+			name := getField(field)
+			if field != "" && name == "" {
+				return app.UsageErrf("unknown --field %q (one of %s)", field, strings.Join(output.FieldNames(instanceDetail{}), ", "))
 			}
 			args, err := instanceArg(ctx, rt, args, zone, "GCP instance", nil)
 			if err != nil {
@@ -639,18 +919,22 @@ network, tags and disks. It is read from Google Cloud every time.`,
 				return err
 			}
 			if field != "" {
-				d := detailFrom(l, nil)
-				v := d.field(field)
-				if v == "" {
-					if field == "external-ip" {
-						return errors.New(noExternalIPReason(d.Name, d.Status))
-					}
-					return fmt.Errorf("instance %s has no %s", d.Name, field)
+				v, err := getFieldValue(ctx, l, name)
+				if err != nil {
+					return err
 				}
-				_, err := fmt.Fprintln(rt.Stdout, output.Clean(v))
+				_, err = fmt.Fprintln(rt.Stdout, output.Clean(v))
 				return err
 			}
-			d := detailFrom(l, l.instanceDisks(ctx, func(s string) { rt.Infof("%s", s) }))
+			warn := func(s string) { rt.Infof("%s", s) }
+			disks, boot := l.instanceDisks(ctx, warn)
+			d := detailFrom(l, disks)
+			if boot != nil {
+				d.setBootDisk(boot)
+			}
+			if err := l.addressKinds(ctx, &d); err != nil {
+				warn(fmt.Sprintf("warning: cannot tell whether the IPs of %s are static: %v", d.Name, err))
+			}
 			if d.ExternalIP == "" {
 				rt.Infof("warning: %s", noExternalIPReason(d.Name, d.Status))
 			} else if d.Status != statusRunning {
@@ -660,7 +944,7 @@ network, tags and disks. It is read from Google Cloud every time.`,
 		},
 	}
 	cmd.Flags().StringVar(&zone, "zone", "", instanceZoneFlag)
-	cmd.Flags().StringVar(&field, "field", "", "print only the value of this field: "+strings.Join(getFields, "|"))
+	cmd.Flags().StringVar(&field, "field", "", "print only the value of this field of -o json, such as external_ip")
 	return cmd
 }
 
