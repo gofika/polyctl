@@ -40,6 +40,7 @@ var helpLongAllowed = map[string]string{
 	"polyctl aliyun ecs instance ensure": "what it creates and opens, an existing instance, what it needs, and what a terminal and a script need",
 
 	"polyctl gcp compute instance create":      "what it needs, what it creates and opens, what a terminal and a script need, and Windows",
+	"polyctl gcp compute instance reinstall":   "what it keeps and changes, the rollback, and what a terminal and a script need",
 	"polyctl gcp dns record upsert":            "the sections every record command shares, and what <zone> takes",
 	"polyctl gcp dns record delete":            "the sections every record command shares, the two ways to delete one value, and what <zone> takes",
 	"polyctl gcp compute firewall ensure":      "what an existing rule gets, the flags that make a rule, and the preset for load balancers",
