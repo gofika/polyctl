@@ -318,3 +318,63 @@ func TestInstanceUpdateLearnUnsure(t *testing.T) {
 		t.Errorf("learnt %v\n%s", h.gce.learnt, h.stderr.String())
 	}
 }
+
+// With integrity monitoring, reinstall learns the baseline once the new
+// system has booted: the last step, in the dry run too. Without a start,
+// or with --learn-integrity-policy=false, a note names the command.
+func TestReinstallLearnsIntegrity(t *testing.T) {
+	newHarness := func() *gcpHarness {
+		h := reinstallHarness(t, app.Flags{})
+		h.gce.mu.Lock()
+		h.gce.instances["proj/us-central1-a/app-prod"].ShieldedInstanceConfig = &compute.ShieldedInstanceConfig{EnableVtpm: true, EnableIntegrityMonitoring: true}
+		h.gce.mu.Unlock()
+		h.gce.consoleOf("us-central1-a", "app-prod", 1).buf = strings.Repeat("GCEGuestAgent: GCE Agent Started\r\n", 20)
+		return h
+	}
+	h := newHarness()
+	if err := h.runDry("compute", "instance", "reinstall", "app-prod", "--os", "debian"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if r := rows(h.report()); len(r) == 0 || r[len(r)-1] != "instance/app-prod/shielded-integrity-policy would_update learn the integrity baseline once the system has booted" {
+		t.Errorf("dry run rows = %v", r)
+	}
+	if !strings.Contains(h.stderr.String(), "  integrity      a new baseline, learnt once the new system has booted (Shielded VM)") || len(h.gce.writes()) != 0 {
+		t.Errorf("stderr = %s, writes %v", h.stderr.String(), h.gce.writes())
+	}
+
+	bootsOnStart(h, false, loginPrompt)
+	if err := h.run("compute", "instance", "reinstall", "app-prod", "--os", "debian", "--yes"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	if !slices.Equal(h.gce.learnt, []string{"app-prod@3"}) {
+		t.Errorf("learnt %v\n%s", h.gce.learnt, h.stderr.String())
+	}
+	w := h.gce.writes()
+	if len(w) == 0 || w[len(w)-1] != "PATCH instances/app-prod/setShieldedInstanceIntegrityPolicy" {
+		t.Errorf("writes = %v", w)
+	}
+	if r := rows(h.report()); r[len(r)-1] != "instance/app-prod/shielded-integrity-policy updated learnt from the last boot" {
+		t.Errorf("rows = %v", r)
+	}
+	if strings.Contains(h.stderr.String(), "gcloud") || strings.Contains(h.stderr.String(), "fail the baseline") {
+		t.Errorf("stderr = %s", h.stderr.String())
+	}
+
+	for _, c := range []struct{ flag, when string }{
+		{"--learn-integrity-policy=false", "once it has booted"},
+		{"--start=false", "once it runs and has booted"},
+	} {
+		h := newHarness()
+		if err := h.run("compute", "instance", "reinstall", "app-prod", "--os", "debian", c.flag, "--yes"); err != nil {
+			t.Fatalf("%s: %v\n%s", c.flag, err, h.stderr.String())
+		}
+		for _, r := range rows(h.report()) {
+			if strings.Contains(r, "shielded-integrity-policy") {
+				t.Errorf("%s: row %s", c.flag, r)
+			}
+		}
+		if note := "until it learns one, " + c.when + ": `polyctl gcp compute instance update app-prod --learn-integrity-policy`"; !strings.Contains(h.stderr.String(), note) || len(h.gce.learnt) != 0 {
+			t.Errorf("%s: learnt %v, stderr lacks %q:\n%s", c.flag, h.gce.learnt, note, h.stderr.String())
+		}
+	}
+}

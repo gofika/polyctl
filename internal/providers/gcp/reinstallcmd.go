@@ -44,7 +44,7 @@ type reinstallOptions struct {
 	zone, osName, osVersion, image, diskType, bootDiskName, scriptFile, sshUser string
 	sshKeys, sshKeyFiles                                                        []string
 	bootDiskSize                                                                int64
-	snapshot, detachData, deleteOld, promoteIPs, start                          bool
+	snapshot, detachData, deleteOld, promoteIPs, start, learn                   bool
 	port                                                                        int
 	timeout                                                                     time.Duration
 	script                                                                      *metadataPair
@@ -58,7 +58,8 @@ func computeReinstallCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docReinstall,
 			`Install a Linux system on an instance from a new boot disk, made from the
 image. The instance keeps its IPs, network tags, machine type, service
-account, labels and Shielded VM settings.`,
+account, labels and Shielded VM settings; with integrity monitoring, the
+first boot of the new system becomes its baseline.`,
 			instanceArgHelp,
 			`What it changes:
   - A running instance is stopped and started again from the new disk:
@@ -106,6 +107,7 @@ account, labels and Shielded VM settings.`,
 	f.StringVar(&o.sshUser, "ssh-user", "", "user of the keys that have no user: prefix")
 	f.BoolVar(&o.start, "start", false, "start the instance after the reinstall; --start=false leaves a running one stopped")
 	f.IntVar(&o.port, "wait-port", 0, "after the start, wait until this TCP port accepts connections (22 for SSH)")
+	f.BoolVar(&o.learn, "learn-integrity-policy", true, "with integrity monitoring, learn the baseline from the first boot of the new system")
 	f.StringVar(&o.zone, "zone", "", instanceZoneFlag)
 	f.DurationVar(&o.timeout, "timeout", app.DefaultWaitTimeout, stepTimeoutFlag+"; snapshots get at least 30m")
 	_ = cmd.MarkFlagFilename("ssh-key-file", "pub")
@@ -197,6 +199,9 @@ type reinstall struct {
 	// the end.
 	orig  string
 	start bool
+	// watch follows the first boot of the new system, to learn its
+	// integrity baseline from it (nil: none is learnt).
+	watch *bootWatch
 	// oldAD is the old boot disk as the instance held it, oldDisk the disk.
 	oldAD      *compute.AttachedDisk
 	oldDisk    *compute.Disk
@@ -365,6 +370,9 @@ func (r *reinstall) read(ctx context.Context, cmd *cobra.Command) error {
 	if cmd.Flags().Changed("start") {
 		r.start = o.start
 	}
+	if o.learn && r.start && shieldedOf(l.inst).integrity {
+		r.watch = &bootWatch{l: l}
+	}
 	if o.deleteOld && !r.start {
 		return app.UsageErrf("--delete-old-boot-disk deletes the old boot disk once instance %s runs from the new disk, which it does not without --start: pass --start, or delete disk %s later (`polyctl gcp compute disk delete %s`)",
 			l.name(), old.Name, old.Name)
@@ -469,6 +477,9 @@ func (r *reinstall) build(ctx context.Context, cmd *cobra.Command) error {
 	if r.orig == statusRunning {
 		r.plan.Add(platform.Step{Resource: l.resource() + "/stop", Action: platform.Updated, Desc: "stop", Apply: func(ctx context.Context) (platform.Change, error) {
 			r.began = true
+			if r.watch != nil && l.inst.Status != statusStopping {
+				r.watch.mark(ctx)
+			}
 			if err := r.stop(ctx, l.inst.Status); err != nil {
 				return platform.Change{}, err
 			}
@@ -571,6 +582,9 @@ func (r *reinstall) build(ctx context.Context, cmd *cobra.Command) error {
 	}
 	for _, ad := range r.detach {
 		r.plan.Add(r.labelStep(lastSegment(ad.Source), detachedLabel))
+	}
+	if r.watch != nil {
+		r.plan.Add(learnStep(r.rt, l, r.watch, o.port, o.timeout))
 	}
 	return nil
 }
@@ -906,6 +920,12 @@ func (r *reinstall) summary() {
 	case r.start:
 		rt.Infof("  starts         from the new disk (--start)")
 	}
+	switch {
+	case r.watch != nil:
+		rt.Infof("  integrity      a new baseline, learnt once the new system has booted (Shielded VM)")
+	case shieldedOf(l.inst).integrity && r.start:
+		rt.Infof("  integrity      the baseline of the old system stays (--learn-integrity-policy=false)")
+	}
 }
 
 // snapNote says the snapshot of a disk is taken first.
@@ -1082,9 +1102,13 @@ func (r *reinstall) report(ctx context.Context, began time.Time) {
 			rt.Infof("note: the startup script runs as the system boots: `polyctl gcp compute instance serial-output %s --follow` shows its output", l.name())
 		}
 	}
-	if s := l.inst.ShieldedInstanceConfig; s != nil && s.EnableIntegrityMonitoring {
-		rt.Infof("note: instance %s monitors its boot integrity (Shielded VM): the boots of the new system fail the baseline of the old one until a new baseline is learnt (`gcloud compute instances update %s --zone %s --shielded-learn-integrity-policy`)",
-			l.name(), l.name(), l.zone)
+	if r.watch == nil && shieldedOf(l.inst).integrity {
+		when := "once it has booted"
+		if l.inst.Status != statusRunning {
+			when = "once it runs and has booted"
+		}
+		rt.Infof("note: instance %s monitors its boot integrity (Shielded VM): the boots of the new system fail the baseline of the old one until it learns one, %s: %s",
+			l.name(), when, learnLater(l))
 	}
 	if !r.wasWindows {
 		// instance ssh keeps the host key under compute.<id>.
