@@ -576,7 +576,7 @@ func (u *nicUpdate) freedNotes() {
 			u.plan.Add(u.releaseStep(a))
 			continue
 		}
-		del := fmt.Sprintf("polyctl gcp compute address delete %s --region %s --project %s", a.Name, region, u.l.c.project)
+		del := fmt.Sprintf("polyctl gcp compute address delete %s --region %s --project %s%s", a.Name, region, u.l.c.project, profileFlag(u.l.c.accountLabel()))
 		if addressType(a) == addrExternal && ipVersionOf(a.Address) == ipv4 {
 			u.notes = append(u.notes, fmt.Sprintf("warning: static address %s stays reserved, and is billed while it is: %s deletes it, or pass --release-ips", named, del))
 		} else {

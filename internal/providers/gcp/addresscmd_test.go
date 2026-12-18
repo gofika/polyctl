@@ -268,8 +268,8 @@ func TestAddressDelete(t *testing.T) {
 	// or an IPv6 range (an internal IPv4 stays with its interface).
 	for name, want := range map[string]string{
 		"app-vpn-pub-ip2": "address app-vpn-pub-ip2 (203.0.113.6, gcp/lab, project proj, region asia-east2) is in use by instance app-vpn: delete it once nothing uses it; " +
-			"polyctl gcp compute instance nic update app-vpn nic1 --zone asia-east2-c --no-external-ip unassigns it",
-		"app-vpn-pub-ipv6-2": "is in use by instance app-vpn: delete it once nothing uses it; polyctl gcp compute instance nic update app-vpn nic1 --zone asia-east2-c --stack-type ipv4-only unassigns it",
+			"polyctl gcp compute instance nic update app-vpn nic1 --zone asia-east2-c --project proj --profile lab --no-external-ip unassigns it",
+		"app-vpn-pub-ipv6-2": "is in use by instance app-vpn: delete it once nothing uses it; polyctl gcp compute instance nic update app-vpn nic1 --zone asia-east2-c --project proj --profile lab --stack-type ipv4-only unassigns it",
 		"app-vpn-priv-ip-2":  "is in use by instance app-vpn: delete it once nothing uses it",
 	} {
 		err := h.run("compute", "address", "delete", name, "--yes")
@@ -277,6 +277,16 @@ func TestAddressDelete(t *testing.T) {
 			t.Errorf("%s in use = %v, writes %v", name, err, h.gce.writes())
 		}
 	}
+	// An IPv6-only interface keeps its IPv6: no command unassigns it.
+	h.gce.mu.Lock()
+	h.gce.instances["proj/asia-east2-c/app-vpn"].NetworkInterfaces[1].StackType = stackIPv6Only
+	h.gce.mu.Unlock()
+	if err := h.run("compute", "address", "delete", "app-vpn-pub-ipv6-2", "--yes"); exitClass(err) != "general" || !strings.HasSuffix(err.Error(), "delete it once nothing uses it") {
+		t.Errorf("IPv6-only = %v", err)
+	}
+	h.gce.mu.Lock()
+	h.gce.instances["proj/asia-east2-c/app-vpn"].NetworkInterfaces[1].StackType = stackIPv4IPv6
+	h.gce.mu.Unlock()
 	if err := h.run("compute", "address", "delete", "spare"); exitClass(err) != "usage" || len(h.gce.writes()) != 0 {
 		t.Errorf("without --yes = %v", err)
 	}

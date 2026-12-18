@@ -148,8 +148,9 @@ func userLabels(a *compute.Address) string {
 // unassignHint is the command that takes the address off the instance
 // that uses it, when it is the external IPv4 or an IPv6 range of one of
 // its interfaces: "polyctl gcp compute instance nic update app-vpn nic1
-// --zone asia-east2-c --no-external-ip". "" otherwise, or when the
-// instance cannot be read.
+// --zone asia-east2-c --project p --profile lab --no-external-ip". ""
+// otherwise (an IPv6-only interface keeps its IPv6), or when the instance
+// cannot be read.
 func (l *locatedAddress) unassignHint(ctx context.Context) string {
 	if len(l.addr.Users) != 1 {
 		return ""
@@ -172,10 +173,14 @@ func (l *locatedAddress) unassignHint(ctx context.Context) string {
 		case !internal && ac != nil && ac.NatIP != "" && sameIP(ac.NatIP, l.addr.Address):
 			flag = "--no-external-ip"
 		case !internal && external6 != "" && sameIP(external6, l.addr.Address), internal && internal6 != "" && sameIP(internal6, l.addr.Address):
+			if stackTypeOf(ni) == stackIPv6Only {
+				return ""
+			}
 			flag = "--stack-type ipv4-only"
 		}
 		if flag != "" {
-			return fmt.Sprintf("polyctl gcp compute instance nic update %s %s --zone %s %s", name, nicName(ni, i), zone, flag)
+			return fmt.Sprintf("polyctl gcp compute instance nic update %s %s --zone %s --project %s%s %s",
+				name, nicName(ni, i), zone, l.c.project, profileFlag(l.c.accountLabel()), flag)
 		}
 	}
 	return ""
