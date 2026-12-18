@@ -17,32 +17,149 @@ import (
 // portWaitTimeout bounds resize --wait-port.
 const portWaitTimeout = 5 * time.Minute
 
-// waitPort waits until the TCP port accepts connections on the internal
-// IP, or on the external one where the internal network is out of reach,
-// trying every 5 seconds for at most 5 minutes.
-func waitPort(ctx context.Context, name string, port int, internal, external string) (string, error) {
-	var hosts []string
+// portAddrs are the addresses a port of an instance is tried on: the
+// internal IP, then the external one, for where the internal network is
+// out of reach.
+func portAddrs(port int, internal, external string) []string {
+	var addrs []string
 	for _, h := range []string{internal, external} {
 		if h != "" {
-			hosts = append(hosts, net.JoinHostPort(h, strconv.Itoa(port)))
+			addrs = append(addrs, net.JoinHostPort(h, strconv.Itoa(port)))
 		}
 	}
-	if len(hosts) == 0 {
+	return addrs
+}
+
+// dialAny returns the first of addrs that accepts a TCP connection, ""
+// when none does.
+func dialAny(ctx context.Context, addrs []string) string {
+	for _, addr := range addrs {
+		if err := dialTCP(ctx, addr, 5*time.Second); err == nil {
+			return addr
+		}
+	}
+	return ""
+}
+
+// waitPort waits until the TCP port accepts connections on one of
+// portAddrs, trying every 5 seconds for at most 5 minutes.
+func waitPort(ctx context.Context, name string, port int, internal, external string) (string, error) {
+	addrs := portAddrs(port, internal, external)
+	if len(addrs) == 0 {
 		return "", fmt.Errorf("instance %s has no address to check port %d on", name, port)
 	}
 	reached := ""
 	err := platform.WaitUntil(ctx, platform.WaitOptions{
 		Resource: "instance/" + name, Want: fmt.Sprintf("reachable on port %d", port), Timeout: portWaitTimeout, Interval: instancePollInterval, Clock: instanceClock,
 	}, func(ctx context.Context) (platform.WaitState, string, error) {
-		for _, addr := range hosts {
-			if err := dialTCP(ctx, addr, 5*time.Second); err == nil {
-				reached = addr
-				return platform.WaitDone, "reachable", nil
-			}
+		if reached = dialAny(ctx, addrs); reached != "" {
+			return platform.WaitDone, "reachable", nil
 		}
 		return platform.KeepWaiting, "not reachable", nil
 	})
 	return reached, err
+}
+
+// stopAndWait stops the instance of l (status is its status as known: a
+// stopping one is only waited for) and waits until it is TERMINATED,
+// keeping l.inst and the inventory up to date.
+func stopAndWait(ctx context.Context, rt *app.Runtime, l *locatedInstance, status string, timeout time.Duration) error {
+	if status != statusStopping {
+		wctx, cancel, conv := deadline(ctx, timeout, l.resource(), "stopped")
+		err := l.c.stopInstance(wctx, l.zone, l.name())
+		cancel()
+		if err != nil {
+			return conv(err)
+		}
+	}
+	in, err := l.c.waitStatus(ctx, l.zone, l.name(), statusTerminated, timeout)
+	if in != nil {
+		l.inst = in
+		storeInstance(ctx, rt, l.c, l.profile, in)
+	}
+	return err
+}
+
+// startAndWait starts the instance of l and waits until it is RUNNING,
+// keeping l.inst and the inventory up to date. A start that fails says
+// the instance is stopped, in the state given ("with machine type x").
+func startAndWait(ctx context.Context, rt *app.Runtime, l *locatedInstance, timeout time.Duration, state string) error {
+	wctx, cancel, conv := deadline(ctx, timeout, l.resource(), "started")
+	err := l.c.startInstance(wctx, l.zone, l.name())
+	cancel()
+	if err != nil {
+		if state != "" {
+			return fmt.Errorf("instance %s is stopped %s: %w", l.name(), state, conv(err))
+		}
+		return conv(err)
+	}
+	in, err := l.c.waitStatus(ctx, l.zone, l.name(), statusRunning, timeout)
+	if in != nil {
+		l.inst = in
+		storeInstance(ctx, rt, l.c, l.profile, in)
+	}
+	return err
+}
+
+// stopStep is the step that stops the instance of l, from status, for a
+// change that needs it stopped; before runs first, while it still runs.
+func stopStep(rt *app.Runtime, l *locatedInstance, status string, timeout time.Duration, before func(context.Context)) platform.Step {
+	return platform.Step{Resource: l.resource() + "/stop", Action: platform.Updated, Desc: "stop", Apply: func(ctx context.Context) (platform.Change, error) {
+		if before != nil && status != statusStopping {
+			before(ctx)
+		}
+		if err := stopAndWait(ctx, rt, l, status, timeout); err != nil {
+			return platform.Change{}, err
+		}
+		return platform.Change{Detail: "stop; " + l.inst.Status}, nil
+	}}
+}
+
+// startStep is the step that starts the instance of l again after such a
+// change; state says what it has when the start fails.
+func startStep(rt *app.Runtime, l *locatedInstance, timeout time.Duration, state string) platform.Step {
+	return platform.Step{Resource: l.resource() + "/start", Action: platform.Updated, Desc: "start", Apply: func(ctx context.Context) (platform.Change, error) {
+		if err := startAndWait(ctx, rt, l, timeout, state); err != nil {
+			return platform.Change{}, err
+		}
+		return platform.Change{Detail: "start; RUNNING"}, nil
+	}}
+}
+
+// noteStaysStopped says that a change leaves the instance stopped.
+func noteStaysStopped(rt *app.Runtime, l *locatedInstance) {
+	rt.Infof("note: instance %s stays stopped (pass --start to start it, or `polyctl gcp compute instance start %s`)", l.name(), l.name())
+}
+
+// noteIPChanges warns about the IPs the instance of l has after a stop
+// and a start that differ from those it had (origInt, origExt).
+func noteIPChanges(rt *app.Runtime, l *locatedInstance, origInt, origExt string) {
+	newInt, newExt := ips(l.inst)
+	if origExt != "" && newExt != origExt {
+		rt.Infof("warning: IP changed: %s -> %s (external); update the DNS records and allow lists that use it", origExt, orNone(newExt))
+	}
+	if origInt != "" && newInt != origInt {
+		rt.Infof("warning: IP changed: %s -> %s (internal)", origInt, orNone(newInt))
+	}
+}
+
+// waitPortAfter is --wait-port at the end of a change: it waits until the
+// port of the running instance of l accepts connections (none: port 0).
+func waitPortAfter(ctx context.Context, rt *app.Runtime, l *locatedInstance, port int) error {
+	if port == 0 {
+		return nil
+	}
+	if l.inst.Status != statusRunning {
+		rt.Infof("note: --wait-port %d skipped: instance %s is %s", port, l.name(), l.inst.Status)
+		return nil
+	}
+	internal, external := ips(l.inst)
+	addr, err := waitPort(ctx, l.name(), port, internal, external)
+	if err != nil {
+		return err
+	}
+	rt.Infof("port %d of %s accepts connections", port, addr)
+	return nil
 }
 
 func computeResizeCmd(rt *app.Runtime) *cobra.Command {
@@ -167,25 +284,7 @@ is stopped, changed and started again: a few minutes of downtime.`,
 			}
 			name := l.name()
 			if !stopped(orig) {
-				plan.Add(platform.Step{Resource: l.resource() + "/stop", Action: platform.Updated, Desc: "stop", Apply: func(ctx context.Context) (platform.Change, error) {
-					if orig != statusStopping {
-						wctx, cancel, conv := deadline(ctx, timeout, l.resource(), "stopped")
-						err := l.c.stopInstance(wctx, l.zone, name)
-						cancel()
-						if err != nil {
-							return platform.Change{}, conv(err)
-						}
-					}
-					in, err := l.c.waitStatus(ctx, l.zone, name, statusTerminated, timeout)
-					if in != nil {
-						l.inst = in
-						storeInstance(ctx, rt, l.c, l.profile, in)
-					}
-					if err != nil {
-						return platform.Change{}, err
-					}
-					return platform.Change{Detail: "stop; " + in.Status}, nil
-				}})
+				plan.Add(stopStep(rt, l, orig, timeout, nil))
 			}
 			plan.Add(platform.Step{Resource: l.resource() + "/machine-type", Action: platform.Updated, Desc: cur + " -> " + typeDesc, Apply: func(ctx context.Context) (platform.Change, error) {
 				wctx, cancel, conv := deadline(ctx, timeout, l.resource(), "machine type "+typ)
@@ -200,25 +299,9 @@ is stopped, changed and started again: a few minutes of downtime.`,
 				wantStart = start
 			}
 			if wantStart {
-				plan.Add(platform.Step{Resource: l.resource() + "/start", Action: platform.Updated, Desc: "start", Apply: func(ctx context.Context) (platform.Change, error) {
-					wctx, cancel, conv := deadline(ctx, timeout, l.resource(), "started")
-					err := l.c.startInstance(wctx, l.zone, name)
-					cancel()
-					if err != nil {
-						return platform.Change{}, fmt.Errorf("instance %s is stopped with machine type %s: %w", name, typ, conv(err))
-					}
-					in, err := l.c.waitStatus(ctx, l.zone, name, statusRunning, timeout)
-					if in != nil {
-						l.inst = in
-						storeInstance(ctx, rt, l.c, l.profile, in)
-					}
-					if err != nil {
-						return platform.Change{}, err
-					}
-					return platform.Change{Detail: "start; RUNNING"}, nil
-				}})
+				plan.Add(startStep(rt, l, timeout, "with machine type "+typ))
 			} else {
-				rt.Infof("note: instance %s stays stopped (pass --start to start it, or `polyctl gcp compute instance start %s`)", name, name)
+				noteStaysStopped(rt, l)
 			}
 			if orig == statusRunning && !rt.DryRun() {
 				ok, err := rt.Confirm(ctx, fmt.Sprintf("Stop instance %s to change its machine type from %s to %s? It is unavailable until it runs again.", l.label(), cur, typ), false)
@@ -234,26 +317,9 @@ is stopped, changed and started again: a few minutes of downtime.`,
 				return err
 			}
 			l.reread(ctx, rt)
-			newInt, newExt := ips(l.inst)
-			if origExt != "" && newExt != origExt {
-				rt.Infof("warning: IP changed: %s -> %s (external); update the DNS records and allow lists that use it", origExt, orNone(newExt))
-			}
-			if origInt != "" && newInt != origInt {
-				rt.Infof("warning: IP changed: %s -> %s (internal)", origInt, orNone(newInt))
-			}
+			noteIPChanges(rt, l, origInt, origExt)
 			rt.Infof("instance %s resized %s -> %s%s (%s, after %s)", name, cur, typ, rt.Via(target), l.inst.Status, time.Since(began).Round(time.Second))
-			if port > 0 {
-				if l.inst.Status != statusRunning {
-					rt.Infof("note: --wait-port %d skipped: instance %s is %s", port, name, l.inst.Status)
-					return nil
-				}
-				addr, err := waitPort(ctx, name, port, newInt, newExt)
-				if err != nil {
-					return err
-				}
-				rt.Infof("port %d of %s accepts connections", port, addr)
-			}
-			return nil
+			return waitPortAfter(ctx, rt, l, port)
 		},
 	}
 	cmd.Flags().StringVar(&typ, "machine-type", "", "new machine type such as e2-standard-8, or a size such as 4H8G")

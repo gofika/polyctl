@@ -842,38 +842,12 @@ func (r *reinstall) deleteOldStep() platform.Step {
 // stop stops the instance (status is its status as known: a stopping one
 // is only waited for) and waits until it is TERMINATED.
 func (r *reinstall) stop(ctx context.Context, status string) error {
-	l := r.l
-	if status != statusStopping {
-		wctx, cancel, conv := deadline(ctx, r.o.timeout, l.resource(), "stopped")
-		err := l.c.stopInstance(wctx, l.zone, l.name())
-		cancel()
-		if err != nil {
-			return conv(err)
-		}
-	}
-	in, err := l.c.waitStatus(ctx, l.zone, l.name(), statusTerminated, r.o.timeout)
-	if in != nil {
-		l.inst = in
-		storeInstance(ctx, r.rt, l.c, l.profile, in)
-	}
-	return err
+	return stopAndWait(ctx, r.rt, r.l, status, r.o.timeout)
 }
 
 // startInstance starts the instance and waits until it is RUNNING.
 func (r *reinstall) startInstance(ctx context.Context) error {
-	l := r.l
-	wctx, cancel, conv := deadline(ctx, r.o.timeout, l.resource(), "started")
-	err := l.c.startInstance(wctx, l.zone, l.name())
-	cancel()
-	if err != nil {
-		return conv(err)
-	}
-	in, err := l.c.waitStatus(ctx, l.zone, l.name(), statusRunning, r.o.timeout)
-	if in != nil {
-		l.inst = in
-		storeInstance(ctx, r.rt, l.c, l.profile, in)
-	}
-	return err
+	return startAndWait(ctx, r.rt, r.l, r.o.timeout, "")
 }
 
 // osText names what the reinstall installs: "debian 13
@@ -999,17 +973,8 @@ func (r *reinstall) run(ctx context.Context) error {
 		return err
 	}
 	r.report(ctx, began)
-	if r.o.port > 0 {
-		if l.inst.Status != statusRunning {
-			rt.Infof("note: --wait-port %d skipped: instance %s is %s", r.o.port, l.name(), l.inst.Status)
-			return err
-		}
-		internal, external := ips(l.inst)
-		addr, perr := waitPort(ctx, l.name(), r.o.port, internal, external)
-		if perr != nil {
-			return errors.Join(err, perr)
-		}
-		rt.Infof("port %d of %s accepts connections", r.o.port, addr)
+	if perr := waitPortAfter(ctx, rt, l, r.o.port); perr != nil {
+		return errors.Join(err, perr)
 	}
 	return err
 }
