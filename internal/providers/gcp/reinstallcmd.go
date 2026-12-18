@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path"
 	"slices"
 	"sort"
@@ -44,7 +45,7 @@ type reinstallOptions struct {
 	zone, osName, osVersion, image, diskType, bootDiskName, scriptFile, sshUser string
 	sshKeys, sshKeyFiles                                                        []string
 	bootDiskSize                                                                int64
-	snapshot, detachData, deleteOld, promoteIPs, start, learn                   bool
+	snapshot, detachData, deleteOld, promoteIPs, start, learn, keepHostKeys     bool
 	port                                                                        int
 	timeout                                                                     time.Duration
 	script                                                                      *metadataPair
@@ -68,6 +69,8 @@ first boot of the new system becomes its baseline.`,
     deletes it once the instance runs, after a snapshot of it.
   - --detach-data-disks detaches the other disks and keeps them.
   - The Windows items of the metadata go once the new system runs.
+  - The host keys of the old system leave known_hosts (--keep-host-keys
+    keeps them).
   - If a step fails, the instance gets its old disks back and runs again.`,
 			`On a terminal:
   A missing --os is chosen from a list. A temporary external IP is
@@ -108,6 +111,7 @@ first boot of the new system becomes its baseline.`,
 	f.BoolVar(&o.start, "start", false, "start the instance after the reinstall; --start=false leaves a running one stopped")
 	f.IntVar(&o.port, "wait-port", 0, "after the start, wait until this TCP port accepts connections (22 for SSH)")
 	f.BoolVar(&o.learn, "learn-integrity-policy", true, "with integrity monitoring, learn the baseline from the first boot of the new system")
+	f.BoolVar(&o.keepHostKeys, "keep-host-keys", false, "leave the host keys of the old system in known_hosts")
 	f.StringVar(&o.zone, "zone", "", instanceZoneFlag)
 	f.DurationVar(&o.timeout, "timeout", app.DefaultWaitTimeout, stepTimeoutFlag+"; snapshots get at least 30m")
 	_ = cmd.MarkFlagFilename("ssh-key-file", "pub")
@@ -224,7 +228,9 @@ type reinstall struct {
 	keys    []sshKey
 	before  map[string]*string
 	cleanup []string
-	plan    platform.Plan
+	// hostKeys are the entries of known_hosts the reinstall removes.
+	hostKeys []*hostKeyRemoval
+	plan     platform.Plan
 	// inserting says the new disk was asked for, created that it exists,
 	// began that a step changed the instance, swapped that it runs (or is
 	// ready to run) from the new disk, deleted that the old boot disk is
@@ -583,8 +589,50 @@ func (r *reinstall) build(ctx context.Context, cmd *cobra.Command) error {
 	for _, ad := range r.detach {
 		r.plan.Add(r.labelStep(lastSegment(ad.Source), detachedLabel))
 	}
+	if !o.keepHostKeys {
+		if err := r.hostKeySteps(ctx); err != nil {
+			return err
+		}
+	}
 	if r.watch != nil {
 		r.plan.Add(learnStep(r.rt, l, r.watch, o.port, o.timeout))
+	}
+	return nil
+}
+
+// hostKeySteps plan the removal of the host keys of the old system from
+// known_hosts (oldHostKeys), once the instance runs from the new disk; a
+// removal that fails is a warning. When polyctl cannot look for them, a
+// warning names the commands that remove them; without ssh and without
+// ~/.ssh/known_hosts there is nothing to look for.
+func (r *reinstall) hostKeySteps(ctx context.Context) error {
+	rt, l := r.rt, r.l
+	rms, err := oldHostKeys(ctx, rt, l.inst, nil)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var missing *toolMissingError
+		if errors.As(err, &missing) {
+			if _, serr := os.Stat(platform.ExpandHome("~/.ssh/known_hosts")); serr != nil {
+				return nil
+			}
+		}
+		rt.Infof("warning: cannot look for the host keys of the old system in known_hosts (%v): remove them by hand (`%s`)", err, hostKeyCommands(l.inst))
+		return nil
+	}
+	r.hostKeys = rms
+	for _, rm := range rms {
+		r.plan.Add(platform.Step{Resource: "known-host/" + rm.name, Action: platform.Deleted, Desc: rm.detail(), Apply: func(ctx context.Context) (platform.Change, error) {
+			if err := rm.apply(ctx); err != nil {
+				if errors.Is(err, context.Canceled) {
+					return platform.Change{}, err
+				}
+				rt.Infof("warning: %s stays in %s: %v", rm.what(), app.HomeRelative(rm.file), err)
+				return platform.Change{Action: platform.Skipped, Detail: "not removed: " + err.Error()}, nil
+			}
+			return platform.Change{}, nil
+		}})
 	}
 	return nil
 }
@@ -926,6 +974,18 @@ func (r *reinstall) summary() {
 	case shieldedOf(l.inst).integrity && r.start:
 		rt.Infof("  integrity      the baseline of the old system stays (--learn-integrity-policy=false)")
 	}
+	if len(r.hostKeys) > 0 {
+		var names, files []string
+		for _, rm := range r.hostKeys {
+			if !slices.Contains(names, rm.name) {
+				names = append(names, rm.name)
+			}
+			if f := app.HomeRelative(rm.file); !slices.Contains(files, f) {
+				files = append(files, f)
+			}
+		}
+		rt.Infof("  host keys      the old ones of %s leave %s", strings.Join(names, ", "), strings.Join(files, ", "))
+	}
 }
 
 // snapNote says the snapshot of a disk is taken first.
@@ -1109,16 +1169,6 @@ func (r *reinstall) report(ctx context.Context, began time.Time) {
 		}
 		rt.Infof("note: instance %s monitors its boot integrity (Shielded VM): the boots of the new system fail the baseline of the old one until it learns one, %s: %s",
 			l.name(), when, learnLater(l))
-	}
-	if !r.wasWindows {
-		// instance ssh keeps the host key under compute.<id>.
-		var drop []string
-		for _, h := range []string{external, internal, "compute." + strconv.FormatUint(l.inst.Id, 10)} {
-			if h != "" {
-				drop = append(drop, "ssh-keygen -R "+h)
-			}
-		}
-		rt.Infof("note: the new system has new SSH host keys: drop the old ones from ~/.ssh/known_hosts (`%s`)", strings.Join(drop, "; "))
 	}
 }
 

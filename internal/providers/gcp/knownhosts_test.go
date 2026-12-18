@@ -279,6 +279,148 @@ func TestOldHostKeysSSHKeygen(t *testing.T) {
 	}
 }
 
+// hostKeysHome is a home with ~/.ssh/known_hosts and known_hosts2 holding
+// the host keys of lua-work as reinstallHarness has it: compute.<id>, the
+// external IP and the internal IP with its key (removed), and the internal
+// IP with another key in known_hosts2 (a warning); the system's file
+// holds compute.<id>. It returns the fake, the files and the text of the
+// key.
+func hostKeysHome(t *testing.T, h *gcpHarness) (f *fakeOpenSSH, user, user2, global, text string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	id := strconv.FormatUint(h.gce.instance("us-central1-a", "lua-work").Id, 10)
+	k1, text := hostKey(t)
+	k2, _ := hostKey(t)
+	user, user2 = filepath.Join(home, ".ssh", "known_hosts"), filepath.Join(home, ".ssh", "known_hosts2")
+	global = filepath.Join(t.TempDir(), "ssh_known_hosts")
+	writeLines(t, user, "compute."+id+" "+k1, "203.0.113.3 "+k1, "10.128.0.3 "+k1, "other.host "+k2, "@cert-authority compute."+id+" "+k2)
+	writeLines(t, user2, "10.128.0.3 "+k2)
+	writeLines(t, global, "compute."+id+" "+k1)
+	return newFakeOpenSSH(t, []string{user, user2}, []string{global}), user, user2, global, text
+}
+
+func knownHostRows(rep []string) []string {
+	return slices.DeleteFunc(rep, func(r string) bool { return !strings.HasPrefix(r, "known-host/") })
+}
+
+// After the swap the reinstall removes the old host keys of the instance:
+// a dry run lists them, --keep-host-keys leaves them, and one that cannot
+// be removed is a warning.
+func TestReinstallHostKeys(t *testing.T) {
+	h := reinstallHarness(t, app.Flags{})
+	f, user, user2, global, text := hostKeysHome(t, h)
+	id := strconv.FormatUint(h.gce.instance("us-central1-a", "lua-work").Id, 10)
+	before := readLines(t, user)
+
+	if err := h.runDry("compute", "instance", "reinstall", "lua-work", "--os", "debian"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	want := []string{
+		"known-host/compute." + id + " would_delete ~/.ssh/known_hosts: line 1 " + text,
+		"known-host/203.0.113.3 would_delete ~/.ssh/known_hosts: line 2 " + text,
+		"known-host/10.128.0.3 would_delete ~/.ssh/known_hosts: line 3 " + text,
+	}
+	if got := knownHostRows(rows(h.report())); !slices.Equal(got, want) {
+		t.Errorf("dry run rows:\n%s", strings.Join(got, "\n"))
+	}
+	if got := readLines(t, user); !slices.Equal(got, before) || len(f.keygenCalls("-R")) != 0 {
+		t.Errorf("a dry run changed known_hosts: %q, -R %q", got, f.keygenCalls("-R"))
+	}
+	errOut := h.stderr.String()
+	for _, s := range []string{
+		"  host keys      the old ones of compute." + id + ", 203.0.113.3, 10.128.0.3 leave ~/.ssh/known_hosts",
+		"warning: ~/.ssh/known_hosts2 keeps the host key of 10.128.0.3 (line 1 ED25519 ",
+		"): it is the internal IP of instance lua-work, but its key is not one of compute." + id + " or 203.0.113.3, so it may be another machine's; `ssh-keygen -R 10.128.0.3 -f ",
+		"warning: the system file " + global + " keeps the host key of compute." + id + " (line 1 " + text + ")",
+	} {
+		if !strings.Contains(errOut, s) {
+			t.Errorf("stderr lacks %q:\n%s", s, errOut)
+		}
+	}
+
+	if err := h.run("compute", "instance", "reinstall", "lua-work", "--os", "debian", "--yes"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	for i := range want {
+		want[i] = strings.Replace(want[i], " would_delete ", " deleted ", 1)
+	}
+	if got := knownHostRows(rows(h.report())); !slices.Equal(got, want) {
+		t.Errorf("rows:\n%s", strings.Join(got, "\n"))
+	}
+	if got := readLines(t, user); !slices.Equal(got, before[3:]) {
+		t.Errorf("known_hosts:\n%s", strings.Join(got, "\n"))
+	}
+	if got := readLines(t, user2); len(got) != 1 {
+		t.Errorf("known_hosts2: %q", got)
+	}
+	if want := []string{"compute." + id + " known_hosts", "203.0.113.3 known_hosts", "10.128.0.3 known_hosts"}; !slices.Equal(f.keygenCalls("-R"), want) {
+		t.Errorf("ssh-keygen -R %q", f.keygenCalls("-R"))
+	}
+	if strings.Contains(h.stderr.String(), "note: the new system has new SSH host keys") {
+		t.Errorf("stderr:\n%s", h.stderr.String())
+	}
+}
+
+func TestReinstallHostKeysKept(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		setup func(f *fakeOpenSSH, user string)
+		rows  []string
+		note  string
+	}{
+		{name: "--keep-host-keys", args: []string{"--keep-host-keys"}},
+		{name: "a removal fails", setup: func(f *fakeOpenSSH, user string) { f.fail["ssh-keygen -R"] = "mkstemp: Permission denied" },
+			rows: []string{"skipped not removed: ssh-keygen -R compute.", "skipped not removed: ssh-keygen -R 203.0.113.3", "skipped not removed: ssh-keygen -R 10.128.0.3"},
+			note: "warning: the host key of 203.0.113.3 stays in ~/.ssh/known_hosts: ssh-keygen -R 203.0.113.3 -f "},
+		{name: "ssh -G fails", setup: func(f *fakeOpenSSH, user string) {
+			f.fail["ssh -G"] = "/home/u/.ssh/config line 3: Bad configuration option: foo"
+		},
+			note: "warning: cannot look for the host keys of the old system in known_hosts (ssh -G -- compute."},
+		{name: "no OpenSSH", setup: func(f *fakeOpenSSH, user string) {
+			runSSHTool = func(ctx context.Context, name string, args ...string) (string, string, int, error) {
+				return "", "", 0, &toolMissingError{name: name}
+			}
+		}, note: "(ssh is not installed (not found on PATH): install the OpenSSH client): remove them by hand (`ssh-keygen -R compute."},
+		{name: "no OpenSSH, no known_hosts", setup: func(f *fakeOpenSSH, user string) {
+			runSSHTool = func(ctx context.Context, name string, args ...string) (string, string, int, error) {
+				return "", "", 0, &toolMissingError{name: name}
+			}
+			_ = os.Remove(user)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := reinstallHarness(t, app.Flags{})
+			f, user, _, _, _ := hostKeysHome(t, h)
+			if tc.setup != nil {
+				tc.setup(f, user)
+			}
+			args := append([]string{"compute", "instance", "reinstall", "lua-work", "--os", "debian", "--yes"}, tc.args...)
+			if err := h.run(args...); err != nil {
+				t.Fatalf("%v\n%s", err, h.stderr.String())
+			}
+			got := knownHostRows(rows(h.report()))
+			if len(got) != len(tc.rows) {
+				t.Fatalf("rows:\n%s", strings.Join(got, "\n"))
+			}
+			for i, r := range tc.rows {
+				if !strings.Contains(got[i], r) {
+					t.Errorf("row %q lacks %q", got[i], r)
+				}
+			}
+			errOut := h.stderr.String()
+			if tc.note != "" && !strings.Contains(errOut, tc.note) || tc.note == "" && strings.Contains(errOut, "known_hosts") {
+				t.Errorf("stderr, want %q:\n%s", tc.note, errOut)
+			}
+			if tc.name == "--keep-host-keys" && len(f.calls) != 0 {
+				t.Errorf("--keep-host-keys looked: %q", f.calls)
+			}
+		})
+	}
+}
+
 // --forget-host-key removes the host keys of the instance before ssh runs,
 // with the options of ssh given to ssh -G; a dry run names them, and a
 // removal that fails ends the run before ssh.
