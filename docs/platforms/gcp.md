@@ -143,7 +143,7 @@ gcp compute instance delete <name|id> [--zone <z>] [--release-ips] [--wait] [--t
 gcp compute instance resize <name|id> --machine-type <type|size> [--zone <z>] [--start[=false]] [--wait-port <n>] [--timeout 10m]
 gcp compute instance reinstall <name|id> (--os <os> [--os-version <v>] | --image <path>) [--boot-disk-size <GB>] [--disk-type <type>] [--snapshot] [--detach-data-disks] [--delete-old-boot-disk] [--promote-ips[=false]] [--startup-script-file <f>] [--ssh-key-file <f>] [--zone <z>] [--yes]
 gcp compute instance reboot <name|id|ip> [--zone <z>] [--wait] [--timeout 3m]
-gcp compute instance update <name|id> --ip-forward[=false] [--zone <z>]
+gcp compute instance update <name|id> [--ip-forward[=false]] [--secure-boot[=false]] [--vtpm[=false]] [--integrity-monitoring[=false]] [--learn-integrity-policy] [--start[=false]] [--wait-port <n>] [--zone <z>] [--yes]
 gcp compute instance password <name|id> [--zone <z>] [--reset [--user <name>] [--password-timeout 10m]]
 gcp compute instance ssh-key list|add|remove <name|id> ...     # see Instances
 gcp compute instance access <name|id> [--ip <addr>] [--zone <z>]
@@ -212,7 +212,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 - Not found is exit code 4.
 - `reboot` also takes an internal or external IP.
 
-### get, start, stop, reboot, update
+### get, start, stop, reboot
 
 - `get` shows an instance in any status, read live:
   - **System**: `system` is the system of the boot disk as [disk get](#disks-and-snapshots) names it (`windows` for a Windows license, else `debian`, `ubuntu`, ... from the licenses or the image, else empty), with `source_image`, `licenses` and `guest_os_features` of the boot disk.
@@ -221,7 +221,23 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 - `--field <name>` prints one field of `-o json` for scripts, raw: a list comma-separated, `labels` as `key=value` pairs, a bool `true` or `false`; `disks` and `network_interfaces` are not fields. The names `external-ip`, `internal-ip` and `machine-type` work too. A field that is empty is exit code 1 with empty stdout and the reason on stderr, as `--field external_ip` on an instance without an external IP, or `--field external_ip_address` when that IP is ephemeral. A field that needs the addresses (`*_ip_type`, `*_ip_address`) or the boot disk (`source_image`) and cannot read them fails with that error (exit code 3 for a missing permission).
 - `start` / `stop`: an instance already in that state is `unchanged`. `stop` asks for confirmation. A stopped instance loses its ephemeral external IP; a static address stays bound. `--wait` waits for the operation (`--timeout`), and `start --wait` prints the addresses. On a terminal, without `<name|id>`, `start` offers the stopped instances and `stop` the running ones.
 - `reboot` is a hard reset (like `gcloud compute instances reset`): no graceful OS shutdown, addresses kept; the instance stays `RUNNING` and is never stopped and started. The instance must be `RUNNING` (otherwise exit code 1). Asks for confirmation. An IP that instances of several projects share is ambiguous, like a name. `--wait` waits for the reset (`--timeout`, default `3m`).
-- `update --ip-forward[=false]` switches IP forwarding (`canIpForward`) in place on a running or stopped instance, without a restart: the instance is sent back whole with that field changed, allowing at most a refresh. A value that is already set is `unchanged`. Without the flag it is exit code 2 in the non-interactive flow; on a terminal on or off is asked, the current value marked.
+
+### update
+
+```sh
+polyctl gcp compute instance update web-1 --ip-forward
+polyctl gcp compute instance update lua-work --secure-boot --learn-integrity-policy --yes
+polyctl gcp compute instance update lua-work --learn-integrity-policy
+```
+
+- `--ip-forward[=false]` switches IP forwarding (`canIpForward`) in place on a running or stopped instance, without a restart: the instance is sent back whole with that field changed, allowing at most a refresh.
+- `--secure-boot`, `--vtpm` and `--integrity-monitoring`, each with `=false` to switch it off, set the Shielded VM options (`updateShieldedInstanceConfig`, all three sent). Compute Engine changes them only on a stopped instance, so they go as for [resize](#resize): a running instance has its temporary IPs made static, is stopped (confirmed; `--yes` in scripts), changed and started again; a stopped one stays stopped. `--start` starts the instance at the end, `--start=false` leaves a running one stopped. If the change fails, the instance stays stopped with its old options.
+- Integrity monitoring checks the measurements of the vTPM: `--vtpm=false` switches it off too, with a note. `--vtpm=false --integrity-monitoring` is exit code 2, and so is `--integrity-monitoring` on an instance whose vTPM is off, unless `--vtpm` comes with it.
+- `--learn-integrity-policy` makes the measurements of the last boot the baseline integrity monitoring compares each boot with (`setShieldedInstanceIntegrityPolicy`), as after a new kernel or boot loader. A running instance that is not restarted learns it at once. After a start by the same command, polyctl first waits until the system has finished that boot, up to `--timeout`: until serial port 1 shows a login prompt, systemd reaching the multi-user target or the guest agent starting (`GCE Agent Started`, Windows too), or until the port of `--wait-port` accepts connections. Only output written after the start counts: polyctl notes where the console stands before the stop, and for an instance that was stopped, what the console holds at the first read after the start is left out. When it cannot tell (the end of the boot does not show, or three reads of the console in a row fail), the row is `skipped`, a note names the command that learns it, and the exit code is 0.
+- On a stopped instance `--learn-integrity-policy` needs `--start` (exit code 1 without it); with `--start=false`, `--integrity-monitoring=false` or `--vtpm=false` it is exit code 2. Without integrity monitoring the row is `skipped`.
+- A value that is set already is `unchanged`; `--learn-integrity-policy=false` does nothing. Without an option flag it is exit code 2 in scripts; on a terminal you choose the option from a list, then on or off, the current value marked.
+- `--wait-port <n>` then waits until that TCP port accepts connections, as for resize.
+- IAM: `compute.instances.update` for IP forwarding; `compute.instances.updateShieldedInstanceConfig` and the permissions of `stop`, `start` and [address promote](#address-promote) for the Shielded VM options; `compute.instances.setShieldedInstanceIntegrityPolicy` for the baseline, and `compute.instances.getSerialPortOutput` to follow a boot.
 
 ### create
 
