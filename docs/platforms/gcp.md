@@ -147,6 +147,7 @@ gcp compute instance update <name|id> --ip-forward[=false] [--zone <z>]
 gcp compute instance password <name|id> [--zone <z>] [--reset [--user <name>] [--password-timeout 10m]]
 gcp compute instance ssh-key list|add|remove <name|id> ...     # see Instances
 gcp compute instance access <name|id> [--ip <addr>] [--zone <z>]
+gcp compute instance firewall <name|id> [--port <proto:port>] [--direction ingress|egress] [--zone <z>]
 gcp compute instance attach-disk <name|id> <disk> [--boot] [--auto-delete[=false]] [--device-name <name>] [--zone <z>]
 gcp compute instance detach-disk <name|id> <disk|device> [--zone <z>] [--yes]
 gcp compute instance metadata list <name|id> | get <name|id> <key> [--zone <z>]
@@ -279,6 +280,32 @@ Notes:
 ### access
 
 `access <name|id>` `[--ip <addr>]` (shared behaviour in [Opening the login port](../instances.md#opening-the-login-port)) opens SSH (Windows: RDP) of an existing instance to this machine's public IPv4 address: the bastion rule of the instance's network (as in [create](#create)) gets this machine's entry, and the instance gets its network tag next to its other tags (`setInstanceTags` with the tags' fingerprint, read again and retried once when they changed meanwhile; the instance may be stopped). An IPv6 `--ip` is exit code 2: the rule takes IPv4 ranges only. An instance with 64 network tags already is exit code 1 before anything changes. IAM: as for create, plus `compute.instances.setTags`.
+
+### firewall
+
+```sh
+polyctl gcp compute instance firewall lua-work --port tcp:10800
+polyctl gcp compute instance firewall web-1 --port 25 --direction egress
+```
+
+`firewall <name|id>` lists the firewall rules that apply to each network interface of the instance (`instances.getEffectiveFirewalls`), in the order Google Cloud evaluates them:
+
+1. the hierarchical firewall policies: the organization's, then the folders' from the top down;
+2. the system firewall policies, global then regional;
+3. the VPC firewall rules of the interface's network that target every instance, a network tag of the instance or its service account: the lowest priority number first, and at the same priority a deny before an allow;
+4. the global, then the regional network firewall policies of the network. They come before the VPC firewall rules when the network's `networkFirewallPolicyEnforcementOrder` is `BEFORE_CLASSIC_FIREWALL`; a network polyctl cannot read is taken to have the default, `AFTER_CLASSIC_FIREWALL`, with a note;
+5. the implied rules (priority 65535): deny ingress, allow egress.
+
+Within a policy the matching rule with the lowest priority number decides: `allow` and `deny` end the evaluation, `goto_next` goes on to the next stage, and so does a policy without a matching rule. Policy rules for load balancers (`targetType` other than `INSTANCES`) and rules whose target secure tags are all `INEFFECTIVE` are left out. TARGET says why a rule applies: all instances, the tag, the service account, the secure tag, or the networks of a hierarchical rule.
+
+- `--direction` is `ingress` (the default: traffic to the instance, the rules list its sources) or `egress` (traffic it sends, the rules list its destinations).
+- `--port` takes one port: `tcp:10800`, `udp:53`, `sctp:9`, a TCP port or alias (`443`, `ssh`), or `icmp`. Only the rules whose protocols match it are listed, and the verdict follows the table: the address ranges the traffic is allowed from and denied from (to, for egress). The action of most addresses is said once, as "every other IPv4 address"; in `-o json` it is the range `0.0.0.0/0` (`::/0`), and an address in two ranges gets the action of the longer prefix. Addresses that `apply_security_profile_group` sends to layer 7 inspection are listed as inspected. IPv6 is evaluated for an interface that has IPv6.
+- A partial verdict: a rule that matches the other end by what polyctl cannot turn into addresses (the network tags and service accounts of other instances, FQDNs, regions, threat intelligence lists, address groups, secure tags) is counted as not matching it, and a rule with conditions polyctl does not check (the destination ranges of an ingress rule, source network types) as not matching at all. Each such rule that comes before the decision for some address is named in a note, and the verdict is marked partial.
+- Disabled rules are listed apart and play no part in the verdict.
+- Without the permission `compute.instances.getEffectiveFirewalls`, the VPC firewall rules of the network (`firewalls.list` in the network's project) are shown alone: a warning, or a note of the verdict, says the firewall policies were not read, and `policies_read` is `false`.
+- Egress to TCP port 25 gets a note: Google Cloud blocks it to external IP addresses whatever the rules allow.
+- `-o json` prints one object: `instance`, `zone`, `project`, `profile`, `direction`, `port` and `interfaces`. Each interface has `name`, `network`, `internal_ip`, `external_ip`, `enforcement_order` (when network firewall policies apply), `policies_read`, `rules` and `disabled`, each rule with `stage`, `policy`, `name`, `priority`, `action`, `protocols`, `sources` or `destinations`, `conditions` and `target`; with `--port`, the `verdict` (`allowed`, `denied`, `inspected`, `partial`, `notes`). The exit code is 0 whatever the verdict.
+- IAM: `compute.instances.getEffectiveFirewalls` (else `compute.firewalls.list`), and `compute.networks.get` when network firewall policies apply.
 
 ### attach-disk, detach-disk
 

@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -207,4 +208,33 @@ func (f *fakeCompute) firewallWrites() []string {
 		}
 	}
 	return out
+}
+
+// handleEffectiveFirewalls answers instances.getEffectiveFirewalls: every
+// VPC firewall rule of the network of the interface, and the policies of
+// f.policies.
+func (f *fakeCompute) handleEffectiveFirewalls(w http.ResponseWriter, r *http.Request, project string, in *compute.Instance) {
+	want := r.URL.Query().Get("networkInterface")
+	var nic *compute.NetworkInterface
+	for i, n := range in.NetworkInterfaces {
+		if nicName(n, i) == want {
+			nic = n
+		}
+	}
+	if nic == nil {
+		apiError(w, fakeErr{400, "invalid", "Invalid value for field 'networkInterface': '" + want + "'."})
+		return
+	}
+	resp := &compute.InstancesGetEffectiveFirewallsResponse{FirewallPolicys: f.policies[project+"/"+in.Name]}
+	var keys []string
+	for k, fw := range f.firewalls {
+		if strings.HasPrefix(k, cmp.Or(projectOfURL(nic.Network), project)+"/") && lastSegment(fw.Network) == lastSegment(nic.Network) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		resp.Firewalls = append(resp.Firewalls, f.firewalls[k])
+	}
+	writeJSONStatus(w, 200, resp)
 }
