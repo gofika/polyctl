@@ -297,6 +297,29 @@ func walkScopes[T any](ctx context.Context, rt *app.Runtime, plural string, read
 	return hits, searched, m.first, nil
 }
 
+// unreached collects the scopes (regions, zones) the aggregated lists of a
+// walk over scopes could not reach, warning of each. A lookup that finds
+// nothing cannot tell then whether what it looks for is in one of them.
+type unreached []string
+
+// add warns of the scopes of sc that unreachable names, and keeps them.
+func (u *unreached) add(rt *app.Runtime, sc scope, unreachable []string) {
+	if len(unreachable) == 0 {
+		return
+	}
+	rt.Infof("warning: %s: unreachable scopes: %s", sc, strings.Join(unreachable, ", "))
+	*u = append(*u, strings.Join(unreachable, ", ")+" of "+sc.String())
+}
+
+// err is why a lookup that found nothing cannot tell where to look, nil
+// when every scope was read.
+func (u unreached) err() error {
+	if len(u) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s could not be reached", strings.Join(u, "; "))
+}
+
 // flushScopes tells, once per account, the projects a walk over scopes
 // skipped because an API is not enabled in them (noteOff).
 func flushScopes(scopes []scope) {

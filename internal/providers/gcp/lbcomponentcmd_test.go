@@ -55,3 +55,19 @@ func TestComponentCommands(t *testing.T) {
 		t.Errorf("two regions = %v", err)
 	}
 }
+
+// A lookup that finds nothing while a region could not be read cannot
+// tell where the component is: exit code 1, not 4. What the regions that
+// answered hold is found as before, with a warning.
+func TestComponentLookupUnreachable(t *testing.T) {
+	h := lbHarness(t, app.Flags{})
+	ensureHTTP(t, h)
+	h.gce.unreachable = "regions/europe-west1"
+	err := h.run("compute", "health-check", "get", "nope")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), `cannot tell where health-check "nope" is: regions/europe-west1 of gcp/`) {
+		t.Errorf("unreachable = %v", err)
+	}
+	if err := h.run("compute", "health-check", "get", "check-80"); err != nil || !strings.Contains(h.stderr.String(), "unreachable scopes: regions/europe-west1") {
+		t.Errorf("found = %v\n%s", err, h.stderr.String())
+	}
+}

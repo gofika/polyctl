@@ -152,16 +152,17 @@ type located struct {
 
 // componentsOf lists the components of kind in every enabled project of
 // every selected GCP account (in the project of --project) that fit q
-// (those named name, when it is given), and the scopes searched.
+// (those named name, when it is given), and the scopes searched. A project
+// or a region of one that cannot be read is a warning; when the others
+// hold none, the lookup cannot tell where the component is.
 func componentsOf(ctx context.Context, rt *app.Runtime, kind lbKind, name string, q componentQuery) ([]located, []string, error) {
+	var gaps unreached
 	hits, searched, missed, err := walkScopes(ctx, rt, string(kind)+"s", func(ctx context.Context, c *client, sc scope) ([]located, error) {
 		list, unreachable, err := c.listComponents(ctx, kind)
 		if err != nil {
 			return nil, err
 		}
-		if len(unreachable) > 0 {
-			rt.Infof("warning: %s: unreachable scopes: %s", sc, strings.Join(unreachable, ", "))
-		}
+		gaps.add(rt, sc, unreachable)
 		var out []located
 		for _, x := range list {
 			if (name == "" || x.name == name) && q.fits(x) {
@@ -172,6 +173,9 @@ func componentsOf(ctx context.Context, rt *app.Runtime, kind lbKind, name string
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if missed == nil {
+		missed = gaps.err()
 	}
 	if len(hits) == 0 && missed != nil {
 		if name == "" {

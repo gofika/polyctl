@@ -414,10 +414,12 @@ func matchesAddress(a *compute.Address, ref string, byIP bool) bool {
 // for ""), by name or by IP, in every enabled project of every selected
 // GCP account: in every scope (all), in region, or the global ones (region
 // "" without all), that keep accepts (nil: all). searched names the scopes
-// read. With several scopes, one that cannot be read is a warning; when
-// none of the others holds the address, the lookup cannot tell where it is.
+// read. With several scopes, one that cannot be read (a project, or a
+// region of one) is a warning; when none of the others holds the address,
+// the lookup cannot tell where it is.
 func addressesMatching(ctx context.Context, rt *app.Runtime, ref, region string, all bool, keep func(*compute.Address) bool) ([]locatedAddress, []string, error) {
 	_, byIP := parseIP(ref)
+	var gaps unreached
 	hits, searched, missed, err := walkScopes(ctx, rt, "addresses", func(ctx context.Context, c *client, sc scope) ([]locatedAddress, error) {
 		var list []*compute.Address
 		switch {
@@ -435,9 +437,7 @@ func addressesMatching(ctx context.Context, rt *app.Runtime, ref, region string,
 			if list, unreachable, err = c.allAddresses(ctx); err != nil {
 				return nil, err
 			}
-			if len(unreachable) > 0 {
-				rt.Infof("warning: %s: unreachable scopes: %s", sc, strings.Join(unreachable, ", "))
-			}
+			gaps.add(rt, sc, unreachable)
 		default:
 			var err error
 			if list, err = c.listAddresses(ctx, region); err != nil {
@@ -468,6 +468,9 @@ func addressesMatching(ctx context.Context, rt *app.Runtime, ref, region string,
 		}
 		return a.addr.Name < b.addr.Name
 	})
+	if missed == nil {
+		missed = gaps.err()
+	}
 	if len(hits) == 0 && missed != nil {
 		if ref == "" {
 			return nil, nil, fmt.Errorf("cannot list every static address: %w", missed)

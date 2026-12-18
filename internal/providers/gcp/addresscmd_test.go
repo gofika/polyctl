@@ -381,3 +381,26 @@ func TestAddressListAfterWrites(t *testing.T) {
 		t.Errorf("after delete: cached %v, %+v", cached, got)
 	}
 }
+
+// A lookup in every scope that finds nothing while a region could not be
+// read cannot tell where the address is: exit code 1, not 4, which a
+// script takes for an address that is gone. What the regions that answered
+// hold is found as before, with a warning.
+func TestAddressLookupUnreachable(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	addressFixture(h)
+	h.gce.unreachable = "regions/asia-east2"
+	for _, args := range [][]string{{"get", "spare"}, {"get", "34.96.1.1"}, {"delete", "spare", "--yes"}} {
+		err := h.run(append([]string{"compute", "address"}, args...)...)
+		if exitClass(err) != "general" || err == nil || !strings.HasSuffix(err.Error(), `is: regions/asia-east2 of gcp/lab, project proj could not be reached`) || len(h.gce.writes()) != 0 {
+			t.Errorf("%v = %v", args, err)
+		}
+	}
+	if err := h.run("compute", "address", "get", "old-ip"); err != nil || !strings.Contains(h.stderr.String(), "warning: gcp/lab, project proj: unreachable scopes: regions/asia-east2") {
+		t.Errorf("old-ip = %v\n%s", err, h.stderr.String())
+	}
+	// --region reads the region itself.
+	if err := h.run("compute", "address", "get", "spare", "--region", "asia-east2"); err != nil {
+		t.Errorf("--region = %v", err)
+	}
+}
