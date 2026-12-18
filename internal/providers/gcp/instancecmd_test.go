@@ -140,7 +140,7 @@ func TestInstanceGetDetail(t *testing.T) {
 		d.ExternalIPAddress != "app-prod-pub-ip" || d.NetworkTier != "PREMIUM" {
 		t.Errorf("ips = %+v", d)
 	}
-	if len(d.NetworkInterfaces) != 2 || d.NetworkInterfaces[1] != (instanceNIC{Name: "nic1", Network: "backend", Subnetwork: "backend",
+	if len(d.NetworkInterfaces) != 2 || d.NetworkInterfaces[1] != (instanceNIC{Name: "nic1", Network: "backend", Subnetwork: "backend", StackType: stackIPv4Only,
 		InternalIP: "10.10.0.3", InternalIPType: ipEphemeral, ExternalIP: "198.51.100.7", ExternalIPType: ipEphemeral, NetworkTier: "STANDARD"}) {
 		t.Errorf("interfaces = %+v", d.NetworkInterfaces)
 	}
@@ -214,6 +214,127 @@ func TestInstanceGetDetail(t *testing.T) {
 	d.ExternalIPType, d.ExternalIPAddress = ipStatic, "app-prod-pub-ip"
 	if got := ipText(d.ExternalIP, d.ExternalIPType, d.ExternalIPAddress, d.NetworkTier); got != "203.0.113.10 (static app-prod-pub-ip, premium tier)" {
 		t.Errorf("ipText = %q", got)
+	}
+}
+
+// luaVPN is a dual-stack instance with two interfaces, as app-vpn: nic0
+// with an ephemeral external IPv6, nic1 with static addresses of all
+// three kinds.
+func luaVPN(h *gcpHarness) *compute.Instance {
+	in := h.gce.addInstance("proj", "asia-east2-c", "app-vpn", "10.20.31.44", "203.0.113.99")
+	h.gce.mu.Lock()
+	defer h.gce.mu.Unlock()
+	nic0 := in.NetworkInterfaces[0]
+	nic0.Name, nic0.StackType, nic0.Fingerprint = "nic0", "IPV4_IPV6", "nic0-fp"
+	nic0.Ipv6AccessConfigs = []*compute.AccessConfig{{Name: "external-ipv6", Type: "DIRECT_IPV6", NetworkTier: "PREMIUM",
+		ExternalIpv6: "2001:db8:a0:490:0:2::", ExternalIpv6PrefixLength: 96}}
+	in.NetworkInterfaces = append(in.NetworkInterfaces, &compute.NetworkInterface{Name: "nic1", StackType: "IPV4_IPV6", Fingerprint: "nic1-fp",
+		Network:    apiBase + "projects/proj/global/networks/sub",
+		Subnetwork: apiBase + "projects/proj/regions/asia-east2/subnetworks/sub", NetworkIP: "10.20.112.2",
+		AccessConfigs: []*compute.AccessConfig{{Name: "External NAT", Type: "ONE_TO_ONE_NAT", NatIP: "203.0.113.6", NetworkTier: "PREMIUM"}},
+		Ipv6AccessConfigs: []*compute.AccessConfig{{Name: "external-ipv6", Type: "DIRECT_IPV6", NetworkTier: "PREMIUM",
+			ExternalIpv6: "2001:db8:a1:874::", ExternalIpv6PrefixLength: 96}}})
+	for _, a := range []*compute.Address{
+		{Name: "app-vpn-priv-ip-2", Address: "10.20.112.2", AddressType: addrInternal, Purpose: "GCE_ENDPOINT", IpVersion: "IPV4",
+			Subnetwork: apiBase + "projects/proj/regions/asia-east2/subnetworks/sub"},
+		{Name: "app-vpn-pub-ip2", Address: "203.0.113.6", AddressType: addrExternal, NetworkTier: "PREMIUM", IpVersion: "IPV4"},
+		{Name: "app-vpn-pub-ipv6-2", Address: "2001:db8:a1:874::", PrefixLength: 96, AddressType: addrExternal, NetworkTier: "PREMIUM",
+			IpVersion: "IPV6", Ipv6EndpointType: "VM", Subnetwork: apiBase + "projects/proj/regions/asia-east2/subnetworks/sub"},
+	} {
+		h.gce.addresses["proj/asia-east2/"+a.Name] = a
+	}
+	return in
+}
+
+// get shows the stack type and the IPv6 ranges of each interface, which
+// of them are static, and --field prints them.
+func TestInstanceGetIPv6(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	luaVPN(h)
+	if err := h.run("compute", "instance", "get", "app-vpn"); err != nil {
+		t.Fatal(err)
+	}
+	var d instanceDetail
+	h.jsonOut(&d)
+	if d.StackType != "IPV4_IPV6" || d.ExternalIPv6 != "2001:db8:a0:490:0:2::/96" || d.ExternalIPv6Type != ipEphemeral ||
+		d.ExternalIPv6Address != "" || d.InternalIPv6 != "" || d.InternalIPv6Type != "" {
+		t.Errorf("nic0 ipv6 = %+v", d)
+	}
+	want := instanceNIC{Name: "nic1", Network: "sub", Subnetwork: "sub", StackType: "IPV4_IPV6",
+		InternalIP: "10.20.112.2", InternalIPType: ipStatic, InternalIPAddress: "app-vpn-priv-ip-2",
+		ExternalIP: "203.0.113.6", ExternalIPType: ipStatic, ExternalIPAddress: "app-vpn-pub-ip2", NetworkTier: "PREMIUM",
+		ExternalIPv6: "2001:db8:a1:874::/96", ExternalIPv6Type: ipStatic, ExternalIPv6Address: "app-vpn-pub-ipv6-2"}
+	if len(d.NetworkInterfaces) != 2 || d.NetworkInterfaces[1] != want {
+		t.Errorf("nic1 = %+v", d.NetworkInterfaces)
+	}
+	var rows []string
+	for _, r := range detailGrid(d).Rows {
+		rows = append(rows, strings.Join(r, ": "))
+	}
+	table := strings.Join(rows, "\n")
+	for _, want := range []string{"stack type: IPV4_IPV6", "external ipv6: 2001:db8:a0:490:0:2::/96 (ephemeral)",
+		"nic1: network sub, subnetwork sub, internal ip 10.20.112.2 (static app-vpn-priv-ip-2), external ip 203.0.113.6 (static app-vpn-pub-ip2, premium tier), stack type IPV4_IPV6, external ipv6 2001:db8:a1:874::/96 (static app-vpn-pub-ipv6-2)"} {
+		if !strings.Contains(table, want) {
+			t.Errorf("table lacks %q:\n%s", want, table)
+		}
+	}
+	if strings.Contains(table, "internal ipv6") {
+		t.Errorf("table shows an internal IPv6:\n%s", table)
+	}
+	for field, want := range map[string]string{"stack_type": "IPV4_IPV6", "external_ipv6": "2001:db8:a0:490:0:2::/96", "external_ipv6_type": "ephemeral"} {
+		if err := h.run("compute", "instance", "get", "app-vpn", "--field", field); err != nil || h.stdout.String() != want+"\n" {
+			t.Errorf("--field %s = %q, %v; want %q", field, h.stdout.String(), err, want)
+		}
+	}
+	err := h.run("compute", "instance", "get", "app-vpn", "--field", "external_ipv6_address")
+	if exitClass(err) != "general" || h.stdout.Len() != 0 || !strings.Contains(err.Error(), "2001:db8:a0:490:0:2::/96 is ephemeral") {
+		t.Errorf("--field external_ipv6_address = %v, %q", err, h.stdout.String())
+	}
+	err = h.run("compute", "instance", "get", "app-vpn", "--field", "internal_ipv6")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "no internal IPv6 on nic0 (stack type IPV4_IPV6)") {
+		t.Errorf("--field internal_ipv6 = %v", err)
+	}
+
+	// An instance without IPv6 shows no IPv6 row, and says so for a field.
+	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "203.0.113.10")
+	if err := h.run("compute", "instance", "get", "web-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.jsonOut(&d)
+	if d.StackType != stackIPv4Only || d.ExternalIPv6 != "" {
+		t.Errorf("ipv4 only = %+v", d)
+	}
+	rows = nil
+	for _, r := range detailGrid(d).Rows {
+		rows = append(rows, r[0])
+	}
+	if slices.Contains(rows, "stack type") || slices.Contains(rows, "external ipv6") {
+		t.Errorf("ipv4 only table rows = %v", rows)
+	}
+	err = h.run("compute", "instance", "get", "web-1", "--field", "external_ipv6")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "instance web-1 has no external IPv6 on any network interface") {
+		t.Errorf("--field external_ipv6 of ipv4 only = %v", err)
+	}
+}
+
+func TestSameIP(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"2001:db8:a0:490:0:2::", "2001:db8:a0:490:0:2::/96", true},
+		{"2001:db8:a0:490:0:2::", "2001:db8:a0:490:0:2:0:0", true},
+		{"2001:db8:a0:490:0:2::", "2001:db8:a0:490:0:3::", false},
+		{"203.0.113.6", "203.0.113.6", true},
+		{"203.0.113.6", "::ffff:203.0.113.6", true},
+		{"203.0.113.6", "203.0.113.7", false},
+	} {
+		if got := sameIP(c.a, c.b); got != c.want {
+			t.Errorf("sameIP(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
+	if addressByIP([]*compute.Address{{Name: "blank"}}, "", addrExternal) != nil {
+		t.Error("an empty IP matched an address")
 	}
 }
 

@@ -490,22 +490,62 @@ type instanceDisk struct {
 // instanceNIC is a network interface in the output of `instance get`.
 // An IP type is static (a reserved address, named in the address field)
 // or ephemeral, "" when there is no IP or the addresses cannot be read.
+// The IPv6 addresses are /96 ranges, written with their length
+// ("2001:db8:a0:490:0:2::/96"); StackType is IPV4_ONLY, IPV4_IPV6 or
+// IPV6_ONLY.
 type instanceNIC struct {
-	Name              string `json:"name" yaml:"name"`
-	Network           string `json:"network" yaml:"network"`
-	Subnetwork        string `json:"subnetwork" yaml:"subnetwork"`
-	InternalIP        string `json:"internal_ip" yaml:"internal_ip"`
-	InternalIPType    string `json:"internal_ip_type" yaml:"internal_ip_type"`
-	InternalIPAddress string `json:"internal_ip_address" yaml:"internal_ip_address"`
-	ExternalIP        string `json:"external_ip" yaml:"external_ip"`
-	ExternalIPType    string `json:"external_ip_type" yaml:"external_ip_type"`
-	ExternalIPAddress string `json:"external_ip_address" yaml:"external_ip_address"`
-	NetworkTier       string `json:"network_tier" yaml:"network_tier"`
+	Name                string `json:"name" yaml:"name"`
+	Network             string `json:"network" yaml:"network"`
+	Subnetwork          string `json:"subnetwork" yaml:"subnetwork"`
+	StackType           string `json:"stack_type" yaml:"stack_type"`
+	InternalIP          string `json:"internal_ip" yaml:"internal_ip"`
+	InternalIPType      string `json:"internal_ip_type" yaml:"internal_ip_type"`
+	InternalIPAddress   string `json:"internal_ip_address" yaml:"internal_ip_address"`
+	ExternalIP          string `json:"external_ip" yaml:"external_ip"`
+	ExternalIPType      string `json:"external_ip_type" yaml:"external_ip_type"`
+	ExternalIPAddress   string `json:"external_ip_address" yaml:"external_ip_address"`
+	NetworkTier         string `json:"network_tier" yaml:"network_tier"`
+	InternalIPv6        string `json:"internal_ipv6" yaml:"internal_ipv6"`
+	InternalIPv6Type    string `json:"internal_ipv6_type" yaml:"internal_ipv6_type"`
+	InternalIPv6Address string `json:"internal_ipv6_address" yaml:"internal_ipv6_address"`
+	ExternalIPv6        string `json:"external_ipv6" yaml:"external_ipv6"`
+	ExternalIPv6Type    string `json:"external_ipv6_type" yaml:"external_ipv6_type"`
+	ExternalIPv6Address string `json:"external_ipv6_address" yaml:"external_ipv6_address"`
+}
+
+// stackIPv4Only is the stack type of an interface without IPv6, which the
+// API reports for interfaces made before it had stack types.
+const stackIPv4Only = "IPV4_ONLY"
+
+// stackTypeOf is the stack type of an interface, IPV4_ONLY when the API
+// leaves it out.
+func stackTypeOf(ni *compute.NetworkInterface) string {
+	if ni.StackType == "" {
+		return stackIPv4Only
+	}
+	return ni.StackType
+}
+
+// nicIPv6 returns the internal and the external IPv6 range of an
+// interface with their lengths, "" for one it does not have.
+func nicIPv6(ni *compute.NetworkInterface) (internal, external string) {
+	if ni.Ipv6Address != "" {
+		internal = ipv6Prefix(ni.Ipv6Address, ni.InternalIpv6PrefixLength)
+	}
+	for _, acs := range [][]*compute.AccessConfig{ni.Ipv6AccessConfigs, ni.AccessConfigs} {
+		for _, ac := range acs {
+			if ac != nil && ac.ExternalIpv6 != "" && external == "" {
+				external = ipv6Prefix(ac.ExternalIpv6, ac.ExternalIpv6PrefixLength)
+			}
+		}
+	}
+	return internal, external
 }
 
 // instanceDetail is the output of `instance get`. Its scalar fields, and
-// lists and maps of them, are the fields of --field. The IPs are those of
-// the first network interface, the external one the first of any.
+// lists and maps of them, are the fields of --field. The internal IPs and
+// the stack type are those of the first network interface, the external
+// IPs the first of any.
 type instanceDetail struct {
 	Name        string `json:"name" yaml:"name"`
 	ID          string `json:"id" yaml:"id"`
@@ -515,39 +555,46 @@ type instanceDetail struct {
 	// System is the --os name of the system of the boot disk ("debian",
 	// "windows"), "" when its licenses and image do not say; SourceImage,
 	// Licenses and GuestOSFeatures are those of the boot disk.
-	System             string            `json:"system" yaml:"system"`
-	SourceImage        string            `json:"source_image" yaml:"source_image"`
-	Licenses           []string          `json:"licenses" yaml:"licenses"`
-	GuestOSFeatures    []string          `json:"guest_os_features" yaml:"guest_os_features"`
-	InternalIP         string            `json:"internal_ip" yaml:"internal_ip"`
-	InternalIPType     string            `json:"internal_ip_type" yaml:"internal_ip_type"`
-	InternalIPAddress  string            `json:"internal_ip_address" yaml:"internal_ip_address"`
-	ExternalIP         string            `json:"external_ip" yaml:"external_ip"`
-	ExternalIPType     string            `json:"external_ip_type" yaml:"external_ip_type"`
-	ExternalIPAddress  string            `json:"external_ip_address" yaml:"external_ip_address"`
-	NetworkTier        string            `json:"network_tier" yaml:"network_tier"`
-	Network            string            `json:"network" yaml:"network"`
-	Subnetwork         string            `json:"subnetwork" yaml:"subnetwork"`
-	NetworkInterfaces  []instanceNIC     `json:"network_interfaces" yaml:"network_interfaces"`
-	Tags               []string          `json:"tags" yaml:"tags"`
-	ServiceAccount     string            `json:"service_account" yaml:"service_account"`
-	Scopes             []string          `json:"scopes" yaml:"scopes"`
-	SecureBoot         bool              `json:"secure_boot" yaml:"secure_boot"`
-	VTPM               bool              `json:"vtpm" yaml:"vtpm"`
-	IntegrityMonitor   bool              `json:"integrity_monitoring" yaml:"integrity_monitoring"`
-	ProvisioningModel  string            `json:"provisioning_model" yaml:"provisioning_model"`
-	Preemptible        bool              `json:"preemptible" yaml:"preemptible"`
-	OnHostMaintenance  string            `json:"on_host_maintenance" yaml:"on_host_maintenance"`
-	AutomaticRestart   bool              `json:"automatic_restart" yaml:"automatic_restart"`
-	TerminationAction  string            `json:"termination_action" yaml:"termination_action"`
-	CanIPForward       bool              `json:"can_ip_forward" yaml:"can_ip_forward"`
-	DeletionProtection bool              `json:"deletion_protection" yaml:"deletion_protection"`
-	Labels             map[string]string `json:"labels" yaml:"labels"`
-	MetadataKeys       []string          `json:"metadata_keys" yaml:"metadata_keys"`
-	Disks              []instanceDisk    `json:"disks" yaml:"disks"`
-	CreationTimestamp  string            `json:"creation_timestamp" yaml:"creation_timestamp"`
-	Profile            string            `json:"profile" yaml:"profile"`
-	Project            string            `json:"project" yaml:"project"`
+	System              string            `json:"system" yaml:"system"`
+	SourceImage         string            `json:"source_image" yaml:"source_image"`
+	Licenses            []string          `json:"licenses" yaml:"licenses"`
+	GuestOSFeatures     []string          `json:"guest_os_features" yaml:"guest_os_features"`
+	InternalIP          string            `json:"internal_ip" yaml:"internal_ip"`
+	InternalIPType      string            `json:"internal_ip_type" yaml:"internal_ip_type"`
+	InternalIPAddress   string            `json:"internal_ip_address" yaml:"internal_ip_address"`
+	ExternalIP          string            `json:"external_ip" yaml:"external_ip"`
+	ExternalIPType      string            `json:"external_ip_type" yaml:"external_ip_type"`
+	ExternalIPAddress   string            `json:"external_ip_address" yaml:"external_ip_address"`
+	NetworkTier         string            `json:"network_tier" yaml:"network_tier"`
+	StackType           string            `json:"stack_type" yaml:"stack_type"`
+	InternalIPv6        string            `json:"internal_ipv6" yaml:"internal_ipv6"`
+	InternalIPv6Type    string            `json:"internal_ipv6_type" yaml:"internal_ipv6_type"`
+	InternalIPv6Address string            `json:"internal_ipv6_address" yaml:"internal_ipv6_address"`
+	ExternalIPv6        string            `json:"external_ipv6" yaml:"external_ipv6"`
+	ExternalIPv6Type    string            `json:"external_ipv6_type" yaml:"external_ipv6_type"`
+	ExternalIPv6Address string            `json:"external_ipv6_address" yaml:"external_ipv6_address"`
+	Network             string            `json:"network" yaml:"network"`
+	Subnetwork          string            `json:"subnetwork" yaml:"subnetwork"`
+	NetworkInterfaces   []instanceNIC     `json:"network_interfaces" yaml:"network_interfaces"`
+	Tags                []string          `json:"tags" yaml:"tags"`
+	ServiceAccount      string            `json:"service_account" yaml:"service_account"`
+	Scopes              []string          `json:"scopes" yaml:"scopes"`
+	SecureBoot          bool              `json:"secure_boot" yaml:"secure_boot"`
+	VTPM                bool              `json:"vtpm" yaml:"vtpm"`
+	IntegrityMonitor    bool              `json:"integrity_monitoring" yaml:"integrity_monitoring"`
+	ProvisioningModel   string            `json:"provisioning_model" yaml:"provisioning_model"`
+	Preemptible         bool              `json:"preemptible" yaml:"preemptible"`
+	OnHostMaintenance   string            `json:"on_host_maintenance" yaml:"on_host_maintenance"`
+	AutomaticRestart    bool              `json:"automatic_restart" yaml:"automatic_restart"`
+	TerminationAction   string            `json:"termination_action" yaml:"termination_action"`
+	CanIPForward        bool              `json:"can_ip_forward" yaml:"can_ip_forward"`
+	DeletionProtection  bool              `json:"deletion_protection" yaml:"deletion_protection"`
+	Labels              map[string]string `json:"labels" yaml:"labels"`
+	MetadataKeys        []string          `json:"metadata_keys" yaml:"metadata_keys"`
+	Disks               []instanceDisk    `json:"disks" yaml:"disks"`
+	CreationTimestamp   string            `json:"creation_timestamp" yaml:"creation_timestamp"`
+	Profile             string            `json:"profile" yaml:"profile"`
+	Project             string            `json:"project" yaml:"project"`
 }
 
 // getFieldAliases are the names --field took before it took those of the
@@ -621,20 +668,26 @@ func detailFrom(l *locatedInstance, disks []instanceDisk) instanceDetail {
 		d.Tags = in.Tags.Items
 	}
 	for i, ni := range in.NetworkInterfaces {
-		n := instanceNIC{Name: ni.Name, Network: lastSegment(ni.Network), Subnetwork: lastSegment(ni.Subnetwork), InternalIP: ni.NetworkIP}
+		n := instanceNIC{Name: ni.Name, Network: lastSegment(ni.Network), Subnetwork: lastSegment(ni.Subnetwork), StackType: stackTypeOf(ni),
+			InternalIP: ni.NetworkIP}
 		for _, ac := range ni.AccessConfigs {
 			if ac.NatIP != "" {
 				n.ExternalIP, n.NetworkTier = ac.NatIP, tierOr(ac.NetworkTier)
 				break
 			}
 		}
+		n.InternalIPv6, n.ExternalIPv6 = nicIPv6(ni)
 		if n.Name == "" {
 			n.Name = fmt.Sprintf("nic%d", i)
+		}
+		if d.ExternalIPv6 == "" {
+			d.ExternalIPv6 = n.ExternalIPv6
 		}
 		d.NetworkInterfaces = append(d.NetworkInterfaces, n)
 	}
 	if len(d.NetworkInterfaces) > 0 {
-		d.Network, d.Subnetwork = d.NetworkInterfaces[0].Network, d.NetworkInterfaces[0].Subnetwork
+		first := d.NetworkInterfaces[0]
+		d.Network, d.Subnetwork, d.StackType, d.InternalIPv6 = first.Network, first.Subnetwork, first.StackType, first.InternalIPv6
 	}
 	if d.ExternalIP != "" {
 		d.NetworkTier = tierOr(accessTier(in, d.ExternalIP))
@@ -707,9 +760,13 @@ func (l *locatedInstance) addressKinds(ctx context.Context, d *instanceDetail) e
 		n := &d.NetworkInterfaces[i]
 		n.InternalIPType, n.InternalIPAddress = kind(n.InternalIP, addrInternal)
 		n.ExternalIPType, n.ExternalIPAddress = kind(n.ExternalIP, addrExternal)
+		n.InternalIPv6Type, n.InternalIPv6Address = kind(n.InternalIPv6, addrInternal)
+		n.ExternalIPv6Type, n.ExternalIPv6Address = kind(n.ExternalIPv6, addrExternal)
 	}
 	d.InternalIPType, d.InternalIPAddress = kind(d.InternalIP, addrInternal)
 	d.ExternalIPType, d.ExternalIPAddress = kind(d.ExternalIP, addrExternal)
+	d.InternalIPv6Type, d.InternalIPv6Address = kind(d.InternalIPv6, addrInternal)
+	d.ExternalIPv6Type, d.ExternalIPv6Address = kind(d.ExternalIPv6, addrExternal)
 	return nil
 }
 
@@ -787,11 +844,30 @@ func detailGrid(d instanceDetail) output.Grid {
 	}
 	add("internal ip", ipText(d.InternalIP, d.InternalIPType, d.InternalIPAddress, ""))
 	add("external ip", ipText(d.ExternalIP, d.ExternalIPType, d.ExternalIPAddress, d.NetworkTier))
+	if d.StackType != "" && d.StackType != stackIPv4Only {
+		add("stack type", d.StackType)
+	}
+	if d.InternalIPv6 != "" {
+		add("internal ipv6", ipText(d.InternalIPv6, d.InternalIPv6Type, d.InternalIPv6Address, ""))
+	}
+	if d.ExternalIPv6 != "" {
+		add("external ipv6", ipText(d.ExternalIPv6, d.ExternalIPv6Type, d.ExternalIPv6Address, ""))
+	}
 	add("network", d.Network)
 	add("subnetwork", d.Subnetwork)
 	for _, n := range d.NetworkInterfaces[min(1, len(d.NetworkInterfaces)):] {
-		add(n.Name, fmt.Sprintf("network %s, subnetwork %s, internal ip %s, external ip %s", n.Network, n.Subnetwork,
-			ipText(n.InternalIP, n.InternalIPType, n.InternalIPAddress, ""), ipText(n.ExternalIP, n.ExternalIPType, n.ExternalIPAddress, n.NetworkTier)))
+		line := fmt.Sprintf("network %s, subnetwork %s, internal ip %s, external ip %s", n.Network, n.Subnetwork,
+			ipText(n.InternalIP, n.InternalIPType, n.InternalIPAddress, ""), ipText(n.ExternalIP, n.ExternalIPType, n.ExternalIPAddress, n.NetworkTier))
+		if n.StackType != stackIPv4Only {
+			line += ", stack type " + n.StackType
+		}
+		if n.InternalIPv6 != "" {
+			line += ", internal ipv6 " + ipText(n.InternalIPv6, n.InternalIPv6Type, n.InternalIPv6Address, "")
+		}
+		if n.ExternalIPv6 != "" {
+			line += ", external ipv6 " + ipText(n.ExternalIPv6, n.ExternalIPv6Type, n.ExternalIPv6Address, "")
+		}
+		add(n.Name, line)
 	}
 	add("tags", strings.Join(d.Tags, ", "))
 	add("service account", orNone(d.ServiceAccount))
@@ -846,7 +922,7 @@ func noExternalIPReason(name, status string) string {
 func getFieldValue(ctx context.Context, l *locatedInstance, field string) (string, error) {
 	d := detailFrom(l, nil)
 	switch {
-	case strings.HasSuffix(field, "_ip_type") || strings.HasSuffix(field, "_ip_address"):
+	case needsAddresses(field):
 		if err := l.addressKinds(ctx, &d); err != nil {
 			return "", fmt.Errorf("cannot tell whether the IPs of instance %s are static: %w", d.Name, err)
 		}
@@ -874,8 +950,33 @@ func getFieldValue(ctx context.Context, l *locatedInstance, field string) (strin
 		if d.InternalIP != "" {
 			return "", fmt.Errorf("instance %s has no %s: its internal IP %s is ephemeral", d.Name, field, d.InternalIP)
 		}
+	case "external_ipv6", "external_ipv6_type", "external_ipv6_address":
+		if d.ExternalIPv6 == "" {
+			return "", fmt.Errorf("instance %s has no external IPv6 on any network interface", d.Name)
+		}
+		return "", fmt.Errorf("instance %s has no %s: its external IPv6 %s is ephemeral", d.Name, field, d.ExternalIPv6)
+	case "internal_ipv6", "internal_ipv6_type", "internal_ipv6_address":
+		if d.InternalIPv6 == "" {
+			nic := "nic0"
+			if len(d.NetworkInterfaces) > 0 {
+				nic = d.NetworkInterfaces[0].Name
+			}
+			return "", fmt.Errorf("instance %s has no internal IPv6 on %s (stack type %s)", d.Name, nic, d.StackType)
+		}
+		return "", fmt.Errorf("instance %s has no %s: its internal IPv6 %s is ephemeral", d.Name, field, d.InternalIPv6)
 	}
 	return "", fmt.Errorf("instance %s has no %s", d.Name, field)
+}
+
+// needsAddresses reports whether a field of get says whether an IP is
+// static, which takes the addresses of the region.
+func needsAddresses(field string) bool {
+	for _, s := range []string{"_ip_type", "_ip_address", "_ipv6_type", "_ipv6_address"} {
+		if strings.HasSuffix(field, s) {
+			return true
+		}
+	}
+	return false
 }
 
 func computeGetCmd(rt *app.Runtime) *cobra.Command {
@@ -885,9 +986,9 @@ func computeGetCmd(rt *app.Runtime) *cobra.Command {
 		Short: "Show one Compute Engine instance with its system, addresses and disks",
 		Long: help(docInstancePower,
 			`Show one Compute Engine instance: its status, machine type, system and
-image, addresses (static or ephemeral), network interfaces, tags, service
-account, Shielded VM settings, scheduling, labels, metadata keys (not their
-values) and disks. It is read from Google Cloud every time.`,
+image, addresses (static or ephemeral, IPv6 too), network interfaces,
+tags, service account, Shielded VM settings, scheduling, labels, metadata
+keys (not their values) and disks. It is read from Google Cloud every time.`,
 			instanceArgHelp,
 			`In scripts:
   --field <name> prints one field of -o json and nothing else, such as

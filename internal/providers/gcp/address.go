@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"google.golang.org/api/compute/v1"
@@ -84,14 +85,36 @@ func (c *client) listAddresses(ctx context.Context, region string) ([]*compute.A
 	return out, nil
 }
 
-// addressByIP finds the address of a type holding ip.
+// addressByIP finds the address of a type holding ip, an IPv6 range
+// written with its length or not.
 func addressByIP(list []*compute.Address, ip, typ string) *compute.Address {
+	if ip == "" {
+		return nil
+	}
 	for _, a := range list {
-		if a.Address == ip && addressType(a) == typ {
+		if sameIP(a.Address, ip) && addressType(a) == typ {
 			return a
 		}
 	}
 	return nil
+}
+
+// sameIP reports whether two IPs are one address, whatever their form
+// ("2001:db8:a0:490:0:2::/96" and "2001:db8:a0:490::2:0:0").
+func sameIP(a, b string) bool {
+	pa, oka := parseIP(a)
+	pb, okb := parseIP(b)
+	if oka && okb {
+		return pa == pb
+	}
+	return a == b
+}
+
+// parseIP parses an IP, leaving out the length of a range.
+func parseIP(s string) (netip.Addr, bool) {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "/")
+	a, err := netip.ParseAddr(s)
+	return a.Unmap(), err == nil
 }
 
 // addressType is the type of an address; unspecified means EXTERNAL.
