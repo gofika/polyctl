@@ -145,6 +145,42 @@ func userLabels(a *compute.Address) string {
 	return strings.Join(names, ", ")
 }
 
+// unassignHint is the command that takes the address off the instance
+// that uses it, when it is the external IPv4 or an IPv6 range of one of
+// its interfaces: "polyctl gcp compute instance nic update app-vpn nic1
+// --zone asia-east2-c --no-external-ip". "" otherwise, or when the
+// instance cannot be read.
+func (l *locatedAddress) unassignHint(ctx context.Context) string {
+	if len(l.addr.Users) != 1 {
+		return ""
+	}
+	_, rest, _ := strings.Cut(l.addr.Users[0], "projects/")
+	parts := strings.Split(rest, "/")
+	if len(parts) != 5 || parts[0] != l.c.project || parts[1] != "zones" || parts[3] != "instances" {
+		return ""
+	}
+	zone, name := parts[2], parts[4]
+	in, err := l.c.getInstance(ctx, zone, name)
+	if err != nil || in == nil {
+		return ""
+	}
+	internal := addressType(l.addr) == addrInternal
+	for i, ni := range in.NetworkInterfaces {
+		internal6, external6 := nicIPv6(ni)
+		flag := ""
+		switch ac := natConfig(ni); {
+		case !internal && ac != nil && ac.NatIP != "" && sameIP(ac.NatIP, l.addr.Address):
+			flag = "--no-external-ip"
+		case !internal && external6 != "" && sameIP(external6, l.addr.Address), internal && internal6 != "" && sameIP(internal6, l.addr.Address):
+			flag = "--stack-type ipv4-only"
+		}
+		if flag != "" {
+			return fmt.Sprintf("polyctl gcp compute instance nic update %s %s --zone %s %s", name, nicName(ni, i), zone, flag)
+		}
+	}
+	return ""
+}
+
 // ---------------------------------------------------------- inventory
 
 // eipSet is the inventory set of the static addresses of a profile.
@@ -605,7 +641,11 @@ to Google Cloud.`,
 			}
 			target, v := l.target(), l.view()
 			if l.addr.Status == addrInUse {
-				return fmt.Errorf("address %s is in use by %s: delete it once nothing uses it", l.label(), userLabels(l.addr))
+				err := fmt.Errorf("address %s is in use by %s: delete it once nothing uses it", l.label(), userLabels(l.addr))
+				if hint := l.unassignHint(ctx); hint != "" {
+					err = fmt.Errorf("%w; %s unassigns it", err, hint)
+				}
+				return err
 			}
 			rt.Infof("address %s (%s)", v.Name, l.where())
 			rt.Infof("  ip            %s", v.Address)
