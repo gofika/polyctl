@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -93,6 +94,11 @@ type fakeCompute struct {
 	staleTags int
 	// updates records the query of every instance Update.
 	updates []string
+	// shieldedBodies are the bodies of updateShieldedInstanceConfig, as
+	// sent; learnt names the instances of each
+	// setShieldedInstanceIntegrityPolicy, with the console reads of the
+	// instance so far ("app-prod@3").
+	shieldedBodies, learnt []string
 	// stuck leaves instances in the status they reach after an action
 	// ("stop" -> STOPPING) so waits time out.
 	stuck map[string]string
@@ -190,7 +196,8 @@ func (f *fakeCompute) writes() []string {
 	defer f.mu.Unlock()
 	var out []string
 	for _, c := range f.calls {
-		if (strings.HasPrefix(c, "POST ") || strings.HasPrefix(c, "DELETE ") || strings.HasPrefix(c, "PUT ")) && !strings.Contains(c, "/wait") && !strings.Contains(c, "/token") {
+		patch := strings.HasPrefix(c, "PATCH ") && strings.Contains(c, "/instances/")
+		if (strings.HasPrefix(c, "POST ") || strings.HasPrefix(c, "DELETE ") || strings.HasPrefix(c, "PUT ") || patch) && !strings.Contains(c, "/wait") && !strings.Contains(c, "/token") {
 			method, path, _ := strings.Cut(c, " ")
 			path, _, _ = strings.Cut(path, "?")
 			parts := strings.Split(strings.Trim(path, "/"), "/")
@@ -823,6 +830,39 @@ func (f *fakeCompute) handleInstances(w http.ResponseWriter, r *http.Request, pr
 		f.handleAgent(w, r, in, action)
 	case "getEffectiveFirewalls":
 		f.handleEffectiveFirewalls(w, r, project, in)
+	case "updateShieldedInstanceConfig":
+		// Compute Engine changes them on a stopped instance only, and
+		// switches integrity monitoring off with the vTPM.
+		raw, _ := io.ReadAll(r.Body)
+		f.shieldedBodies = append(f.shieldedBodies, string(raw))
+		var body compute.ShieldedInstanceConfig
+		if err := json.Unmarshal(raw, &body); err != nil {
+			apiError(w, fakeErr{400, "invalid", err.Error()})
+			return
+		}
+		if !stopped(in.Status) {
+			apiError(w, fakeErr{400, "resourceNotReady", "The instance must be stopped to update its Shielded VM config."})
+			return
+		}
+		op := f.op("updateShieldedInstanceConfig", in.SelfLink)
+		if op.Error == nil {
+			in.ShieldedInstanceConfig = &compute.ShieldedInstanceConfig{EnableSecureBoot: body.EnableSecureBoot, EnableVtpm: body.EnableVtpm,
+				EnableIntegrityMonitoring: body.EnableIntegrityMonitoring && body.EnableVtpm}
+		}
+		writeJSONStatus(w, 200, op)
+	case "setShieldedInstanceIntegrityPolicy":
+		var body compute.ShieldedInstanceIntegrityPolicy
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if in.Status != statusRunning {
+			apiError(w, fakeErr{400, "resourceNotReady", "The resource '" + in.SelfLink + "' is not ready"})
+			return
+		}
+		if !body.UpdateAutoLearnPolicy {
+			apiError(w, fakeErr{400, "invalid", "updateAutoLearnPolicy must be true"})
+			return
+		}
+		f.learnt = append(f.learnt, fmt.Sprintf("%s@%d", in.Name, f.consoleLocked(in, "1").reads))
+		writeJSONStatus(w, 200, f.op("setShieldedInstanceIntegrityPolicy", in.SelfLink))
 	case "attachDisk", "detachDisk", "setDiskAutoDelete":
 		f.handleAttachment(w, r, project, zone, in, action)
 	case "setTags":

@@ -160,12 +160,16 @@ func TestInstanceResizePicksMachineType(t *testing.T) {
 func TestInstanceUpdateAsksIPForward(t *testing.T) {
 	h, _ := interactiveGCP(t, nil)
 	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "")
-	p := h.answer(prompttest.Label("web-1"), "on")
+	p := h.answer(prompttest.Label("web-1"), optIPForward, "on")
 	if err := h.run("compute", "instance", "update"); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	p.Done()
-	if l := prompttest.Labels(p.Asked[1].Options); !strings.Contains(l, "Off  (current)") {
+	// Every option is listed, with its current value.
+	if l := prompttest.Labels(p.Asked[1].Options); !strings.Contains(l, "IP forwarding: off") || !strings.Contains(l, "Secure Boot: off") || !strings.Contains(l, "Learn the integrity baseline") {
+		t.Errorf("options %s", l)
+	}
+	if l := prompttest.Labels(p.Asked[2].Options); !strings.Contains(l, "Off  (current)") {
 		t.Errorf("labels %s", l)
 	}
 	if !h.gce.instance("us-central1-a", "web-1").CanIpForward {
