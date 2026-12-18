@@ -354,10 +354,15 @@ func TestAddressDelete(t *testing.T) {
 
 // The commands that reserve or release static addresses, or change what
 // uses them, make the addresses of the inventory due: the next list reads
-// them again. A dry run leaves the inventory fresh.
+// them again. instance delete stores the addresses it leaves unused as
+// RESERVED instead, waiting or not: Compute Engine shows them in use until
+// the deletion is through, and a list then would keep that. A dry run
+// leaves the inventory fresh.
 func TestAddressListAfterWrites(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
 	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "35.1.0.5")
+	h.gce.addInstance("proj", "us-central1-a", "web-2", "10.128.0.6", "35.1.0.6")
+	h.gce.addInstance("proj", "us-central1-a", "web-3", "10.128.0.7", "35.1.0.7")
 	list := func() ([]addressView, bool) {
 		t.Helper()
 		if err := h.run("compute", "address", "list"); err != nil {
@@ -370,11 +375,13 @@ func TestAddressListAfterWrites(t *testing.T) {
 	if got, _ := list(); len(got) != 0 {
 		t.Fatalf("before = %v", addressNames(got))
 	}
-	if err := h.run("compute", "address", "promote", "web-1"); err != nil {
-		t.Fatal(err)
+	for _, n := range []string{"web-1", "web-2", "web-3"} {
+		if err := h.run("compute", "address", "promote", n); err != nil {
+			t.Fatal(err)
+		}
 	}
 	got, cached := list()
-	if cached || !slices.Equal(addressNames(got), []string{"web-1-external-ip", "web-1-internal-ip"}) || got[0].Status != addrInUse {
+	if cached || len(got) != 6 || got[0].Name != "web-1-external-ip" || got[0].Status != addrInUse {
 		t.Errorf("after promote: cached %v, %+v", cached, got)
 	}
 	if err := h.runDry("compute", "instance", "delete", "web-1"); err != nil {
@@ -383,12 +390,23 @@ func TestAddressListAfterWrites(t *testing.T) {
 	if _, cached := list(); !cached {
 		t.Error("a dry run made the inventory due")
 	}
-	if err := h.run("compute", "instance", "delete", "web-1", "--yes", "--wait"); err != nil {
-		t.Fatal(err)
-	}
-	got, cached = list()
-	if cached || len(got) != 2 || got[0].Status != addrReserved || got[1].Status != addrReserved {
-		t.Errorf("after delete: cached %v, %+v", cached, got)
+	// --release-ips deletes the two addresses: the inventory drops them.
+	for _, c := range []struct {
+		args []string
+		left int
+	}{{[]string{"web-1", "--wait"}, 6}, {[]string{"web-2"}, 6}, {[]string{"web-3", "--release-ips"}, 4}} {
+		if err := h.run(append([]string{"compute", "instance", "delete", "--yes"}, c.args...)...); err != nil {
+			t.Fatal(err)
+		}
+		got, cached = list()
+		for _, v := range got {
+			if strings.HasPrefix(v.Name, c.args[0]+"-") && (v.Status != addrReserved || len(v.UsedBy) != 0) {
+				t.Errorf("after delete %v: %+v", c.args, v)
+			}
+		}
+		if !cached || len(got) != c.left {
+			t.Errorf("after delete %v: cached %v, %v", c.args, cached, addressNames(got))
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"google.golang.org/api/compute/v1"
@@ -205,9 +206,32 @@ func dropAddress(ctx context.Context, rt *app.Runtime, profile string, a *comput
 	}
 }
 
+// storeAddress writes a static address to the inventory as a command
+// leaves it, as storeInstance does for an instance: one a change
+// unassigned (unassignedFrom) or assigned (assignedTo). Compute Engine may
+// show the change on the address a while after the change itself, and a
+// sync then would keep the old state until the set is due again. Nothing
+// of a project the syncs do not cover is stored.
+func storeAddress(ctx context.Context, rt *app.Runtime, c *client, profile string, a *compute.Address) {
+	if a == nil || a.Id == 0 || !c.cacheable(ctx) {
+		return
+	}
+	db, err := rt.DB()
+	if err != nil {
+		return
+	}
+	ttl := time.Duration(0)
+	if cfg, _ := rt.Config(); cfg != nil {
+		ttl = cfg.TTLFor(platform.ResEIP)
+	}
+	if err := db.Upsert(ctx, eipSet(profile), c.addressRow(a).resource(), ttl); err != nil {
+		rt.Verbosef("inventory: %v", err)
+	}
+}
+
 // addressesChanged marks the static addresses of the inventory of profile
 // as due once a command reserved or released addresses, or changed what
-// uses them (an instance, a forwarding rule, an access config): the next
+// uses them (an instance, a forwarding rule), and waited for it: the next
 // list reads them from Google Cloud again. A dry run changed nothing.
 func addressesChanged(ctx context.Context, rt *app.Runtime, profile string) {
 	if rt.DryRun() {

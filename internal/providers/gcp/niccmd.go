@@ -410,6 +410,9 @@ func (u *nicUpdate) stackStep(ctx context.Context) error {
 			return platform.Change{}, conv(err)
 		}
 		u.unassigned = append(u.unassigned, freed...)
+		for _, a := range freed {
+			storeAddress(ctx, rt, l.c, l.profile, unassignedFrom(a, l.inst.SelfLink))
+		}
 		if want == stackIPv4IPv6 {
 			if internal, external := nicIPv6(u.ni); internal != "" || external != "" {
 				return platform.Change{Detail: cur + " -> " + want + ", IPv6 " + strings.TrimSpace(external+" "+internal)}, nil
@@ -444,6 +447,7 @@ func (u *nicUpdate) externalStep() error {
 		return nil
 	}
 	var add *compute.AccessConfig
+	var addStatic *compute.Address
 	var to string
 	switch {
 	case u.o.noExternal:
@@ -477,6 +481,7 @@ func (u *nicUpdate) externalStep() error {
 			return fmt.Errorf("address %s (%s, region %s) is %s: --external-ip takes an address nothing uses", a.Name, a.Address, u.l.region(), state)
 		}
 		add = &compute.AccessConfig{Type: natType, Name: "External NAT", NatIP: a.Address, NetworkTier: tierOr(a.NetworkTier)}
+		addStatic = a
 		to = ipText(a.Address, ipStatic, a.Name, tierOr(a.NetworkTier))
 	}
 	if curStatic != nil {
@@ -492,7 +497,7 @@ func (u *nicUpdate) externalStep() error {
 	desc := cur + " -> " + to
 	u.lines = append(u.lines, [2]string{"external ip", desc})
 	u.plan.Add(platform.Step{Resource: res, Action: action, Desc: desc, Apply: func(ctx context.Context) (platform.Change, error) {
-		return u.swap(ctx, res, ac, curStatic, add, cur)
+		return u.swap(ctx, res, ac, curStatic, add, addStatic, cur)
 	}})
 	return nil
 }
@@ -521,9 +526,10 @@ func (u *nicUpdate) externalAddress(ref string) (*compute.Address, error) {
 }
 
 // swap removes the access config old (nil: none), whose static address
-// is oldStatic (nil: ephemeral), and adds add (nil: none), and reports the
-// external IPv4 the interface has then.
-func (u *nicUpdate) swap(ctx context.Context, res string, old *compute.AccessConfig, oldStatic *compute.Address, add *compute.AccessConfig, from string) (platform.Change, error) {
+// is oldStatic (nil: ephemeral), and adds add (nil: none), whose static
+// address is addStatic, and reports the external IPv4 the interface has
+// then. The inventory gets the addresses as the change leaves them.
+func (u *nicUpdate) swap(ctx context.Context, res string, old *compute.AccessConfig, oldStatic *compute.Address, add *compute.AccessConfig, addStatic *compute.Address, from string) (platform.Change, error) {
 	rt, l := u.rt, u.l
 	wctx, cancel, conv := deadline(ctx, u.o.timeout, res, "set")
 	defer cancel()
@@ -533,6 +539,7 @@ func (u *nicUpdate) swap(ctx context.Context, res string, old *compute.AccessCon
 		}
 		if oldStatic != nil {
 			u.unassigned = append(u.unassigned, oldStatic)
+			storeAddress(ctx, rt, l.c, l.profile, unassignedFrom(oldStatic, l.inst.SelfLink))
 		}
 	}
 	if add != nil {
@@ -546,6 +553,9 @@ func (u *nicUpdate) swap(ctx context.Context, res string, old *compute.AccessCon
 				}
 			}
 			return platform.Change{}, u.failed(err)
+		}
+		if addStatic != nil {
+			storeAddress(ctx, rt, l.c, l.profile, assignedTo(addStatic, l.inst.SelfLink))
 		}
 	}
 	l.reread(ctx, rt)
@@ -645,8 +655,10 @@ func (u *nicUpdate) releaseStep(a *compute.Address) platform.Step {
 			case err != nil:
 				return platform.Change{}, conv(err)
 			case got == nil:
+				dropAddress(ctx, rt, l.profile, a)
 				return platform.Change{Action: platform.Skipped, Detail: "does not exist any more"}, nil
 			case got.Status != addrReserved:
+				storeAddress(ctx, rt, l.c, l.profile, got)
 				return platform.Change{Action: platform.Skipped, Detail: fmt.Sprintf("%s by %s; kept", strings.ToLower(strings.ReplaceAll(got.Status, "_", " ")), userLabels(got))}, nil
 			}
 			if err := l.c.deleteAddress(wctx, region, a.Name, true); err != nil {
@@ -679,9 +691,6 @@ func (u *nicUpdate) run(ctx context.Context) error {
 				return fmt.Errorf("%w: cancelled; network interface %s of instance %s was not changed", platform.ErrNothingToDo, u.name, l.name())
 			}
 		}
-		// The static addresses of the interface are unassigned, assigned
-		// or released.
-		defer addressesChanged(ctx, rt, l.profile)
 	}
 	if err := rt.Ensure(ctx, "gcp.compute.instance.nic.update", l.target(), &u.plan); err != nil || rt.DryRun() || !changed {
 		return err

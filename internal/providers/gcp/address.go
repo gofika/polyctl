@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"google.golang.org/api/compute/v1"
@@ -194,6 +195,25 @@ func users(a *compute.Address) string {
 		return "another resource"
 	}
 	return strings.Join(out, ", ")
+}
+
+// unassignedFrom is a copy of a that instance (a URL) no longer uses:
+// RESERVED when nothing else does.
+func unassignedFrom(a *compute.Address, instance string) *compute.Address {
+	cp := *a
+	cp.Users = slices.DeleteFunc(slices.Clone(a.Users), func(u string) bool { return sameResource(u, instance) })
+	if len(cp.Users) == 0 {
+		cp.Status = addrReserved
+	}
+	return &cp
+}
+
+// assignedTo is a copy of a that instance (a URL) uses.
+func assignedTo(a *compute.Address, instance string) *compute.Address {
+	cp := unassignedFrom(a, instance)
+	cp.Users = append(cp.Users, instance)
+	cp.Status = addrInUse
+	return cp
 }
 
 // usedOnlyBy reports whether instance (its self link or name) is the only
