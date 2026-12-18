@@ -807,6 +807,21 @@ func TestInstanceDelete(t *testing.T) {
 	_ = other
 }
 
+// The summary of delete lists the static addresses that stay, and marks
+// as billed the external IPv4 ones only: internal addresses and IPv6
+// ranges are not billed.
+func TestInstanceDeleteKeptAddresses(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	luaVPN(h)
+	if err := h.runDry("compute", "instance", "delete", "app-vpn"); err != nil {
+		t.Fatal(err)
+	}
+	want := "  kept          static address(es) app-vpn-priv-ip-2 (10.20.112.2), app-vpn-pub-ip2 (203.0.113.6, billed while reserved), app-vpn-pub-ipv6-2 (2001:db8:a1:874::/96)\n"
+	if s := h.stderr.String(); !strings.Contains(s, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, s)
+	}
+}
+
 func TestInstanceDeleteInteractive(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{NonInteractiveSet: true}, nil)
 	h.rt.Flags.NonInteractive = false
