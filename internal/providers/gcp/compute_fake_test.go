@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -93,6 +94,14 @@ type fakeCompute struct {
 	staleFingerprints int
 	// staleTags makes the next n SetTags calls see tags changed meanwhile.
 	staleTags int
+	// staleNICs makes the next n updateNetworkInterface calls see the
+	// fingerprint of the interface changed meanwhile.
+	staleNICs int
+	// unassignLag keeps an address an interface gave up IN_USE by the
+	// instance for that many more reads of it, as the status of an
+	// address follows a while after the change; lagging holds them.
+	unassignLag int
+	lagging     map[string]*lagged
 	// updates records the query of every instance Update.
 	updates []string
 	// shieldedBodies are the bodies of updateShieldedInstanceConfig, as
@@ -143,7 +152,7 @@ func newFakeCompute(t *testing.T) *fakeCompute {
 		subnets: map[string][]*compute.Subnetwork{}, projectMeta: map[string]*compute.Metadata{}, ops: map[string]*compute.Operation{},
 		firewalls: map[string]*compute.Firewall{}, busy: map[string]string{},
 		fail: map[string]fakeErr{}, opFail: map[string]compute.OperationErrorErrors{}, opFailOnce: map[string]compute.OperationErrorErrors{}, stuck: map[string]string{}, late: map[string]func(){},
-		agent: newFakeAgent()}
+		lagging: map[string]*lagged{}, agent: newFakeAgent()}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.srv.Close)
 	// Like most projects, the fake one holds an SSH key in its metadata,
@@ -240,6 +249,10 @@ func (f *fakeCompute) addressOut(key string, a *compute.Address) *compute.Addres
 	project, rest, _ := strings.Cut(key, "/")
 	region, name, _ := strings.Cut(rest, "/")
 	f.addressStatus(project, &cp)
+	if lg := f.lagging[key]; lg != nil && lg.left > 0 {
+		lg.left--
+		cp.Status, cp.Users = addrInUse, lg.users
+	}
 	scope := "projects/" + project + "/global"
 	if region != "global" {
 		scope = "projects/" + project + "/regions/" + region
@@ -941,6 +954,8 @@ func (f *fakeCompute) handleInstances(w http.ResponseWriter, r *http.Request, pr
 			return
 		}
 		writeJSONStatus(w, 200, f.op("reset", in.SelfLink))
+	case "deleteAccessConfig", "addAccessConfig", "updateNetworkInterface":
+		f.handleNIC(w, r, project, zone, in, action)
 	case "setMachineType":
 		var body compute.InstancesSetMachineTypeRequest
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -1251,4 +1266,172 @@ func fakeMachineShape(mt string) (int, int) {
 		}
 	}
 	return 2, 2048
+}
+
+// lagged is an address an interface gave up that still reads IN_USE by
+// the instance, for left more reads.
+type lagged struct {
+	users []string
+	left  int
+}
+
+// nicIPs are the IPs an interface uses: internal and external, IPv4 and
+// IPv6.
+func nicIPs(ni *compute.NetworkInterface) []string {
+	out := []string{ni.NetworkIP, ni.Ipv6Address}
+	for _, ac := range append(slices.Clone(ni.AccessConfigs), ni.Ipv6AccessConfigs...) {
+		out = append(out, ac.NatIP, ac.ExternalIpv6)
+	}
+	return slices.DeleteFunc(out, func(ip string) bool { return ip == "" })
+}
+
+// lag keeps the static addresses of the IPs an interface used before a
+// change, and does not any more, IN_USE for unassignLag reads.
+func (f *fakeCompute) lag(project string, in *compute.Instance, before []string, ni *compute.NetworkInterface) {
+	if f.unassignLag == 0 {
+		return
+	}
+	now := nicIPs(ni)
+	for key, a := range f.addresses {
+		if !strings.HasPrefix(key, project+"/") {
+			continue
+		}
+		had := slices.ContainsFunc(before, func(ip string) bool { return sameIP(ip, a.Address) })
+		has := slices.ContainsFunc(now, func(ip string) bool { return sameIP(ip, a.Address) })
+		if had && !has {
+			f.lagging[key] = &lagged{users: []string{in.SelfLink}, left: f.unassignLag}
+		}
+	}
+}
+
+// subnetOf returns the subnetwork of an interface, nil when the fake has
+// none of that name.
+func (f *fakeCompute) subnetOf(project string, ni *compute.NetworkInterface) *compute.Subnetwork {
+	for _, sn := range f.subnets[project+"/"+subnetRegion(ni.Subnetwork)] {
+		if sn.Name == lastSegment(ni.Subnetwork) {
+			return sn
+		}
+	}
+	return nil
+}
+
+// handleNIC answers the changes of a network interface, as Compute Engine
+// does: deleteAccessConfig and addAccessConfig (the external IPv4; at most
+// one, a static IP of the region that nothing uses, with its tier) and
+// updateNetworkInterface (the stack type, with the fingerprint of the
+// interface: 400 without it, 412 when it is out of date). Each change
+// gives the interface a new fingerprint.
+func (f *fakeCompute) handleNIC(w http.ResponseWriter, r *http.Request, project, zone string, in *compute.Instance, action string) {
+	q := r.URL.Query()
+	nic := q.Get("networkInterface")
+	ni := interfaceOf(in, nic)
+	if ni == nil {
+		apiError(w, fakeErr{400, "invalid", "Invalid value for field 'networkInterface': '" + nic + "'."})
+		return
+	}
+	before := nicIPs(ni)
+	refresh := func() { ni.Fingerprint = fmt.Sprintf("nic-fp-%d", f.next()) }
+	switch action {
+	case "deleteAccessConfig":
+		name := q.Get("accessConfig")
+		i := slices.IndexFunc(ni.AccessConfigs, func(ac *compute.AccessConfig) bool { return ac.Name == name })
+		if i < 0 {
+			apiError(w, fakeErr{400, "invalid", "Invalid value for field 'accessConfig': '" + name + "'. The access config does not exist."})
+			return
+		}
+		op := f.op(action, in.SelfLink)
+		if op.Error == nil {
+			ni.AccessConfigs = slices.Delete(ni.AccessConfigs, i, i+1)
+			refresh()
+			f.lag(project, in, before, ni)
+		}
+		writeJSONStatus(w, 200, op)
+	case "addAccessConfig":
+		var ac compute.AccessConfig
+		if err := json.NewDecoder(r.Body).Decode(&ac); err != nil {
+			apiError(w, fakeErr{400, "invalid", err.Error()})
+			return
+		}
+		if natConfig(ni) != nil {
+			apiError(w, fakeErr{400, "invalid", "At most one access config currently supported."})
+			return
+		}
+		tier := cmp.Or(ac.NetworkTier, "PREMIUM")
+		if ac.NatIP != "" {
+			var a *compute.Address
+			for key, cand := range f.addresses {
+				if strings.HasPrefix(key, project+"/"+regionOf(zone)+"/") && sameIP(cand.Address, ac.NatIP) && addressType(cand) == addrExternal {
+					st := *cand
+					f.addressStatus(project, &st)
+					a = &st
+				}
+			}
+			switch {
+			case a == nil:
+				apiError(w, fakeErr{400, "invalid", "Invalid value for field 'resource.natIP': '" + ac.NatIP + "'. The IP is not a static address of region " + regionOf(zone) + "."})
+				return
+			case a.Status != addrReserved:
+				apiError(w, fakeErr{400, "invalid", "IP address '" + ac.NatIP + "' is already being used by another resource."})
+				return
+			case cmp.Or(a.NetworkTier, "PREMIUM") != tier:
+				apiError(w, fakeErr{400, "invalid", "Invalid value for field 'resource.networkTier': '" + tier + "'. It must match the network tier of the address."})
+				return
+			}
+		}
+		op := f.op(action, in.SelfLink)
+		if op.Error == nil {
+			out := &compute.AccessConfig{Type: cmp.Or(ac.Type, "ONE_TO_ONE_NAT"), Name: ac.Name, NatIP: ac.NatIP, NetworkTier: tier}
+			if out.NatIP == "" && in.Status == statusRunning {
+				out.NatIP = fmt.Sprintf("34.9.0.%d", f.next())
+			}
+			ni.AccessConfigs = append(ni.AccessConfigs, out)
+			refresh()
+		}
+		writeJSONStatus(w, 200, op)
+	case "updateNetworkInterface":
+		var body compute.NetworkInterface
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			apiError(w, fakeErr{400, "invalid", err.Error()})
+			return
+		}
+		if f.staleNICs > 0 {
+			f.staleNICs--
+			refresh()
+		}
+		switch {
+		case body.Fingerprint == "":
+			apiError(w, fakeErr{400, "invalid", "Required field 'fingerprint' not specified"})
+			return
+		case body.Fingerprint != ni.Fingerprint:
+			apiError(w, fakeErr{412, "conditionNotMet", "Fingerprint of the network interface does not match. Please retry."})
+			return
+		case body.StackType != "" && stackTypeOf(ni) == stackIPv6Only:
+			apiError(w, fakeErr{400, "invalid", "The stack type of an IPV6_ONLY network interface cannot be changed."})
+			return
+		}
+		sn := f.subnetOf(project, ni)
+		if body.StackType == stackIPv4IPv6 && (sn == nil || sn.StackType != stackIPv4IPv6) {
+			apiError(w, fakeErr{400, "invalid", "Invalid value for field 'resource.stackType': 'IPV4_IPV6'. The subnetwork is not dual-stack."})
+			return
+		}
+		op := f.op(action, in.SelfLink)
+		if op.Error == nil && body.StackType != "" && body.StackType != stackTypeOf(ni) {
+			switch body.StackType {
+			case stackIPv4Only:
+				ni.Ipv6AccessConfigs, ni.Ipv6Address, ni.Ipv6AccessType, ni.InternalIpv6PrefixLength = nil, "", "", 0
+			case stackIPv4IPv6:
+				if sn.Ipv6AccessType == "EXTERNAL" {
+					ni.Ipv6AccessConfigs = []*compute.AccessConfig{{Name: "External IPv6", Type: "DIRECT_IPV6", NetworkTier: "PREMIUM",
+						ExternalIpv6: fmt.Sprintf("2600:1900:4000:%x::", f.next()), ExternalIpv6PrefixLength: 96}}
+				} else {
+					ni.Ipv6Address, ni.InternalIpv6PrefixLength = fmt.Sprintf("fd20:0:0:%x::", f.next()), 96
+				}
+				ni.Ipv6AccessType = sn.Ipv6AccessType
+			}
+			ni.StackType = body.StackType
+			refresh()
+			f.lag(project, in, before, ni)
+		}
+		writeJSONStatus(w, 200, op)
+	}
 }

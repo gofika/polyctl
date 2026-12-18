@@ -41,6 +41,7 @@ const (
 	docReinstall        = "reinstall"
 	docSSH              = "ssh"
 	docInstanceFirewall = "firewall"
+	docNIC              = "nic-update"
 )
 
 // help joins the paragraphs of the help of a command and ends it with the

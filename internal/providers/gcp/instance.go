@@ -256,6 +256,104 @@ func (c *client) setIPForward(ctx context.Context, zone string, in *compute.Inst
 // machineType reads a machine type of a zone. A missing one is
 // ErrInvalidInput (exit code 2), as an unknown instance type is on the other
 // platforms: the caller named a type that cannot be used there.
+// interfaceOf returns the network interface of an instance named nic
+// ("nic0"), nil when it has none of that name.
+func interfaceOf(in *compute.Instance, nic string) *compute.NetworkInterface {
+	for i, ni := range in.NetworkInterfaces {
+		if ni != nil && nicName(ni, i) == nic {
+			return ni
+		}
+	}
+	return nil
+}
+
+// deleteAccessConfig removes the access config name (an external IPv4)
+// from the network interface nic of an instance, and waits for the
+// operation.
+func (c *client) deleteAccessConfig(ctx context.Context, zone, instance, nic, name string) error {
+	op, err := c.compute.Instances.DeleteAccessConfig(c.project, zone, instance, name, nic).Context(ctx).Do()
+	if err != nil {
+		return computeErr(err)
+	}
+	return c.waitZoneOp(ctx, zone, op)
+}
+
+// addAccessConfig gives the network interface nic of an instance an
+// external IPv4, ac, and waits for the operation.
+func (c *client) addAccessConfig(ctx context.Context, zone, instance, nic string, ac *compute.AccessConfig) error {
+	op, err := c.compute.Instances.AddAccessConfig(c.project, zone, instance, nic, ac).Context(ctx).Do()
+	if err != nil {
+		return computeErr(err)
+	}
+	return c.waitZoneOp(ctx, zone, op)
+}
+
+// setStackType changes the stack type of the network interface nic of
+// in (updateNetworkInterface, with the fingerprint of the interface:
+// read again once when it is out of date), and returns the instance as
+// it is then.
+func (c *client) setStackType(ctx context.Context, zone string, in *compute.Instance, nic, stack string) (*compute.Instance, error) {
+	for attempt := 0; ; attempt++ {
+		ni := interfaceOf(in, nic)
+		if ni == nil {
+			return in, fmt.Errorf("instance %s has no network interface %s any more", in.Name, nic)
+		}
+		body := &compute.NetworkInterface{StackType: stack, Fingerprint: ni.Fingerprint}
+		op, err := c.compute.Instances.UpdateNetworkInterface(c.project, zone, in.Name, nic, body).Context(ctx).Do()
+		if err != nil {
+			if attempt == 0 && isFingerprintMismatch(err) {
+				if in, err = c.getInstance(ctx, zone, in.Name); err != nil {
+					return nil, err
+				}
+				if ni := interfaceOf(in, nic); ni != nil && stackTypeOf(ni) == stack {
+					return in, nil
+				}
+				continue
+			}
+			return nil, computeErr(err)
+		}
+		if err := c.waitZoneOp(ctx, zone, op); err != nil {
+			return nil, err
+		}
+		after, err := c.getInstance(ctx, zone, in.Name)
+		if err != nil {
+			return nil, err
+		}
+		ni = interfaceOf(after, nic)
+		switch {
+		case ni == nil:
+			return after, fmt.Errorf("instance %s has no network interface %s any more", in.Name, nic)
+		case stackTypeOf(ni) != stack:
+			return after, fmt.Errorf("network interface %s of instance %s still reports stack type %s after the update", nic, in.Name, stackTypeOf(ni))
+		}
+		if internal, external := nicIPv6(ni); stack == stackIPv4Only && (internal != "" || external != "") {
+			return after, fmt.Errorf("network interface %s of instance %s is %s but still reports IPv6 %s after the update", nic, in.Name, stack, strings.TrimSpace(internal+" "+external))
+		}
+		return after, nil
+	}
+}
+
+// waitUnassigned waits until the address name of region, which the
+// instance gave up, is no longer used by it: it is RESERVED, used by
+// something else, or gone (nil).
+func (c *client) waitUnassigned(ctx context.Context, region, name, instance string, timeout time.Duration) (*compute.Address, error) {
+	var last *compute.Address
+	err := platform.WaitUntil(ctx, platform.WaitOptions{
+		Resource: "address/" + name, Want: addrReserved, Timeout: timeout, Interval: instancePollInterval, Clock: instanceClock,
+	}, func(ctx context.Context) (platform.WaitState, string, error) {
+		a, err := c.getAddress(ctx, region, name)
+		if err != nil {
+			return platform.KeepWaiting, "", err
+		}
+		last = a
+		if a == nil || a.Status == addrReserved || !slices.ContainsFunc(a.Users, func(u string) bool { return sameResource(u, instance) }) {
+			return platform.WaitDone, "", nil
+		}
+		return platform.KeepWaiting, a.Status, nil
+	})
+	return last, err
+}
+
 func (c *client) machineType(ctx context.Context, zone, typ string) (*compute.MachineType, error) {
 	mt, err := c.compute.MachineTypes.Get(c.project, zone, typ).Context(ctx).Do()
 	if err != nil {

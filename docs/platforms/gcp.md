@@ -144,6 +144,7 @@ gcp compute instance resize <name|id> --machine-type <type|size> [--zone <z>] [-
 gcp compute instance reinstall <name|id> (--os <os> [--os-version <v>] | --image <path>) [--boot-disk-size <GB>] [--disk-type <type>] [--snapshot] [--detach-data-disks] [--delete-old-boot-disk] [--promote-ips[=false]] [--startup-script-file <f>] [--ssh-key-file <f>] [--learn-integrity-policy=false] [--keep-host-keys] [--zone <z>] [--yes]
 gcp compute instance reboot <name|id|ip> [--zone <z>] [--wait] [--timeout 3m]
 gcp compute instance update <name|id> [--ip-forward[=false]] [--secure-boot[=false]] [--vtpm[=false]] [--integrity-monitoring[=false]] [--learn-integrity-policy] [--start[=false]] [--wait-port <n>] [--zone <z>] [--yes]
+gcp compute instance nic update <instance> [<nic>] [--no-external-ip | --external-ip <name|ip|ephemeral>] [--stack-type ipv4-only|ipv4-ipv6] [--release-ips] [--zone <z>] [--yes]   # a change flag at least
 gcp compute instance password <name|id> [--zone <z>] [--reset [--user <name>] [--password-timeout 10m]]
 gcp compute instance ssh-key list|add|remove <name|id> ...     # see Instances
 gcp compute instance access <name|id> [--ip <addr>] [--zone <z>]
@@ -207,7 +208,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 ### Finding an instance
 
-`get`, `start`, `stop`, `delete`, `resize`, `reinstall`, `reboot`, `update`, `attach-disk`, `detach-disk`, `metadata`, `serial-output`, `ssh`, `password`, `ssh-key`, `access` and `address promote` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
+`get`, `start`, `stop`, `delete`, `resize`, `reinstall`, `reboot`, `update`, `nic update`, `attach-disk`, `detach-disk`, `metadata`, `serial-output`, `ssh`, `password`, `ssh-key`, `access` and `address promote` take the name or numeric id. polyctl finds the project and zone from the inventory of every enabled project of every selected GCP account (synced once when the instance is unknown, always with `--refresh`), then reads it live.
 
 - One name in several zones, projects or accounts: on a terminal polyctl asks which instance is meant (the list shows id, status, zone, addresses, project and account). In the non-interactive flow it is exit code 5; the error lists the candidates and names what chooses: `--project`, `--zone`, `--profile` (those that differ) or the instance id.
 - `--zone` pins the instance: only an instance in that zone is used (instance names are unique only within a zone). It also finds an instance the inventory does not know. A name held only in other zones is exit code 4, and the error names those zones.
@@ -241,6 +242,23 @@ polyctl gcp compute instance update lua-work --learn-integrity-policy
 - A value that is set already is `unchanged`; `--learn-integrity-policy=false` does nothing. Without an option flag it is exit code 2 in scripts; on a terminal you choose the option from a list, then on or off, the current value marked.
 - `--wait-port <n>` then waits until that TCP port accepts connections, as for resize.
 - IAM: `compute.instances.update` for IP forwarding; `compute.instances.updateShieldedInstanceConfig` and the permissions of `stop`, `start` and [address promote](#address-promote) for the Shielded VM options; `compute.instances.setShieldedInstanceIntegrityPolicy` for the baseline, and `compute.instances.getSerialPortOutput` to follow a boot.
+
+### nic update
+
+```sh
+polyctl gcp compute instance nic update lua-vpn nic1 --no-external-ip --stack-type ipv4-only --release-ips --dry-run
+polyctl gcp compute instance nic update lua-vpn nic1 --no-external-ip --stack-type ipv4-only --release-ips --yes
+polyctl gcp compute instance nic update web-1 --external-ip web-ip
+```
+
+- Changes one network interface in place, on a running or a stopped instance, without a restart. `<nic>` is the name of the interface (`nic0`, `nic1`, as [get](#get-start-stop-reboot) shows them); with one interface it may be left out. Several without `<nic>` are a list to choose from on a terminal and exit code 5 in scripts, the error naming each with its network and IPs; an unknown one is exit code 4.
+- `--stack-type ipv4-only|ipv4-ipv6` switches the interface between IPv4 only and dual-stack (`updateNetworkInterface` with the `stackType` and the fingerprint of the interface, read again once when it changed meanwhile). `ipv4-ipv6` needs a dual-stack subnetwork (exit code 1 otherwise), and the interface gets the IPv6 of its subnetwork, external or internal as the IPv6 access type of the subnetwork says; `ipv4-only` removes its IPv6 range. Compute Engine does not change the stack type of an IPv6-only interface: exit code 7.
+- `--no-external-ip` removes the external IPv4 (`deleteAccessConfig`). `--external-ip <name|ip>` gives the interface a static external IPv4 address of the region of the instance that nothing uses, in the network tier of the address; `--external-ip ephemeral` an ephemeral one, in the tier of the IP it replaces. An interface has one external IPv4 at most: the IP in place is removed first, then the new one added (`addAccessConfig`). An address in use is exit code 1, one that is not an external IPv4 address exit code 2, one not in the region exit code 4.
+- The stack type is changed first, then the external IPv4. What is in place already is `unchanged`; when nothing changes, nothing is asked and the exit code is 0.
+- When the first interface (`nic0`) loses its external IP, a warning says that ssh over the internet to that IP stops; ssh through IAP (`instance ssh --iap`) is not affected. When no interface keeps an external IPv4, a note says that `instance ssh` needs `--iap`.
+- The static addresses the change unassigns (the external IPv4, and the IPv6 range of `ipv4-only`) stay reserved. Without `--release-ips`, a warning names each with the [address delete](#static-addresses) command that deletes it: a static external IPv4 address is billed while it is reserved ([network pricing](https://cloud.google.com/vpc/network-pricing)). `--release-ips` deletes them once Compute Engine reports them `RESERVED` (up to `--timeout`), a row `address/<name> deleted` each; one that something else uses by then is `skipped`. The internal IPv4 of the interface stays.
+- The interface is shown with its changes and you confirm them (`--yes` in scripts). `--dry-run` shows the same, the addresses `--release-ips` would delete included, and changes nothing. On a terminal, without a change flag, you choose what to change, then the new value: for the external IPv4 none, ephemeral or a reserved address of the region, the current value marked.
+- IAM: `compute.instances.updateNetworkInterface` for the stack type; `compute.instances.deleteAccessConfig` and `compute.instances.addAccessConfig`, with `compute.networks.useExternalIp` and `compute.subnetworks.useExternalIp` (and `compute.addresses.use` for a static address), for the external IPv4; `compute.addresses.list` and `compute.subnetworks.get` to plan the change, and `compute.addresses.get` and `compute.addresses.delete` for `--release-ips`.
 
 ### create
 
