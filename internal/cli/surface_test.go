@@ -751,6 +751,7 @@ func TestDocsListConfirmingCommands(t *testing.T) {
 		{"gcp compute instance detach-disk", "GCP", "`compute instance detach-disk`"},
 		{"gcp compute instance metadata remove", "GCP", "`compute instance metadata remove`"},
 		{"gcp compute instance reinstall", "GCP", "`compute instance reinstall`"},
+		{"gcp compute instance nic update", "GCP", "`compute instance nic update`"},
 		{"gcp compute firewall delete", "GCP", "`compute firewall delete`"},
 		{"gcp compute ssl-certificate delete", "GCP", "`compute ssl-certificate delete`"},
 		{"gcp compute load-balancer delete", "GCP", "`compute load-balancer delete`"},
