@@ -62,7 +62,7 @@ polyctl cf account disable "Acme Lab"
 polyctl sync                             # every enabled project and account of every profile
 ```
 
-Because everything visible is enabled, a sync touches every project and account the credentials reach: disable what is not used to keep it short. Details, exit codes and what credentials that cannot list their projects or accounts cover are in [GCP: Projects](platforms/gcp.md#projects), [Cloudflare: Accounts](platforms/cloudflare.md#accounts), [AWS: Accounts](platforms/aws.md#accounts) and [Alibaba Cloud: Accounts](platforms/aliyun.md#accounts).
+Because everything visible is enabled, a sync touches every project and account the credentials reach: disable what is not used to keep it short. Details, exit codes and what credentials that cannot list their projects or accounts cover are in [GCP: Projects](platforms/gcp.md#projects), [Cloudflare: Accounts](platforms/cf.md#accounts), [AWS: Accounts](platforms/aws.md#accounts) and [Alibaba Cloud: Accounts](platforms/aliyun.md#accounts).
 
 ## Commands
 
@@ -212,7 +212,7 @@ A login works on every account its credentials see ([Enabled and disabled](#enab
 - A token that cannot list accounts (no `Account:Read`) takes `account_id` as given; without it the login works on every zone it sees, and a new zone or R2 needs `--account`. An account-owned token sees its own account only.
 - Stored as the metadata `account_id`, `account_name` (the stored account, when there is one) and `disabled_accounts` (absent when none is disabled). A `config.yaml` written by an earlier release, whose `account_id` named the default account, keeps loading; that account is no longer a default.
 - A login that disables more accounts drops their cached zones, records and R2 buckets at once; one that enables accounts again makes the cached sets of the login due: the next online command that reads a set syncs it, and the commands that route by domain sync the zone set before their lookup ([routing rule 5](commands.md#routing-rules)).
-- When several accounts are enabled the login says so and names `polyctl cf account enable`, which chooses the ones that stay enabled. `polyctl cf account enable` and `disable` change the disabled accounts without a new login; `account current` shows them. See [Cloudflare: Accounts](platforms/cloudflare.md#accounts).
+- When several accounts are enabled the login says so and names `polyctl cf account enable`, which chooses the ones that stay enabled. `polyctl cf account enable` and `disable` change the disabled accounts without a new login; `account current` shows them. See [Cloudflare: Accounts](platforms/cf.md#accounts).
 
 **Non-interactive:** export `CLOUDFLARE_API_TOKEN`, or `--set token=-` with the token on stdin (`--set token` wins). A token piped without `--set token=-` is ignored.
 

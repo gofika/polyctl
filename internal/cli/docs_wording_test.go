@@ -30,7 +30,7 @@ func TestDocsDescribeEnabledProjectsAndAccounts(t *testing.T) {
 		gone, has []string
 	}{
 		{
-			doc: "docs/platforms/cloudflare.md",
+			doc: "docs/platforms/cf.md",
 			gone: []string{
 				"the selection of the login", "an account that was added",
 				"the list of `enable` / `disable` are not available to it",

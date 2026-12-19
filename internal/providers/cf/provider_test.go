@@ -1124,8 +1124,8 @@ func TestHelpNamesAccountAmbiguity(t *testing.T) {
 	walk = func(c *cobra.Command) {
 		if !c.HasSubCommands() && (strings.Contains(c.Use, "<zone>") || strings.Contains(c.Use, "<bucket>")) {
 			lookups++
-			if !strings.Contains(c.Long, "\n\nDetails: docs/platforms/cloudflare.md#") {
-				t.Errorf("%s: the help does not name the section of docs/platforms/cloudflare.md with the details", c.CommandPath())
+			if !strings.Contains(c.Long, "\n\nDetails: docs/platforms/cf.md#") {
+				t.Errorf("%s: the help does not name the section of docs/platforms/cf.md with the details", c.CommandPath())
 			}
 		}
 		for _, sub := range c.Commands() {
