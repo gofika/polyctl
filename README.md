@@ -148,7 +148,7 @@ Status lines go to stderr and results to stdout, so `polyctl dns list example.co
 | [Interactive and non-interactive use](docs/interactive.md) | Interactive and non-interactive flows, missing input, the list of confirmations |
 | [Commands](docs/commands.md) | Platform-neutral commands (DNS, domains, certificates, `find`), routing rules, conventions of the platform commands |
 | [Instance login](docs/instances.md) | Windows login credentials and SSH keys of Linux instances |
-| [Cloudflare](docs/platforms/cloudflare.md) | Cloudflare commands and token permissions |
+| [Cloudflare](docs/platforms/cf.md) | Cloudflare commands and token permissions |
 | [name.com](docs/platforms/namecom.md) | name.com commands and API access |
 | [GoDaddy](docs/platforms/godaddy.md) | GoDaddy commands and API access |
 | [AWS](docs/platforms/aws.md) | AWS commands and IAM permissions |

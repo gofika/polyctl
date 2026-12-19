@@ -3,8 +3,7 @@ package cf
 import "github.com/gofika/polyctl/internal/app"
 
 // The help texts several commands share. They follow "Writing help" in
-// docs/development.md; docs/platforms/cloudflare.md has what they leave
-// out.
+// docs/development.md; docs/platforms/cf.md has what they leave out.
 
 // zoneArgHelp says what a <zone> argument takes.
 const zoneArgHelp = `<zone> is a zone name (example.com) or a zone id. On a terminal, leave
@@ -19,10 +18,10 @@ list.`
 )
 
 // help joins the paragraphs of the help of a command and ends it with the
-// line that names the section of docs/platforms/cloudflare.md with the
-// details ("" for the page as a whole).
+// line that names the section of docs/platforms/cf.md with the details (""
+// for the page as a whole).
 func help(section string, paragraphs ...string) string {
-	ref := "docs/platforms/cloudflare.md"
+	ref := "docs/platforms/cf.md"
 	if section != "" {
 		ref += "#" + section
 	}
