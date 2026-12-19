@@ -123,7 +123,7 @@ func TestDNSEnsureErrors(t *testing.T) {
 		"MX no priority":    {[]string{"-r", "@:MX:mail.example.com"}, ExitUsage},
 		"offline":           {[]string{"-r", "api:A:203.0.113.1", "--offline"}, ExitOffline},
 		"duplicates":        {[]string{"-r", "www:A:203.0.113.9"}, ExitAmbiguous},
-		"unknown domain":    {[]string{"-r", "api:A:203.0.113.1", "--platform", "cloudflare", "--profile", "a", "nothere.org"}, ExitNotFound},
+		"unknown domain":    {[]string{"-r", "api:A:203.0.113.1", "--platform", "cf", "--profile", "a", "nothere.org"}, ExitNotFound},
 		"positional twice?": {[]string{"-r", "api:A:203.0.113.1", "extra.example.com"}, ExitUsage},
 	} {
 		args := append([]string{"dns", "ensure"}, c.args...)

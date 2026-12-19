@@ -58,7 +58,7 @@ func markNoDryRun(c *cobra.Command) { app.MarkNoDryRun(c) }
 func loginPlatforms() string {
 	var b strings.Builder
 	for _, p := range platform.Providers() {
-		fmt.Fprintf(&b, "  %-11s %s\n", p.ID(), strings.TrimSpace(p.LoginSummary()))
+		fmt.Fprintf(&b, "  %-8s %s\n", p.ID(), strings.TrimSpace(p.LoginSummary()))
 	}
 	return b.String()
 }
@@ -155,7 +155,7 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 			"  - A value that is missing is a usage error (exit code 2) naming the key.\n\n" +
 			"Details: docs/accounts.md#auth-login",
 		Example: `  # log in on a terminal; the login asks for what it needs
-  polyctl auth login cloudflare
+  polyctl auth login cf
 
   # add the account to the profile acme, created when it does not exist
   polyctl auth login aws --profile acme
@@ -975,7 +975,7 @@ Details: docs/accounts.md#auth-logout`,
   polyctl auth logout --profile acme
 
   # remove only its Cloudflare account
-  polyctl auth logout cloudflare --profile acme
+  polyctl auth logout cf --profile acme
 
   # on a terminal: choose the accounts to remove from a list
   polyctl auth logout`,

@@ -1018,7 +1018,7 @@ func TestOpenExpiresGCPSetsOfVersion3(t *testing.T) {
 
 // A Cloudflare login covers every account its credentials see since data
 // version 5, and no longer the accounts selected for it. Opening an older
-// database keeps what is cached for cloudflare and makes its sets due, so
+// database keeps what is cached for cf and makes its sets due, so
 // that the next read syncs the accounts that were not selected; the other
 // platforms stay fresh.
 func TestOpenExpiresCloudflareSetsOfVersion4(t *testing.T) {
@@ -1050,14 +1050,14 @@ func TestOpenExpiresCloudflareSetsOfVersion4(t *testing.T) {
 	}
 	now := time.Now()
 	if rows, err := db.List(ctx, inventory.Query{Platform: platform.Cloudflare}); err != nil || len(rows) != 3 {
-		t.Errorf("cloudflare rows after the upgrade: %+v, %v", rows, err)
+		t.Errorf("cf rows after the upgrade: %+v, %v", rows, err)
 	}
 	if es, err := db.LookupDomain(ctx, []string{"example.com"}, ""); err != nil || len(es) == 0 {
-		t.Errorf("cloudflare domain index after the upgrade: %+v, %v", es, err)
+		t.Errorf("cf domain index after the upgrade: %+v, %v", es, err)
 	}
 	for _, s := range []inventory.Set{zones, recs, buckets} {
 		if st, err := db.GetState(ctx, s); err != nil || st == nil || st.Fresh(now) {
-			t.Errorf("cloudflare set %s %q must be due after the upgrade: %+v, %v", s.Type, s.Scope, st, err)
+			t.Errorf("cf set %s %q must be due after the upgrade: %+v, %v", s.Type, s.Scope, st, err)
 		}
 	}
 	if st, err := db.GetState(ctx, other); err != nil || !st.Fresh(now) {
@@ -1151,5 +1151,135 @@ func TestOpenExpiresAliyunSetsOfVersion6(t *testing.T) {
 	}
 	if st, err := db.GetState(ctx, other); err != nil || !st.Fresh(now) {
 		t.Errorf("the sets of other platforms must stay fresh: %+v, %v", st, err)
+	}
+}
+
+// Up to polyctl 0.11 everything of Cloudflare is stored under the platform
+// "cloudflare". Opening such a database moves the rows of every table that
+// names a platform to the id of today, and the sets stay as fresh as they
+// were.
+func TestOpenRenamesFormerCloudflare(t *testing.T) {
+	db, path := openDB(t)
+	zones := inventory.Set{Platform: platform.FormerCloudflare, Profile: "p", Type: platform.ResZone}
+	mustReplace(t, db, zones, time.Hour, zoneRes("z1", "example.com"))
+	recs := inventory.Set{Platform: platform.FormerCloudflare, Profile: "p", Type: platform.ResDNSRecord, Scope: "z1"}
+	mustReplace(t, db, recs, 0, recRes("r1", "z1", "example.com", "www.example.com", "5.6.7.8"))
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.SetMaxOpenConns(1)
+	strs := func(q string, args ...any) []string {
+		t.Helper()
+		rows, err := raw.Query(q, args...)
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, s)
+		}
+		return out
+	}
+	// One more row in every table with a platform column, whatever the
+	// other columns are: a table added later is covered too.
+	tables := strs(`SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table' AND c.name = 'platform' ORDER BY m.name`)
+	if len(tables) < 7 {
+		t.Fatalf("tables with a platform column = %v", tables)
+	}
+	for _, tab := range tables {
+		cols := strs(`SELECT name FROM pragma_table_info(?)`, tab)
+		vals := strs(`SELECT CASE WHEN name = 'platform' THEN '''cloudflare''' WHEN type = 'INTEGER' THEN '1' ELSE '''x''' END FROM pragma_table_info(?)`, tab)
+		if _, err := raw.Exec(`INSERT INTO ` + tab + ` (` + strings.Join(cols, ", ") + `) VALUES (` + strings.Join(vals, ", ") + `)`); err != nil {
+			t.Fatalf("%s: %v", tab, err)
+		}
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if db, err = inventory.Open(path); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	zones.Platform, recs.Platform = platform.Cloudflare, platform.Cloudflare
+	if st, err := db.GetState(ctx, zones); err != nil || !st.Fresh(now) {
+		t.Errorf("a fresh set must stay fresh: %+v, %v", st, err)
+	}
+	if st, err := db.GetState(ctx, recs); err != nil || st == nil || st.Fresh(now) {
+		t.Errorf("a set that was due must stay due: %+v, %v", st, err)
+	}
+	if got := names(mustList(t, db, inventory.Query{Platform: platform.Cloudflare, Profile: "p"})); !equalStrings(got, []string{"www.example.com", "example.com"}) {
+		t.Errorf("rows of cf = %v", got)
+	}
+	if es, err := db.LookupDomain(ctx, []string{"example.com"}, ""); err != nil || len(es) != 1 || es[0].Platform != platform.Cloudflare {
+		t.Errorf("domain index = %+v, %v", es, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err = sql.Open("sqlite", path); err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	for _, tab := range tables {
+		if got := strs(`SELECT DISTINCT platform FROM ` + tab); !equalStrings(got, []string{"cf"}) {
+			t.Errorf("platforms in %s = %v, want cf alone", tab, got)
+		}
+	}
+}
+
+// A polyctl up to 0.11 that shares the config directory with a later one
+// stores what it syncs under the former id again. The next open merges it
+// with the rows of today; the sets become due, since a row that only one of
+// the two syncs saw may be gone.
+func TestOpenMergesFormerCloudflare(t *testing.T) {
+	db, path := openDB(t)
+	zones := inventory.Set{Platform: platform.Cloudflare, Profile: "p", Type: platform.ResZone}
+	mustReplace(t, db, zones, time.Hour, zoneRes("z1", "example.com"), zoneRes("z2", "example.net"))
+	former := zones
+	former.Platform = platform.FormerCloudflare
+	mustReplace(t, db, former, time.Hour, zoneRes("z1", "example.com"), zoneRes("z3", "example.org"))
+	other := inventory.Set{Platform: platform.AWS, Profile: "p", Type: platform.ResZone}
+	mustReplace(t, db, other, time.Hour, zoneRes("Z1", "example.com"))
+	reopen := func() {
+		t.Helper()
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if db, err = inventory.Open(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopen()
+	if got := names(mustList(t, db, inventory.Query{Platform: platform.Cloudflare})); !equalStrings(got, []string{"example.com", "example.net", "example.org"}) {
+		t.Errorf("merged rows = %v", got)
+	}
+	if stats, err := db.Stats(ctx); err != nil || len(stats) != 2 || stats[0].Platform != platform.AWS || stats[1].Platform != platform.Cloudflare {
+		t.Errorf("stats after the merge = %+v, %v", stats, err)
+	}
+	now := time.Now()
+	if st, err := db.GetState(ctx, zones); err != nil || st == nil || st.Fresh(now) {
+		t.Errorf("a merged set must be due: %+v, %v", st, err)
+	}
+	if st, err := db.GetState(ctx, other); err != nil || !st.Fresh(now) {
+		t.Errorf("the sets of other platforms must stay fresh: %+v, %v", st, err)
+	}
+	// With nothing under the former id there is nothing to merge.
+	mustReplace(t, db, zones, time.Hour, zoneRes("z1", "example.com"))
+	reopen()
+	defer db.Close()
+	if st, err := db.GetState(ctx, zones); err != nil || !st.Fresh(now) {
+		t.Errorf("a set synced after the merge must stay fresh: %+v, %v", st, err)
 	}
 }

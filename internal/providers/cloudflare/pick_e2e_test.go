@@ -39,7 +39,7 @@ func TestZoneSettingSetPicks(t *testing.T) {
 	e := newZoneEnv(t)
 	z := e.f.addZone("example.com", "acc1", "free", "active")
 	p := prompttest.New(t, z.id, "always_use_https", "on")
-	code, _, stderr := e.runPick(p, "cloudflare", "zone", "setting", "set")
+	code, _, stderr := e.runPick(p, "cf", "zone", "setting", "set")
 	if code != cli.ExitOK || z.settings["always_use_https"].value != "on" {
 		t.Fatalf("set: exit %d, %s", code, stderr)
 	}
@@ -58,12 +58,12 @@ func TestZoneSettingSetPicks(t *testing.T) {
 
 	// Leaving a question writes nothing.
 	e.f.reset()
-	code, _, stderr = e.runPick(prompttest.New(t, z.id, prompttest.Abort{}), "cloudflare", "zone", "setting", "set")
+	code, _, stderr = e.runPick(prompttest.New(t, z.id, prompttest.Abort{}), "cf", "zone", "setting", "set")
 	if code != cli.ExitOK || len(e.f.writes()) != 0 || !strings.Contains(stderr, "cancelled") {
 		t.Errorf("abort: exit %d, writes %v, %s", code, e.f.writes(), stderr)
 	}
 	// The non-interactive flow is unchanged.
-	if code, _, _ := e.run("cloudflare", "zone", "setting", "set", "example.com"); code != cli.ExitUsage {
+	if code, _, _ := e.run("cf", "zone", "setting", "set", "example.com"); code != cli.ExitUsage {
 		t.Errorf("non-interactive: exit %d", code)
 	}
 }
@@ -92,15 +92,15 @@ func (e *r2Env) runPick(p *prompttest.Picker, args ...string) (int, string, stri
 func TestR2DomainUpdatePicks(t *testing.T) {
 	e := newR2Env(t)
 	e.f.accounts["acc1"].buckets = []string{"assets", "other"}
-	if code, _, stderr := e.run("cloudflare", "r2", "domain", "attach", "assets", "cdn.example.com"); code != cli.ExitOK {
+	if code, _, stderr := e.run("cf", "r2", "domain", "attach", "assets", "cdn.example.com"); code != cli.ExitOK {
 		t.Fatalf("attach: exit %d, %s", code, stderr)
 	}
 	p := prompttest.New(t, "assets", "cdn.example.com", "toggle")
-	code, stdout, stderr := e.runPick(p, "cloudflare", "r2", "domain", "update")
+	code, stdout, stderr := e.runPick(p, "cf", "r2", "domain", "update")
 	if code != cli.ExitOK || !strings.Contains(stdout, "enabled true -> false") {
 		t.Fatalf("update: exit %d, %q, %s", code, stdout, stderr)
 	}
-	if a := p.Find("R2 bucket"); prompttest.Values(a.Options) != "assets other" || !strings.Contains(a.Options[0].Label, "assets  cloudflare/acme") {
+	if a := p.Find("R2 bucket"); prompttest.Values(a.Options) != "assets other" || !strings.Contains(a.Options[0].Label, "assets  cf/acme") {
 		t.Errorf("bucket options %+v", a.Options)
 	}
 	if a := p.Find("Custom domain of assets"); len(a.Options) != 1 || !strings.Contains(a.Options[0].Label, "cdn.example.com  enabled") {
@@ -111,7 +111,7 @@ func TestR2DomainUpdatePicks(t *testing.T) {
 	}
 	p.Done()
 	// A bucket without custom domains: nothing to do.
-	code, _, stderr = e.runPick(prompttest.New(t, "other"), "cloudflare", "r2", "domain", "get")
+	code, _, stderr = e.runPick(prompttest.New(t, "other"), "cf", "r2", "domain", "get")
 	if code != cli.ExitOK || !strings.Contains(stderr, "nothing to do") {
 		t.Errorf("empty bucket: exit %d, %s", code, stderr)
 	}
@@ -124,12 +124,12 @@ func TestZoneEnsureAsksTheDomain(t *testing.T) {
 	e := newZoneEnv(t)
 	// A new zone goes to the profile picked from the list of both.
 	p := prompttest.New(t, prompttest.Label("Another domain"), "not a domain", "example.org", "acme")
-	code, stdout, stderr := e.runPick(p, "cloudflare", "zone", "ensure", "--dry-run", "-o", "json")
+	code, stdout, stderr := e.runPick(p, "cf", "zone", "ensure", "--dry-run", "-o", "json")
 	if code != cli.ExitOK || !strings.Contains(stdout, `"zone/example.org"`) || len(e.f.writes()) != 0 {
 		t.Fatalf("ensure: exit %d, %s %s", code, stdout, stderr)
 	}
 	p.Done()
-	if code, _, _ := e.run("cloudflare", "zone", "ensure"); code != cli.ExitUsage {
+	if code, _, _ := e.run("cf", "zone", "ensure"); code != cli.ExitUsage {
 		t.Errorf("non-interactive: exit %d", code)
 	}
 }
@@ -138,12 +138,12 @@ func TestZoneEnsureAsksTheDomain(t *testing.T) {
 // is a usage error naming <zone>, while dns list has nothing to do.
 func TestDNSCreateWithoutZonesIsAUsageError(t *testing.T) {
 	e := newZoneEnv(t)
-	code, _, stderr := e.runPick(prompttest.New(t), "cloudflare", "dns", "create", "--type", "A", "--value", "192.0.2.1")
-	if code != cli.ExitUsage || !strings.Contains(stderr, "<zone> is required, and there is no cloudflare zone to choose from") {
+	code, _, stderr := e.runPick(prompttest.New(t), "cf", "dns", "create", "--type", "A", "--value", "192.0.2.1")
+	if code != cli.ExitUsage || !strings.Contains(stderr, "<zone> is required, and there is no cf zone to choose from") {
 		t.Errorf("create: exit %d, %s", code, stderr)
 	}
-	code, _, stderr = e.runPick(prompttest.New(t), "cloudflare", "dns", "list")
-	if code != cli.ExitOK || !strings.Contains(stderr, "nothing to do: no cloudflare zone to choose from") {
+	code, _, stderr = e.runPick(prompttest.New(t), "cf", "dns", "list")
+	if code != cli.ExitOK || !strings.Contains(stderr, "nothing to do: no cf zone to choose from") {
 		t.Errorf("list: exit %d, %s", code, stderr)
 	}
 }

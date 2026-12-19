@@ -111,7 +111,7 @@ type Error struct {
 
 func (e *Error) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "cloudflare: %s %s", e.Method, e.Path)
+	fmt.Fprintf(&b, "cf: %s %s", e.Method, e.Path)
 	if e.Status != 0 {
 		fmt.Fprintf(&b, ": HTTP %d", e.Status)
 	}
@@ -297,7 +297,7 @@ func (a *api) doOnce(ctx context.Context, method, path string, query url.Values,
 	}
 	if out != nil && len(env.Result) > 0 && string(env.Result) != "null" {
 		if err := json.Unmarshal(env.Result, out); err != nil {
-			return nil, fmt.Errorf("cloudflare: decode %s %s result: %w", method, path, err)
+			return nil, fmt.Errorf("cf: decode %s %s result: %w", method, path, err)
 		}
 	}
 	return env.ResultInfo, nil
@@ -484,7 +484,7 @@ func (a *api) findZone(ctx context.Context, idOrName string) (*apiZone, error) {
 		for _, z := range zs {
 			held = append(held, fmt.Sprintf("%s in account %s", z.ID, z.Account.owner().Full()))
 		}
-		return nil, fmt.Errorf("%w: zone %s is held by %d of the enabled accounts of this login (%s): name it by its zone id, or use the cloudflare commands with --account <id or name>",
+		return nil, fmt.Errorf("%w: zone %s is held by %d of the enabled accounts of this login (%s): name it by its zone id, or use the cf commands with --account <id or name>",
 			platform.ErrAmbiguous, name, len(zs), strings.Join(held, ", "))
 	}
 	z, err := a.getZone(ctx, idOrName)

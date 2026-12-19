@@ -25,7 +25,7 @@ func places(t *testing.T, what, stderr, want string) {
 	if !strings.Contains(stderr, want) {
 		t.Errorf("%s: lacks %q:\n%s", what, want, stderr)
 	}
-	if n := strings.Count(stderr, "cloudflare/"); n != 1 {
+	if n := strings.Count(stderr, "cf/"); n != 1 {
 		t.Errorf("%s: the place is named %d times:\n%s", what, n, stderr)
 	}
 }
@@ -56,7 +56,7 @@ func heldIn(t *testing.T, what, stdout, format, id, name string) {
 // Every zone command says which account of the login it worked in, once,
 // in its messages and in its json and yaml.
 func TestZoneCommandsNameTheAccount(t *testing.T) {
-	const at = "via cloudflare/both, account Account acc2"
+	const at = "via cf/both, account Account acc2"
 	rules := "rules:\n- description: r1\n  action: set_cache_settings\n  expression: \"true\"\n  action_parameters: {cache: true}\n"
 	for _, c := range []struct {
 		name string
@@ -82,7 +82,7 @@ func TestZoneCommandsNameTheAccount(t *testing.T) {
 				e.f.addZone("example.com", "acc1", "free", "active")
 				e.f.addZone("example.net", "acc2", "free", "active")
 				e.loginBoth("acc1")
-				args := append([]string{"cloudflare"}, c.args...)
+				args := append([]string{"cf"}, c.args...)
 				for i := range args {
 					if args[i] == "FILE" {
 						args[i] = e.file(rules)
@@ -110,7 +110,7 @@ func TestZoneCommandsNameTheAccount(t *testing.T) {
 // The record, cache and setting commands that work from the inventory say
 // the account of the zone too. An update says what it changed.
 func TestDNSCommandsNameTheAccount(t *testing.T) {
-	const at = "via cloudflare/both, account Beta"
+	const at = "via cf/both, account Beta"
 	for _, c := range []struct {
 		name string
 		args []string
@@ -128,7 +128,7 @@ func TestDNSCommandsNameTheAccount(t *testing.T) {
 				e := newR2Env(t)
 				e.f.records["zone-beta"] = []map[string]any{{"id": "rec1", "name": "www.example.net", "type": "A", "content": "192.0.2.1", "ttl": 1, "proxied": false}}
 				e.loginBoth("acc1")
-				args := append([]string{"cloudflare"}, append(c.args, "--profile", "both")...)
+				args := append([]string{"cf"}, append(c.args, "--profile", "both")...)
 				if format != "" {
 					args = append(args, "-o", format)
 				}
@@ -150,17 +150,17 @@ func TestDNSCommandsNameTheAccount(t *testing.T) {
 // no name is named by its id.
 func TestPlaceOfAccountsWithoutATellingName(t *testing.T) {
 	for _, c := range []struct{ name, want string }{
-		{"Acme", "zone example.net via cloudflare/both, account Acme (acc2)"},
-		{"", "zone example.net via cloudflare/both, account acc2\n"},
+		{"Acme", "zone example.net via cf/both, account Acme (acc2)"},
+		{"", "zone example.net via cf/both, account acc2\n"},
 	} {
 		e := newR2Env(t)
 		e.f.accounts["acc2"].name = c.name
 		e.loginBoth("acc1")
-		if code, _, stderr := e.run("cloudflare", "dns", "list", "example.net", "--profile", "both"); code != cli.ExitOK || !strings.Contains(stderr, c.want) {
+		if code, _, stderr := e.run("cf", "dns", "list", "example.net", "--profile", "both"); code != cli.ExitOK || !strings.Contains(stderr, c.want) {
 			t.Errorf("accounts Acme and %q: exit %d, %s", c.name, code, stderr)
 		}
 		// The zones of two accounts of one name are not of one account.
-		_, stdout, _ := e.run("cloudflare", "zone", "list", "--profile", "both")
+		_, stdout, _ := e.run("cf", "zone", "list", "--profile", "both")
 		if c.name != "" && (!strings.Contains(stdout, "Acme (acc1)") || !strings.Contains(stdout, "Acme (acc2)")) {
 			t.Errorf("zone list:\n%s", stdout)
 		}
@@ -170,7 +170,7 @@ func TestPlaceOfAccountsWithoutATellingName(t *testing.T) {
 // The R2 domain commands name the account of the bucket in the line that
 // says where the bucket is, and not again in what they did.
 func TestR2CommandsNameTheAccount(t *testing.T) {
-	const bucket = "bucket media via cloudflare/both, account Beta"
+	const bucket = "bucket media via cf/both, account Beta"
 	for _, c := range []struct {
 		name  string
 		bound bool
@@ -192,7 +192,7 @@ func TestR2CommandsNameTheAccount(t *testing.T) {
 					e.f.bind("acc2", "media", "cdn.example.net", "zone-beta", true, "")
 				}
 				e.loginBoth("acc1")
-				args := append([]string{"cloudflare", "r2", "domain"}, append(c.args, "--profile", "both")...)
+				args := append([]string{"cf", "r2", "domain"}, append(c.args, "--profile", "both")...)
 				if format != "" {
 					args = append(args, "-o", format)
 				}
@@ -227,7 +227,7 @@ func listRows(t *testing.T, stdout string) []map[string]any {
 func TestZoneListRowsHaveTheAccount(t *testing.T) {
 	e := newR2Env(t)
 	e.loginBoth("acc1")
-	code, stdout, stderr := e.run("cloudflare", "zone", "list", "--profile", "both", "-o", "json")
+	code, stdout, stderr := e.run("cf", "zone", "list", "--profile", "both", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d, %s", code, stderr)
 	}
@@ -264,21 +264,21 @@ func TestRenamedAccountAfterASync(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.f.accounts["acc1"].name = "Renamed"
-	if code, _, stderr := e.run("sync", "--profile", "acme", "--platform", "cloudflare"); code != cli.ExitOK {
+	if code, _, stderr := e.run("sync", "--profile", "acme", "--platform", "cf"); code != cli.ExitOK {
 		t.Fatalf("sync: exit %d, %s", code, stderr)
 	}
-	code, stdout, stderr := e.run("cloudflare", "r2", "bucket", "list", "--profile", "acme", "-o", "json")
+	code, stdout, stderr := e.run("cf", "r2", "bucket", "list", "--profile", "acme", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d, %s", code, stderr)
 	}
 	if rows := listRows(t, stdout); len(rows) != 1 || rows[0]["account_name"] != "Renamed" {
 		t.Errorf("buckets: %s", stdout)
 	}
-	if code, _, stderr = e.run("dns", "list", "example.com", "--profile", "acme"); code != cli.ExitOK || !strings.Contains(stderr, "via cloudflare/acme, account Renamed") {
+	if code, _, stderr = e.run("dns", "list", "example.com", "--profile", "acme"); code != cli.ExitOK || !strings.Contains(stderr, "via cf/acme, account Renamed") {
 		t.Errorf("dns list: exit %d, %s", code, stderr)
 	}
 	// The old name is no account of the login any more.
-	if code, _, stderr = e.run("cloudflare", "zone", "list", "--profile", "acme", "--account", "Acme", "--offline"); code != cli.ExitOffline {
+	if code, _, stderr = e.run("cf", "zone", "list", "--profile", "acme", "--account", "Acme", "--offline"); code != cli.ExitOffline {
 		t.Errorf("--account with the old name: exit %d, %s", code, stderr)
 	}
 }
@@ -307,7 +307,7 @@ func TestZoneCreatePickNamesTheAccountOfTheRegistrar(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := prompttest.New(t, prompttest.Abort{})
-	e.runPick(p, "cloudflare", "zone", "create", "--profile", "acme")
+	e.runPick(p, "cf", "zone", "create", "--profile", "acme")
 	a := p.Find("Domain of the new zone")
 	if a == nil || !strings.Contains(prompttest.Labels(a.Options), "new.example  registered at aws/ops, account 123456789012") {
 		t.Errorf("asked %+v", a)
@@ -320,7 +320,7 @@ func TestZonePickTellsAccountsOfOneNameApart(t *testing.T) {
 	e.f.accounts["acc2"].name = "Acme"
 	e.loginBoth("acc1")
 	p := prompttest.New(t, prompttest.Abort{})
-	e.runPick(p, "cloudflare", "zone", "get", "--profile", "both")
+	e.runPick(p, "cf", "zone", "get", "--profile", "both")
 	a := p.Find("Zone")
 	if a == nil {
 		t.Fatal("no zone was asked for")

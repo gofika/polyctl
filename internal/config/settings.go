@@ -333,6 +333,9 @@ func (c *Config) validate() error {
 	return nil
 }
 
+// validateDefaults checks the platforms and the fixed values of defaults
+// written at where. The platforms are named by their ids, not by an alias,
+// except for the former id of Cloudflare (see moveFormerDefaults).
 func validateDefaults(where string, d Defaults) error {
 	names := make([]string, 0, len(d))
 	for p := range d {
@@ -340,16 +343,39 @@ func validateDefaults(where string, d Defaults) error {
 	}
 	sort.Strings(names)
 	for _, p := range names {
-		if mustParse(p) != platform.ID(p) {
+		id := mustParse(p)
+		if id == "" || p != string(id) && p != platform.FormerCloudflare {
 			return fmt.Errorf("%s.%s: unknown platform (expected one of: %s)", where, p, strings.Join(platform.IDNames(), ", "))
 		}
-	}
-	if v, ok := lookup(d["cloudflare"], "ssl"); ok {
-		if s, isStr := v.(string); !isStr || !slices.Contains(CloudflareSSLModes, s) {
-			return fmt.Errorf("%s.cloudflare.ssl: %v is not one of %s", where, v, strings.Join(CloudflareSSLModes, ", "))
+		if id != platform.Cloudflare {
+			continue
+		}
+		if _, both := d[string(id)]; both && p != string(id) {
+			return fmt.Errorf("%s.%s: %s.%s is set too, and %s is its former name; keep only %s", where, p, where, id, p, id)
+		}
+		if v, ok := lookup(d[p], "ssl"); ok {
+			if s, isStr := v.(string); !isStr || !slices.Contains(CloudflareSSLModes, s) {
+				return fmt.Errorf("%s.%s.ssl: %v is not one of %s", where, p, v, strings.Join(CloudflareSSLModes, ", "))
+			}
 		}
 	}
 	return nil
+}
+
+// moveFormerDefaults moves the defaults written under the id Cloudflare had
+// up to polyctl 0.11 to the id it has now, which is the one Default reads
+// and Save writes. validate refused a file that has both.
+func (c *Config) moveFormerDefaults() {
+	all := []Defaults{c.Defaults}
+	for _, p := range c.Profiles {
+		all = append(all, p.Defaults)
+	}
+	for _, d := range all {
+		if v, ok := d[platform.FormerCloudflare]; ok {
+			delete(d, platform.FormerCloudflare)
+			d[string(platform.Cloudflare)] = v
+		}
+	}
 }
 
 // mustParse returns the platform id of a valid name ("" otherwise).
@@ -370,11 +396,11 @@ func sortedKeys(m map[string]string) []string {
 // BuiltinDefaults are the defaults.<platform>.<key> values that have a
 // neutral built-in default; every other key is unset unless configured.
 var BuiltinDefaults = Defaults{
-	"gcp":        {"lb_network_tag": "lb-health-check"},
-	"cloudflare": {"ssl": "strict"},
+	"gcp": {"lb_network_tag": "lb-health-check"},
+	"cf":  {"ssl": "strict"},
 }
 
-// CloudflareSSLModes are the accepted values of defaults.cloudflare.ssl.
+// CloudflareSSLModes are the accepted values of defaults.cf.ssl.
 var CloudflareSSLModes = []string{"flexible", "full", "strict"}
 
 // Default returns the default value of key for a platform:

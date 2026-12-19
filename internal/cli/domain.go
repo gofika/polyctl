@@ -362,7 +362,7 @@ Details: docs/commands.md#domains`,
 		Example: `  polyctl domain which www.example.com
 
   # only the owners on one platform
-  polyctl domain which example.com --platform cloudflare`,
+  polyctl domain which example.com --platform cf`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeDomains(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -566,7 +566,7 @@ Details: docs/commands.md#domains`,
 		Example: `  polyctl domain list
 
   # fetch from the platforms first, and show one platform only
-  polyctl domain list --refresh --platform cloudflare`,
+  polyctl domain list --refresh --platform cf`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			only, err := rt.RoutePlatform()

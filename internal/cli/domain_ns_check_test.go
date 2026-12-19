@@ -96,7 +96,7 @@ func TestDomainNSCheckOK(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != "ok" || res.ProviderGuess != "cloudflare" || res.Live.Resolver != srv.Addr || res.Zone.Status != "active" || res.Zone.Platform != fakePlatform || res.Registrar.Platform != fakePlatform2 {
+	if res.Status != "ok" || res.ProviderGuess != "cf" || res.Live.Resolver != srv.Addr || res.Zone.Status != "active" || res.Zone.Platform != fakePlatform || res.Registrar.Platform != fakePlatform2 {
 		t.Errorf("result = %+v", res)
 	}
 	if strings.Join(res.Registrar.NS, ",") != strings.Join(cfNS, ",") || strings.Join(res.Live.NS, ",") != strings.Join(cfNS, ",") {
@@ -118,7 +118,7 @@ func TestDomainNSCheckOK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"DOMAIN", "STATUS", "OK", "REGISTRAR NS", "ZONE NS", "zone status=active", "LIVE NS", "PROVIDER GUESS", "cloudflare", "CONCLUSION"} {
+	for _, want := range []string{"DOMAIN", "STATUS", "OK", "REGISTRAR NS", "ZONE NS", "zone status=active", "LIVE NS", "PROVIDER GUESS", "cf", "CONCLUSION"} {
 		if !strings.Contains(table, want) {
 			t.Errorf("table lacks %q:\n%s", want, table)
 		}
@@ -166,9 +166,9 @@ func TestDomainNSCheckListsEveryZone(t *testing.T) {
 			t.Errorf("zone %s live_match = %q, want %q", z.Platform, z.LiveMatch, want)
 		}
 	}
-	res, _, err = nsCheck(t, cfgPath, srv, "example.com", "--platform", "cloudflare")
+	res, _, err = nsCheck(t, cfgPath, srv, "example.com", "--platform", "cf")
 	if err != nil || len(res.Zones) != 1 || res.Zone.Platform != fakePlatform || res.Status != "mismatch" {
-		t.Errorf("--platform cloudflare = %+v, %v", res, err)
+		t.Errorf("--platform cf = %+v, %v", res, err)
 	}
 }
 
@@ -188,7 +188,7 @@ func TestDomainNSCheckNoZone(t *testing.T) {
 func TestDomainNSCheckLiveOutcomes(t *testing.T) {
 	_, cfgPath, srv := nsSetup(t, cfNS, "active", cfNS, nil)
 	res, _, err := nsCheck(t, cfgPath, srv, "example.com")
-	if err != nil || res.Status != "no-live" || res.Live.Result != "NXDOMAIN" || !res.Live.Available || len(res.Live.NS) != 0 || res.ProviderGuess != "cloudflare" {
+	if err != nil || res.Status != "no-live" || res.Live.Result != "NXDOMAIN" || !res.Live.Available || len(res.Live.NS) != 0 || res.ProviderGuess != "cf" {
 		t.Errorf("nxdomain = %+v, %v", res, err)
 	}
 	srv.Set("example.com", dnstest.Answer{Rcode: dns.RcodeServerFailure})

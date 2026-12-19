@@ -108,7 +108,7 @@ func blank(s string) bool { return s == "" || s == "-" }
 // Fold returns the grid to print and the folded context values in words
 // ("" for none), which Heading puts after the title of the table:
 //
-//	2 resource sets synced, via cloudflare/default
+//	2 resource sets synced, via cf/default
 //
 // Context columns that have one value on every row and Optional columns
 // that are blank on every row are taken out. A folded column is named by

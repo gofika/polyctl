@@ -332,8 +332,8 @@ AWS, Google Cloud, Alibaba Cloud, Cloudflare, name.com and GoDaddy.
 
   - dns, domain and cert work on every platform: they route to the account
     that owns the domain, which they find in the local inventory.
-  - aws, gcp, aliyun, cloudflare, namecom and godaddy hold the commands of
-    one platform.
+  - aws, gcp, aliyun, cf (Cloudflare), namecom and godaddy hold the
+    commands of one platform.
 
 Start here:
   polyctl auth login <platform>  log in and add the account to a profile

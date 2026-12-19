@@ -33,7 +33,7 @@ func TestExistingNameEndingInTLDOfferedInFull(t *testing.T) {
 		}
 	}
 	_, cfgPath, _ := ensureZone(t, foo, www)
-	for _, args := range [][]string{{"dns", "delete", "example.com", ""}, {"cloudflare", "dns", "delete", "example.com", ""}} {
+	for _, args := range [][]string{{"dns", "delete", "example.com", ""}, {"cf", "dns", "delete", "example.com", ""}} {
 		_, stdout, _ := mainRun(cfgPath, append([]string{"__complete"}, args...)...)
 		if !strings.Contains(stdout, "foo.dev.example.com\tTXT hello") || strings.Contains(stdout, "foo.dev\t") || !strings.Contains(stdout, "www\tA 192.0.2.1") {
 			t.Errorf("%v: completion %q", args, stdout)

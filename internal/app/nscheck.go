@@ -83,7 +83,7 @@ func viewAt(t *Target) NSView {
 	return NSView{Platform: t.Platform, Profile: t.Profile, Project: t.Project, AccountID: t.Account, AccountName: t.AccountName, showID: t.showID, NS: []string{}}
 }
 
-// Where is the place of the side, "cloudflare/default, account Acme", or
+// Where is the place of the side, "cf/default, account Acme", or
 // "" for one that no login holds.
 func (v NSView) Where() string {
 	return platform.Target{Platform: v.Platform, Profile: v.Profile, Project: v.Project, Account: v.AccountID, AccountName: v.AccountName, ShowID: v.showID}.String()

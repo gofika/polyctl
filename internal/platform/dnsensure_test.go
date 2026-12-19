@@ -224,11 +224,11 @@ func TestDNSEnsureAutoAndZeroTTL(t *testing.T) {
 	m := &patchDNS{memDNS{recs: []Record{{ID: "a", Name: "www.example.com", Type: "A", Value: "203.0.113.10", TTL: 300, Proxied: bp(false)}}}}
 	r := ensure(t, m, Cloudflare, false, false, "www:A:203.0.113.10:auto")
 	if r.err != nil || len(m.patches) != 1 || m.patches[0].TTL == nil || *m.patches[0].TTL != 1 || r.changes[0].Detail != "ttl 300 -> auto" {
-		t.Fatalf("cloudflare auto = %+v, %v, %v", r.changes, r.err, m.calls)
+		t.Fatalf("cf auto = %+v, %v, %v", r.changes, r.err, m.calls)
 	}
 	r = ensure(t, m, Cloudflare, false, false, "www:A:203.0.113.10:auto")
 	if r.err != nil || len(m.patches) != 1 {
-		t.Fatalf("cloudflare auto again = %+v, %v", r.changes, r.err)
+		t.Fatalf("cf auto again = %+v, %v", r.changes, r.err)
 	}
 	fileSpecs, err := ParseRecordFile(strings.NewReader("records:\n  - {name: www, type: A, value: 203.0.113.10, ttl: auto}\n"))
 	if err != nil || !fileSpecs[0].TTLAuto || fileSpecs[0].TTL != nil {
@@ -242,7 +242,7 @@ func TestDNSEnsureAutoAndZeroTTL(t *testing.T) {
 		t.Fatalf("aws ttl 0 = %v", r.err)
 	}
 	if r := ensure(t, &memDNS{}, Cloudflare, false, false, "www:A:203.0.113.10:0"); r.err != nil {
-		t.Fatalf("cloudflare ttl 0 = %v", r.err)
+		t.Fatalf("cf ttl 0 = %v", r.err)
 	}
 }
 

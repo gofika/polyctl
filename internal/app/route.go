@@ -43,10 +43,10 @@ func (t Target) ReportTarget() platform.Target {
 	return r
 }
 
-// String names the place: "cloudflare/default, account Acme".
+// String names the place: "cf/default, account Acme".
 func (t Target) String() string { return t.Where().String() }
 
-// Via is the place as the end of a message: "via cloudflare/default,
+// Via is the place as the end of a message: "via cf/default,
 // account Acme".
 func (t Target) Via() string { return t.Where().Via() }
 

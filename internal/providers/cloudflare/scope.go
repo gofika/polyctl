@@ -238,7 +238,7 @@ func resolveAccountRef(ctx context.Context, rt *app.Runtime, profile, ref string
 		return id, nil
 	}
 	if rt.Flags.Offline {
-		return "", fmt.Errorf("%w: account %q is not known to cloudflare/%s and cannot be looked up with --offline", app.ErrOffline, ref, profile)
+		return "", fmt.Errorf("%w: account %q is not known to cf/%s and cannot be looked up with --offline", app.ErrOffline, ref, profile)
 	}
 	c, err := openProfile(ctx, rt, profile)
 	if err != nil {
@@ -263,7 +263,7 @@ func resolveAccountRef(ctx context.Context, rt *app.Runtime, profile, ref string
 func matchAccount(rt *app.Runtime, profile, ref, prefix string, accounts []account, complete bool) (string, error) {
 	if len(accounts) == 0 {
 		if cerr := checkAccountID(ref); cerr != nil {
-			return "", app.UsageErrf("%sthe credentials of cloudflare/%s cannot list accounts, so an account name cannot be looked up: pass the account id", prefix, profile)
+			return "", app.UsageErrf("%sthe credentials of cf/%s cannot list accounts, so an account name cannot be looked up: pass the account id", prefix, profile)
 		}
 		return ref, nil
 	}
@@ -288,7 +288,7 @@ func matchAccount(rt *app.Runtime, profile, ref, prefix string, accounts []accou
 		}
 		amb := &app.AmbiguousError{What: fmt.Sprintf("account %q", ref), Candidates: cands, Hint: "pass the account id to choose"}
 		a, err := app.OneOfBy(rt, amb, named, func(a account) string { return a.ID }, func(a account) string {
-			return accountOption(a.ID, a.Name, "cloudflare/"+profile).Label
+			return accountOption(a.ID, a.Name, "cf/"+profile).Label
 		})
 		if err != nil {
 			return "", err
@@ -299,7 +299,7 @@ func matchAccount(rt *app.Runtime, profile, ref, prefix string, accounts []accou
 		// be the id of one without.
 		return ref, nil
 	}
-	return "", fmt.Errorf("%w: account %q is not visible to the credentials of cloudflare/%s (visible: %s)", platform.ErrNotFound, ref, profile, accountNames(accounts))
+	return "", fmt.Errorf("%w: account %q is not visible to the credentials of cf/%s (visible: %s)", platform.ErrNotFound, ref, profile, accountNames(accounts))
 }
 
 // acctScope is what one call covers in one profile.
@@ -457,7 +457,7 @@ func (c zoneCand) where() platform.Target {
 	return platform.Target{Platform: platform.Cloudflare, Profile: c.profile, Account: c.account, AccountName: c.accountName, ShowID: true}
 }
 
-// String is the candidate in the error: "cloudflare/work, account Acme
+// String is the candidate in the error: "cf/work, account Acme
 // (acc1), zone <id>, active".
 func (c zoneCand) String() string { return c.where().String() + ", " + c.facts() }
 
@@ -471,12 +471,12 @@ func (c zoneCand) facts() string {
 }
 
 // cells is the candidate as an option of the pick that settles the lookup:
-// "cloudflare/work  Acme  active  account acc1  <zone id>". A fact the
+// "cf/work  Acme  active  account acc1  <zone id>". A fact the
 // candidate does not have shows "-" in its cell. The profile comes first:
 // one zone seen through two logins differs in nothing else, and a label is
 // cut at its end when the terminal is narrower than its cells.
 func (c zoneCand) cells() string {
-	return prompt.Cells(append([]string{"cloudflare/" + c.profile}, c.factCells()...)...)
+	return prompt.Cells(append([]string{"cf/" + c.profile}, c.factCells()...)...)
 }
 
 // factCells are the cells of the candidate other than its profile: the
@@ -569,14 +569,14 @@ func pickAmbiguousZone(rt *app.Runtime, profile, ref string, zs []apiZone, byID 
 // disabledZoneErr is the answer for a zone in an account that is disabled
 // for the login.
 func disabledZoneErr(name, id string, acc account) error {
-	return fmt.Errorf("%w: zone %s (%s) is in account %s, which is disabled for this login: enable it with \"polyctl cloudflare account enable %s\", or pass --account %s to the cloudflare commands",
+	return fmt.Errorf("%w: zone %s (%s) is in account %s, which is disabled for this login: enable it with \"polyctl cf account enable %s\", or pass --account %s to the cf commands",
 		platform.ErrNotFound, platform.NormalizeDomain(name), id, acc.owner().Full(), acc.ID, acc.ID)
 }
 
 // disabledNameErr is the answer for a zone name that only a disabled
 // account holds a zone of.
 func disabledNameErr(name string, acc account) error {
-	return fmt.Errorf("%w: zone %q (it is in account %s, which is disabled: polyctl cloudflare account enable %s, or --account %s)",
+	return fmt.Errorf("%w: zone %q (it is in account %s, which is disabled: polyctl cf account enable %s, or --account %s)",
 		platform.ErrNotFound, name, acc.owner().Full(), acc.ID, acc.ID)
 }
 

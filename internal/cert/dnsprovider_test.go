@@ -55,7 +55,7 @@ func (f *fakeDNS) CreateRecord(ctx context.Context, zoneID string, r platform.Re
 	}
 	for _, x := range f.records {
 		if f.dupErr && x.Name == r.Name && x.Type == r.Type && x.Value == r.Value {
-			return nil, errors.New("cloudflare: An identical record already exists. (81058)")
+			return nil, errors.New("cf: An identical record already exists. (81058)")
 		}
 	}
 	f.nextID++

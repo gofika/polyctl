@@ -19,6 +19,7 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"github.com/gofika/polyctl/internal/fsutil"
+	"github.com/gofika/polyctl/internal/platform"
 )
 
 // Service is the keyring service of the default configuration directory.
@@ -85,10 +86,20 @@ func IsDirService(s string) bool {
 // ErrNotFound is returned when no secret exists under a key.
 var ErrNotFound = errors.New("credentials not found")
 
-// Key is the store key of a profile's account on a platform. Profile names
+// Key is the store key of a profile's account on platform id. Profile names
 // cannot contain a slash, so the key is unambiguous and never collides with
 // the bare profile names used before profiles could hold several platforms.
-func Key(profile, platform string) string { return profile + "/" + platform }
+//
+// The credentials of Cloudflare stay under the id it had up to 0.11: every
+// login is found without moving a secret, and a release of then and one of
+// now that share a config directory read and renew the same entry (a browser
+// login renews its refresh token, which makes every other copy useless).
+func Key(profile, id string) string {
+	if id == string(platform.Cloudflare) {
+		id = platform.FormerCloudflare
+	}
+	return profile + "/" + id
+}
 
 // Store persists secrets keyed by Key(profile, platform). Secrets written
 // before 0.2 are keyed by the bare profile name.

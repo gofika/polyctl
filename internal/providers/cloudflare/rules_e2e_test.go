@@ -341,7 +341,7 @@ const threeRules = `rules:
 
 func TestCacheRuleSetCreatesTheEntrypoint(t *testing.T) {
 	e, z := newRulesEnv(t)
-	code, stdout, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "--file", e.file(threeRules), "-o", "json")
+	code, stdout, stderr := e.run("cf", "cache", "rule", "set", "example.com", "--file", e.file(threeRules), "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -378,7 +378,7 @@ func TestCacheRuleSetCreatesTheEntrypoint(t *testing.T) {
 
 	// A second run finds everything as desired: no PUT.
 	e.f.reset()
-	code, stdout, stderr = e.run("cloudflare", "cache", "rule", "set", "example.com", "--file", e.file(threeRules), "-o", "json")
+	code, stdout, stderr = e.run("cf", "cache", "rule", "set", "example.com", "--file", e.file(threeRules), "-o", "json")
 	if code != cli.ExitOK || e.puts() != 0 {
 		t.Fatalf("second run: exit %d, puts %d: %s", code, e.puts(), stderr)
 	}
@@ -410,7 +410,7 @@ func TestCacheRuleSetUnchangedWithServerFields(t *testing.T) {
     edge_ttl: {mode: override_origin, default: 3600}
 `)
 	for i := 0; i < 2; i++ {
-		code, stdout, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", file)
+		code, stdout, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", file)
 		if code != cli.ExitOK || e.puts() != 0 {
 			t.Fatalf("run %d: exit %d, puts %d: %s", i, code, e.puts(), stderr)
 		}
@@ -434,7 +434,7 @@ func TestCacheRuleSetMergesInPlace(t *testing.T) {
     expression: (http.host eq "c")
     action_parameters: {cache: false}
 `)
-	code, stdout, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", file, "-o", "json")
+	code, stdout, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", file, "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -465,7 +465,7 @@ func TestCacheRuleSetFirst(t *testing.T) {
   - {description: N1, action: set_cache_settings, expression: (http.host eq "n1"), action_parameters: {cache: false}}
   - {description: N2, action: set_cache_settings, expression: (http.host eq "n2"), action_parameters: {cache: false}}
 `)
-	code, stdout, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", file, "--first", "-o", "json")
+	code, stdout, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", file, "--first", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -477,7 +477,7 @@ func TestCacheRuleSetFirst(t *testing.T) {
 		m["zone/example.com/cache-rule/Cache All"] != "updated position 2 -> 4" {
 		t.Errorf("changes = %v", m)
 	}
-	if code, _, _ := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", file, "--first", "--replace"); code != cli.ExitUsage {
+	if code, _, _ := e.run("cf", "cache", "rule", "set", "example.com", "-f", file, "--first", "--replace"); code != cli.ExitUsage {
 		t.Errorf("--first --replace: exit %d", code)
 	}
 }
@@ -496,12 +496,12 @@ func TestCacheRuleSetReplace(t *testing.T) {
     action_parameters: {cache: true, edge_ttl: {mode: override_origin, default: 60}}
 `)
 	// Non-interactive without --yes: usage error, nothing written.
-	code, _, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", file, "--replace")
+	code, _, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", file, "--replace")
 	if code != cli.ExitUsage || e.puts() != 0 || !strings.Contains(stderr, "--yes") {
 		t.Fatalf("without --yes: exit %d, puts %d: %s", code, e.puts(), stderr)
 	}
 	// --dry-run reports the deletions and writes nothing.
-	code, stdout, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", file, "--replace", "--dry-run", "-o", "json")
+	code, stdout, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", file, "--replace", "--dry-run", "-o", "json")
 	if code != cli.ExitOK || e.puts() != 0 {
 		t.Fatalf("dry run: exit %d, puts %d: %s", code, e.puts(), stderr)
 	}
@@ -512,12 +512,12 @@ func TestCacheRuleSetReplace(t *testing.T) {
 		t.Errorf("dry-run changes = %v", m)
 	}
 	// Interactive, declined: nothing written, exit 0.
-	code, _, stderr = e.runIn(true, "n\n", "cloudflare", "cache", "rule", "set", "example.com", "-f", file, "--replace")
+	code, _, stderr = e.runIn(true, "n\n", "cf", "cache", "rule", "set", "example.com", "-f", file, "--replace")
 	if code != cli.ExitOK || e.puts() != 0 || !strings.Contains(stderr, "  A") {
 		t.Fatalf("declined: exit %d, puts %d: %s", code, e.puts(), stderr)
 	}
 	// --yes: one PUT with B only.
-	code, stdout, stderr = e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", file, "--replace", "-y", "-o", "json")
+	code, stdout, stderr = e.run("cf", "cache", "rule", "set", "example.com", "-f", file, "--replace", "-y", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("--yes: exit %d: %s", code, stderr)
 	}
@@ -530,7 +530,7 @@ func TestCacheRuleSetReplace(t *testing.T) {
 	}
 	// Interactive, accepted.
 	seed()
-	code, _, stderr = e.runIn(true, "y\n", "cloudflare", "cache", "rule", "set", "example.com", "-f", file, "--replace")
+	code, _, stderr = e.runIn(true, "y\n", "cf", "cache", "rule", "set", "example.com", "-f", file, "--replace")
 	if code != cli.ExitOK || e.puts() != 1 {
 		t.Fatalf("accepted: exit %d, puts %d: %s", code, e.puts(), stderr)
 	}
@@ -538,7 +538,7 @@ func TestCacheRuleSetReplace(t *testing.T) {
 
 func TestCacheRuleSetDryRunWritesNothing(t *testing.T) {
 	e, z := newRulesEnv(t)
-	code, stdout, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", e.file(threeRules), "--dry-run")
+	code, stdout, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", e.file(threeRules), "--dry-run")
 	if code != cli.ExitOK || e.puts() != 0 {
 		t.Fatalf("exit %d, puts %d: %s", code, e.puts(), stderr)
 	}
@@ -573,7 +573,7 @@ func TestCacheRuleSetKeepsZeroValues(t *testing.T) {
           - status_code_range: {to: 199}
             value: 60
 `)
-	if code, _, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", file); code != cli.ExitOK {
+	if code, _, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", file); code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	raw, _ := json.Marshal(e.f.putBodies()[0])
@@ -584,7 +584,7 @@ func TestCacheRuleSetKeepsZeroValues(t *testing.T) {
 	}
 	// Read back, the same file is unchanged.
 	e.f.reset()
-	if code, _, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", file); code != cli.ExitOK || e.puts() != 0 {
+	if code, _, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", file); code != cli.ExitOK || e.puts() != 0 {
 		t.Fatalf("second run: exit %d, puts %d: %s", code, e.puts(), stderr)
 	}
 	_ = z
@@ -593,7 +593,7 @@ func TestCacheRuleSetKeepsZeroValues(t *testing.T) {
 func TestCacheRuleListShapes(t *testing.T) {
 	e, z := newRulesEnv(t)
 	// Never configured: empty, not an error.
-	code, stdout, stderr := e.run("cloudflare", "cache", "rule", "list", "example.com", "-o", "json")
+	code, stdout, stderr := e.run("cf", "cache", "rule", "list", "example.com", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -607,7 +607,7 @@ func TestCacheRuleListShapes(t *testing.T) {
 		out.Phase != phaseCache || out.Zone.Name != "example.com" || out.Zone.ID != z.id {
 		t.Fatalf("empty list = %s (%v)", stdout, err)
 	}
-	if code, stdout, _ := e.run("cloudflare", "cache", "rule", "list", "example.com"); code != cli.ExitOK || !strings.Contains(stdout, "no cache rules") {
+	if code, stdout, _ := e.run("cf", "cache", "rule", "list", "example.com"); code != cli.ExitOK || !strings.Contains(stdout, "no cache rules") {
 		t.Errorf("empty table: %q", stdout)
 	}
 
@@ -623,7 +623,7 @@ func TestCacheRuleListShapes(t *testing.T) {
 				"browser_ttl": map[string]any{"mode": "respect_origin"}}},
 		map[string]any{"description": "Redirect-ish", "action": "log"})
 	e.f.rules.nulls = true
-	code, stdout, _ = e.run("cloudflare", "cache", "rule", "list", "example.com", "-o", "json")
+	code, stdout, _ = e.run("cf", "cache", "rule", "list", "example.com", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d", code)
 	}
@@ -647,7 +647,7 @@ func TestCacheRuleListShapes(t *testing.T) {
 		t.Errorf("ref / enabled: %v", out.Rules)
 	}
 
-	code, stdout, _ = e.run("cloudflare", "cache", "rule", "list", "example.com")
+	code, stdout, _ = e.run("cf", "cache", "rule", "list", "example.com")
 	if code != cli.ExitOK {
 		t.Fatal(code)
 	}
@@ -656,14 +656,14 @@ func TestCacheRuleListShapes(t *testing.T) {
 			t.Errorf("table lacks %q:\n%s", want, stdout)
 		}
 	}
-	code, stdout, _ = e.run("cloudflare", "cache", "rule", "list", "example.com", "--wide")
+	code, stdout, _ = e.run("cf", "cache", "rule", "list", "example.com", "--wide")
 	if code != cli.ExitOK || !strings.Contains(stdout, "200-299:2678400, 400+:0") || !strings.Contains(stdout, `"zip" "gif"})`) || !strings.Contains(stdout, "my_ref") {
 		t.Errorf("wide table:\n%s", stdout)
 	}
 
 	// The yaml export is a valid input of set, and changes nothing. The
 	// rule without description stays as it is.
-	code, yamlOut, _ := e.run("cloudflare", "cache", "rule", "list", "example.com", "-o", "yaml")
+	code, yamlOut, _ := e.run("cf", "cache", "rule", "list", "example.com", "-o", "yaml")
 	if code != cli.ExitOK {
 		t.Fatal(code)
 	}
@@ -676,7 +676,7 @@ func TestCacheRuleListShapes(t *testing.T) {
 	}
 	fixed := strings.Replace(strings.Replace(yamlOut, anon, "", 1), logRule, "", 1)
 	e.f.reset()
-	code, _, stderr = e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", e.file(fixed))
+	code, _, stderr = e.run("cf", "cache", "rule", "set", "example.com", "-f", e.file(fixed))
 	if code != cli.ExitOK || e.puts() != 0 {
 		t.Fatalf("export -> set: exit %d, puts %d: %s\n%s", code, e.puts(), stderr, fixed)
 	}
@@ -686,11 +686,11 @@ func TestCacheRuleZoneGoneAndPermissions(t *testing.T) {
 	e, z := newRulesEnv(t)
 	// Known to the inventory, then deleted in the dashboard: the
 	// entrypoint answers 403 / 10000 and the zone 400 / 1001.
-	if code, _, stderr := e.run("cloudflare", "cache", "rule", "list", "example.com"); code != cli.ExitOK {
+	if code, _, stderr := e.run("cf", "cache", "rule", "list", "example.com"); code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	z.deleted = true
-	code, _, stderr := e.run("cloudflare", "cache", "rule", "list", "example.com")
+	code, _, stderr := e.run("cf", "cache", "rule", "list", "example.com")
 	if code != cli.ExitNotFound || !strings.Contains(stderr, "not found") {
 		t.Fatalf("gone zone: exit %d: %s", code, stderr)
 	}
@@ -701,11 +701,11 @@ func TestCacheRuleZoneGoneAndPermissions(t *testing.T) {
 	// A token without the phase permission: exit 3, the zone exists.
 	e2, z2 := newRulesEnv(t)
 	e2.f.rules.forbidden = map[string]bool{phaseRedirect: true}
-	code, _, stderr = e2.run("cloudflare", "redirect", "rule", "list", "example.com")
+	code, _, stderr = e2.run("cf", "redirect", "rule", "list", "example.com")
 	if code != cli.ExitAuth || !strings.Contains(stderr, "Single Redirects") {
 		t.Fatalf("forbidden: exit %d: %s", code, stderr)
 	}
-	code, _, stderr = e2.run("cloudflare", "redirect", "rule", "set", "example.com", "-f", e2.file(`rules:
+	code, _, stderr = e2.run("cf", "redirect", "rule", "set", "example.com", "-f", e2.file(`rules:
   - {description: R, action: redirect, expression: (http.host eq "x"), action_parameters: {from_value: {status_code: 301, target_url: {value: "https://example.org"}}}}
 `))
 	if code != cli.ExitAuth || e2.puts() != 0 {
@@ -713,7 +713,7 @@ func TestCacheRuleZoneGoneAndPermissions(t *testing.T) {
 	}
 	_ = z2
 	// --offline refuses.
-	if code, _, _ := e2.run("cloudflare", "cache", "rule", "list", "example.com", "--offline"); code != cli.ExitOffline {
+	if code, _, _ := e2.run("cf", "cache", "rule", "list", "example.com", "--offline"); code != cli.ExitOffline {
 		t.Errorf("--offline: exit %d", code)
 	}
 }
@@ -733,15 +733,15 @@ func TestCacheRuleSetFileValidation(t *testing.T) {
 		"top key":     "rule: []\n",
 	}
 	for name, content := range cases {
-		code, _, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", e.file(content))
+		code, _, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", e.file(content))
 		if code != cli.ExitUsage {
 			t.Errorf("%s: exit %d: %s", name, code, stderr)
 		}
 	}
-	if code, _, _ := e.run("cloudflare", "cache", "rule", "set", "example.com"); code != cli.ExitUsage {
+	if code, _, _ := e.run("cf", "cache", "rule", "set", "example.com"); code != cli.ExitUsage {
 		t.Errorf("without --file: exit %d", code)
 	}
-	if code, _, _ := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", filepath.Join(e.dir, "missing.yaml")); code != cli.ExitUsage {
+	if code, _, _ := e.run("cf", "cache", "rule", "set", "example.com", "-f", filepath.Join(e.dir, "missing.yaml")); code != cli.ExitUsage {
 		t.Errorf("missing file: exit %d", code)
 	}
 	if reqs := e.f.reqs(); len(reqs) != 0 {
@@ -752,7 +752,7 @@ func TestCacheRuleSetFileValidation(t *testing.T) {
 func TestCacheRuleSetDuplicateExistingDescriptions(t *testing.T) {
 	e, z := newRulesEnv(t)
 	e.f.seedRules(z.id, phaseCache, cacheRule("A", "(http.host eq \"a1\")", 60), cacheRule("B", "(http.host eq \"b\")", 60), cacheRule("A", "(http.host eq \"a2\")", 60))
-	code, _, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", e.file(`rules:
+	code, _, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", e.file(`rules:
   - {description: A, action: set_cache_settings, expression: (http.host eq "new"), action_parameters: {cache: false}}
 `))
 	if code != cli.ExitOK {
@@ -771,7 +771,7 @@ func TestCacheRuleSetAPIErrors(t *testing.T) {
 	e, z := newRulesEnv(t)
 	e.f.seedRules(z.id, phaseCache, cacheRule("A", "(http.host eq \"a\")", 60))
 	before := e.f.storedRules(z.id, phaseCache)
-	code, _, stderr := e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", e.file(`rules:
+	code, _, stderr := e.run("cf", "cache", "rule", "set", "example.com", "-f", e.file(`rules:
   - {description: Broken, action: set_cache_settings, expression: (bogus.field eq 1), action_parameters: {cache: false}}
 `))
 	if code != cli.ExitError || !strings.Contains(stderr, "cache rule 2 (Broken)") || !strings.Contains(stderr, "code 20127") {
@@ -782,7 +782,7 @@ func TestCacheRuleSetAPIErrors(t *testing.T) {
 	}
 	// Too many rules for the plan: exit 7.
 	e.f.rules.limit = 1
-	code, _, stderr = e.run("cloudflare", "cache", "rule", "set", "example.com", "-f", e.file(`rules:
+	code, _, stderr = e.run("cf", "cache", "rule", "set", "example.com", "-f", e.file(`rules:
   - {description: B, action: set_cache_settings, expression: (http.host eq "b"), action_parameters: {cache: false}}
 `))
 	if code != cli.ExitNotSupported || !strings.Contains(stderr, "Free zones allow 10 cache rules") {
@@ -804,7 +804,7 @@ func TestRedirectRuleSetRoundTrip(t *testing.T) {
         target_url:
           expression: 'wildcard_replace(http.request.full_uri, r"https://*", r"http://${1}")'
 `)
-	code, _, stderr := e.run("cloudflare", "redirect", "rule", "set", "example.com", "-f", file)
+	code, _, stderr := e.run("cf", "redirect", "rule", "set", "example.com", "-f", file)
 	if code != cli.ExitOK || e.puts() != 1 {
 		t.Fatalf("exit %d, puts %d: %s", code, e.puts(), stderr)
 	}
@@ -820,22 +820,22 @@ func TestRedirectRuleSetRoundTrip(t *testing.T) {
 		t.Error("the cache phase was written")
 	}
 	e.f.reset()
-	if code, _, stderr := e.run("cloudflare", "redirect", "rule", "set", "example.com", "-f", file); code != cli.ExitOK || e.puts() != 0 {
+	if code, _, stderr := e.run("cf", "redirect", "rule", "set", "example.com", "-f", file); code != cli.ExitOK || e.puts() != 0 {
 		t.Fatalf("second run: exit %d, puts %d: %s", code, e.puts(), stderr)
 	}
-	code, stdout, _ := e.run("cloudflare", "redirect", "rule", "list", "example.com")
+	code, stdout, _ := e.run("cf", "redirect", "rule", "list", "example.com")
 	if code != cli.ExitOK || !strings.Contains(stdout, "301") || !strings.Contains(stdout, "expr: wildcard_replace(") {
 		t.Errorf("list:\n%s", stdout)
 	}
 	// A cache action in the redirect phase is a usage error.
-	if code, _, _ := e.run("cloudflare", "redirect", "rule", "set", "example.com", "-f", e.file(threeRules)); code != cli.ExitUsage {
+	if code, _, _ := e.run("cf", "redirect", "rule", "set", "example.com", "-f", e.file(threeRules)); code != cli.ExitUsage {
 		t.Errorf("cache rules in the redirect phase: exit %d", code)
 	}
 }
 
 func TestCacheRuleSetReadsStdin(t *testing.T) {
 	e, z := newRulesEnv(t)
-	code, _, stderr := e.runIn(false, threeRules, "cloudflare", "cache", "rule", "set", "example.com", "-f", "-")
+	code, _, stderr := e.runIn(false, threeRules, "cf", "cache", "rule", "set", "example.com", "-f", "-")
 	if code != cli.ExitOK || len(e.f.storedRules(z.id, phaseCache)) != 3 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}

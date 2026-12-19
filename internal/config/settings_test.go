@@ -174,7 +174,13 @@ func TestSettingsValidation(t *testing.T) {
 		"cert:\n  key_type: ec521\n":                        "cert.key_type",
 		"defaults:\n  amazon:\n    vpc_id: v\n":             "defaults.amazon: unknown platform",
 		"profiles:\n  a:\n    defaults:\n      azure: {}\n": "profiles.a.defaults.azure",
-		"defaults:\n  cloudflare:\n    ssl: full_strict\n":  "defaults.cloudflare.ssl",
+		"defaults:\n  \"\":\n    vpc_id: v\n":               "defaults.: unknown platform",
+		"defaults:\n  cf:\n    ssl: full_strict\n":          "defaults.cf.ssl",
+		// The former name of cf is taken, with the same checks, and named as
+		// the file spells it.
+		"defaults:\n  cloudflare:\n    ssl: full_strict\n":                                       "defaults.cloudflare.ssl",
+		"defaults:\n  cf: {}\n  cloudflare: {}\n":                                                "defaults.cloudflare: defaults.cf is set too, and cloudflare is its former name; keep only cf",
+		"profiles:\n  a:\n    defaults:\n      cloudflare: {ssl: full}\n      cf: {ssl: full}\n": "profiles.a.defaults.cloudflare: profiles.a.defaults.cf is set too",
 	} {
 		if _, err := loadYAML(t, body); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", body, err, want)
@@ -182,10 +188,69 @@ func TestSettingsValidation(t *testing.T) {
 	}
 }
 
+// Up to polyctl 0.11 Cloudflare is "cloudflare" in the config file. Such a
+// file loads as it is, aliases and merge keys included, and the next save
+// writes the name of today.
+func TestLoadFormerCloudflare(t *testing.T) {
+	cfg, err := loadYAML(t, `profiles:
+    acme:
+        platforms:
+            cloudflare:
+                metadata:
+                    account: acc-1
+        defaults:
+            cloudflare:
+                ssl: flexible
+    lab:
+        platforms:
+            aws: {}
+        defaults: &lab
+            cloudflare:
+                ssl: strict
+    lab2:
+        platforms:
+            aws: {}
+        defaults: *lab
+defaults:
+    cloudflare:
+        ssl: full
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, cfg *config.Config) {
+		t.Helper()
+		if a, err := cfg.Account("acme", platform.Cloudflare); err != nil || a.Metadata["account"] != "acc-1" {
+			t.Errorf("%s: account = %+v, %v", when, a, err)
+		}
+		for profile, want := range map[string]string{"acme": "flexible", "lab": "strict", "lab2": "strict", "": "full"} {
+			if v, err := cfg.DefaultString(profile, platform.Cloudflare, "ssl"); err != nil || v != want {
+				t.Errorf("%s: ssl of profile %q = %q, %v; want %q", when, profile, v, err, want)
+			}
+		}
+	}
+	check("loaded", cfg)
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(cfg.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(raw); strings.Contains(s, "cloudflare") || strings.Count(s, " cf:\n") != 5 {
+		t.Errorf("saved config:\n%s", s)
+	}
+	again, err := config.Load(cfg.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("saved and loaded again", again)
+}
+
 // The keys with a neutral default have it when nothing is configured; a
 // configured value wins.
 func TestBuiltinDefaults(t *testing.T) {
-	cfg, err := loadYAML(t, "defaults:\n  cloudflare:\n    ssl: full\n")
+	cfg, err := loadYAML(t, "defaults:\n  cf:\n    ssl: full\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +258,7 @@ func TestBuiltinDefaults(t *testing.T) {
 		t.Errorf("gcp lb_network_tag = %q", v)
 	}
 	if v, _ := cfg.DefaultString("", platform.Cloudflare, "ssl"); v != "full" {
-		t.Errorf("configured cloudflare ssl = %q", v)
+		t.Errorf("configured cf ssl = %q", v)
 	}
 	if v, _ := cfg.DefaultString("", platform.AWS, "vpc_id"); v != "" {
 		t.Errorf("aws vpc_id = %q, want no default", v)

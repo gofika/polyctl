@@ -19,7 +19,7 @@ import (
 	"github.com/gofika/polyctl/internal/prompt"
 )
 
-// newR2Cmd is `polyctl cloudflare r2`: R2 buckets and the custom domains
+// newR2Cmd is `polyctl cf r2`: R2 buckets and the custom domains
 // bound to them.
 func newR2Cmd(rt *app.Runtime) *cobra.Command {
 	var jur string
@@ -30,9 +30,9 @@ func newR2Cmd(rt *app.Runtime) *cobra.Command {
 custom domain is a hostname of one of your zones, such as
 cdn.example.com, that Cloudflare binds to a bucket.`,
 			`Start here:
-  polyctl cloudflare r2 bucket list                      list your buckets
-  polyctl cloudflare r2 domain list <bucket>             list its domains
-  polyctl cloudflare r2 domain ensure <bucket> <domain>  bind a domain`,
+  polyctl cf r2 bucket list                      list your buckets
+  polyctl cf r2 domain list <bucket>             list its domains
+  polyctl cf r2 domain ensure <bucket> <domain>  bind a domain`,
 			`The commands look in every enabled account of every Cloudflare
 profile. --profile narrows them to one profile, --account to one
 account.`,
@@ -95,7 +95,7 @@ func (a *r2Acct) cand() string {
 }
 
 // candCells is the candidate as an option of the pick that settles the
-// lookup: "cloudflare/work  Acme  account acc1".
+// lookup: "cf/work  Acme  account acc1".
 func (a *r2Acct) candCells() string {
 	return prompt.Cells(a.at.Login(), a.at.AccountName, "account "+a.account)
 }
@@ -120,7 +120,7 @@ func openR2Accounts(ctx context.Context, rt *app.Runtime, sc acctScope, jurisdic
 			return nil, err
 		}
 		if len(ids) == 0 {
-			return nil, fmt.Errorf("%w: every account the credentials of cloudflare/%s see is disabled", platform.ErrNotFound, sc.profile)
+			return nil, fmt.Errorf("%w: every account the credentials of cf/%s see is disabled", platform.ErrNotFound, sc.profile)
 		}
 	}
 	out := make([]*r2Acct, 0, len(ids))
@@ -146,7 +146,7 @@ func r2Profiles(rt *app.Runtime) (names []string, explicit bool, err error) {
 	}
 	names = cfg.ProfilesFor(platform.Cloudflare)
 	if len(names) == 0 {
-		return nil, false, fmt.Errorf("%w: no cloudflare account configured (run `polyctl auth login cloudflare`)", platform.ErrUnauthorized)
+		return nil, false, fmt.Errorf("%w: no cf account configured (run `polyctl auth login cf`)", platform.ErrUnauthorized)
 	}
 	return names, false, nil
 }
@@ -209,7 +209,7 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 		return nil, err
 	}
 	if len(scopes) == 0 {
-		return nil, fmt.Errorf("%w: no cloudflare account configured (run `polyctl auth login cloudflare`)", platform.ErrUnauthorized)
+		return nil, fmt.Errorf("%w: no cf account configured (run `polyctl auth login cf`)", platform.ErrUnauthorized)
 	}
 	if pinnedAccount(rt) != "" {
 		// One account: the logins of the scopes all name it.
@@ -262,7 +262,7 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 			if explicit {
 				return nil, err
 			}
-			skip("cloudflare/"+sc.profile, "", err)
+			skip("cf/"+sc.profile, "", err)
 			continue
 		}
 		if explicit && len(scopes) == 1 && len(accts) == 1 {
@@ -315,10 +315,10 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 		}
 		skipped = append(skipped, f.who+" ("+f.why+")")
 	}
-	msg := fmt.Sprintf("bucket %s not found in any cloudflare profile", bucket)
+	msg := fmt.Sprintf("bucket %s not found in any cf profile", bucket)
 	what := "profiles"
 	if explicit {
-		msg = fmt.Sprintf("bucket %s not found in the enabled accounts of cloudflare/%s (%s)", bucket, scopes[0].profile, strings.Join(searched, ", "))
+		msg = fmt.Sprintf("bucket %s not found in the enabled accounts of cf/%s (%s)", bucket, scopes[0].profile, strings.Join(searched, ", "))
 		what = "accounts"
 	}
 	if len(skipped) > 0 {
@@ -408,7 +408,7 @@ func r2Err(err error, a *r2Acct, bucket string) error {
 	case errors.Is(err, platform.ErrUnauthorized) && a.client.api.oauth != nil:
 		return refusedBrowserLogin(err, a.profile, "R2 on account "+a.at.AccountLabel(), "R2 read/write")
 	case errors.Is(err, platform.ErrUnauthorized):
-		return fmt.Errorf("the credentials of cloudflare/%s cannot use R2 on account %s (an API token needs R2 read/write permission, and a binding also DNS edit on the zone): %w", a.profile, a.at.AccountLabel(), err)
+		return fmt.Errorf("the credentials of cf/%s cannot use R2 on account %s (an API token needs R2 read/write permission, and a binding also DNS edit on the zone): %w", a.profile, a.at.AccountLabel(), err)
 	}
 	return err
 }
@@ -540,13 +540,13 @@ profile, --account those of one account.`,
 			app.InventoryHelp("buckets", "Cloudflare"),
 			`--wide reads each bucket for its location, storage class and
 jurisdiction. An account without R2 is skipped.`),
-		Example: `  polyctl cloudflare r2 bucket list
+		Example: `  polyctl cf r2 bucket list
 
   # with location, storage class and jurisdiction
-  polyctl cloudflare r2 bucket list --wide
+  polyctl cf r2 bucket list --wide
 
   # the buckets of the EU jurisdiction of one profile
-  polyctl cloudflare r2 bucket list --jurisdiction eu --profile acme`,
+  polyctl cf r2 bucket list --jurisdiction eu --profile acme`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -574,10 +574,10 @@ jurisdiction. An account without R2 is skipped.`),
 						return err
 					}
 					if errors.Is(err, platform.ErrNotSupported) {
-						rt.Verbosef("cloudflare/%s: skipped: %v", sc.profile, err)
+						rt.Verbosef("cf/%s: skipped: %v", sc.profile, err)
 						continue
 					}
-					rt.Infof("warning: cloudflare/%s: %v", sc.profile, err)
+					rt.Infof("warning: cf/%s: %v", sc.profile, err)
 					failures = append(failures, err)
 					continue
 				}
@@ -603,7 +603,7 @@ jurisdiction. An account without R2 is skipped.`),
 				}
 				for _, acc := range covered {
 					if p, ok := owner[acc]; ok && p != sc.profile {
-						rt.Verbosef("cloudflare/%s: account %s is listed already", sc.profile, acc)
+						rt.Verbosef("cf/%s: account %s is listed already", sc.profile, acc)
 						continue
 					}
 					if _, ok := owner[acc]; !ok {
@@ -802,10 +802,10 @@ func newR2DomainListCmd(rt *app.Runtime, jur *string) *cobra.Command {
 		Long: help("r2-custom-domains", `List the custom domains bound to <bucket>: whether each is enabled, its
 zone, its minimum TLS version and the status of its certificate.`,
 			bucketArgHelp),
-		Example: `  polyctl cloudflare r2 domain list assets
+		Example: `  polyctl cf r2 domain list assets
 
   # the bucket of one account, as JSON
-  polyctl cloudflare r2 domain list assets --account "Acme Ltd" -o json`,
+  polyctl cf r2 domain list assets --account "Acme Ltd" -o json`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -878,7 +878,7 @@ func newR2DomainGetCmd(rt *app.Runtime, jur *string) *cobra.Command {
 minimum TLS version and the status of its certificate. A status of
 pending or initializing is normal right after binding.`,
 			bucketDomainArgHelp),
-		Example: `  polyctl cloudflare r2 domain get assets cdn.example.com`,
+		Example: `  polyctl cf r2 domain get assets cdn.example.com`,
 		Args:    app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1075,11 +1075,11 @@ func checkConflicts(ctx context.Context, rt *app.Runtime, a *r2Acct, z *platform
 		}
 		if b := R2Bucket(r); b != "" {
 			if b == bucket {
-				return fmt.Errorf("custom domain %s is already bound to bucket %s; `polyctl cloudflare r2 domain ensure %s %s` accepts a domain that is bound already", domain, bucket, bucket, domain)
+				return fmt.Errorf("custom domain %s is already bound to bucket %s; `polyctl cf r2 domain ensure %s %s` accepts a domain that is bound already", domain, bucket, bucket, domain)
 			}
 			return fmt.Errorf("custom domain %s is already bound to R2 bucket %s; detach it there first", domain, b)
 		}
-		return fmt.Errorf("zone %s already has the %s record %s -> %s: Cloudflare does not bind a custom domain over an A, AAAA or CNAME record of the same name; delete that record first (see `polyctl cloudflare dns list %s --name %s`)",
+		return fmt.Errorf("zone %s already has the %s record %s -> %s: Cloudflare does not bind a custom domain over an A, AAAA or CNAME record of the same name; delete that record first (see `polyctl cf dns list %s --name %s`)",
 			z.Name, r.Type, domain, r.Value, z.Name, domain)
 	}
 	return nil
@@ -1089,7 +1089,7 @@ func checkConflicts(ctx context.Context, rt *app.Runtime, a *r2Acct, z *platform
 func explainAttach(err error, bucket, domain string) error {
 	switch {
 	case hasCode(err, codeR2DomainInUse):
-		return fmt.Errorf("custom domain %s is already in use (bound to this bucket or another one; `polyctl cloudflare r2 domain ensure %s %s` succeeds when it is bound to this bucket): %w", domain, bucket, domain, err)
+		return fmt.Errorf("custom domain %s is already in use (bound to this bucket or another one; `polyctl cf r2 domain ensure %s %s` succeeds when it is bound to this bucket): %w", domain, bucket, domain, err)
 	case hasCode(err, codeR2InvalidZone), hasCode(err, codeR2ZoneNotFound):
 		return fmt.Errorf("%w; Cloudflare gives this answer when the zone is not active yet, when %s is not in the zone, or when the zone has an A, AAAA or CNAME record named %s", err, domain, domain)
 	}
@@ -1216,13 +1216,13 @@ another, or when its name has an A, AAAA or CNAME record. For a
 binding that may exist, use "r2 domain ensure".`,
 			`On a terminal, leave <domain> out to type it, and <bucket> to choose
 the bucket from a list.`),
-		Example: `  polyctl cloudflare r2 domain attach assets cdn.example.com
+		Example: `  polyctl cf r2 domain attach assets cdn.example.com
 
   # with a minimum TLS version
-  polyctl cloudflare r2 domain attach assets cdn.example.com --min-tls 1.2
+  polyctl cf r2 domain attach assets cdn.example.com --min-tls 1.2
 
   # bound but not served yet
-  polyctl cloudflare r2 domain attach assets cdn.example.com --disabled`,
+  polyctl cf r2 domain attach assets cdn.example.com --disabled`,
 		Args: app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1309,9 +1309,9 @@ TLS version. What you do not give keeps its value.`,
 			`In scripts:
   --enabled or --min-tls is required (exit code 2 without).`),
 		Example: `  # stop serving the domain, and keep it bound
-  polyctl cloudflare r2 domain update assets cdn.example.com --enabled=false
+  polyctl cf r2 domain update assets cdn.example.com --enabled=false
 
-  polyctl cloudflare r2 domain update assets cdn.example.com --min-tls 1.3`,
+  polyctl cf r2 domain update assets cdn.example.com --min-tls 1.3`,
 		Args: app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1381,10 +1381,10 @@ CNAME record it created for the domain.`,
   <bucket> too, to choose from a list.`,
 			`In scripts:
   --yes is required (exit code 2 without it).`),
-		Example: `  polyctl cloudflare r2 domain detach assets cdn.example.com
+		Example: `  polyctl cf r2 domain detach assets cdn.example.com
 
   # in a script: no question
-  polyctl cloudflare r2 domain detach assets cdn.example.com --yes`,
+  polyctl cf r2 domain detach assets cdn.example.com --yes`,
 		Args: app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1464,13 +1464,13 @@ or disabled with --disabled, and with the minimum TLS version of
 --zone, is an error: it is never unbound for you.`,
 			`On a terminal, leave <domain> out to type it, and <bucket> to choose
 the bucket from a list.`),
-		Example: `  polyctl cloudflare r2 domain ensure assets cdn.example.com
+		Example: `  polyctl cf r2 domain ensure assets cdn.example.com
 
   # with a minimum TLS version
-  polyctl cloudflare r2 domain ensure assets cdn.example.com --min-tls 1.2
+  polyctl cf r2 domain ensure assets cdn.example.com --min-tls 1.2
 
   # show what would change, and change nothing
-  polyctl cloudflare r2 domain ensure assets cdn.example.com --dry-run`,
+  polyctl cf r2 domain ensure assets cdn.example.com --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -1513,7 +1513,7 @@ the bucket from a list.`),
 				return err
 			}
 			run := &r2Run{rt: rt, target: a.target("", domain)}
-			const event = "cloudflare.r2.domain.ensure"
+			const event = "cf.r2.domain.ensure"
 			ds, err := a.api.listCustomDomains(ctx, a.account, bucket)
 			if err != nil {
 				return run.finish(ctx, event, run.fail(domainResource(bucket, domain), r2Err(err, a, bucket)))

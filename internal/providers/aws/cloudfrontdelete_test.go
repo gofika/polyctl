@@ -393,7 +393,7 @@ func TestDNSPointersOfTwinZones(t *testing.T) {
 	}
 	for id, want := range map[platform.ID]string{
 		platform.AWS:        "polyctl aws route53 record delete Z1 www.example.com CNAME --profile lab",
-		platform.Cloudflare: "polyctl cloudflare dns delete c1 www.example.com CNAME de1.cloudfront.net --profile cf",
+		platform.Cloudflare: "polyctl cf dns delete c1 www.example.com CNAME de1.cloudfront.net --profile cf",
 		platform.GCP:        "polyctl gcp dns record delete p1/example www.example.com CNAME de1.cloudfront.net --profile g",
 		platform.Aliyun:     "polyctl dns delete example.com www.example.com CNAME de1.cloudfront.net --platform aliyun --profile ali",
 	} {

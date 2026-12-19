@@ -23,10 +23,16 @@ const (
 	AWS        ID = "aws"
 	GCP        ID = "gcp"
 	Aliyun     ID = "aliyun"
-	Cloudflare ID = "cloudflare"
+	Cloudflare ID = "cf"
 	NameCom    ID = "namecom"
 	GoDaddy    ID = "godaddy"
 )
+
+// FormerCloudflare is the id Cloudflare had up to polyctl 0.11. Parse takes
+// it like any alias, and what such a release stored under it stays usable:
+// defaults of a config file (config.Load), credentials (creds.Key) and the
+// inventory (inventory.Open).
+const FormerCloudflare = "cloudflare"
 
 // All lists every known platform in display order.
 var All = []ID{Cloudflare, NameCom, GoDaddy, AWS, GCP, Aliyun}
@@ -50,7 +56,7 @@ func Parse(s string) (ID, error) {
 		return GCP, nil
 	case "aliyun", "alibaba", "alicloud":
 		return Aliyun, nil
-	case "cloudflare", "cf":
+	case "cf", FormerCloudflare:
 		return Cloudflare, nil
 	case "namecom", "name.com", "name":
 		return NameCom, nil

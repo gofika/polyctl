@@ -1,6 +1,6 @@
 // Package cloudflare implements the Cloudflare provider: login with an API
 // token or through the browser (OAuth), zone and DNS record management
-// through the v4 REST API, inventory sync and the `polyctl cloudflare` native
+// through the v4 REST API, inventory sync and the `polyctl cf` native
 // command tree.
 package cloudflare
 
@@ -153,19 +153,19 @@ Environment:
                         it is used`
 }
 
-// LoginExample is the Example of `auth login cloudflare --help`.
+// LoginExample is the Example of `auth login cf --help`.
 func (*provider) LoginExample() string {
 	return `  # on a terminal: choose the browser or an API token
-  polyctl auth login cloudflare
+  polyctl auth login cf
 
   # on a terminal: log in with an API token, which the login asks for
-  polyctl auth login cloudflare --set method=token
+  polyctl auth login cf --set method=token
 
   # in a script: the token on stdin
-  echo "$TOKEN" | polyctl auth login cloudflare --set token=-
+  echo "$TOKEN" | polyctl auth login cf --set token=-
 
   # a token that cannot list its accounts: name the account it reaches
-  echo "$TOKEN" | polyctl auth login cloudflare --set token=- \
+  echo "$TOKEN" | polyctl auth login cf --set token=- \
     --set account_id=023e105f4ecef8ad9ca31a8372d0c353`
 }
 
@@ -221,19 +221,19 @@ var _ platform.OwnerHinter = (*provider)(nil)
 // OwnerHint says how to choose among several zones of one login that hold
 // the same name: they are zones of different accounts it works on
 // (Cloudflare holds a name once per account), told apart by --account of
-// the cloudflare commands, or by their zone id, which those commands take
+// the cf commands, or by their zone id, which those commands take
 // in place of the name (the platform-neutral ones do not).
 func (*provider) OwnerHint(kind platform.ResourceType, _ []string) string {
 	if kind != platform.ResZone {
 		return ""
 	}
-	return "the login holds zones of this name in several of its Cloudflare accounts: use the `polyctl cloudflare` commands, which take --account <id or name> or the zone id, to choose"
+	return "the login holds zones of this name in several of its Cloudflare accounts: use the `polyctl cf` commands, which take --account <id or name> or the zone id, to choose"
 }
 
 var _ platform.OwnerDescriber = (*provider)(nil)
 
 // DescribeOwner says which zone a cached row is and what its status is, as
-// the candidates of the cloudflare commands do.
+// the candidates of the cf commands do.
 func (*provider) DescribeOwner(kind platform.ResourceType, id, parentID string, data []byte) string {
 	if kind != platform.ResZone {
 		return ""
@@ -278,7 +278,7 @@ func (*provider) AccountNames(ctx context.Context, rt *app.Runtime, profile stri
 var _ platform.OwnerCellDescriber = (*provider)(nil)
 
 // OwnerCells gives the same facts as the cells of an option, in the order
-// of the zone pick of the cloudflare commands: "Acme  active  account acc1
+// of the zone pick of the cf commands: "Acme  active  account acc1
 // <zone id>".
 func (*provider) OwnerCells(kind platform.ResourceType, id, parentID string, data []byte) []string {
 	if kind != platform.ResZone {
@@ -354,14 +354,14 @@ func loginMethod(in platform.LoginInput, pio *prompt.IO) (method, token string, 
 			return "", "", app.UsageErrf("--set method=%s does not take --set token: the browser login stores its own credentials; leave one of them out", methodOAuth)
 		}
 		if !in.Interactive {
-			return "", "", app.UsageErrf("cloudflare login with method=%s needs a person to approve it in a browser, so it runs in the interactive flow only; in the non-interactive flow log in with an API token: %s", methodOAuth, tokenWays)
+			return "", "", app.UsageErrf("cf login with method=%s needs a person to approve it in a browser, so it runs in the interactive flow only; in the non-interactive flow log in with an API token: %s", methodOAuth, tokenWays)
 		}
 		if envToken != "" {
 			fmt.Fprintf(pio.Err, "note: %s is set and is not used by --set method=%s\n", tokenEnv, methodOAuth)
 		}
 		return methodOAuth, "", nil
 	default:
-		return "", "", app.UsageErrf("unknown cloudflare login method %q (expected %s or %s)", method, methodOAuth, methodToken)
+		return "", "", app.UsageErrf("unknown cf login method %q (expected %s or %s)", method, methodOAuth, methodToken)
 	}
 	if optToken != "" {
 		return methodToken, optToken, nil
@@ -398,13 +398,13 @@ func methodWithoutToken(in platform.LoginInput, method string) (string, error) {
 		}
 		if method == methodOAuth {
 			if !in.Interactive {
-				return "", app.UsageErrf("this cloudflare account was authorized in a browser, which needs the interactive flow; log in there, or switch the account to an API token: %s", tokenWays)
+				return "", app.UsageErrf("this cf account was authorized in a browser, which needs the interactive flow; log in there, or switch the account to an API token: %s", tokenWays)
 			}
 			return methodOAuth, nil
 		}
 	}
 	if !in.Interactive {
-		return "", app.UsageErrf("cloudflare login needs an API token: %s (create one at %s)", tokenWays, tokenPageURL)
+		return "", app.UsageErrf("cf login needs an API token: %s (create one at %s)", tokenWays, tokenPageURL)
 	}
 	return methodToken, nil
 }
@@ -635,7 +635,7 @@ func (p *provider) loginOAuth(ctx context.Context, in platform.LoginInput, io *p
 	if !in.Interactive {
 		// loginMethod refuses this already; nothing must start a listener
 		// that nobody will answer.
-		return nil, app.UsageErrf("cloudflare login with method=%s runs in the interactive flow only", methodOAuth)
+		return nil, app.UsageErrf("cf login with method=%s runs in the interactive flow only", methodOAuth)
 	}
 	// What the options say of the accounts is checked before the browser
 	// is opened, so that nobody goes through it for nothing.
@@ -852,7 +852,7 @@ func chooseAccounts(in platform.LoginInput, pio *prompt.IO, accounts []account, 
 		case enabled == 0:
 			return nil, app.UsageErrf("--set disabled_accounts disables every account the %s sees; a login needs one", what)
 		case enabled > 1:
-			fmt.Fprintf(pio.Err, "%d accounts are enabled (everything the %s sees); choose which ones stay enabled with polyctl cloudflare account enable\n", enabled, what)
+			fmt.Fprintf(pio.Err, "%d accounts are enabled (everything the %s sees); choose which ones stay enabled with polyctl cf account enable\n", enabled, what)
 		}
 	}
 	return l, nil
@@ -1120,7 +1120,7 @@ func (c *Client) syncRecords(ctx context.Context) ([]platform.Resource, error) {
 		return nil, errors.Join(skipped...)
 	}
 	for _, e := range skipped {
-		warnf("cloudflare/%s: skipped %v", c.profile.Name, e)
+		warnf("cf/%s: skipped %v", c.profile.Name, e)
 	}
 	return out, err
 }

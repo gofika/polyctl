@@ -87,9 +87,11 @@ func TestAuthLoginHelpOfAPlatform(t *testing.T) {
 			t.Errorf("help auth login %s: %v\n%s", id, err, viaHelp)
 		}
 	}
-	alias, _, err := run(t, cfgPath, "auth", "login", "cf", "--help")
-	if err != nil || !strings.HasPrefix(alias, "Log in to ") || !strings.Contains(alias, "Details: docs/accounts.md#cloudflare") {
-		t.Errorf("auth login cf --help: %v\n%s", err, alias)
+	// An alias shows the same help, with the platform's id in the usage.
+	alias, _, err := run(t, cfgPath, "auth", "login", "cloudflare", "--help")
+	if err != nil || !strings.HasPrefix(alias, "Log in to ") || !strings.Contains(alias, "Details: docs/accounts.md#cloudflare") ||
+		!strings.Contains(alias, "\nUsage:\n  polyctl auth login cf [flags]\n") {
+		t.Errorf("auth login cloudflare --help: %v\n%s", err, alias)
 	}
 	// The overview is back afterwards: the platform's text does not stick.
 	again, _, err := run(t, cfgPath, "auth", "login", "--help")

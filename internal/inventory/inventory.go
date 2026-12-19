@@ -179,7 +179,7 @@ const expireAWSSets = `UPDATE sync_state SET expires_at = 0 WHERE platform = 'aw
 // every account its credentials see now, so a set that is still fresh would
 // hide the accounts that were not selected. The next read of a set syncs
 // it; until then, and with --offline, its rows are served.
-const expireCloudflareSets = `UPDATE sync_state SET expires_at = 0 WHERE platform = 'cloudflare'`
+const expireCloudflareSets = `UPDATE sync_state SET expires_at = 0 WHERE platform = 'cf'`
 
 // expireGCPSets makes every set cached for Google Cloud due, keeping its
 // rows: an account used to cover the projects selected for it and covers
@@ -232,24 +232,65 @@ SELECT EXISTS (SELECT 1 FROM resources
    AND json_type(data, '$.content') IS NOT NULL
    AND json_type(data, '$.value') IS NULL)`
 
+// platformTables are the tables whose rows belong to a platform.
+var platformTables = []string{"resources", "domain_index", "ip_index", "sync_state", "login_memo", "instance_secrets", "profile_renames"}
+
+// hasFormerCloudflare finds out, without writing, whether renameCloudflare
+// has anything to do. The two indexes are left out: their rows are derived
+// from resources, and domain_index could only be scanned.
+const hasFormerCloudflare = `
+SELECT EXISTS (SELECT 1 FROM resources WHERE platform = ?1)
+    OR EXISTS (SELECT 1 FROM sync_state WHERE platform = ?1)
+    OR EXISTS (SELECT 1 FROM login_memo WHERE platform = ?1)
+    OR EXISTS (SELECT 1 FROM instance_secrets WHERE platform = ?1)
+    OR EXISTS (SELECT 1 FROM profile_renames WHERE platform = ?1)`
+
+// renameCloudflare moves the rows stored under the id Cloudflare had up to
+// polyctl 0.11 to the id it has now. Sets moved as they are stay as fresh
+// as they were. When there are sets under the new id already, the rows of
+// two syncs end up in one set: the sets become due, so that the next read
+// syncs them and drops what is gone.
+func renameCloudflare(tx *sql.Tx) error {
+	var both bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sync_state WHERE platform = ?1) AND EXISTS (SELECT 1 FROM sync_state WHERE platform = ?2)`,
+		string(platform.Cloudflare), platform.FormerCloudflare).Scan(&both); err != nil {
+		return err
+	}
+	for _, t := range platformTables {
+		if _, err := tx.Exec(`UPDATE OR REPLACE `+t+` SET platform = ? WHERE platform = ?`, string(platform.Cloudflare), platform.FormerCloudflare); err != nil {
+			return err
+		}
+	}
+	if both {
+		if _, err := tx.Exec(expireCloudflareSets); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // migrateData brings the stored JSON up to dataVersion.
 //
 // The rewrite of DNS records is not tied to the version alone: a polyctl
 // 0.1.x that shares the config directory (both versions installed, a
 // rollback, a synced home directory) keeps writing "content" rows into a
 // database that is already at version 1. So every Open looks for such rows,
-// which is a read, and rewrites them when there are any. The version is
-// kept for format changes that cannot be detected this way.
+// which is a read, and rewrites them when there are any. The same goes for
+// the rows a polyctl up to 0.11 stores under the former id of Cloudflare.
+// The version is kept for format changes that cannot be detected this way.
 func migrateData(db *sql.DB) error {
 	var v int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	var stale bool
+	var stale, former bool
 	if err := db.QueryRow(hasRecordContent).Scan(&stale); err != nil {
 		return err
 	}
-	if v >= dataVersion && !stale {
+	if err := db.QueryRow(hasFormerCloudflare, platform.FormerCloudflare).Scan(&former); err != nil {
+		return err
+	}
+	if v >= dataVersion && !stale && !former {
 		return nil
 	}
 	tx, err := db.Begin()
@@ -259,6 +300,11 @@ func migrateData(db *sql.DB) error {
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(renameRecordContent); err != nil {
 		return err
+	}
+	if former {
+		if err := renameCloudflare(tx); err != nil {
+			return err
+		}
 	}
 	if v < 2 {
 		for _, q := range forgetGoDaddyRecords {

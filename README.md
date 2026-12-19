@@ -2,14 +2,14 @@
 
 `polyctl` is one command-line tool for the accounts small teams juggle: cloud platforms (AWS, GCP, Alibaba Cloud), CDN/DNS (Cloudflare) and domain registrars (name.com, GoDaddy).
 
-Platform-neutral commands (`dns`, `domain`, `cert`, `find`) find the account that owns a domain or address and route the call there; platform-specific commands (`cloudflare`, `aws`, ...) expose each platform's native features. What polyctl learns about your accounts is cached in a local SQLite inventory, so reads are fast and work offline.
+Platform-neutral commands (`dns`, `domain`, `cert`, `find`) find the account that owns a domain or address and route the call there; platform-specific commands (`cf`, `aws`, ...) expose each platform's native features. What polyctl learns about your accounts is cached in a local SQLite inventory, so reads are fast and work offline.
 
 ## Features
 
 - Six platforms: Cloudflare, name.com, GoDaddy, AWS, GCP, Alibaba Cloud.
-- Profiles: one profile holds one account per platform a project uses; keep as many profiles as you have projects or customers. One GCP account covers every Google Cloud project its credentials see, one Cloudflare login every Cloudflare account, and one AWS login made with an AWS profile every AWS account the profiles of the shared AWS files (`~/.aws/config` and `~/.aws/credentials`, or the files `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` name) reach, and one Alibaba Cloud login made with the aliyun CLI every account the profiles of `~/.aliyun/config.json` reach: all of them are synced and searched unless disabled (`polyctl gcp project enable`, `polyctl cloudflare account enable`, `polyctl aws account enable` and `polyctl aliyun account enable` choose which ones are enabled). None is a default: a new resource goes where `--project` / `--account` says, else to the only enabled one, and with several a terminal lists them while a script gets exit code 5.
+- Profiles: one profile holds one account per platform a project uses; keep as many profiles as you have projects or customers. One GCP account covers every Google Cloud project its credentials see, one Cloudflare login every Cloudflare account, and one AWS login made with an AWS profile every AWS account the profiles of the shared AWS files (`~/.aws/config` and `~/.aws/credentials`, or the files `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` name) reach, and one Alibaba Cloud login made with the aliyun CLI every account the profiles of `~/.aliyun/config.json` reach: all of them are synced and searched unless disabled (`polyctl gcp project enable`, `polyctl cf account enable`, `polyctl aws account enable` and `polyctl aliyun account enable` choose which ones are enabled). None is a default: a new resource goes where `--project` / `--account` says, else to the only enabled one, and with several a terminal lists them while a script gets exit code 5.
 - Secrets in the OS keyring (macOS Keychain, Windows Credential Manager, Secret Service), falling back to a `0600` file; `config.yaml` never holds a secret.
-- Domain routing: `polyctl dns list example.com` picks the right zone and account. A domain found in two accounts is reported, not guessed; `--profile` and `--platform` pick one (two Cloudflare accounts of one login: `--account` of the `cloudflare` commands).
+- Domain routing: `polyctl dns list example.com` picks the right zone and account. A domain found in two accounts is reported, not guessed; `--profile` and `--platform` pick one (two Cloudflare accounts of one login: `--account` of the `cf` commands).
 - Reverse lookup: `polyctl find 203.0.113.10` lists the instances, load balancers, elastic / static IPs and database endpoints holding an address or DNS name, in every account; `polyctl find web-1` finds them by name or id.
 - Certificates: `polyctl cert ensure` issues and renews Let's Encrypt certificates through DNS-01; `polyctl cert deploy` puts them on Alibaba Cloud ALB and CAS, GCP HTTPS proxies and AWS ACM.
 - Cloud resources: instances (EC2, Compute Engine, ECS), security groups and firewalls, load balancers, EBS volumes and Compute Engine disks with their snapshots, RDS, CloudFront distributions, key pairs, elastic IPs, VPCs and platform certificates.
@@ -93,13 +93,13 @@ Completion knows your profiles (`--profile`, `auth rename`), platform names (`au
 ```sh
 # 1. Log in (secrets go to the keyring). The first login creates the profile
 #    "default"; later logins add their platform to it while it is the only one.
-polyctl auth login cloudflare
+polyctl auth login cf
 polyctl auth login namecom
 polyctl auth login aws --create-key   # one AWS console sign-in, then an access key
 
 #    A second project gets its own profile
-polyctl auth login cloudflare --profile acme
-polyctl auth login godaddy    --profile acme
+polyctl auth login cf --profile acme
+polyctl auth login godaddy --profile acme
 
 # 2. Check the logins
 polyctl auth status
@@ -109,11 +109,11 @@ polyctl auth status
 #    choose which ones are enabled from a list (ticked: synced and searched),
 #    or name the ones to keep out of every sync
 polyctl gcp project enable
-polyctl cloudflare account enable
+polyctl cf account enable
 polyctl aws account enable
 polyctl aliyun account enable
 polyctl gcp project disable acme-lab
-polyctl cloudflare account disable "Acme Lab"
+polyctl cf account disable "Acme Lab"
 
 # 3. Build the domain index (which account owns which domain / zone)
 polyctl domain index
@@ -129,12 +129,12 @@ polyctl dns delete example.com old                         # <type> only when th
 polyctl domain ns set example.com ns1.cloudflare.com ns2.cloudflare.com
 
 #    When several accounts know the domain, say which one
-polyctl dns list example.com --profile acme --platform cloudflare
+polyctl dns list example.com --profile acme --platform cf
 
 # 5. Or use one platform directly: a list covers every profile with an
 #    account there, as one list whose rows carry their profile
 polyctl aws ec2 instance list
-polyctl cloudflare zone list --profile acme
+polyctl cf zone list --profile acme
 ```
 
 Status lines go to stderr and results to stdout, so `polyctl dns list example.com -o json | jq` works. Text shown on the terminal (tables, status lines, questions, errors) has its control characters escaped (`\x1b`, `\u009b`), so a name, tag, key comment or remote message cannot rewrite what you see; `-o json` and `-o yaml` keep the raw value.

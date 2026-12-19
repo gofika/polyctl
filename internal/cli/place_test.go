@@ -30,7 +30,7 @@ func placeZone(t *testing.T, account string) (cfgPath string) {
 // Every dns command names the account that holds the zone, not the one of
 // the login, and names it once.
 func TestDNSMessagesNameTheAccountOfTheZone(t *testing.T) {
-	const where = "via cloudflare/a, account acct-z"
+	const where = "via cf/a, account acct-z"
 	for _, tc := range []struct {
 		args []string
 		line string
@@ -48,7 +48,7 @@ func TestDNSMessagesNameTheAccountOfTheZone(t *testing.T) {
 		{[]string{"dns", "ensure", "example.com", "one", "A", "1.1.1.1"}, "zone example.com " + where},
 	} {
 		_, _, stderr := mainRun(placeZone(t, "acct-z"), tc.args...)
-		if !strings.Contains("\n"+stderr, "\n"+tc.line+"\n") || strings.Count(stderr, "cloudflare/a") != 1 || strings.Contains(stderr, "acct-a") {
+		if !strings.Contains("\n"+stderr, "\n"+tc.line+"\n") || strings.Count(stderr, "cf/a") != 1 || strings.Contains(stderr, "acct-a") {
 			t.Errorf("%v: stderr = %q, want the line %q, and the place once", tc.args, stderr, tc.line)
 		}
 	}
@@ -81,7 +81,7 @@ func TestDNSTargetCarriesTheAccount(t *testing.T) {
 // registration.
 func TestDomainInfoNamesTheAccounts(t *testing.T) {
 	_, stdout, stderr := mainRun(placeZone(t, "acct-z"), "domain", "info", "example.com", "--offline")
-	if !strings.Contains(stdout, "example.com via cloudflare/a, account acct-z (id z1)") {
+	if !strings.Contains(stdout, "example.com via cf/a, account acct-z (id z1)") {
 		t.Errorf("domain info = %q (%s)", stdout, stderr)
 	}
 }

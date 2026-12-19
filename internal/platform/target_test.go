@@ -13,10 +13,10 @@ func TestTargetString(t *testing.T) {
 		want   string
 	}{
 		{Target{}, ""},
-		{Target{Platform: Cloudflare, Profile: "default"}, "cloudflare/default"},
-		{Target{Platform: Cloudflare, Profile: "default", Account: "acc1", AccountName: "Acme"}, "cloudflare/default, account Acme"},
-		{Target{Platform: Cloudflare, Profile: "default", Account: "acc1", AccountName: "Acme", ShowID: true}, "cloudflare/default, account Acme (acc1)"},
-		{Target{Platform: Cloudflare, Profile: "default", Account: "acc1"}, "cloudflare/default, account acc1"},
+		{Target{Platform: Cloudflare, Profile: "default"}, "cf/default"},
+		{Target{Platform: Cloudflare, Profile: "default", Account: "acc1", AccountName: "Acme"}, "cf/default, account Acme"},
+		{Target{Platform: Cloudflare, Profile: "default", Account: "acc1", AccountName: "Acme", ShowID: true}, "cf/default, account Acme (acc1)"},
+		{Target{Platform: Cloudflare, Profile: "default", Account: "acc1"}, "cf/default, account acc1"},
 		{Target{Platform: AWS, Profile: "ops", Account: "123456789012", AccountName: "prod", ShowID: true, Region: "ap-east-1"}, "aws/ops, account prod (123456789012), region ap-east-1"},
 		{Target{Platform: AWS, Profile: "ops", Region: "ap-east-1"}, "aws/ops, region ap-east-1"},
 		{Target{Platform: GCP, Profile: "lab", Project: "p1", Zone: "us-west1-a"}, "gcp/lab, project p1, zone us-west1-a"},
@@ -42,8 +42,8 @@ func TestTargetJSON(t *testing.T) {
 		target Target
 		want   string
 	}{
-		{Target{Platform: Cloudflare, Profile: "a", Account: "acc1", AccountName: "Acme", ShowID: true}, `{"platform":"cloudflare","profile":"a","account":"acc1","account_name":"Acme"}`},
-		{Target{Platform: Cloudflare, Profile: "a"}, `{"platform":"cloudflare","profile":"a"}`},
+		{Target{Platform: Cloudflare, Profile: "a", Account: "acc1", AccountName: "Acme", ShowID: true}, `{"platform":"cf","profile":"a","account":"acc1","account_name":"Acme"}`},
+		{Target{Platform: Cloudflare, Profile: "a"}, `{"platform":"cf","profile":"a"}`},
 	} {
 		b, err := json.Marshal(tc.target)
 		if err != nil || string(b) != tc.want {

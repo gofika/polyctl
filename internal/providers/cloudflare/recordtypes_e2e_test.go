@@ -49,7 +49,7 @@ func TestDNSCreateEveryType(t *testing.T) {
 	for _, typ := range cloudflareTypes {
 		info, _ := platform.RecordType(typ)
 		e.f.reset()
-		code, _, stderr := e.run("cloudflare", "dns", "create", "example.com", "_x._tcp", typ, info.Example)
+		code, _, stderr := e.run("cf", "dns", "create", "example.com", "_x._tcp", typ, info.Example)
 		if code != cli.ExitOK {
 			t.Errorf("%s %q: exit %d, %s", typ, info.Example, code, stderr)
 			continue
@@ -83,8 +83,8 @@ func TestDNSCreateEveryType(t *testing.T) {
 		}
 		info, _ := platform.RecordType(typ)
 		e.f.reset()
-		code, _, stderr := e.run("cloudflare", "dns", "create", "example.com", "www", typ, info.Example)
-		if code != cli.ExitNotSupported || !strings.Contains(stderr, "cloudflare cannot write "+typ+" records (it writes A AAAA CNAME") || len(e.f.reqs()) != 0 {
+		code, _, stderr := e.run("cf", "dns", "create", "example.com", "www", typ, info.Example)
+		if code != cli.ExitNotSupported || !strings.Contains(stderr, "cf cannot write "+typ+" records (it writes A AAAA CNAME") || len(e.f.reqs()) != 0 {
 			t.Errorf("%s: exit %d, %s, requests %v", typ, code, stderr, e.f.reqs())
 		}
 	}
@@ -98,7 +98,7 @@ func TestDNSCreateEveryType(t *testing.T) {
 		{"www", "FORWARD_URL", "https://example.net"},
 	} {
 		e.f.reset()
-		code, _, stderr := e.run(append([]string{"cloudflare", "dns", "create", "example.com"}, args...)...)
+		code, _, stderr := e.run(append([]string{"cf", "dns", "create", "example.com"}, args...)...)
 		if code != cli.ExitUsage || len(e.f.reqs()) != 0 {
 			t.Errorf("%v: exit %d, %s, requests %v", args, code, stderr, e.f.reqs())
 		}
@@ -111,7 +111,7 @@ func TestDNSCreateEveryType(t *testing.T) {
 		{"_sip._tcp", "SRV", "--priority", "10"},
 	} {
 		e.f.reset()
-		code, _, stderr := e.run(append([]string{"cloudflare", "dns", "update", "example.com"}, args...)...)
+		code, _, stderr := e.run(append([]string{"cf", "dns", "update", "example.com"}, args...)...)
 		if (code != cli.ExitUsage && code != cli.ExitNotSupported) || len(e.f.reqs()) != 0 {
 			t.Errorf("update %v: exit %d, %s, requests %v", args, code, stderr, e.f.reqs())
 		}

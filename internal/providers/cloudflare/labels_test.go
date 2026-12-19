@@ -14,20 +14,20 @@ import (
 func TestOptionLabelsKeepTheirCells(t *testing.T) {
 	for _, c := range []struct{ name, got, want string }{
 		{"zone", zoneLabel(platform.Zone{Name: "example.com", Status: "active", ID: "z1"}, "Acme", "work"),
-			"example.com  active  z1  account Acme  cloudflare/work"},
+			"example.com  active  z1  account Acme  cf/work"},
 		{"zone without a status or an account", zoneLabel(platform.Zone{Name: "example.com", ID: "z1"}, "", "work"),
-			"example.com  -  z1  -  cloudflare/work"},
+			"example.com  -  z1  -  cf/work"},
 		{"account", accountOption("acc1", "Acme", "default").Label, "Acme  acc1  default"},
 		{"account without a mark", accountOption("acc1", "Acme", "").Label, "Acme  acc1"},
 		{"account without a name", accountOption("acc1", "", "selected").Label, "-  acc1  selected"},
 		{"ambiguous zone", zoneCand{profile: "work", account: "acc1", accountName: "Acme", id: "z1", status: "active"}.cells(),
-			"cloudflare/work  Acme  active  account acc1  z1"},
+			"cf/work  Acme  active  account acc1  z1"},
 		{"ambiguous zone without a status or an account name", zoneCand{profile: "work", account: "acc1", id: "z1"}.cells(),
-			"cloudflare/work  -  -  account acc1  z1"},
+			"cf/work  -  -  account acc1  z1"},
 		{"owner of a domain without a status or an account name",
-			prompt.Cells(append([]string{"cloudflare/work"}, (&provider{}).OwnerCells(platform.ResZone, "z1", "acc1", []byte(`{}`))...)...),
-			"cloudflare/work  -  -  account acc1  z1"},
-		{"ambiguous bucket", (&r2Acct{account: "acc1", at: platform.Target{Platform: platform.Cloudflare, Profile: "work", AccountName: "Acme"}}).candCells(), "cloudflare/work  Acme  account acc1"},
+			prompt.Cells(append([]string{"cf/work"}, (&provider{}).OwnerCells(platform.ResZone, "z1", "acc1", []byte(`{}`))...)...),
+			"cf/work  -  -  account acc1  z1"},
+		{"ambiguous bucket", (&r2Acct{account: "acc1", at: platform.Target{Platform: platform.Cloudflare, Profile: "work", AccountName: "Acme"}}).candCells(), "cf/work  Acme  account acc1"},
 		{"custom domain", bucketDomainLabel(r2CustomDomain{Domain: "cdn.example.com", Enabled: true, MinTLS: "1.2", ZoneName: "example.com"}),
 			"cdn.example.com  enabled  tls 1.2  zone example.com"},
 		{"custom domain without a minimum TLS version", bucketDomainLabel(r2CustomDomain{Domain: "cdn.example.com", ZoneName: "example.com"}),
@@ -69,7 +69,7 @@ func TestAmbiguousZoneLabelShowsTheAccountName(t *testing.T) {
 	prod := zoneCand{profile: "work", account: "a1b2c3d4e5f60718293a4b5c6d7e8f90", accountName: "Acme Production", id: "0123456789abcdef0123456789abcdef", status: "active"}
 	staging := zoneCand{profile: "work", account: "b1b2c3d4e5f60718293a4b5c6d7e8f90", accountName: "Acme Staging", id: "fedcba9876543210fedcba9876543210", status: "active"}
 	for _, c := range []zoneCand{prod, staging} {
-		routed := prompt.Cells(append([]string{"cloudflare/" + c.profile}, c.factCells()...)...)
+		routed := prompt.Cells(append([]string{"cf/" + c.profile}, c.factCells()...)...)
 		for _, label := range []string{c.cells(), routed} {
 			if got := shown(label); !strings.Contains(got, c.accountName+"  ") || !strings.Contains(got, "account "+c.account[:8]) {
 				t.Errorf("the account is not shown: %q", got)

@@ -20,8 +20,8 @@ How to log in to each platform and organise accounts into profiles.
 A **profile** is a named set of accounts, at most one per platform. It usually stands for one project or customer: the profile `acme` holds acme's Cloudflare, name.com and AWS accounts, so `--profile acme` selects all of them. Two accounts on the same platform (production and test, two AWS organisations) go into two profiles.
 
 ```sh
-polyctl auth login cloudflare --profile acme     # creates acme
-polyctl auth login namecom    --profile acme     # adds a second platform
+polyctl auth login cf --profile acme             # creates acme
+polyctl auth login namecom --profile acme        # adds a second platform
 polyctl auth login aws                           # added to acme while it is the only profile
 polyctl auth rename acme acme-prod               # same accounts, secrets and cache
 polyctl auth logout namecom --profile acme-prod  # drop one account
@@ -33,10 +33,10 @@ No profile is the current one. A platform command finds its profile this way:
 - `--profile <name>` always names it.
 - With one profile that has an account on the platform, that one, without a question.
 - With several, by kind of command:
-  - A list (`polyctl cloudflare zone list`, `polyctl aws ec2 key-pair list`, ...) covers each of them and prints one result: the rows of every profile, by profile, each row carrying its profile. In JSON and YAML it is one array of rows, each with a `"profile"` field, whatever the number of profiles covered (one with `--profile`), so a script written for one profile keeps working when a second one is added. A table is one table, with a `PROFILE` column when the rows are of several profiles; the heading on stderr joins what each profile says with `; ` (`2 zones via cloudflare/acme, account Acme; 1 zone via cloudflare/beta, account Beta`). A profile that fails is a warning while another one answers; leaving a question or Ctrl-C ends the list and prints nothing. With `--account`, a Cloudflare, AWS or Alibaba Cloud list covers the profiles that know that account (every profile when none does).
+  - A list (`polyctl cf zone list`, `polyctl aws ec2 key-pair list`, ...) covers each of them and prints one result: the rows of every profile, by profile, each row carrying its profile. In JSON and YAML it is one array of rows, each with a `"profile"` field, whatever the number of profiles covered (one with `--profile`), so a script written for one profile keeps working when a second one is added. A table is one table, with a `PROFILE` column when the rows are of several profiles; the heading on stderr joins what each profile says with `; ` (`2 zones via cf/acme, account Acme; 1 zone via cf/beta, account Beta`). A profile that fails is a warning while another one answers; leaving a question or Ctrl-C ends the list and prints nothing. With `--account`, a Cloudflare, AWS or Alibaba Cloud list covers the profiles that know that account (every profile when none does).
   - A command on something that exists goes to the profile that holds it: the one whose local inventory holds it (a domain, a zone and its records, an instance, a security group, a load balancer, ...). A GCP firewall rule, network or SSL certificate, an AWS or Alibaba Cloud security group, an AWS target group, an Alibaba Cloud VPC, vSwitch, ALB server group, ACL or listener, an AWS or Alibaba Cloud instance or load balancer named with `--region`, an AWS volume id with `--region`, the key pair of an AWS `key-pair ensure`, the certificate of an AWS `acm certificate request` or `import`, and the stored login of a Windows instance that no inventory holds are looked up in every profile (found nowhere: exit code 4). Several holders are a list on a terminal and exit code 5 in scripts. A login, account or project that cannot be read (its credentials are gone, a permission is missing) is a warning while another one holds the thing; when none does, the command cannot tell where it is and ends with the error of that login (its exit code, not 4). A pick on a terminal offers what the other logins hold in the same way. With one login, its error is the answer. Anything else no inventory holds is treated as below. An `ensure` of something one profile holds works there; of something no profile holds, it is a create.
   - A command whose answer belongs to no account (`godaddy domain check`, `namecom domain check`, `aliyun ecs image latest`) uses any profile: the first, else the next when its credentials are refused.
-  - A command that shows the settings of the logins without changing them (`cloudflare account current`, `aws account current`, `gcp project current`) covers every profile, as a list does: one row per profile.
+  - A command that shows the settings of the logins without changing them (`cf account current`, `aws account current`, `gcp project current`) covers every profile, as a list does: one row per profile.
   - Anything else (a create, an import, a change to the settings of one login) asks on a terminal, from a list of the profiles. A script gets exit code 5 with the candidates: pass `--profile`.
 
 `config.yaml` files written by earlier versions may hold `current_profile`: it is ignored, and left out the next time the file is saved.
@@ -48,10 +48,10 @@ Secrets go to the system keyring, or a 0600 file when no keyring is available; s
 One GCP account reaches several Google Cloud projects, one Cloudflare login several Cloudflare accounts, one AWS login made with an AWS profile every AWS account the profiles of the shared AWS files reach, and one Alibaba Cloud login made with the aliyun CLI every account its profiles reach. polyctl treats them in the same way:
 
 - **Enabled.** Every project (account) the credentials see is enabled, the ones created or shared later included. Nothing has to be added. A sync, the inventory, the lists, the name lookups and the platform-neutral commands that route by domain or address (`dns`, `domain`, `find`, `cert deploy`, ...) cover every enabled one.
-- **Disabled.** A disabled project (account) is kept out of every sync, list, lookup and routing, and what the inventory cached of it is dropped: disable the ones that are certainly not used. `polyctl gcp project enable`, `polyctl cloudflare account enable`, `polyctl aws account enable` and `polyctl aliyun account enable` manage which ones are enabled: on a terminal, without arguments, they open one list of everything visible with the enabled ones ticked, and what is ticked at the end is enabled and the rest disabled. `enable <id>...` and `disable <id>...` change the ones named, for scripts; `disable` always needs them (exit code 2 without). Only the disabled ones are stored (`disabled_projects`, `disabled_accounts` in `config.yaml`).
+- **Disabled.** A disabled project (account) is kept out of every sync, list, lookup and routing, and what the inventory cached of it is dropped: disable the ones that are certainly not used. `polyctl gcp project enable`, `polyctl cf account enable`, `polyctl aws account enable` and `polyctl aliyun account enable` manage which ones are enabled: on a terminal, without arguments, they open one list of everything visible with the enabled ones ticked, and what is ticked at the end is enabled and the rest disabled. `enable <id>...` and `disable <id>...` change the ones named, for scripts; `disable` always needs them (exit code 2 without). Only the disabled ones are stored (`disabled_projects`, `disabled_accounts` in `config.yaml`).
 - **No default.** None of them is a default, and a login asks nothing about them. A command that creates something (an instance, a firewall rule, a certificate, a zone, a bucket) puts it in the project (account) `--project` / `--account` names, else in the only enabled one. With several enabled, a terminal lists them to choose from, with a note naming the flag that skips the question; the non-interactive flow exits with code 5, naming the candidates and the flag. `--dry-run` follows the same rule. A lookup by name looks in every enabled one; a name several of them hold is asked about on a terminal and exit code 5 in scripts.
 
-`--project <id>` on the `gcp` commands, `--account <id or name>` on the `cloudflare` commands `--account <aws-profile|account-id>` on the `aws` resource commands and `--account <cli-profile|account-id>` on the `aliyun` resource commands name one for a single call. A disabled one can be named too: it is read live and nothing of it is cached.
+`--project <id>` on the `gcp` commands, `--account <id or name>` on the `cf` commands `--account <aws-profile|account-id>` on the `aws` resource commands and `--account <cli-profile|account-id>` on the `aliyun` resource commands name one for a single call. A disabled one can be named too: it is read live and nothing of it is cached.
 
 ```sh
 polyctl gcp project list                 # every visible project, ENABLED yes or no
@@ -99,7 +99,7 @@ Runs the platform's login flow, verifies the credentials, stores the secret and 
   The question says what the credentials belong to, and never shows a secret. When the platform refused them it says `..., but the access key is not valid: <reason>`; when the platform could not be asked (no network, an error on its side) it says `..., but the access key could not be verified: <reason>`. The option that uses them is never preselected, so Enter does not log in with them. Choosing them after a failed verification ends the login with that failure (they are not verified twice); a verification interrupted with Ctrl-C ends the login without a question.
 - `--no-browser` prints the URL of a browser-based flow instead of opening it (useful over SSH).
 - `--offline` makes `auth login` fail with exit code 6 before anything is asked.
-- Platform aliases are accepted: `cf`, `name.com`, `gd`, `google`, `alibaba`, ...
+- Platform aliases are accepted: `cloudflare`, `name.com`, `gd`, `google`, `alibaba`, ...
 - Ctrl-C, or Ctrl-D on an empty line, at a login question ends with `cancelled`, exit code 0, nothing stored.
 - A re-login of an AWS account made with `--create-key` with another method no longer holds the access key polyctl created: once the new login is stored, a terminal asks `Also delete the access key AKIA... polyctl created for IAM user <name>, which the earlier login created?`, a script deletes it with `--yes` and otherwise keeps it with a note. A failure is a warning.
 
@@ -157,7 +157,7 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 | `oauth` (preselected on a terminal) | Approve polyctl in the browser (OAuth with PKCE): choose the account and approve; polyctl waits up to 5 minutes on a `127.0.0.1` listener. Interactive only. With `--no-browser`, open the URL in a browser on the same machine (or forward the port). What it covers is a matter of the scopes you approve (below). |
 | `token` (default non-interactively) | API token. On a terminal polyctl opens <https://dash.cloudflare.com/profile/api-tokens> and asks for the token. |
 
-**API token permissions:** required `Zone:Read` and `DNS:Edit` (the "Edit zone DNS" template is a good start; `DNS:Edit` also covers the advanced nameservers of `--foundation-dns` and `zone setting foundation_dns`). Optional: `Account:Read` (list accounts), `Zone:Edit` (cache purge, development mode, SSL mode, `cloudflare zone` create/delete/configure), R2 read and write (`cloudflare r2`), Cache Rules and Single Redirects (`cloudflare cache rule` / `redirect rule`), `User:Read` (show your email).
+**API token permissions:** required `Zone:Read` and `DNS:Edit` (the "Edit zone DNS" template is a good start; `DNS:Edit` also covers the advanced nameservers of `--foundation-dns` and `zone setting foundation_dns`). Optional: `Account:Read` (list accounts), `Zone:Edit` (cache purge, development mode, SSL mode, `cf zone` create/delete/configure), R2 read and write (`cf r2`), Cache Rules and Single Redirects (`cf cache rule` / `redirect rule`), `User:Read` (show your email).
 
 **Token or browser:**
 
@@ -171,16 +171,16 @@ Keys: `method`, `token`, `account_id`, `disabled_accounts`.
 | `zone.read` | listing and finding zones (every command) |
 | `dns.read`, `dns.write` | DNS records; the advanced nameservers of a zone (`--foundation-dns`, `zone setting foundation_dns`) |
 | `offline_access` | the refresh token |
-| `cache.purge` | `cloudflare cache purge` |
-| `zone-settings.read`, `zone-settings.write` | `cloudflare dev-mode`, `ssl-mode`, `zone setting`, and the settings `zone ensure` applies |
-| `account-settings.read` | `cloudflare account list`, the account choice at the login, account names |
+| `cache.purge` | `cf cache purge` |
+| `zone-settings.read`, `zone-settings.write` | `cf dev-mode`, `ssl-mode`, `zone setting`, and the settings `zone ensure` applies |
+| `account-settings.read` | `cf account list`, the account choice at the login, account names |
 | `user-details.read` | your e-mail in `whoami` and `auth list` |
-| `zone.write` | `cloudflare zone create` / `delete`, and `zone ensure` when it creates the zone |
-| `cache-settings.read`, `cache-settings.write` | `cloudflare cache rule list` / `set` |
-| `dynamic-redirect.read`, `dynamic-redirect.write` | `cloudflare redirect rule list` / `set` |
-| `workers-r2.read`, `workers-r2.write` | `cloudflare r2`: listing buckets and domains / binding and removing a domain |
+| `zone.write` | `cf zone create` / `delete`, and `zone ensure` when it creates the zone |
+| `cache-settings.read`, `cache-settings.write` | `cf cache rule list` / `set` |
+| `dynamic-redirect.read`, `dynamic-redirect.write` | `cf redirect rule list` / `set` |
+| `workers-r2.read`, `workers-r2.write` | `cf r2`: listing buckets and domains / binding and removing a domain |
 
-- A login made with a polyctl that asked for fewer scopes holds only those: log in again to approve the others. `cloudflare whoami` shows the scopes a login holds.
+- A login made with a polyctl that asked for fewer scopes holds only those: log in again to approve the others. `cf whoami` shows the scopes a login holds.
 - Cloudflare does not document which requests a scope covers. A request it refuses although the login holds the scope is reported as such, with the API token permission that covers it.
 - Cloudflare offers no scope for the plan of a zone (`zone delete --downgrade-enterprise`) or Argo Smart Routing (`zone setting argo_smart_routing`): when Cloudflare refuses one of them to a browser login, use an API token.
 
@@ -212,16 +212,16 @@ A login works on every account its credentials see ([Enabled and disabled](#enab
 - A token that cannot list accounts (no `Account:Read`) takes `account_id` as given; without it the login works on every zone it sees, and a new zone or R2 needs `--account`. An account-owned token sees its own account only.
 - Stored as the metadata `account_id`, `account_name` (the stored account, when there is one) and `disabled_accounts` (absent when none is disabled). A `config.yaml` written by an earlier release, whose `account_id` named the default account, keeps loading; that account is no longer a default.
 - A login that disables more accounts drops their cached zones, records and R2 buckets at once; one that enables accounts again makes the cached sets of the login due: the next online command that reads a set syncs it, and the commands that route by domain sync the zone set before their lookup ([routing rule 5](commands.md#routing-rules)).
-- When several accounts are enabled the login says so and names `polyctl cloudflare account enable`, which chooses the ones that stay enabled. `polyctl cloudflare account enable` and `disable` change the disabled accounts without a new login; `account current` shows them. See [Cloudflare: Accounts](platforms/cloudflare.md#accounts).
+- When several accounts are enabled the login says so and names `polyctl cf account enable`, which chooses the ones that stay enabled. `polyctl cf account enable` and `disable` change the disabled accounts without a new login; `account current` shows them. See [Cloudflare: Accounts](platforms/cloudflare.md#accounts).
 
 **Non-interactive:** export `CLOUDFLARE_API_TOKEN`, or `--set token=-` with the token on stdin (`--set token` wins). A token piped without `--set token=-` is ignored.
 
 ```sh
-polyctl auth login cloudflare                                                  # on a terminal: browser login
-polyctl auth login cloudflare --set method=token                               # on a terminal: asks for an API token
-CLOUDFLARE_API_TOKEN=... polyctl auth login cloudflare --profile acme --set account_id=<id>                    # the account of a token that cannot list its accounts
-CLOUDFLARE_API_TOKEN=... polyctl auth login cloudflare --profile acme --set disabled_accounts=<id>,<id>         # accounts kept out of every sync
-echo "$TOKEN" | polyctl auth login cloudflare --profile acme --set token=-
+polyctl auth login cf                       # on a terminal: browser login
+polyctl auth login cf --set method=token    # on a terminal: asks for an API token
+CLOUDFLARE_API_TOKEN=... polyctl auth login cf --profile acme --set account_id=<id>                # the account of a token that cannot list its accounts
+CLOUDFLARE_API_TOKEN=... polyctl auth login cf --profile acme --set disabled_accounts=<id>,<id>    # accounts kept out of every sync
+echo "$TOKEN" | polyctl auth login cf --profile acme --set token=-
 ```
 
 ### name.com
@@ -408,12 +408,12 @@ In 0.1.x a profile was one account on one platform; now it is a set of accounts,
 
 **What changes for you:**
 
-- `auth login <platform>` without `--profile` targets the only profile (with several, it asks or exits 5), not a profile named after the platform. Re-authenticate a converted profile with its old name: `polyctl auth login cloudflare --profile cloudflare`.
+- `auth login <platform>` without `--profile` targets the only profile (with several, it asks or exits 5), not a profile named after the platform. Re-authenticate a converted profile with its old name: `polyctl auth login cf --profile cloudflare`.
 - `auth logout` takes an optional platform: `auth logout <platform> --profile <name>` removes one account.
 - To merge one-platform profiles, log in again under a common `--profile` and remove the old ones. To just rename, use `polyctl auth rename cloudflare acme`.
-- Without a terminal, nothing is read from stdin unless a flag says so. Pass secrets with `--set token=-` and confirmations with `--yes`: `echo "$TOKEN" | polyctl auth login cloudflare --set token=-`; `auth login aws` needs `--set method=`.
+- Without a terminal, nothing is read from stdin unless a flag says so. Pass secrets with `--set token=-` and confirmations with `--yes`: `echo "$TOKEN" | polyctl auth login cf --set token=-`; `auth login aws` needs `--set method=`.
 
-**Renamed flags, variables and commands** (no aliases except `cf`; old spellings exit with code 2):
+**Renamed flags, variables and commands** (old spellings exit with code 2):
 
 - `--config <file>` is now `--config-dir <dir>` (the directory holding `config.yaml`).
 - `--non-interactive` / `POLYCTL_NON_INTERACTIVE=1` are new (`--no-input` / `POLYCTL_NO_INPUT` from pre-0.2 `main` builds are gone).
@@ -430,12 +430,11 @@ In 0.1.x a profile was one account on one platform; now it is a set of accounts,
 
 | 0.1.x | now |
 | --- | --- |
-| `cf ...` | `cloudflare ...` (`cf` remains an alias) |
-| `cf token verify` | `cloudflare whoami` |
+| `cf token verify` | `cf whoami` |
 | `namecom hello` | `namecom whoami` |
 | `aws sts whoami` / `aliyun sts whoami` | `aws whoami` / `aliyun whoami` |
 | (none) | `gcp whoami`, `godaddy whoami` |
-| `cf dns update\|delete <zone> --id <id>` | `cloudflare dns update\|delete <zone> <name> [<type> [<value>]]`, or `--id <id>` (`<zone> <id>` still works) |
+| `cf dns update\|delete <zone> --id <id>` | `cf dns update\|delete <zone> <name> [<type> [<value>]]`, or `--id <id>` (`<zone> <id>` still works) |
 | `namecom dns update\|delete <domain> --id <id>` | `namecom dns update\|delete <domain> <name> [<type> [<value>]]`, or `--id <id>` (`<domain> <id>` still works) |
 | `aliyun dns record update\|delete <domain> --id <id>` | `aliyun dns record update\|delete <domain> <name> [<type> [<value>]]`, or `--id <id>` (`<domain> <id>` still works) |
 | `aliyun dns record add` | `aliyun dns record create` |
@@ -446,7 +445,7 @@ In 0.1.x a profile was one account on one platform; now it is a set of accounts,
 | `gcp compute list\|start\|stop` | `gcp compute instance list\|start\|stop` |
 | `aliyun ecs list\|start\|stop` | `aliyun ecs instance list\|start\|stop` |
 
-`--id` is an optional flag on `dns delete`, `cloudflare dns update|delete`, `namecom dns update|delete`, `aliyun dns record update|delete`, `godaddy dns delete` and `gcp dns record delete`. All `whoami` commands now print `profile`, `platform`, `identity`.
+`--id` is an optional flag on `dns delete`, `cf dns update|delete`, `namecom dns update|delete`, `aliyun dns record update|delete`, `godaddy dns delete` and `gcp dns record delete`. All `whoami` commands now print `profile`, `platform`, `identity`.
 
 **Login options:**
 

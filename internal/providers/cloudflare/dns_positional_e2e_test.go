@@ -51,7 +51,7 @@ func TestDNSCreatePositionalMatchesFlagForm(t *testing.T) {
 			var sent []map[string]any
 			for _, form := range [][]string{c.positional, c.flags} {
 				e.f.reset()
-				code, _, stderr := e.run(append([]string{"cloudflare", "dns", "create", "example.com"}, form...)...)
+				code, _, stderr := e.run(append([]string{"cf", "dns", "create", "example.com"}, form...)...)
 				if code != cli.ExitOK {
 					t.Fatalf("%v: exit %d, %s", form, code, stderr)
 				}
@@ -74,7 +74,7 @@ func TestDNSCreatePositionalMatchesFlagForm(t *testing.T) {
 // usage errors that show the positional form, and nothing is written.
 func TestDNSCreatePositionalUsage(t *testing.T) {
 	e, _ := newRecordEnv(t)
-	const usage = "usage: polyctl cloudflare dns create <zone> <name> <type> <value>"
+	const usage = "usage: polyctl cf dns create <zone> <name> <type> <value>"
 	for _, c := range []struct {
 		args []string
 		want string
@@ -94,7 +94,7 @@ func TestDNSCreatePositionalUsage(t *testing.T) {
 		{[]string{"example.com", "--type", "A"}, usage},
 	} {
 		e.f.reset()
-		code, _, stderr := e.run(append([]string{"cloudflare", "dns", "create"}, c.args...)...)
+		code, _, stderr := e.run(append([]string{"cf", "dns", "create"}, c.args...)...)
 		if code != cli.ExitUsage || !strings.Contains(stderr, c.want) {
 			t.Errorf("%v: exit %d, %s; want %q", c.args, code, stderr, c.want)
 		}
@@ -110,7 +110,7 @@ func TestDNSCreatePositionalUsage(t *testing.T) {
 func TestDNSCreateWithOnlyTheZoneAsks(t *testing.T) {
 	e, post := newRecordEnv(t)
 	p := prompttest.New(t, "@", "A", "203.0.113.10")
-	code, _, stderr := e.runPick(p, "cloudflare", "dns", "create", "example.com")
+	code, _, stderr := e.runPick(p, "cf", "dns", "create", "example.com")
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d, %s", code, stderr)
 	}
@@ -123,7 +123,7 @@ func TestDNSCreateWithOnlyTheZoneAsks(t *testing.T) {
 	}
 	// A name typed in is taken.
 	p = prompttest.New(t, prompttest.Label("Another name"), "www", "CNAME", "target.example.net")
-	if code, _, stderr := e.runPick(p, "cloudflare", "dns", "create", "example.com"); code != cli.ExitOK {
+	if code, _, stderr := e.runPick(p, "cf", "dns", "create", "example.com"); code != cli.ExitOK {
 		t.Fatalf("typed name: exit %d, %s", code, stderr)
 	}
 	p.Done()
@@ -132,13 +132,13 @@ func TestDNSCreateWithOnlyTheZoneAsks(t *testing.T) {
 	}
 	// <zone> <name>.
 	p = prompttest.New(t, "A", "203.0.113.11")
-	if code, _, stderr := e.runPick(p, "cloudflare", "dns", "create", "example.com", "@"); code != cli.ExitOK {
+	if code, _, stderr := e.runPick(p, "cf", "dns", "create", "example.com", "@"); code != cli.ExitOK {
 		t.Fatalf("<name>: exit %d, %s", code, stderr)
 	}
 	p.Done()
 	// <zone> <name> <type>.
 	p = prompttest.New(t, "hello")
-	if code, _, stderr := e.runPick(p, "cloudflare", "dns", "create", "example.com", "txt", "txt"); code != cli.ExitOK {
+	if code, _, stderr := e.runPick(p, "cf", "dns", "create", "example.com", "txt", "txt"); code != cli.ExitOK {
 		t.Fatalf("<name> <type>: exit %d, %s", code, stderr)
 	}
 	p.Done()
@@ -147,8 +147,8 @@ func TestDNSCreateWithOnlyTheZoneAsks(t *testing.T) {
 	}
 	e.f.reset()
 	for _, args := range [][]string{{"example.com", "www"}, {"example.com", "www", "A"}} {
-		code, _, stderr := e.run(append([]string{"cloudflare", "dns", "create"}, args...)...)
-		if code != cli.ExitUsage || !strings.Contains(stderr, "usage: polyctl cloudflare dns create <zone> <name> <type> <value>") {
+		code, _, stderr := e.run(append([]string{"cf", "dns", "create"}, args...)...)
+		if code != cli.ExitUsage || !strings.Contains(stderr, "usage: polyctl cf dns create <zone> <name> <type> <value>") {
 			t.Errorf("non-interactive %v: exit %d, %s", args, code, stderr)
 		}
 	}
@@ -161,7 +161,7 @@ func TestDNSCreateWithOnlyTheZoneAsks(t *testing.T) {
 // and the <type> position completes the record types.
 func TestDNSCreatePositionalHelp(t *testing.T) {
 	root := cli.NewRoot(app.New(app.Flags{}, strings.NewReader(""), new(strings.Builder), new(strings.Builder)))
-	cmd, _, err := root.Find([]string{"cloudflare", "dns", "create"})
+	cmd, _, err := root.Find([]string{"cf", "dns", "create"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import (
 func TestChoosePlace(t *testing.T) {
 	two := []app.Place{{ID: "acc1", Name: "Acme"}, {ID: "acc2"}}
 	choice := func(places []app.Place) app.PlaceChoice {
-		return app.PlaceChoice{Noun: "account", Login: "cloudflare/p", Flag: "--account <name|id>", For: "the new zone", Places: places}
+		return app.PlaceChoice{Noun: "account", Login: "cf/p", Flag: "--account <name|id>", For: "the new zone", Places: places}
 	}
 
 	// One enabled place is used without a question, on a terminal too.
@@ -33,7 +33,7 @@ func TestChoosePlace(t *testing.T) {
 	if err != nil || got.ID != "acc2" {
 		t.Fatalf("pick = %+v, %v", got, err)
 	}
-	a := p.Find("Account of cloudflare/p for the new zone")
+	a := p.Find("Account of cf/p for the new zone")
 	if a == nil || prompttest.Values(a.Options) != "acc1 acc2" || a.Options[0].Label != "Acme  acc1" {
 		t.Errorf("asked %+v", a)
 	}

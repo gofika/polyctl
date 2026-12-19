@@ -44,7 +44,7 @@ func (p dnsPointer) command() string {
 		case platform.AWS:
 			return shellquote.Join("polyctl", "aws", "route53", "record", "delete", p.zoneID, name, p.rec.Type, "--profile", p.profile)
 		case platform.Cloudflare:
-			return shellquote.Join("polyctl", "cloudflare", "dns", "delete", p.zoneID, name, p.rec.Type, value, "--profile", p.profile)
+			return shellquote.Join("polyctl", "cf", "dns", "delete", p.zoneID, name, p.rec.Type, value, "--profile", p.profile)
 		case platform.GCP:
 			return shellquote.Join("polyctl", "gcp", "dns", "record", "delete", p.zoneID, name, p.rec.Type, value, "--profile", p.profile)
 		}

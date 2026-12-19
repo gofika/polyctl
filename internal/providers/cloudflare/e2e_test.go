@@ -161,7 +161,7 @@ func TestCLIBrowserLogin(t *testing.T) {
 	e := newCLIEnv(t)
 
 	// Without a terminal the browser login is refused up front.
-	code, stdout, stderr := e.run(false, "auth", "login", "cloudflare", "--set", "method=oauth", "--profile", "work")
+	code, stdout, stderr := e.run(false, "auth", "login", "cf", "--set", "method=oauth", "--profile", "work")
 	if code != cli.ExitUsage || !strings.Contains(stderr, "--set token=-") || stdout != "" {
 		t.Fatalf("non-interactive: exit %d, stderr %q", code, stderr)
 	}
@@ -169,13 +169,13 @@ func TestCLIBrowserLogin(t *testing.T) {
 		t.Fatal("a refused login stored credentials")
 	}
 	// An unknown method is a usage error naming the two.
-	if code, _, stderr := e.run(true, "auth", "login", "cloudflare", "--set", "method=sso"); code != cli.ExitUsage || !strings.Contains(stderr, "expected oauth or token") {
+	if code, _, stderr := e.run(true, "auth", "login", "cf", "--set", "method=sso"); code != cli.ExitUsage || !strings.Contains(stderr, "expected oauth or token") {
 		t.Fatalf("unknown method: exit %d, stderr %q", code, stderr)
 	}
 
 	// On a terminal, with --no-browser: the URL is printed, the person
 	// opens it, the listener takes the answer.
-	code, stdout, stderr = e.run(true, "-v", "auth", "login", "cloudflare", "--set", "method=oauth", "--no-browser", "--profile", "work")
+	code, stdout, stderr = e.run(true, "-v", "auth", "login", "cf", "--set", "method=oauth", "--no-browser", "--profile", "work")
 	if code != cli.ExitOK {
 		t.Fatalf("login: exit %d, stderr %q", code, stderr)
 	}
@@ -191,13 +191,13 @@ func TestCLIBrowserLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta := cfg.Profiles["work"].Platforms["cloudflare"].Metadata
+	meta := cfg.Profiles["work"].Platforms["cf"].Metadata
 	if meta["method"] != "oauth" || meta["account_id"] != "acc1" || meta["email"] != "ops@example.com" || !strings.Contains(meta["scopes"], "dns.write") {
 		t.Errorf("metadata = %v", meta)
 	}
 
 	// The account is used like any other.
-	code, stdout, stderr = e.run(false, "-v", "cloudflare", "whoami", "--profile", "work", "-o", "json")
+	code, stdout, stderr = e.run(false, "-v", "cf", "whoami", "--profile", "work", "-o", "json")
 	if code != cli.ExitOK {
 		t.Fatalf("whoami: exit %d, stderr %q", code, stderr)
 	}
@@ -223,8 +223,8 @@ func TestCLIBrowserLogin(t *testing.T) {
 	// The login holds the scope of the cache rules and the API (the fake
 	// grants no rule permission) refuses them all the same: the refusal
 	// says so, and names the API token permission that covers them.
-	code, _, stderr = e.run(false, "cloudflare", "cache", "rule", "list", "example.com", "--profile", "work")
-	if code != cli.ExitAuth || !strings.Contains(stderr, `the browser login of cloudflare/work holds the "cache-settings.read" scope, and Cloudflare still refused the cache rules of zone example.com; an API token with the Cache Rules edit permission works (polyctl auth login cloudflare --profile work --set method=token)`) {
+	code, _, stderr = e.run(false, "cf", "cache", "rule", "list", "example.com", "--profile", "work")
+	if code != cli.ExitAuth || !strings.Contains(stderr, `the browser login of cf/work holds the "cache-settings.read" scope, and Cloudflare still refused the cache rules of zone example.com; an API token with the Cache Rules edit permission works (polyctl auth login cf --profile work --set method=token)`) {
 		t.Errorf("cache rule list with a browser login: exit %d, %q", code, stderr)
 	}
 	e.noSecrets("cache rule list", stderr)
@@ -236,12 +236,12 @@ func TestCLIBrowserLogin(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"cloudflare", "zone", "create", "new.example", "--yes"}, `Cloudflare still refused the creation of zone new.example; an API token with the account-level Zone:Edit permission works (polyctl auth login cloudflare --profile work --set method=token)`},
-		{[]string{"cloudflare", "zone", "ensure", "new.example", "--yes"}, `Cloudflare still refused the creation of zone new.example; an API token with the account-level Zone:Edit permission works`},
-		{[]string{"cloudflare", "zone", "delete", "example.com", "--yes"}, `Cloudflare still refused the deletion of zone example.com; an API token with the Zone:Edit permission works (polyctl auth login cloudflare --profile work --set method=token)`},
+		{[]string{"cf", "zone", "create", "new.example", "--yes"}, `Cloudflare still refused the creation of zone new.example; an API token with the account-level Zone:Edit permission works (polyctl auth login cf --profile work --set method=token)`},
+		{[]string{"cf", "zone", "ensure", "new.example", "--yes"}, `Cloudflare still refused the creation of zone new.example; an API token with the account-level Zone:Edit permission works`},
+		{[]string{"cf", "zone", "delete", "example.com", "--yes"}, `Cloudflare still refused the deletion of zone example.com; an API token with the Zone:Edit permission works (polyctl auth login cf --profile work --set method=token)`},
 	} {
 		code, stdout, stderr = e.run(false, append(c.args, "--profile", "work")...)
-		if want := `the browser login of cloudflare/work holds the "zone.write" scope, and ` + c.want; code != cli.ExitAuth || !strings.Contains(stderr, want) {
+		if want := `the browser login of cf/work holds the "zone.write" scope, and ` + c.want; code != cli.ExitAuth || !strings.Contains(stderr, want) {
 			t.Errorf("%v refused to a login that holds zone.write: exit %d, stderr lacks %q: %q", c.args, code, want, stderr)
 		}
 		e.noSecrets(strings.Join(c.args, " "), stdout, stderr)
@@ -249,8 +249,8 @@ func TestCLIBrowserLogin(t *testing.T) {
 	// The plan of an Enterprise zone: no scope is tied to it, and the
 	// refusal does not blame a token the login does not have.
 	e.x.SetPlan("enterprise")
-	code, stdout, stderr = e.run(false, "cloudflare", "zone", "delete", "example.com", "--downgrade-enterprise", "--yes", "--profile", "work")
-	if want := "the browser login of cloudflare/work may not downgrade it"; code != cli.ExitAuth || !strings.Contains(stderr, want) || !strings.Contains(stderr, "an API token with the billing permission") || strings.Contains(stderr, "this token") {
+	code, stdout, stderr = e.run(false, "cf", "zone", "delete", "example.com", "--downgrade-enterprise", "--yes", "--profile", "work")
+	if want := "the browser login of cf/work may not downgrade it"; code != cli.ExitAuth || !strings.Contains(stderr, want) || !strings.Contains(stderr, "an API token with the billing permission") || strings.Contains(stderr, "this token") {
 		t.Errorf("downgrade refused to a browser login: exit %d, %q", code, stderr)
 	}
 	e.noSecrets("zone delete --downgrade-enterprise", stdout, stderr)
@@ -262,7 +262,7 @@ func TestCLIBrowserLogin(t *testing.T) {
 	if err := creds.NewFile(e.dir).Set("work/cloudflare", sec); err != nil {
 		t.Fatal(err)
 	}
-	code, stdout, stderr = e.run(false, "-v", "cloudflare", "zone", "list", "--refresh")
+	code, stdout, stderr = e.run(false, "-v", "cf", "zone", "list", "--refresh")
 	if code != cli.ExitOK || !strings.Contains(stdout, "example.com") {
 		t.Fatalf("zone list: exit %d, %q %q", code, stdout, stderr)
 	}
@@ -276,7 +276,7 @@ func TestCLIBrowserLogin(t *testing.T) {
 	if err := creds.NewFile(e.dir).Set("work/cloudflare", renewed); err != nil {
 		t.Fatal(err)
 	}
-	if code, stdout, stderr := e.run(false, "--offline", "cloudflare", "zone", "list"); code != cli.ExitOK || !strings.Contains(stdout, "example.com") {
+	if code, stdout, stderr := e.run(false, "--offline", "cf", "zone", "list"); code != cli.ExitOK || !strings.Contains(stdout, "example.com") {
 		t.Fatalf("offline zone list: exit %d, %q %q", code, stdout, stderr)
 	}
 	if code, _, stderr := e.run(false, "--offline", "auth", "status"); code != cli.ExitOK {
@@ -293,20 +293,20 @@ func TestCLIBrowserLogin(t *testing.T) {
 	if got := e.secret("acme/cloudflare"); !reflect.DeepEqual(got, renewed) {
 		t.Errorf("secret after the rename has the keys %v, want it unchanged", keysOf(got))
 	}
-	if code, _, stderr := e.run(false, "cloudflare", "dns", "list", "example.com", "--profile", "acme"); code != cli.ExitOK {
+	if code, _, stderr := e.run(false, "cf", "dns", "list", "example.com", "--profile", "acme"); code != cli.ExitOK {
 		t.Fatalf("dns list after the rename: exit %d, %q", code, stderr)
 	}
 
 	// A second login, where the person declines the optional scopes: the
 	// command that needs one says which, and how to get it.
 	e.x.Grant(cloudflare.OAuthRequiredScopes)
-	code, _, stderr = e.run(true, "-v", "auth", "login", "cloudflare", "--set", "method=oauth", "--no-browser", "--profile", "limited")
+	code, _, stderr = e.run(true, "-v", "auth", "login", "cf", "--set", "method=oauth", "--no-browser", "--profile", "limited")
 	if code != cli.ExitOK || !strings.Contains(stderr, "not granted: cache.purge") {
 		t.Fatalf("limited login: exit %d, %q", code, stderr)
 	}
 	e.noSecrets("limited login", stderr)
-	code, stdout, stderr = e.run(false, "-v", "cloudflare", "cache", "purge", "example.com", "--everything", "--profile", "limited")
-	if code != cli.ExitAuth || !strings.Contains(stderr, `"cache.purge" scope was not granted`) || !strings.Contains(stderr, "polyctl auth login cloudflare --profile limited") {
+	code, stdout, stderr = e.run(false, "-v", "cf", "cache", "purge", "example.com", "--everything", "--profile", "limited")
+	if code != cli.ExitAuth || !strings.Contains(stderr, `"cache.purge" scope was not granted`) || !strings.Contains(stderr, "polyctl auth login cf --profile limited") {
 		t.Errorf("purge without the scope: exit %d, %q", code, stderr)
 	}
 	e.noSecrets("cache purge", stdout, stderr)
@@ -318,15 +318,15 @@ func TestCLIBrowserLogin(t *testing.T) {
 		args  []string
 		also  string
 	}{
-		{"cache-settings.read", []string{"cloudflare", "cache", "rule", "list", "example.com"}, "an API token with the Cache Rules edit permission works as well"},
-		{"dynamic-redirect.read", []string{"cloudflare", "redirect", "rule", "list", "example.com"}, "an API token with the Single Redirects (Dynamic URL Redirects) edit permission works as well"},
-		{"workers-r2.read", []string{"cloudflare", "r2", "domain", "list", "assets"}, "an API token with the R2 read/write permission works as well"},
-		{"zone.write", []string{"cloudflare", "zone", "create", "new.example", "--yes"}, "an API token with the account-level Zone:Edit permission works as well"},
-		{"zone.write", []string{"cloudflare", "zone", "ensure", "new.example", "--yes"}, "an API token with the account-level Zone:Edit permission works as well"},
-		{"zone.write", []string{"cloudflare", "zone", "delete", "example.com", "--yes"}, "an API token with the Zone:Edit permission works as well"},
+		{"cache-settings.read", []string{"cf", "cache", "rule", "list", "example.com"}, "an API token with the Cache Rules edit permission works as well"},
+		{"dynamic-redirect.read", []string{"cf", "redirect", "rule", "list", "example.com"}, "an API token with the Single Redirects (Dynamic URL Redirects) edit permission works as well"},
+		{"workers-r2.read", []string{"cf", "r2", "domain", "list", "assets"}, "an API token with the R2 read/write permission works as well"},
+		{"zone.write", []string{"cf", "zone", "create", "new.example", "--yes"}, "an API token with the account-level Zone:Edit permission works as well"},
+		{"zone.write", []string{"cf", "zone", "ensure", "new.example", "--yes"}, "an API token with the account-level Zone:Edit permission works as well"},
+		{"zone.write", []string{"cf", "zone", "delete", "example.com", "--yes"}, "an API token with the Zone:Edit permission works as well"},
 	} {
 		code, stdout, stderr = e.run(false, append(c.args, "--profile", "limited")...)
-		for _, want := range []string{`"` + c.scope + `" scope was not granted to this login`, "polyctl auth login cloudflare --profile limited", c.also} {
+		for _, want := range []string{`"` + c.scope + `" scope was not granted to this login`, "polyctl auth login cf --profile limited", c.also} {
 			if code != cli.ExitAuth || !strings.Contains(stderr, want) {
 				t.Errorf("%v without the %s scope: exit %d, stderr lacks %q: %q", c.args, c.scope, code, want, stderr)
 			}
@@ -339,14 +339,14 @@ func TestCLIBrowserLogin(t *testing.T) {
 
 	// Logging in again keeps the method: no --set method needed, and the
 	// non-interactive flow says why it cannot.
-	if code, _, stderr := e.run(false, "auth", "login", "cloudflare", "--profile", "limited"); code != cli.ExitUsage || !strings.Contains(stderr, "authorized in a browser") {
+	if code, _, stderr := e.run(false, "auth", "login", "cf", "--profile", "limited"); code != cli.ExitUsage || !strings.Contains(stderr, "authorized in a browser") {
 		t.Errorf("non-interactive re-login: exit %d, %q", code, stderr)
 	}
 	e.x.Grant(nil)
-	if code, _, stderr := e.run(true, "auth", "login", "cloudflare", "--no-browser", "--profile", "limited"); code != cli.ExitOK {
+	if code, _, stderr := e.run(true, "auth", "login", "cf", "--no-browser", "--profile", "limited"); code != cli.ExitOK {
 		t.Fatalf("re-login: exit %d, %q", code, stderr)
 	}
-	if code, _, stderr := e.run(false, "cloudflare", "cache", "purge", "example.com", "--everything", "--profile", "limited"); code != cli.ExitOK {
+	if code, _, stderr := e.run(false, "cf", "cache", "purge", "example.com", "--everything", "--profile", "limited"); code != cli.ExitOK {
 		t.Errorf("purge after approving the scope: exit %d, %q", code, stderr)
 	}
 
@@ -384,7 +384,7 @@ func TestCLIBrowserLoginCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	start := time.Now()
-	code, stdout, stderr := e.runWith(ctx, true, func(string) { cancel() }, "auth", "login", "cloudflare", "--set", "method=oauth", "--no-browser")
+	code, stdout, stderr := e.runWith(ctx, true, func(string) { cancel() }, "auth", "login", "cf", "--set", "method=oauth", "--no-browser")
 	if code != cli.ExitOK || stdout != "" || !strings.HasSuffix(strings.TrimSpace(stderr), "cancelled") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -401,7 +401,7 @@ func TestCLIBrowserLoginCancelled(t *testing.T) {
 // A revocation endpoint that fails does not keep the account.
 func TestCLILogoutWhenRevocationFails(t *testing.T) {
 	e := newCLIEnv(t)
-	if code, _, stderr := e.run(true, "auth", "login", "cloudflare", "--set", "method=oauth", "--no-browser"); code != cli.ExitOK {
+	if code, _, stderr := e.run(true, "auth", "login", "cf", "--set", "method=oauth", "--no-browser"); code != cli.ExitOK {
 		t.Fatalf("login: exit %d, %q", code, stderr)
 	}
 	e.x.FailRevocation(503)
@@ -428,7 +428,7 @@ func TestCLILegacyLayoutKeepsBrowserLogin(t *testing.T) {
 	if err := creds.NewFile(e.dir).Set("old", secret); err != nil {
 		t.Fatal(err)
 	}
-	if code, stdout, stderr := e.run(false, "-v", "cloudflare", "zone", "list", "--profile", "old"); code != cli.ExitOK || !strings.Contains(stdout, "example.com") {
+	if code, stdout, stderr := e.run(false, "-v", "cf", "zone", "list", "--profile", "old"); code != cli.ExitOK || !strings.Contains(stdout, "example.com") {
 		t.Fatalf("zone list: exit %d, %q %q", code, stdout, stderr)
 	}
 	if got := e.secret("old/cloudflare"); !reflect.DeepEqual(got, secret) {
@@ -441,7 +441,7 @@ func TestCLILegacyLayoutKeepsBrowserLogin(t *testing.T) {
 	if err := creds.NewFile(e.dir).Set("old/cloudflare", secret); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, stderr := e.run(false, "-v", "cloudflare", "zone", "list", "--refresh", "--profile", "old"); code != cli.ExitOK || e.x.Refreshes() != 1 {
+	if code, _, stderr := e.run(false, "-v", "cf", "zone", "list", "--refresh", "--profile", "old"); code != cli.ExitOK || e.x.Refreshes() != 1 {
 		t.Fatalf("zone list after the move: exit %d, %d refreshes, %q", code, e.x.Refreshes(), stderr)
 	}
 	e.noSecrets("legacy", "")

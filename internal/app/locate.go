@@ -145,7 +145,7 @@ func (s *saidLines) add(line string) {
 }
 
 // saidPlace reports whether a status line of this run named the login and
-// the account of t already ("... via cloudflare/default, account Acme").
+// the account of t already ("... via cf/default, account Acme").
 func (rt *Runtime) saidPlace(t platform.Target) bool {
 	t.Region, t.Zone = "", ""
 	via := t.Via()
@@ -165,7 +165,7 @@ func (rt *Runtime) saidPlace(t platform.Target) bool {
 }
 
 // Via is the place of t as the end of a status line, with the space before
-// it: " via cloudflare/default, account Acme". It is "" when a status line
+// it: " via cf/default, account Acme". It is "" when a status line
 // of this run named that place already, so that a command that works on one
 // thing, or on several of one account, says it once.
 func (rt *Runtime) Via(t platform.Target) string {

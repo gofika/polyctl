@@ -57,7 +57,7 @@ func TestProfileForWithMultiPlatformProfile(t *testing.T) {
 			t.Errorf("--profile proj for %s: %q, %v", id, got, err)
 		}
 	}
-	if _, err := h.rt.ProfileFor(platform.Cloudflare); !errors.Is(err, platform.ErrUnauthorized) || !strings.Contains(err.Error(), "auth login cloudflare --profile proj") {
+	if _, err := h.rt.ProfileFor(platform.Cloudflare); !errors.Is(err, platform.ErrUnauthorized) || !strings.Contains(err.Error(), "auth login cf --profile proj") {
 		t.Errorf("--profile proj for a platform it lacks = %v", err)
 	}
 
@@ -304,7 +304,7 @@ func TestResolveDomainProfileFlagWithSeveralAccounts(t *testing.T) {
 
 func TestAccounts(t *testing.T) {
 	mutate := func(c *config.Config) {
-		// cloudflare and aws are not registered in this test binary, so their
+		// cf and aws are not registered in this test binary, so their
 		// accounts are listed but cannot hold any resource type.
 		c.Profiles["proj"] = profileOn(platform.NameCom, platform.GoDaddy, platform.Cloudflare)
 		c.Profiles["aws"] = profileOn(platform.AWS)
@@ -317,7 +317,7 @@ func TestAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Sorted by profile, then platform.
-	if got := refs(all); got != "a/namecom,aws/aws,b/namecom,c/godaddy,proj/cloudflare,proj/godaddy,proj/namecom" {
+	if got := refs(all); got != "a/namecom,aws/aws,b/namecom,c/godaddy,proj/cf,proj/godaddy,proj/namecom" {
 		t.Errorf("Accounts = %s", got)
 	}
 	dom, err := h.rt.DomainAccounts()
@@ -344,7 +344,7 @@ func TestAccounts(t *testing.T) {
 
 	// --profile restricts all three to the accounts of that profile.
 	h.rt.Flags.Profile = "proj"
-	if got, err := h.rt.Accounts(); err != nil || refs(got) != "proj/cloudflare,proj/godaddy,proj/namecom" {
+	if got, err := h.rt.Accounts(); err != nil || refs(got) != "proj/cf,proj/godaddy,proj/namecom" {
 		t.Errorf("Accounts with --profile proj = %s, %v", refs(got), err)
 	}
 	if got, err := h.rt.DomainAccounts(); err != nil || refs(got) != "proj/godaddy,proj/namecom" {
@@ -936,7 +936,7 @@ func TestRoutePlatformFlag(t *testing.T) {
 		t.Errorf("Accounts with --profile a --platform gd = %s, %v", refs(got), err)
 	}
 	h.rt.Flags.Profile = ""
-	h.rt.Flags.Platform = "cloudflare"
+	h.rt.Flags.Platform = "cf"
 	if got, err := h.rt.Accounts(); err != nil || len(got) != 0 {
 		t.Errorf("Accounts on a platform nobody has = %s, %v", refs(got), err)
 	}
@@ -1069,10 +1069,10 @@ func TestResolveDomainPlatformFlagLimitsIndexing(t *testing.T) {
 	}
 
 	// A platform no selected account is on: nothing to search, no login hint.
-	h3 := newHarness(t, app.Flags{Platform: "cloudflare"}, withProj)
+	h3 := newHarness(t, app.Flags{Platform: "cf"}, withProj)
 	_, err = h3.rt.ResolveDomain(ctx, "example.com", platform.ResZone)
 	if !errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), "no account selected by --profile / --platform is able to manage zones") || strings.Contains(err.Error(), "auth login") {
-		t.Errorf("--platform cloudflare = %v", err)
+		t.Errorf("--platform cf = %v", err)
 	}
 	h3.rt.Flags.Profile, h3.rt.Flags.Platform = "a", "godaddy"
 	if _, err := h3.rt.ResolveDomain(ctx, "example.com", platform.ResZone); !errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), "no account selected by --profile / --platform") {

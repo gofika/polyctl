@@ -35,7 +35,7 @@ func ChangeGrid(changes []platform.Change) output.Grid {
 // report itself ({target, dry_run, changes[]}) in json and yaml. An empty
 // report still prints its header, or "changes": []. The account of the
 // target is filled in (Locate), and a heading on stderr says what was done
-// and where, "created 1, unchanged 2 via cloudflare/default, account Acme",
+// and where, "created 1, unchanged 2 via cf/default, account Acme",
 // unless a status line of the command named the place already.
 func (rt *Runtime) RenderReport(rep platform.Report) error {
 	if rep.Changes == nil {

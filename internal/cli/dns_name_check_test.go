@@ -120,7 +120,7 @@ func TestDNSTypeListLeavesOutTypesRefusedForTheName(t *testing.T) {
 	fakeRecordTypes = types
 	p := prompttest.New(t, "@", "TXT", "hello", "")
 	if r := runFlow(t, context.Background(), cfgPath, (*scriptedPicker)(p), strings.NewReader(""), "dns", "ensure", "example.com"); r.err != nil || prompttest.Values(p.Find("Record type").Options) != "A CNAME MX TXT SRV" {
-		t.Errorf("cloudflare apex: %v, types %q", r.err, prompttest.Values(p.Find("Record type").Options))
+		t.Errorf("cf apex: %v, types %q", r.err, prompttest.Values(p.Find("Record type").Options))
 	}
 }
 
@@ -141,7 +141,7 @@ func TestDNSEnsureProxiedTypeRefusedBeforeAsking(t *testing.T) {
 	p := &scriptedPicker{T: t}
 	r := runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), "dns", "ensure", "example.com", "www", "TXT", "--proxied")
 	if r.code != ExitUsage || !strings.Contains(errString(r.err), "proxied applies to A, AAAA and CNAME records only, not TXT") || len(p.Asked) != 0 || len(fc.calls) != 0 {
-		t.Errorf("cloudflare www TXT --proxied: exit %d, %v, prompts %v, calls %v", r.code, r.err, p.Titles(), fc.calls)
+		t.Errorf("cf www TXT --proxied: exit %d, %v, prompts %v, calls %v", r.code, r.err, p.Titles(), fc.calls)
 	}
 
 	cfgPath, gd := gdZone(t)

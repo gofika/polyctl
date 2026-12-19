@@ -37,7 +37,7 @@ type Flags struct {
 	// gcp dns and gcp compute commands). No other platform reads it.
 	Project string
 	// Account is --account of the commands of a platform whose login
-	// covers several accounts (cloudflare zones, dns, cache, rules and r2;
+	// covers several accounts (cf zones, dns, cache, rules and r2;
 	// the aws resource commands): the account of one call.
 	Account   string
 	Refresh   bool
@@ -218,7 +218,7 @@ func (rt *Runtime) Render(value any, grid func() output.Grid) error {
 // RenderTitled is Render under a heading line on stderr that starts with
 // title: what the rows are and how many ("11 zones", see output.Count).
 // The title is printed in every format; a table adds what it folded:
-// "11 zones, via cloudflare/default". An empty title prints no line of its
+// "11 zones, via cf/default". An empty title prints no line of its
 // own. While a list command runs (EachProfileList), what it renders is
 // collected and printed at the end, merged with what the other profiles
 // rendered.
@@ -960,7 +960,7 @@ func (e *AmbiguousError) Error() string {
 		hint = "pass --profile <name> to choose"
 	}
 	// Names read as a list by themselves; candidates of several words
-	// ("cloudflare/a, account Acme, zone z1") need a separator.
+	// ("cf/a, account Acme, zone z1") need a separator.
 	sep := " "
 	if slices.ContainsFunc(e.Candidates, func(c string) bool { return strings.Contains(c, " ") }) {
 		sep = "; "

@@ -74,7 +74,7 @@ ttl:                              # freshness per resource type (Go durations)
 profiles:
   acme:                           # one account per platform
     platforms:
-      cloudflare:
+      cf:
         metadata:
           account_id: 0123456789abcdef0123456789abcdef    # only for credentials known to reach one account
           account_name: Acme Ltd
@@ -102,8 +102,8 @@ profiles:
 | `credential_store` | `auto` tries the keyring and falls back to the file (with a warning); `keyring` fails without a keyring; `file` always uses `credentials.json`. |
 | `ttl.<type>` | How long a synced set stays fresh. Built-in defaults: `dns_record: 1h`, `zone: 24h`, `domain: 24h`, `instance: 15m`, `security_group: 1h`, `load_balancer: 1h`, `certificate: 24h`, `volume: 1h`, `db_instance: 15m`, `eip: 1h`, `key_pair: 24h`, `r2_bucket: 1h`, `distribution: 1h`, `default: 24h` (used for unset types). |
 | `output` | Default output format. |
-| `profiles.<name>.platforms.<platform>` | The profile's account on one platform: `cloudflare`, `namecom`, `godaddy`, `aws`, `gcp`, `aliyun`. |
-| `….metadata` | Non-secret values the provider needs (account id, region, project, login method). Written by `auth login`; editable by hand. A GCP account holds `project` (the home project, which the login checked the credentials against) and, when any is disabled, `disabled_projects` (comma-separated ids). A Cloudflare login holds `account_id` and `account_name` only for credentials known to reach one account, and, when any is disabled, `disabled_accounts` (comma-separated ids). An AWS login made with an AWS profile holds `aws_profile` (the home profile, which checks the credentials) and, when any is disabled, `disabled_accounts` (comma-separated account ids). An Alibaba Cloud login made with the aliyun CLI holds `method: aliyun_profile`, `site`, `region` only when given, and, when any is disabled, `disabled_accounts`; one of an earlier release that also holds `aliyun_profile` copied that CLI profile's key and works on its one account until the next login. `polyctl gcp project enable` / `disable`, `polyctl cloudflare account enable` / `disable`, `polyctl aws account enable` / `disable` and `polyctl aliyun account enable` / `disable` write the disabled lists. Every other project or account the credentials see is enabled and is not stored ([Accounts: Enabled and disabled](accounts.md#enabled-and-disabled)); none is a default, and any can be disabled. In a `config.yaml` written by an earlier release `project`, `account_id` and `aws_profile` named the default; they keep loading with the meaning above. The keys `projects` (0.4.0) and `accounts`, which listed the projects or accounts an account worked on, are no longer read: everything visible is enabled, and polyctl removes the key the next time it writes the metadata of that account. |
+| `profiles.<name>.platforms.<platform>` | The profile's account on one platform: `cf`, `namecom`, `godaddy`, `aws`, `gcp`, `aliyun`. |
+| `….metadata` | Non-secret values the provider needs (account id, region, project, login method). Written by `auth login`; editable by hand. A GCP account holds `project` (the home project, which the login checked the credentials against) and, when any is disabled, `disabled_projects` (comma-separated ids). A Cloudflare login holds `account_id` and `account_name` only for credentials known to reach one account, and, when any is disabled, `disabled_accounts` (comma-separated ids). An AWS login made with an AWS profile holds `aws_profile` (the home profile, which checks the credentials) and, when any is disabled, `disabled_accounts` (comma-separated account ids). An Alibaba Cloud login made with the aliyun CLI holds `method: aliyun_profile`, `site`, `region` only when given, and, when any is disabled, `disabled_accounts`; one of an earlier release that also holds `aliyun_profile` copied that CLI profile's key and works on its one account until the next login. `polyctl gcp project enable` / `disable`, `polyctl cf account enable` / `disable`, `polyctl aws account enable` / `disable` and `polyctl aliyun account enable` / `disable` write the disabled lists. Every other project or account the credentials see is enabled and is not stored ([Accounts: Enabled and disabled](accounts.md#enabled-and-disabled)); none is a default, and any can be disabled. In a `config.yaml` written by an earlier release `project`, `account_id` and `aws_profile` named the default; they keep loading with the meaning above. The keys `projects` (0.4.0) and `accounts`, which listed the projects or accounts an account worked on, are no longer read: everything visible is enabled, and polyctl removes the key the next time it writes the metadata of that account. |
 | `….credential_backend` | Where the secret is stored (`keyring` or `file`). Written by polyctl. |
 | `….created_at` / `updated_at` | First added / last logged in. |
 | `….legacy_secret`, `….legacy_backend` | Written by polyctl only, for accounts converted from 0.1.x whose secret has not moved yet. See [Upgrading from 0.1.x](accounts.md#upgrading-from-01x). |
@@ -112,6 +112,8 @@ profiles:
 Profile names must not contain spaces or slashes.
 
 0.1.x files (`profiles.<name>.platform: cloudflare` with `metadata` next to it) are still read; each becomes a profile with that one platform. A profile mixing both layouts (`platform:` and `platforms:`, an empty `platform:`, or `metadata` / `credential_backend` / `created_at` / `updated_at` on the profile without `platform:`) is rejected (exit code 2): keep only `platforms:`.
+
+Files of polyctl up to 0.11 say `cloudflare` where `cf` stands now, under `platforms:` and `defaults:`. They are read as they are (both names at once are exit code 2), and the next command that saves `config.yaml` writes `cf`. Those releases read `cf` under `platforms:`, but refuse it under `defaults:`.
 
 If `config.yaml` changes while a command runs (another polyctl process or a hand edit), the command does not overwrite it: it fails with "the config file was changed since it was read" and can simply be rerun. `auth login` rereads the file after its login flow, so it is not affected.
 
@@ -164,7 +166,7 @@ defaults:                         # defaults.<platform>.<key>
     access: true                  # ecs instance create / ensure open SSH / RDP to this machine's IP (--access)
     cas_region: ap-southeast-1    # default: ap-southeast-1 for a cn-hongkong profile, the central store otherwise
     cas_endpoint: cas.ap-southeast-1.aliyuncs.com   # default: the endpoint of cas_region
-  cloudflare:
+  cf:
     ssl: strict                   # flexible | full | strict (built-in strict)
 
 profiles:
@@ -226,7 +228,7 @@ find:
   detail_timeout: 10s             # live lookup per match with --detail
 ```
 
-- **`defaults`**: used when the flag is not given. Platform ids only (no aliases); keys may be nested. Order: flag, then `profiles.<name>.defaults`, then top-level `defaults`, then built-in default. Only `defaults.gcp.lb_network_tag`, `defaults.cloudflare.ssl` and `defaults.<platform>.access` have built-in defaults; an invalid `ssl` value is rejected at load (exit code 2). `defaults.<platform>.access` (`true` or `false`, for `aws`, `gcp` and `aliyun`) is on when unset: instance create (and `aliyun ecs instance ensure`) opens the login port to this machine's public IP; `false` turns it off for every create of that platform, and `--access` turns it back on for one run (see [Opening the login port](instances.md#opening-the-login-port)).
+- **`defaults`**: used when the flag is not given. Platform ids only (no aliases, except `cloudflare` for `cf`); keys may be nested. Order: flag, then `profiles.<name>.defaults`, then top-level `defaults`, then built-in default. Only `defaults.gcp.lb_network_tag`, `defaults.cf.ssl` and `defaults.<platform>.access` have built-in defaults; an invalid `ssl` value is rejected at load (exit code 2). `defaults.<platform>.access` (`true` or `false`, for `aws`, `gcp` and `aliyun`) is on when unset: instance create (and `aliyun ecs instance ensure`) opens the login port to this machine's public IP; `false` turns it off for every create of that platform, and `--access` turns it back on for one run (see [Opening the login port](instances.md#opening-the-login-port)).
 - **`naming`**: name templates for resources that `ensure` commands (and `aws ec2 instance create --os windows`) create unless a flag names them. Variables: `{name}`, `{service}`, `{protocol}`, `{port}`, `{region}`, `{zone}`, `{network}`, `{slug}`, `{date}`; which ones apply is documented with each command. Unknown keys or variables and unbalanced braces are rejected at load (exit code 2). The values shown are the defaults.
 - **`hooks.on_failure`**: called when an `ensure`-style command fails (not for usage errors, dry runs or `--offline` runs, which never touch the network), typically from cron. An `http(s)://` value receives a `POST` with JSON `{"event": "<command>.failed", "platform", "profile", "project", "account", "account_name", "target", "domain", "error", "time", "changes"}`, without the ones that do not apply or are not known (`cert deploy` adds `"deployer"`, one event per failed target). Any other value runs as a shell command (`/bin/sh -c`; on Windows `cmd /S /C "<value>"`, the value passed as written, so quoted paths with spaces work) with the JSON on stdin and `POLYCTL_EVENT`, `POLYCTL_PLATFORM`, `POLYCTL_PROFILE`, `POLYCTL_ACCOUNT`, `POLYCTL_PROJECT`, `POLYCTL_DEPLOYER`, `POLYCTL_TARGET`, `POLYCTL_DOMAIN`, `POLYCTL_ERROR` set. Timeout 15 s; a failing hook is a warning and never changes the exit code. After Ctrl-C or SIGTERM a run stops and sends at most one more notification; a second Ctrl-C ends the process at once, without waiting for the hook. Empty (default): no notification.
 - **`cert`**: certificate command settings (see [Certificates](commands.md#certificates)). `email` and `agree_tos` are used only to register the ACME account on first issuance. `name_template` names certificates uploaded to Alibaba Cloud CAS (`{name}` = root domain, `{not_after}` = expiry date). `cert.dns.*` tune the DNS-01 check: resolvers asked, how many must see the TXT record (`min_resolvers`, at most the number of resolvers), longest wait, poll interval, and pause before the CA validates.
@@ -235,7 +237,7 @@ find:
 
 ## Credential storage
 
-Each account's secret is one keyring entry: account `<profile>/<platform>` (for example `acme/cloudflare`), under a service that depends on the config directory:
+Each account's secret is one keyring entry: account `<profile>/<platform>` (for example `acme/aws`; a Cloudflare login is `<profile>/cloudflare`), under a service that depends on the config directory:
 
 - the default directory (`~/.config/polyctl`): service `polyctl`;
 - any other directory (`--config-dir`, `POLYCTL_CONFIG_DIR`): service `polyctl:<16 hex digits>`, from the SHA-256 of the directory's absolute path. Two directories with a profile of the same name therefore never overwrite or delete each other's secrets. The directory's `keyring-service` file records its service and path, and the recorded service stays in use when the directory is moved or renamed, or reached by another spelling of its path (another letter case on a case-insensitive file system such as the macOS default, or a symbolic link), so its accounts and the data key of its instance passwords stay readable. A copy of a directory that still exists at the recorded path gets a service of its own on its first run, starting with copies of the original's entries. A `keyring-service` file written by an earlier release records the service only, and those releases used the service of whatever path the directory was reached by. When that service differs from the one the file records (the directory was moved, spelled another way or copied), the path's service stays in use, as it holds what those releases stored since (a login again after a move, the entries of a copy), the entries it lacks are copied from the recorded service, and the recorded service is kept in the file as a former one: a data key it holds still opens the instance passwords sealed with it. The default directory spelled in another case is still the default directory; if an earlier release gave it a service of its own that way (its `keyring-service` file says so), the entries the shared service lacks are copied from that service, and a data key there still opens the instance passwords sealed with it.
@@ -288,7 +290,7 @@ Resource types (values of `--type`; each platform syncs the ones it supports):
 | `distribution` | CDN distributions (CloudFront) |
 
 ```text
-polyctl sync [--platform cloudflare,aws] [--profile <name>] [--type domain,zone,...]
+polyctl sync [--platform cf,aws] [--profile <name>] [--type domain,zone,...]
 polyctl inventory stats
 polyctl inventory list [--platform ...] [--type ...] [--name <exact name>] [--profile <name>]
 polyctl inventory path
@@ -311,8 +313,8 @@ Precedence: `--output` > `POLYCTL_OUTPUT` > `output:` > `table`.
 Tables show the most useful columns. A column that would say the same on every row is left out, and its value is said once in a heading line above the table, on stderr:
 
 ```text
-$ polyctl cloudflare zone list
-3 zones via cloudflare/acme, account Acme
+$ polyctl cf zone list
+3 zones via cf/acme, account Acme
 NAME         STATUS  PLAN  NAMESERVERS             ID
 example.com  active  Free  ada.ns...,bob.ns...     9a1...
 example.net  active  Free  ada.ns...,bob.ns...     4c7...
@@ -328,7 +330,7 @@ JSON and YAML contain the full result, every field on every row, including routi
 
 ```json
 {
-  "target": { "platform": "cloudflare", "profile": "acme", "resource_type": "zone", "account": "1f0...", "account_name": "Acme", "resource_id": "9a1...", "domain": "example.com" },
+  "target": { "platform": "cf", "profile": "acme", "resource_type": "zone", "account": "1f0...", "account_name": "Acme", "resource_id": "9a1...", "domain": "example.com" },
   "cached": true,
   "records": [
     { "id": "f3c...", "zone_id": "9a1...", "name": "www.example.com", "type": "A", "value": "203.0.113.10", "ttl": 1, "proxied": true }
@@ -382,9 +384,9 @@ An empty report still prints its header (`"changes": []`). A failed step is repo
 These writes print the written object instead of a report when run for real (a report only with `--dry-run`):
 
 - `dns add`, `dns delete`, `domain ns set`;
-- platform DNS record writes: `cloudflare dns create|update|delete`, `namecom dns create|update|delete`, `godaddy dns add|upsert|delete`, `aws route53 record upsert|delete`, `gcp dns record upsert|delete`, `aliyun dns record create|update|delete`;
+- platform DNS record writes: `cf dns create|update|delete`, `namecom dns create|update|delete`, `godaddy dns add|upsert|delete`, `aws route53 record upsert|delete`, `gcp dns record upsert|delete`, `aliyun dns record create|update|delete`;
 - registrar writes: `ns set` of `aws route53domains`, `namecom domain`, `godaddy domain`, `aliyun domain`; `lock` / `unlock` / `autorenew` of `namecom domain` and `godaddy domain`;
-- `cloudflare cache purge`, `cloudflare dev-mode` / `ssl-mode` with a value, `aws rds instance create`.
+- `cf cache purge`, `cf dev-mode` / `ssl-mode` with a value, `aws rds instance create`.
 
 ## Exit codes
 
@@ -395,7 +397,7 @@ These writes print the written object instead of a report when run for real (a r
 | `2` | Usage error: bad or unknown flag, command, platform or resource type; missing argument; unknown login option value (`--set env=`, `--set method=`); invalid or taken name for `auth rename`; invalid config (a `config.yaml` that does not parse or holds an invalid value) or `POLYCTL_NON_INTERACTIVE`. In the non-interactive flow: `auth manage`, any missing argument, a confirmation without `--yes` (also `dns ensure` replacing the record of another type on a name), a login value not passed. `cert ensure` without ACME email or `agree_tos` when registering; `cert deploy` with both a domain and `--all` or neither, an unknown `--deployer`, or a `cert.skip_accounts` entry naming an unknown deployer. |
 | `3` | Authentication: missing credentials, no account on the platform in the profile, rejected token, expired AWS console login, `auth status` when every failing account failed for one of these reasons (otherwise 1). Also a permission denial (RAM / IAM, error code kept in the message) or an account the platform refuses to serve until fixed in its console (Alibaba Cloud basic information or real-name verification). `sync` continues with the account's other types. Also `cert deploy` when every failure was one of these, and the indexing failures listed under 1 when every account failed for one of these reasons. |
 | `4` | Not found: unknown domain, zone, record or profile; a `--profile` / `--platform` selection with no account that can hold the domain; `auth logout <platform>` without such account; never-synced set with `--offline`; no DNS account for the domain in `cert ensure`; no certificate in `cert get`; domain unknown to `cert deploy`; `find` without a match or with never-synced sets. |
-| `5` | Ambiguous: several candidate accounts for the domain (pass `--profile` / `--platform`) or profiles for the platform (pass `--profile`); `auth login` without `--profile` in the non-interactive flow when `config.yaml` has several profiles (pass `--profile`; a new name creates that profile); several zones of the name in one account, in different GCP projects or Cloudflare accounts of a login (use `polyctl gcp dns ... --project <id>` / `polyctl cloudflare ... --account <id or name>`, or the zone id; [routing rule 3](commands.md#routing-rules)); a Cloudflare account name that several accounts share (pass the account id); `dns ensure` with several records of that name and type, none with the desired value (pass `--prune-duplicates`), or a name with several records of other types (also with `--yes`: use `dns add` to add the record beside them, or `dns delete` first; [What ensure changes](commands.md#what-ensure-changes)); `dns delete <domain> <name>` and the platform record deletes on a name with records of several types (give `<type>`; also with `--yes`); the platform `dns update` commands when several records match (give `<type>`, `<value>` or `--id`). |
+| `5` | Ambiguous: several candidate accounts for the domain (pass `--profile` / `--platform`) or profiles for the platform (pass `--profile`); `auth login` without `--profile` in the non-interactive flow when `config.yaml` has several profiles (pass `--profile`; a new name creates that profile); several zones of the name in one account, in different GCP projects or Cloudflare accounts of a login (use `polyctl gcp dns ... --project <id>` / `polyctl cf ... --account <id or name>`, or the zone id; [routing rule 3](commands.md#routing-rules)); a Cloudflare account name that several accounts share (pass the account id); `dns ensure` with several records of that name and type, none with the desired value (pass `--prune-duplicates`), or a name with several records of other types (also with `--yes`: use `dns add` to add the record beside them, or `dns delete` first; [What ensure changes](commands.md#what-ensure-changes)); `dns delete <domain> <name>` and the platform record deletes on a name with records of several types (give `<type>`; also with `--yes`); the platform `dns update` commands when several records match (give `<type>`, `<value>` or `--id`). |
 | `6` | Offline: the command needs the network but `--offline` was given. |
 | `7` | Not supported by the platform or client; `cert deploy --platform` for a platform without a deployer; `ssh-key` commands on a Windows instance. |
 

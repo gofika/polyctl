@@ -15,14 +15,14 @@ import (
 )
 
 // zoneLabel is how a zone is shown in a pick, as cells:
-// "example.com  active  <id>  account Acme  cloudflare/work". The status
+// "example.com  active  <id>  account Acme  cf/work". The status
 // and the account ("" when the pick does not show accounts) keep their
 // cell: a zone without one shows "-" there.
 func zoneLabel(z platform.Zone, account, profile string) string {
 	if account != "" {
 		account = "account " + account
 	}
-	return prompt.Cells(z.Name, z.Status, z.ID, account, "cloudflare/"+profile)
+	return prompt.Cells(z.Name, z.Status, z.ID, account, "cf/"+profile)
 }
 
 // pickCachedZone asks for one of the zones of the scope of a profile (the
@@ -202,7 +202,7 @@ func bucketArgs(ctx context.Context, rt *app.Runtime, args []string) ([]string, 
 	for _, sc := range scopes {
 		rows, _, _, err := scopeBuckets(ctx, rt, sc, "")
 		if err != nil {
-			rt.Infof("warning: buckets of cloudflare/%s: %v", sc.profile, err)
+			rt.Infof("warning: buckets of cf/%s: %v", sc.profile, err)
 			continue
 		}
 		for _, r := range rows {
@@ -222,7 +222,7 @@ func bucketArgs(ctx context.Context, rt *app.Runtime, args []string) ([]string, 
 		if len(accounts[r.Profile]) > 1 {
 			account = rowTarget(ctx, rt, r).Holder()
 		}
-		label := prompt.Cells(r.Name, "cloudflare/"+r.Profile, account)
+		label := prompt.Cells(r.Name, "cf/"+r.Profile, account)
 		value := r.Name
 		if names[r.Name] > 1 {
 			// A bucket name has no slash: the value cannot be a name.

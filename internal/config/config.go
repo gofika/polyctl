@@ -313,6 +313,7 @@ func Load(path string) (*Config, error) {
 	if err := c.validate(); err != nil {
 		return nil, &InvalidError{fmt.Errorf("%s: %w", path, err)}
 	}
+	c.moveFormerDefaults()
 	return c, nil
 }
 

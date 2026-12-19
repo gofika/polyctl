@@ -123,7 +123,7 @@ func (e *zoneEnsure) run(ctx context.Context, event string) error {
 		for _, z := range zs {
 			held = append(held, fmt.Sprintf("%s in account %s", z.ID, z.Account.owner().Full()))
 		}
-		return fmt.Errorf("zone %s already exists in %d accounts of cloudflare/%s (%s); use 'polyctl cloudflare zone ensure' with --account", e.domain, len(zs), e.profile, strings.Join(held, ", "))
+		return fmt.Errorf("zone %s already exists in %d accounts of cf/%s (%s); use 'polyctl cf zone ensure' with --account", e.domain, len(zs), e.profile, strings.Join(held, ", "))
 	case len(zs) > 1:
 		z, err := pickAmbiguousZone(e.rt, e.profile, e.domain, zs, false)
 		if err != nil {
@@ -140,7 +140,7 @@ func (e *zoneEnsure) run(ctx context.Context, event string) error {
 		dropZoneNamed(ctx, e.rt, e.profile, e.domain, e.account, e.z.ID)
 		storeZone(ctx, e.rt, e.profile, *e.z)
 		if e.create {
-			return fmt.Errorf("zone %s already exists in %s (id=%s); use 'polyctl cloudflare zone ensure'", e.domain, e.at(ctx), e.z.ID)
+			return fmt.Errorf("zone %s already exists in %s (id=%s); use 'polyctl cf zone ensure'", e.domain, e.at(ctx), e.z.ID)
 		}
 	} else {
 		// The inventory may remember a zone of that name that is gone,
@@ -249,7 +249,7 @@ func (e *zoneEnsure) createZone(ctx context.Context) (platform.Change, error) {
 	e.z, e.created, e.wrote = z, true, true
 	storeZone(ctx, e.rt, e.profile, *z)
 	if !cacheable(e.rt, e.profile, e.account) {
-		e.rt.Infof("note: account %s is disabled, so the new zone is not in the inventory (polyctl cloudflare account enable %s)", z.Account.owner().Full(), e.account)
+		e.rt.Infof("note: account %s is disabled, so the new zone is not in the inventory (polyctl cf account enable %s)", z.Account.owner().Full(), e.account)
 	}
 	return platform.Change{ID: z.ID, Detail: fmt.Sprintf("id=%s status=%s", z.ID, z.Status)}, nil
 }
@@ -430,13 +430,13 @@ nameservers, part of Foundation DNS. On any other plan, or without
 Foundation DNS, it keeps the standard ones, reported as skipped.
 --foundation-dns=false does not try.`,
 			`A zone that exists already is an error: "zone ensure" reuses it.`),
-		Example: `  polyctl cloudflare zone create example.com
+		Example: `  polyctl cf zone create example.com
 
   # in the account Acme EU
-  polyctl cloudflare zone create example.com --account "Acme EU"
+  polyctl cf zone create example.com --account "Acme EU"
 
   # keep the standard nameservers
-  polyctl cloudflare zone create example.com --foundation-dns=false`,
+  polyctl cf zone create example.com --foundation-dns=false`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			arg, err := newZoneDomain(cmd.Context(), rt, args)
@@ -452,7 +452,7 @@ Foundation DNS, it keeps the standard ones, reported as skipped.
 				return err
 			}
 			e := &zoneEnsure{rt: rt, c: s.client, profile: s.profile, account: account, only: only, domain: domain, create: true, foundation: foundation}
-			return e.run(cmd.Context(), "cloudflare.zone.create")
+			return e.run(cmd.Context(), "cf.zone.create")
 		},
 	}
 	cmd.Flags().BoolVar(&foundation, "foundation-dns", true, "switch the new zone to advanced nameservers (Enterprise only); =false skips it")
@@ -483,8 +483,7 @@ can be run again and again.`,
                       and IPv6 off.
   --ssl <mode>        sets the SSL mode: flexible or strict. With
                       --preset and no --ssl, the mode is the one of
-                      defaults.cloudflare.ssl in config.yaml, else
-                      strict.`,
+                      defaults.cf.ssl in config.yaml, else strict.`,
 			`strict replaces flexible on a zone that has it: pass --ssl flexible
 for an origin without HTTPS. A setting the plan of the zone cannot
 change is reported as skipped.`,
@@ -494,13 +493,13 @@ zone gets advanced nameservers (Foundation DNS), an existing one with
 --foundation-dns; on any other plan the switch is reported as skipped.`,
 			zonePendingHelp),
 		Example: `  # create the zone if it is missing, and nothing else
-  polyctl cloudflare zone ensure example.com
+  polyctl cf zone ensure example.com
 
   # the recommended settings, for an origin without HTTPS
-  polyctl cloudflare zone ensure example.com --preset optimized --ssl flexible
+  polyctl cf zone ensure example.com --preset optimized --ssl flexible
 
   # show what would change, and change nothing
-  polyctl cloudflare zone ensure example.com --preset optimized --dry-run`,
+  polyctl cf zone ensure example.com --preset optimized --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			arg, err := newZoneDomain(cmd.Context(), rt, args)
@@ -517,7 +516,7 @@ zone gets advanced nameservers (Foundation DNS), an existing one with
 			}
 			ssl = strings.ToLower(strings.TrimSpace(ssl))
 			if cmd.Flags().Changed("ssl") && ssl != "flexible" && ssl != "strict" {
-				return app.UsageErrf("--ssl takes flexible or strict, got %q (use `polyctl cloudflare ssl-mode` for off and full)", ssl)
+				return app.UsageErrf("--ssl takes flexible or strict, got %q (use `polyctl cf ssl-mode` for off and full)", ssl)
 			}
 			// An existing zone is ensured in the profile that holds it; a
 			// new one goes to the profile chosen as for zone create.
@@ -543,7 +542,7 @@ zone gets advanced nameservers (Foundation DNS), an existing one with
 			}
 			e := &zoneEnsure{rt: rt, c: s.client, profile: s.profile, account: account, only: only, domain: domain,
 				foundation: foundation, foundationSet: cmd.Flags().Changed("foundation-dns"), items: items}
-			return e.run(cmd.Context(), "cloudflare.zone.ensure")
+			return e.run(cmd.Context(), "cf.zone.ensure")
 		},
 	}
 	cmd.Flags().StringVar(&preset, "preset", "", "apply the settings of a preset: optimized")

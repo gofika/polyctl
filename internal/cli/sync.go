@@ -36,7 +36,7 @@ Details: docs/configuration.md#caching`,
   polyctl sync --profile acme --type domain,zone
 
   # only two platforms
-  polyctl sync --platform cloudflare,aws`,
+  polyctl sync --platform cf,aws`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if rt.Flags.Offline {
