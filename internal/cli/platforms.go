@@ -7,7 +7,7 @@ import (
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/providers/aliyun"
 	"github.com/gofika/polyctl/internal/providers/aws"
-	"github.com/gofika/polyctl/internal/providers/cloudflare"
+	"github.com/gofika/polyctl/internal/providers/cf"
 	"github.com/gofika/polyctl/internal/providers/gcp"
 	"github.com/gofika/polyctl/internal/providers/godaddy"
 	"github.com/gofika/polyctl/internal/providers/namecom"
@@ -16,7 +16,7 @@ import (
 // platformCommands mounts each platform's native command tree.
 func platformCommands(rt *app.Runtime) []*cobra.Command {
 	cmds := []*cobra.Command{
-		cloudflare.Command(rt),
+		cf.Command(rt),
 		namecom.Command(rt),
 		godaddy.Command(rt),
 		aws.Command(rt),

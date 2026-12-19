@@ -1,0 +1,688 @@
+package cf
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/output"
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
+)
+
+// ---------------------------------------------------------------- account
+
+func newAccountCmd(rt *app.Runtime) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "account",
+		Short: "Disable the Cloudflare accounts you do not use",
+		Long: help("accounts", `Manage the Cloudflare accounts a login works on. A login works on every
+account its credentials see: nothing has to be added.`,
+			`  - A disabled account is left out of every sync, list and lookup.
+    Disable the accounts you do not use; --account still reaches one.
+  - No account is a default. A new zone goes to the account --account
+    names, else to the only enabled one; with several you choose it from
+    a list on a terminal, and scripts pass --account (exit code 5
+    without it).`,
+			`Start here:
+  polyctl cf account list    show the accounts and their state
+  polyctl cf account enable  tick the enabled ones in a list`),
+	}
+	cmd.AddCommand(newAccountListCmd(rt), newAccountCurrentCmd(rt),
+		newAccountEnableCmd(rt, "enable", false), newAccountDisableCmd(rt, "disable", false),
+		// The names these two had while the login held a selection.
+		newAccountEnableCmd(rt, "add", true), newAccountDisableCmd(rt, "remove", true))
+	return cmd
+}
+
+// accountRow is an account as account list shows it. The first three
+// fields are the account as Cloudflare lists it.
+type accountRow struct {
+	ID      string `json:"id" yaml:"id"`
+	Name    string `json:"name" yaml:"name"`
+	Type    string `json:"type,omitempty" yaml:"type,omitempty"`
+	Enabled bool   `json:"enabled" yaml:"enabled"`
+	// hidden marks an account the credentials do not list.
+	hidden bool
+}
+
+type accountListResult struct {
+	Profile  string       `json:"profile" yaml:"profile"`
+	Accounts []accountRow `json:"accounts" yaml:"accounts"`
+}
+
+// ListRows gives the rows of the list (output.Listed): a list prints
+// them, each with its profile and the other fields of the result.
+func (r accountListResult) ListRows() any { return r.Accounts }
+
+// accountRows are the accounts the credentials list, each enabled unless
+// it is disabled. The disabled accounts the list does not show are
+// appended without a type, as hidden.
+func accountRows(accounts []account, disabled []string) []accountRow {
+	rows := make([]accountRow, 0, len(accounts))
+	seen := map[string]bool{}
+	add := func(r accountRow) {
+		r.Enabled = !slices.Contains(disabled, r.ID)
+		seen[r.ID] = true
+		rows = append(rows, r)
+	}
+	for _, a := range accounts {
+		add(accountRow{ID: a.ID, Name: a.Name, Type: a.Type})
+	}
+	rest := slices.Clone(disabled)
+	sort.Strings(rest)
+	for _, id := range rest {
+		if !seen[id] {
+			add(accountRow{ID: id, hidden: true})
+		}
+	}
+	return rows
+}
+
+// accountGrid is the table of account list.
+func accountGrid(rows []accountRow) output.Grid {
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "ID", "ENABLED"}, Empty: "no accounts", Context: []string{"TYPE"}}
+	for _, r := range rows {
+		enabled := "no"
+		if r.Enabled {
+			enabled = "yes"
+		}
+		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.ID, enabled})
+	}
+	return g
+}
+
+func newAccountListCmd(rt *app.Runtime) *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List the Cloudflare accounts the credentials see",
+		Long: help("accounts", `List the Cloudflare accounts the credentials of the profile see. The
+column ENABLED says whether an account is enabled.`,
+			`The list is read from Cloudflare, so it needs the network, and
+credentials that may list accounts: an API token needs Account:Read, a
+browser login the account-settings.read scope.`),
+		Example: `  polyctl cf account list
+
+  # the accounts of the profile acme, as JSON
+  polyctl cf account list --profile acme -o json`,
+		Args: cobra.NoArgs,
+		RunE: app.ListRunE(rt, platform.Cloudflare, func(cmd *cobra.Command, args []string) error {
+			if rt.Flags.Offline {
+				return app.ErrOffline
+			}
+			s, err := open(cmd.Context(), rt)
+			if err != nil {
+				return err
+			}
+			accounts, err := s.client.api.listAccounts(cmd.Context())
+			if err != nil {
+				return err
+			}
+			s.client.keepNames(cmd.Context(), accounts)
+			disabled, err := loginDisabled(rt, s.profile)
+			if err != nil {
+				return err
+			}
+			rows := accountRows(accounts, disabled)
+			enabled := 0
+			for _, r := range rows {
+				if r.Enabled {
+					enabled++
+				} else if r.hidden {
+					rt.Infof("note: disabled account %s is not visible to the credentials (to forget it: polyctl cf account enable %s)", r.ID, r.ID)
+				}
+			}
+			title := fmt.Sprintf("%s via cf/%s, %d enabled, %d disabled", output.Count(len(rows), "account", "accounts"), s.profile, enabled, len(rows)-enabled)
+			return rt.RenderTitled(title, accountListResult{Profile: s.profile, Accounts: rows}, func() output.Grid { return accountGrid(rows) })
+		}),
+	}
+}
+
+type currentAccount struct {
+	Profile string `json:"profile" yaml:"profile"`
+	// Disabled are the accounts kept out of every sync. The enabled
+	// accounts are not stored: account list reads them.
+	Disabled []string `json:"disabled_accounts" yaml:"disabled_accounts"`
+	Method   string   `json:"method" yaml:"method"`
+	Email    string   `json:"email,omitempty" yaml:"email,omitempty"`
+}
+
+// currentOf reads the accounts of a profile's Cloudflare login from the
+// config.
+func currentOf(rt *app.Runtime, profile string) (currentAccount, error) {
+	cfg, err := rt.Config()
+	if err != nil {
+		return currentAccount{}, err
+	}
+	a, err := cfg.Account(profile, platform.Cloudflare)
+	if err != nil {
+		return currentAccount{}, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+	}
+	cur := currentAccount{Profile: profile, Disabled: disabledAccounts(a.Metadata), Method: a.Metadata[metaMethod], Email: a.Metadata[metaEmail]}
+	sort.Strings(cur.Disabled)
+	if cur.Disabled == nil {
+		cur.Disabled = []string{}
+	}
+	return cur, nil
+}
+
+func renderCurrent(rt *app.Runtime, cur currentAccount) error {
+	return rt.Render(cur, func() output.Grid {
+		return output.KV("profile", cur.Profile, "disabled", strings.Join(cur.Disabled, ", "), "method", cur.Method, "email", cur.Email)
+	})
+}
+
+// currentGrid is the table of account current: one row per login.
+func currentGrid(cur currentAccount) output.Grid {
+	return output.Grid{Headers: []string{"PROFILE", "METHOD", "EMAIL", "DISABLED_ACCOUNTS"}, Optional: []string{"EMAIL"},
+		Rows: [][]string{{cur.Profile, cur.Method, cur.Email, app.DisabledCell(cur.Disabled)}}}
+}
+
+func newAccountCurrentCmd(rt *app.Runtime) *cobra.Command {
+	return &cobra.Command{
+		Use:   "current",
+		Short: "Show the disabled Cloudflare accounts of your logins",
+		Long: help("accounts", `Show the login method and the disabled accounts of the Cloudflare
+login of every profile (of --profile alone when given), one row per
+profile, as the local configuration holds them. Nothing is asked of
+Cloudflare, so the command works with --offline.`,
+			`Every other account the credentials see is enabled:
+"polyctl cf account list" shows them.`),
+		Example: `  polyctl cf account current`,
+		Args:    cobra.NoArgs,
+		RunE: app.ListRunE(rt, platform.Cloudflare, func(cmd *cobra.Command, args []string) error {
+			name, err := rt.ProfileFor(platform.Cloudflare)
+			if err != nil {
+				return err
+			}
+			cur, err := currentOf(rt, name)
+			if err != nil {
+				return err
+			}
+			return rt.Render(cur, func() output.Grid { return currentGrid(cur) })
+		}),
+	}
+}
+
+// accountBook resolves and checks the accounts named to enable and
+// disable for the login of one profile.
+type accountBook struct {
+	rt      *app.Runtime
+	profile string
+	cur     currentAccount
+	// The accounts the credentials see, read once (see visibleAccounts).
+	fetched  bool
+	visible  []account
+	complete bool
+	listErr  error
+}
+
+func openAccountBook(rt *app.Runtime) (*accountBook, error) {
+	profile, err := rt.ProfileFor(platform.Cloudflare)
+	if err != nil {
+		return nil, err
+	}
+	cur, err := currentOf(rt, profile)
+	if err != nil {
+		return nil, err
+	}
+	return &accountBook{rt: rt, profile: profile, cur: cur}, nil
+}
+
+// list reads the accounts the credentials see. An empty list is that of
+// credentials that cannot list their accounts; a listing that failed is an
+// error (see visibleAccounts).
+func (b *accountBook) list(ctx context.Context) ([]account, error) {
+	if b.fetched {
+		return b.visible, b.listErr
+	}
+	c, err := openProfile(ctx, b.rt, b.profile)
+	if err != nil {
+		return nil, err
+	}
+	b.visible, b.complete, err = visibleAccounts(ctx, c.api)
+	if err != nil {
+		b.listErr = fmt.Errorf("list the accounts of cf/%s: %w", b.profile, err)
+	}
+	b.fetched = true
+	return b.visible, b.listErr
+}
+
+// stored reports whether the login names the account id: it is one of its
+// disabled ones.
+func (b *accountBook) stored(id string) bool {
+	return id != "" && slices.Contains(b.cur.Disabled, id)
+}
+
+// resolve turns the accounts named on the command line, by id or by name,
+// into ids. The id of a disabled account needs no request. Anything else is looked up among the accounts the credentials
+// see, so that a name two of them carry is ambiguous (a list to choose
+// from in the interactive flow, exit code 5 otherwise) whatever the profile
+// knows, and an account they do not see is not found
+// (exit code 4). Credentials that cannot list their accounts leave that to
+// the profile first. With --offline only the profile is asked, and what it
+// does not know is taken as an id.
+func (b *accountBook) resolve(ctx context.Context, args []string) ([]string, error) {
+	var out []string
+	for _, ref := range args {
+		ref = strings.TrimSpace(ref)
+		id := ref
+		switch {
+		case b.stored(ref):
+		case b.rt.Flags.Offline:
+			known, ok := knownAccount(ctx, b.rt, b.profile, ref)
+			if !ok {
+				if err := checkAccountID(ref); err != nil {
+					return nil, fmt.Errorf("%w: account %q is not known to cf/%s and cannot be looked up with --offline: pass the account id", app.ErrOffline, ref, b.profile)
+				}
+				known = ref
+			}
+			id = known
+		default:
+			accounts, err := b.list(ctx)
+			if err != nil {
+				return nil, err
+			}
+			known, ok := knownAccount(ctx, b.rt, b.profile, ref)
+			if ok && !b.complete {
+				// The list is not the whole truth: what the profile knows
+				// comes first.
+				id = known
+				break
+			}
+			if id, err = matchAccount(b.rt, b.profile, ref, "", accounts, b.complete); err != nil {
+				var amb *app.AmbiguousError
+				if errors.As(err, &amb) || !ok {
+					return nil, err
+				}
+				id = known
+			}
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// localName is the name of an account as far as the profile knows it
+// without a request: as the credentials listed it in this call, else as
+// knownNames has it.
+func (b *accountBook) localName(ctx context.Context, id string) string {
+	for _, a := range b.visible {
+		if a.ID == id && a.Name != "" {
+			return a.Name
+		}
+	}
+	return b.rt.LocateAccount(ctx, platform.Cloudflare, b.profile, id).AccountName
+}
+
+// name is localName, with the accounts of the credentials asked for a name
+// the profile does not know (not with --offline). "" is a name nobody
+// could tell.
+func (b *accountBook) name(ctx context.Context, id string) string {
+	if n := b.localName(ctx, id); n != "" || b.fetched || b.rt.Flags.Offline {
+		return n
+	}
+	_, _ = b.list(ctx)
+	return b.localName(ctx, id)
+}
+
+// check verifies that the credentials see the accounts. Offline, and with
+// credentials that cannot list their accounts (or whose list was read off
+// the zones and does not show the account), nothing can be checked, which
+// is said.
+func (b *accountBook) check(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if b.rt.Flags.Offline {
+		b.rt.Infof("note: --offline: access to %s was not checked", strings.Join(ids, ", "))
+		return nil
+	}
+	accounts, err := b.list(ctx)
+	if err != nil {
+		return err
+	}
+	var unchecked []string
+	for _, id := range ids {
+		switch {
+		case slices.ContainsFunc(accounts, func(a account) bool { return a.ID == id }):
+		case len(accounts) > 0 && b.complete:
+			return fmt.Errorf("%w: account %s is not visible to the credentials of cf/%s (visible: %s)", platform.ErrNotFound, id, b.profile, accountNames(accounts))
+		default:
+			unchecked = append(unchecked, id)
+		}
+	}
+	if len(unchecked) > 0 {
+		b.rt.Infof("note: the credentials of cf/%s cannot list accounts: access to %s was not checked", b.profile, strings.Join(unchecked, ", "))
+	}
+	return nil
+}
+
+// accountOption labels an account for a pick, as cells: "Acme  acc1
+// disabled". An account without a known name shows "-" in the name cell.
+func accountOption(id, name, mark string) prompt.Option {
+	return prompt.Option{Label: prompt.Cells(name, id, mark), Value: id}
+}
+
+// rows are the accounts of the login for a pick: the ones the credentials
+// see, with the disabled ones they do not. The list needs
+// Cloudflare (not with --offline).
+func (b *accountBook) rows(ctx context.Context) ([]accountRow, error) {
+	if !b.rt.Interactive() {
+		return nil, nil
+	}
+	if b.rt.Flags.Offline {
+		return nil, app.ErrOffline
+	}
+	accounts, err := b.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return accountRows(accounts, b.cur.Disabled), nil
+}
+
+// The account book is what the coverage helpers of app need to know about
+// the accounts of a profile's Cloudflare login.
+
+func (b *accountBook) Target() platform.Target {
+	return platform.Target{Platform: platform.Cloudflare, Profile: b.profile}
+}
+func (*accountBook) Noun() string    { return "account" }
+func (b *accountBook) Label() string { return "cf/" + b.profile }
+func (b *accountBook) KeepOne() string {
+	return "a login needs one (to drop the login: polyctl auth logout cf --profile " + b.profile + ")"
+}
+
+// Save stores the disabled accounts in the metadata of the login.
+func (b *accountBook) Save(_ context.Context, disabled []string) error {
+	cfg, err := b.rt.ReloadConfig()
+	if err != nil {
+		return err
+	}
+	a, err := cfg.Account(b.profile, platform.Cloudflare)
+	if err != nil {
+		return fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+	}
+	if a.Metadata == nil {
+		a.Metadata = map[string]string{}
+	}
+	setDisabled(a.Metadata, disabled)
+	if err := cfg.Save(); err != nil {
+		return err
+	}
+	_, err = b.rt.ReloadConfig()
+	return err
+}
+
+// Forget drops the cached rows of the accounts disabled now that their
+// trees do not hold (forgetDisabled).
+func (b *accountBook) Forget(ctx context.Context, off []string) error {
+	db, err := b.rt.DB()
+	if err != nil {
+		return err
+	}
+	return forgetDisabled(ctx, b.rt, db, b.profile, off)
+}
+
+// Render prints the login as account current does.
+func (b *accountBook) Render(context.Context) error {
+	cur, err := currentOf(b.rt, b.profile)
+	if err != nil {
+		return err
+	}
+	return renderCurrent(b.rt, cur)
+}
+
+// Option is an account in a pick: its name (as far as the profile knows
+// it), its id and its state.
+func (b *accountBook) Option(ctx context.Context, id, name, mark string) prompt.Option {
+	if name == "" {
+		name = b.localName(ctx, id)
+	}
+	return accountOption(id, name, mark)
+}
+
+// coverage is what the login covers now, for the coverage helpers.
+func (b *accountBook) coverage() app.Coverage {
+	return app.Coverage{Disabled: b.cur.Disabled}
+}
+
+// forgetDisabled drops from the inventory of a profile what it holds of
+// the disabled accounts: their trees, and every other zone (with its
+// records) and bucket row that names one of them in its data. Those other
+// rows are the ones stored before the rows had their account as parent,
+// which the purge of a tree does not reach. A row that names no account at
+// all is kept.
+func forgetDisabled(ctx context.Context, rt *app.Runtime, db *inventory.DB, profile string, disabled []string) error {
+	if len(disabled) == 0 {
+		return nil
+	}
+	for _, id := range disabled {
+		if err := db.PurgeTree(ctx, platform.Cloudflare, profile, id); err != nil {
+			return err
+		}
+	}
+	gone := func(account string) bool { return account != "" && slices.Contains(disabled, account) }
+	zones, err := db.List(ctx, inventory.Query{Platform: platform.Cloudflare, Profile: profile, Type: platform.ResZone})
+	if err != nil {
+		return err
+	}
+	for _, r := range zones {
+		if gone(rowAccount(r)) {
+			dropZone(ctx, rt, profile, r.ID)
+		}
+	}
+	buckets, err := db.List(ctx, inventory.Query{Platform: platform.Cloudflare, Profile: profile, Type: platform.ResR2Bucket})
+	if err != nil {
+		return err
+	}
+	for _, r := range buckets {
+		account := r.ParentID
+		if account == "" {
+			var row r2BucketRow
+			if r.Decode(&row) == nil {
+				account = row.AccountID
+			}
+		}
+		if !gone(account) {
+			continue
+		}
+		if err := db.Delete(ctx, inventory.Set{Platform: platform.Cloudflare, Profile: profile, Type: platform.ResR2Bucket}, platform.ResR2Bucket, r.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pick is enable without arguments on a terminal (app.PickCoverage): the
+// accounts the credentials see, and the disabled ones they do not. Credentials that cannot list their accounts are offered the
+// accounts of their zones; those that see no zone either have nothing to
+// offer: the accounts are named by id then.
+func (b *accountBook) pick(ctx context.Context) error {
+	rows, err := b.rows(ctx)
+	if err != nil {
+		return err
+	}
+	if len(b.visible) == 0 {
+		return app.UsageErrf("the credentials of cf/%s cannot list accounts: pass the account id", b.profile)
+	}
+	items := make([]app.CoverageItem, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, app.CoverageItem{ID: r.ID, Detail: r.Name, Enabled: r.Enabled, Hidden: r.hidden})
+	}
+	return app.PickCoverage(ctx, b.rt, b, b.coverage(), items, b.complete, "<account>")
+}
+
+// formerName gives a hidden command, the former name of account now, the
+// one line of help a hidden command has.
+func formerName(cmd *cobra.Command, now string) {
+	if cmd.Hidden {
+		cmd.Short = fmt.Sprintf("Do what \"polyctl cf account %s\" does", now)
+		cmd.Long, cmd.Example = "", ""
+	}
+}
+
+// newAccountEnableCmd builds enable, and add, the name it had while a
+// login held a selection, kept hidden.
+func newAccountEnableCmd(rt *app.Runtime, name string, hidden bool) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:    name + " [<account>...]",
+		Hidden: hidden,
+		Short:  "Enable accounts, or choose the enabled ones from a list",
+		Long: help("accounts", `Enable accounts of the profile's Cloudflare login again, or choose in a
+list which ones are enabled. An enabled account is synced, listed and
+searched. Every account the credentials see is enabled until you
+disable it.`,
+			`On a terminal:
+  Leave <account> out to see every account, the enabled ones ticked.
+  What is ticked when you confirm is enabled, the rest is disabled; at
+  least one stays ticked.`,
+			`In scripts:
+  Name the accounts to enable, by id or name. The others stay as they
+  are, and an account that is enabled already is no error.`,
+			`Only the local configuration changes, so nothing is confirmed.`),
+		Example: `  # on a terminal: tick the accounts that stay enabled
+  polyctl cf account enable
+
+  # enable one account again
+  polyctl cf account enable "Acme Lab"
+
+  # show what would change, and change nothing
+  polyctl cf account enable "Acme Lab" --dry-run`,
+		Args: app.RangeArgsOrInteractive(rt, 1, 100, nil),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			b, err := openAccountBook(rt)
+			if err != nil {
+				return err
+			}
+			ids, err := b.resolve(ctx, args)
+			if err != nil {
+				if errors.Is(err, platform.ErrNotFound) {
+					return fmt.Errorf("%w: nothing to enable (name the account with --account for one call)", err)
+				}
+				return err
+			}
+			if len(ids) == 0 {
+				return b.pick(ctx)
+			}
+			if rt.Flags.Offline {
+				// Nothing tells whether an account that is not disabled
+				// is one the credentials see: it counts as enabled
+				// already, which the user is told was not checked.
+				var unknown []string
+				for _, id := range ids {
+					if !slices.Contains(b.cur.Disabled, id) {
+						unknown = append(unknown, id)
+					}
+				}
+				if len(unknown) > 0 {
+					rt.Infof("note: --offline: whether the credentials see %s was not checked", strings.Join(unknown, ", "))
+				}
+			}
+			var disabled []string
+			for _, d := range b.cur.Disabled {
+				if !slices.Contains(ids, d) {
+					disabled = append(disabled, d)
+				}
+			}
+			if len(disabled) == len(b.cur.Disabled) {
+				return app.NothingToDof("%s: already enabled for cf/%s", strings.Join(ids, ", "), b.profile)
+			}
+			return app.FinishCoverage(ctx, rt, b, b.coverage(), disabled)
+		},
+	}
+	formerName(cmd, "enable")
+	return cmd
+}
+
+// disableArgs are the arguments of disable, and of remove, its hidden
+// former name, which no release had: one account at least, on a terminal
+// too, since the list in which the enabled accounts are ticked belongs to
+// enable.
+func disableArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return app.UsageErrf(`name the accounts to disable, or choose from the list with "polyctl cf account enable"`)
+	}
+	return cobra.RangeArgs(1, 100)(cmd, args)
+}
+
+// newAccountDisableCmd builds disable, and remove, the name it had while a
+// login held a selection, kept hidden.
+func newAccountDisableCmd(rt *app.Runtime, name string, hidden bool) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:    name + " <account>...",
+		Hidden: hidden,
+		Short:  "Disable accounts you do not use",
+		Long: help("accounts", `Disable the accounts named, by id or name. A disabled account is left
+out of every sync, list and lookup, and what the local inventory holds
+of it is dropped. Nothing changes at Cloudflare.`,
+			`"polyctl cf account enable" takes an account back, and
+--account still reaches a disabled account for one command.`,
+			`At least one account stays enabled: disabling every account the
+credentials see is a usage error (exit code 2).`,
+			`Only the local configuration changes, so nothing is confirmed.`),
+		Example: `  polyctl cf account disable "Acme Lab"
+
+  # show what would change, and change nothing
+  polyctl cf account disable "Acme Lab" --dry-run`,
+		Args: disableArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			b, err := openAccountBook(rt)
+			if err != nil {
+				return err
+			}
+			ids, err := b.resolve(ctx, args)
+			if err != nil {
+				return err
+			}
+			disabled := slices.Clone(b.cur.Disabled)
+			var off []string
+			for _, id := range ids {
+				if !slices.Contains(disabled, id) {
+					off = append(off, id)
+					disabled = append(disabled, id)
+				}
+			}
+			if len(off) == 0 {
+				return app.NothingToDof("%s: already disabled for cf/%s", strings.Join(ids, ", "), b.profile)
+			}
+			if err := b.check(ctx, off); err != nil {
+				return err
+			}
+			// rest are the accounts that stay enabled, as far as the
+			// credentials tell.
+			var rest []string
+			complete := false
+			if !rt.Flags.Offline {
+				accounts, err := b.list(ctx)
+				if err != nil {
+					return err
+				}
+				complete = b.complete && len(accounts) > 0
+				for _, a := range accounts {
+					if !slices.Contains(disabled, a.ID) {
+						rest = append(rest, a.ID)
+					}
+				}
+				sort.Strings(rest)
+			}
+			if err := app.KeepOneEnabled(b, rest, complete); err != nil {
+				return err
+			}
+			return app.FinishCoverage(ctx, rt, b, b.coverage(), disabled)
+		},
+	}
+	formerName(cmd, "disable")
+	return cmd
+}
