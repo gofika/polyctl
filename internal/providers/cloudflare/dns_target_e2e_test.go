@@ -58,7 +58,7 @@ func (e *r2Env) recordIDs() string {
 // records apart.
 func TestDNSDeleteByName(t *testing.T) {
 	del := func(e *r2Env, args ...string) (int, string, string) {
-		return e.run(append([]string{"cloudflare", "dns", "delete", "example.com", "--profile", "acme"}, args...)...)
+		return e.run(append([]string{"cf", "dns", "delete", "example.com", "--profile", "acme"}, args...)...)
 	}
 	for _, c := range []struct {
 		what string
@@ -67,7 +67,7 @@ func TestDNSDeleteByName(t *testing.T) {
 		left string
 		msg  string
 	}{
-		{"a name with one record", []string{"api"}, cli.ExitOK, "w1 w2 m1 m2", "deleted api.example.com A 203.0.113.4 via cloudflare/acme"},
+		{"a name with one record", []string{"api"}, cli.ExitOK, "w1 w2 m1 m2", "deleted api.example.com A 203.0.113.4 via cf/acme"},
 		{"a full name, upper case", []string{"API.example.com"}, cli.ExitOK, "w1 w2 m1 m2", ""},
 		{"several records need --yes", []string{"www"}, cli.ExitUsage, "w1 w2 m1 m2 p1", "2 records match; to delete one of them only, give its <value> after the <type>, or its id with --id <id>"},
 		{"several records with --yes", []string{"www", "--yes"}, cli.ExitOK, "m1 m2 p1", ""},
@@ -79,8 +79,8 @@ func TestDNSDeleteByName(t *testing.T) {
 		{"no such name or id", []string{"nope"}, cli.ExitNotFound, "w1 w2 m1 m2 p1", "no record with the name or the id nope in zone example.com"},
 		{"no such value", []string{"www", "A", "203.0.113.99"}, cli.ExitNotFound, "w1 w2 m1 m2 p1", "no matching record"},
 		{"--id beside a record", []string{"www", "--id", "w1"}, cli.ExitUsage, "w1 w2 m1 m2 p1", "--id selects one record"},
-		{"only the zone", nil, cli.ExitUsage, "w1 w2 m1 m2 p1", "a record or --id <record-id> is required: usage: polyctl cloudflare dns delete <zone> <name> [<type> [<value>]]"},
-		{"too many arguments", []string{"www", "A", "203.0.113.1", "203.0.113.2"}, cli.ExitUsage, "w1 w2 m1 m2 p1", "usage: polyctl cloudflare dns delete"},
+		{"only the zone", nil, cli.ExitUsage, "w1 w2 m1 m2 p1", "a record or --id <record-id> is required: usage: polyctl cf dns delete <zone> <name> [<type> [<value>]]"},
+		{"too many arguments", []string{"www", "A", "203.0.113.1", "203.0.113.2"}, cli.ExitUsage, "w1 w2 m1 m2 p1", "usage: polyctl cf dns delete"},
 	} {
 		e := newTargetEnv(t)
 		code, _, stderr := del(e, c.args...)
@@ -125,7 +125,7 @@ func TestDNSDeleteLists(t *testing.T) {
 	e.f.accounts["acc1"].buckets = []string{"assets"}
 	e.f.bind("acc1", "assets", "cdn.example.com", "zone-ex", true, "")
 	p := prompttest.New(t, []string{"m2", "p1"})
-	code, _, stderr := e.runTerm(p, "y\n", "cloudflare", "dns", "delete", "example.com")
+	code, _, stderr := e.runTerm(p, "y\n", "cf", "dns", "delete", "example.com")
 	if code != cli.ExitOK || !strings.HasPrefix(e.recordIDs(), "w1 w2 m1 cname") {
 		t.Fatalf("zone list: exit %d, records %q, %s", code, e.recordIDs(), stderr)
 	}
@@ -141,7 +141,7 @@ func TestDNSDeleteLists(t *testing.T) {
 
 	e = newTargetEnv(t)
 	p = prompttest.New(t, []string{"m1"})
-	if code, _, stderr := e.runTerm(p, "", "cloudflare", "dns", "delete", "example.com", "mail"); code != cli.ExitOK || e.recordIDs() != "w1 w2 m2 p1" || !strings.Contains(stderr, "mail.example.com has records of 2 types (A, TXT)") {
+	if code, _, stderr := e.runTerm(p, "", "cf", "dns", "delete", "example.com", "mail"); code != cli.ExitOK || e.recordIDs() != "w1 w2 m2 p1" || !strings.Contains(stderr, "mail.example.com has records of 2 types (A, TXT)") {
 		t.Errorf("name list: exit %d, records %q, %s", code, e.recordIDs(), stderr)
 	}
 	if a := p.Find("Delete which records of mail.example.com?"); a == nil || prompttest.Values(a.Options) != "m1 m2" {
@@ -153,7 +153,7 @@ func TestDNSDeleteLists(t *testing.T) {
 	// nothing and says how to name one.
 	for answer, left := range map[string]string{"n\n": "w1 w2 m1 m2 p1", "y\n": "m1 m2 p1"} {
 		e = newTargetEnv(t)
-		code, _, stderr := e.runTerm(prompttest.New(t), answer, "cloudflare", "dns", "delete", "example.com", "www")
+		code, _, stderr := e.runTerm(prompttest.New(t), answer, "cf", "dns", "delete", "example.com", "www")
 		if code != cli.ExitOK || e.recordIDs() != left || !strings.Contains(stderr, "2 records match; to delete one of them only, give its <value> after the <type>, or its id with --id <id>") {
 			t.Errorf("answer %q: exit %d, records %q, %s", answer, code, e.recordIDs(), stderr)
 		}
@@ -164,7 +164,7 @@ func TestDNSDeleteLists(t *testing.T) {
 // are never all updated.
 func TestDNSUpdateByName(t *testing.T) {
 	upd := func(e *r2Env, args ...string) (int, string, string) {
-		return e.run(append([]string{"cloudflare", "dns", "update", "example.com", "--profile", "acme"}, args...)...)
+		return e.run(append([]string{"cf", "dns", "update", "example.com", "--profile", "acme"}, args...)...)
 	}
 	const put = "PUT /zones/zone-ex/dns_records/"
 	for _, c := range []struct {
@@ -204,7 +204,7 @@ func TestDNSUpdateByName(t *testing.T) {
 		{"several types", []string{"mail", "--ttl", "300"}, cli.ExitAmbiguous, "mail.example.com has 2 records in zone example.com; give its <type>, or its <value> after the <type>, or its id with --id <id>"},
 		{"no such record", []string{"nope", "--ttl", "300"}, cli.ExitNotFound, "no record with the name or the id nope"},
 		{"nothing to change", []string{"api"}, cli.ExitUsage, "nothing to change: pass --value, --ttl, --proxied, --priority, --comment, --name, --type"},
-		{"only the zone", []string{"--ttl", "300"}, cli.ExitUsage, "a record or --id <record-id> is required: usage: polyctl cloudflare dns update <zone> <name> [<type> [<value>]]"},
+		{"only the zone", []string{"--ttl", "300"}, cli.ExitUsage, "a record or --id <record-id> is required: usage: polyctl cf dns update <zone> <name> [<type> [<value>]]"},
 		{"--id beside a record", []string{"www", "--id", "w1", "--ttl", "300"}, cli.ExitUsage, "--id selects one record"},
 	} {
 		e := newTargetEnv(t)
@@ -225,7 +225,7 @@ func TestDNSUpdateLists(t *testing.T) {
 	const put = "PUT /zones/zone-ex/dns_records/"
 	e := newTargetEnv(t)
 	p := prompttest.New(t, "w2")
-	code, _, stderr := e.runTerm(p, "", "cloudflare", "dns", "update", "example.com", "www", "--ttl", "300")
+	code, _, stderr := e.runTerm(p, "", "cf", "dns", "update", "example.com", "www", "--ttl", "300")
 	if w := e.f.writes(); code != cli.ExitOK || len(w) != 1 || w[0] != put+"w2" {
 		t.Fatalf("several records: exit %d, writes %v, %s", code, w, stderr)
 	}
@@ -237,7 +237,7 @@ func TestDNSUpdateLists(t *testing.T) {
 	// Only the zone: the records of the zone, then the new value.
 	e = newTargetEnv(t)
 	p = prompttest.New(t, "p1", "203.0.113.44")
-	code, _, stderr = e.runTerm(p, "", "cloudflare", "dns", "update", "example.com")
+	code, _, stderr = e.runTerm(p, "", "cf", "dns", "update", "example.com")
 	if b := e.f.body(put + "p1"); code != cli.ExitOK || b["content"] != "203.0.113.44" || b["name"] != "api.example.com" {
 		t.Fatalf("zone list: exit %d, body %v, %s", code, b, stderr)
 	}
@@ -251,7 +251,7 @@ func TestDNSUpdateLists(t *testing.T) {
 
 	// The same value again changes nothing.
 	e = newTargetEnv(t)
-	if code, _, stderr := e.runTerm(prompttest.New(t, prompttest.KeepDefault{}), "", "cloudflare", "dns", "update", "example.com", "api"); code != cli.ExitOK || len(e.f.writes()) != 0 || !strings.Contains(stderr, "keeps the value") {
+	if code, _, stderr := e.runTerm(prompttest.New(t, prompttest.KeepDefault{}), "", "cf", "dns", "update", "example.com", "api"); code != cli.ExitOK || len(e.f.writes()) != 0 || !strings.Contains(stderr, "keeps the value") {
 		t.Errorf("same value: exit %d, writes %v, %s", code, e.f.writes(), stderr)
 	}
 }
@@ -263,10 +263,10 @@ func TestDNSUpdateLists(t *testing.T) {
 func TestDNSProxiedRefusedOnATypeThatCannotBeProxied(t *testing.T) {
 	const want = "proxied applies to A, AAAA and CNAME records only, not TXT"
 	for _, args := range [][]string{
-		{"cloudflare", "dns", "create", "example.com", "www", "TXT", "hello", "--proxied"},
-		{"cloudflare", "dns", "create", "example.com", "--name", "www", "--type", "TXT", "--value", "hello", "--proxied"},
-		{"cloudflare", "dns", "update", "example.com", "mail", "TXT", "--proxied"},
-		{"cloudflare", "dns", "update", "example.com", "api", "--type", "TXT", "--value", "hello", "--proxied"},
+		{"cf", "dns", "create", "example.com", "www", "TXT", "hello", "--proxied"},
+		{"cf", "dns", "create", "example.com", "--name", "www", "--type", "TXT", "--value", "hello", "--proxied"},
+		{"cf", "dns", "update", "example.com", "mail", "TXT", "--proxied"},
+		{"cf", "dns", "update", "example.com", "api", "--type", "TXT", "--value", "hello", "--proxied"},
 	} {
 		e := newTargetEnv(t)
 		e.f.reset()
@@ -276,7 +276,7 @@ func TestDNSProxiedRefusedOnATypeThatCannotBeProxied(t *testing.T) {
 		}
 	}
 	e := newTargetEnv(t)
-	code, _, stderr := e.run("cloudflare", "dns", "update", "example.com", "--id", "m2", "--proxied", "--profile", "acme")
+	code, _, stderr := e.run("cf", "dns", "update", "example.com", "--id", "m2", "--proxied", "--profile", "acme")
 	if code != cli.ExitUsage || !strings.Contains(stderr, want) || len(e.f.writes()) != 0 {
 		t.Errorf("update --id m2 --proxied: exit %d, writes %v, %s", code, e.f.writes(), stderr)
 	}
@@ -296,7 +296,7 @@ func TestDNSUpdateProxiedRecordToUnproxiableType(t *testing.T) {
 		}
 		e.f.mu.Unlock()
 		e.f.reset()
-		args := append([]string{"cloudflare", "dns", "update", "example.com", "api", "--type", "TXT", "--value", "hello", "--profile", "acme"}, extra...)
+		args := append([]string{"cf", "dns", "update", "example.com", "api", "--type", "TXT", "--value", "hello", "--profile", "acme"}, extra...)
 		code, _, stderr := e.run(args...)
 		if code != 0 {
 			t.Fatalf("%v: exit %d (%s)", extra, code, stderr)

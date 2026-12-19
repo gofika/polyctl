@@ -160,7 +160,7 @@ func TestDeleteAllDryRun(t *testing.T) {
 	if err != nil || dnsActions(ch) != "dns-record/www/A=would_delete dns-record/cdn/CNAME=would_delete dns-record/@/SOA=skipped" || m.writes() != 0 || len(m.unbinds) != 0 || len(removed) != 0 {
 		t.Fatalf("err=%v %s calls=%v unbinds=%v", err, dnsActions(ch), m.calls, m.unbinds)
 	}
-	if ch[1].Detail != "unbind r2 bucket assets then record auto-removed" || ch[1].Attrs["via"] != "unbind:cloudflare" {
+	if ch[1].Detail != "unbind r2 bucket assets then record auto-removed" || ch[1].Attrs["via"] != "unbind:cf" {
 		t.Errorf("bound = %+v", ch[1])
 	}
 	if s := Summarize(ch); s != (Summary{Deleted: 2, Skipped: 1}) {

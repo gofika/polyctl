@@ -42,7 +42,7 @@ type DomainPick struct {
 // routing; like routing, it first indexes the sets marked due, or with
 // --refresh every selected account (IndexDue).
 // Each domain is one option, labelled with its kinds and owners
-// ("example.com  zone cloudflare/acme  domain namecom/acme"): the accounts
+// ("example.com  zone cf/acme  domain namecom/acme"): the accounts
 // holding its zone in one cell and those holding its registration in the
 // next, "-" for a domain without a zone. When several accounts own the
 // chosen one, ResolveDomain asks which.
@@ -112,7 +112,7 @@ func (rt *Runtime) PickDomain(ctx context.Context, p DomainPick) (string, error)
 		if p.Filter != nil && !p.Filter(d, es) {
 			continue
 		}
-		// "domain  <note>  zone cloudflare/acme  domain namecom/acme": one
+		// "domain  <note>  zone cf/acme  domain namecom/acme": one
 		// cell per kind offered, zones first, with every owner of that
 		// kind in it, so that a domain without a zone does not show its
 		// registrar in the column of the zones.

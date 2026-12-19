@@ -18,7 +18,7 @@ func TestDNSListPicksTheZone(t *testing.T) {
 	if r.err != nil || !strings.Contains(r.stdout, "www.example.com") {
 		t.Fatalf("pick: %v, %q, %q", r.err, r.stdout, r.stderr)
 	}
-	if a := p.Find("Zone"); prompttest.Values(a.Options) != "example.com" || !strings.Contains(a.Options[0].Label, "zone cloudflare/a") {
+	if a := p.Find("Zone"); prompttest.Values(a.Options) != "example.com" || !strings.Contains(a.Options[0].Label, "zone cf/a") {
 		t.Errorf("zone options %+v", a.Options)
 	}
 	p.Done()

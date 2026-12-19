@@ -330,7 +330,7 @@ func settingError(err error, name, plan string) error {
 	}
 	switch {
 	case e.HasCode(codeUndefinedSetting, codeUnknownSetting):
-		return fmt.Errorf("%w: setting %s (see `polyctl cloudflare zone setting list <zone>`): %v", platform.ErrNotFound, name, err)
+		return fmt.Errorf("%w: setting %s (see `polyctl cf zone setting list <zone>`): %v", platform.ErrNotFound, name, err)
 	case e.HasCode(codeSettingNotOnPlan):
 		return fmt.Errorf("%w: setting %s is not supported on plan %s: %v", platform.ErrNotSupported, name, planLabel(plan), err)
 	}

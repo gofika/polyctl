@@ -26,13 +26,13 @@ This cannot be undone.`,
 			`An Enterprise zone must be moved to the Free plan before it can be
 deleted. polyctl does that only with --downgrade-enterprise, which
 changes the billing of the zone; without it the command stops.`),
-		Example: `  polyctl cloudflare zone delete example.com
+		Example: `  polyctl cf zone delete example.com
 
   # in a script: no question
-  polyctl cloudflare zone delete example.com --yes
+  polyctl cf zone delete example.com --yes
 
   # show what would be deleted, and delete nothing
-  polyctl cloudflare zone delete example.com --dry-run`,
+  polyctl cf zone delete example.com --dry-run`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -81,7 +81,7 @@ changes the billing of the zone; without it the command stops.`),
 				if err := s.c.api.downgradeToFree(ctx, id); err != nil {
 					if errors.Is(err, platform.ErrUnauthorized) {
 						if s.c.api.oauth != nil {
-							return fmt.Errorf("zone %s is on the enterprise plan; the browser login of cloudflare/%s may not downgrade it (polyctl knows no scope that covers the plan of a zone). Downgrade the zone to Free in the dashboard, or use an API token with the billing permission (polyctl auth login cloudflare --profile %s --set method=token), then rerun 'zone delete': %w", name, s.profile, s.profile, err)
+							return fmt.Errorf("zone %s is on the enterprise plan; the browser login of cf/%s may not downgrade it (polyctl knows no scope that covers the plan of a zone). Downgrade the zone to Free in the dashboard, or use an API token with the billing permission (polyctl auth login cf --profile %s --set method=token), then rerun 'zone delete': %w", name, s.profile, s.profile, err)
 						}
 						return fmt.Errorf("zone %s is on the enterprise plan; this token has no billing permission to downgrade it. Downgrade the zone to Free in the dashboard, then rerun 'zone delete': %w", name, err)
 					}

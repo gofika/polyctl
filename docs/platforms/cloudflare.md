@@ -1,6 +1,6 @@
 # Cloudflare
 
-Commands of `polyctl cloudflare` (alias `polyctl cf`): zones and their settings, DNS records, cache, cache and redirect rules, R2 custom domains, and the Cloudflare accounts a login works on.
+Commands of `polyctl cf`: zones and their settings, DNS records, cache, cache and redirect rules, R2 custom domains, and the Cloudflare accounts a login works on.
 
 - [Commands](#commands)
 - [Login and permissions](#login-and-permissions)
@@ -12,49 +12,49 @@ Commands of `polyctl cloudflare` (alias `polyctl cf`): zones and their settings,
 - [Cache and redirect rules](#cache-and-redirect-rules)
 - [R2 custom domains](#r2-custom-domains)
 
-Every command can be written with `cf` in place of `cloudflare` (`polyctl cf zone list`). Profile selection: `--profile` (must have a Cloudflare account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, a command on something that exists goes to the profile holding it, and a create asks or exits 5. One login works on every Cloudflare account its credentials see, unless an account was disabled: see [Accounts](#accounts). Inventory types: `zone`, `dns_record`, `r2_bucket`.
+`polyctl cloudflare` is an alias, and `cloudflare` is accepted wherever `cf` names the platform. Output, and what polyctl writes to `config.yaml`, says `cf`. Profile selection: `--profile` (must have a Cloudflare account, else exit code 3) > the only profile that has one > [the rule of profiles](../accounts.md#profiles): a list covers every profile, a command on something that exists goes to the profile holding it, and a create asks or exits 5. One login works on every Cloudflare account its credentials see, unless an account was disabled: see [Accounts](#accounts). Inventory types: `zone`, `dns_record`, `r2_bucket`.
 
 ## Commands
 
 ```text
-cloudflare whoami                 # verifies the API token (id, status, expiry) or the browser authorization (granted scopes)
-cloudflare account list            # visible accounts; ENABLED says yes or no
-cloudflare account current         # the disabled accounts (works offline)
-cloudflare account enable [<account>...] [--dry-run]   # without <account>, on a terminal: the list of enabled accounts
-cloudflare account disable <account>... [--dry-run]    # <account> is an account id or name
+cf whoami                                      # verifies the API token (id, status, expiry) or the browser authorization (granted scopes)
+cf account list                                # visible accounts; ENABLED says yes or no
+cf account current                             # the disabled accounts (works offline)
+cf account enable [<account>...] [--dry-run]   # without <account>, on a terminal: the list of enabled accounts
+cf account disable <account>... [--dry-run]    # <account> is an account id or name
 # every command below: [--account <id|name>]
-cloudflare zone list              cloudflare zone get <zone|id>
-cloudflare zone create <domain> [--foundation-dns[=false]]
-cloudflare zone ensure <domain> [--preset optimized] [--ssl flexible|strict] [--foundation-dns[=false]]
-cloudflare zone delete <zone|id> [-y] [--downgrade-enterprise]
-cloudflare zone setting list <zone|id>
-cloudflare zone setting get <zone|id> <setting>
-cloudflare zone setting set <zone|id> <setting> <value> [--timeout 1m]
-cloudflare dns list <zone> [--type] [--name]
-cloudflare dns create <zone> <name> <type> <value> [--ttl 1] [--proxied[=false]] [--priority] [--comment]
-cloudflare dns update <zone> (<name> [<type> [<value>]] | --id <record-id>) [--type] [--name] [--value] [--ttl] [--priority] [--proxied[=false]] [--comment]
-cloudflare dns delete <zone> (<name> [<type> [<value>]] | --id <record-id>) [-y]
-cloudflare cache purge <zone> (--everything | --url <url>... | --host <h>... | --tag <t>... | --prefix <p>...)   # host/tag/prefix need Enterprise
-cloudflare cache rule list <zone> [--wide]
-cloudflare cache rule set  <zone> --file rules.yaml [--replace] [--first] [-y]
-cloudflare redirect rule list <zone> [--wide]
-cloudflare redirect rule set  <zone> --file rules.yaml [--replace] [--first] [-y]
-cloudflare dev-mode <zone> [on|off]       # Development Mode (bypasses the cache for 3 hours)
-cloudflare ssl-mode <zone> [off|flexible|full|strict]
-cloudflare r2 bucket list [--wide] [--jurisdiction eu|fedramp]
-cloudflare r2 domain list   <bucket>
-cloudflare r2 domain get    <bucket> <domain>
-cloudflare r2 domain attach <bucket> <domain> [--zone <zone>] [--disabled] [--min-tls 1.0|1.1|1.2|1.3]
-cloudflare r2 domain update <bucket> <domain> [--enabled[=false]] [--min-tls <v>]
-cloudflare r2 domain detach <bucket> <domain> [-y]
-cloudflare r2 domain ensure <bucket> <domain> [--zone <zone>] [--disabled] [--min-tls <v>]
+cf zone list              cf zone get <zone|id>
+cf zone create <domain> [--foundation-dns[=false]]
+cf zone ensure <domain> [--preset optimized] [--ssl flexible|strict] [--foundation-dns[=false]]
+cf zone delete <zone|id> [-y] [--downgrade-enterprise]
+cf zone setting list <zone|id>
+cf zone setting get <zone|id> <setting>
+cf zone setting set <zone|id> <setting> <value> [--timeout 1m]
+cf dns list <zone> [--type] [--name]
+cf dns create <zone> <name> <type> <value> [--ttl 1] [--proxied[=false]] [--priority] [--comment]
+cf dns update <zone> (<name> [<type> [<value>]] | --id <record-id>) [--type] [--name] [--value] [--ttl] [--priority] [--proxied[=false]] [--comment]
+cf dns delete <zone> (<name> [<type> [<value>]] | --id <record-id>) [-y]
+cf cache purge <zone> (--everything | --url <url>... | --host <h>... | --tag <t>... | --prefix <p>...)   # host/tag/prefix need Enterprise
+cf cache rule list <zone> [--wide]
+cf cache rule set  <zone> --file rules.yaml [--replace] [--first] [-y]
+cf redirect rule list <zone> [--wide]
+cf redirect rule set  <zone> --file rules.yaml [--replace] [--first] [-y]
+cf dev-mode <zone> [on|off]       # Development Mode (bypasses the cache for 3 hours)
+cf ssl-mode <zone> [off|flexible|full|strict]
+cf r2 bucket list [--wide] [--jurisdiction eu|fedramp]
+cf r2 domain list   <bucket>
+cf r2 domain get    <bucket> <domain>
+cf r2 domain attach <bucket> <domain> [--zone <zone>] [--disabled] [--min-tls 1.0|1.1|1.2|1.3]
+cf r2 domain update <bucket> <domain> [--enabled[=false]] [--min-tls <v>]
+cf r2 domain detach <bucket> <domain> [-y]
+cf r2 domain ensure <bucket> <domain> [--zone <zone>] [--disabled] [--min-tls <v>]
 ```
 
 `whoami` prints `profile`, `platform` and `identity`; it needs the network (exit code 6 with `--offline`), and credentials that no longer work exit with code 3. List commands honour `--refresh` / `--offline`; writes always go to Cloudflare. Write commands print a change report and honour `--dry-run` (see [Dry runs and change reports](../configuration.md#dry-runs-and-change-reports)).
 
 ## Login and permissions
 
-Log in with `polyctl auth login cloudflare`: on a terminal it opens the browser for you to approve polyctl, and `--set method=token` takes an API token; non-interactively it takes an API token only (details in [Accounts](../accounts.md#cloudflare)). Token permissions by command:
+Log in with `polyctl auth login cf`: on a terminal it opens the browser for you to approve polyctl, and `--set method=token` takes an API token; non-interactively it takes an API token only (details in [Accounts](../accounts.md#cloudflare)). Token permissions by command:
 
 | Commands | Permission |
 |---|---|
@@ -68,7 +68,7 @@ Log in with `polyctl auth login cloudflare`: on a terminal it opens the browser 
 | `cache rule` / `redirect rule` | Cache Rules / Single Redirects (Dynamic URL Redirects) |
 | `r2` | R2 read and write; `r2 domain attach` / `ensure` also DNS edit on the domain's zone |
 
-A browser login (`method=oauth`) covers these commands through scopes instead; the scopes other than those of the first row can be declined on the approval page ([the list](../accounts.md#cloudflare)). A command whose scope the login does not hold names it and exits with code 3: run `polyctl auth login cloudflare` again and approve it, or use an API token with the permission of the table. Cloudflare offers no scope for `zone delete --downgrade-enterprise` or the setting `argo_smart_routing`: when a browser login is refused there, use an API token.
+A browser login (`method=oauth`) covers these commands through scopes instead; the scopes other than those of the first row can be declined on the approval page ([the list](../accounts.md#cloudflare)). A command whose scope the login does not hold names it and exits with code 3: run `polyctl auth login cf` again and approve it, or use an API token with the permission of the table. Cloudflare offers no scope for `zone delete --downgrade-enterprise` or the setting `argo_smart_routing`: when a browser login is refused there, use an API token.
 
 ## Accounts
 
@@ -97,26 +97,26 @@ polyctl cf zone list --account "Acme Lab"     # one account for this call
 - **No default.** A command that creates a zone puts it in the account `--account` names, else in the only enabled account. With several, a terminal lists them (a note names `--account` to skip the question next time) and the non-interactive flow exits with code 5, naming the accounts and `--account <name|id>`; `--dry-run` follows the same rule.
 - Only the disabled accounts are stored (`disabled_accounts` in `config.yaml`); `enable` and `disable` change them without a new login. `account_id` and `account_name` are stored only for credentials known to reach one account ([the login](../accounts.md#cloudflare)); a `config.yaml` of an earlier release whose `account_id` named the default account keeps loading, and that account is no longer a default.
 - An account is named by its id or its name (case-insensitive), in the `account` commands and in `--account`. A name two visible accounts carry is a pick on a terminal and exit code 5 otherwise: pass the id. `--account` takes an account the profile already knows (the stored account by id or name, a disabled account by id, an account with a cached zone or R2 bucket) without asking the credentials; any other name is looked up among the visible accounts.
-- `account list` needs the network and the permission to list accounts. Columns: `NAME`, `TYPE`, `ID`, `ENABLED` (`yes` / `no`); stderr says `<n> accounts via cloudflare/<profile>, <e> enabled, <d> disabled`. JSON is a list of `{"profile", "id", "name", "type", "enabled"}`. The disabled accounts the credentials do not list are shown without a type, with a note naming `polyctl cloudflare account enable <id>`, which forgets them.
-- `account current` reads the local configuration only (works with `--offline`). It shows the Cloudflare login of every profile (of `--profile` alone when given), one row per profile, like a list: JSON and YAML are a list of `{"profile", "disabled_accounts", "method", "email"}` whatever the number of profiles; `disabled_accounts` is always a list. The table has the columns `PROFILE`, `METHOD`, `EMAIL`, `DISABLED_ACCOUNTS` (`none` when nothing is disabled). Until 0.6.3 it showed one profile, as one object, and asked for the profile when several have a Cloudflare login. The enabled accounts are not stored: read them with `polyctl cloudflare account list -o json`.
+- `account list` needs the network and the permission to list accounts. Columns: `NAME`, `TYPE`, `ID`, `ENABLED` (`yes` / `no`); stderr says `<n> accounts via cf/<profile>, <e> enabled, <d> disabled`. JSON is a list of `{"profile", "id", "name", "type", "enabled"}`. The disabled accounts the credentials do not list are shown without a type, with a note naming `polyctl cf account enable <id>`, which forgets them.
+- `account current` reads the local configuration only (works with `--offline`). It shows the Cloudflare login of every profile (of `--profile` alone when given), one row per profile, like a list: JSON and YAML are a list of `{"profile", "disabled_accounts", "method", "email"}` whatever the number of profiles; `disabled_accounts` is always a list. The table has the columns `PROFILE`, `METHOD`, `EMAIL`, `DISABLED_ACCOUNTS` (`none` when nothing is disabled). Until 0.6.3 it showed one profile, as one object, and asked for the profile when several have a Cloudflare login. The enabled accounts are not stored: read them with `polyctl cf account list -o json`.
 - `disable <account>...` changes nothing at Cloudflare and keeps the credentials. It drops what the inventory cached of the accounts at once: their zones, the DNS records of those zones, their R2 buckets and their domains in the index; nothing is synced again because of it. An account that is disabled already is left as it is (exit code 0); one the credentials do not see is exit code 4. With `--offline`, or with credentials that cannot list their accounts, an id is taken as it is, with a note.
-- Any account can be disabled, the stored one included. Disabling every account is exit code 2 (use `polyctl auth logout cloudflare`); it can only be told when the credentials list all their accounts.
+- Any account can be disabled, the stored one included. Disabling every account is exit code 2 (use `polyctl auth logout cf`); it can only be told when the credentials list all their accounts.
 - `enable <account>...` takes disabled accounts back and makes the cached sets of the login due: each set is synced by the next online command that reads it, and the commands that route by domain (`polyctl dns`, `polyctl domain` other than `domain list`, which prints the index as it stands, and the DNS-01 challenge of `polyctl cert`) sync the zone set before they look a domain up, once ([routing rule 5](../commands.md#routing-rules)). An account that is enabled already is exit code 0 (nothing to do); one that is neither disabled nor visible is exit code 4 (name it with `--account` for one call). When the credentials cannot list their accounts, nothing tells that they do not see an id: it counts as enabled already (exit code 0). A disabled account that is no longer visible is simply forgotten. Works with `--offline` for accounts named by id. With `--offline` nothing tells either whether the credentials see an account that is not disabled: it counts as enabled already, and a note says it was not checked.
 - **`enable` manages which accounts are enabled. Without arguments, on a terminal, it opens the list**: every account the credentials see, the enabled ones ticked. What is ticked when you confirm is enabled, the rest is disabled; nothing else is asked. Ticking nothing changes nothing (exit code 0); leaving no visible account ticked is exit code 2. The list needs the network (`--offline`: exit code 6). Credentials that cannot list their accounts are offered the accounts read off their zones, which leaves out an account without a zone; credentials that see no zone either have nothing to offer (exit code 2: pass the ids). In the non-interactive flow the accounts are required (exit code 2).
-- `disable` never opens the list: it is the shortcut that disables the accounts named, for scripts, and without an account it is exit code 2 on a terminal too, with a message that names `polyctl cloudflare account enable`.
+- `disable` never opens the list: it is the shortcut that disables the accounts named, for scripts, and without an account it is exit code 2 on a terminal too, with a message that names `polyctl cf account enable`.
 - `enable` and `disable` support `--dry-run`: the change report names `account/<id>` with `disabled` or `enabled`, and nothing is written, dropped or made due. No confirmation is asked by any of them: only `config.yaml` and a cache the next sync rebuilds change.
-- `polyctl cloudflare account add` and `remove` are hidden names of `enable` and `disable`, with the same flags and arguments (no release had them as visible commands).
-- Whatever changed the disabled accounts (also an edited `config.yaml`, or `--set disabled_accounts` of a new login), the `cloudflare` commands never find or change a zone or bucket through a cached row of a disabled account; `--account` still reaches it.
+- `polyctl cf account add` and `remove` are hidden names of `enable` and `disable`, with the same flags and arguments (no release had them as visible commands).
+- Whatever changed the disabled accounts (also an edited `config.yaml`, or `--set disabled_accounts` of a new login), the `cf` commands never find or change a zone or bucket through a cached row of a disabled account; `--account` still reaches it.
 
 **What a sync reads.**
 
 - Zones: **one** listing of every zone the credentials see, whatever the number of accounts; the zones of disabled accounts are left out of the result. Those zones are still paged through (50 per page): what disabling an account saves is the record sync of each of its zones, its R2 listing and every lookup in it. The record sync of the same run reuses the zone listing. A zone name is looked up with one request, and the same answer tells when the zone is in a disabled account.
 - When the zone listing fails, the zone sync fails and replaces nothing (the cached rows stay). An account that refuses zone listing simply shows no zones.
-- Records: a zone that answers 403 or 404 is skipped with a warning. Any other failure makes the account of that zone a failed account when the zones are of several accounts: the other accounts are synced, the rows cached for the failing one are kept, a warning names `polyctl cloudflare account disable <id> --profile <name>`, and the set is synced again on its next use. When every enabled account fails, the sync fails.
+- Records: a zone that answers 403 or 404 is skipped with a warning. Any other failure makes the account of that zone a failed account when the zones are of several accounts: the other accounts are synced, the rows cached for the failing one are kept, a warning names `polyctl cf account disable <id> --profile <name>`, and the set is synced again on its next use. When every enabled account fails, the sync fails.
 - R2 buckets are read per account, from the enabled accounts the credentials list (one request for the list). An account that cannot be used for R2 holds no buckets; one note per run names all of them, and since such an account may still hold zones, it does not suggest disabling it:
 
 ```text
-note: cloudflare/acme: R2 is not usable in 2 accounts: Acme (fedcba9876543210fedcba9876543210): R2 is not enabled; Beta (00112233445566778899aabbccddeeff): no R2 permission
+note: cf/acme: R2 is not usable in 2 accounts: Acme (fedcba9876543210fedcba9876543210): R2 is not enabled; Beta (00112233445566778899aabbccddeeff): no R2 permission
 ```
 
 **`--account <id or name>`** on the `zone`, `dns`, `cache`, `redirect`, `dev-mode`, `ssl-mode` and `r2` commands names the account of that one call:
@@ -124,13 +124,13 @@ note: cloudflare/acme: R2 is not usable in 2 accounts: Acme (fedcba9876543210fed
 - Lookups and lists read only that account; a new zone goes to it without a question.
 - The account need not be enabled: a disabled account is read live and nothing of it is written to the inventory (so `--offline` cannot serve it: exit code 6). Without the flag, a zone of a disabled account is not found (exit code 4; the error names the account, `account enable` and `--account`).
 - A zone id given with the `--account` of another account is exit code 2, and nothing is written.
-- An account the credentials do not see is exit code 4 when they can list their accounts. With `--offline`, a name or id the profile does not know cannot be looked up (exit code 6). `cloudflare account ...`, `whoami` and the platform-neutral commands do not take the flag.
+- An account the credentials do not see is exit code 4 when they can list their accounts. With `--offline`, a name or id the profile does not know cannot be looked up (exit code 6). `cf account ...`, `whoami` and the platform-neutral commands do not take the flag.
 
 **The same name in several accounts.** Cloudflare lets a second account add a zone for a domain another account holds (it stays `pending`), and the name of an R2 bucket is unique in its account only.
 
 - On a terminal polyctl asks which one this call means; the list shows the account of each candidate.
-- In the non-interactive flow the command fails with exit code 5. The error lists every candidate (a zone as `cloudflare/<profile>, account <name> (<id>), zone <zone id>, <status>`, a bucket as `cloudflare/<profile>, account <name> (<id>)`) and names what chooses: `--account <id or name>`, the zone id for a zone, and `--profile <name>` when the candidates are of different logins.
-- The platform-neutral commands (`dns`, `domain`, `cert`) route by domain: a domain that two enabled accounts of one login hold a zone of is ambiguous there too. The candidates name the account and the status of each zone, as above, and the error points to the `polyctl cloudflare` commands, which take `--account <id or name>` or the zone id (the platform-neutral commands take neither).
+- In the non-interactive flow the command fails with exit code 5. The error lists every candidate (a zone as `cf/<profile>, account <name> (<id>), zone <zone id>, <status>`, a bucket as `cf/<profile>, account <name> (<id>)`) and names what chooses: `--account <id or name>`, the zone id for a zone, and `--profile <name>` when the candidates are of different logins.
+- The platform-neutral commands (`dns`, `domain`, `cert`) route by domain: a domain that two enabled accounts of one login hold a zone of is ambiguous there too. The candidates name the account and the status of each zone, as above, and the error points to the `polyctl cf` commands, which take `--account <id or name>` or the zone id (the platform-neutral commands take neither).
 - `zone ensure` reuses a zone in whichever enabled account holds it; `zone create` fails naming that account.
 - With every visible account enabled, one name in two accounts is met more often than before. Disabling the account that is not used removes its candidate.
 
@@ -142,7 +142,7 @@ note: cloudflare/acme: R2 is not usable in 2 accounts: Acme (fedcba9876543210fed
 - A user token without `Account:Read` cannot list accounts. Its zones are still those of every account it sees, minus the disabled ones; R2 works on the account its login stores alone (another account with `--account`). Its login takes `--set account_id` as given and stores it; without it the login stores none (for a new zone see [Zones](#zones)). `account list` is not available to it. The other `account` commands read its accounts off its zones, as for a browser login without the scope (next item): the list of `enable` offers them, a name is the name of one of them, and an id that list does not show is taken as given, with a note. A token that sees no zone either has no such list: the list of `enable` is exit code 2 and an account is named by its id.
 - A browser login (`method=oauth`) without the `account-settings.read` scope reads the accounts off its zones, so an account without a zone is not listed. That list is offered by the `account` commands, but it is not complete: an id it does not show is accepted with a note.
 
-**Upgrading.** A login made by an earlier polyctl was bound to one account and worked on that account alone (a login without an account worked on everything it saw). Now every account the credentials see is enabled: after the upgrade such a login covers more than before, without a new login. The account it was bound to is no longer a default: a new zone asks for its account when several are enabled. The first run of this version makes the cached Cloudflare sets due once (their rows are kept). A set that is due is synced by the next online command that reads it (the lists and lookups of `polyctl cloudflare ...`, `sync`), and the platform-neutral commands that route by domain (`polyctl dns`, `polyctl domain` other than `domain list`, which prints the index as it stands, and the DNS-01 challenge of `polyctl cert`) sync the zone set before they look the domain up, once ([routing rule 5](../commands.md#routing-rules)): a zone in an account that was not covered before is found without `--refresh`. With `--offline` nothing is synced and the old rows are served. R2 bucket rows get their id `<account id>/<bucket>` when their set is synced. A token that sees a zone of the same name in a second account now gets exit code 5 for that name until one of the accounts is disabled or `--account` chooses. `config.yaml` is read as before.
+**Upgrading.** A login made by an earlier polyctl was bound to one account and worked on that account alone (a login without an account worked on everything it saw). Now every account the credentials see is enabled: after the upgrade such a login covers more than before, without a new login. The account it was bound to is no longer a default: a new zone asks for its account when several are enabled. The first run of this version makes the cached Cloudflare sets due once (their rows are kept). A set that is due is synced by the next online command that reads it (the lists and lookups of `polyctl cf ...`, `sync`), and the platform-neutral commands that route by domain (`polyctl dns`, `polyctl domain` other than `domain list`, which prints the index as it stands, and the DNS-01 challenge of `polyctl cert`) sync the zone set before they look the domain up, once ([routing rule 5](../commands.md#routing-rules)): a zone in an account that was not covered before is found without `--refresh`. With `--offline` nothing is synced and the old rows are served. R2 bucket rows get their id `<account id>/<bucket>` when their set is synced. A token that sees a zone of the same name in a second account now gets exit code 5 for that name until one of the accounts is disabled or `--account` chooses. `config.yaml` is read as before.
 
 ## Zones
 
@@ -163,18 +163,18 @@ Credentials that cannot list their accounts are offered the account their login 
 - The new zone stays `pending` until you set its nameservers at the registrar; polyctl does not wait and never changes the registrar itself. The nameservers are printed under `Nameservers (set these at your registrar):`, with the matching `polyctl domain ns set` command on stderr.
 - Foundation DNS (Cloudflare's advanced nameservers) is switched on Enterprise zones only. A new zone that Cloudflare created on the Enterprise plan is switched by default (`--foundation-dns=false` skips it): `nameservers.type` of its DNS settings becomes `cloudflare.advanced`, and the nameservers printed are the advanced ones. A zone created on any other plan is not asked: no request goes to its DNS settings, it keeps the standard nameservers, and the row `zone/<domain>/foundation-dns` is `skipped` with `enterprise only (plan=<plan>)` (exit code 0). An Enterprise zone whose account or zone has no Foundation DNS (Cloudflare's code 1003) is `skipped` too, and so is a zone that came with custom nameservers (`custom.*`). Any other refusal fails the command (the zone stays created).
 - A zone that already exists is exit code 1 (use `ensure`). Without `--account` it is looked for in every enabled account and the error names the account that holds it; with `--account` in that account alone. A zone Cloudflare refuses because an account the login does not cover (a disabled one, or one its credentials do not see) holds the domain (code 1061, `already exists`) is exit code 1 as well: pass `--account` or `--profile` for that account.
-- A zone created with `--account` in a disabled account is not stored in the inventory (a note names `polyctl cloudflare account enable`).
+- A zone created with `--account` in a disabled account is not stored in the inventory (a note names `polyctl cf account enable`).
 
 **`zone ensure <domain>`** reuses the zone (`unchanged`) or creates it as `create` does. Without `--account` the zone is looked for in every enabled account and reused in the one that holds it (`target.account_id` of the report names it); zones of the name in two of them are asked about on a terminal and exit code 5 otherwise. With `--account` only that account is looked in. Then:
 
 - `--preset optimized` converges, reading first and writing only what differs, in this order: `0rtt` on, `early_hints` on, `rum` on; on Enterprise zones only, `response_buffering` on, `ipv6` off and Argo Smart Routing on (elsewhere `skipped`, since Argo is billed); `always_use_https` on, `automatic_https_rewrites` on; last `ssl`.
-- `ssl` is `--ssl` (`flexible` or `strict`), else `defaults.cloudflare.ssl`, else `strict`. `strict` replaces `flexible` (`flexible -> strict`), so pass `--ssl flexible` for an origin without HTTPS. `off` and `full` are set with `cloudflare ssl-mode`. `--ssl` without `--preset` sets the SSL mode only.
+- `ssl` is `--ssl` (`flexible` or `strict`), else `defaults.cf.ssl`, else `strict`. `strict` replaces `flexible` (`flexible -> strict`), so pass `--ssl flexible` for an origin without HTTPS. `off` and `full` are set with `cf ssl-mode`. `--ssl` without `--preset` sets the SSL mode only.
 - A setting the plan cannot change is `skipped`.
 - `--foundation-dns` (advanced nameservers, as for `create`) applies to a new zone by default; an existing zone is switched to them only when the flag is given explicitly, and never switched back. Only an Enterprise zone is switched: on any other plan the row is `skipped` with `enterprise only (plan=<plan>)` and nothing is requested. An Enterprise zone without Foundation DNS, and a zone with custom nameservers (`custom.*`, named in the row), are `skipped` as well.
 - It does not wait (no `--wait`); a new zone stays `pending`. A failure stops where it is without undoing anything; running it again continues.
 - Report rows: `zone/<domain>`, `zone/<domain>/foundation-dns`, `zone/<domain>/setting/<id>` (`from -> to`; JSON `attrs.from` / `attrs.to`). JSON: `{"target": {"platform", "profile", "account_id", "account", "account_name"}, "dry_run", "zone": {"id", "name", "status", "plan", "name_servers", "original_name_servers"}, "changes"}`.
 - `--dry-run` for a zone that does not exist yet shows its id and current values as `(pending)` and the Enterprise-only settings as `skipped` (`plan unknown until created`). The switch to advanced nameservers follows the plan as well: `skipped` (`enterprise only (plan unknown until created)`) for a zone that does not exist yet, since Cloudflare decides its plan when it creates it; `skipped` (`enterprise only (plan=<plan>)`) for an existing zone on another plan than Enterprise; `would update  false -> true` for an existing Enterprise zone with standard nameservers. The same holds for `create --dry-run`.
-- A failure is sent to `hooks.on_failure` as `cloudflare.zone.ensure.failed` (`cloudflare.zone.create.failed` for `create`); see [Configuration](../configuration.md).
+- A failure is sent to `hooks.on_failure` as `cf.zone.ensure.failed` (`cf.zone.create.failed` for `create`); see [Configuration](../configuration.md).
 
 **`zone delete <zone>`** deletes a zone (name or id) with all of its DNS records.
 
@@ -284,7 +284,7 @@ Errors: a missing zone is exit code 4 (and leaves the inventory); credentials th
 
 ## R2 custom domains
 
-`cloudflare r2` manages the custom domains of R2 buckets. Objects, and creating or deleting buckets, are not covered.
+`cf r2` manages the custom domains of R2 buckets. Objects, and creating or deleting buckets, are not covered.
 
 ```sh
 polyctl cf r2 bucket list --wide
@@ -295,12 +295,12 @@ polyctl cf r2 domain detach assets cdn.example.com --yes
 
 **Accounts and inventory**
 
-- The R2 commands cover every enabled account of every Cloudflare profile. `--profile` narrows them to the enabled accounts of that profile, and `--account <id or name>` to one account; a disabled account is read live with `--account` and nothing of it is cached. The same account in two profiles counts once. Messages name the account next to the profile (`account <id> of cloudflare/<profile>`) when it is not the account the login stores, or when the command reads several accounts of the profile.
+- The R2 commands cover every enabled account of every Cloudflare profile. `--profile` narrows them to the enabled accounts of that profile, and `--account <id or name>` to one account; a disabled account is read live with `--account` and nothing of it is cached. The same account in two profiles counts once. Messages name the account next to the profile (`account <id> of cf/<profile>`) when it is not the account the login stores, or when the command reads several accounts of the profile.
 - The enabled accounts are the ones the credentials list (one request per command that reads R2 live or syncs it), minus the disabled ones. Credentials that cannot list their accounts work on the account their login stores alone for R2; a login that stores none fails then (pass `--account <id>`). A lookup that needs one account without `--account` (detaching the R2 domain of a record whose zone names none) takes the only account the credentials see; several are exit code 5 naming `--account`.
 - An account without R2 is exit code 7 when it is the only one asked; among several it is skipped, and one note per run names the accounts in which R2 is not usable (the listing of a profile fails only when none of its accounts can be used for R2).
 - `bucket list` without `--profile` lists the buckets of every Cloudflare profile; accounts without R2 are skipped, a failing profile is a warning, and the command fails only when no account could be read. The profile and the account of a bucket are the columns `PROFILE` and `ACCOUNT`.
 - Buckets of the default jurisdiction are cached as `r2_bucket`, one row per account and bucket (id `<account id>/<bucket>`; fresh for an hour; `polyctl sync --type r2_bucket` fills it). `--offline` lists only the inventory; `--wide`, `--jurisdiction` and the `--account` of a disabled account read live (exit code 6 with `--offline`).
-- The `r2 domain` commands find the account that holds `<bucket>`. One account to look in (`--account`, or `--profile` with a login of one account) is used as it is. Otherwise the inventory answers when it names exactly one account for the bucket; failing that (and with `--refresh` or `--jurisdiction`) every account is asked live. A bucket found nowhere is exit code 4. The name of a bucket is unique in its account only: a name held by several accounts is asked about on a terminal and exit code 5 otherwise, listing each as `cloudflare/<profile> account <id>`; pass `--account`, or `--profile` when the accounts are of different profiles. Without `<bucket>` a terminal offers the buckets, each with its account when a profile has several.
+- The `r2 domain` commands find the account that holds `<bucket>`. One account to look in (`--account`, or `--profile` with a login of one account) is used as it is. Otherwise the inventory answers when it names exactly one account for the bucket; failing that (and with `--refresh` or `--jurisdiction`) every account is asked live. A bucket found nowhere is exit code 4. The name of a bucket is unique in its account only: a name held by several accounts is asked about on a terminal and exit code 5 otherwise, listing each as `cf/<profile> account <id>`; pass `--account`, or `--profile` when the accounts are of different profiles. Without `<bucket>` a terminal offers the buckets, each with its account when a profile has several.
 - `--jurisdiction eu|fedramp` addresses that R2 jurisdiction instead of the default one.
 
 **Commands**
@@ -309,7 +309,7 @@ polyctl cf r2 domain detach assets cdn.example.com --yes
 - `domain list` / `get`: enabled state, zone, minimum TLS (`-` when never set), ownership and SSL status (`pending` / `initializing` right after binding is normal). A domain not bound to the bucket is exit code 4.
 - `domain attach`: binds `<domain>` (no wildcards). The zone is `--zone` (name or id) or the longest zone name the domain ends in, within the bucket's account; it must be active. Cloudflare creates the proxied CNAME `<domain> -> public.r2.dev`. A domain already bound (to any bucket), or an existing A, AAAA or CNAME record of that name, is exit code 1 (a TXT record is fine). `--disabled` binds it disabled; `--min-tls` sets the minimum TLS version (not set by default).
 - `domain update`: changes `--enabled` / `--enabled=false` and/or `--min-tls` (at least one).
-- The CNAME record of a custom domain belongs to the binding: it cannot be changed or deleted as a DNS record. `cloudflare dns delete` and `polyctl dns delete` remove it by unbinding the domain from its bucket.
+- The CNAME record of a custom domain belongs to the binding: it cannot be changed or deleted as a DNS record. `cf dns delete` and `polyctl dns delete` remove it by unbinding the domain from its bucket.
 - `domain detach`: unbinds the domain and Cloudflare deletes its CNAME. Asks for confirmation (default no); needs `--yes` in the non-interactive flow.
 - `domain ensure`: idempotent; a binding with the wanted enabled state (and `--min-tls`, when given) is `unchanged`, a differing one is updated, a missing one is attached. A binding in another zone than `--zone` is an error and is never unbound automatically.
 - `update`, `detach` and `ensure` read the domain first; a domain that is not bound is exit code 4.

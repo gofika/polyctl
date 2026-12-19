@@ -19,7 +19,7 @@ func TestDomainNSSetPicks(t *testing.T) {
 	if _, stderr, err := run(t, cfgPath, "domain", "index"); err != nil {
 		t.Fatalf("index: %v (%s)", err, stderr)
 	}
-	p := prompttest.New(t, "example.com", prompttest.Label("zone example.com  cloudflare/a  alice.ns.example.net, bob.ns.example.net"))
+	p := prompttest.New(t, "example.com", prompttest.Label("zone example.com  cf/a  alice.ns.example.net, bob.ns.example.net"))
 	r := runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), "domain", "ns", "set", "--dry-run", "-o", "json")
 	if r.err != nil {
 		t.Fatalf("ns set: %v (%s)", r.err, r.stderr)
@@ -27,7 +27,7 @@ func TestDomainNSSetPicks(t *testing.T) {
 	if rep := decodeReport(t, r.stdout); len(rep.Changes) != 1 || rep.Changes[0].Detail != "alice.ns.example.net,bob.ns.example.net" {
 		t.Errorf("report = %+v", rep)
 	}
-	if a := p.Find("Registered domain"); prompttest.Values(a.Options) != "example.com" || !strings.Contains(a.Options[0].Label, "domain cloudflare/a") {
+	if a := p.Find("Registered domain"); prompttest.Values(a.Options) != "example.com" || !strings.Contains(a.Options[0].Label, "domain cf/a") {
 		t.Errorf("domain options %+v", a.Options)
 	}
 	p.Done()

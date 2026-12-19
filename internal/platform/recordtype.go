@@ -236,7 +236,7 @@ func checkType(typ string) error {
 	case typ == "SOA":
 		return errors.New("SOA records are managed by the platform and cannot be set")
 	case slices.Contains(pseudoTypes, typ):
-		return fmt.Errorf("%s is URL forwarding, not a DNS record type: it is set up with the platform's own tools (on Cloudflare `polyctl cloudflare redirect rule set`), not with a record command", typ)
+		return fmt.Errorf("%s is URL forwarding, not a DNS record type: it is set up with the platform's own tools (on Cloudflare `polyctl cf redirect rule set`), not with a record command", typ)
 	}
 	if _, ok := lookupRecordType(typ); !ok {
 		return fmt.Errorf("unknown record type %q (known types: %s)", typ, strings.Join(KnownRecordTypes, " "))

@@ -299,7 +299,7 @@ func TestACMDeleteNamesTheValidationRecord(t *testing.T) {
 		platform.Resource{Type: platform.ResDNSRecord, ID: "r1", Name: rec.Name, ParentID: "z1", Domain: "example.com", Data: rec}, 0); err != nil {
 		t.Fatal(err)
 	}
-	del("(cloudflare/cf); delete it with: polyctl dns delete example.com "+bare+" CNAME "+rec.Value+"\n", "if it is in DNS")
+	del("(cf/cf); delete it with: polyctl dns delete example.com "+bare+" CNAME "+rec.Value+"\n", "if it is in DNS")
 
 	// An expired certificate does not renew; a live one does, and another
 	// region of the account shares the record.

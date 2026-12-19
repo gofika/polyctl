@@ -14,21 +14,21 @@ import (
 	"github.com/gofika/polyctl/internal/platform"
 )
 
-// Command returns the `polyctl cloudflare` command tree. The command is
-// named after the platform id, like every other tree; `cf` is kept as an
-// alias because the platform id itself accepts that short form.
+// Command returns the `polyctl cf` command tree. It is named after the
+// platform id, like every other tree; `cloudflare`, the id up to polyctl
+// 0.11, stays as an alias.
 func Command(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "cloudflare",
-		Aliases: []string{"cf"},
-		Short:   "Manage Cloudflare zones, DNS, cache, rules and R2 (alias: cf)",
+		Use:     "cf",
+		Aliases: []string{platform.FormerCloudflare},
+		Short:   "Manage Cloudflare zones, DNS, cache, rules and R2",
 		Long: help("", `Manage Cloudflare resources: zones and their settings, cache and
 redirect rules, the edge cache, R2 custom domains, and DNS records with
-Cloudflare's options. "polyctl cf" is a short name for the same.`,
+Cloudflare's options. "polyctl cloudflare" does the same.`,
 			`Start here:
-  polyctl cloudflare zone list           list your zones
-  polyctl cloudflare dns list <zone>     list the DNS records of a zone
-  polyctl cloudflare cache purge <zone>  purge cached content of a zone`,
+  polyctl cf zone list           list your zones
+  polyctl cf dns list <zone>     list the DNS records of a zone
+  polyctl cf cache purge <zone>  purge cached content of a zone`,
 			`<zone> is a zone name (example.com) or a zone id.`,
 			app.PlatformAccountHelp("Cloudflare login"),
 			`Accounts:
@@ -323,9 +323,9 @@ func newZoneCmd(rt *app.Runtime) *cobra.Command {
 		Long: help("zones", `Manage the zones of your Cloudflare accounts: the domains whose DNS
 and traffic Cloudflare handles.`,
 			`Start here:
-  polyctl cloudflare zone list                 list your zones
-  polyctl cloudflare zone ensure <domain>      create a zone if it is missing
-  polyctl cloudflare zone setting list <zone>  list the settings of a zone`,
+  polyctl cf zone list                 list your zones
+  polyctl cf zone ensure <domain>      create a zone if it is missing
+  polyctl cf zone setting list <zone>  list the settings of a zone`,
 			`A browser login needs the zone.write scope to create or delete a zone.
 An API token needs the Zone:Edit permission, at the account level to
 create one.`),
@@ -337,10 +337,10 @@ create one.`),
 			Long: help("zones", `List the zones of the profile's Cloudflare login: those of every enabled
 account, or of the one --account names, with the account of each.`,
 				app.InventoryHelp("zones", "Cloudflare")),
-			Example: `  polyctl cloudflare zone list
+			Example: `  polyctl cf zone list
 
   # read from Cloudflare again, as JSON
-  polyctl cloudflare zone list --refresh -o json`,
+  polyctl cf zone list --refresh -o json`,
 			Args: cobra.NoArgs,
 			RunE: app.ListRunE(rt, platform.Cloudflare, func(cmd *cobra.Command, args []string) error {
 				zones, sc, cached, err := cachedZones(cmd.Context(), rt)
@@ -372,10 +372,10 @@ account, or of the one --account names, with the account of each.`,
 			Short: "Show one zone",
 			Long: help("zones", `Show one zone: its id, status, plan, account and nameservers.`,
 				app.InventoryHelp("details", "Cloudflare"), zoneArgHelp),
-			Example: `  polyctl cloudflare zone get example.com
+			Example: `  polyctl cf zone get example.com
 
   # by zone id, as JSON
-  polyctl cloudflare zone get 023e105f4ecef8ad9ca31a8372d0c353 -o json`,
+  polyctl cf zone get 023e105f4ecef8ad9ca31a8372d0c353 -o json`,
 			Args:              app.ArgsOrInteractive(rt, 1, nil),
 			ValidArgsFunction: completeZones(rt),
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -463,13 +463,13 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 		Short: "List the DNS records of a zone",
 		Long: help("dns-records", `List the DNS records of <zone>, sorted by name and type.`,
 			app.InventoryHelp("records", "Cloudflare"), zoneArgHelp),
-		Example: `  polyctl cloudflare dns list example.com
+		Example: `  polyctl cf dns list example.com
 
   # only the A records of www
-  polyctl cloudflare dns list example.com --name www --type A
+  polyctl cf dns list example.com --name www --type A
 
   # read from Cloudflare again, as JSON
-  polyctl cloudflare dns list example.com --refresh -o json`,
+  polyctl cf dns list example.com --refresh -o json`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -530,13 +530,13 @@ the name already has are kept.`,
 			app.PlatformRecordTypesHelp(platform.Cloudflare),
 			app.RecordAskHelp("zone")),
 		Example: `  # an A record for www, proxied through Cloudflare
-  polyctl cloudflare dns create example.com www A 203.0.113.10 --proxied
+  polyctl cf dns create example.com www A 203.0.113.10 --proxied
 
   # an MX record with its priority
-  polyctl cloudflare dns create example.com @ MX "10 mail.example.com"
+  polyctl cf dns create example.com @ MX "10 mail.example.com"
 
   # a TXT record at the apex; quote a value that contains spaces
-  polyctl cloudflare dns create example.com @ TXT "v=spf1 mx -all"`,
+  polyctl cf dns create example.com @ TXT "v=spf1 mx -all"`,
 		Args:              app.ProxiedRecordArgs(app.RecordArgsOrInteractive(rt, 1, 1), 1),
 		ValidArgsFunction: app.CompleteRecordArgs(completeZones(rt), platform.Cloudflare),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -604,7 +604,7 @@ the name already has are kept.`,
 var recordTargetForm = app.RecordTargetForm{FormerID: true}
 
 // recordTargetHelp says how update and delete find their record.
-var recordTargetHelp = recordTargetForm.Help("zone", "polyctl cloudflare dns list")
+var recordTargetHelp = recordTargetForm.Help("zone", "polyctl cf dns list")
 
 func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 	var typ, name, value, comment, id string
@@ -621,17 +621,16 @@ func newDNSUpdateCmd(rt *app.Runtime) *cobra.Command {
 			recordTargetHelp,
 			app.RecordUpdateHelp("zone")),
 		Example: `  # a new value for the record of www
-  polyctl cloudflare dns update example.com www --value 203.0.113.20
+  polyctl cf dns update example.com www --value 203.0.113.20
 
   # switch the proxy off on the A record of www
-  polyctl cloudflare dns update example.com www A --proxied=false
+  polyctl cf dns update example.com www A --proxied=false
 
   # one of several A records, named by its value
-  polyctl cloudflare dns update example.com www A 203.0.113.10 \
-    --value 203.0.113.20
+  polyctl cf dns update example.com www A 203.0.113.10 --value 203.0.113.20
 
   # one record by the id that dns list shows
-  polyctl cloudflare dns update example.com --ttl 300 \
+  polyctl cf dns update example.com --ttl 300 \
     --id 372e67954025e0ba6aaa6d586b9e0b59`,
 		Args:              app.ProxiedTargetArgs(recordTargetForm.ArgsOrInteractive(rt)),
 		ValidArgsFunction: recordTargetForm.Complete(rt, completeZones(rt), platform.Cloudflare),
@@ -755,17 +754,16 @@ func newDNSDeleteCmd(rt *app.Runtime) *cobra.Command {
 			`The record of an R2 custom domain is deleted by unbinding the domain
 from its bucket.`),
 		Example: `  # every record of www, when they all have one type
-  polyctl cloudflare dns delete example.com www
+  polyctl cf dns delete example.com www
 
   # the A records of www; several are confirmed first
-  polyctl cloudflare dns delete example.com www A
+  polyctl cf dns delete example.com www A
 
   # only the record with this value
-  polyctl cloudflare dns delete example.com www A 203.0.113.10
+  polyctl cf dns delete example.com www A 203.0.113.10
 
   # one record by the id that dns list shows
-  polyctl cloudflare dns delete example.com \
-    --id 372e67954025e0ba6aaa6d586b9e0b59`,
+  polyctl cf dns delete example.com --id 372e67954025e0ba6aaa6d586b9e0b59`,
 		Args:              recordTargetForm.ArgsOrInteractive(rt),
 		ValidArgsFunction: recordTargetForm.Complete(rt, completeZones(rt), platform.Cloudflare),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -869,14 +867,14 @@ everything, or only what you name:`,
 			`In scripts:
   One of the flags is required (exit code 2 without).`),
 		Example: `  # the whole cache of the zone
-  polyctl cloudflare cache purge example.com --everything
+  polyctl cf cache purge example.com --everything
 
   # two URLs
-  polyctl cloudflare cache purge example.com \
+  polyctl cf cache purge example.com \
     --url https://example.com/a.css --url https://example.com/b.js
 
   # show what would be purged, and purge nothing
-  polyctl cloudflare cache purge example.com --everything --dry-run`,
+  polyctl cf cache purge example.com --everything --dry-run`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1021,10 +1019,10 @@ While it is on, Cloudflare serves the zone without its cache, so that
 changes at your origin show at once. Cloudflare switches it off again
 after 3 hours.`, zoneArgHelp),
 		`  # show whether it is on
-  polyctl cloudflare dev-mode example.com
+  polyctl cf dev-mode example.com
 
   # switch it on
-  polyctl cloudflare dev-mode example.com on`,
+  polyctl cf dev-mode example.com on`,
 		"development_mode", []string{"on", "off"})
 }
 
@@ -1038,9 +1036,9 @@ Cloudflare connects visitors and your origin:`,
   strict    HTTPS to the origin, with a valid certificate`,
 			zoneArgHelp),
 		`  # show the mode
-  polyctl cloudflare ssl-mode example.com
+  polyctl cf ssl-mode example.com
 
   # the origin has a valid certificate
-  polyctl cloudflare ssl-mode example.com strict`,
+  polyctl cf ssl-mode example.com strict`,
 		"ssl", []string{"off", "flexible", "full", "strict"})
 }

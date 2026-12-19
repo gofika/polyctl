@@ -194,7 +194,7 @@ func TestEnsureCreatesThenIsUnchanged(t *testing.T) {
 		c.Attrs["names"] != "example.com,*.example.com" || !strings.HasPrefix(c.Detail, "names=example.com,*.example.com not_after=") {
 		t.Fatalf("cert change = %+v", c)
 	}
-	if res.Target.DNS != "cloudflare/acme" || res.Target.ACME != LetsEncryptProduction || res.Target.Store != fx.env.Store.Dir {
+	if res.Target.DNS != "cf/acme" || res.Target.ACME != LetsEncryptProduction || res.Target.Store != fx.env.Store.Dir {
 		t.Errorf("target = %+v", res.Target)
 	}
 	live := fx.env.Store.LivePath("example.com")
@@ -296,7 +296,7 @@ func TestEnsureDryRunWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(res.Changes) != 2 || res.Changes[0].Action != platform.WouldCreate || res.Changes[0].Resource != "acme-account/letsencrypt" ||
-		res.Changes[1].Action != platform.WouldCreate || !strings.Contains(res.Changes[1].Detail, "DNS records in cloudflare/acme, account Acme") || res.Target.DNS != "cloudflare/acme" ||
+		res.Changes[1].Action != platform.WouldCreate || !strings.Contains(res.Changes[1].Detail, "DNS records in cf/acme, account Acme") || res.Target.DNS != "cf/acme" ||
 		res.Target.DNSAccount != "acc1" || res.Target.DNSAccountName != "Acme" || res.Changes[1].ID != "" {
 		t.Fatalf("dry run = %+v", res.Changes)
 	}
@@ -690,7 +690,7 @@ func TestEnsureNamesRefusingDNSAccount(t *testing.T) {
 		fx := newEnsureFixture(t)
 		fx.dns.createErr = fmt.Errorf("%w: refused", cause)
 		_, err := Ensure(context.Background(), fx.env, fx.opts())
-		if !errors.Is(err, cause) || !strings.Contains(err.Error(), "in zone example.com of cloudflare/acme, account Acme") {
+		if !errors.Is(err, cause) || !strings.Contains(err.Error(), "in zone example.com of cf/acme, account Acme") {
 			t.Fatalf("%v: err = %v", cause, err)
 		}
 	}

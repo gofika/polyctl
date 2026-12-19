@@ -15,8 +15,8 @@ import (
 	"github.com/gofika/polyctl/internal/platform"
 )
 
-// This file holds `cloudflare cache rule list|set` and
-// `cloudflare redirect rule list|set`.
+// This file holds `cf cache rule list|set` and
+// `cf redirect rule list|set`.
 
 // expressionWidth is where the table cuts an expression (json and yaml
 // never cut).
@@ -105,10 +105,10 @@ With -o yaml or -o json the output is a file that "rule set --file"
 takes: save it, edit it and write it back.`,
 			`The rules are read from Cloudflare each time (not with --offline).`,
 			zoneArgHelp),
-		Example: fmt.Sprintf(`  polyctl cloudflare %[1]s rule list example.com
+		Example: fmt.Sprintf(`  polyctl cf %[1]s rule list example.com
 
   # save the rules to a file, to edit them
-  polyctl cloudflare %[1]s rule list example.com -o yaml > rules.yaml`, ph.Service),
+  polyctl cf %[1]s rule list example.com -o yaml > rules.yaml`, ph.Service),
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -165,13 +165,13 @@ needs --yes. --dry-run shows the changes and writes nothing.`,
 			`Run one "rule set" per zone at a time: each writes the whole list.`,
 			zoneArgHelp),
 		Example: fmt.Sprintf(`  # show what the file would change
-  polyctl cloudflare %[1]s rule set example.com -f rules.yaml --dry-run
+  polyctl cf %[1]s rule set example.com -f rules.yaml --dry-run
 
   # merge the rules of the file into the zone
-  polyctl cloudflare %[1]s rule set example.com -f rules.yaml
+  polyctl cf %[1]s rule set example.com -f rules.yaml
 
   # make the file the whole list, without the question
-  polyctl cloudflare %[1]s rule set example.com -f rules.yaml --replace --yes`, ph.Service),
+  polyctl cf %[1]s rule set example.com -f rules.yaml --replace --yes`, ph.Service),
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {

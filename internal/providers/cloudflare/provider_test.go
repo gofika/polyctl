@@ -1096,7 +1096,7 @@ func TestMatchZones(t *testing.T) {
 }
 
 // What a zone or bucket name held by several accounts does is said once,
-// by the group that holds the commands: the cloudflare group for a zone,
+// by the group that holds the commands: the cf group for a zone,
 // the r2 group for a bucket. Every command that finds a zone or a bucket
 // by its name ends with the line that names the page with the rule.
 func TestHelpNamesAccountAmbiguity(t *testing.T) {
@@ -1115,7 +1115,7 @@ func TestHelpNamesAccountAmbiguity(t *testing.T) {
 		long := strings.Join(strings.Fields(cmd.Long), " ")
 		for _, w := range c.want {
 			if !strings.Contains(long, w) {
-				t.Errorf("cloudflare %s: the help does not say %q:\n%s", strings.Join(c.path, " "), w, cmd.Long)
+				t.Errorf("cf %s: the help does not say %q:\n%s", strings.Join(c.path, " "), w, cmd.Long)
 			}
 		}
 	}
@@ -1140,8 +1140,9 @@ func TestHelpNamesAccountAmbiguity(t *testing.T) {
 
 func TestCommandTree(t *testing.T) {
 	cmd := Command(nil)
-	// The tree is named after the platform id; cf stays as its one alias.
-	if cmd.Use != "cloudflare" || !reflect.DeepEqual(cmd.Aliases, []string{"cf"}) {
+	// The tree is named after the platform id; the former id is its one
+	// alias.
+	if cmd.Use != "cf" || !reflect.DeepEqual(cmd.Aliases, []string{"cloudflare"}) {
 		t.Fatalf("use: %s, aliases: %v", cmd.Use, cmd.Aliases)
 	}
 	want := []string{"whoami", "zone list", "zone get", "dns list", "dns create", "dns update", "dns delete", "cache purge", "dev-mode", "ssl-mode", "account list", "account current", "account add", "account remove"}
@@ -1296,7 +1297,7 @@ func TestLoginInteractiveAsksNoAccount(t *testing.T) {
 	if strings.Contains(stderr, "Default account") || strings.Contains(stderr, "accounts to work on") {
 		t.Errorf("a question: stderr %q", stderr)
 	}
-	if !strings.Contains(stderr, "2 accounts are enabled (everything the token sees); choose which ones stay enabled with polyctl cloudflare account enable") {
+	if !strings.Contains(stderr, "2 accounts are enabled (everything the token sees); choose which ones stay enabled with polyctl cf account enable") {
 		t.Errorf("the login does not say what is enabled: %q", stderr)
 	}
 	if res.Label != "ops@example.com" {

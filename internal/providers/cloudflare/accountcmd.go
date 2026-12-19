@@ -32,8 +32,8 @@ account its credentials see: nothing has to be added.`,
     a list on a terminal, and scripts pass --account (exit code 5
     without it).`,
 			`Start here:
-  polyctl cloudflare account list    show the accounts and their state
-  polyctl cloudflare account enable  tick the enabled ones in a list`),
+  polyctl cf account list    show the accounts and their state
+  polyctl cf account enable  tick the enabled ones in a list`),
 	}
 	cmd.AddCommand(newAccountListCmd(rt), newAccountCurrentCmd(rt),
 		newAccountEnableCmd(rt, "enable", false), newAccountDisableCmd(rt, "disable", false),
@@ -108,10 +108,10 @@ column ENABLED says whether an account is enabled.`,
 			`The list is read from Cloudflare, so it needs the network, and
 credentials that may list accounts: an API token needs Account:Read, a
 browser login the account-settings.read scope.`),
-		Example: `  polyctl cloudflare account list
+		Example: `  polyctl cf account list
 
   # the accounts of the profile acme, as JSON
-  polyctl cloudflare account list --profile acme -o json`,
+  polyctl cf account list --profile acme -o json`,
 		Args: cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.Cloudflare, func(cmd *cobra.Command, args []string) error {
 			if rt.Flags.Offline {
@@ -136,10 +136,10 @@ browser login the account-settings.read scope.`),
 				if r.Enabled {
 					enabled++
 				} else if r.hidden {
-					rt.Infof("note: disabled account %s is not visible to the credentials (to forget it: polyctl cloudflare account enable %s)", r.ID, r.ID)
+					rt.Infof("note: disabled account %s is not visible to the credentials (to forget it: polyctl cf account enable %s)", r.ID, r.ID)
 				}
 			}
-			title := fmt.Sprintf("%s via cloudflare/%s, %d enabled, %d disabled", output.Count(len(rows), "account", "accounts"), s.profile, enabled, len(rows)-enabled)
+			title := fmt.Sprintf("%s via cf/%s, %d enabled, %d disabled", output.Count(len(rows), "account", "accounts"), s.profile, enabled, len(rows)-enabled)
 			return rt.RenderTitled(title, accountListResult{Profile: s.profile, Accounts: rows}, func() output.Grid { return accountGrid(rows) })
 		}),
 	}
@@ -194,8 +194,8 @@ login of every profile (of --profile alone when given), one row per
 profile, as the local configuration holds them. Nothing is asked of
 Cloudflare, so the command works with --offline.`,
 			`Every other account the credentials see is enabled:
-"polyctl cloudflare account list" shows them.`),
-		Example: `  polyctl cloudflare account current`,
+"polyctl cf account list" shows them.`),
+		Example: `  polyctl cf account current`,
 		Args:    cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.Cloudflare, func(cmd *cobra.Command, args []string) error {
 			name, err := rt.ProfileFor(platform.Cloudflare)
@@ -249,7 +249,7 @@ func (b *accountBook) list(ctx context.Context) ([]account, error) {
 	}
 	b.visible, b.complete, err = visibleAccounts(ctx, c.api)
 	if err != nil {
-		b.listErr = fmt.Errorf("list the accounts of cloudflare/%s: %w", b.profile, err)
+		b.listErr = fmt.Errorf("list the accounts of cf/%s: %w", b.profile, err)
 	}
 	b.fetched = true
 	return b.visible, b.listErr
@@ -280,7 +280,7 @@ func (b *accountBook) resolve(ctx context.Context, args []string) ([]string, err
 			known, ok := knownAccount(ctx, b.rt, b.profile, ref)
 			if !ok {
 				if err := checkAccountID(ref); err != nil {
-					return nil, fmt.Errorf("%w: account %q is not known to cloudflare/%s and cannot be looked up with --offline: pass the account id", app.ErrOffline, ref, b.profile)
+					return nil, fmt.Errorf("%w: account %q is not known to cf/%s and cannot be looked up with --offline: pass the account id", app.ErrOffline, ref, b.profile)
 				}
 				known = ref
 			}
@@ -356,13 +356,13 @@ func (b *accountBook) check(ctx context.Context, ids []string) error {
 		switch {
 		case slices.ContainsFunc(accounts, func(a account) bool { return a.ID == id }):
 		case len(accounts) > 0 && b.complete:
-			return fmt.Errorf("%w: account %s is not visible to the credentials of cloudflare/%s (visible: %s)", platform.ErrNotFound, id, b.profile, accountNames(accounts))
+			return fmt.Errorf("%w: account %s is not visible to the credentials of cf/%s (visible: %s)", platform.ErrNotFound, id, b.profile, accountNames(accounts))
 		default:
 			unchecked = append(unchecked, id)
 		}
 	}
 	if len(unchecked) > 0 {
-		b.rt.Infof("note: the credentials of cloudflare/%s cannot list accounts: access to %s was not checked", b.profile, strings.Join(unchecked, ", "))
+		b.rt.Infof("note: the credentials of cf/%s cannot list accounts: access to %s was not checked", b.profile, strings.Join(unchecked, ", "))
 	}
 	return nil
 }
@@ -397,9 +397,9 @@ func (b *accountBook) Target() platform.Target {
 	return platform.Target{Platform: platform.Cloudflare, Profile: b.profile}
 }
 func (*accountBook) Noun() string    { return "account" }
-func (b *accountBook) Label() string { return "cloudflare/" + b.profile }
+func (b *accountBook) Label() string { return "cf/" + b.profile }
 func (b *accountBook) KeepOne() string {
-	return "a login needs one (to drop the login: polyctl auth logout cloudflare --profile " + b.profile + ")"
+	return "a login needs one (to drop the login: polyctl auth logout cf --profile " + b.profile + ")"
 }
 
 // Save stores the disabled accounts in the metadata of the login.
@@ -513,7 +513,7 @@ func (b *accountBook) pick(ctx context.Context) error {
 		return err
 	}
 	if len(b.visible) == 0 {
-		return app.UsageErrf("the credentials of cloudflare/%s cannot list accounts: pass the account id", b.profile)
+		return app.UsageErrf("the credentials of cf/%s cannot list accounts: pass the account id", b.profile)
 	}
 	items := make([]app.CoverageItem, 0, len(rows))
 	for _, r := range rows {
@@ -526,7 +526,7 @@ func (b *accountBook) pick(ctx context.Context) error {
 // one line of help a hidden command has.
 func formerName(cmd *cobra.Command, now string) {
 	if cmd.Hidden {
-		cmd.Short = fmt.Sprintf("Do what \"polyctl cloudflare account %s\" does", now)
+		cmd.Short = fmt.Sprintf("Do what \"polyctl cf account %s\" does", now)
 		cmd.Long, cmd.Example = "", ""
 	}
 }
@@ -551,13 +551,13 @@ disable it.`,
   are, and an account that is enabled already is no error.`,
 			`Only the local configuration changes, so nothing is confirmed.`),
 		Example: `  # on a terminal: tick the accounts that stay enabled
-  polyctl cloudflare account enable
+  polyctl cf account enable
 
   # enable one account again
-  polyctl cloudflare account enable "Acme Lab"
+  polyctl cf account enable "Acme Lab"
 
   # show what would change, and change nothing
-  polyctl cloudflare account enable "Acme Lab" --dry-run`,
+  polyctl cf account enable "Acme Lab" --dry-run`,
 		Args: app.RangeArgsOrInteractive(rt, 1, 100, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -596,7 +596,7 @@ disable it.`,
 				}
 			}
 			if len(disabled) == len(b.cur.Disabled) {
-				return app.NothingToDof("%s: already enabled for cloudflare/%s", strings.Join(ids, ", "), b.profile)
+				return app.NothingToDof("%s: already enabled for cf/%s", strings.Join(ids, ", "), b.profile)
 			}
 			return app.FinishCoverage(ctx, rt, b, b.coverage(), disabled)
 		},
@@ -611,7 +611,7 @@ disable it.`,
 // enable.
 func disableArgs(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
-		return app.UsageErrf(`name the accounts to disable, or choose from the list with "polyctl cloudflare account enable"`)
+		return app.UsageErrf(`name the accounts to disable, or choose from the list with "polyctl cf account enable"`)
 	}
 	return cobra.RangeArgs(1, 100)(cmd, args)
 }
@@ -626,15 +626,15 @@ func newAccountDisableCmd(rt *app.Runtime, name string, hidden bool) *cobra.Comm
 		Long: help("accounts", `Disable the accounts named, by id or name. A disabled account is left
 out of every sync, list and lookup, and what the local inventory holds
 of it is dropped. Nothing changes at Cloudflare.`,
-			`"polyctl cloudflare account enable" takes an account back, and
+			`"polyctl cf account enable" takes an account back, and
 --account still reaches a disabled account for one command.`,
 			`At least one account stays enabled: disabling every account the
 credentials see is a usage error (exit code 2).`,
 			`Only the local configuration changes, so nothing is confirmed.`),
-		Example: `  polyctl cloudflare account disable "Acme Lab"
+		Example: `  polyctl cf account disable "Acme Lab"
 
   # show what would change, and change nothing
-  polyctl cloudflare account disable "Acme Lab" --dry-run`,
+  polyctl cf account disable "Acme Lab" --dry-run`,
 		Args: disableArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -655,7 +655,7 @@ credentials see is a usage error (exit code 2).`,
 				}
 			}
 			if len(off) == 0 {
-				return app.NothingToDof("%s: already disabled for cloudflare/%s", strings.Join(ids, ", "), b.profile)
+				return app.NothingToDof("%s: already disabled for cf/%s", strings.Join(ids, ", "), b.profile)
 			}
 			if err := b.check(ctx, off); err != nil {
 				return err

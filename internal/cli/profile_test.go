@@ -745,7 +745,7 @@ func TestLegacyConfigEndToEnd(t *testing.T) {
 		t.Errorf("config was not rewritten in the current layout:\n%s", raw)
 	}
 	cfg := loadConfig(t, cfgPath)
-	if got := accountNames(cfg); got != "old/cloudflare reg/godaddy" || cfg.CredentialStore != "file" {
+	if got := accountNames(cfg); got != "old/cf reg/godaddy" || cfg.CredentialStore != "file" {
 		t.Errorf("accounts = %q, store = %q", got, cfg.CredentialStore)
 	}
 	acct := cfg.Profiles["old"].Platforms[platform.Cloudflare]
@@ -761,7 +761,7 @@ func TestLegacyConfigEndToEnd(t *testing.T) {
 	if token(t, dir, "old") != "" || token(t, dir, "reg") != "" {
 		t.Error("a secret is still stored under a bare profile name")
 	}
-	if token(t, dir, creds.Key("old", "cloudflare")) != "legacy-old" || token(t, dir, creds.Key("reg", "godaddy")) != "legacy-reg" {
+	if token(t, dir, creds.Key("old", "cf")) != "legacy-old" || token(t, dir, creds.Key("reg", "godaddy")) != "legacy-reg" {
 		t.Error("a secret did not reach its profile/platform key")
 	}
 
@@ -773,13 +773,13 @@ func TestLegacyConfigEndToEnd(t *testing.T) {
 	if _, _, err := run(t, cfgPath, "auth", "login", "godaddy"); ExitCodeFor(err) != ExitAmbiguous {
 		t.Fatalf("login of a platform held by another profile = %v (exit %d)", err, ExitCodeFor(err))
 	}
-	if got := accountNames(loadConfig(t, cfgPath)); got != "old/cloudflare reg/godaddy" {
+	if got := accountNames(loadConfig(t, cfgPath)); got != "old/cf reg/godaddy" {
 		t.Errorf("accounts after the refused login = %q", got)
 	}
 	if _, _, err := run(t, cfgPath, "auth", "login", "godaddy", "--profile", "old"); err != nil {
 		t.Fatal(err)
 	}
-	if got := accountNames(loadConfig(t, cfgPath)); got != "old/cloudflare old/godaddy reg/godaddy" {
+	if got := accountNames(loadConfig(t, cfgPath)); got != "old/cf old/godaddy reg/godaddy" {
 		t.Errorf("accounts after a second login = %q", got)
 	}
 	if token(t, dir, creds.Key("reg", "godaddy")) != "legacy-reg" {
@@ -798,17 +798,17 @@ func TestLegacyConfigOtherEntryPoints(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &rows); err != nil || len(rows) != 2 || !rows[0].OK || !rows[1].OK {
 		t.Fatalf("rows = %q, %v", stdout, err)
 	}
-	if token(t, dir, "old") != "" || token(t, dir, creds.Key("old", "cloudflare")) != "legacy-old" {
+	if token(t, dir, "old") != "" || token(t, dir, creds.Key("old", "cf")) != "legacy-old" {
 		t.Error("offline status did not migrate the secret")
 	}
 
 	// Re-login of a legacy account replaces the secret and drops the bare key.
 	dir, cfgPath = writeLegacy(t)
-	if _, _, err := run(t, cfgPath, "auth", "login", "cloudflare", "--profile", "old", "--set", "token=new"); err != nil {
+	if _, _, err := run(t, cfgPath, "auth", "login", "cf", "--profile", "old", "--set", "token=new"); err != nil {
 		t.Fatal(err)
 	}
-	if token(t, dir, "old") != "" || token(t, dir, creds.Key("old", "cloudflare")) != "new" {
-		t.Errorf("re-login: bare = %q, keyed = %q", token(t, dir, "old"), token(t, dir, creds.Key("old", "cloudflare")))
+	if token(t, dir, "old") != "" || token(t, dir, creds.Key("old", "cf")) != "new" {
+		t.Errorf("re-login: bare = %q, keyed = %q", token(t, dir, "old"), token(t, dir, creds.Key("old", "cf")))
 	}
 	cfg := loadConfig(t, cfgPath)
 	if a := cfg.Profiles["old"].Platforms[platform.Cloudflare]; a.LegacySecret || a.Metadata["account"] != "acct-old" {
@@ -820,7 +820,7 @@ func TestLegacyConfigOtherEntryPoints(t *testing.T) {
 	if _, _, err := run(t, cfgPath, "auth", "logout", "--profile", "old"); err != nil {
 		t.Fatal(err)
 	}
-	if token(t, dir, "old") != "" || token(t, dir, creds.Key("old", "cloudflare")) != "" {
+	if token(t, dir, "old") != "" || token(t, dir, creds.Key("old", "cf")) != "" {
 		t.Error("logout left a secret of the legacy profile behind")
 	}
 	cfg = loadConfig(t, cfgPath)
@@ -889,14 +889,14 @@ func TestDNSPlatformFlagPicksAccountInsideProfile(t *testing.T) {
 		t.Errorf("dns list --platform %s: %v (stderr %q)", p2, err, stderr)
 	}
 	if gd.count("ListRecords:z-"+zoneName) != 1 || cf.count("") != 0 {
-		t.Errorf("records listed on the wrong account: godaddy %v, cloudflare %v", gd.calls, cf.calls)
+		t.Errorf("records listed on the wrong account: godaddy %v, cf %v", gd.calls, cf.calls)
 	}
 	_, stderr, err = run(t, cfgPath, "dns", "add", zoneName, "--type", "A", "--name", "www", "--value", "192.0.2.1", "--platform", "gd")
 	if err != nil {
 		t.Fatalf("dns add --platform gd: %v (stderr %q)", err, stderr)
 	}
 	if gd.count("CreateRecord:www."+zoneName+":A") != 1 || cf.count("") != 0 {
-		t.Errorf("record created on the wrong account: godaddy %v, cloudflare %v", gd.calls, cf.calls)
+		t.Errorf("record created on the wrong account: godaddy %v, cf %v", gd.calls, cf.calls)
 	}
 	if !strings.Contains(stderr, "via "+p2+"/a") {
 		t.Errorf("stderr = %q", stderr)
@@ -906,7 +906,7 @@ func TestDNSPlatformFlagPicksAccountInsideProfile(t *testing.T) {
 		t.Fatalf("dns --platform cf add: %v (stderr %q)", err, stderr)
 	}
 	if cf.count("CreateRecord:www."+zoneName+":A") != 1 || gd.count("CreateRecord") != 1 {
-		t.Errorf("record created on the wrong account: godaddy %v, cloudflare %v", gd.calls, cf.calls)
+		t.Errorf("record created on the wrong account: godaddy %v, cf %v", gd.calls, cf.calls)
 	}
 	if !strings.Contains(stderr, "via "+p1+"/a") {
 		t.Errorf("stderr = %q", stderr)
@@ -916,7 +916,7 @@ func TestDNSPlatformFlagPicksAccountInsideProfile(t *testing.T) {
 	}
 	_, _, err = run(t, cfgPath, "dns", "delete", zoneName, "--type", "A", "--name", "www", "--platform", p2)
 	if err != nil || gd.count("DeleteRecord") != 1 || cf.count("DeleteRecord") != 0 || len(cf.records["z-"+zoneName]) != 1 {
-		t.Errorf("dns delete --platform %s: %v (godaddy %v, cloudflare %v)", p2, err, gd.calls, cf.calls)
+		t.Errorf("dns delete --platform %s: %v (godaddy %v, cf %v)", p2, err, gd.calls, cf.calls)
 	}
 
 	// The zone on a platform that does not hold it is not found.
@@ -995,7 +995,7 @@ func TestDomainPlatformFlag(t *testing.T) {
 		t.Fatalf("domain ns set --platform %s: %v (stderr %q)", p2, err, stderr)
 	}
 	if clientOn("a", fakePlatform2).count("SetNameservers:both.example") != 1 || client("a").count("") != 0 {
-		t.Errorf("nameservers set on the wrong account: godaddy %v, cloudflare %v", clientOn("a", fakePlatform2).calls, client("a").calls)
+		t.Errorf("nameservers set on the wrong account: godaddy %v, cf %v", clientOn("a", fakePlatform2).calls, client("a").calls)
 	}
 }
 

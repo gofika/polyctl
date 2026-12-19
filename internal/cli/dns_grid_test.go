@@ -15,19 +15,19 @@ func TestRecordGridTTLAndProxiedColumns(t *testing.T) {
 	}
 	g := recordGrid(recs, platform.Cloudflare)
 	if want := []string{"NAME", "TYPE", "VALUE", "TTL", "PROXIED", "ID"}; !reflect.DeepEqual(g.Headers, want) {
-		t.Fatalf("cloudflare headers: %v", g.Headers)
+		t.Fatalf("cf headers: %v", g.Headers)
 	}
 	if g.Rows[0][3] != "auto" || g.Rows[1][3] != "300" {
-		t.Fatalf("cloudflare TTL column: %q, %q", g.Rows[0][3], g.Rows[1][3])
+		t.Fatalf("cf TTL column: %q, %q", g.Rows[0][3], g.Rows[1][3])
 	}
 
 	// Records that cannot be proxied have no setting: no PROXIED column.
 	mail := []platform.Record{{ID: "r3", Name: "example.com", Type: "TXT", Value: "v=spf1 -all", TTL: 1}}
 	if f, _ := recordGrid(mail, platform.Cloudflare).Fold(); !reflect.DeepEqual(f.Headers, []string{"NAME", "TYPE", "VALUE", "TTL", "ID"}) {
-		t.Fatalf("cloudflare headers without a proxy setting: %v", f.Headers)
+		t.Fatalf("cf headers without a proxy setting: %v", f.Headers)
 	}
 	if f, _ := g.Fold(); !reflect.DeepEqual(f.Headers, g.Headers) {
-		t.Fatalf("cloudflare headers with a proxy setting: %v", f.Headers)
+		t.Fatalf("cf headers with a proxy setting: %v", f.Headers)
 	}
 
 	// The same value is a real one-second TTL elsewhere, and there is no

@@ -238,9 +238,9 @@ func (c *Client) r2Account(ctx context.Context) (string, error) {
 		// Credentials that may not list their accounts: the stored one.
 		return c.api.accountID, nil
 	case c.api.accountID != "":
-		return "", fmt.Errorf("cloudflare profile %q: listing its accounts: %w", c.profile.Name, err)
+		return "", fmt.Errorf("cf profile %q: listing its accounts: %w", c.profile.Name, err)
 	default:
-		return "", fmt.Errorf("cloudflare profile %q names no account and cannot list its accounts: %w", c.profile.Name, err)
+		return "", fmt.Errorf("cf profile %q names no account and cannot list its accounts: %w", c.profile.Name, err)
 	}
 	var enabled []account
 	for _, a := range accounts {
@@ -253,12 +253,12 @@ func (c *Client) r2Account(ctx context.Context) (string, error) {
 		if c.api.accountID != "" {
 			return c.api.accountID, nil
 		}
-		return "", fmt.Errorf("%w: cloudflare profile %q sees no enabled account", platform.ErrNotFound, c.profile.Name)
+		return "", fmt.Errorf("%w: cf profile %q sees no enabled account", platform.ErrNotFound, c.profile.Name)
 	case 1:
 		c.r2AccountID = enabled[0].ID
 		return c.r2AccountID, nil
 	}
-	return "", fmt.Errorf("%w: cloudflare profile %q sees %d enabled accounts (%s): pass --account <name|id>",
+	return "", fmt.Errorf("%w: cf profile %q sees %d enabled accounts (%s): pass --account <name|id>",
 		platform.ErrAmbiguous, c.profile.Name, len(enabled), accountNames(enabled))
 }
 
@@ -316,7 +316,7 @@ func (c *Client) buckets(ctx context.Context, skipUnusable bool) (out []platform
 	ids, err := c.enabledAccounts(ctx)
 	if err != nil {
 		if skipUnusable && r2Unusable(err) {
-			warnf("cloudflare/%s: skipped r2 buckets: %v", c.profile.Name, err)
+			warnf("cf/%s: skipped r2 buckets: %v", c.profile.Name, err)
 			return []platform.Resource{}, nil, nil
 		}
 		return nil, nil, err
@@ -347,7 +347,7 @@ func (c *Client) buckets(ctx context.Context, skipUnusable bool) (out []platform
 	if len(notes) > 0 {
 		// One line for all of them. It names no command: the account may
 		// still hold zones, so disabling it is not the answer.
-		warnf("note: cloudflare/%s: R2 is not usable in %s: %s", c.profile.Name, output.Count(len(notes), "account", "accounts"), strings.Join(notes, "; "))
+		warnf("note: cf/%s: R2 is not usable in %s: %s", c.profile.Name, output.Count(len(notes), "account", "accounts"), strings.Join(notes, "; "))
 	}
 	if out == nil && err == nil {
 		out = []platform.Resource{}
@@ -449,12 +449,12 @@ func (c *Client) Unbind(ctx context.Context, zone platform.Zone, rec platform.Re
 	}
 	if errors.Is(err, platform.ErrUnauthorized) || errors.Is(err, platform.ErrForbidden) {
 		if c.api.oauth == nil {
-			return false, fmt.Errorf("R2 unbind failed: the API token of cloudflare/%s has no R2 permission in account %s (%w); %s", c.profile.Name, c.owner(ctx, acc).Full(), err, errR2Managed)
+			return false, fmt.Errorf("R2 unbind failed: the API token of cf/%s has no R2 permission in account %s (%w); %s", c.profile.Name, c.owner(ctx, acc).Full(), err, errR2Managed)
 		}
-		return false, fmt.Errorf("R2 unbind failed: the browser login of cloudflare/%s may not use R2 in account %s (%w); %s", c.profile.Name, c.owner(ctx, acc).Full(), err, errR2Managed)
+		return false, fmt.Errorf("R2 unbind failed: the browser login of cf/%s may not use R2 in account %s (%w); %s", c.profile.Name, c.owner(ctx, acc).Full(), err, errR2Managed)
 	}
 	if errors.Is(err, platform.ErrNotSupported) {
-		return false, fmt.Errorf("R2 unbind failed: R2 is not enabled on cloudflare/%s, account %s (%w); %s", c.profile.Name, c.owner(ctx, acc).Full(), err, errR2Managed)
+		return false, fmt.Errorf("R2 unbind failed: R2 is not enabled on cf/%s, account %s (%w); %s", c.profile.Name, c.owner(ctx, acc).Full(), err, errR2Managed)
 	}
 	last := err
 	// unbindIn unbinds the domain in another account, only from a bucket
@@ -512,7 +512,7 @@ func (c *Client) Unbind(ctx context.Context, zone platform.Zone, rec platform.Re
 		}
 	}
 	if errors.Is(last, platform.ErrNotFound) {
-		return false, fmt.Errorf("R2 unbind failed: bucket %q was not found in any cloudflare profile (%w); %s", bucket, last, errR2Managed)
+		return false, fmt.Errorf("R2 unbind failed: bucket %q was not found in any cf profile (%w); %s", bucket, last, errR2Managed)
 	}
 	return false, fmt.Errorf("R2 unbind failed (%w); %s", last, errR2Managed)
 }

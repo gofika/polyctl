@@ -252,7 +252,7 @@ func TestGetZoneAmongTheEnabledAccounts(t *testing.T) {
 	if !errors.Is(err, platform.ErrNotFound) {
 		t.Fatalf("disabled by id: %v", err)
 	}
-	for _, want := range []string{"zone example.net (zone4) is in account Gamma (acc3), which is disabled for this login", "polyctl cloudflare account enable acc3", "--account acc3"} {
+	for _, want := range []string{"zone example.net (zone4) is in account Gamma (acc3), which is disabled for this login", "polyctl cf account enable acc3", "--account acc3"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("not found %q lacks %q", err, want)
 		}
@@ -422,7 +422,7 @@ func TestSyncKeepsAFailedAccount(t *testing.T) {
 	if len(rse.Failures) != 1 || rse.Failures[0].Region != "acc2" || !rse.Failures[0].Tree || rse.Noun != "account" {
 		t.Fatalf("failures: %+v", rse)
 	}
-	if !strings.Contains(err.Error(), "polyctl cloudflare account disable acc2") {
+	if !strings.Contains(err.Error(), "polyctl cf account disable acc2") {
 		t.Errorf("the failure does not say how to keep the account out: %v", err)
 	}
 	if len(res) != 8 {

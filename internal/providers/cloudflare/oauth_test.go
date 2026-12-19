@@ -632,9 +632,9 @@ func TestLoginMethodMatrix(t *testing.T) {
 		{name: "explicit oauth with token option", interactive: true, opts: map[string]string{"method": "oauth", "token": "t"}, wantErr: []string{"does not take --set token"}},
 		{name: "explicit token with both", opts: map[string]string{"method": "token", "token": "t"}, env: "e", want: methodToken, wantToken: "t"},
 		{name: "method is case-insensitive", interactive: true, opts: map[string]string{"method": " OAuth "}, want: methodOAuth},
-		{name: "unknown method", interactive: true, opts: map[string]string{"method": "browser"}, wantErr: []string{`unknown cloudflare login method "browser"`, "oauth", "token"}},
-		{name: "old spelling is not input", interactive: true, opts: map[string]string{"method": "api_token"}, wantErr: []string{"unknown cloudflare login method"}},
-		{name: "unknown method with a token", opts: map[string]string{"method": "pat", "token": "t"}, wantErr: []string{"unknown cloudflare login method"}},
+		{name: "unknown method", interactive: true, opts: map[string]string{"method": "browser"}, wantErr: []string{`unknown cf login method "browser"`, "oauth", "token"}},
+		{name: "old spelling is not input", interactive: true, opts: map[string]string{"method": "api_token"}, wantErr: []string{"unknown cf login method"}},
+		{name: "unknown method with a token", opts: map[string]string{"method": "pat", "token": "t"}, wantErr: []string{"unknown cf login method"}},
 		// Logging in again keeps the method of the account.
 		{name: "again: oauth stays oauth", interactive: true, existing: oauthAcct, want: methodOAuth},
 		{name: "again: oauth, non-interactive", existing: oauthAcct, wantErr: []string{"authorized in a browser", "--set token=-"}},
@@ -674,7 +674,7 @@ func TestLoginMethodMatrix(t *testing.T) {
 // A browser login that was not asked for with --set method says how to log
 // in with an API token; one that was asked for does not.
 func TestOAuthLoginNamesTheTokenLogin(t *testing.T) {
-	const hint = "To log in with an API token instead: polyctl auth login cloudflare --set method=token\n"
+	const hint = "To log in with an API token instead: polyctl auth login cf --set method=token\n"
 	e := newOAuthEnv(t)
 	_, stderr, err := e.login(t, context.Background(), map[string]string{}, nil, e.browser(t, nil))
 	if err != nil {
@@ -766,7 +766,7 @@ func TestLoginHelpPresentsBrowserLogin(t *testing.T) {
 	if s := p.LoginSummary(); s != "approval in the browser, or API token" {
 		t.Errorf("login summary = %q", s)
 	}
-	if ex := p.LoginExample(); !strings.HasPrefix(ex, "  # on a terminal: choose the browser or an API token\n  polyctl auth login cloudflare\n") || !strings.Contains(ex, "polyctl auth login cloudflare --set method=token\n") {
+	if ex := p.LoginExample(); !strings.HasPrefix(ex, "  # on a terminal: choose the browser or an API token\n  polyctl auth login cf\n") || !strings.Contains(ex, "polyctl auth login cf --set method=token\n") {
 		t.Errorf("login example:\n%s", ex)
 	}
 	if !reflect.DeepEqual(p.LoginOptions(), []string{"method", "token", "account_id", "disabled_accounts"}) {
@@ -807,7 +807,7 @@ func TestLoginInScriptsNeverUsesTheBrowser(t *testing.T) {
 		Stdin: refusingReader{t}, Stdout: &bytes.Buffer{}, Stderr: &stderr,
 		OpenBrowser: func(string) error { opened++; return nil },
 	})
-	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "cloudflare login needs an API token") || !strings.Contains(err.Error(), "--set token=-") {
+	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "cf login needs an API token") || !strings.Contains(err.Error(), "--set token=-") {
 		t.Errorf("err = %v, want a usage error naming the token", err)
 	}
 	if opened != 0 || stderr.Len() != 0 {
@@ -881,7 +881,7 @@ func TestOAuthLoginSeveralAccounts(t *testing.T) {
 	if strings.Contains(stderrText, "Default account") {
 		t.Errorf("a default account is asked: %q", stderrText)
 	}
-	if !strings.Contains(stderrText, "2 accounts are enabled (everything the authorization sees)") || !strings.Contains(stderrText, "polyctl cloudflare account enable") {
+	if !strings.Contains(stderrText, "2 accounts are enabled (everything the authorization sees)") || !strings.Contains(stderrText, "polyctl cf account enable") {
 		t.Errorf("the login does not say what is enabled: %q", stderrText)
 	}
 	if res.Label != "ops@example.com" {
@@ -1257,7 +1257,7 @@ func TestOAuthRefreshInvalidGrant(t *testing.T) {
 		if !errors.Is(err, platform.ErrUnauthorized) {
 			t.Fatalf("%s: err = %v, want ErrUnauthorized", code, err)
 		}
-		for _, want := range []string{"polyctl auth login cloudflare --profile work", "revoked or has expired", code} {
+		for _, want := range []string{"polyctl auth login cf --profile work", "revoked or has expired", code} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: the error does not say %q: %v", code, want, err)
 			}
@@ -1317,7 +1317,7 @@ func TestOAuthConcurrentRefreshAcrossProcesses(t *testing.T) {
 	dir := inventorytest.TempDir(t)
 	t.Setenv(config.EnvConfigDir, dir)
 	t.Setenv("POLYCTL_CREDENTIAL_STORE", "file")
-	cfgYAML := "credential_store: file\nprofiles:\n  work:\n    platforms:\n      cloudflare:\n        credential_backend: file\n        metadata:\n          method: oauth\n          account_id: acc1\n"
+	cfgYAML := "credential_store: file\nprofiles:\n  work:\n    platforms:\n      cf:\n        credential_backend: file\n        metadata:\n          method: oauth\n          account_id: acc1\n"
 	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(cfgYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1575,7 +1575,7 @@ func TestOAuthMissingOptionalScope(t *testing.T) {
 		if !errors.As(err, &ce) || ce.Status != 403 {
 			t.Errorf("%s: the API error is lost: %v", scope, err)
 		}
-		for _, want := range []string{`"` + scope + `" scope was not granted`, "polyctl auth login cloudflare --profile work"} {
+		for _, want := range []string{`"` + scope + `" scope was not granted`, "polyctl auth login cf --profile work"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: the error does not say %q: %v", scope, want, err)
 			}

@@ -25,7 +25,7 @@ import (
 // oauthClientID identifies polyctl at Cloudflare. It is a public identifier:
 // the client has no secret and authenticates each login with PKCE. The
 // client is public at Cloudflare: every Cloudflare user can approve it, so
-// the interactive `auth login cloudflare` uses the browser by default.
+// the interactive `auth login cf` uses the browser by default.
 const oauthClientID = "4fca7aad480603e808aabf9b2acfe87a"
 
 // oauthCallbackPath is the path of the registered loopback redirect URIs
@@ -72,23 +72,23 @@ const (
 // token. The OAuth client must declare the same list as its "scopes".
 var OAuthRequiredScopes = []string{scopeZoneRead, scopeDNSRead, scopeDNSWrite, scopeOfflineAccess}
 
-// OAuthOptionalScopes is what the extra commands of the cloudflare tree
+// OAuthOptionalScopes is what the extra commands of the cf tree
 // need; the person may decline any of them on the consent page, and the
 // command that needs a declined one says so (see scopeFor). The OAuth client
 // must declare the same list as its "optional_scopes".
 //
-//	cache.purge             POST  /zones/{id}/purge_cache        cloudflare cache purge
-//	zone-settings.read      GET   /zones/{id}/settings/{name}    cloudflare dev-mode / ssl-mode (show)
-//	zone-settings.write     PATCH /zones/{id}/settings/{name}    cloudflare dev-mode / ssl-mode (set)
-//	account-settings.read   GET   /accounts                      cloudflare account list, account choice at login
+//	cache.purge             POST  /zones/{id}/purge_cache        cf cache purge
+//	zone-settings.read      GET   /zones/{id}/settings/{name}    cf dev-mode / ssl-mode (show)
+//	zone-settings.write     PATCH /zones/{id}/settings/{name}    cf dev-mode / ssl-mode (set)
+//	account-settings.read   GET   /accounts                      cf account list, account choice at login
 //	user-details.read       GET   /user                          the e-mail shown by whoami and auth list
-//	zone.write              POST  /zones, DELETE /zones/{id}     cloudflare zone create / delete
-//	cache-settings.read     GET   /zones/{id}/rulesets/phases/http_request_cache_settings/entrypoint    cloudflare cache rule list
-//	cache-settings.write    PUT   the same path                  cloudflare cache rule set
-//	dynamic-redirect.read   GET   /zones/{id}/rulesets/phases/http_request_dynamic_redirect/entrypoint  cloudflare redirect rule list
-//	dynamic-redirect.write  PUT   the same path                  cloudflare redirect rule set
-//	workers-r2.read         GET   /accounts/{id}/r2/...          cloudflare r2 bucket list, r2 domain list
-//	workers-r2.write        POST, PUT, DELETE /accounts/{id}/r2/...  cloudflare r2 domain ensure / delete
+//	zone.write              POST  /zones, DELETE /zones/{id}     cf zone create / delete
+//	cache-settings.read     GET   /zones/{id}/rulesets/phases/http_request_cache_settings/entrypoint    cf cache rule list
+//	cache-settings.write    PUT   the same path                  cf cache rule set
+//	dynamic-redirect.read   GET   /zones/{id}/rulesets/phases/http_request_dynamic_redirect/entrypoint  cf redirect rule list
+//	dynamic-redirect.write  PUT   the same path                  cf redirect rule set
+//	workers-r2.read         GET   /accounts/{id}/r2/...          cf r2 bucket list, r2 domain list
+//	workers-r2.write        POST, PUT, DELETE /accounts/{id}/r2/...  cf r2 domain ensure / delete
 //
 // The last seven are mapped by the name of the scope: Cloudflare does not
 // document which requests a scope covers. A request that is refused although
@@ -469,7 +469,7 @@ func newOAuthSession(prof platform.Profile) *oauthSession {
 }
 
 func (s *oauthSession) loginAgain() string {
-	cmd := "polyctl auth login cloudflare"
+	cmd := "polyctl auth login cf"
 	if s.prof.Name != "" {
 		cmd += " --profile " + s.prof.Name
 	}
@@ -585,7 +585,7 @@ func (s *oauthSession) renewLocked(ctx context.Context, rejected string) error {
 	if storeErr != nil {
 		// The new token works for this run. If the refresh token rotated,
 		// the stored one is spent and the next run asks for a new login.
-		warnf("cloudflare/%s: the renewed authorization could not be stored: %v", s.prof.Name, storeErr)
+		warnf("cf/%s: the renewed authorization could not be stored: %v", s.prof.Name, storeErr)
 	}
 	return nil
 }
@@ -685,14 +685,14 @@ func refusedBrowserLogin(err error, profile, what, permission string) error {
 	if missingScope(err) != "" {
 		return fmt.Errorf("%w (an API token with the %s permission works as well)", err, permission)
 	}
-	held := fmt.Sprintf("the browser login of cloudflare/%s was refused %s", profile, what)
+	held := fmt.Sprintf("the browser login of cf/%s was refused %s", profile, what)
 	var ce *Error
 	if errors.As(err, &ce) {
 		if scope := scopeFor(ce.Method, ce.Path); scope != "" {
-			held = fmt.Sprintf("the browser login of cloudflare/%s holds the %q scope, and Cloudflare still refused %s", profile, scope, what)
+			held = fmt.Sprintf("the browser login of cf/%s holds the %q scope, and Cloudflare still refused %s", profile, scope, what)
 		}
 	}
-	return fmt.Errorf("%s; an API token with the %s permission works (polyctl auth login cloudflare --profile %s --set method=token): %w",
+	return fmt.Errorf("%s; an API token with the %s permission works (polyctl auth login cf --profile %s --set method=token): %w",
 		held, permission, profile, err)
 }
 

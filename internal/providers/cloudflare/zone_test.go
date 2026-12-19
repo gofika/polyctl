@@ -131,12 +131,12 @@ func TestZoneDomainArg(t *testing.T) {
 func TestErrorRayID(t *testing.T) {
 	e := newError(503, "GET", "/zones", []message{{Code: 10001, Message: "service unavailable"}})
 	e.RayID = "abc-NRT"
-	if got := e.Error(); got != "cloudflare: GET /zones: HTTP 503: service unavailable (code 10001) (cf-ray abc-NRT)" {
+	if got := e.Error(); got != "cf: GET /zones: HTTP 503: service unavailable (code 10001) (cf-ray abc-NRT)" {
 		t.Errorf("Error() = %q", got)
 	}
 	e = newError(400, "GET", "/zones", []message{{Code: 1001, Message: "x"}})
 	e.RayID = "abc-NRT"
-	if got := e.Error(); got != "cloudflare: GET /zones: HTTP 400: x (code 1001)" {
+	if got := e.Error(); got != "cf: GET /zones: HTTP 400: x (code 1001)" {
 		t.Errorf("a client error quotes no ray id: %q", got)
 	}
 }

@@ -360,21 +360,21 @@ func TestPlatformTreeShapes(t *testing.T) {
 		// The projects of a Google Cloud account.
 		"gcp project list", "gcp project current", "gcp project enable", "gcp project disable", "gcp project add", "gcp project remove",
 		// The accounts of a Cloudflare login.
-		"cloudflare account list", "cloudflare account current", "cloudflare account enable", "cloudflare account disable",
-		"cloudflare account add", "cloudflare account remove",
+		"cf account list", "cf account current", "cf account enable", "cf account disable",
+		"cf account add", "cf account remove",
 		// One identity check, at the top of every tree.
-		"aws whoami", "gcp whoami", "aliyun whoami", "cloudflare whoami", "namecom whoami", "godaddy whoami",
+		"aws whoami", "gcp whoami", "aliyun whoami", "cf whoami", "namecom whoami", "godaddy whoami",
 		// The Cloudflare tree under its platform id and its alias.
-		"cloudflare dns list", "cf dns list", "cf whoami",
+		"cf dns list", "cloudflare dns list", "cf whoami",
 		// Zones: lifecycle and settings.
-		"cloudflare zone create", "cloudflare zone ensure", "cloudflare zone delete",
-		"cloudflare zone setting list", "cloudflare zone setting get", "cloudflare zone setting set",
+		"cf zone create", "cf zone ensure", "cf zone delete",
+		"cf zone setting list", "cf zone setting get", "cf zone setting set",
 		// Cache and redirect rules.
-		"cloudflare cache purge", "cloudflare cache rule list", "cloudflare cache rule set",
-		"cloudflare redirect rule list", "cloudflare redirect rule set",
+		"cf cache purge", "cf cache rule list", "cf cache rule set",
+		"cf redirect rule list", "cf redirect rule set",
 		// R2: buckets and their custom domains.
-		"cloudflare r2 bucket list", "cloudflare r2 domain list", "cloudflare r2 domain get", "cloudflare r2 domain attach",
-		"cloudflare r2 domain update", "cloudflare r2 domain detach", "cloudflare r2 domain ensure",
+		"cf r2 bucket list", "cf r2 domain list", "cf r2 domain get", "cf r2 domain attach",
+		"cf r2 domain update", "cf r2 domain detach", "cf r2 domain ensure",
 		// Compute trees name the resource.
 		"aws ec2 instance list", "aws ec2 instance start", "aws ec2 instance stop",
 		"aws ec2 instance get", "aws ec2 instance create", "aws ec2 instance delete", "aws ec2 instance terminate",
@@ -442,7 +442,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"godaddy domain list", "godaddy domain get", "godaddy domain ns get", "godaddy domain ns set", "godaddy domain check",
 		"aliyun domain list", "aliyun domain get", "aliyun domain ns get", "aliyun domain ns set",
 		// Single-record platforms: create / update / delete.
-		"cloudflare dns create", "namecom dns create", "aliyun dns record create",
+		"cf dns create", "namecom dns create", "aliyun dns record create",
 		// Record-set platforms: upsert.
 		"aws route53 record upsert", "gcp dns record upsert", "godaddy dns upsert", "godaddy dns add",
 		// Core.
@@ -455,8 +455,8 @@ func TestPlatformTreeShapes(t *testing.T) {
 		}
 	}
 	gone := []string{
-		"gcp project use", "cloudflare account use", "aws account use",
-		"aws sts", "aws sts whoami", "aliyun sts", "aliyun sts whoami", "namecom hello", "cloudflare token", "cloudflare token verify",
+		"gcp project use", "cf account use", "aws account use",
+		"aws sts", "aws sts whoami", "aliyun sts", "aliyun sts whoami", "namecom hello", "cf token", "cf token verify",
 		"aws ec2 list", "aws ec2 start", "aws ec2 stop", "gcp compute list", "gcp compute start", "gcp compute stop",
 		"aliyun ecs list", "aliyun ecs start", "aliyun ecs stop", "aws ec2 key-pair delete", "aliyun ecs key-pair delete",
 		"aws route53domains domain", "aws route53domains domain list", "aws route53domains domain get",
@@ -488,7 +488,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 	// Records found by name: <name> [<type> [<value>]] after the zone, the
 	// id as the exact selector --id. Without a terminal the zone alone is
 	// a usage error, and --id cannot stand beside a record.
-	for _, path := range []string{"cloudflare dns update", "cloudflare dns delete", "namecom dns update", "namecom dns delete",
+	for _, path := range []string{"cf dns update", "cf dns delete", "namecom dns update", "namecom dns delete",
 		"aliyun dns record update", "aliyun dns record delete", "dns delete", "godaddy dns delete", "gcp dns record delete"} {
 		c := find(root, path)
 		if c == nil {
@@ -509,7 +509,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 	// its former form, and one paragraph on what a terminal asks. Without
 	// a terminal a record that stops early is a usage error.
 	interactive := readDoc(t, "docs/interactive.md")
-	for path, many := range map[string]bool{"dns add": false, "cloudflare dns create": false, "namecom dns create": false,
+	for path, many := range map[string]bool{"dns add": false, "cf dns create": false, "namecom dns create": false,
 		"aliyun dns record create": false, "godaddy dns add": false, "godaddy dns upsert": true, "aws route53 record upsert": true, "gcp dns record upsert": true} {
 		c := find(root, path)
 		if c == nil {
@@ -546,7 +546,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 	}
 	// Every record command says the same about <name> and <type>.
 	for first, paths := range map[string][]string{
-		"zone": {"dns add", "dns ensure", "dns delete", "cloudflare dns create", "cloudflare dns update", "cloudflare dns delete",
+		"zone": {"dns add", "dns ensure", "dns delete", "cf dns create", "cf dns update", "cf dns delete",
 			"aws route53 record upsert", "aws route53 record delete", "gcp dns record upsert", "gcp dns record delete"},
 		"domain": {"namecom dns create", "namecom dns update", "namecom dns delete", "godaddy dns add", "godaddy dns upsert", "godaddy dns delete",
 			"aliyun dns record create", "aliyun dns record update", "aliyun dns record delete"},
@@ -559,7 +559,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 	}
 	// The delete commands of the platforms with records, and of those with
 	// record sets, share what they say about <type>.
-	for _, path := range []string{"dns delete", "cloudflare dns delete", "namecom dns delete", "godaddy dns delete", "aliyun dns record delete"} {
+	for _, path := range []string{"dns delete", "cf dns delete", "namecom dns delete", "godaddy dns delete", "aliyun dns record delete"} {
 		if c := find(root, path); c == nil || !strings.Contains(c.Long, app.RecordDeleteHelp(recordFirst(path))) {
 			t.Errorf("%s: the help lacks the shared paragraph of a record delete", path)
 		}
@@ -590,7 +590,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 	}
 
 	// --proxied is a boolean wherever it exists.
-	for _, path := range []string{"dns add", "dns ensure", "cloudflare dns create", "cloudflare dns update"} {
+	for _, path := range []string{"dns add", "dns ensure", "cf dns create", "cf dns update"} {
 		c := find(root, path)
 		if f := c.Flags().Lookup("proxied"); f == nil || f.Value.Type() != "bool" {
 			t.Errorf("%s --proxied = %+v", path, f)
@@ -665,7 +665,7 @@ func TestInstanceCommandsAgree(t *testing.T) {
 // whoami has the same output shape in every tree.
 func TestWhoamiShape(t *testing.T) {
 	_, cfgPath := setupMulti(t)
-	for tree, id := range map[string]platform.ID{"cloudflare": fakePlatform, "cf": fakePlatform, "godaddy": fakePlatform2} {
+	for tree, id := range map[string]platform.ID{"cf": fakePlatform, "cloudflare": fakePlatform, "godaddy": fakePlatform2} {
 		out, stderr, err := run(t, cfgPath, tree, "whoami", "--profile", "a", "-o", "json")
 		if err != nil {
 			t.Errorf("%s whoami: %v (stderr %q)", tree, err, stderr)
@@ -770,11 +770,11 @@ func TestDocsListConfirmingCommands(t *testing.T) {
 		{"aliyun alb server-group delete", "Alibaba Cloud", "`server-group delete`"},
 		{"aliyun alb acl delete", "Alibaba Cloud", "`acl delete`"},
 		{"aliyun cas certificate delete", "Alibaba Cloud", "`cas certificate delete`"},
-		{"cloudflare dns delete", "Cloudflare", "`dns delete`"},
-		{"cloudflare r2 domain detach", "Cloudflare", "`r2 domain detach`"},
-		{"cloudflare zone delete", "Cloudflare", "`zone delete`"},
-		{"cloudflare cache rule set", "Cloudflare", "`cache rule set --replace`"},
-		{"cloudflare redirect rule set", "Cloudflare", "`redirect rule set --replace`"},
+		{"cf dns delete", "Cloudflare", "`dns delete`"},
+		{"cf r2 domain detach", "Cloudflare", "`r2 domain detach`"},
+		{"cf zone delete", "Cloudflare", "`zone delete`"},
+		{"cf cache rule set", "Cloudflare", "`cache rule set --replace`"},
+		{"cf redirect rule set", "Cloudflare", "`redirect rule set --replace`"},
 		{"godaddy dns delete", "GoDaddy", "`dns delete`"},
 		{"namecom dns delete", "name.com", "`dns delete`"},
 		{"aliyun dns record delete", "Alibaba Cloud", "`dns record delete`"},
@@ -884,12 +884,12 @@ func TestCloudflareAccountFlag(t *testing.T) {
 	rt := app.New(app.Flags{}, strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
 	root := NewRoot(rt)
 	for path, want := range map[string]bool{
-		"cloudflare zone list": true, "cloudflare zone get": true, "cloudflare zone create": true, "cloudflare zone ensure": true,
-		"cloudflare zone delete": true, "cloudflare zone setting set": true, "cloudflare dns list": true, "cloudflare dns create": true,
-		"cloudflare cache purge": true, "cloudflare cache rule set": true, "cloudflare redirect rule list": true,
-		"cloudflare dev-mode": true, "cloudflare ssl-mode": true, "cloudflare r2 bucket list": true, "cloudflare r2 domain ensure": true,
-		"cloudflare account list": false, "cloudflare account current": false, "cloudflare account add": false,
-		"cloudflare account remove": false, "cloudflare account enable": false, "cloudflare account disable": false, "cloudflare whoami": false, "gcp dns zone list": false, "dns list": false, "sync": false,
+		"cf zone list": true, "cf zone get": true, "cf zone create": true, "cf zone ensure": true,
+		"cf zone delete": true, "cf zone setting set": true, "cf dns list": true, "cf dns create": true,
+		"cf cache purge": true, "cf cache rule set": true, "cf redirect rule list": true,
+		"cf dev-mode": true, "cf ssl-mode": true, "cf r2 bucket list": true, "cf r2 domain ensure": true,
+		"cf account list": false, "cf account current": false, "cf account add": false,
+		"cf account remove": false, "cf account enable": false, "cf account disable": false, "cf whoami": false, "gcp dns zone list": false, "dns list": false, "sync": false,
 	} {
 		c, _, err := root.Find(strings.Fields(path))
 		if err != nil {
@@ -904,7 +904,7 @@ func TestCloudflareAccountFlag(t *testing.T) {
 	if code, _, stderr := mainExit(t.TempDir(), "cf", "zone", "list", "--account", " "); code != ExitUsage || !strings.Contains(stderr, "an account id or name is required") {
 		t.Errorf("--account ' ': exit %d, %s", code, stderr)
 	}
-	if code, _, stderr := mainExit(t.TempDir(), "cloudflare", "account", "list", "--account", "acc1"); code != ExitUsage || !strings.Contains(stderr, "unknown flag") {
+	if code, _, stderr := mainExit(t.TempDir(), "cf", "account", "list", "--account", "acc1"); code != ExitUsage || !strings.Contains(stderr, "unknown flag") {
 		t.Errorf("account list --account: exit %d, %s", code, stderr)
 	}
 	// The commands that change the accounts of a login, enable and
@@ -912,15 +912,15 @@ func TestCloudflareAccountFlag(t *testing.T) {
 	// would change with --dry-run. Without an account they are a usage
 	// error away from a terminal. None takes --default any more.
 	for _, sub := range []string{"enable", "disable", "add", "remove"} {
-		if code, _, stderr := mainExit(t.TempDir(), "cloudflare", "account", sub, "acc1", "--dry-run"); code == ExitUsage && strings.Contains(stderr, "does not support --dry-run") {
-			t.Errorf("cloudflare account %s --dry-run: exit %d, %s", sub, code, stderr)
+		if code, _, stderr := mainExit(t.TempDir(), "cf", "account", sub, "acc1", "--dry-run"); code == ExitUsage && strings.Contains(stderr, "does not support --dry-run") {
+			t.Errorf("cf account %s --dry-run: exit %d, %s", sub, code, stderr)
 		}
-		if code, _, stderr := mainExit(t.TempDir(), "cloudflare", "account", sub); code != ExitUsage {
-			t.Errorf("cloudflare account %s without an account: exit %d, %s", sub, code, stderr)
+		if code, _, stderr := mainExit(t.TempDir(), "cf", "account", sub); code != ExitUsage {
+			t.Errorf("cf account %s without an account: exit %d, %s", sub, code, stderr)
 		}
-		c, _, err := root.Find([]string{"cloudflare", "account", sub})
+		c, _, err := root.Find([]string{"cf", "account", sub})
 		if err != nil || c.Hidden != (sub == "add" || sub == "remove") || c.Flags().Lookup("default") != nil {
-			t.Errorf("cloudflare account %s: %v, hidden %v", sub, err, c != nil && c.Hidden)
+			t.Errorf("cf account %s: %v, hidden %v", sub, err, c != nil && c.Hidden)
 		}
 	}
 }

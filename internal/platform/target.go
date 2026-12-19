@@ -28,7 +28,7 @@ type Target struct {
 	Domain string `json:"domain,omitempty" yaml:"domain,omitempty"`
 }
 
-// Login is the login alone, "cloudflare/default": the identifier of flags,
+// Login is the login alone, "cf/default": the identifier of flags,
 // config keys and of a message about the login as a whole. A target of
 // several logins has no profile: it is the platform alone.
 func (t Target) Login() string {
@@ -60,7 +60,7 @@ func (t Target) Holder() string {
 	return ""
 }
 
-// String names the place: "cloudflare/default, account Acme",
+// String names the place: "cf/default, account Acme",
 // "aws/ops, account prod (123456789012), region ap-east-1", "gcp/lab,
 // project p1". What is not known is left out. The domain is not part of it:
 // a message names what it is about itself.
@@ -81,7 +81,7 @@ func (t Target) String() string {
 	return s
 }
 
-// Via is the place as the end of a message: "via cloudflare/default,
+// Via is the place as the end of a message: "via cf/default,
 // account Acme"; "" for no place.
 func (t Target) Via() string {
 	if s := t.String(); s != "" {

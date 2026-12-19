@@ -363,7 +363,7 @@ func openAccount(ctx context.Context, rt *app.Runtime) (s *session, account stri
 func newZoneAccount(ctx context.Context, rt *app.Runtime, c *Client) (string, error) {
 	accounts, complete, err := visibleAccounts(ctx, c.api)
 	if err != nil {
-		return "", fmt.Errorf("list the accounts of cloudflare/%s: %w", c.profile.Name, err)
+		return "", fmt.Errorf("list the accounts of cf/%s: %w", c.profile.Name, err)
 	}
 	if complete {
 		c.keepNames(ctx, accounts)
@@ -380,8 +380,8 @@ func newZoneAccount(ctx context.Context, rt *app.Runtime, c *Client) (string, er
 	if !complete && c.memo != nil {
 		add(c.memo.def, c.profile.Meta(metaAccountName))
 	}
-	p, err := rt.ChoosePlace(app.PlaceChoice{Noun: "account", Login: "cloudflare/" + c.profile.Name, Flag: "--account <name|id>", For: "the new zone",
-		Places: places, Empty: app.UsageErrf("the credentials of cloudflare/%s cannot list their accounts, and no enabled account holds a zone: pass --account <id>", c.profile.Name)})
+	p, err := rt.ChoosePlace(app.PlaceChoice{Noun: "account", Login: "cf/" + c.profile.Name, Flag: "--account <name|id>", For: "the new zone",
+		Places: places, Empty: app.UsageErrf("the credentials of cf/%s cannot list their accounts, and no enabled account holds a zone: pass --account <id>", c.profile.Name)})
 	if err != nil {
 		return "", err
 	}

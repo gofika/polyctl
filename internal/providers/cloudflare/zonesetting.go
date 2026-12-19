@@ -110,8 +110,8 @@ func newZoneSettingListCmd(rt *app.Runtime) *cobra.Command {
 them, and when they were last modified.`,
 			`rum, argo_smart_routing and foundation_dns are not in the list:
 "zone setting get" reads them.`, zoneArgHelp),
-		Example: `  polyctl cloudflare zone setting list example.com
-  polyctl cloudflare zone setting list example.com -o json`,
+		Example: `  polyctl cf zone setting list example.com
+  polyctl cf zone setting list example.com -o json`,
 		Args:              app.ArgsOrInteractive(rt, 1, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -141,8 +141,8 @@ func newZoneSettingGetCmd(rt *app.Runtime) *cobra.Command {
 foundation_dns.`,
 			`On a terminal, leave <setting> out to choose it from the settings of
 the zone, and <zone> to choose the zone from a list.`),
-		Example: `  polyctl cloudflare zone setting get example.com min_tls_version
-  polyctl cloudflare zone setting get example.com foundation_dns`,
+		Example: `  polyctl cf zone setting get example.com min_tls_version
+  polyctl cf zone setting get example.com foundation_dns`,
 		Args:              app.ArgsOrInteractive(rt, 2, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -204,11 +204,11 @@ unchanged. An Enterprise zone without Foundation DNS refuses true
 too, and so does a zone with custom nameservers.`,
 			`On a terminal, leave out <value>, or <setting> too, to be asked for
 them, and <zone> to choose the zone from a list.`),
-		Example: `  polyctl cloudflare zone setting set example.com always_use_https on
-  polyctl cloudflare zone setting set example.com min_tls_version 1.2
+		Example: `  polyctl cf zone setting set example.com always_use_https on
+  polyctl cf zone setting set example.com min_tls_version 1.2
 
   # switch Argo Smart Routing on (it is billed)
-  polyctl cloudflare zone setting set example.com argo_smart_routing on`,
+  polyctl cf zone setting set example.com argo_smart_routing on`,
 		Args:              app.ArgsOrInteractive(rt, 3, nil),
 		ValidArgsFunction: completeZones(rt),
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -64,8 +64,8 @@ func TestListFlagCompletion(t *testing.T) {
 		args      []string
 		want, not []string
 	}{
-		{[]string{"inventory", "list", "--platform", ""}, []string{"cloudflare\t", "namecom\t"}, nil},
-		{[]string{"inventory", "list", "--platform", "cloudflare,"}, []string{"cloudflare,namecom\t", "cloudflare,aws\t"}, []string{"cloudflare,cloudflare", "\nnamecom"}},
+		{[]string{"inventory", "list", "--platform", ""}, []string{"cf\t", "namecom\t"}, nil},
+		{[]string{"inventory", "list", "--platform", "cf,"}, []string{"cf,namecom\t", "cf,aws\t"}, []string{"cf,cf", "\nnamecom"}},
 		{[]string{"sync", "--platform", "aws,gcp,"}, []string{"aws,gcp,aliyun\t"}, []string{"aws,gcp,aws", "aws,gcp,gcp"}},
 		{[]string{"inventory", "list", "--type", "zone,d"}, []string{"zone,domain\n", "zone,dns_record\n"}, []string{"zone,zone", "\ndomain"}},
 		{[]string{"sync", "--type", ""}, []string{"domain\n", "zone\n", "dns_record\n", "instance\n"}, nil},
@@ -91,7 +91,7 @@ func TestListFlagCompletion(t *testing.T) {
 	}
 	// The routing --platform takes one platform and completes plainly.
 	stdout, _, err := run(t, cfgPath, cobra.ShellCompRequestCmd, "dns", "list", "--platform", "")
-	if err != nil || !strings.Contains(stdout, "cloudflare\t") || !strings.HasSuffix(strings.TrimSpace(stdout), ":4") {
+	if err != nil || !strings.Contains(stdout, "cf\t") || !strings.HasSuffix(strings.TrimSpace(stdout), ":4") {
 		t.Errorf("dns list --platform: %v\n%s", err, stdout)
 	}
 }
@@ -112,23 +112,23 @@ func TestPlatformArgCompletion(t *testing.T) {
 		return stdout
 	}
 	for _, verb := range []string{"update", "delete"} {
-		if out := seed2("cloudflare", "dns", verb, ""); !strings.Contains(out, "example.com\n") || !strings.HasSuffix(strings.TrimSpace(out), ":4") {
-			t.Errorf("cloudflare dns %s <zone>:\n%s", verb, out)
+		if out := seed2("cf", "dns", verb, ""); !strings.Contains(out, "example.com\n") || !strings.HasSuffix(strings.TrimSpace(out), ":4") {
+			t.Errorf("cf dns %s <zone>:\n%s", verb, out)
 		}
 		// The record is completed by name: the names of the zone, then
 		// the types of the name, then the values of the name and type.
-		out := seed2("cloudflare", "dns", verb, "example.com", "")
+		out := seed2("cf", "dns", verb, "example.com", "")
 		if !strings.Contains(out, "www\tA 1.2.3.4\n") || !strings.Contains(out, "@\tMX mail.example.com\n") || !strings.HasSuffix(strings.TrimSpace(out), ":4") {
-			t.Errorf("cloudflare dns %s example.com <name>:\n%s", verb, out)
+			t.Errorf("cf dns %s example.com <name>:\n%s", verb, out)
 		}
-		if out := seed2("cloudflare", "dns", verb, "example.com", "www", ""); !strings.HasPrefix(out, "A\n:4") {
-			t.Errorf("cloudflare dns %s example.com www <type>:\n%s", verb, out)
+		if out := seed2("cf", "dns", verb, "example.com", "www", ""); !strings.HasPrefix(out, "A\n:4") {
+			t.Errorf("cf dns %s example.com www <type>:\n%s", verb, out)
 		}
-		if out := seed2("cloudflare", "dns", verb, "example.com", "www", "a", ""); !strings.HasPrefix(out, "1.2.3.4\n:4") {
-			t.Errorf("cloudflare dns %s example.com www a <value>:\n%s", verb, out)
+		if out := seed2("cf", "dns", verb, "example.com", "www", "a", ""); !strings.HasPrefix(out, "1.2.3.4\n:4") {
+			t.Errorf("cf dns %s example.com www a <value>:\n%s", verb, out)
 		}
-		if out := seed2("cloudflare", "dns", verb, "example.com", "www", "A", "1.2.3.4", ""); strings.Contains(out, "www") || !strings.HasSuffix(strings.TrimSpace(out), ":4") {
-			t.Errorf("cloudflare dns %s: fifth argument:\n%s", verb, out)
+		if out := seed2("cf", "dns", verb, "example.com", "www", "A", "1.2.3.4", ""); strings.Contains(out, "www") || !strings.HasSuffix(strings.TrimSpace(out), ":4") {
+			t.Errorf("cf dns %s: fifth argument:\n%s", verb, out)
 		}
 	}
 	// The other trees have no account here: nothing to offer, and never
@@ -192,7 +192,7 @@ func TestHelpCommandRejectsUnknownCommands(t *testing.T) {
 		"help dns":             "polyctl dns [command]",
 		"help dns add":         "polyctl dns add <domain>",
 		"help aws whoami":      "polyctl aws whoami",
-		"help cf dns":          "polyctl cloudflare dns [command]",
+		"help cf dns":          "polyctl cf dns [command]",
 		"help help":            "polyctl help [command]",
 		"help inventory list":  "--platform",
 		"help completion bash": "polyctl completion bash",
@@ -212,7 +212,7 @@ func TestHelpCommandRejectsUnknownCommands(t *testing.T) {
 // nothing.
 func TestBareGroupOnlyPrintsHelp(t *testing.T) {
 	dir, _ := setup(t, false)
-	groups := [][]string{{"dns"}, {"aws", "ec2"}, {"domain", "ns"}, {"cloudflare"}, {"help", "dns"}}
+	groups := [][]string{{"dns"}, {"aws", "ec2"}, {"domain", "ns"}, {"cf"}, {"help", "dns"}}
 	check := func(what, dir string) {
 		t.Helper()
 		for _, g := range groups {
@@ -265,14 +265,14 @@ func TestProxiedSeparateValueIsNamed(t *testing.T) {
 	dir, _ := setup(t, true)
 	for _, args := range [][]string{
 		{"dns", "add", "example.com", "--type", "A", "--value", "1.1.1.1", "--proxied", "false"},
-		{"cloudflare", "dns", "create", "example.com", "--type", "A", "--name", "www", "--value", "1.1.1.1", "--proxied", "true"},
-		{"cloudflare", "dns", "create", "example.com", "www", "A", "1.1.1.1", "--proxied", "true"},
-		{"cloudflare", "dns", "update", "example.com", "r1", "--proxied", "false"},
-		{"cloudflare", "dns", "update", "example.com", "--proxied", "true"},
+		{"cf", "dns", "create", "example.com", "--type", "A", "--name", "www", "--value", "1.1.1.1", "--proxied", "true"},
+		{"cf", "dns", "create", "example.com", "www", "A", "1.1.1.1", "--proxied", "true"},
+		{"cf", "dns", "update", "example.com", "r1", "--proxied", "false"},
+		{"cf", "dns", "update", "example.com", "--proxied", "true"},
 		// The fourth argument of update selects a record: beside --proxied it
 		// is the stray value, not a record value.
-		{"cloudflare", "dns", "update", "example.com", "www", "A", "--proxied", "false"},
-		{"cloudflare", "dns", "update", "example.com", "www", "A", "--proxied", "true"},
+		{"cf", "dns", "update", "example.com", "www", "A", "--proxied", "false"},
+		{"cf", "dns", "update", "example.com", "www", "A", "--proxied", "true"},
 	} {
 		code, _, stderr := mainExit(dir, args...)
 		if code != ExitUsage || !strings.Contains(stderr, "--proxied takes no separate value") || !strings.Contains(stderr, "--proxied=false") {
@@ -322,9 +322,9 @@ func TestNonInteractiveFlagBeatsEnv(t *testing.T) {
 func TestPlatformValueErrorsAreUsageErrors(t *testing.T) {
 	_, cfgPath := setup(t, true)
 	for _, args := range [][]string{
-		{"cloudflare", "dev-mode", "example.com", "maybe"},
-		{"cloudflare", "ssl-mode", "example.com", "bogus"},
-		{"cloudflare", "cache", "purge", "example.com"},
+		{"cf", "dev-mode", "example.com", "maybe"},
+		{"cf", "ssl-mode", "example.com", "bogus"},
+		{"cf", "cache", "purge", "example.com"},
 		{"namecom", "domain", "autorenew", "example.com", "maybe"},
 		{"godaddy", "domain", "autorenew", "example.com", "maybe"},
 	} {

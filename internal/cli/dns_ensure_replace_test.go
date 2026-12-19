@@ -259,7 +259,7 @@ func TestDNSEnsureFailedCreateAfterReplace(t *testing.T) {
 		t.Fatalf("failure: exit %d, %v, calls %v", r.code, r.err, fc.calls)
 	}
 	for _, want := range []string{"the record it replaces was deleted before and is gone", "www.example.com A 203.0.113.1 ttl=300",
-		"restore it with: polyctl dns add example.com www A 203.0.113.1 --ttl 300 --platform cloudflare --profile a"} {
+		"restore it with: polyctl dns add example.com www A 203.0.113.1 --ttl 300 --platform cf --profile a"} {
 		if !strings.Contains(r.err.Error(), want) {
 			t.Errorf("error %q lacks %q", r.err, want)
 		}
@@ -269,7 +269,7 @@ func TestDNSEnsureFailedCreateAfterReplace(t *testing.T) {
 	}
 	// The command it prints restores the record.
 	fc.failCreate = ""
-	if _, stderr, err := run(t, cfgPath, "dns", "add", "example.com", "www", "A", "203.0.113.1", "--ttl", "300", "--platform", "cloudflare", "--profile", "a"); err != nil {
+	if _, stderr, err := run(t, cfgPath, "dns", "add", "example.com", "www", "A", "203.0.113.1", "--ttl", "300", "--platform", "cf", "--profile", "a"); err != nil {
 		t.Fatalf("restore: %v (%s)", err, stderr)
 	}
 	if rs := fc.records["z1"]; len(rs) != 1 || rs[0].Value != "203.0.113.1" || rs[0].TTL != 300 {
@@ -281,7 +281,7 @@ func TestDNSEnsureFailedCreateAfterReplace(t *testing.T) {
 	_, cfgPath, fc = ensureZone(t, platform.Record{ID: "t9", ZoneID: "z1", Name: "foo.dev.example.com", Type: "TXT", Value: "hello", TTL: 300})
 	fc.failCreate = "foo.dev.example.com"
 	r = runFlow(t, context.Background(), cfgPath, nil, strings.NewReader(""), "dns", "ensure", "example.com", "foo.dev.example.com", "A", "192.0.2.1", "--yes")
-	const restore = "polyctl dns add example.com foo.dev.example.com TXT hello --ttl 300 --platform cloudflare --profile a"
+	const restore = "polyctl dns add example.com foo.dev.example.com TXT hello --ttl 300 --platform cf --profile a"
 	if r.code != ExitError || !strings.Contains(r.err.Error(), "restore it with: "+restore) {
 		t.Fatalf("foo.dev: exit %d, %v", r.code, r.err)
 	}

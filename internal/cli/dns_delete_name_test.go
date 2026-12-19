@@ -174,7 +174,7 @@ func TestRecordTargetMissingZoneNamed(t *testing.T) {
 	}{
 		{[]string{"dns", "delete", "--all", "--yes"}, "<domain> is required: usage: polyctl dns delete <domain> <name>"},
 		{[]string{"dns", "delete", "--id", "abc", "--yes"}, "<domain> is required: usage: polyctl dns delete <domain> <name>"},
-		{[]string{"cloudflare", "dns", "update", "--id", "abc", "--value", "192.0.2.1"}, "<zone> is required: usage: polyctl cloudflare dns update <zone> <name>"},
+		{[]string{"cf", "dns", "update", "--id", "abc", "--value", "192.0.2.1"}, "<zone> is required: usage: polyctl cf dns update <zone> <name>"},
 		{[]string{"dns", "delete", "example.com", "--yes"}, "a record, --id <record-id> or --all is required"},
 	} {
 		_, _, err := run(t, cfgPath, c.args...)

@@ -77,15 +77,15 @@ func TestGuessProvider(t *testing.T) {
 		want    string
 		vendors []string
 	}{
-		{[]string{"alice.ns.cloudflare.com", "bob.ns.cloudflare.com"}, "cloudflare", nil},
-		{[]string{"a.foundationdns.com", "b.foundationdns.net", "c.foundationdns.org"}, "cloudflare", nil},
-		{[]string{"ns3.cloudflare.com"}, "cloudflare", nil},
+		{[]string{"alice.ns.cloudflare.com", "bob.ns.cloudflare.com"}, "cf", nil},
+		{[]string{"a.foundationdns.com", "b.foundationdns.net", "c.foundationdns.org"}, "cf", nil},
+		{[]string{"ns3.cloudflare.com"}, "cf", nil},
 		{[]string{"ns1.alidns.com", "ns2.alidns.com"}, "aliyun", nil},
 		{[]string{"dns1.hichina.com"}, "aliyun", nil},
 		{[]string{"ns-1.awsdns-01.org", "ns-2.awsdns-02.co.uk"}, "aws", nil},
 		{[]string{"ns-cloud-a1.googledomains.com."}, "gcp", nil},
-		{[]string{"alice.ns.cloudflare.com", "ns1.alidns.com"}, "mixed", []string{"aliyun", "cloudflare"}},
-		{[]string{"alice.ns.cloudflare.com", "ns1.example.net"}, "cloudflare", nil},
+		{[]string{"alice.ns.cloudflare.com", "ns1.alidns.com"}, "mixed", []string{"aliyun", "cf"}},
+		{[]string{"alice.ns.cloudflare.com", "ns1.example.net"}, "cf", nil},
 		{[]string{"ns1.example.net"}, "unknown", nil},
 		{nil, "unknown", nil},
 	}

@@ -78,7 +78,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if strings.Contains(string(raw), "secret") {
 		t.Errorf("config must not contain secrets or a legacy_secret mark:\n%s", raw)
 	}
-	for _, want := range []string{"\n    work:\n        platforms:\n", "\n            cloudflare:\n", "\n            namecom:\n"} {
+	for _, want := range []string{"\n    work:\n        platforms:\n", "\n            cf:\n", "\n            namecom:\n"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("saved config lacks %q:\n%s", want, raw)
 		}
@@ -118,13 +118,13 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	cf := work.Platforms[platform.Cloudflare]
 	if cf == nil || cf.CredentialBackend != "file" || cf.LegacySecret {
-		t.Fatalf("work/cloudflare = %+v", cf)
+		t.Fatalf("work/cf = %+v", cf)
 	}
 	if !reflect.DeepEqual(cf.Metadata, map[string]string{"account": "acc-1", "email": "me@example.com"}) {
-		t.Errorf("work/cloudflare metadata = %v", cf.Metadata)
+		t.Errorf("work/cf metadata = %v", cf.Metadata)
 	}
 	if !cf.CreatedAt.Equal(created) || !cf.UpdatedAt.Equal(created) {
-		t.Errorf("work/cloudflare timestamps = %v / %v, want %v", cf.CreatedAt, cf.UpdatedAt, created)
+		t.Errorf("work/cf timestamps = %v / %v, want %v", cf.CreatedAt, cf.UpdatedAt, created)
 	}
 	nc := work.Platforms[platform.NameCom]
 	if nc == nil || nc.CredentialBackend != "keyring" || nc.LegacySecret {
@@ -194,7 +194,7 @@ func TestLoadLegacyLayout(t *testing.T) {
 		t.Error("converted account must be marked LegacySecret")
 	}
 	if a.CredentialBackend != "keyring" || !reflect.DeepEqual(a.Metadata, map[string]string{"account": "acc-1"}) {
-		t.Errorf("cf/cloudflare = %+v", a)
+		t.Errorf("cf/cf = %+v", a)
 	}
 	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	updated := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
@@ -222,7 +222,7 @@ func TestLoadLegacyLayout(t *testing.T) {
 	if strings.Contains(out, "platform:") {
 		t.Errorf("saved config still uses the legacy platform key:\n%s", out)
 	}
-	if !strings.Contains(out, "\n    cf:\n        platforms:\n            cloudflare:\n") {
+	if !strings.Contains(out, "\n    cf:\n        platforms:\n            cf:\n") {
 		t.Errorf("saved config is not in the platforms layout:\n%s", out)
 	}
 	if n := strings.Count(out, "legacy_secret: true"); n != 2 {
@@ -266,7 +266,7 @@ func TestLoadCurrentLayoutIsNotLegacy(t *testing.T) {
 		t.Fatalf("PlatformIDs = %v", got)
 	}
 	if a := p.Platforms[platform.Cloudflare]; a.LegacySecret || a.Metadata["account"] != "acc-1" {
-		t.Errorf("acme/cloudflare = %+v", a)
+		t.Errorf("acme/cf = %+v", a)
 	}
 	// An account with nothing under it is an empty account, not nil.
 	if a := p.Platforms[platform.AWS]; a == nil || a.LegacySecret {
@@ -277,7 +277,7 @@ func TestLoadCurrentLayoutIsNotLegacy(t *testing.T) {
 func TestLoadRejectsUnknownPlatform(t *testing.T) {
 	cases := map[string]string{
 		"legacy":  "profiles:\n  p:\n    platform: nosuch\n",
-		"current": "profiles:\n  p:\n    platforms:\n      cloudflare: {}\n      nosuch: {}\n",
+		"current": "profiles:\n  p:\n    platforms:\n      cf: {}\n      nosuch: {}\n",
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -290,7 +290,7 @@ func TestLoadRejectsUnknownPlatform(t *testing.T) {
 }
 
 func TestLoadRejectsPlatformConfiguredTwice(t *testing.T) {
-	// "cf" is an alias of "cloudflare": both name the same account.
+	// "cloudflare" is the former name of "cf": both name the same account.
 	_, err := config.Load(writeConfig(t, "profiles:\n  p:\n    platforms:\n      cloudflare: {}\n      cf: {}\n"))
 	if err == nil || !strings.Contains(err.Error(), "configured twice") {
 		t.Fatalf("Load = %v, want configured twice error", err)
@@ -302,7 +302,7 @@ func TestLoadRejectsLegacyAndCurrentKeysTogether(t *testing.T) {
 	// with both keys would silently lose one of the two accounts.
 	cases := map[string]string{
 		"different platforms": "profiles:\n  p:\n    platform: cloudflare\n    platforms:\n      godaddy: {}\n",
-		"same platform":       "profiles:\n  p:\n    platform: cloudflare\n    platforms:\n      cloudflare: {}\n",
+		"same platform":       "profiles:\n  p:\n    platform: cloudflare\n    platforms:\n      cf: {}\n",
 		"empty platforms":     "profiles:\n  p:\n    platform: cloudflare\n    platforms: {}\n",
 		"second profile":      "profiles:\n  ok:\n    platforms:\n      aws: {}\n  p:\n    platforms:\n      godaddy: {}\n    platform: cf\n",
 	}
@@ -324,7 +324,7 @@ func TestLoadRejectsLegacyAndCurrentKeysTogether(t *testing.T) {
 		})
 	}
 	// Each key alone still loads.
-	for _, body := range []string{"profiles:\n  p:\n    platform: cloudflare\n", "profiles:\n  p:\n    platforms:\n      cloudflare: {}\n"} {
+	for _, body := range []string{"profiles:\n  p:\n    platform: cloudflare\n", "profiles:\n  p:\n    platforms:\n      cf: {}\n"} {
 		cfg, err := config.Load(writeConfig(t, body))
 		if err != nil || len(cfg.Profiles["p"].Platforms) != 1 || cfg.Profiles["p"].Platforms[platform.Cloudflare] == nil {
 			t.Errorf("Load(%q) = %v", body, err)
@@ -537,7 +537,7 @@ func TestProfilesForAndNames(t *testing.T) {
 		t.Errorf("ProfilesFor(namecom) = %v", got)
 	}
 	if got := cfg.ProfilesFor(platform.Cloudflare); !reflect.DeepEqual(got, []string{"cf", "zeta"}) {
-		t.Errorf("ProfilesFor(cloudflare) = %v", got)
+		t.Errorf("ProfilesFor(cf) = %v", got)
 	}
 	if got := cfg.ProfilesFor(platform.AWS); len(got) != 0 {
 		t.Errorf("ProfilesFor(aws) = %v, want none", got)
@@ -615,7 +615,7 @@ func TestAccountsAndPlatformIDsOrdering(t *testing.T) {
 	if got := cfg.Accounts("missing"); len(got) != 0 {
 		t.Errorf("Accounts(missing) = %v", got)
 	}
-	if got := all[4].String(); got != "zeta/cloudflare" {
+	if got := all[4].String(); got != "zeta/cf" {
 		t.Errorf("AccountRef.String() = %q", got)
 	}
 }

@@ -28,19 +28,19 @@ func TestNSEvaluateStatuses(t *testing.T) {
 		status    string
 		message   string
 	}{
-		{"ok", avail("godaddy", "acme", cf...), liveNS(cf...), []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusOK, "points to the hosted zone"},
-		{"ok in any case and order", avail("godaddy", "acme", "BOB.ns.cloudflare.com.", "alice.ns.cloudflare.com"), liveNS("bob.ns.cloudflare.com", "ALICE.NS.CLOUDFLARE.COM."), []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusOK, ""},
-		{"ok without registrar", NSView{NS: []string{}}, liveNS(cf...), []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusOK, ""},
-		{"partial overlap", avail("godaddy", "acme", cf...), liveNS(cf[0], old[0]), []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusPartial, "partly"},
-		{"live equals zone, registrar differs", avail("godaddy", "acme", old...), liveNS(cf...), []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusPartial, "registrar lists others"},
-		{"mismatch registrar not changed", avail("godaddy", "acme", old...), liveNS(old...), []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusMismatch, "set the nameservers at the registrar"},
-		{"mismatch cached", avail("godaddy", "acme", cf...), liveNS(old...), []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusMismatch, "cached"},
-		{"mismatch no registrar", NSView{NS: []string{}}, liveNS(old...), []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusMismatch, "set the nameservers"},
+		{"ok", avail("godaddy", "acme", cf...), liveNS(cf...), []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusOK, "points to the hosted zone"},
+		{"ok in any case and order", avail("godaddy", "acme", "BOB.ns.cloudflare.com.", "alice.ns.cloudflare.com"), liveNS("bob.ns.cloudflare.com", "ALICE.NS.CLOUDFLARE.COM."), []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusOK, ""},
+		{"ok without registrar", NSView{NS: []string{}}, liveNS(cf...), []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusOK, ""},
+		{"partial overlap", avail("godaddy", "acme", cf...), liveNS(cf[0], old[0]), []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusPartial, "partly"},
+		{"live equals zone, registrar differs", avail("godaddy", "acme", old...), liveNS(cf...), []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusPartial, "registrar lists others"},
+		{"mismatch registrar not changed", avail("godaddy", "acme", old...), liveNS(old...), []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusMismatch, "set the nameservers at the registrar"},
+		{"mismatch cached", avail("godaddy", "acme", cf...), liveNS(old...), []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusMismatch, "cached"},
+		{"mismatch no registrar", NSView{NS: []string{}}, liveNS(old...), []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusMismatch, "set the nameservers"},
 		{"no zone", avail("godaddy", "acme", old...), liveNS(old...), nil, false, nil, NSStatusNoZone, "no hosted zone"},
 		{"zone side failed", avail("godaddy", "acme", old...), liveNS(old...), nil, false, []error{errors.New("boom")}, NSStatusUnknown, "could not be read"},
-		{"no live", avail("godaddy", "acme", cf...), NSView{NS: []string{}, Result: platform.NSNXDomain, Available: true, Reason: "NXDOMAIN: x"}, []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusNoLive, "NXDOMAIN"},
+		{"no live", avail("godaddy", "acme", cf...), NSView{NS: []string{}, Result: platform.NSNXDomain, Available: true, Reason: "NXDOMAIN: x"}, []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusNoLive, "NXDOMAIN"},
 		{"no zone beats no live", avail("godaddy", "acme", cf...), NSView{NS: []string{}, Result: platform.NSServFail, Available: true, Reason: "SERVFAIL"}, nil, false, nil, NSStatusNoZone, ""},
-		{"live timed out", avail("godaddy", "acme", cf...), NSView{NS: []string{}, Result: platform.NSTimeout, Reason: "resolution timed out"}, []NSView{avail("cloudflare", "acme", cf...)}, false, nil, NSStatusUnknown, "timed out"},
+		{"live timed out", avail("godaddy", "acme", cf...), NSView{NS: []string{}, Result: platform.NSTimeout, Reason: "resolution timed out"}, []NSView{avail("cf", "acme", cf...)}, false, nil, NSStatusUnknown, "timed out"},
 		{"no zone flag", avail("godaddy", "acme", cf...), liveNS(cf...), nil, true, nil, NSStatusUnknown, "--no-zone"},
 	}
 	for _, c := range cases {
@@ -60,7 +60,7 @@ func TestNSEvaluateStatuses(t *testing.T) {
 func TestNSEvaluateMatchAndGuess(t *testing.T) {
 	cf := []string{"alice.ns.cloudflare.com", "bob.ns.cloudflare.com"}
 	old := []string{"ns1.old-dns.example", "ns2.old-dns.example"}
-	z := avail("cloudflare", "acme", cf...)
+	z := avail("cf", "acme", cf...)
 	z.Status = "pending"
 	r := &NSCheckResult{Registrar: avail("godaddy", "acme", old...), Live: liveNS(old...), Zones: []NSView{z}}
 	r.evaluate(false, nil)
@@ -79,7 +79,7 @@ func TestNSEvaluateMatchAndGuess(t *testing.T) {
 	}
 	r = &NSCheckResult{Live: liveNS("alice.ns.cloudflare.com", "ns1.alidns.com"), Zones: []NSView{}}
 	r.evaluate(false, nil)
-	if r.ProviderGuess != "mixed" || strings.Join(r.Providers, ",") != "aliyun,cloudflare" {
+	if r.ProviderGuess != "mixed" || strings.Join(r.Providers, ",") != "aliyun,cf" {
 		t.Errorf("mixed = %q %v", r.ProviderGuess, r.Providers)
 	}
 }
@@ -90,7 +90,7 @@ func TestNSBestZone(t *testing.T) {
 	cf := []string{"alice.ns.cloudflare.com", "bob.ns.cloudflare.com"}
 	ali := []string{"ns1.alidns.com", "ns2.alidns.com"}
 	old := []string{"ns1.old-dns.example", "ns2.old-dns.example"}
-	r := &NSCheckResult{Registrar: avail("godaddy", "acme", ali...), Live: liveNS(ali...), Zones: []NSView{avail("cloudflare", "acme", cf...), avail("aliyun", "acme", ali...)}}
+	r := &NSCheckResult{Registrar: avail("godaddy", "acme", ali...), Live: liveNS(ali...), Zones: []NSView{avail("cf", "acme", cf...), avail("aliyun", "acme", ali...)}}
 	r.evaluate(false, nil)
 	if r.Zone.Platform != "aliyun" || r.Status != NSStatusOK || r.Zones[0].LiveMatch != NSLiveNone || r.Zones[1].LiveMatch != NSLiveEqual {
 		t.Errorf("best = %+v, zones %+v, status %s", r.Zone, r.Zones, r.Status)
@@ -98,9 +98,9 @@ func TestNSBestZone(t *testing.T) {
 	// The registrar account's own zone mirrors the registration (old NS):
 	// the Cloudflare zone is the one compared, so the delegation is not
 	// reported as fine.
-	r = &NSCheckResult{Registrar: avail("godaddy", "acme", old...), Live: liveNS(old...), Zones: []NSView{avail("godaddy", "acme", old...), avail("cloudflare", "acme", cf...)}}
+	r = &NSCheckResult{Registrar: avail("godaddy", "acme", old...), Live: liveNS(old...), Zones: []NSView{avail("godaddy", "acme", old...), avail("cf", "acme", cf...)}}
 	r.evaluate(false, nil)
-	if r.Zone.Platform != "cloudflare" || r.Status != NSStatusMismatch || !r.Zones[0].MirrorsRegistrar {
+	if r.Zone.Platform != "cf" || r.Status != NSStatusMismatch || !r.Zones[0].MirrorsRegistrar {
 		t.Errorf("mirror = %+v, zones %+v, status %s", r.Zone, r.Zones, r.Status)
 	}
 	// Alone, a mirroring zone is still compared.

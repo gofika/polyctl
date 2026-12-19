@@ -134,7 +134,7 @@ func OverlapNS(a, b []string) bool {
 
 // Provider guesses of GuessProvider.
 const (
-	GuessCloudflare = "cloudflare"
+	GuessCloudflare = "cf"
 	GuessAliyun     = "aliyun"
 	GuessAWS        = "aws"
 	GuessGCP        = "gcp"
@@ -172,7 +172,7 @@ func nsVendor(ns string) string {
 	return ""
 }
 
-// GuessProvider names the DNS host the nameservers belong to: cloudflare,
+// GuessProvider names the DNS host the nameservers belong to: cf,
 // aliyun, aws or gcp; mixed when they belong to several (the vendors are
 // returned as the second value, sorted); unknown when none is recognized.
 // It is a hint only: whether a delegation is in place is decided by

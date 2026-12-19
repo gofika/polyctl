@@ -308,7 +308,7 @@ func (c *Client) enabledAccounts(ctx context.Context) ([]string, error) {
 	}
 	accounts, err := c.api.listAccounts(ctx)
 	if err != nil && !notPermitted(err) {
-		return nil, fmt.Errorf("list the accounts of cloudflare/%s: %w", c.profile.Name, err)
+		return nil, fmt.Errorf("list the accounts of cf/%s: %w", c.profile.Name, err)
 	}
 	c.keepNames(ctx, accounts)
 	var ids []string
@@ -326,9 +326,9 @@ func (c *Client) enabledAccounts(ctx context.Context) ([]string, error) {
 	case def != "":
 		ids = []string{def}
 	case err != nil:
-		return nil, fmt.Errorf("cloudflare profile %q cannot list its accounts (name one with --account <id>): %w", c.profile.Name, err)
+		return nil, fmt.Errorf("cf profile %q cannot list its accounts (name one with --account <id>): %w", c.profile.Name, err)
 	default:
-		return nil, fmt.Errorf("%w: cloudflare profile %q sees no account", platform.ErrNotFound, c.profile.Name)
+		return nil, fmt.Errorf("%w: cf profile %q sees no account", platform.ErrNotFound, c.profile.Name)
 	}
 	if c.memo != nil {
 		c.memo.mu.Lock()
@@ -388,7 +388,7 @@ func (c *Client) eachAccount(ctx context.Context, ids []string, fn func(ctx cont
 				first = err
 			}
 			if id != "" {
-				err = fmt.Errorf("%w (if the account is not to be used any more: polyctl cloudflare account disable %s --profile %s)", err, id, c.profile.Name)
+				err = fmt.Errorf("%w (if the account is not to be used any more: polyctl cf account disable %s --profile %s)", err, id, c.profile.Name)
 			}
 			failures = append(failures, platform.RegionError{Region: id, Tree: true, Err: err})
 			continue

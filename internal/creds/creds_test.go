@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/gofika/polyctl/internal/creds"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/zalando/go-keyring"
 )
 
@@ -97,14 +98,19 @@ func TestKeyringAdopt(t *testing.T) {
 }
 
 func TestKey(t *testing.T) {
-	if got := creds.Key("acme", "cloudflare"); got != "acme/cloudflare" {
-		t.Errorf("Key = %q, want acme/cloudflare", got)
+	if got := creds.Key("acme", "aws"); got != "acme/aws" {
+		t.Errorf("Key = %q, want acme/aws", got)
 	}
 	// Keys of one profile differ per platform and never equal the bare
 	// profile name used by the legacy layout.
-	a, b := creds.Key("acme", "cloudflare"), creds.Key("acme", "aws")
+	a, b := creds.Key("acme", "cf"), creds.Key("acme", "aws")
 	if a == b || a == "acme" || b == "acme" {
 		t.Errorf("keys collide: %q, %q", a, b)
+	}
+	// The logins of Cloudflare made up to polyctl 0.11 are stored under
+	// its former id, and stay there.
+	if got := creds.Key("acme", string(platform.Cloudflare)); got != "acme/cloudflare" {
+		t.Errorf("Key = %q, want acme/cloudflare", got)
 	}
 }
 
@@ -112,7 +118,7 @@ func TestKey(t *testing.T) {
 // kept under the bare profile name by the legacy layout.
 func TestFileStoreKeepsAccountsOfAProfileApart(t *testing.T) {
 	f := creds.NewFile(t.TempDir())
-	cf, aws := creds.Key("acme", "cloudflare"), creds.Key("acme", "aws")
+	cf, aws := creds.Key("acme", "cf"), creds.Key("acme", "aws")
 	if err := f.Set("acme", map[string]string{"token": "legacy"}); err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +412,7 @@ func TestFileStoreSerialisesWritersOnOnePath(t *testing.T) {
 			m := &creds.Multi{Primary: creds.NewFile(dir)}
 			for i := 0; i < rounds; i++ {
 				errs <- m.Locked(func() error {
-					key := creds.Key(bare(i), "cloudflare")
+					key := creds.Key(bare(i), "cf")
 					if _, err := m.Get(key); err == nil {
 						return m.Delete(bare(i))
 					}
@@ -430,7 +436,7 @@ func TestFileStoreSerialisesWritersOnOnePath(t *testing.T) {
 		}
 	}
 	for i := 0; i < rounds; i++ {
-		if s, err := seed.Get(creds.Key(bare(i), "cloudflare")); err != nil || s["token"] != bare(i) {
+		if s, err := seed.Get(creds.Key(bare(i), "cf")); err != nil || s["token"] != bare(i) {
 			t.Errorf("secret %d under the new key = %v, %v", i, s, err)
 		}
 		if _, err := seed.Get(bare(i)); !errors.Is(err, creds.ErrNotFound) {

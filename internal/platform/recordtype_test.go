@@ -160,7 +160,7 @@ func TestCheckRecordTypesAndPriority(t *testing.T) {
 		{RecordCheck{Type: "SOA", Value: "x"}, ErrInvalidInput, "managed by the platform"},
 		{RecordCheck{Type: "FORWARD_URL", Value: "https://example.net"}, ErrInvalidInput, "not a DNS record type"},
 		{RecordCheck{Type: "URL", Value: "https://example.net"}, ErrInvalidInput, "redirect rule set"},
-		{RecordCheck{Platform: Cloudflare, Types: []string{"A", "TXT"}, Type: "SPF", Value: "x"}, ErrNotSupported, "cloudflare cannot write SPF records (it writes A TXT); write the SPF policy as a TXT record"},
+		{RecordCheck{Platform: Cloudflare, Types: []string{"A", "TXT"}, Type: "SPF", Value: "x"}, ErrNotSupported, "cf cannot write SPF records (it writes A TXT); write the SPF policy as a TXT record"},
 		{RecordCheck{Platform: NameCom, Types: []string{"ANAME"}, Type: "ALIAS", Value: "x.example"}, ErrNotSupported, "name.com calls this type ANAME"},
 		{RecordCheck{Platform: GCP, Types: []string{"ALIAS"}, Type: "ANAME", Value: "x.example"}, ErrNotSupported, "gcp calls this type ALIAS"},
 		{RecordCheck{Platform: Cloudflare, Types: []string{"CNAME"}, Type: "ALIAS", Value: "x.example"}, ErrNotSupported, "write a CNAME"},
@@ -266,7 +266,7 @@ func TestRecordTypesConflict(t *testing.T) {
 		t.Errorf("CNAME and TXT on aws = %v", err)
 	}
 	if _, err := NormalizeRecordSpecs("example.com", Cloudflare, []RecordSpec{{Name: "www", Type: "CNAME", Value: "a.example.net"}, {Name: "www", Type: "TXT", Value: "x"}}, nil, nil); err != nil {
-		t.Errorf("CNAME and TXT on cloudflare = %v", err)
+		t.Errorf("CNAME and TXT on cf = %v", err)
 	}
 }
 
