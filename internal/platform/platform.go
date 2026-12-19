@@ -31,6 +31,16 @@ const (
 // All lists every known platform in display order.
 var All = []ID{Cloudflare, NameCom, GoDaddy, AWS, GCP, Aliyun}
 
+// IDNames returns the id of every known platform, in display order, for the
+// message of a name that is none of them.
+func IDNames() []string {
+	out := make([]string, 0, len(All))
+	for _, id := range All {
+		out = append(out, string(id))
+	}
+	return out
+}
+
 // Parse resolves a user-supplied platform name (accepting common aliases).
 func Parse(s string) (ID, error) {
 	switch s {
@@ -47,7 +57,7 @@ func Parse(s string) (ID, error) {
 	case "godaddy", "gd":
 		return GoDaddy, nil
 	}
-	return "", fmt.Errorf("unknown platform %q (expected one of: cloudflare, namecom, godaddy, aws, gcp, aliyun)", s)
+	return "", fmt.Errorf("unknown platform %q (expected one of: %s)", s, strings.Join(IDNames(), ", "))
 }
 
 // ResourceType classifies entries in the local inventory.
