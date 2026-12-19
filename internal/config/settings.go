@@ -341,7 +341,7 @@ func validateDefaults(where string, d Defaults) error {
 	sort.Strings(names)
 	for _, p := range names {
 		if mustParse(p) != platform.ID(p) {
-			return fmt.Errorf("%s.%s: unknown platform (expected one of: cloudflare, namecom, godaddy, aws, gcp, aliyun)", where, p)
+			return fmt.Errorf("%s.%s: unknown platform (expected one of: %s)", where, p, strings.Join(platform.IDNames(), ", "))
 		}
 	}
 	if v, ok := lookup(d["cloudflare"], "ssl"); ok {

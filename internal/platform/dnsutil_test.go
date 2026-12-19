@@ -2,6 +2,7 @@ package platform_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/gofika/polyctl/internal/platform"
@@ -123,9 +124,14 @@ func TestAllHaveDisplayOrder(t *testing.T) {
 			t.Errorf("platform %q listed twice in All", id)
 		}
 		seen[id] = true
-		if _, err := platform.Parse(string(id)); err != nil {
-			t.Errorf("Parse(%q) failed for an ID in All: %v", id, err)
+		if got, err := platform.Parse(string(id)); err != nil || got != id {
+			t.Errorf("Parse(%q) = %q, %v for an ID in All", id, got, err)
 		}
+	}
+	// A name that is none of them is answered with every one of them.
+	_, err := platform.Parse("azure")
+	if want := "(expected one of: " + strings.Join(platform.IDNames(), ", ") + ")"; err == nil || !strings.HasSuffix(err.Error(), want) || len(platform.IDNames()) != len(platform.All) {
+		t.Errorf("Parse(azure) = %v, want it to end with %q", err, want)
 	}
 }
 
