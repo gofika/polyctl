@@ -114,3 +114,30 @@ func Nameservers(args []string) ([]string, error) {
 	}
 	return out, nil
 }
+
+// nameserverRange is how many nameservers platform p takes for a domain
+// registered there; hi is 0 where polyctl knows no upper limit, both are
+// where the platform is left to decide.
+func nameserverRange(p ID) (lo, hi int) {
+	switch p {
+	case GoDaddy:
+		return 2, 0
+	}
+	return 0, 0
+}
+
+// CheckNameservers refuses (exit code 2) a list of nameservers platform p
+// does not take for a domain registered there, before any request. A
+// nameserver given twice counts once.
+func CheckNameservers(p ID, ns []string) error {
+	lo, hi := nameserverRange(p)
+	n := len(NormalizeNS(ns))
+	if n >= lo && (hi == 0 || n <= hi) {
+		return nil
+	}
+	takes := fmt.Sprintf("at least %d", lo)
+	if hi > 0 {
+		takes = fmt.Sprintf("%d to %d", lo, hi)
+	}
+	return invalid("%s takes %s nameservers for a domain, not %d", platformName(p), takes, n)
+}

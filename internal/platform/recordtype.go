@@ -523,6 +523,15 @@ func checkPlatformValue(p ID, typ, v string) error {
 	return nil
 }
 
+// platformName is the name of p in a message about one of its own rules.
+func platformName(p ID) string {
+	switch p {
+	case GoDaddy:
+		return "GoDaddy"
+	}
+	return string(p)
+}
+
 // CheckRecordName checks fqdn, the name of a record of type typ in zone, as
 // platform p takes it, before any request: no CNAME at the zone apex where
 // the platform refuses one there (apexCNAME), and on GoDaddy, which keeps

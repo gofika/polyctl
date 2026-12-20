@@ -1,6 +1,8 @@
 package platform_test
 
 import (
+	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -164,6 +166,37 @@ func TestTTLLabel(t *testing.T) {
 	for _, c := range cases {
 		if got := platform.TTLLabel(c.p, c.r); got != c.want {
 			t.Errorf("TTLLabel(%s, ttl=%d, extra=%v) = %q, want %q", c.p, c.r.TTL, c.r.Extra, got, c.want)
+		}
+	}
+}
+
+// How many nameservers a domain takes is a rule of its registrar, checked
+// before any request; a nameserver given twice counts once.
+func TestCheckNameservers(t *testing.T) {
+	hosts := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("ns%d.example.net", i+1)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		p    platform.ID
+		ns   []string
+		want string
+	}{
+		{platform.GoDaddy, hosts(1), "GoDaddy takes at least 2 nameservers for a domain, not 1"},
+		{platform.GoDaddy, []string{"ns1.example.net", "NS1.Example.net."}, "GoDaddy takes at least 2 nameservers for a domain, not 1"},
+		{platform.GoDaddy, hosts(2), ""},
+		{platform.GoDaddy, hosts(13), ""},
+		// Elsewhere the platform decides.
+		{platform.NameCom, hosts(1), ""},
+		{platform.AWS, hosts(13), ""},
+		{platform.Aliyun, hosts(1), ""},
+	} {
+		err := platform.CheckNameservers(c.p, c.ns)
+		if c.want == "" && err != nil || c.want != "" && (!errors.Is(err, platform.ErrInvalidInput) || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("CheckNameservers(%s, %v) = %v, want %q", c.p, c.ns, err, c.want)
 		}
 	}
 }

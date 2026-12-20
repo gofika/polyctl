@@ -430,8 +430,8 @@ func TestRegistrarOperations(t *testing.T) {
 	if err := c.SetNameservers(ctx, "example.com", []string{"NS1.new.", "ns2.new"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetNameservers(ctx, "example.com", []string{"only.one"}); err == nil {
-		t.Error("a single nameserver must be rejected")
+	if err := c.SetNameservers(ctx, "example.com", []string{"only.one", "Only.One."}); !errors.Is(err, platform.ErrInvalidInput) {
+		t.Errorf("a single nameserver must be refused: %v", err)
 	}
 	if err := c.SetLocked(ctx, "example.com", false); err != nil {
 		t.Fatal(err)

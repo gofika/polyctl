@@ -383,6 +383,9 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := platform.CheckNameservers(platform.GoDaddy, ns); err != nil {
+				return err
+			}
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}

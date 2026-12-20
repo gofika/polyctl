@@ -138,14 +138,14 @@ func (c *client) GetDomain(ctx context.Context, name string) (*platform.Domain, 
 
 // SetNameservers replaces the nameservers of a domain.
 func (c *client) SetNameservers(ctx context.Context, name string, ns []string) error {
+	if err := platform.CheckNameservers(platform.GoDaddy, ns); err != nil {
+		return err
+	}
 	var clean []string
 	for _, n := range ns {
 		if n = platform.NormalizeDomain(n); n != "" {
 			clean = append(clean, n)
 		}
-	}
-	if len(clean) < 2 {
-		return fmt.Errorf("at least two nameservers are required")
 	}
 	return c.api.patchDomain(ctx, platform.NormalizeDomain(name), domainPatch{NameServers: clean})
 }
