@@ -189,6 +189,10 @@ func TestCheckNameservers(t *testing.T) {
 		{platform.GoDaddy, []string{"ns1.example.net", "NS1.Example.net."}, "GoDaddy takes at least 2 nameservers for a domain, not 1"},
 		{platform.GoDaddy, hosts(2), ""},
 		{platform.GoDaddy, hosts(13), ""},
+		{platform.Spaceship, hosts(1), "Spaceship takes 2 to 12 nameservers for a domain, not 1"},
+		{platform.Spaceship, hosts(2), ""},
+		{platform.Spaceship, hosts(12), ""},
+		{platform.Spaceship, hosts(13), "Spaceship takes 2 to 12 nameservers for a domain, not 13"},
 		// Elsewhere the platform decides.
 		{platform.NameCom, hosts(1), ""},
 		{platform.AWS, hosts(13), ""},

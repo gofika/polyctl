@@ -163,6 +163,7 @@ func TestCheckRecordTypesAndPriority(t *testing.T) {
 		{RecordCheck{Platform: Cloudflare, Types: []string{"A", "TXT"}, Type: "SPF", Value: "x"}, ErrNotSupported, "cf cannot write SPF records (it writes A TXT); write the SPF policy as a TXT record"},
 		{RecordCheck{Platform: NameCom, Types: []string{"ANAME"}, Type: "ALIAS", Value: "x.example"}, ErrNotSupported, "name.com calls this type ANAME"},
 		{RecordCheck{Platform: GCP, Types: []string{"ALIAS"}, Type: "ANAME", Value: "x.example"}, ErrNotSupported, "gcp calls this type ALIAS"},
+		{RecordCheck{Platform: Spaceship, Types: []string{"ALIAS"}, Type: "ANAME", Value: "x.example"}, ErrNotSupported, "spaceship calls this type ALIAS"},
 		{RecordCheck{Platform: Cloudflare, Types: []string{"CNAME"}, Type: "ALIAS", Value: "x.example"}, ErrNotSupported, "write a CNAME"},
 		{RecordCheck{Platform: AWS, Types: []string{"A"}, Type: "ALIAS", Value: "x.example"}, ErrNotSupported, "alias target"},
 		// An unwritable type is reported before its value is looked at.
@@ -251,6 +252,9 @@ func TestRecordTypesConflict(t *testing.T) {
 		{GCP, "ALIAS", "TXT", false},
 		{AWS, "CNAME", "CNAME", false},
 		{AWS, "A", "TXT", false},
+		{Spaceship, "CNAME", "TXT", true},
+		{Spaceship, "NS", "CNAME", true},
+		{Spaceship, "NS", "TXT", false},
 	} {
 		if got := RecordTypesConflict(c.p, false, c.a, c.b); got != c.conflict {
 			t.Errorf("%s %s/%s = %v", c.p, c.a, c.b, got)
@@ -260,6 +264,17 @@ func TestRecordTypesConflict(t *testing.T) {
 	// beside them, but a CNAME does not.
 	if RecordTypesConflict(Aliyun, true, "NS", "TXT") || !RecordTypesConflict(Aliyun, true, "NS", "CNAME") || RecordTypesConflict(Cloudflare, true, "TXT", "NS") {
 		t.Error("apex NS conflicts")
+	}
+	// Spaceship takes a CNAME there too, beside the NS records alone.
+	for _, pair := range [][2]string{{"CNAME", "NS"}, {"NS", "CNAME"}} {
+		if RecordTypesConflict(Spaceship, true, pair[0], pair[1]) {
+			t.Errorf("%s beside %s at the apex of a Spaceship zone is a conflict", pair[0], pair[1])
+		}
+	}
+	for _, pair := range [][2]string{{"CNAME", "TXT"}, {"MX", "CNAME"}} {
+		if !RecordTypesConflict(Spaceship, true, pair[0], pair[1]) {
+			t.Errorf("%s beside %s at the apex of a Spaceship zone is no conflict", pair[0], pair[1])
+		}
 	}
 	// dns ensure refuses records of its input that cannot share a name.
 	if _, err := NormalizeRecordSpecs("example.com", AWS, []RecordSpec{{Name: "www", Type: "CNAME", Value: "a.example.net"}, {Name: "www", Type: "TXT", Value: "x"}}, nil, nil); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "cannot coexist with any other record") {
@@ -307,6 +322,104 @@ func TestCheckRecordApexTarget(t *testing.T) {
 	}
 	if _, err := NormalizeRecordSpecs("example.com", Cloudflare, []RecordSpec{{Name: "www", Type: "CNAME", Value: "@"}}, nil, nil); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("ensure on Cloudflare = %v", err)
+	}
+}
+
+// What Spaceship's API refuses although the value is valid for its type is
+// refused before any request, with the rule, and the values beside it pass.
+func TestCheckRecordSpaceshipValues(t *testing.T) {
+	hex := func(n int) string { return strings.Repeat("a", n) }
+	for _, c := range []struct{ typ, value, want string }{
+		{"AAAA", "::ffff:192.0.2.1", "no IPv4-mapped address"},
+		{"AAAA", "2001:db8::10", ""},
+		{"MX", "0 .", "no MX record without a mail host"},
+		{"MX", "0 mail.example.com", ""},
+		{"SRV", "0 0 443 .", "no SRV record without a target"},
+		{"SRV", "0 0 0 sip.example.com", "Spaceship takes an SRV port from 1 to 65535, not 0"},
+		{"SRV", "0 0 443 sip.example.com", ""},
+		{"CAA", `1 issue "letsencrypt.org"`, "the flags 0 and 128 only"},
+		{"CAA", `128 issue "letsencrypt.org"`, ""},
+		{"CAA", `0 issuemail "letsencrypt.org"`, "the tags issue, issuewild and iodef only"},
+		{"CAA", `0 issuewild ";"`, ""},
+		{"CAA", `0 issue ""`, "1 to 256 printable ASCII characters"},
+		{"CAA", `0 iodef "mailto:` + hex(249) + `"`, ""},
+		{"CAA", `0 iodef "mailto:` + hex(250) + `"`, "1 to 256 printable ASCII characters"},
+		{"TLSA", "3 1 0 " + hex(62), "at least 64 hex digits"},
+		{"TLSA", "3 1 0 " + hex(64), ""},
+		{"TLSA", "3 1 1 " + hex(64), ""},
+		{"TXT", `" "`, "no TXT record without text"},
+		{"TXT", `" a"`, ""},
+	} {
+		_, err := CheckRecord(RecordCheck{Platform: Spaceship, Types: KnownRecordTypes, Type: c.typ, Value: c.value})
+		if c.want == "" && err != nil || c.want != "" && (!errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s %q on spaceship = %v, want %q", c.typ, c.value, err, c.want)
+		}
+		// The rules are Spaceship's own.
+		if _, err := CheckRecord(RecordCheck{Platform: Cloudflare, Types: KnownRecordTypes, Type: c.typ, Value: c.value}); err != nil {
+			t.Errorf("%s %q on cf = %v", c.typ, c.value, err)
+		}
+	}
+}
+
+// Spaceship keeps the first two labels of an SRV and a TLSA record in fields
+// of their own, and has its own rules at the zone apex.
+func TestCheckRecordNameSpaceship(t *testing.T) {
+	for _, c := range []struct{ name, typ, want string }{
+		{"_sip._tcp.example.com", "SRV", ""},
+		{"_sip._tcp.voice.example.com", "SRV", ""},
+		{"sip.example.com", "SRV", "an SRV record on Spaceship needs a name of the form _service._proto[.owner]"},
+		{"_sip.example.com", "SRV", "needs a name of the form _service._proto[.owner]"},
+		{"_443._tcp.www.example.com", "TLSA", ""},
+		{"*._tcp.example.com", "TLSA", ""},
+		{"_https._tcp.example.com", "TLSA", "a TLSA record on Spaceship needs a name of the form _port._proto[.owner]"},
+		{"_443.example.com", "TLSA", "needs a name of the form _port._proto[.owner]"},
+		{"example.com", "CNAME", ""},
+		{"example.com", "ALIAS", "write a CNAME"},
+		{"www.example.com", "ALIAS", ""},
+		{"example.com", "NS", "`polyctl domain ns set`"},
+		{"sub.example.com", "NS", ""},
+		{"example.com", "TXT", ""},
+	} {
+		err := CheckRecordName(Spaceship, "example.com", c.name, c.typ)
+		if c.want == "" && err != nil || c.want != "" && (!errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s %s on spaceship = %v, want %q", c.name, c.typ, err, c.want)
+		}
+	}
+	// GoDaddy does so for SRV records alone.
+	if err := CheckRecordName(GoDaddy, "example.com", "sip.example.com", "SRV"); err == nil || !strings.Contains(err.Error(), "an SRV record on GoDaddy needs a name of the form") {
+		t.Errorf("SRV on godaddy = %v", err)
+	}
+	if err := CheckRecordName(GoDaddy, "example.com", "www.example.com", "TLSA"); err != nil {
+		t.Errorf("TLSA on godaddy = %v", err)
+	}
+}
+
+func TestIsPortLabel(t *testing.T) {
+	for s, want := range map[string]bool{
+		"*": true, "_1": true, "_443": true, "_65535": true,
+		"": false, "_": false, "443": false, "_0": false, "_0443": false, "_65536": false, "_https": false, "_-1": false, "_+1": false, "**": false,
+	} {
+		if got := IsPortLabel(s); got != want {
+			t.Errorf("IsPortLabel(%q) = %v", s, got)
+		}
+	}
+}
+
+// A TTL outside the range of the platform is refused; 0 is its default, and
+// a platform without a range known here decides itself.
+func TestCheckTTL(t *testing.T) {
+	for _, c := range []struct {
+		p   ID
+		ttl int
+		ok  bool
+	}{
+		{Spaceship, 0, true}, {Spaceship, 59, false}, {Spaceship, 60, true}, {Spaceship, 3600, true}, {Spaceship, 3601, false}, {Spaceship, -1, false},
+		{GoDaddy, 1, true}, {AWS, 86400, true}, {"", 86400, true},
+	} {
+		err := CheckTTL(c.p, c.ttl)
+		if (err == nil) != c.ok || err != nil && (!errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "which takes 60 to 3600 seconds")) {
+			t.Errorf("CheckTTL(%q, %d) = %v", c.p, c.ttl, err)
+		}
 	}
 }
 

@@ -229,6 +229,9 @@ Details: docs/commands.md#dns-add`,
 			} else if err := in.CheckType(t.Platform); err != nil {
 				return err
 			}
+			if err := platform.CheckTTL(t.Platform, ttl); err != nil {
+				return err
+			}
 			// A <domain> below its zone names the record (the former form
 			// `dns add www.example.com --type A --value ...`). The zone itself
 			// names none: the interactive flow asks, and the former form

@@ -122,6 +122,8 @@ func nameserverRange(p ID) (lo, hi int) {
 	switch p {
 	case GoDaddy:
 		return 2, 0
+	case Spaceship:
+		return 2, 12
 	}
 	return 0, 0
 }

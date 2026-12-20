@@ -26,6 +26,7 @@ const (
 	Cloudflare ID = "cf"
 	NameCom    ID = "namecom"
 	GoDaddy    ID = "godaddy"
+	Spaceship  ID = "spaceship"
 )
 
 // FormerCloudflare is the id Cloudflare had up to polyctl 0.11. Parse takes

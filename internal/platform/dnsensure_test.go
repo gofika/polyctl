@@ -755,9 +755,32 @@ func TestJoinTXT(t *testing.T) {
 	}
 }
 
+// The text of a TXT record survives the form the records of this package
+// have it in, quotes at its start and strings over 255 characters included.
+func TestTXTValue(t *testing.T) {
+	long := strings.Repeat("k", 300)
+	for text, want := range map[string]string{
+		"v=spf1 -all":          "v=spf1 -all",
+		`v=DMARC1; p="reject"`: `v=DMARC1; p="reject"`,
+		`"quoted" text`:        `"\"quoted\" text"`,
+		`"`:                    `"\""`,
+		"":                     "",
+		long:                   long,
+		`"` + long:             `"\"` + long[:254] + `" "` + long[254:] + `"`,
+	} {
+		got := TXTValue(text)
+		if got != want {
+			t.Errorf("TXTValue(%q) = %q, want %q", text, got, want)
+		}
+		if back := JoinTXT(got); back != text {
+			t.Errorf("JoinTXT(TXTValue(%q)) = %q", text, back)
+		}
+	}
+}
+
 // A CNAME at the zone apex is refused before anything is read or written on
-// a platform that does not take one there; Cloudflare (flattening) and
-// Alibaba Cloud take it.
+// a platform that does not take one there; Cloudflare (flattening), Alibaba
+// Cloud and Spaceship take it.
 func TestDNSEnsureApexCNAME(t *testing.T) {
 	zone := []Record{
 		{ID: "soa", Name: "example.com", Type: "SOA", Value: "ns1.example.net. admin.example.com. 1 7200 3600 86400 300"},
@@ -774,7 +797,7 @@ func TestDNSEnsureApexCNAME(t *testing.T) {
 	if _, err := NormalizeRecordSpecs("example.com", AWS, specs(t, "www:CNAME:target.example.net"), nil, nil); err != nil {
 		t.Errorf("a CNAME below the apex: %v", err)
 	}
-	for _, p := range []ID{Cloudflare, Aliyun} {
+	for _, p := range []ID{Cloudflare, Aliyun, Spaceship} {
 		if _, err := NormalizeRecordSpecs("example.com", p, specs(t, "@:CNAME:target.example.net"), nil, nil); err != nil {
 			t.Errorf("%s: %v", p, err)
 		}
@@ -806,7 +829,7 @@ func TestDNSEnsureApexNS(t *testing.T) {
 		{ID: "ns1", Name: "example.com", Type: "NS", Value: "ns1.example.net"},
 		{ID: "ns2", Name: "example.com", Type: "NS", Value: "ns2.example.net"},
 	}
-	for _, p := range []ID{Cloudflare, AWS, GCP, GoDaddy, NameCom, Aliyun} {
+	for _, p := range []ID{Cloudflare, AWS, GCP, GoDaddy, Spaceship, NameCom, Aliyun} {
 		m := &memDNS{recs: append([]Record(nil), zone...)}
 		r := ensure(t, m, p, true, false, "@:NS:ns9.other.net")
 		if !errors.Is(r.err, ErrInvalidInput) || !strings.Contains(r.err.Error(), "zone's own nameservers") || m.writes() != 0 {
@@ -845,6 +868,24 @@ func TestDNSEnsureGoDaddySRVLimits(t *testing.T) {
 	}
 	if _, err := CheckRecord(RecordCheck{Platform: GoDaddy, Types: []string{"SRV"}, Type: "SRV", Value: "10 5 0 sip.example.com", New: true}); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "not 0") {
 		t.Errorf("CheckRecord port 0 = %v", err)
+	}
+}
+
+// A TTL outside the range of the platform is refused before anything is
+// read, so a dry run refuses it as the run would.
+func TestDNSEnsureTTLRange(t *testing.T) {
+	for _, dry := range []bool{true, false} {
+		m := &memDNS{}
+		r := ensure(t, m, Spaceship, false, dry, "new:A:203.0.113.10", "www:A:203.0.113.10:7200")
+		if !errors.Is(r.err, ErrInvalidInput) || !strings.Contains(r.err.Error(), "ttl 7200 cannot be set on spaceship, which takes 60 to 3600 seconds") || m.writes() != 0 {
+			t.Errorf("dry=%v: %v, calls %v", dry, r.err, m.calls)
+		}
+	}
+	if r := ensure(t, &memDNS{}, Spaceship, false, false, "www:A:203.0.113.10:3600"); r.err != nil {
+		t.Errorf("ttl 3600: %v", r.err)
+	}
+	if r := ensure(t, &memDNS{}, AWS, false, false, "www:A:203.0.113.10:7200"); r.err != nil {
+		t.Errorf("ttl 7200 on aws: %v", r.err)
 	}
 }
 

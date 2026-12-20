@@ -149,6 +149,10 @@ func normalizeSpec(zone string, p ID, idx int, s RecordSpec, types []string, war
 		// The providers read a TTL of 0 as "platform default", so the
 		// record would never be found as desired.
 		return DesiredRecord{}, invalid("%s: ttl 0 cannot be set on %s; give a number of seconds, or leave the TTL out to keep it", d.label(), p)
+	case d.TTL != nil:
+		if err := checkTTL(p, *d.TTL); err != nil {
+			return DesiredRecord{}, invalid("%s: %v", d.label(), err)
+		}
 	}
 	if d.Value, err = normalizeValue(&d, s.Value, warn); err != nil {
 		return DesiredRecord{}, invalid("%s: %v", d.label(), err)
@@ -378,6 +382,20 @@ func JoinTXT(v string) string {
 		return v
 	}
 	return b.String()
+}
+
+// TXTValue is text, what a TXT record holds, as the value of a record of
+// this package, which JoinTXT turns back into text: as it is, or as quoted
+// strings when it starts with a quote itself and would be read as such.
+func TXTValue(text string) string {
+	if !strings.HasPrefix(text, `"`) {
+		return text
+	}
+	var out []string
+	for ; len(text) > txtString; text = text[txtString:] {
+		out = append(out, quoteZone(text[:txtString]))
+	}
+	return strings.Join(append(out, quoteZone(text)), " ")
 }
 
 func isDigits(s string) bool {

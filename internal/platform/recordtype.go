@@ -96,7 +96,8 @@ func RecordType(typ string) (RecordTypeInfo, bool) {
 }
 
 // pseudoTypes are platform features that look like record types: URL
-// forwarding (Alibaba Cloud, name.com, GoDaddy), redirects (Cloudflare).
+// forwarding (Alibaba Cloud, name.com, GoDaddy, Spaceship), redirects
+// (Cloudflare).
 // They are not DNS records and stay with the platform's own tools.
 var pseudoTypes = []string{"URL", "URL301", "URL302", "FORWARD", "FORWARD_URL", "FORWORD_URL", "REDIRECT", "REDIRECT_URL", "FRAME"}
 
@@ -217,7 +218,7 @@ func notWritable(p ID, typ string, types []string) error {
 		hint = "; write the SPF policy as a TXT record"
 	case p == NameCom && typ == "ALIAS":
 		hint = "; name.com calls this type ANAME"
-	case (p == GCP || p == Aliyun) && typ == "ANAME":
+	case (p == GCP || p == Aliyun || p == Spaceship) && typ == "ANAME":
 		hint = "; " + who + " calls this type ALIAS"
 	case p == Cloudflare && (typ == "ALIAS" || typ == "ANAME"):
 		hint = "; write a CNAME: Cloudflare flattens a CNAME at the zone apex"
@@ -321,11 +322,14 @@ func RecordFields(typ, value string) ([]string, error) {
 // stands alone (Cloudflare lets one sit beside records other than A, AAAA
 // and NS); NS below the apex delegates the name, which Cloudflare and
 // Alibaba Cloud then let hold nothing else but DS (the NS records of the
-// apex are the zone's own and sit beside anything but a CNAME); an ALIAS or
-// ANAME answers for A and AAAA. Two CNAMEs of one name are not a type
-// conflict but one too many, which the callers report themselves.
+// apex are the zone's own and sit beside anything but a CNAME, on Spaceship
+// beside a CNAME too); an ALIAS or ANAME answers for A and AAAA. Two CNAMEs
+// of one name are not a type conflict but one too many, which the callers
+// report themselves.
 func RecordTypesConflict(p ID, apex bool, a, b string) bool {
 	a, b = strings.ToUpper(a), strings.ToUpper(b)
+	// Spaceship takes a CNAME at the apex beside the zone's NS records.
+	ownNS := p == Spaceship && apex
 	conflict := func(x, y string) bool {
 		switch x {
 		case "CNAME":
@@ -335,12 +339,12 @@ func RecordTypesConflict(p ID, apex bool, a, b string) bool {
 			if p == Cloudflare {
 				return y == "A" || y == "AAAA" || y == "NS"
 			}
-			return true
+			return !ownNS || y != "NS"
 		case "NS":
 			if (p == Cloudflare || p == Aliyun) && !apex {
 				return y != "NS" && y != "DS"
 			}
-			return y == "CNAME"
+			return !ownNS && y == "CNAME"
 		case "ALIAS", "ANAME":
 			return y == "A" || y == "AAAA" || y == "CNAME"
 		}
@@ -512,13 +516,19 @@ func checkApexTarget(p ID, typ, v string) error {
 
 // checkPlatformValue refuses a value of type typ, in its normal form, that
 // platform p does not take although it is valid for the type: "@" for the
-// apex off GoDaddy (checkApexTarget), an SRV port of 0 on GoDaddy.
+// apex off GoDaddy (checkApexTarget), an SRV port of 0 on GoDaddy and
+// Spaceship, and the other values Spaceship refuses (checkSpaceshipValue).
 func checkPlatformValue(p ID, typ, v string) error {
 	if err := checkApexTarget(p, typ, v); err != nil {
 		return err
 	}
-	if f := strings.Fields(v); p == GoDaddy && typ == "SRV" && len(f) == 4 && f[2] == "0" {
-		return fmt.Errorf("value %q is not valid for type SRV on %s: GoDaddy takes an SRV port from 1 to 65535, not 0", v, p)
+	if f := strings.Fields(v); (p == GoDaddy || p == Spaceship) && typ == "SRV" && len(f) == 4 && f[2] == "0" {
+		return fmt.Errorf("value %q is not valid for type SRV on %s: %s takes an SRV port from 1 to 65535, not 0", v, p, platformName(p))
+	}
+	if p == Spaceship {
+		if why := checkSpaceshipValue(typ, v); why != "" {
+			return fmt.Errorf("value %q is not valid for type %s on %s: %s", v, typ, p, why)
+		}
 	}
 	return nil
 }
@@ -528,15 +538,96 @@ func platformName(p ID) string {
 	switch p {
 	case GoDaddy:
 		return "GoDaddy"
+	case Spaceship:
+		return "Spaceship"
 	}
 	return string(p)
 }
 
+// caaValueMax is the longest CAA value Spaceship takes, tlsaDataMin the
+// fewest hex digits of TLSA data.
+const (
+	caaValueMax = 256
+	tlsaDataMin = 64
+)
+
+// checkSpaceshipValue says why Spaceship's API does not take v, the normal
+// form of a value of type typ, "" when it does: an IPv4-mapped IPv6
+// address, an MX or SRV record without a host ("."), CAA flags, tags and
+// values outside those it knows, TLSA data shorter than a SHA-256 digest, a
+// TXT record of white space alone.
+func checkSpaceshipValue(typ, v string) string {
+	f, err := RecordFields(typ, v)
+	if err != nil {
+		return ""
+	}
+	switch typ {
+	case "AAAA":
+		if a, err := netip.ParseAddr(v); err == nil && a.Is4In6() {
+			return "Spaceship takes no IPv4-mapped address"
+		}
+	case "MX":
+		if f[0] == "." {
+			return "Spaceship takes no MX record without a mail host (.)"
+		}
+	case "SRV":
+		if f[3] == "." {
+			return "Spaceship takes no SRV record without a target (.)"
+		}
+	case "CAA":
+		switch {
+		case f[0] != "0" && f[0] != "128":
+			return "Spaceship takes the flags 0 and 128 only"
+		case !slices.Contains([]string{"issue", "issuewild", "iodef"}, f[1]):
+			return "Spaceship takes the tags issue, issuewild and iodef only"
+		case f[2] == "" || len(f[2]) > caaValueMax || strings.IndexFunc(f[2], func(r rune) bool { return r < ' ' || r > '~' }) >= 0:
+			return fmt.Sprintf("Spaceship takes 1 to %d printable ASCII characters after the tag", caaValueMax)
+		}
+	case "TLSA":
+		if len(f[3]) < tlsaDataMin {
+			return fmt.Sprintf("Spaceship takes certificate data of at least %d hex digits", tlsaDataMin)
+		}
+	case "TXT":
+		if strings.TrimSpace(f[0]) == "" {
+			return "Spaceship takes no TXT record without text"
+		}
+	}
+	return ""
+}
+
+// ttlRange is the range of TTLs, in seconds, platform p takes for a DNS
+// record; both are 0 where the platform is left to decide.
+func ttlRange(p ID) (lo, hi int) {
+	if p == Spaceship {
+		return 60, 3600
+	}
+	return 0, 0
+}
+
+// CheckTTL refuses (exit code 2) a TTL platform p does not take for a DNS
+// record, before any request. 0 stands for the default of the platform, as
+// --ttl 0 does.
+func CheckTTL(p ID, ttl int) error {
+	if err := checkTTL(p, ttl); err != nil {
+		return invalid("%v", err)
+	}
+	return nil
+}
+
+// checkTTL is CheckTTL, the error unwrapped.
+func checkTTL(p ID, ttl int) error {
+	if lo, hi := ttlRange(p); ttl != 0 && hi != 0 && (ttl < lo || ttl > hi) {
+		return fmt.Errorf("ttl %d cannot be set on %s, which takes %d to %d seconds", ttl, p, lo, hi)
+	}
+	return nil
+}
+
 // CheckRecordName checks fqdn, the name of a record of type typ in zone, as
-// platform p takes it, before any request: no CNAME at the zone apex where
-// the platform refuses one there (apexCNAME), and on GoDaddy, which keeps
-// the service and protocol of an SRV record in fields of their own, an SRV
-// name of the form _service._proto[.owner].
+// platform p takes it, before any request: at the zone apex no CNAME where
+// the platform refuses one there (apexCNAME), and on Spaceship no ALIAS and
+// no NS; and where the platform keeps the first two labels of a name in
+// fields of their own (an SRV record on GoDaddy, an SRV or TLSA record on
+// Spaceship), a name that has them (serviceName).
 func CheckRecordName(p ID, zone, fqdn, typ string) error {
 	if err := checkRecordName(p, NormalizeDomain(zone), NormalizeDomain(fqdn), strings.ToUpper(strings.TrimSpace(typ)), false); err != nil {
 		return invalid("%v", err)
@@ -548,18 +639,47 @@ func CheckRecordName(p ID, zone, fqdn, typ string) error {
 // upper case; skipped says the record is not written (proxySkipped), so the
 // apex does not refuse it.
 func checkRecordName(p ID, zone, fqdn, typ string, skipped bool) error {
-	if fqdn == zone && !skipped && typ == "CNAME" && !apexCNAME(p) {
-		return apexCNAMEError(p)
+	if fqdn == zone && !skipped {
+		switch {
+		case typ == "CNAME" && !apexCNAME(p):
+			return apexCNAMEError(p)
+		case typ == "ALIAS" && p == Spaceship:
+			return fmt.Errorf("%s stores an ALIAS at the zone apex as a CNAME: write a CNAME, which it takes there", p)
+		case typ == "NS" && p == Spaceship:
+			return fmt.Errorf("the NS records of the zone apex are the nameservers of the domain on %s: change them with `polyctl domain ns set`", p)
+		}
 	}
-	if p != GoDaddy || typ != "SRV" {
+	return serviceName(p, RelativeName(fqdn, zone), typ)
+}
+
+// serviceName refuses rel, the name of a record of type typ relative to its
+// zone, that lacks the two labels platform p keeps in fields of their own:
+// _service._proto of an SRV record on GoDaddy and Spaceship, _port._proto
+// (or *._proto) of a TLSA record on Spaceship.
+func serviceName(p ID, rel, typ string) error {
+	label := func(s string) bool { return len(s) > 1 && s[0] == '_' }
+	first, form := label, "_service._proto[.owner] (e.g. _sip._tcp)"
+	switch {
+	case typ == "SRV" && (p == GoDaddy || p == Spaceship):
+	case typ == "TLSA" && p == Spaceship:
+		first = IsPortLabel
+		form = "_port._proto[.owner] (e.g. _443._tcp)"
+	default:
 		return nil
 	}
-	rel := RelativeName(fqdn, zone)
 	l := strings.Split(rel, ".")
-	if len(l) < 2 || len(l[0]) < 2 || len(l[1]) < 2 || l[0][0] != '_' || l[1][0] != '_' {
-		return fmt.Errorf("name %q: an SRV record on GoDaddy needs a name of the form _service._proto[.owner] (e.g. _sip._tcp)", rel)
+	if len(l) < 2 || !first(l[0]) || !label(l[1]) {
+		return fmt.Errorf("name %q: %s %s record on %s needs a name of the form %s", rel, TypeArticle(typ), typ, platformName(p), form)
 	}
 	return nil
+}
+
+// IsPortLabel reports whether s is the port label of a record name: _443,
+// or * for every port.
+func IsPortLabel(s string) bool {
+	n, ok := strings.CutPrefix(s, "_")
+	port, err := strconv.ParseUint(n, 10, 16)
+	return s == "*" || ok && err == nil && port > 0 && n[0] != '0'
 }
 
 // TypeArticle is the indefinite article of a record type read out: "an MX",
@@ -631,10 +751,13 @@ func proxySkipped(p ID, typ string, proxied *bool) bool {
 }
 
 // apexCNAME reports whether platform p takes a CNAME at the zone apex:
-// Cloudflare flattens one, Alibaba Cloud takes one beside its records there.
-// Route 53, Cloud DNS, GoDaddy and name.com refuse it, as the apex holds the
-// zone's NS records. An unknown platform ("") is left to decide.
-func apexCNAME(p ID) bool { return p == "" || p == Cloudflare || p == Aliyun }
+// Cloudflare flattens one, Alibaba Cloud takes one beside its records there,
+// and so does Spaceship. Route 53, Cloud DNS, GoDaddy and name.com refuse
+// it, as the apex holds the zone's NS records. An unknown platform ("") is
+// left to decide.
+func apexCNAME(p ID) bool {
+	return p == "" || p == Cloudflare || p == Aliyun || p == Spaceship
+}
 
 // checkEnsureApex refuses NS at the zone apex, which dns ensure does not
 // write there: the zone's own nameservers, which dns ensure leaves alone as

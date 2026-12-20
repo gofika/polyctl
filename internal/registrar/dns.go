@@ -167,6 +167,9 @@ func (c *commands) prepare(cmd *cobra.Command, args []string, many bool, ttl int
 	if err != nil {
 		return nil, err
 	}
+	if err := platform.CheckTTL(c.ID, ttl); err != nil {
+		return nil, err
+	}
 	args, err = c.rt.DomainArg(cmd.Context(), args[:min(len(args), 1)], c.ID, platform.ResZone, nil)
 	if err != nil {
 		// The record cannot be created without a zone.
