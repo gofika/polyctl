@@ -1,5 +1,5 @@
 // Package httpx is a tiny JSON REST helper shared by providers that talk to
-// plain HTTP APIs (Cloudflare, name.com, GoDaddy).
+// plain HTTP APIs (Cloudflare, name.com, GoDaddy, Spaceship).
 package httpx
 
 import (
@@ -28,6 +28,9 @@ type Client struct {
 	Prepare func(r *http.Request)
 	// MaxRetries for 429/5xx responses.
 	MaxRetries int
+	// NoWait returns a 429 at once, whatever delay it announces: for a
+	// request whose answer can be had another way.
+	NoWait bool
 }
 
 // New returns a client with sane defaults. Do honours the Retry-After /
@@ -99,7 +102,7 @@ var idempotentMethods = map[string]bool{
 // retried after that delay, at most RateLimitMaxWait per wait and
 // rateLimitRetries waits per call, without using up MaxRetries; one without
 // a hint gets the short generic backoff. The function of WithWaitNotice is
-// told about a long wait before it starts.
+// told about a long wait before it starts. With NoWait a 429 is returned.
 func (c *Client) Do(ctx context.Context, method, path string, query url.Values, in, out any) error {
 	var body []byte
 	if in != nil {
@@ -161,7 +164,7 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 			lastErr = err
 			continue
 		}
-		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && idempotent) {
+		if (resp.StatusCode == http.StatusTooManyRequests && !c.NoWait) || (resp.StatusCode >= 500 && idempotent) {
 			lastErr = &Error{Status: resp.StatusCode, Method: method, URL: u, Body: string(rb), Header: resp.Header}
 			if resp.StatusCode == http.StatusTooManyRequests && hinted < rateLimitRetries {
 				if d := RetryDelay(resp.Header, time.Now()); d > 0 {

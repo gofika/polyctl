@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,6 +35,16 @@ func TestRetryDelay(t *testing.T) {
 	h.Set("RateLimit-Reset", "3")
 	if d := RetryDelay(h, now); d != 3*time.Second {
 		t.Errorf("fallback to RateLimit-Reset: %s", d)
+	}
+	// Spaceship's X-RateLimit-Reset is the Unix time of the end of the window.
+	h = http.Header{}
+	h.Set("X-RateLimit-Reset", strconv.FormatInt(now.Add(40*time.Second).Unix(), 10))
+	if d := RetryDelay(h, now); d != 40*time.Second {
+		t.Errorf("X-RateLimit-Reset as a time: %s", d)
+	}
+	h.Set("X-RateLimit-Reset", strconv.FormatInt(now.Add(-time.Minute).Unix(), 10))
+	if d := RetryDelay(h, now); d != time.Second {
+		t.Errorf("X-RateLimit-Reset in the past: %s", d)
 	}
 }
 
@@ -73,7 +84,27 @@ func TestWaitNotice(t *testing.T) {
 	}
 }
 
-// Every Client (Cloudflare, name.com, GoDaddy) waits for the Retry-After of
+// NoWait hands a 429 back at once, with its headers.
+func TestNoWait(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Retry-After", "300")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, nil)
+	c.NoWait = true
+	var he *Error
+	if err := c.Get(context.Background(), "/x", nil, nil); !errors.As(err, &he) || he.Status != http.StatusTooManyRequests || he.Header.Get("Retry-After") != "300" {
+		t.Errorf("Get = %v, want the 429", err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("%d requests, want 1", hits.Load())
+	}
+}
+
+// Every Client (Cloudflare, name.com, GoDaddy, Spaceship) waits for the Retry-After of
 // a 429 instead of giving up after its short generic backoff.
 func TestClientHonoursRetryAfter(t *testing.T) {
 	var hits atomic.Int32
