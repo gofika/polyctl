@@ -243,6 +243,8 @@ func TestStr(t *testing.T) {
 		{&n, "42"},
 		{[]string{"ns1", "ns2"}, "ns1,ns2"},
 		{[]string{}, ""},
+		{[]any{"ns1", "ns2"}, "ns1,ns2"},
+		{[]any{}, ""},
 		{7, "7"},
 		{3.5, "3.5"},
 		{false, "false"},

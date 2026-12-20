@@ -503,7 +503,7 @@ func KV(pairs ...string) Grid {
 	return g
 }
 
-// Str formats any scalar for a table cell.
+// Str formats a scalar, or a list of them, for a table cell.
 func Str(v any) string {
 	switch x := v.(type) {
 	case nil:
@@ -522,6 +522,13 @@ func Str(v any) string {
 		return fmt.Sprint(*x)
 	case []string:
 		return strings.Join(x, ",")
+	case []any:
+		// A list that was read back from the inventory.
+		cells := make([]string, len(x))
+		for i, e := range x {
+			cells[i] = Str(e)
+		}
+		return strings.Join(cells, ",")
 	default:
 		return fmt.Sprint(v)
 	}
