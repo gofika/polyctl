@@ -52,10 +52,10 @@ polyctl dns delete example.com www A
 - `<type>` is case-insensitive.
 - Each `<value>` is one argument: quote one that contains spaces (`"v=spf1 -all"`, `"10 mail.example.com"`). A value that starts with `-` goes after `--`: `polyctl dns ensure example.com note TXT -- -text`.
 - A record's data is its **value** everywhere: the `<value>` argument, the `VALUE` column and the `value` field of `-o json` / `-o yaml`. What one command prints can be passed to another.
-- A wrong number of record arguments is exit code 2, and the message shows the usage (`usage: polyctl dns add <domain> <name> <type> <value>`). On a terminal, `dns add` and `dns ensure` ask for what is left out, in the order zone, name, type, value: the record may stop after `<domain>`, `<name>` or `<type>`. The name is chosen from the names the zone already has, `@` for the apex, or typed in; the type from the types the platform writes at that name, the one the name already has preselected (a CNAME is left out at the apex on the platforms that refuse one there; with `--proxied` the types other than A, AAAA and CNAME, and with `--priority` the types without one; `dns ensure` also leaves out NS at the apex; GoDaddy offers SRV only at a `_service._proto` name). A `<type>` given is checked first: an unknown type is exit code 2, one the platform cannot write exit code 7, a `<name>` given that the command does not take (outside the zone, or a relative name ending in a top-level domain) exit code 2, and with both given, a name and type the command refuses together exit code 2, all before the zone is read; `dns ensure` proposes the current value of the record and asks for values until one is left empty. `dns delete` with only `<domain>` lists the records. The non-interactive flow asks nothing.
+- A wrong number of record arguments is exit code 2, and the message shows the usage (`usage: polyctl dns add <domain> <name> <type> <value>`). On a terminal, `dns add` and `dns ensure` ask for what is left out, in the order zone, name, type, value: the record may stop after `<domain>`, `<name>` or `<type>`. The name is chosen from the names the zone already has, `@` for the apex, or typed in; the type from the types the platform writes at that name, the one the name already has preselected (a CNAME is left out at the apex on the platforms that refuse one there; with `--proxied` the types other than A, AAAA and CNAME, and with `--priority` the types without one; `dns ensure` also leaves out NS at the apex; GoDaddy and Spaceship offer SRV only at a `_service._proto` name, and Spaceship TLSA only at a `_port._proto` one, and ALIAS and NS only below the apex). A `<type>` given is checked first: an unknown type is exit code 2, one the platform cannot write exit code 7, a `<name>` given that the command does not take (outside the zone, or a relative name ending in a top-level domain) exit code 2, and with both given, a name and type the command refuses together exit code 2, all before the zone is read; `dns ensure` proposes the current value of the record and asks for values until one is left empty. `dns delete` with only `<domain>` lists the records. The non-interactive flow asks nothing.
 - Former form (0.5.x): `dns add` and `dns delete` still read the record from `--name`, `--type` and `--value` (without `--name`, or with an empty one, the record name is `<domain>` itself: a `<domain>` below its zone names the record, and the zone itself is its apex; on a terminal, `dns add` asks for the name in that second case instead of writing to the apex; `dns delete` in a script then needs `--type`, `--id` or `--all`, exit code 2 otherwise). These flags are no longer listed in the help (`--type` of `dns delete` stays, for `--all`). A positional record together with one of them is exit code 2.
 - `polyctl dns set` was removed, use `polyctl dns ensure <domain> <name> <type> <value>`. `dns set` was keyed on name + type and left records of other types alone; `dns ensure` is the same on a name without records of other types, and on a name that holds one record of the type (it is updated in place, and records of other types beside it are left alone). It differs only on a name that holds records of other types and none of the type: with one, `dns ensure` now replaces it (deletes it, then creates the record: confirmed on a terminal, `--yes` in a script, exit code 2 without it); with several, it stops with exit code 5 in a script, also with `--yes`. To write a record beside such records, use `dns add`; to replace them, `dns delete` first. This also applies to 0.5.x `dns ensure -r` / `-f` runs, which created the record beside records of other types. `dns ensure` takes no `--name`, `--type` and `--value`, checks the type and the value before it writes, and prints a change report in place of the record.
-- `--ttl` of `dns add` is in seconds; `0` or no flag means the platform default. `--ttl` of `dns ensure` is described [below](#dns-ensure).
+- `--ttl` of `dns add` is in seconds; `0` or no flag means the platform default. Spaceship takes 60 to 3600, and another number is exit code 2 before any request, here and in `dns ensure`. `--ttl` of `dns ensure` is described [below](#dns-ensure).
 - In tables, special TTLs are shown by name: `auto` (Cloudflare automatic, `1` in the API), `alias` (Route 53 alias records) and `default` (a GoDaddy record written without `--ttl`). JSON and YAML keep the raw value.
 - `--proxied` is Cloudflare only. `--proxied` turns the proxy on, `--proxied=false` turns it off (the `=` is required). `--proxied` on a type other than A, AAAA or CNAME is exit code 2 before any request; `--proxied=false` is accepted on any type. Without it, `dns ensure` keeps the current setting of an existing record, and a new record gets Cloudflare's default. The `PROXIED` column appears for Cloudflare zones, when a listed record has a proxy setting.
 
@@ -66,42 +66,42 @@ Every command that writes a record (`dns add`, `dns ensure`, and the `create`, `
 - A type polyctl does not know is exit code 2, and the message lists the known types. `SOA` is managed by the platforms. URL forwarding (`URL`, `REDIRECT_URL`, `FORWARD_URL`, ...) and Route 53 alias targets are not record types: they stay with the platform's own tools (Cloudflare: `polyctl cf redirect rule set`), and the message says so.
 - A known type the platform does not write is exit code 7, and the message names the types it writes (`SPF` adds: write the policy as a TXT record; `ALIAS` / `ANAME` name the platform's own word for it).
 - An invalid value is exit code 2: the message says what is wrong and shows a valid value of the type.
-- A valid value is sent in a normal form: host names in lower case without the trailing dot (internationalized names in punycode), addresses canonical, hex in lower case, the value of CAA and the strings of NAPTR and URI quoted. Each platform gets it in the fields of its API (the components of Cloudflare's `data`, the priority field of name.com, the SRV fields of GoDaddy, the trailing dots Cloud DNS expects). Alibaba Cloud, GoDaddy and name.com take the text of a TXT record: a value written as quoted strings (`"v=DKIM1; k=rsa; " "p=MIIB..."`) reaches them unquoted and joined.
-- GoDaddy also takes `@` for the zone apex as the target of a CNAME, NS, MX or SRV record, as it lists its default `www CNAME @`; the other platforms refuse it (exit code 2) and take the zone's name. GoDaddy takes an SRV record with a port from 1 and a name of the form `_service._proto[.owner]`; anything else is refused before any request (exit code 2), also by a `--dry-run`.
+- A valid value is sent in a normal form: host names in lower case without the trailing dot (internationalized names in punycode), addresses canonical, hex in lower case, the value of CAA and the strings of NAPTR and URI quoted. Each platform gets it in the fields of its API (the components of Cloudflare's `data`, the priority field of name.com, the SRV fields of GoDaddy, the fields of every type of Spaceship, the trailing dots Cloud DNS expects). Alibaba Cloud, GoDaddy, name.com and Spaceship take the text of a TXT record: a value written as quoted strings (`"v=DKIM1; k=rsa; " "p=MIIB..."`) reaches them unquoted and joined.
+- GoDaddy also takes `@` for the zone apex as the target of a CNAME, NS, MX or SRV record, as it lists its default `www CNAME @`; the other platforms refuse it (exit code 2) and take the zone's name. GoDaddy takes an SRV record with a port from 1 and a name of the form `_service._proto[.owner]`; anything else is refused before any request (exit code 2), also by a `--dry-run`. What Spaceship does not take is refused in the same way: [Spaceship: DNS records](platforms/spaceship.md#dns-records).
 - The priority of an MX record goes in front of its value (`"10 mail.example.com"`) or in `--priority` / `priority`; a new MX record needs one. SRV, HTTPS, SVCB, URI and NAPTR carry theirs as a field of the value: `--priority` with them is exit code 2, and the message says which field it is. Other types take no priority.
-- Records that cannot share a name are refused: a CNAME beside any other record (on Cloudflare beside A, AAAA or NS records), NS below the zone apex beside anything but DS on Cloudflare and Alibaba Cloud, ALIAS / ANAME beside A, AAAA or CNAME records. `dns ensure` checks its records among themselves (against the zone it replaces or asks, see [What ensure changes](#what-ensure-changes)); `dns add` refuses them against the zone. A CNAME at the zone apex is refused before any request (exit code 2) on the platforms that do not take one there (Route 53, Cloud DNS, GoDaddy, name.com), as the apex holds the zone's NS records.
+- Records that cannot share a name are refused: a CNAME beside any other record (on Cloudflare beside A, AAAA or NS records), NS below the zone apex beside anything but DS on Cloudflare and Alibaba Cloud, ALIAS / ANAME beside A, AAAA or CNAME records. `dns ensure` checks its records among themselves (against the zone it replaces or asks, see [What ensure changes](#what-ensure-changes)); `dns add` refuses them against the zone. A CNAME at the zone apex is refused before any request (exit code 2) on the platforms that do not take one there (Route 53, Cloud DNS, GoDaddy, name.com), as the apex holds the zone's NS records. Cloudflare, Alibaba Cloud and Spaceship take one.
 
-| Type | Value | Example | Cloudflare | Route 53 | Cloud DNS | Alibaba Cloud | name.com | GoDaddy |
-|---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| `A` | IPv4 address | `203.0.113.10` | yes | yes | yes | yes | yes | yes |
-| `AAAA` | IPv6 address | `2001:db8::10` | yes | yes | yes | yes | yes | yes |
-| `CNAME` | host | `target.example.net` | yes | yes | yes | yes | yes | yes |
-| `ALIAS` | host | `target.example.net` | | | yes (apex only) | yes | | |
-| `ANAME` | host | `target.example.net` | | | | | yes | |
-| `MX` | `[<priority>] <host>` | `10 mail.example.com` | yes | yes | yes | yes | yes | yes |
-| `NS` | host | `ns1.example.net` | yes | yes | yes | yes | yes | yes |
-| `TXT` | text, or `"<string>" ["<string>"...]` of at most 255 bytes each | `"v=spf1 -all"` | yes | yes | yes | yes | yes | yes |
-| `SPF` | as TXT | `"v=spf1 -all"` | | yes | yes | | | |
-| `SRV` | `<priority> <weight> <port> <target>` | `10 5 5060 sip.example.com` | yes | yes | yes | yes | yes | yes |
-| `CAA` | `<flags> <tag> "<value>"` | `0 issue "letsencrypt.org"` | yes | yes | yes | yes | | yes |
-| `PTR` | host | `host.example.com` | yes | yes | yes | | | |
-| `NAPTR` | `<order> <preference> "<flags>" "<service>" "<regexp>" <replacement>` | `100 10 "S" "SIP+D2U" "" _sip._udp.example.com` | yes | yes | yes | | | |
-| `HTTPS` | `<priority> <target> [<key>=<value>...]` (priority 0: alias mode, no parameters) | `1 . alpn="h3,h2"` | yes | yes | yes | yes | | |
-| `SVCB` | as HTTPS | `1 svc.example.net port=8443` | yes | yes | yes | yes | | |
-| `TLSA` | `<usage> <selector> <matching-type> <hex data>` | `3 1 1 <64 hex digits>` | yes | yes | yes | yes | | |
-| `SMIMEA` | as TLSA | `3 1 1 <64 hex digits>` | yes | | | | | |
-| `SSHFP` | `<algorithm> <fingerprint-type> <hex fingerprint>` | `4 2 <64 hex digits>` | yes | yes | yes | | | |
-| `DS` | `<key-tag> <algorithm> <digest-type> <hex digest>` | `12345 13 2 <64 hex digits>` | yes | yes | yes | | | |
-| `DNSKEY` | `<flags> 3 <algorithm> <base64 key>` | `257 3 13 mdss...GQ==` | yes | | yes | | | |
-| `CERT` | `<type> <key-tag> <algorithm> <base64 certificate>` (type a number or `PKIX`, `PGP`, ...) | `PKIX 0 0 MIIBszCC...` | yes | | | | | |
-| `URI` | `<priority> <weight> "<target URI>"` | `10 1 "https://www.example.com/"` | yes | | | | | |
-| `LOC` | `<d> [<m> [<s>]] N\|S <d> [<m> [<s>]] E\|W <altitude>[m] [<size>[m] [<hp>[m] [<vp>[m]]]]` | `52 22 23.000 N 4 53 32.000 E -2.00m` | yes | | | | | |
-| `OPENPGPKEY` | `<base64 key>` | `mDMEXEcE6RYJ...` | yes | | | | | |
-| `IPSECKEY` | `<precedence> <gateway-type> <algorithm> <gateway> [<base64 key>]` | `10 1 2 192.0.2.38 AQNR...` | | | yes | | | |
+| Type | Value | Example | Cloudflare | Route 53 | Cloud DNS | Alibaba Cloud | name.com | GoDaddy | Spaceship |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `A` | IPv4 address | `203.0.113.10` | yes | yes | yes | yes | yes | yes | yes |
+| `AAAA` | IPv6 address | `2001:db8::10` | yes | yes | yes | yes | yes | yes | yes |
+| `CNAME` | host | `target.example.net` | yes | yes | yes | yes | yes | yes | yes |
+| `ALIAS` | host | `target.example.net` | | | yes (apex only) | yes | | | yes (not at the apex) |
+| `ANAME` | host | `target.example.net` | | | | | yes | | |
+| `MX` | `[<priority>] <host>` | `10 mail.example.com` | yes | yes | yes | yes | yes | yes | yes |
+| `NS` | host | `ns1.example.net` | yes | yes | yes | yes | yes | yes | yes (not at the apex) |
+| `TXT` | text, or `"<string>" ["<string>"...]` of at most 255 bytes each | `"v=spf1 -all"` | yes | yes | yes | yes | yes | yes | yes |
+| `SPF` | as TXT | `"v=spf1 -all"` | | yes | yes | | | | |
+| `SRV` | `<priority> <weight> <port> <target>` | `10 5 5060 sip.example.com` | yes | yes | yes | yes | yes | yes | yes |
+| `CAA` | `<flags> <tag> "<value>"` | `0 issue "letsencrypt.org"` | yes | yes | yes | yes | | yes | yes |
+| `PTR` | host | `host.example.com` | yes | yes | yes | | | | yes |
+| `NAPTR` | `<order> <preference> "<flags>" "<service>" "<regexp>" <replacement>` | `100 10 "S" "SIP+D2U" "" _sip._udp.example.com` | yes | yes | yes | | | | |
+| `HTTPS` | `<priority> <target> [<key>=<value>...]` (priority 0: alias mode, no parameters) | `1 . alpn="h3,h2"` | yes | yes | yes | yes | | | yes |
+| `SVCB` | as HTTPS | `1 svc.example.net port=8443` | yes | yes | yes | yes | | | yes |
+| `TLSA` | `<usage> <selector> <matching-type> <hex data>` | `3 1 1 <64 hex digits>` | yes | yes | yes | yes | | | yes |
+| `SMIMEA` | as TLSA | `3 1 1 <64 hex digits>` | yes | | | | | | |
+| `SSHFP` | `<algorithm> <fingerprint-type> <hex fingerprint>` | `4 2 <64 hex digits>` | yes | yes | yes | | | | |
+| `DS` | `<key-tag> <algorithm> <digest-type> <hex digest>` | `12345 13 2 <64 hex digits>` | yes | yes | yes | | | | |
+| `DNSKEY` | `<flags> 3 <algorithm> <base64 key>` | `257 3 13 mdss...GQ==` | yes | | yes | | | | |
+| `CERT` | `<type> <key-tag> <algorithm> <base64 certificate>` (type a number or `PKIX`, `PGP`, ...) | `PKIX 0 0 MIIBszCC...` | yes | | | | | | |
+| `URI` | `<priority> <weight> "<target URI>"` | `10 1 "https://www.example.com/"` | yes | | | | | | |
+| `LOC` | `<d> [<m> [<s>]] N\|S <d> [<m> [<s>]] E\|W <altitude>[m] [<size>[m] [<hp>[m] [<vp>[m]]]]` | `52 22 23.000 N 4 53 32.000 E -2.00m` | yes | | | | | | |
+| `OPENPGPKEY` | `<base64 key>` | `mDMEXEcE6RYJ...` | yes | | | | | | |
+| `IPSECKEY` | `<precedence> <gateway-type> <algorithm> <gateway> [<base64 key>]` | `10 1 2 192.0.2.38 AQNR...` | | | yes | | | | |
 
 The hex data has the length its type calls for (TLSA / SMIMEA matching type 1: 64 digits, 2: 128; SSHFP fingerprint type 1: 40, 2: 64; DS digest type 1: 40, 2 and 3: 64, 4: 96). `polyctl dns --help` prints the types each platform writes and the value forms of MX, TXT, SRV, CAA and HTTPS from the checks themselves.
 - After a write, the inventory is updated, so the next `dns list` shows the change without `--refresh`.
-- A Cloudflare, name.com or GoDaddy request refused for its rate limit (HTTP 429) waits for the delay the platform announces (`Retry-After`, `RateLimit-Reset`; at most 2 minutes per wait, 3 waits per request) and is sent again, so a long `dns delete --all` or sync rides out the limit window instead of failing partway. A wait of 5 seconds or more is said on stderr before it starts.
+- A Cloudflare, name.com, GoDaddy or Spaceship request refused for its rate limit (HTTP 429) waits for the delay the platform announces (`Retry-After`, `RateLimit-Reset`; at most 2 minutes per wait, 3 waits per request) and is sent again, so a long `dns delete --all` or sync rides out the limit window instead of failing partway. A wait of 5 seconds or more is said on stderr before it starts.
 
 ### dns add
 
@@ -161,6 +161,7 @@ For each name it is given. The SOA and NS records of the zone apex are the zone'
 
 - Several records of one name and type in one run form a set: missing values are created, nothing is updated. Records of other types on the name follow the table, with the set in place of the one record.
 - A record of another type that belongs to another service of the platform (the CNAME of a Cloudflare R2 custom domain, which the DNS API cannot delete) is never replaced: the run stops before anything is written (exit code 1) and points at `dns add`, or at `dns delete`, which unbinds it. Nor is a record that the `polyctl dns add` command restoring it could not write again (a Route 53 alias record, a record of a Route 53 or Cloud DNS routing policy): change it with the platform's record commands, or delete it first.
+- A record the platform keeps for something else set up there, which its DNS API lists and does not change (on Spaceship the records of a URL redirect, say), is never changed, replaced or pruned: the run stops before anything is written (exit code 1). `dns delete` refuses such a record (exit code 7) and `dns delete --all` skips it.
 - Every name of a run is decided before anything is written: a `--file` with several names stops before the first write when one of them needs `--yes` or a terminal. A no or a cancel writes nothing (exit code 0). A `--dry-run` reports the `would delete` and `would create` rows of a replace, asks no confirmation and needs no `--yes`; a choice between several records is still asked on a terminal (exit code 5 in a script).
 
 ### dns delete
@@ -186,7 +187,7 @@ polyctl dns delete example.com --all --type TXT --dry-run
 - `--type` (repeatable or comma-separated, any case) limits it to those types across the zone. Without `--all`, `--type` takes a single type.
 - Cannot be combined with a positional record or `--id` (exit code 2).
 - Clears only the account the domain routes to. A zone held by several accounts is exit code 5 until `--profile` / `--platform` picks one.
-- Never deleted: the SOA and the NS records of the zone apex (reported `skipped`, also with `--type NS`). NS records below the apex (delegations) are deleted. The zone itself stays.
+- Never deleted: the SOA and the NS records of the zone apex, and the records the platform keeps for something else set up there ([What ensure changes](#what-ensure-changes)); they are reported `skipped`, also with `--type NS`. NS records below the apex (delegations) are deleted. The zone itself stays.
 - Records owned by another service (Cloudflare R2 custom domains) are removed by unbinding them; `--keep-bound` skips them instead.
 - Interactive: prints a summary per type and asks `delete N records in zone <domain> (y/N)`. Non-interactive: requires `--yes` (exit code 2 otherwise). `--dry-run` needs neither.
 - The zone is read live, so `--offline` is refused (exit code 6).
@@ -210,13 +211,13 @@ polyctl domain list  [--refresh]
 All take `--profile` and `--platform`.
 
 - **`domain info`** shows the registrar view (status, expiry, auto-renew, lock, privacy, nameservers) and the DNS zone that serves the domain with its nameservers. Either part may be missing if only one kind of account knows the domain. With `--platform`, a part held on another platform is mentioned on stderr.
-- **`domain ns get` / `ns set`** read and write the nameservers **at the registrar** (name.com, GoDaddy, Route 53 Domains, Alibaba Cloud Domains). `ns set` takes at least one nameserver, on GoDaddy at least two (fewer is exit code 2 before any request); each argument may be a comma-separated list. It asks no confirmation: `--dry-run` shows the change and makes none.
+- **`domain ns get` / `ns set`** read and write the nameservers **at the registrar** (name.com, GoDaddy, Spaceship, Route 53 Domains, Alibaba Cloud Domains). `ns set` takes at least one nameserver, on GoDaddy at least two and on Spaceship 2 to 12 (another number is exit code 2 before any request); each argument may be a comma-separated list. It asks no confirmation: `--dry-run` shows the change and makes none.
 
   ```sh
   polyctl domain ns set example.com ns1.example.net ns2.example.net
   ```
 
-  After a change, `ns set` re-indexes the zones of the registrar account (when the registrar also hosts DNS), so a GoDaddy or name.com zone that stops serving the domain no longer takes its routing. When that zone is gone, a note on stderr says so; the zones of other accounts are not re-indexed, so run `polyctl domain index` if the account now serving the domain was never indexed. A failed re-index is a warning; the nameserver change stands.
+  After a change, `ns set` re-indexes the zones of the registrar account (when the registrar also hosts DNS), so a GoDaddy, name.com or Spaceship zone that stops serving the domain no longer takes its routing. When that zone is gone, a note on stderr says so; the zones of other accounts are not re-indexed, so run `polyctl domain index` if the account now serving the domain was never indexed. A failed re-index is a warning; the nameserver change stands.
 
 - **`domain which`** lists every index entry for the domain and its parents: kind (`zone` or `domain`), profile, platform, account (as in `domain list`), resource id, index time. Use it when routing surprises you. With `--profile` / `--platform` the list is narrowed; no owner under the selection is exit code 4. Like routing, it first indexes the sets that were marked due (rule 5 below), or with `--refresh` every selected account (rule 4). When the index holds no entry, it indexes the accounts as routing does (rule 6 below), and never asks which owner: every owner is listed.
 - **`ACCOUNT`** (`account` in json and yaml) is the account of the platform that holds the entry, read from the local inventory and the login, never from the platform:
@@ -229,11 +230,12 @@ All take `--profile` and `--platform`.
   | Alibaba Cloud | the account id (of each zone, for a login made with the aliyun CLI) |
   | name.com | the username of the login |
   | GoDaddy | the credential of the login, `token <fingerprint>` or `key <start of the key>`: the API does not name the customer |
+  | Spaceship | the credential of the login, `key <start of the key>`, as on GoDaddy |
 
   It is `-` (`""` in json and yaml) when nothing stored says it:
 
   - An AWS zone or domain synced by an earlier version with access keys or a shared profile. `polyctl domain index`, `polyctl sync` or `--refresh` reads the account and stores it. A console login always knows its account. Once stored, the account stays when a later sync cannot read it.
-  - An Alibaba Cloud, name.com or GoDaddy login that stored no account. `polyctl auth login` for that platform stores it.
+  - An Alibaba Cloud, name.com, GoDaddy or Spaceship login that stored no account. `polyctl auth login` for that platform stores it.
 
   A missing account is never an error and is never fetched by `domain list` or `domain which` themselves.
 - **`domain index`** rebuilds the domain index from every domain-capable account (narrowed by `--profile` / `--platform`). **`domain list`** prints the index as it stands, a set marked due included (rule 5 below does not apply: nothing is looked up); `--refresh` re-indexes first. Its columns say where each domain is: `DOMAIN`, `PROFILE`, `PLATFORM`, `ACCOUNT`, `RESOURCE ID`, and `KIND` (`zone` or `domain`) when the list holds both kinds. They are shown whatever the rows share. An account that fails to sync during `--refresh` is a warning, the index is still printed as it stands, and the exit code is then 1, or 3 when every failure is a credential or permission one (as for `domain index`). An unknown `--profile` is exit code 4. A selection with no domain-capable account is not an error: empty output, a `nothing to do: ...` note, exit code 0.
@@ -427,7 +429,7 @@ Platform coverage:
 7. With `--offline` nothing is indexed, a set marked due included: its rows are used as they are, and an unknown domain is an error.
 8. An unknown `--profile`, or a `--profile` / `--platform` pair with no suitable account, is exit code 4.
 
-A registrar (name.com, GoDaddy) indexes a domain it holds as a zone only while it serves the domain's DNS: a domain whose nameservers point elsewhere (to Cloudflare, say), or a cancelled or expired GoDaddy domain, is not a second owner. The usual ambiguity is the same zone in two accounts, for example in the Cloudflare accounts of the profiles `acme` and `acme-old`; pass the flag the error names:
+A registrar (name.com, GoDaddy, Spaceship) indexes a domain it holds as a zone only while it serves the domain's DNS: a domain whose nameservers point elsewhere (to Cloudflare, say), a cancelled or expired GoDaddy domain, or an expired one that Spaceship has parked, is not a second owner. The usual ambiguity is the same zone in two accounts, for example in the Cloudflare accounts of the profiles `acme` and `acme-old`; pass the flag the error names:
 
 ```text
 $ polyctl dns list example.com
@@ -446,7 +448,7 @@ Registrar commands (`domain ns ...`) look the domain up as a `domain`, not a `zo
 
 ## Platform-specific commands
 
-Each platform has its own subtree: `cf` (Cloudflare; `cloudflare` is an alias), `namecom`, `godaddy`, `aws`, `gcp`, `aliyun`. The commands and flags of each are on its page: [Cloudflare](platforms/cf.md), [name.com](platforms/namecom.md), [GoDaddy](platforms/godaddy.md), [AWS](platforms/aws.md), [GCP](platforms/gcp.md), [Alibaba Cloud](platforms/aliyun.md).
+Each platform has its own subtree: `cf` (Cloudflare; `cloudflare` is an alias), `namecom`, `godaddy`, `spaceship`, `aws`, `gcp`, `aliyun`. The commands and flags of each are on its page: [Cloudflare](platforms/cf.md), [name.com](platforms/namecom.md), [GoDaddy](platforms/godaddy.md), [Spaceship](platforms/spaceship.md), [AWS](platforms/aws.md), [GCP](platforms/gcp.md), [Alibaba Cloud](platforms/aliyun.md).
 
 - **Account**: `--profile` (it must have an account on that platform, otherwise exit code 3) > the only profile that has one > [the rule of profiles](accounts.md#profiles): a list covers every profile (one table, and in JSON one array of rows, each with its `profile`), a command on something that exists goes to the profile holding it, a create or a change to one login asks or exits 5 with the candidates.
 - **Cache**: list commands honour `--refresh` / `--offline` as the neutral commands do; writes always go to the platform.
@@ -458,7 +460,7 @@ The same operation has the same verb and shape on every platform:
 | --- | --- |
 | Registrar groups | `list`, `get <domain>`, `ns get <domain>`, `ns set <domain> <nameserver>...` |
 | Records with an id (Cloudflare, name.com, Alibaba Cloud) | `create`, `update <zone> [<name> [<type> [<value>]]]`, `delete <zone> [<name> [<type> [<value>]]]` (`<domain>` on name.com and Alibaba Cloud): the record is found by name, `<type>` and `<value>` only tell records apart (on Alibaba Cloud also the line), and `--id <record-id>` names one exactly (the former `<zone> <record-id>` still works) |
-| Record sets by name and type (Route 53, Cloud DNS, GoDaddy) | `upsert` sets the whole record set. `delete <zone> [<name> [<type>]]` on Route 53 deletes a record set (`--set-identifier` tells routing-policy sets apart; there is no `--id`); `delete <zone> [<name> [<type> [<value>]]]` on Cloud DNS deletes a record set or one value of it; `delete <domain> [<name> [<type> [<value>]]]` on GoDaddy deletes records as the platforms with record ids do. `<type>` is needed only for a name with records of several types, and `--id` (Cloud DNS, GoDaddy) names one record exactly |
+| Record sets by name and type (Route 53, Cloud DNS, GoDaddy, Spaceship) | `upsert` sets the whole record set. `delete <zone> [<name> [<type>]]` on Route 53 deletes a record set (`--set-identifier` tells routing-policy sets apart; there is no `--id`); `delete <zone> [<name> [<type> [<value>]]]` on Cloud DNS deletes a record set or one value of it; `delete <domain> [<name> [<type> [<value>]]]` on GoDaddy and Spaceship deletes records as the platforms with record ids do. `<type>` is needed only for a name with records of several types, and `--id` (Cloud DNS, GoDaddy, Spaceship) names one record exactly |
 | Compute services | `<service> instance list\|start\|stop ...` |
 
 - **`create`** makes one new resource and fails when it exists. **`set` / `upsert`** set one object (the nameservers of a domain, a zone setting, a record set) and never create anything else.

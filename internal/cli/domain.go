@@ -310,11 +310,11 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 
 // reindexZonesAfterNSChange re-indexes the zones of the registrar account
 // whose nameservers ns set just changed. A registrar that also hosts DNS
-// (GoDaddy, name.com) lists a domain as a zone only while the domain uses
-// its nameservers, so its zone row may now be stale: left alone, it would
-// make the new DNS host's zone ambiguous or win the routing. When the
-// account no longer serves the domain's DNS, a note says how to index the
-// account that does.
+// (GoDaddy, name.com, Spaceship) lists a domain as a zone only while the
+// domain uses its nameservers, so its zone row may now be stale: left alone,
+// it would make the new DNS host's zone ambiguous or win the routing. When
+// the account no longer serves the domain's DNS, a note says how to index
+// the account that does.
 func reindexZonesAfterNSChange(ctx context.Context, rt *app.Runtime, t *app.Target) {
 	prov, err := platform.Get(t.Platform)
 	if err != nil || !platform.Supports(prov, platform.ResZone) {
@@ -554,8 +554,8 @@ and where each of them is: the profile, the platform, the account of
 the platform that holds it, and the id of the resource.
 
 ACCOUNT is the Cloudflare account, the Google Cloud project, the AWS or
-Alibaba Cloud account id, the name.com username, or for GoDaddy the
-credential of the login ("token 1a2b3c4d" or "key abcd1234").
+Alibaba Cloud account id, the name.com username, or for GoDaddy and
+Spaceship the credential of the login ("token 1a2b3c4d", "key abcd1234").
 
 ACCOUNT is "-" for an entry stored before polyctl recorded the account:
 run "polyctl domain index" or pass --refresh to read it.

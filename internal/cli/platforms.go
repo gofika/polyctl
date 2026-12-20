@@ -11,6 +11,7 @@ import (
 	"github.com/gofika/polyctl/internal/providers/gcp"
 	"github.com/gofika/polyctl/internal/providers/godaddy"
 	"github.com/gofika/polyctl/internal/providers/namecom"
+	"github.com/gofika/polyctl/internal/providers/spaceship"
 )
 
 // platformCommands mounts each platform's native command tree.
@@ -19,6 +20,7 @@ func platformCommands(rt *app.Runtime) []*cobra.Command {
 		cf.Command(rt),
 		namecom.Command(rt),
 		godaddy.Command(rt),
+		spaceship.Command(rt),
 		aws.Command(rt),
 		gcp.Command(rt),
 		aliyun.Command(rt),

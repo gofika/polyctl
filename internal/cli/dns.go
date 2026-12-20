@@ -845,8 +845,9 @@ func positionalSpecs(cmd *cobra.Command, rec *app.RecordInput, ttl string, prior
 }
 
 // rememberRecord upserts a written record into the inventory. Platforms
-// whose record ids encode the value (Route 53, Cloud DNS, GoDaddy) hand
-// back a new id after an update, so the row under the old id goes.
+// whose record ids encode the value (Route 53, Cloud DNS, GoDaddy,
+// Spaceship) hand back a new id after an update, so the row under the old
+// id goes.
 func rememberRecord(ctx context.Context, rt *app.Runtime, t *app.Target, oldID string, r platform.Record) {
 	db, err := rt.DB()
 	if err != nil {

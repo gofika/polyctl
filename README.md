@@ -1,12 +1,12 @@
 # polyctl
 
-`polyctl` is one command-line tool for the accounts small teams juggle: cloud platforms (AWS, GCP, Alibaba Cloud), CDN/DNS (Cloudflare) and domain registrars (name.com, GoDaddy).
+`polyctl` is one command-line tool for the accounts small teams juggle: cloud platforms (AWS, GCP, Alibaba Cloud), CDN/DNS (Cloudflare) and domain registrars (name.com, GoDaddy, Spaceship).
 
 Platform-neutral commands (`dns`, `domain`, `cert`, `find`) find the account that owns a domain or address and route the call there; platform-specific commands (`cf`, `aws`, ...) expose each platform's native features. What polyctl learns about your accounts is cached in a local SQLite inventory, so reads are fast and work offline.
 
 ## Features
 
-- Six platforms: Cloudflare, name.com, GoDaddy, AWS, GCP, Alibaba Cloud.
+- Seven platforms: Cloudflare, name.com, GoDaddy, Spaceship, AWS, GCP, Alibaba Cloud.
 - Profiles: one profile holds one account per platform a project uses; keep as many profiles as you have projects or customers. One GCP account covers every Google Cloud project its credentials see, one Cloudflare login every Cloudflare account, and one AWS login made with an AWS profile every AWS account the profiles of the shared AWS files (`~/.aws/config` and `~/.aws/credentials`, or the files `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` name) reach, and one Alibaba Cloud login made with the aliyun CLI every account the profiles of `~/.aliyun/config.json` reach: all of them are synced and searched unless disabled (`polyctl gcp project enable`, `polyctl cf account enable`, `polyctl aws account enable` and `polyctl aliyun account enable` choose which ones are enabled). None is a default: a new resource goes where `--project` / `--account` says, else to the only enabled one, and with several a terminal lists them while a script gets exit code 5.
 - Secrets in the OS keyring (macOS Keychain, Windows Credential Manager, Secret Service), falling back to a `0600` file; `config.yaml` never holds a secret.
 - Domain routing: `polyctl dns list example.com` picks the right zone and account. A domain found in two accounts is reported, not guessed; `--profile` and `--platform` pick one (two Cloudflare accounts of one login: `--account` of the `cf` commands).
@@ -151,6 +151,7 @@ Status lines go to stderr and results to stdout, so `polyctl dns list example.co
 | [Cloudflare](docs/platforms/cf.md) | Cloudflare commands and token permissions |
 | [name.com](docs/platforms/namecom.md) | name.com commands and API access |
 | [GoDaddy](docs/platforms/godaddy.md) | GoDaddy commands and API access |
+| [Spaceship](docs/platforms/spaceship.md) | Spaceship commands and API key scopes |
 | [AWS](docs/platforms/aws.md) | AWS commands and IAM permissions |
 | [GCP](docs/platforms/gcp.md) | Google Cloud commands and roles |
 | [Alibaba Cloud](docs/platforms/aliyun.md) | Alibaba Cloud commands and RAM permissions |

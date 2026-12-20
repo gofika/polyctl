@@ -10,6 +10,7 @@ How to log in to each platform and organise accounts into profiles.
   - [Cloudflare](#cloudflare)
   - [name.com](#namecom)
   - [GoDaddy](#godaddy)
+  - [Spaceship](#spaceship)
   - [AWS](#aws)
   - [GCP](#gcp)
   - [Alibaba Cloud](#alibaba-cloud)
@@ -35,7 +36,7 @@ No profile is the current one. A platform command finds its profile this way:
 - With several, by kind of command:
   - A list (`polyctl cf zone list`, `polyctl aws ec2 key-pair list`, ...) covers each of them and prints one result: the rows of every profile, by profile, each row carrying its profile. In JSON and YAML it is one array of rows, each with a `"profile"` field, whatever the number of profiles covered (one with `--profile`), so a script written for one profile keeps working when a second one is added. A table is one table, with a `PROFILE` column when the rows are of several profiles; the heading on stderr joins what each profile says with `; ` (`2 zones via cf/acme, account Acme; 1 zone via cf/beta, account Beta`). A profile that fails is a warning while another one answers; leaving a question or Ctrl-C ends the list and prints nothing. With `--account`, a Cloudflare, AWS or Alibaba Cloud list covers the profiles that know that account (every profile when none does).
   - A command on something that exists goes to the profile that holds it: the one whose local inventory holds it (a domain, a zone and its records, an instance, a security group, a load balancer, ...). A GCP firewall rule, network or SSL certificate, an AWS or Alibaba Cloud security group, an AWS target group, an Alibaba Cloud VPC, vSwitch, ALB server group, ACL or listener, an AWS or Alibaba Cloud instance or load balancer named with `--region`, an AWS volume id with `--region`, the key pair of an AWS `key-pair ensure`, the certificate of an AWS `acm certificate request` or `import`, and the stored login of a Windows instance that no inventory holds are looked up in every profile (found nowhere: exit code 4). Several holders are a list on a terminal and exit code 5 in scripts. A login, account or project that cannot be read (its credentials are gone, a permission is missing) is a warning while another one holds the thing; when none does, the command cannot tell where it is and ends with the error of that login (its exit code, not 4). A pick on a terminal offers what the other logins hold in the same way. With one login, its error is the answer. Anything else no inventory holds is treated as below. An `ensure` of something one profile holds works there; of something no profile holds, it is a create.
-  - A command whose answer belongs to no account (`godaddy domain check`, `namecom domain check`, `aliyun ecs image latest`) uses any profile: the first, else the next when its credentials are refused.
+  - A command whose answer belongs to no account (`godaddy domain check`, `namecom domain check`, `spaceship domain check`, `aliyun ecs image latest`) uses any profile: the first, else the next when its credentials are refused.
   - A command that shows the settings of the logins without changing them (`cf account current`, `aws account current`, `gcp project current`) covers every profile, as a list does: one row per profile.
   - Anything else (a create, an import, a change to the settings of one login) asks on a terminal, from a list of the profiles. A script gets exit code 5 with the candidates: pass `--profile`.
 
@@ -87,7 +88,7 @@ Runs the platform's login flow, verifies the credentials, stores the secret and 
 - Without a platform a terminal lists the platforms, unless a flag of one platform's login names it: `polyctl auth login --create-key` logs in to AWS without the list.
 - `--set key=value` (repeatable) passes platform options; `--set key=-` reads that value from stdin, one line per key in the order given. Use it for secrets, so they stay out of shell history and the process list. An unknown key is a usage error listing the valid ones.
 - In the interactive flow anything missing is asked. In the non-interactive flow nothing is asked, no browser opens, and a missing value is a usage error (exit code 2) naming the `--set` key. See [Interactive use](interactive.md).
-- **How to log in:** on a terminal, a platform with several ways to log in (AWS, Cloudflare, GCP, GoDaddy, Alibaba Cloud) asks `How do you want to log in?` and lists every way it supports, whatever this machine holds, each with what one login of it covers (one account, or every account or project the credentials see). A way that cannot work here is refused once chosen, with the reason and what to do: an AWS profile login without a profile in `~/.aws`, Application Default Credentials that gcloud has not created, the aliyun CLI method without an aliyun CLI config. Credentials in the environment (below) add an option and hide none. name.com has one way to log in and asks nothing about it.
+- **How to log in:** on a terminal, a platform with several ways to log in (AWS, Cloudflare, GCP, GoDaddy, Alibaba Cloud) asks `How do you want to log in?` and lists every way it supports, whatever this machine holds, each with what one login of it covers (one account, or every account or project the credentials see). A way that cannot work here is refused once chosen, with the reason and what to do: an AWS profile login without a profile in `~/.aws`, Application Default Credentials that gcloud has not created, the aliyun CLI method without an aliyun CLI config. Credentials in the environment (below) add an option and hide none. name.com and Spaceship have one way to log in and ask nothing about it.
 - **Credentials in the environment** (`CLOUDFLARE_API_TOKEN`, `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`, `ALIBABA_CLOUD_ACCESS_KEY_ID` + `ALIBABA_CLOUD_ACCESS_KEY_SECRET`): scripts use them, with a note on stderr naming the variables. On a terminal they are never used without asking, because they may belong to another account than the one you mean. The login verifies them once and asks one question:
 
   ```text
@@ -263,6 +264,21 @@ polyctl auth login godaddy --profile acme
 printf '%s\n' "$GODADDY_TOKEN" | polyctl auth login godaddy --profile acme --set token=-
 polyctl auth login godaddy --profile acme-ote --set token=- --set env=ote
 polyctl auth login godaddy --profile legacy --set api_key=... --set api_secret=-
+```
+
+### Spaceship
+
+Keys: `api_key`, `api_secret`, `base_url`.
+
+An API key and its secret from <https://www.spaceship.com/application/api-manager/>. The key does what its scopes allow: give it `domains:read`, which the login needs, `domains:write`, `domains:transfer`, `dnsrecords:read` and `dnsrecords:write`. What each is for: [Spaceship: Login and permissions](platforms/spaceship.md#login-and-permissions).
+
+`base_url` overrides the API endpoint.
+
+**Non-interactive:** `--set api_key=<key> --set api_secret=-`.
+
+```sh
+polyctl auth login spaceship --profile acme
+printf '%s\n' "$SPACESHIP_API_SECRET" | polyctl auth login spaceship --profile acme --set api_key="$SPACESHIP_API_KEY" --set api_secret=-
 ```
 
 ### AWS

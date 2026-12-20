@@ -363,7 +363,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"cf account list", "cf account current", "cf account enable", "cf account disable",
 		"cf account add", "cf account remove",
 		// One identity check, at the top of every tree.
-		"aws whoami", "gcp whoami", "aliyun whoami", "cf whoami", "namecom whoami", "godaddy whoami",
+		"aws whoami", "gcp whoami", "aliyun whoami", "cf whoami", "namecom whoami", "godaddy whoami", "spaceship whoami",
 		// The Cloudflare tree under its platform id and its alias.
 		"cf dns list", "cloudflare dns list", "cf whoami",
 		// Zones: lifecycle and settings.
@@ -441,11 +441,13 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"namecom domain list", "namecom domain get", "namecom domain ns get", "namecom domain ns set", "namecom domain check",
 		"godaddy domain list", "godaddy domain get", "godaddy domain ns get", "godaddy domain ns set", "godaddy domain check",
 		"godaddy domain lock", "godaddy domain unlock", "godaddy domain autorenew",
+		"spaceship domain list", "spaceship domain get", "spaceship domain ns get", "spaceship domain ns set", "spaceship domain check",
+		"spaceship domain lock", "spaceship domain unlock", "spaceship domain autorenew",
 		"aliyun domain list", "aliyun domain get", "aliyun domain ns get", "aliyun domain ns set",
 		// Single-record platforms: create / update / delete.
 		"cf dns create", "namecom dns create", "aliyun dns record create",
 		// Record-set platforms: upsert.
-		"aws route53 record upsert", "gcp dns record upsert", "godaddy dns upsert", "godaddy dns add",
+		"aws route53 record upsert", "gcp dns record upsert", "godaddy dns upsert", "godaddy dns add", "spaceship dns upsert", "spaceship dns add",
 		// Core.
 		"dns add", "dns ensure", "dns list", "dns delete", "domain ns set", "domain which",
 		"cert ensure", "cert get", "cert deploy",
@@ -470,7 +472,8 @@ func TestPlatformTreeShapes(t *testing.T) {
 	}
 
 	// Every `ns set` takes its nameservers as arguments and has no --ns.
-	for _, path := range []string{"domain ns set", "aws route53domains ns set", "namecom domain ns set", "godaddy domain ns set", "aliyun domain ns set"} {
+	for _, path := range []string{"domain ns set", "aws route53domains ns set", "namecom domain ns set", "godaddy domain ns set",
+		"spaceship domain ns set", "aliyun domain ns set"} {
 		c := find(root, path)
 		if c == nil {
 			continue
@@ -490,7 +493,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 	// id as the exact selector --id. Without a terminal the zone alone is
 	// a usage error, and --id cannot stand beside a record.
 	for _, path := range []string{"cf dns update", "cf dns delete", "namecom dns update", "namecom dns delete",
-		"aliyun dns record update", "aliyun dns record delete", "dns delete", "godaddy dns delete", "gcp dns record delete"} {
+		"aliyun dns record update", "aliyun dns record delete", "dns delete", "godaddy dns delete", "spaceship dns delete", "gcp dns record delete"} {
 		c := find(root, path)
 		if c == nil {
 			t.Errorf("%s is missing", path)
@@ -507,11 +510,13 @@ func TestPlatformTreeShapes(t *testing.T) {
 		}
 	}
 	// Records that are written: the positional record, the hidden flags of
-	// its former form, and one paragraph on what a terminal asks. Without
-	// a terminal a record that stops early is a usage error.
+	// its former form (none on a platform that came after it), and one
+	// paragraph on what a terminal asks. Without a terminal a record that
+	// stops early is a usage error.
 	interactive := readDoc(t, "docs/interactive.md")
 	for path, many := range map[string]bool{"dns add": false, "cf dns create": false, "namecom dns create": false,
-		"aliyun dns record create": false, "godaddy dns add": false, "godaddy dns upsert": true, "aws route53 record upsert": true, "gcp dns record upsert": true} {
+		"aliyun dns record create": false, "godaddy dns add": false, "godaddy dns upsert": true, "spaceship dns add": false, "spaceship dns upsert": true,
+		"aws route53 record upsert": true, "gcp dns record upsert": true} {
 		c := find(root, path)
 		if c == nil {
 			t.Errorf("%s is missing", path)
@@ -524,9 +529,10 @@ func TestPlatformTreeShapes(t *testing.T) {
 		if !strings.HasSuffix(c.Use, use) || !strings.Contains(c.Long, app.RecordAskTerminalHelp(recordFirst(path))) {
 			t.Errorf("%s: use %q, or its help does not say what a terminal asks", path, c.Use)
 		}
+		former := !strings.HasPrefix(path, "spaceship ")
 		for _, name := range []string{"name", "type", "value"} {
 			f := c.Flags().Lookup(name)
-			if f == nil || !f.Hidden || f.DefValue != "" && f.DefValue != "[]" {
+			if (f != nil) != former || former && (!f.Hidden || f.DefValue != "" && f.DefValue != "[]") {
 				t.Errorf("%s --%s = %+v", path, name, f)
 			}
 		}
@@ -550,6 +556,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"zone": {"dns add", "dns ensure", "dns delete", "cf dns create", "cf dns update", "cf dns delete",
 			"aws route53 record upsert", "aws route53 record delete", "gcp dns record upsert", "gcp dns record delete"},
 		"domain": {"namecom dns create", "namecom dns update", "namecom dns delete", "godaddy dns add", "godaddy dns upsert", "godaddy dns delete",
+			"spaceship dns add", "spaceship dns upsert", "spaceship dns delete",
 			"aliyun dns record create", "aliyun dns record update", "aliyun dns record delete"},
 	} {
 		for _, path := range paths {
@@ -560,7 +567,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 	}
 	// The delete commands of the platforms with records, and of those with
 	// record sets, share what they say about <type>.
-	for _, path := range []string{"dns delete", "cf dns delete", "namecom dns delete", "godaddy dns delete", "aliyun dns record delete"} {
+	for _, path := range []string{"dns delete", "cf dns delete", "namecom dns delete", "godaddy dns delete", "spaceship dns delete", "aliyun dns record delete"} {
 		if c := find(root, path); c == nil || !strings.Contains(c.Long, app.RecordDeleteHelp(recordFirst(path))) {
 			t.Errorf("%s: the help lacks the shared paragraph of a record delete", path)
 		}
@@ -584,7 +591,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 	if c := find(root, "dns ensure"); c == nil || !strings.Contains(c.Long, "one record is asked for") {
 		t.Errorf("dns ensure does not say what a terminal asks")
 	}
-	for _, path := range []string{"dns delete", "godaddy dns delete", "gcp dns record delete"} {
+	for _, path := range []string{"dns delete", "godaddy dns delete", "spaceship dns delete", "gcp dns record delete"} {
 		if c := find(root, path); c == nil || c.Flags().Lookup("id") == nil {
 			t.Errorf("%s must keep its optional --id", path)
 		}
@@ -777,6 +784,7 @@ func TestDocsListConfirmingCommands(t *testing.T) {
 		{"cf cache rule set", "Cloudflare", "`cache rule set --replace`"},
 		{"cf redirect rule set", "Cloudflare", "`redirect rule set --replace`"},
 		{"godaddy dns delete", "GoDaddy", "`dns delete`"},
+		{"spaceship dns delete", "Spaceship", "`dns delete`"},
 		{"namecom dns delete", "name.com", "`dns delete`"},
 		{"aliyun dns record delete", "Alibaba Cloud", "`dns record delete`"},
 		{"aws route53 record delete", "AWS", "`route53 record delete`"},
@@ -998,9 +1006,9 @@ func TestMetaSummaryCountsProjects(t *testing.T) {
 
 // recordFirst is what the record commands under path call their first
 // argument: the zone, or the domain for the neutral commands (<domain>) and
-// on name.com, GoDaddy and Alibaba Cloud.
+// on name.com, GoDaddy, Spaceship and Alibaba Cloud.
 func recordFirst(path string) string {
-	for _, p := range []string{"dns ", "namecom ", "godaddy ", "aliyun "} {
+	for _, p := range []string{"dns ", "namecom ", "godaddy ", "spaceship ", "aliyun "} {
 		if strings.HasPrefix(path, p) {
 			return "domain"
 		}

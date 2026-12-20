@@ -74,7 +74,7 @@ func TestRecordTypesHelp(t *testing.T) {
 	// types.)
 	// The table wraps at 80 columns: compare it without its line breaks.
 	flat := strings.Join(strings.Fields(stdout), " ")
-	for _, id := range []platform.ID{platform.AWS, platform.GCP, platform.Aliyun, platform.NameCom} {
+	for _, id := range []platform.ID{platform.AWS, platform.GCP, platform.Aliyun, platform.NameCom, platform.Spaceship} {
 		types := platform.WritableRecordTypes(id)
 		if len(types) == 0 || !strings.Contains(flat, " "+string(id)+" "+strings.Join(types, " ")+" ") {
 			t.Errorf("no line for %s %v in:\n%s", id, types, stdout)

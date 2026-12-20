@@ -143,6 +143,8 @@ func TestPlatformArgCompletion(t *testing.T) {
 		{"aliyun", "ecs", "instance", "stop", ""},
 		{"godaddy", "domain", "ns", "set", "example.org", ""},
 		{"godaddy", "domain", "check", ""},
+		{"spaceship", "domain", "ns", "set", "example.org", ""},
+		{"spaceship", "domain", "check", ""},
 		{"aws", "route53domains", "ns", "set", ""},
 		{"aws", "route53domains", "ns", "set", "example.com", "ns1.example.net", ""},
 		{"aws", "route53", "record", "list", ""},
@@ -327,6 +329,7 @@ func TestPlatformValueErrorsAreUsageErrors(t *testing.T) {
 		{"cf", "cache", "purge", "example.com"},
 		{"namecom", "domain", "autorenew", "example.com", "maybe"},
 		{"godaddy", "domain", "autorenew", "example.com", "maybe"},
+		{"spaceship", "domain", "autorenew", "example.com", "maybe"},
 	} {
 		r := runFlow(t, t.Context(), cfgPath, nil, strings.NewReader(""), args...)
 		if r.code != ExitUsage {

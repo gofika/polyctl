@@ -1,7 +1,7 @@
 // Package registrar holds the commands of a platform that registers domains
 // and keeps one DNS zone for each of them, named like the domain: whoami,
-// domain and dns, under the command of the platform. What is particular to a
-// platform, as GoDaddy, is in its Platform.
+// domain and dns, under the command of the platform. GoDaddy and Spaceship
+// share them; what is particular to one of them is in its Platform.
 package registrar
 
 import (

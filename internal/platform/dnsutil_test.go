@@ -91,6 +91,7 @@ func TestParse(t *testing.T) {
 		"cloudflare": platform.Cloudflare, "cf": platform.Cloudflare,
 		"namecom": platform.NameCom, "name.com": platform.NameCom, "name": platform.NameCom,
 		"godaddy": platform.GoDaddy, "gd": platform.GoDaddy,
+		"spaceship": platform.Spaceship, "spaceship.com": platform.Spaceship,
 	}
 	for in, want := range ok {
 		got, err := platform.Parse(in)

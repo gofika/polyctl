@@ -486,10 +486,10 @@ type OwnerCellDescriber interface {
 // request, the account of the platform that holds a zone or a registered
 // domain of a login: the Cloudflare account of a zone, the Google Cloud
 // project, the AWS or Alibaba Cloud account, the name.com username, the
-// GoDaddy credential. It reads the metadata of the login and the resource as
-// the inventory stores it (its id, its parent and its data), and returns no
-// owner when neither says it: a row stored before the platform recorded the
-// account names none until its next sync.
+// GoDaddy or Spaceship credential. It reads the metadata of the login and
+// the resource as the inventory stores it (its id, its parent and its data),
+// and returns no owner when neither says it: a row stored before the
+// platform recorded the account names none until its next sync.
 //
 // Without a resource (no kind, id, parent and data) it is the account of a
 // login that reaches exactly one, and none for a login that may reach

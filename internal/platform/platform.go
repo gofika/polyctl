@@ -36,7 +36,7 @@ const (
 const FormerCloudflare = "cloudflare"
 
 // All lists every known platform in display order.
-var All = []ID{Cloudflare, NameCom, GoDaddy, AWS, GCP, Aliyun}
+var All = []ID{Cloudflare, NameCom, GoDaddy, Spaceship, AWS, GCP, Aliyun}
 
 // IDNames returns the id of every known platform, in display order, for the
 // message of a name that is none of them.
@@ -63,6 +63,8 @@ func Parse(s string) (ID, error) {
 		return NameCom, nil
 	case "godaddy", "gd":
 		return GoDaddy, nil
+	case "spaceship", "spaceship.com":
+		return Spaceship, nil
 	}
 	return "", fmt.Errorf("unknown platform %q (expected one of: %s)", s, strings.Join(IDNames(), ", "))
 }
@@ -495,9 +497,10 @@ type DNSService interface {
 }
 
 // RecordIDMatcher is implemented by DNS services whose record ids have more
-// than one accepted spelling (GoDaddy's synthesized ids, whose older form
-// lacks the zone): RecordIDMatches reports whether id names r. Such an id
-// can name several records, which callers treat as ambiguous.
+// than one accepted spelling (the ids polyctl makes for GoDaddy, whose older
+// form lacks the zone, and for Spaceship, whose values may be written
+// another way): RecordIDMatches reports whether id names r. Such an id can
+// name several records, which callers treat as ambiguous.
 type RecordIDMatcher interface {
 	RecordIDMatches(id string, r Record) bool
 }
@@ -539,7 +542,9 @@ type Record struct {
 	// Meta is what the platform says about the record itself, read-only:
 	// on Cloudflare the meta object of the API, which names the R2 bucket
 	// of a record created for a bucket's custom domain (r2_bucket) and
-	// marks records that cannot be edited (read_only). Empty elsewhere.
+	// marks records that cannot be edited (read_only); on Spaceship the
+	// group of a record that is not one of the zone's custom records, the
+	// only ones its API changes (group). Empty elsewhere.
 	Meta map[string]any `json:"meta,omitempty" yaml:"meta,omitempty"`
 }
 

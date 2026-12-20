@@ -25,11 +25,11 @@ internal/platform/      Provider-neutral contracts (Provider, Client, DNSService
                         LoadBalancerService, certificate deployers), resource types, sentinel errors, registry,
                         DNS helpers, the change plan of ensure commands, waits and retries, shared parsers
 internal/providers/
-  cf/ namecom/ godaddy/ aws/ gcp/ aliyun/
+  cf/ namecom/ godaddy/ spaceship/ aws/ gcp/ aliyun/
                         One package per platform: provider.go (login, client, sync), commands.go (command tree),
                         a client file and a command file per service, certdeploy.go and find.go where present
 internal/registrar/     The whoami, domain and dns commands, and the sync, of a registrar that keeps one DNS zone per
-                        domain (GoDaddy); a provider package fills in what is its own
+                        domain (GoDaddy, Spaceship); a provider package fills in what is its own
 internal/cert/          Certificate store, ACME account and issuance (lego), DNS-01 records, propagation check,
                         cert ensure and cert deploy flows
 internal/config/        config.yaml loading/saving, TTL defaults, defaults / naming / hooks / cert / dns settings
@@ -39,7 +39,7 @@ internal/inventory/     SQLite schema, Replace/Upsert/Delete, Purge/RenameProfil
 internal/output/        table / json / yaml rendering
 internal/sshremote/     SSH login to instances and the authorized_keys edit script; sshtest/ is a test server
 internal/dnstest/       Fake DNS resolvers on 127.0.0.1 for tests
-internal/httpx/         JSON REST client with retries (Cloudflare, name.com, GoDaddy)
+internal/httpx/         JSON REST client with retries (Cloudflare, name.com, GoDaddy, Spaceship)
 internal/fsutil/        Rename that retries while another process holds the file open on Windows (config.yaml,
                         credentials.json, certificate store)
 internal/prompt/        Line / secret / confirm prompts and the arrow-key Picker, drawn on stderr
@@ -273,7 +273,7 @@ Current coverage is the common operations, not each cloud's whole surface:
 - **GCP**: Compute Engine instance lifecycle and metadata, persistent disks and snapshots, VPC firewall rules, read-only VPC networks and subnetworks, SSL certificates, regional external load balancers and their components.
 - **`cert deploy`**: ALB listeners, GCP HTTPS proxies and ACM imported certificates; no deployer for Tencent Cloud or other CDN platforms yet.
 - **Cloudflare**: zones, DNS, cache purge, cache rules, redirect rules, development mode, SSL mode and R2 bucket custom domains. Workers, Pages, Access and R2 contents are not exposed.
-- **Registrars** (GoDaddy, name.com): nameservers, lock, auto-renew and availability. Transfers, contacts and purchases are not planned for the first releases.
+- **Registrars** (GoDaddy, name.com, Spaceship): nameservers, lock, auto-renew and availability. Transfers, contacts and purchases are not planned for the first releases.
 - **Out of scope for now**: object storage, IAM, Alibaba Cloud CDN / ESA.
 
 Planned: record import/export (zone file and bulk JSON), `polyctl domain expiring` across registrars, an encrypted file fallback for the credential store, and `--watch` for `inventory stats`.

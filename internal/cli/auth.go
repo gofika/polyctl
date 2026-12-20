@@ -56,9 +56,13 @@ func markNoDryRun(c *cobra.Command) { app.MarkNoDryRun(c) }
 // loginPlatforms is the table of platforms of `auth login --help`: each
 // with the ways to log in, in a few words.
 func loginPlatforms() string {
+	width := 0
+	for _, p := range platform.Providers() {
+		width = max(width, len(p.ID()))
+	}
 	var b strings.Builder
 	for _, p := range platform.Providers() {
-		fmt.Fprintf(&b, "  %-8s %s\n", p.ID(), strings.TrimSpace(p.LoginSummary()))
+		fmt.Fprintf(&b, "  %-*s  %s\n", width, p.ID(), strings.TrimSpace(p.LoginSummary()))
 	}
 	return b.String()
 }
@@ -69,6 +73,7 @@ var loginDocs = map[platform.ID]string{
 	platform.Cloudflare: "docs/accounts.md#cloudflare",
 	platform.NameCom:    "docs/accounts.md#namecom",
 	platform.GoDaddy:    "docs/accounts.md#godaddy",
+	platform.Spaceship:  "docs/accounts.md#spaceship",
 	platform.AWS:        "docs/accounts.md#aws",
 	platform.GCP:        "docs/accounts.md#gcp",
 	platform.Aliyun:     "docs/accounts.md#alibaba-cloud",
@@ -117,9 +122,9 @@ func loginHelpFunc(c *cobra.Command, args []string) {
 // secretOptionKeys are --set keys whose value is a credential. Passing one
 // on the command line exposes it to process listings and shell history, so
 // polyctl warns and points at the "-" form, which reads the value from
-// stdin instead (any key may use that form). GoDaddy's legacy "api_key" is
-// not listed: it is the public half of the pair, and the documented
-// scripted form is --set api_key=<key> --set api_secret=-.
+// stdin instead (any key may use that form). The "api_key" of GoDaddy and
+// Spaceship is not listed: it is the public half of the pair, and the
+// documented scripted form is --set api_key=<key> --set api_secret=-.
 var secretOptionKeys = map[string]bool{
 	"token":             true,
 	"api_secret":        true,
