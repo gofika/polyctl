@@ -573,6 +573,66 @@ func TestDNSEnsureRefusesBoundRecord(t *testing.T) {
 	}
 }
 
+// A record the platform manages itself (a record of a URL redirect) is not
+// changed through the DNS API: a run that would update, replace or prune it
+// is refused before any write, and one that finds it as wanted is not.
+func TestDNSEnsureRefusesManagedRecord(t *testing.T) {
+	locked := map[string]any{"locked": true}
+	for _, c := range []struct {
+		name    string
+		recs    []Record
+		prune   bool
+		records []string
+		want    []string
+	}{
+		{"update", []Record{{ID: "l", Name: "www.example.com", Type: "A", Value: "192.0.2.1", TTL: 300, Extra: locked}}, false,
+			[]string{"new:A:203.0.113.5", "www:A:203.0.113.6"},
+			[]string{"record 2 (www A)", "www.example.com holds A 192.0.2.1 ttl=300, a record locked by the platform", "cannot be changed", "`polyctl dns add`"}},
+		{"prune", []Record{{ID: "a", Name: "www.example.com", Type: "A", Value: "203.0.113.6", TTL: 300}, {ID: "l", Name: "www.example.com", Type: "A", Value: "192.0.2.1", TTL: 300, Extra: locked}}, true,
+			[]string{"new:A:203.0.113.5", "www:A:203.0.113.6"},
+			[]string{"www.example.com holds A 192.0.2.1 ttl=300, a record locked by the platform", "cannot be changed"}},
+	} {
+		m := &sysDNS{memDNS{recs: c.recs}}
+		r := ensure(t, m, NameCom, c.prune, false, c.records...)
+		if r.err == nil || m.writes() != 0 {
+			t.Errorf("%s: %v, calls %v", c.name, r.err, m.calls)
+			continue
+		}
+		for _, want := range append(c.want, "nothing was written") {
+			if !strings.Contains(r.err.Error(), want) {
+				t.Errorf("%s: error %q lacks %q", c.name, r.err, want)
+			}
+		}
+	}
+
+	// As wanted it is left as it is.
+	m := &sysDNS{memDNS{recs: []Record{{ID: "l", Name: "www.example.com", Type: "A", Value: "192.0.2.1", TTL: 300, Extra: locked}}}}
+	if r := ensure(t, m, NameCom, false, false, "www:A:192.0.2.1"); r.err != nil || dnsActions(r.changes) != "dns-record/www/A=unchanged" || m.writes() != 0 {
+		t.Errorf("as wanted: %s, %v, calls %v", dnsActions(r.changes), r.err, m.calls)
+	}
+
+	// Of another type it is not replaced, and Decide is not asked. The
+	// message names dns add when the types can share the name.
+	for _, c := range []struct{ record, want, lacks string }{
+		{"www:TXT:hello", "`polyctl dns add`", "run dns ensure again"},
+		{"www:CNAME:target.example.net", "run dns ensure again", "`polyctl dns add`"},
+	} {
+		r, asked := ensureDecided(t, m, NameCom, false, true, nil, c.record)
+		if r.err == nil || len(asked) != 0 || m.writes() != 0 {
+			t.Errorf("%s: %v, asked %d, calls %v", c.record, r.err, len(asked), m.calls)
+			continue
+		}
+		for _, want := range []string{"www.example.com holds A 192.0.2.1 ttl=300, a record locked by the platform", "cannot be deleted", c.want, "nothing was written"} {
+			if !strings.Contains(r.err.Error(), want) {
+				t.Errorf("%s: error %q lacks %q", c.record, r.err, want)
+			}
+		}
+		if strings.Contains(r.err.Error(), c.lacks) {
+			t.Errorf("%s: error %q says %q", c.record, r.err, c.lacks)
+		}
+	}
+}
+
 // A record of another type that dns add could not write again (a Route 53
 // alias, a record of a routing policy) is never replaced, as the restore
 // command for it would fail.

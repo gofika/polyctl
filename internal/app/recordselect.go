@@ -569,14 +569,39 @@ type RecordsDelete struct {
 	Exact string
 }
 
+// managedRefusal is the error (exit code 7) of d when one of its records is
+// one the platform manages itself (platform.SystemRecordMatcher), which the
+// DNS API does not delete.
+func managedRefusal(d RecordsDelete) error {
+	for _, r := range d.Records {
+		what, ok := platform.ManagedRecord(d.DNS, d.Zone, r)
+		if !ok {
+			continue
+		}
+		others := ""
+		if len(d.Records) > 1 && d.Exact != "" {
+			others = "; to delete one of the others, " + d.Exact
+		}
+		return fmt.Errorf("%w: %s %s %s is a %s, which cannot be deleted through the DNS API: remove it on %s where it was set up%s (nothing was deleted)",
+			platform.ErrNotSupported, r.Name, r.Type, platform.RecordAddValue(r), what, d.Target.Platform, others)
+	}
+	return nil
+}
+
 // DeleteRecords deletes the records of d. One record is deleted at once;
 // several are confirmed first (ConfirmRecordDelete). A dry run reports the
-// changes and deletes nothing: done is then false. A record that cannot be
+// changes and deletes nothing: done is then false. A record the platform
+// manages itself refuses them all (managedRefusal). A record that cannot be
 // deleted or unbound is left in place, the others are still deleted, and
 // the error says so at the end (a platform.PartialError for several
 // records). The inventory rows of the deleted records are removed.
 func (rt *Runtime) DeleteRecords(ctx context.Context, d RecordsDelete) (done bool, err error) {
 	d.Target = rt.Locate(ctx, d.Target)
+	// Before the dry run and the question, which would promise a deletion
+	// the platform does not make.
+	if err := managedRefusal(d); err != nil {
+		return false, err
+	}
 	unbinder, _ := d.DNS.(platform.RecordUnbinder)
 	owners := make([]string, len(d.Records))
 	var bound []string

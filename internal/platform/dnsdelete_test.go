@@ -244,7 +244,7 @@ type sysDNS struct{ memDNS }
 
 func (sysDNS) SystemRecord(_ Zone, r Record) (string, bool) {
 	if r.Extra["locked"] == true {
-		return "locked by the platform", true
+		return "record locked by the platform", true
 	}
 	return "", false
 }
@@ -253,8 +253,33 @@ func TestDeleteAllProviderSystemRecords(t *testing.T) {
 	m := &sysDNS{}
 	m.recs = []Record{{ID: "l", Name: "x.example.com", Type: "A", Value: "1.2.3.4", Extra: map[string]any{"locked": true}}, {ID: "a", Name: "y.example.com", Type: "A", Value: "1.2.3.5"}}
 	ch, err, _ := deleteAll(t, m, DNSDeleteAll{}, false)
-	if err != nil || dnsActions(ch) != "dns-record/x/A=skipped dns-record/y/A=deleted" || ch[0].Detail != "locked by the platform" {
+	if err != nil || dnsActions(ch) != "dns-record/x/A=skipped dns-record/y/A=deleted" || ch[0].Detail != "record locked by the platform" {
 		t.Errorf("err=%v %s %+v", err, dnsActions(ch), ch[0])
+	}
+}
+
+// quietDNS manages every record and does not say what they are.
+type quietDNS struct{ memDNS }
+
+func (quietDNS) SystemRecord(Zone, Record) (string, bool) { return "", true }
+
+func TestManagedRecord(t *testing.T) {
+	locked, own := Record{Type: "A", Extra: map[string]any{"locked": true}}, Record{Type: "A"}
+	for _, c := range []struct {
+		dns  DNSService
+		rec  Record
+		what string
+		ok   bool
+	}{
+		{&sysDNS{}, locked, "record locked by the platform", true},
+		{&sysDNS{}, own, "", false},
+		{&quietDNS{}, own, SystemRecordReason, true},
+		// A platform that says nothing about its records manages none.
+		{&memDNS{}, locked, "", false},
+	} {
+		if what, ok := ManagedRecord(c.dns, testZone, c.rec); what != c.what || ok != c.ok {
+			t.Errorf("ManagedRecord(%T, %v) = %q, %v", c.dns, c.rec, what, ok)
+		}
 	}
 }
 

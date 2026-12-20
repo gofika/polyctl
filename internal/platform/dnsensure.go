@@ -656,9 +656,11 @@ type DNSEnsure struct {
 	// anything is written. nil refuses every such name (OccupiedName.Refusal).
 	// A name one of whose records belongs to another service of the platform
 	// (RecordOwner: the CNAME of an R2 custom domain, which the DNS API
-	// cannot delete), or is one dns add could not write again (RestoreValue:
-	// a Route 53 alias, a routing policy), is refused before Decide is asked
-	// (OccupiedName.BoundRefusal, OccupiedName.RestoreRefusal).
+	// cannot delete), is managed by the platform itself (SystemRecordMatcher:
+	// a record of a URL redirect) or is one dns add could not write again
+	// (RestoreValue: a Route 53 alias, a routing policy), is refused before
+	// Decide is asked (OccupiedName.BoundRefusal, OccupiedName.ManagedRefusal,
+	// OccupiedName.RestoreRefusal).
 	Decide func(OccupiedName) (replace bool, err error)
 	// Restore is the command that writes a deleted record again: the error
 	// of a write that fails after the records it replaces were deleted
@@ -782,6 +784,18 @@ func (o OccupiedName) BoundRefusal(r Record, owner string) error {
 		o.FQDN, strings.ToUpper(r.Type), recordDisplay(o.Platform, r), owner, o.What(), hint)
 }
 
+// ManagedRefusal is the error of a name whose record r of another type is
+// one the platform manages itself (what: SystemRecordMatcher): the DNS API
+// does not delete it, so dns ensure does not replace it.
+func (o OccupiedName) ManagedRefusal(r Record, what string) error {
+	hint := fmt.Sprintf("add %s beside it with `polyctl dns add`, or remove it on %s where it was set up", o.What(), o.Platform)
+	if !o.CanKeep() {
+		hint = fmt.Sprintf("remove it on %s where it was set up, then run dns ensure again", o.Platform)
+	}
+	return fmt.Errorf("%s holds %s %s, a %s, which cannot be deleted through the DNS API; dns ensure does not replace it with %s: %s (nothing was written)",
+		o.FQDN, strings.ToUpper(r.Type), recordDisplay(o.Platform, r), what, o.What(), hint)
+}
+
 // RestoreRefusal is the error of a name whose record r of another type
 // `dns add` cannot write again (RestoreValue, why): dns ensure does not
 // replace it, as the record could not be restored should the write that
@@ -797,18 +811,34 @@ func (o OccupiedName) RestoreRefusal(r Record, why error) error {
 
 // irreplaceable is the refusal of o when one of its records of other types
 // cannot be replaced: it belongs to another service of the platform
-// (RecordOwner), or dns add could not write it again (RestoreValue).
+// (RecordOwner), the platform manages it itself (ManagedRecord), or dns add
+// could not write it again (RestoreValue).
 func (in DNSEnsure) irreplaceable(o OccupiedName) error {
 	zone := Zone{ID: in.ZoneID, Name: in.Zone}
 	for _, r := range o.Others {
 		if owner, ok := RecordOwner(in.DNS, zone, r); ok {
 			return o.BoundRefusal(r, owner)
 		}
+		if what, ok := ManagedRecord(in.DNS, zone, r); ok {
+			return o.ManagedRefusal(r, what)
+		}
 		if _, err := RestoreValue(in.Platform, r); err != nil {
 			return o.RestoreRefusal(r, err)
 		}
 	}
 	return nil
+}
+
+// unchangeable is the refusal of a plan that would update or delete r, a
+// record of the name and type of d, when the platform manages r itself
+// (ManagedRecord); nil when it does not.
+func (in DNSEnsure) unchangeable(d DesiredRecord, r Record) error {
+	what, ok := ManagedRecord(in.DNS, Zone{ID: in.ZoneID, Name: in.Zone}, r)
+	if !ok {
+		return nil
+	}
+	return fmt.Errorf("%s: %s holds %s %s, a %s, which cannot be changed through the DNS API: change or remove it on %s where it was set up, or add the record beside it with `polyctl dns add` (nothing was written)",
+		d.label(), d.FQDN, d.Type, recordDisplay(in.Platform, r), what, in.Platform)
 }
 
 // occupiedNames are the names of in that need a decision (OccupiedName), in
@@ -931,7 +961,11 @@ func PlanDNSEnsure(in DNSEnsure) (*Plan, error) {
 		}
 		switch len(recs) {
 		case 1:
-			add(d, in.updateOrKeep(d, recs[0], ""))
+			step, err := in.updateOrKeep(d, recs[0], "")
+			if err != nil {
+				return nil, err
+			}
+			add(d, step)
 		default:
 			keep := -1
 			for i, r := range recs {
@@ -958,12 +992,20 @@ func PlanDNSEnsure(in DNSEnsure) (*Plan, error) {
 			if in.PruneDuplicates {
 				note = fmt.Sprintf("%d duplicate(s) deleted", others)
 				for i, r := range recs {
-					if i != keep {
-						deletes = append(deletes, in.deleteStep(d, r))
+					if i == keep {
+						continue
 					}
+					if err := in.unchangeable(d, r); err != nil {
+						return nil, err
+					}
+					deletes = append(deletes, in.deleteStep(d, r))
 				}
 			}
-			add(d, in.updateOrKeep(d, recs[keep], note))
+			step, err := in.updateOrKeep(d, recs[keep], note)
+			if err != nil {
+				return nil, err
+			}
+			add(d, step)
 		}
 	}
 
@@ -1225,7 +1267,10 @@ func (in DNSEnsure) createStep(d DesiredRecord) (Step, error) {
 	}, nil
 }
 
-func (in DNSEnsure) updateOrKeep(d DesiredRecord, cur Record, note string) Step {
+// updateOrKeep is the step that brings cur to d, or reports it unchanged;
+// note is added to its detail. A record that differs and that the platform
+// manages itself is refused (unchangeable).
+func (in DNSEnsure) updateOrKeep(d DesiredRecord, cur Record, note string) (Step, error) {
 	diff := DiffRecord(in.Platform, cur, d)
 	join := func(s string) string {
 		if note == "" {
@@ -1234,7 +1279,10 @@ func (in DNSEnsure) updateOrKeep(d DesiredRecord, cur Record, note string) Step 
 		return s + "; " + note
 	}
 	if len(diff) == 0 {
-		return Step{Resource: d.Resource(), Action: Unchanged, ID: cur.ID, Desc: join(recordDisplay(in.Platform, cur))}
+		return Step{Resource: d.Resource(), Action: Unchanged, ID: cur.ID, Desc: join(recordDisplay(in.Platform, cur))}, nil
+	}
+	if err := in.unchangeable(d, cur); err != nil {
+		return Step{}, err
 	}
 	var parts, fields []string
 	attrs := map[string]string{}
@@ -1303,7 +1351,7 @@ func (in DNSEnsure) updateOrKeep(d DesiredRecord, cur Record, note string) Step 
 			}
 			return ch, nil
 		},
-	}
+	}, nil
 }
 
 func (in DNSEnsure) deleteStep(d DesiredRecord, r Record) Step {

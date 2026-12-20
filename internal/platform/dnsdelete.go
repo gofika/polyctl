@@ -12,10 +12,25 @@ import (
 
 // SystemRecordMatcher is implemented by DNS clients whose zones list
 // records the platform manages itself beyond the zone's apex NS and its
-// SOA, which `dns delete --all` must leave alone. reason says why for the
-// change report.
+// SOA, which the DNS API does not change: `dns delete --all` leaves them
+// alone and `dns ensure` refuses to change or replace them. reason says what
+// such a record is, for the change report and the refusal: "record of a
+// product".
 type SystemRecordMatcher interface {
 	SystemRecord(zone Zone, rec Record) (reason string, ok bool)
+}
+
+// ManagedRecord reports whether dns names rec as a record its platform
+// manages itself (SystemRecordMatcher), and what it is.
+func ManagedRecord(dns DNSService, zone Zone, rec Record) (reason string, ok bool) {
+	m, is := dns.(SystemRecordMatcher)
+	if !is {
+		return "", false
+	}
+	if reason, ok = m.SystemRecord(zone, rec); ok && reason == "" {
+		reason = SystemRecordReason
+	}
+	return reason, ok
 }
 
 // Disposition is what `dns delete --all` does with one record.
@@ -132,7 +147,6 @@ func ClassifyDeleteAll(in DNSDeleteAll) []DeleteAllItem {
 	for _, t := range in.Types {
 		types[strings.ToUpper(t)] = true
 	}
-	sys, _ := in.DNS.(SystemRecordMatcher)
 	var items []DeleteAllItem
 	for _, r := range in.Records {
 		if len(types) > 0 && !types[strings.ToUpper(r.Type)] {
@@ -140,11 +154,8 @@ func ClassifyDeleteAll(in DNSDeleteAll) []DeleteAllItem {
 		}
 		it := DeleteAllItem{Record: r}
 		reason, system := SystemRecordReason, IsSystemRecord(in.Zone.Name, r)
-		if !system && sys != nil {
-			var why string
-			if why, system = sys.SystemRecord(in.Zone, r); system && why != "" {
-				reason = why
-			}
+		if !system {
+			reason, system = ManagedRecord(in.DNS, in.Zone, r)
 		}
 		switch {
 		case system:

@@ -184,3 +184,61 @@ func TestConfirmRecordDeleteRefusal(t *testing.T) {
 		t.Errorf("refusal = %v, stderr %q", err, errb.String())
 	}
 }
+
+// managedDNS manages the records whose Extra says so itself.
+type managedDNS struct{ *fakeClient }
+
+func (managedDNS) SystemRecord(_ platform.Zone, r platform.Record) (string, bool) {
+	return "record of a product", r.Extra["product"] == true
+}
+
+// DeleteRecords refuses a record the platform manages itself before a dry
+// run promises to delete it, before the question, and before one of the
+// others is deleted.
+func TestDeleteRecordsRefusesManagedRecords(t *testing.T) {
+	managed := platform.Record{ID: "m", Name: "www.example.com", Type: "A", Value: "192.0.2.1", Extra: map[string]any{"product": true}}
+	own := platform.Record{ID: "o", Name: "www.example.com", Type: "A", Value: "192.0.2.2"}
+	const refusal = "www.example.com A 192.0.2.1 is a record of a product, which cannot be deleted through the DNS API: remove it on namecom where it was set up"
+	for _, flags := range []app.Flags{{}, {Yes: true}, {DryRun: true}} {
+		for _, c := range []struct {
+			recs  []platform.Record
+			exact string
+			want  string
+		}{
+			{[]platform.Record{managed}, "give its <value>", refusal + " (nothing was deleted)"},
+			{[]platform.Record{own, managed}, "give its <value>", refusal + "; to delete one of the others, give its <value> (nothing was deleted)"},
+			{[]platform.Record{own, managed}, "", refusal + " (nothing was deleted)"},
+		} {
+			h := newHarness(t, flags, nil)
+			dns := managedDNS{clientFor("a", platform.NameCom)}
+			done, err := h.rt.DeleteRecords(t.Context(), app.RecordsDelete{
+				Target:  platform.Target{Platform: platform.NameCom, Profile: "a", Domain: "example.com"},
+				Zone:    platform.Zone{ID: "example.com", Name: "example.com"},
+				DNS:     dns,
+				Records: c.recs,
+				Grid:    func([]platform.Record) output.Grid { return output.Grid{} },
+				Exact:   c.exact,
+			})
+			if done || !errors.Is(err, platform.ErrNotSupported) || !strings.HasSuffix(err.Error(), c.want) {
+				t.Errorf("%+v, %d record(s): done %v, %v, want %q", flags, len(c.recs), done, err, c.want)
+			}
+			if n := dns.count("DeleteRecord"); n != 0 || h.stdout.Len()+h.stderr.Len() != 0 {
+				t.Errorf("%+v, %d record(s): %d deleted, printed %q", flags, len(c.recs), n, h.stdout.String()+h.stderr.String())
+			}
+		}
+	}
+
+	// Without one of them the records are deleted.
+	h := newHarness(t, app.Flags{}, nil)
+	dns := managedDNS{clientFor("a", platform.NameCom)}
+	dns.records["example.com"] = []platform.Record{managed, own}
+	done, err := h.rt.DeleteRecords(t.Context(), app.RecordsDelete{
+		Target:  platform.Target{Platform: platform.NameCom, Profile: "a", Domain: "example.com"},
+		Zone:    platform.Zone{ID: "example.com", Name: "example.com"},
+		DNS:     dns,
+		Records: []platform.Record{own},
+	})
+	if !done || err != nil || dns.count("DeleteRecord:o") != 1 {
+		t.Errorf("a record of the zone: done %v, %v, calls %v", done, err, dns.calls)
+	}
+}
