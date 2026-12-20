@@ -1,7 +1,9 @@
 package httpx
 
 import (
+	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +21,32 @@ const (
 	RateLimitMaxWait = 2 * time.Minute
 	// rateLimitRetries is how many announced waits are honoured per call.
 	rateLimitRetries = 3
+	// waitNoticeMin is the shortest wait WithWaitNotice reports.
+	waitNoticeMin = 5 * time.Second
 )
+
+type waitNoticeKey struct{}
+
+// WithWaitNotice returns a context whose requests report a wait between two
+// tries before it starts, so that a command that pauses for a rate limit
+// says why: host is the API it waits for. Waits of a few seconds are not
+// reported.
+func WithWaitNotice(ctx context.Context, notice func(host string, wait time.Duration)) context.Context {
+	return context.WithValue(ctx, waitNoticeKey{}, notice)
+}
+
+// noticeWait reports wait, the delay before the next request to baseURL.
+func noticeWait(ctx context.Context, baseURL string, wait time.Duration) {
+	notice, ok := ctx.Value(waitNoticeKey{}).(func(string, time.Duration))
+	if !ok || wait < waitNoticeMin {
+		return
+	}
+	host := baseURL
+	if u, err := url.Parse(baseURL); err == nil && u.Host != "" {
+		host = u.Host
+	}
+	notice(host, wait)
+}
 
 // RetryDelay reads the delay a 429 response asks for. RateLimit-Reset
 // (GoDaddy) and X-RateLimit-Reset are seconds; Retry-After (Cloudflare,

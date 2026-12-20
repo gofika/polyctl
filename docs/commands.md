@@ -101,7 +101,7 @@ Every command that writes a record (`dns add`, `dns ensure`, and the `create`, `
 
 The hex data has the length its type calls for (TLSA / SMIMEA matching type 1: 64 digits, 2: 128; SSHFP fingerprint type 1: 40, 2: 64; DS digest type 1: 40, 2 and 3: 64, 4: 96). `polyctl dns --help` prints the types each platform writes and the value forms of MX, TXT, SRV, CAA and HTTPS from the checks themselves.
 - After a write, the inventory is updated, so the next `dns list` shows the change without `--refresh`.
-- A Cloudflare, name.com or GoDaddy request refused for its rate limit (HTTP 429) waits for the delay the platform announces (`Retry-After`, `RateLimit-Reset`; at most 2 minutes per wait, 3 waits per request) and is sent again, so a long `dns delete --all` or sync rides out the limit window instead of failing partway.
+- A Cloudflare, name.com or GoDaddy request refused for its rate limit (HTTP 429) waits for the delay the platform announces (`Retry-After`, `RateLimit-Reset`; at most 2 minutes per wait, 3 waits per request) and is sent again, so a long `dns delete --all` or sync rides out the limit window instead of failing partway. A wait of 5 seconds or more is said on stderr before it starts.
 
 ### dns add
 

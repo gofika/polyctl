@@ -98,7 +98,8 @@ var idempotentMethods = map[string]bool{
 // A 429 that announces when to come back (Retry-After, RateLimit-Reset) is
 // retried after that delay, at most RateLimitMaxWait per wait and
 // rateLimitRetries waits per call, without using up MaxRetries; one without
-// a hint gets the short generic backoff.
+// a hint gets the short generic backoff. The function of WithWaitNotice is
+// told about a long wait before it starts.
 func (c *Client) Do(ctx context.Context, method, path string, query url.Values, in, out any) error {
 	var body []byte
 	if in != nil {
@@ -120,6 +121,7 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		if wait == 0 && attempt > 0 {
 			wait = time.Duration(attempt*attempt) * 500 * time.Millisecond
 		}
+		noticeWait(ctx, c.BaseURL, wait)
 		if wait > 0 {
 			timer := time.NewTimer(wait)
 			select {

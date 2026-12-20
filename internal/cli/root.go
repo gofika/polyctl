@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -284,7 +285,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	root.SetIn(stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	err := root.ExecuteContext(ctx)
+	err := root.ExecuteContext(httpx.WithWaitNotice(ctx, func(host string, wait time.Duration) {
+		rt.Infof("%s limits how often it is asked; trying again in %s", host, wait.Round(time.Second))
+	}))
 	_ = rt.Close()
 	if err == nil {
 		return ExitOK

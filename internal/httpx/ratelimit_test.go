@@ -2,8 +2,10 @@ package httpx
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,6 +34,42 @@ func TestRetryDelay(t *testing.T) {
 	h.Set("RateLimit-Reset", "3")
 	if d := RetryDelay(h, now); d != 3*time.Second {
 		t.Errorf("fallback to RateLimit-Reset: %s", d)
+	}
+}
+
+// A long wait is reported before it starts, with the host it waits for; a
+// short one is not.
+func TestWaitNotice(t *testing.T) {
+	type wait struct {
+		host string
+		d    time.Duration
+	}
+	var got []wait
+	ctx := WithWaitNotice(context.Background(), func(host string, d time.Duration) { got = append(got, wait{host, d}) })
+	noticeWait(ctx, "https://api.example.com/v1", waitNoticeMin-time.Second)
+	noticeWait(ctx, "https://api.example.com/v1", 90*time.Second)
+	if len(got) != 1 || got[0] != (wait{"api.example.com", 90 * time.Second}) {
+		t.Errorf("notices = %v", got)
+	}
+	noticeWait(context.Background(), "https://api.example.com", time.Minute) // no function: nothing to tell
+
+	// Do tells it before the wait, which the cancelled context then ends.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "300")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	got = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	ctx = WithWaitNotice(ctx, func(host string, d time.Duration) {
+		got = append(got, wait{host, d})
+		cancel()
+	})
+	if err := New(srv.URL, nil).Get(ctx, "/x", nil, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("Get = %v, want the cancelled wait", err)
+	}
+	if len(got) != 1 || got[0].host != strings.TrimPrefix(srv.URL, "http://") || got[0].d != RateLimitMaxWait {
+		t.Errorf("notices = %v, want one of %s", got, RateLimitMaxWait)
 	}
 }
 
