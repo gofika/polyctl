@@ -309,3 +309,14 @@ func TestCheckRecordApexTarget(t *testing.T) {
 		t.Errorf("ensure on Cloudflare = %v", err)
 	}
 }
+
+func TestTypeArticle(t *testing.T) {
+	for typ, want := range map[string]string{
+		"A": "an", "AAAA": "an", "ALIAS": "an", "MX": "an", "NS": "an", "SRV": "an", "HTTPS": "an", "IPSECKEY": "an", "OPENPGPKEY": "an",
+		"CNAME": "a", "TXT": "a", "CAA": "a", "DS": "a", "PTR": "a", "TLSA": "a", "URI": "a", "LOC": "a", "NAPTR": "a", "": "a",
+	} {
+		if got := TypeArticle(typ); got != want {
+			t.Errorf("TypeArticle(%q) = %q", typ, got)
+		}
+	}
+}

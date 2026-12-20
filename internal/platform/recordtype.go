@@ -553,6 +553,15 @@ func checkRecordName(p ID, zone, fqdn, typ string, skipped bool) error {
 	return nil
 }
 
+// TypeArticle is the indefinite article of a record type read out: "an MX",
+// "a TXT", and "a LOC" and "a NAPTR", which are read as words.
+func TypeArticle(typ string) string {
+	if typ == "" || typ == "LOC" || typ == "NAPTR" || !strings.ContainsRune("AEFHILMNORSX", rune(typ[0])) {
+		return "a"
+	}
+	return "an"
+}
+
 // CheckEnsureName checks the name and type of a record dns ensure writes in
 // zone on platform p as NormalizeRecordSpecs does, for a command that knows
 // them before it reads the zone or asks for the value: proxied only on the

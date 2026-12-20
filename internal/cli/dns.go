@@ -325,18 +325,10 @@ func addConflict(t *app.Target, existing []platform.Record, fqdn, typ string) er
 			return fmt.Errorf("%s already has a CNAME record, and a name has at most one; change it with `polyctl dns ensure`", fqdn)
 		}
 		if platform.RecordTypesConflict(t.Platform, fqdn == platform.NormalizeDomain(t.Domain), typ, other) {
-			return fmt.Errorf("%s already has %s %s record, which %s %s record cannot share its name with on %s; remove it first with `polyctl dns delete`", fqdn, article(other), other, article(typ), typ, t.Platform)
+			return fmt.Errorf("%s already has %s %s record, which %s %s record cannot share its name with on %s; remove it first with `polyctl dns delete`", fqdn, platform.TypeArticle(other), other, platform.TypeArticle(typ), typ, t.Platform)
 		}
 	}
 	return nil
-}
-
-// article is the indefinite article of a record type read out ("an MX").
-func article(typ string) string {
-	if typ != "" && strings.ContainsRune("AEFHILMNORSX", rune(typ[0])) {
-		return "an"
-	}
-	return "a"
 }
 
 // dnsDeleteForm is the form of dns delete: the record by name or --id, with

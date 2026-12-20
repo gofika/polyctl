@@ -119,7 +119,7 @@ func NormalizeRecordSpecs(zone string, p ID, specs []RecordSpec, types []string,
 			case o.Type == "CNAME" && d.Type == "CNAME":
 				return nil, invalid("records %d and %d are both a CNAME of %s; a name has at most one CNAME", d.Index, o.Index, d.Name)
 			case RecordTypesConflict(p, d.FQDN == zone, d.Type, o.Type):
-				return nil, invalid("record %d is %s %s record of %s and record %d %s %s record of it; %s", d.Index, article(d.Type), d.Type, d.Name, o.Index, article(o.Type), o.Type, conflictReason(p, d.Type, o.Type))
+				return nil, invalid("record %d is %s %s record of %s and record %d %s %s record of it; %s", d.Index, TypeArticle(d.Type), d.Type, d.Name, o.Index, TypeArticle(o.Type), o.Type, conflictReason(p, d.Type, o.Type))
 			}
 		}
 	}
@@ -1080,13 +1080,6 @@ func (in DNSEnsure) restorable(gone []Record, lead string, s Step) Step {
 		return ch, errors.New(b.String())
 	}
 	return s
-}
-
-func article(typ string) string {
-	if strings.HasPrefix(typ, "A") {
-		return "an"
-	}
-	return "a"
 }
 
 // sortOldestFirst orders the records of one name and type: by creation
