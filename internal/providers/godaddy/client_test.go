@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/registrar"
 )
 
 const (
@@ -197,7 +198,7 @@ func TestSyncLeavesOutDormantZones(t *testing.T) {
 		t.Errorf("dormant zones must not be read: %d calls", n)
 	}
 	all, err := c.ListZones(ctx)
-	if err != nil || len(all) != 3 || all[0].Status != zoneActive || all[1].Status != zoneInactive || all[2].Status != zoneInactive {
+	if err != nil || len(all) != 3 || all[0].Status != registrar.ZoneActive || all[1].Status != registrar.ZoneInactive || all[2].Status != registrar.ZoneInactive {
 		t.Errorf("ListZones: %v %+v", err, all)
 	}
 	domains, err := c.Sync(ctx, platform.ResDomain)
@@ -389,7 +390,8 @@ func TestReplaceAndDeleteSet(t *testing.T) {
 	f.setRecords("example.com", apiRecord{Type: "A", Name: "www", Data: "1.1.1.1"}, apiRecord{Type: "A", Name: "@", Data: "5.5.5.5"})
 	ctx := context.Background()
 
-	out, err := c.ReplaceRecords(ctx, "example.com", "a", "www", []platform.Record{{Value: "2.2.2.2", TTL: 600}, {Value: "3.3.3.3", TTL: 600}})
+	out, err := c.ReplaceRecords(ctx, "example.com", []platform.Record{
+		{Name: "www.example.com", Type: "A", Value: "2.2.2.2", TTL: 600}, {Name: "www.example.com", Type: "A", Value: "3.3.3.3", TTL: 600}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +409,7 @@ func TestReplaceAndDeleteSet(t *testing.T) {
 		t.Fatalf("after delete set: %+v", got)
 	}
 	// Apex: "@" must be used in the path.
-	if _, err := c.ReplaceRecords(ctx, "example.com", "TXT", "@", []platform.Record{{Value: "v=spf1 -all"}}); err != nil {
+	if _, err := c.ReplaceRecords(ctx, "example.com", []platform.Record{{Name: "example.com", Type: "TXT", Value: "v=spf1 -all"}}); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(f.callsMatching("PUT /v1/domains/example.com/records/TXT/@")); n != 1 {

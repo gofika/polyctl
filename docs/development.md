@@ -28,6 +28,8 @@ internal/providers/
   cf/ namecom/ godaddy/ aws/ gcp/ aliyun/
                         One package per platform: provider.go (login, client, sync), commands.go (command tree),
                         a client file and a command file per service, certdeploy.go and find.go where present
+internal/registrar/     The whoami, domain and dns commands, and the sync, of a registrar that keeps one DNS zone per
+                        domain (GoDaddy); a provider package fills in what is its own
 internal/cert/          Certificate store, ACME account and issuance (lego), DNS-01 records, propagation check,
                         cert ensure and cert deploy flows
 internal/config/        config.yaml loading/saving, TTL defaults, defaults / naming / hooks / cert / dns settings
@@ -49,7 +51,7 @@ internal/loopback/      127.0.0.1 listener for the redirect of a browser login (
 
 1. Implement `platform.Provider` (and `DNSService` / `RegistrarService` as applicable) in a new `internal/providers/<name>` package. Write its `LoginSummary`, `LoginHelp` and `LoginExample` to [Writing help](#writing-help), check them with `helptest.CheckLogin` in a test of the package, describe the login in `docs/accounts.md` and name that section in `loginDocs` (`internal/cli/auth.go`).
 2. Register it in `init()`.
-3. Mount its Cobra subtree in `internal/cli/platforms.go`.
+3. Mount its Cobra subtree in `internal/cli/platforms.go`. A registrar that keeps one DNS zone per domain takes it from `internal/registrar`.
 
 Neutral commands, routing, caching and output need no changes.
 

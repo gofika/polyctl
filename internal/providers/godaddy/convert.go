@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/registrar"
 )
 
 // domainFromAPI converts a GoDaddy domain into the neutral representation.
@@ -46,14 +47,6 @@ func domainFromAPI(d apiDomain) platform.Domain {
 	}
 	return out
 }
-
-// Zone statuses. A registered domain is only an "active" zone when GoDaddy
-// actually serves its DNS; otherwise the records GoDaddy keeps for it are
-// dormant and the domain must not be routed to GoDaddy for DNS operations.
-const (
-	zoneActive   = "active"
-	zoneInactive = "inactive"
-)
 
 // goDaddyNSSuffix matches GoDaddy's own nameservers (nsNN.domaincontrol.com).
 const goDaddyNSSuffix = ".domaincontrol.com"
@@ -93,22 +86,11 @@ func liveDomain(status string) bool {
 // whose nameservers are elsewhere, or that is cancelled or expired, is an
 // inactive zone.
 func zoneFromDomain(d platform.Domain) platform.Zone {
-	z := platform.Zone{ID: d.Name, Name: d.Name, Nameservers: d.Nameservers, Status: zoneActive}
+	z := platform.Zone{ID: d.Name, Name: d.Name, Nameservers: d.Nameservers, Status: registrar.ZoneActive}
 	if !hostedAtGoDaddy(d.Nameservers) || !liveDomain(d.Status) {
-		z.Status = zoneInactive
+		z.Status = registrar.ZoneInactive
 	}
 	return z
-}
-
-// activeZones drops the zones GoDaddy does not serve.
-func activeZones(zones []platform.Zone) []platform.Zone {
-	out := zones[:0:0]
-	for _, z := range zones {
-		if z.Status == zoneActive {
-			out = append(out, z)
-		}
-	}
-	return out
 }
 
 // srvLabels splits a GoDaddy SRV record into its service, protocol and

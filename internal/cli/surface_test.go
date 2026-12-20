@@ -440,6 +440,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"aws route53domains list", "aws route53domains get", "aws route53domains ns get", "aws route53domains ns set",
 		"namecom domain list", "namecom domain get", "namecom domain ns get", "namecom domain ns set", "namecom domain check",
 		"godaddy domain list", "godaddy domain get", "godaddy domain ns get", "godaddy domain ns set", "godaddy domain check",
+		"godaddy domain lock", "godaddy domain unlock", "godaddy domain autorenew",
 		"aliyun domain list", "aliyun domain get", "aliyun domain ns get", "aliyun domain ns set",
 		// Single-record platforms: create / update / delete.
 		"cf dns create", "namecom dns create", "aliyun dns record create",

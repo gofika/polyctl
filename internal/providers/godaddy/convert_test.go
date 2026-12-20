@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/registrar"
 )
 
 func intp(i int) *int { return &i }
@@ -99,7 +100,7 @@ func TestDomainConversion(t *testing.T) {
 	}
 	// The nameservers are elsewhere: GoDaddy does not serve the zone.
 	z := zoneFromDomain(d)
-	if z.ID != "example.com" || z.Name != "example.com" || len(z.Nameservers) != 2 || z.Status != zoneInactive {
+	if z.ID != "example.com" || z.Name != "example.com" || len(z.Nameservers) != 2 || z.Status != registrar.ZoneInactive {
 		t.Errorf("zone: %+v", z)
 	}
 	for _, c := range []struct {
@@ -107,13 +108,13 @@ func TestDomainConversion(t *testing.T) {
 		ns     []string
 		want   string
 	}{
-		{"ACTIVE", []string{"NS07.DomainControl.com.", "ns08.domaincontrol.com"}, zoneActive},
-		{"ACTIVE", nil, zoneActive}, // GoDaddy's default nameservers
-		{"ACTIVE", []string{"a.ns.cloudflare.com", "b.ns.cloudflare.com"}, zoneInactive},
-		{"CANCELLED", nil, zoneInactive},
-		{"EXPIRED", []string{"ns07.domaincontrol.com"}, zoneInactive},
-		{"TRANSFERRED_OUT", nil, zoneInactive},
-		{"PENDING_UPDATE", nil, zoneActive},
+		{"ACTIVE", []string{"NS07.DomainControl.com.", "ns08.domaincontrol.com"}, registrar.ZoneActive},
+		{"ACTIVE", nil, registrar.ZoneActive}, // GoDaddy's default nameservers
+		{"ACTIVE", []string{"a.ns.cloudflare.com", "b.ns.cloudflare.com"}, registrar.ZoneInactive},
+		{"CANCELLED", nil, registrar.ZoneInactive},
+		{"EXPIRED", []string{"ns07.domaincontrol.com"}, registrar.ZoneInactive},
+		{"TRANSFERRED_OUT", nil, registrar.ZoneInactive},
+		{"PENDING_UPDATE", nil, registrar.ZoneActive},
 	} {
 		if got := zoneFromDomain(platform.Domain{Name: "x.com", Status: c.status, Nameservers: c.ns}).Status; got != c.want {
 			t.Errorf("%s %v: zone status %s, want %s", c.status, c.ns, got, c.want)

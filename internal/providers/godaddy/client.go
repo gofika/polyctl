@@ -2,13 +2,12 @@ package godaddy
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/registrar"
 )
 
 // client is an authenticated GoDaddy session. It implements
@@ -26,6 +25,7 @@ var (
 	_ platform.DNSService       = (*client)(nil)
 	_ platform.RegistrarService = (*client)(nil)
 	_ platform.RecordIDMatcher  = (*client)(nil)
+	_ registrar.Client          = (*client)(nil)
 )
 
 func newClient(baseURL, env string, cred credentials) *client {
@@ -54,57 +54,10 @@ func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 	return id, nil
 }
 
-// Sync fetches all resources of a type.
+// Sync fetches all resources of a type. It asks for the records of one
+// domain at a time, at a pace under GoDaddy's limit per minute.
 func (c *client) Sync(ctx context.Context, rt platform.ResourceType) ([]platform.Resource, error) {
-	switch rt {
-	case platform.ResDomain:
-		domains, err := c.ListDomains(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return app.DomainResources(domains), nil
-	case platform.ResZone:
-		zones, err := c.ListZones(ctx)
-		if err != nil {
-			return nil, err
-		}
-		// Only zones GoDaddy actually serves are indexed, so that neutral
-		// domain routing does not see a second owner for domains whose DNS
-		// lives elsewhere, nor route to a cancelled or expired domain.
-		return app.ZoneResources(activeZones(zones)), nil
-	case platform.ResDNSRecord:
-		zones, err := c.ListZones(ctx)
-		if err != nil {
-			return nil, err
-		}
-		var out []platform.Resource
-		for i, z := range activeZones(zones) {
-			// One request per domain: stay under GoDaddy's per-minute limit.
-			if i > 0 && c.pace > 0 {
-				timer := time.NewTimer(c.pace)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return nil, ctx.Err()
-				case <-timer.C:
-				}
-			}
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			recs, err := c.ListRecords(ctx, z.ID)
-			if err != nil {
-				// Domains without a GoDaddy-hosted zone answer 404; skip them.
-				if errors.Is(err, platform.ErrNotFound) {
-					continue
-				}
-				return nil, err
-			}
-			out = append(out, app.RecordResources(z.ID, z.Name, recs)...)
-		}
-		return out, nil
-	}
-	return nil, fmt.Errorf("%s: %w", rt, platform.ErrNotSupported)
+	return registrar.Sync(ctx, c, rt, c.pace)
 }
 
 // ---- RegistrarService ----
@@ -302,23 +255,13 @@ func (c *client) removeFromSet(ctx context.Context, zone string, k recordKey, id
 	return c.api.replaceRecordSet(ctx, zone, k.Type, k.Name, rest)
 }
 
-// ReplaceRecords replaces the whole type+name set with recs. An empty recs
-// deletes the set. Names of recs are ignored; relName ("@" for the apex)
-// decides the owner. Returns the new records.
-func (c *client) ReplaceRecords(ctx context.Context, zoneID, typ, relName string, recs []platform.Record) ([]platform.Record, error) {
+// ReplaceRecords sets the records of one name and type to recs, at least
+// one, which all have that name and type, and returns them.
+func (c *client) ReplaceRecords(ctx context.Context, zoneID string, recs []platform.Record) ([]platform.Record, error) {
 	zone := platform.NormalizeDomain(zoneID)
-	typ = strings.ToUpper(typ)
-	if relName == "" {
-		relName = "@"
-	}
-	if len(recs) == 0 {
-		return nil, c.api.deleteRecordSet(ctx, zone, typ, relName)
-	}
 	body := make([]apiRecord, 0, len(recs))
 	out := make([]platform.Record, 0, len(recs))
 	for _, r := range recs {
-		r.Type = typ
-		r.Name = platform.FQDN(relName, zone)
 		ar, err := recordToAPI(zone, r)
 		if err != nil {
 			return nil, err
@@ -326,7 +269,11 @@ func (c *client) ReplaceRecords(ctx context.Context, zoneID, typ, relName string
 		body = append(body, ar)
 		out = append(out, recordFromAPI(zone, ar))
 	}
-	if err := c.api.replaceRecordSet(ctx, zone, typ, relName, body); err != nil {
+	if len(recs) == 0 {
+		return nil, nil
+	}
+	name := platform.RelativeName(platform.FQDN(recs[0].Name, zone), zone)
+	if err := c.api.replaceRecordSet(ctx, zone, body[0].Type, name, body); err != nil {
 		return nil, err
 	}
 	return out, nil
