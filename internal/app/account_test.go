@@ -287,11 +287,11 @@ func TestResolveDomainProfileFlagWithSeveralAccounts(t *testing.T) {
 		t.Errorf("an indexed profile was re-synced on a miss: namecom %v, godaddy %v", nc.calls, gd.calls)
 	}
 
-	// With one account indexed and one not, the miss names the account.
+	// With one account indexed and one not, the miss indexes the other one.
 	h2 := newHarness(t, app.Flags{Profile: "proj"}, withProj)
 	h2.seedZonesFor(ref("proj", platform.NameCom), zone("z-nc", "proj-dns.com"))
 	_, err = h2.rt.ResolveDomain(ctx, "nope.org", platform.ResZone)
-	if !errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), "account(s) godaddy/proj not indexed yet") {
+	if !app.IsNone(err) || clientFor("proj", platform.NameCom).count("Sync") != 0 || clientFor("proj", platform.GoDaddy).count("Sync:zone") != 1 {
 		t.Errorf("partly indexed profile = %v", err)
 	}
 

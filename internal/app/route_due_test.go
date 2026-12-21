@@ -200,7 +200,7 @@ func TestResolveDomainSetMarkedDueFailingAccount(t *testing.T) {
 }
 
 // When one of two accounts marked due fails, the other one's answer
-// stands and a miss is a plain "unknown domain".
+// stands, and a miss is the failure: the account may hold the domain.
 func TestResolveDomainSetMarkedDuePartialFailure(t *testing.T) {
 	h := newHarness(t, app.Flags{}, nil)
 	h.seedStandard()
@@ -212,8 +212,8 @@ func TestResolveDomainSetMarkedDuePartialFailure(t *testing.T) {
 	if tgt, err := h.rt.ResolveDomain(ctx, "newlycovered.io", platform.ResZone); err != nil || tgt.Profile != "b" {
 		t.Fatalf("target = %+v, %v", tgt, err)
 	}
-	if _, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone); !errors.Is(err, app.ErrDomainUnknown) {
-		t.Errorf("miss = %v, want ErrDomainUnknown", err)
+	if _, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone); err == nil || errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), `cannot tell whether "nope.org" is a zone of an account: could not index the zones of 1 of 3 account(s): namecom/a: dial tcp`) {
+		t.Errorf("miss = %v, want the failure of a", err)
 	}
 }
 
@@ -225,13 +225,13 @@ func TestResolveDomainRefreshCoversSetsMarkedDue(t *testing.T) {
 	h.seedStandard()
 	h.markDue("a")
 	h.client("a").syncErr = errors.New("dial tcp: connection refused")
-	if _, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone); !errors.Is(err, app.ErrDomainUnknown) {
+	if _, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone); err == nil || !strings.Contains(err.Error(), "could not index the zones of 1 of 3 account(s)") {
 		t.Fatalf("miss = %v", err)
 	}
 	if !app.ForcedDue(h.zoneState("a")) {
 		t.Fatalf("state = %+v, want still marked due", h.zoneState("a"))
 	}
-	if _, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone); !errors.Is(err, app.ErrDomainUnknown) {
+	if _, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone); err == nil || !strings.Contains(err.Error(), "could not index the zones of 1 of 3 account(s)") {
 		t.Fatalf("second miss = %v", err)
 	}
 	for _, p := range []string{"a", "b", "c"} {

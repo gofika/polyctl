@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/gofika/polyctl/internal/config"
@@ -96,9 +97,10 @@ var ErrDomainUnknown = errors.New("domain not found in local index")
 // With --refresh the candidate accounts are indexed before the lookup, once
 // per run and kind. Without it, the candidate accounts whose set of kind
 // was marked due (see IndexDue) are indexed before the lookup, once per run;
-// after that a miss indexes the candidates only when none of them has ever
-// been indexed, and the lookup is retried. A set that merely ran past its
-// TTL is not indexed again by a lookup.
+// after that a miss indexes the candidates that have never been indexed, and
+// the lookup is retried. A set that merely ran past its TTL is not indexed
+// again by a lookup. A miss while a candidate could not be asked is the error
+// of that account, not "unknown domain".
 func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platform.ResourceType) (*Target, error) {
 	domain = platform.NormalizeDomain(domain)
 	cands := platform.Candidates(domain)
@@ -109,13 +111,9 @@ func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platfo
 	if err != nil {
 		return nil, err
 	}
-	only, err := rt.RoutePlatform()
-	if err != nil {
-		return nil, err
-	}
 	// The accounts able to hold kind, restricted to --profile / --platform.
 	// This reads the config only, so it works offline too; an unknown
-	// --profile fails here.
+	// --profile or --platform fails here.
 	profiles, err := rt.indexCandidates(ctx, kind)
 	if err != nil {
 		return nil, err
@@ -251,20 +249,10 @@ func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platfo
 		return rt.indexTarget(ctx, owners[0]), nil
 	}
 
-	notFound := func() error {
-		where := "any configured account"
-		if rt.Flags.Profile != "" || only != "" {
-			where = "the accounts selected by --profile / --platform"
-		}
-		return fmt.Errorf("%w: %q is not a %s in %s", ErrDomainUnknown, domain, kind, where)
-	}
 	// --refresh re-indexes before the lookup, so that a zone moved to
 	// another account or deleted is not served from the old row.
-	refreshed := rt.routeRefreshed[kind]
-	var indexErr error
 	if rt.Flags.Refresh && len(profiles) > 0 {
-		indexErr = rt.refreshIndex(ctx, kind, profiles)
-		refreshed = true
+		_ = rt.refreshIndex(ctx, kind, profiles) // see missed
 	}
 	// A set marked due may miss what its account covers since then, or
 	// hold only one of two zones of a name: it is indexed before the
@@ -277,66 +265,86 @@ func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platfo
 	if err != nil || t != nil {
 		return t, err
 	}
-	// Check the selection before blaming the index: a --profile /
-	// --platform pair that names no account is not something indexing can
-	// fix.
-	if len(profiles) == 0 && (rt.Flags.Profile != "" || only != "") {
-		return nil, fmt.Errorf("%w: %q, and no account selected by --profile / --platform is able to manage %ss", ErrDomainUnknown, domain, kind)
-	}
-	if rt.Flags.Offline {
-		return nil, fmt.Errorf("%w: %q (%s); run `polyctl domain index` when online", ErrDomainUnknown, domain, kind)
-	}
-	if len(profiles) == 0 {
-		return nil, fmt.Errorf("%w: %q, and no account is able to manage %ss (run `polyctl auth login`)", ErrDomainUnknown, domain, kind)
-	}
-	if refreshed {
-		if indexErr != nil {
-			// Not "unknown": no account could be asked.
-			return nil, indexErr
-		}
-		return nil, notFound()
-	}
 	if dueErr != nil {
-		// Not "unknown" either: no account marked due could be asked.
+		// Not "unknown": no account marked due could be asked.
 		return nil, dueErr
 	}
-	// Without --refresh, index automatically only when the index has never
-	// been built for any of the candidate profiles. Once at least one
-	// profile is indexed, a miss no longer triggers a network scan: a
-	// profile whose sync keeps failing never gets a state, and re-indexing
-	// everything on every miss would hammer the platforms.
-	var unindexed []string
-	for _, p := range profiles {
-		st, err := db.GetState(ctx, inventory.Set{Platform: p.Platform, Profile: p.Profile, Type: kind})
-		if err != nil {
-			return nil, err
-		}
-		if st == nil {
-			unindexed = append(unindexed, p.Label())
-		}
-	}
-	needIndex := false
-	switch {
-	case len(unindexed) == len(profiles):
-		needIndex = true
-	case len(unindexed) > 0:
-		return nil, fmt.Errorf("%w: %q (%s); account(s) %s not indexed yet, run `polyctl domain index` or retry with --refresh", ErrDomainUnknown, domain, kind, strings.Join(unindexed, ", "))
-	}
-	if !needIndex {
-		return nil, fmt.Errorf("%w: %q (%s); run `polyctl domain index` or retry with --refresh", ErrDomainUnknown, domain, kind)
-	}
-	indexErr = rt.indexKind(ctx, kind, profiles)
-	t, err = lookup()
+	// Without --refresh a miss indexes the accounts that never were, such
+	// as one that was just logged in: until then nobody has looked whether
+	// they hold the domain. The others are not asked again, or every miss
+	// would scan every platform.
+	indexed, err := rt.indexNeverIndexed(ctx, kind, profiles)
 	if err != nil {
 		return nil, err
 	}
-	if t == nil {
-		if indexErr != nil {
-			return nil, indexErr
+	if indexed {
+		if t, err := lookup(); err != nil || t != nil {
+			return t, err
 		}
-		return nil, notFound()
 	}
-	return t, nil
+	return nil, rt.missed(ctx, domain, kind, profiles)
+}
+
+// ErrNoAccount is part of the error of a lookup that had no account to look
+// into.
+var ErrNoAccount = errors.New("no account")
+
+// Missed is the error of a lookup of domain in the index that found nothing
+// of kind, for a caller that does not go through ResolveDomain. It is an
+// answer (IsNone) when every account able to hold kind was looked into.
+func (rt *Runtime) Missed(ctx context.Context, domain string, kind platform.ResourceType) error {
+	profiles, err := rt.indexCandidates(ctx, kind)
+	if err != nil {
+		return err
+	}
+	return rt.missed(ctx, platform.NormalizeDomain(domain), kind, profiles)
+}
+
+// missed is Missed for the given candidates.
+func (rt *Runtime) missed(ctx context.Context, domain string, kind platform.ResourceType, profiles []config.AccountRef) error {
+	selected := rt.Flags.Profile != "" || rt.Flags.Platform != ""
+	// Check the selection before blaming the index: a --profile /
+	// --platform pair that names no account is not something indexing can
+	// fix.
+	if len(profiles) == 0 {
+		if selected {
+			return fmt.Errorf("%w: %q, and %w selected by --profile / --platform is able to manage %ss", ErrDomainUnknown, domain, ErrNoAccount, kind)
+		}
+		return fmt.Errorf("%w: %q, and %w is able to manage %ss (run `polyctl auth login`)", ErrDomainUnknown, domain, ErrNoAccount, kind)
+	}
+	// An account that could not be asked in this run may hold the domain.
+	var errs []error
+	asked := 0
+	for _, p := range profiles {
+		err, done := rt.indexed[dueKey{p, kind}]
+		if done {
+			asked++
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	switch {
+	case len(errs) == len(profiles):
+		return IndexFailure(ctx, string(kind)+"s", errs, len(profiles))
+	case len(errs) > 0:
+		return fmt.Errorf("cannot tell whether %q is a %s of an account: %w", domain, kind, IndexFailure(ctx, string(kind)+"s", errs, len(profiles)))
+	case rt.Flags.Offline:
+		err := fmt.Errorf("%w: %q (%s); run `polyctl domain index` when online", ErrDomainUnknown, domain, kind)
+		if never, serr := rt.neverIndexed(ctx, kind, profiles); serr != nil {
+			return serr
+		} else if len(never) > 0 {
+			return platform.Unanswered(err) // nobody has looked into these
+		}
+		return err
+	case asked < len(profiles):
+		return fmt.Errorf("%w: %q (%s); run `polyctl domain index` or retry with --refresh", ErrDomainUnknown, domain, kind)
+	}
+	where := "any configured account"
+	if selected {
+		where = "the accounts selected by --profile / --platform"
+	}
+	return fmt.Errorf("%w: %q is not a %s in %s", ErrDomainUnknown, domain, kind, where)
 }
 
 // refreshIndex indexes kind in profiles for --refresh, once per run: a
@@ -430,12 +438,7 @@ func (rt *Runtime) indexDue(ctx context.Context, kind platform.ResourceType, pro
 			rt.dueIndexed = map[dueKey]error{}
 		}
 		for _, p := range due {
-			err := SyncError(rt.SyncAccount(ctx, p, []platform.ResourceType{kind}))
-			if err != nil {
-				rt.Infof("warning: index %s: %v", p.Label(), err)
-				err = fmt.Errorf("%s: %w", p.Label(), err)
-			}
-			rt.dueIndexed[dueKey{p, kind}] = err
+			rt.dueIndexed[dueKey{p, kind}] = rt.indexAccount(ctx, p, kind)
 		}
 	}
 	// The outcome of this run, so that a later lookup reports what the
@@ -471,15 +474,29 @@ func (rt *Runtime) indexKind(ctx context.Context, kind platform.ResourceType, pr
 	rt.Infof("indexing %s across %d account(s)...", kind, len(profiles))
 	var errs []error
 	for _, p := range profiles {
-		if err := SyncError(rt.SyncAccount(ctx, p, []platform.ResourceType{kind})); err != nil {
-			rt.Infof("warning: index %s: %v", p.Label(), err)
-			errs = append(errs, fmt.Errorf("%s: %w", p.Label(), err))
+		if err := rt.indexAccount(ctx, p, kind); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if len(profiles) == 0 || len(errs) < len(profiles) {
 		return nil
 	}
 	return IndexFailure(ctx, string(kind)+"s", errs, len(profiles))
+}
+
+// indexAccount syncs kind in the account p, warns when that fails, and
+// keeps the outcome for the lookups of this run (see missed).
+func (rt *Runtime) indexAccount(ctx context.Context, p config.AccountRef, kind platform.ResourceType) error {
+	err := SyncError(rt.SyncAccount(ctx, p, []platform.ResourceType{kind}))
+	if err != nil {
+		rt.Infof("warning: index %s: %v", p.Label(), err)
+		err = fmt.Errorf("%s: %w", p.Label(), err)
+	}
+	if rt.indexed == nil {
+		rt.indexed = map[dueKey]error{}
+	}
+	rt.indexed[dueKey{p, kind}] = err
+	return err
 }
 
 // SyncError is the error of a SyncAccount: its own, or else the first
@@ -534,32 +551,66 @@ func indexFailure(ctx context.Context, what, which string, errs []error) error {
 
 // IndexForLookup indexes kind for the lookup of a domain the index does
 // not hold, as ResolveDomain would, but without resolving an owner (so it
-// never asks which one): with --refresh once per run, otherwise only when
-// no candidate account of kind was ever indexed. The accounts whose set
-// was marked due are a matter of IndexDue, which the caller runs before its
-// lookup. The error is that of indexKind: every account failed.
+// never asks which one): with --refresh every candidate account of kind,
+// once per run, otherwise those that were never indexed. The accounts whose
+// set was marked due are a matter of IndexDue, which the caller runs before
+// its lookup. An account that could not be indexed is a warning here, and
+// part of the error of Missed.
 func (rt *Runtime) IndexForLookup(ctx context.Context, kind platform.ResourceType) error {
 	profiles, err := rt.indexCandidates(ctx, kind)
 	if err != nil || len(profiles) == 0 || rt.Flags.Offline {
 		return err
 	}
 	if rt.Flags.Refresh {
-		return rt.refreshIndex(ctx, kind, profiles)
+		_ = rt.refreshIndex(ctx, kind, profiles)
+		return ctx.Err()
 	}
+	_, err = rt.indexNeverIndexed(ctx, kind, profiles)
+	return err
+}
+
+// indexNeverIndexed indexes kind in the accounts of profiles that never
+// were, unless this run tried already, --refresh indexes them all or
+// --offline forbids it. It reports whether the lookup is worth another try.
+// What failed is a matter of missed.
+func (rt *Runtime) indexNeverIndexed(ctx context.Context, kind platform.ResourceType, profiles []config.AccountRef) (bool, error) {
+	if rt.Flags.Offline || rt.Flags.Refresh {
+		return false, nil
+	}
+	never, err := rt.neverIndexed(ctx, kind, profiles)
+	if err != nil {
+		return false, err
+	}
+	never = slices.DeleteFunc(never, func(p config.AccountRef) bool {
+		_, done := rt.indexed[dueKey{p, kind}]
+		return done
+	})
+	if len(never) == 0 {
+		return false, nil
+	}
+	_ = rt.indexKind(ctx, kind, never)
+	return true, ctx.Err()
+}
+
+// neverIndexed are the accounts of profiles whose set of kind was never
+// synced: whether they hold a domain is not known. An account whose sync
+// keeps failing stays one of them.
+func (rt *Runtime) neverIndexed(ctx context.Context, kind platform.ResourceType, profiles []config.AccountRef) ([]config.AccountRef, error) {
 	db, err := rt.DB()
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var out []config.AccountRef
 	for _, p := range profiles {
 		st, err := db.GetState(ctx, inventory.Set{Platform: p.Platform, Profile: p.Profile, Type: kind})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if st != nil {
-			return nil
+		if st == nil {
+			out = append(out, p)
 		}
 	}
-	return rt.indexKind(ctx, kind, profiles)
+	return out, nil
 }
 
 // ConfiguredEntries keeps the index entries of accounts that are still in

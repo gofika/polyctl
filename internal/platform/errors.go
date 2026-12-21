@@ -30,6 +30,27 @@ var ErrAmbiguous = errors.New("ambiguous")
 // message is printed as a note.
 var ErrNothingToDo = errors.New("nothing to do")
 
+// ErrUnanswered marks an error that says "not found" and is no answer to a
+// query: the profile, account or project a flag names is not there, or an
+// account could not be looked into. See Unanswered.
+var ErrUnanswered = errors.New("unanswered")
+
+// Unanswered marks err with ErrUnanswered and keeps its message, its chain
+// and its exit code. A query whose lookup ends with "not found" has its
+// answer, that there is none (app.IsNone); one that ends with a marked error
+// has not looked, and fails.
+func Unanswered(err error) error {
+	if err == nil {
+		return nil
+	}
+	return unanswered{err}
+}
+
+type unanswered struct{ error }
+
+func (e unanswered) Unwrap() error        { return e.error }
+func (e unanswered) Is(target error) bool { return target == ErrUnanswered }
+
 // CodedError is an API error that carries the platform's own error code
 // (smithy.APIError for AWS, the Alibaba Cloud error of the aliyun provider,
 // ...). Codes are compared as whole strings: a code is never trimmed (no

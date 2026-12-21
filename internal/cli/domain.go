@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -123,7 +124,7 @@ Details: docs/commands.md#domains`,
 					return err
 				}
 				if len(names) == 0 {
-					return fmt.Errorf("%w: no domain-capable account matches --profile / --platform", platform.ErrNotFound)
+					return platform.Unanswered(fmt.Errorf("%w: no domain-capable account matches --profile / --platform", platform.ErrNotFound))
 				}
 			}
 			var errs []error
@@ -156,19 +157,13 @@ Details: docs/commands.md#domains`,
 				// Keep the original error chain so ambiguity, missing
 				// authorization and offline misses keep their exit codes;
 				// only a plain double miss collapses into one message.
-				allUnknown := true
+				if err := missFailure(errs); err != nil {
+					return err
+				}
 				for _, e := range errs {
-					if !errors.Is(e, app.ErrDomainUnknown) {
-						allUnknown = false
-					}
+					rt.Verbosef("%v", e)
 				}
-				if allUnknown {
-					for _, e := range errs {
-						rt.Verbosef("%v", e)
-					}
-					return fmt.Errorf("%w: %q is neither a registered domain nor a DNS zone in any profile; run `polyctl domain index` when online", app.ErrDomainUnknown, info.Domain)
-				}
-				return errors.Join(errs...)
+				return fmt.Errorf("%w: %q is neither a registered domain nor a DNS zone in any profile; run `polyctl domain index` or retry with --refresh", app.ErrDomainUnknown, info.Domain)
 			}
 			for _, e := range errs {
 				rt.Infof("note: %s", e.Error())
@@ -200,6 +195,18 @@ Details: docs/commands.md#domains`,
 			})
 		},
 	}
+}
+
+// missFailure takes the errors of looking a domain up as a registered domain
+// and as a DNS zone, neither of which found it, and returns the ones that
+// leave open whether it is there: nil when that is answered. A side no
+// account is able to hold is a failure only when both are.
+func missFailure(errs []error) error {
+	failed := slices.DeleteFunc(slices.Clone(errs), func(e error) bool { return app.IsNone(e) || errors.Is(e, app.ErrNoAccount) })
+	if len(failed) == 0 && !slices.ContainsFunc(errs, app.IsNone) {
+		failed = errs
+	}
+	return errors.Join(failed...)
 }
 
 func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
@@ -411,7 +418,8 @@ Details: docs/commands.md#domains`,
 			// does: one of them may hold a second owner of the domain. With
 			// --refresh every selected account is indexed here instead.
 			var indexErrs []error
-			for _, kind := range []platform.ResourceType{platform.ResZone, platform.ResDomain} {
+			kinds := []platform.ResourceType{platform.ResZone, platform.ResDomain}
+			for _, kind := range kinds {
 				if err := rt.IndexDue(cmd.Context(), kind); err != nil {
 					if cerr := cmd.Context().Err(); cerr != nil {
 						return cerr
@@ -427,12 +435,9 @@ Details: docs/commands.md#domains`,
 				// Index as routing would (never built, or --refresh), then
 				// re-read. Resolving an owner is not needed, so nothing is
 				// asked even when several accounts hold the domain.
-				for _, kind := range []platform.ResourceType{platform.ResZone, platform.ResDomain} {
+				for _, kind := range kinds {
 					if err := rt.IndexForLookup(cmd.Context(), kind); err != nil {
-						if cerr := cmd.Context().Err(); cerr != nil {
-							return cerr
-						}
-						indexErrs = append(indexErrs, err)
+						return err
 					}
 				}
 				if entries, err = lookup(); err != nil {
@@ -444,10 +449,17 @@ Details: docs/commands.md#domains`,
 				return errors.Join(indexErrs...)
 			}
 			if len(entries) == 0 {
+				var misses []error
+				for _, kind := range kinds {
+					misses = append(misses, rt.Missed(cmd.Context(), args[0], kind))
+				}
+				if err := missFailure(misses); err != nil {
+					return err
+				}
 				if filtered {
 					return fmt.Errorf("%w: %q has no owner matching --profile / --platform", app.ErrDomainUnknown, args[0])
 				}
-				return fmt.Errorf("%w: %q", app.ErrDomainUnknown, args[0])
+				return fmt.Errorf("%w: %q; run `polyctl domain index` or retry with --refresh", app.ErrDomainUnknown, args[0])
 			}
 			if entries, err = rt.EntryAccounts(cmd.Context(), entries); err != nil {
 				return err

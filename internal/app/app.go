@@ -149,6 +149,9 @@ type Runtime struct {
 	// dueIndexed holds the accounts and kinds whose set, marked due, a
 	// lookup has indexed in this run, with the error of that indexing.
 	dueIndexed map[dueKey]error
+	// indexed is the outcome of every indexing of this run, for whatever
+	// reason: nil, or why the account could not be asked.
+	indexed map[dueKey]error
 	// said holds the places the status lines of this run named (saidPlace).
 	said *saidLines
 	// names holds the account names of the logins (accountName).
@@ -834,7 +837,7 @@ func (rt *Runtime) LoadProfile(name string, id platform.ID) (platform.Profile, e
 	if err != nil {
 		// A profile or account missing from the config is a not-found
 		// selection (exit code 4), as an unknown --profile is in Accounts.
-		return platform.Profile{}, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+		return platform.Profile{}, platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 	}
 	st, err := rt.Creds()
 	if err != nil {
@@ -912,7 +915,7 @@ func (rt *Runtime) ProfileFor(id platform.ID) (string, error) {
 	}
 	if rt.Flags.Profile != "" {
 		if _, err := cfg.Profile(rt.Flags.Profile); err != nil {
-			return "", fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+			return "", platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 		}
 		if _, err := cfg.Account(rt.Flags.Profile, id); err != nil {
 			return "", fmt.Errorf("%w: %v", platform.ErrUnauthorized, err)
@@ -1305,7 +1308,7 @@ func (rt *Runtime) Accounts() ([]config.AccountRef, error) {
 	}
 	if rt.Flags.Profile != "" {
 		if _, err := cfg.Profile(rt.Flags.Profile); err != nil {
-			return nil, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+			return nil, platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 		}
 	}
 	only, err := rt.RoutePlatform()

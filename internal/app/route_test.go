@@ -323,8 +323,8 @@ func TestResolveDomainAutoIndexesWhenIndexMissing(t *testing.T) {
 	if !errors.Is(err, app.ErrDomainUnknown) {
 		t.Fatalf("unknown after index = %v, want ErrDomainUnknown", err)
 	}
-	if !strings.Contains(err.Error(), "--refresh") {
-		t.Errorf("error should suggest --refresh: %v", err)
+	if !strings.Contains(err.Error(), "is not a zone in any configured account") {
+		t.Errorf("error should say that every account was asked: %v", err)
 	}
 	for _, p := range []string{"a", "b", "c"} {
 		if n := h.client(p).count("Sync:zone"); n != 1 {
@@ -781,25 +781,47 @@ func TestInitRejectsRefreshWithOffline(t *testing.T) {
 	}
 }
 
-func TestResolveDomainDoesNotReindexWhenSomeProfilesAreIndexed(t *testing.T) {
+// A miss asks the accounts that were never indexed, such as one that was
+// just logged in, and leaves the others alone.
+func TestResolveDomainIndexesAccountsNeverIndexed(t *testing.T) {
 	h := newHarness(t, app.Flags{}, nil)
 	h.seedZones("a", zone("z1", "example.com"))
-	// b and c have no zone state (e.g. their sync keeps failing); a miss
-	// must not scan every profile again, but name the unindexed ones.
-	_, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone)
-	if !errors.Is(err, app.ErrDomainUnknown) {
-		t.Fatalf("err = %v, want ErrDomainUnknown", err)
+	h.client("c").zones = []platform.Zone{zone("z9", "new.org")}
+	tgt, err := h.rt.ResolveDomain(ctx, "www.new.org", platform.ResZone)
+	if err != nil || tgt.Profile != "c" || tgt.ResourceID != "z9" {
+		t.Fatalf("new.org = %+v, %v", tgt, err)
 	}
-	if !strings.Contains(err.Error(), "account(s) namecom/b, godaddy/c not indexed yet") || !strings.Contains(err.Error(), "--refresh") {
-		t.Errorf("error should name the unindexed accounts and suggest --refresh: %v", err)
-	}
-	for _, p := range []string{"a", "b", "c"} {
-		if n := h.client(p).count("Sync"); n != 0 {
-			t.Errorf("profile %s synced %d times, want none", p, n)
+	counts := func() (out [3]int) {
+		for i, p := range []string{"a", "b", "c"} {
+			out[i] = h.client(p).count("Sync")
 		}
+		return out
 	}
-	if strings.Contains(h.stderr.String(), "indexing") {
-		t.Errorf("stderr = %q", h.stderr.String())
+	if got := counts(); got != [3]int{0, 1, 1} {
+		t.Errorf("syncs of a, b, c = %v, want the two never indexed once", got)
+	}
+	// All of them are indexed now: the index answers alone.
+	if _, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone); !app.IsNone(err) {
+		t.Errorf("nope.org = %v, want ErrDomainUnknown", err)
+	}
+	if got := counts(); got != [3]int{0, 1, 1} {
+		t.Errorf("syncs after a second miss = %v", got)
+	}
+}
+
+// Offline, an account that was never indexed may hold the domain: that is
+// no answer.
+func TestResolveDomainOfflineNeverIndexed(t *testing.T) {
+	h := newHarness(t, app.Flags{Offline: true}, nil)
+	h.seedZones("a", zone("z1", "example.com"))
+	_, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone)
+	if !errors.Is(err, app.ErrDomainUnknown) || app.IsNone(err) || !strings.Contains(err.Error(), "when online") {
+		t.Errorf("one account of three indexed = %v", err)
+	}
+	h.seedZones("b")
+	h.seedZones("c")
+	if _, err := h.rt.ResolveDomain(ctx, "nope.org", platform.ResZone); !app.IsNone(err) {
+		t.Errorf("all indexed = %v", err)
 	}
 }
 
