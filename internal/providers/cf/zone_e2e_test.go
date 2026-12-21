@@ -455,11 +455,7 @@ func (e *zoneEnv) runIn(interactive bool, answers string, args ...string) (int, 
 	root.SetErr(&errb)
 	err := root.ExecuteContext(context.Background())
 	_ = rt.Close()
-	text := errb.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(&errb, err), out.String(), errb.String()
 }
 
 // zoneReport is the json report of zone create / ensure.
@@ -1207,7 +1203,7 @@ func TestZoneStaleInventory(t *testing.T) {
 	// Deleted in the dashboard: not found, and the inventory forgets it.
 	old.deleted = true
 	code, _, stderr := e.run("cf", "zone", "setting", "get", "example.com", "ssl")
-	if code != cli.ExitNotFound {
+	if code != cli.ExitOK || !strings.Contains(stderr, "it no longer exists") {
 		t.Errorf("gone: exit %d, %s", code, stderr)
 	}
 	if rows := e.inventory(platform.ResZone); len(rows) != 0 {

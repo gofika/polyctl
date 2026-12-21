@@ -541,11 +541,7 @@ func (e *r2Env) runIn(picker *terminal, answers string, args ...string) (int, st
 	root.SetErr(&errb)
 	err := root.ExecuteContext(context.Background())
 	_ = rt.Close()
-	text := errb.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(&errb, err), out.String(), errb.String()
 }
 
 func (e *r2Env) report(stdout string) platform.Report {
@@ -711,9 +707,9 @@ func TestR2DomainRouting(t *testing.T) {
 	if code, _, stderr := e.run("cf", "r2", "domain", "list", "assets"); code != cli.ExitOK {
 		t.Errorf("acme skipped: exit %d, %s", code, stderr)
 	}
-	// Nowhere: not found, naming the skipped profile.
+	// Nowhere: a note, naming the skipped profile.
 	code, _, stderr = e.run("cf", "r2", "domain", "list", "nosuch")
-	if code != cli.ExitNotFound || !strings.Contains(stderr, "bucket nosuch not found in any cf profile") || !strings.Contains(stderr, "cf/acme, account Acme (R2 is not enabled)") {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bucket nosuch not found in any cf profile") || !strings.Contains(stderr, "cf/acme, account Acme (R2 is not enabled)") {
 		t.Errorf("missing bucket: exit %d, %s", code, stderr)
 	}
 	// Two accounts with the bucket: ambiguous (--refresh: the inventory
@@ -739,17 +735,17 @@ func TestR2DomainRouting(t *testing.T) {
 	if code, _, _ := e.run("cf", "r2", "domain", "list", "assets", "--profile", "acme"); code != cli.ExitOK {
 		t.Errorf("--profile acme: exit %d", code)
 	}
-	// --profile with a bucket the account does not have: not found.
-	if code, _, stderr := e.run("cf", "r2", "domain", "list", "nosuch", "--profile", "acme"); code != cli.ExitNotFound || !strings.Contains(stderr, "bucket nosuch not found") {
+	// --profile with a bucket the account does not have.
+	if code, _, stderr := e.run("cf", "r2", "domain", "list", "nosuch", "--profile", "acme"); code != cli.ExitOK || !strings.Contains(stderr, "bucket nosuch not found") {
 		t.Errorf("--profile, missing bucket: exit %d, %s", code, stderr)
 	}
 
-	// get: one domain; a domain that is not bound is not found.
+	// get: one domain; a domain that is not bound is a note.
 	code, stdout, _ = e.run("cf", "r2", "domain", "get", "assets", "CDN.example.net.", "--profile", "beta", "-o", "json")
 	if code != cli.ExitOK || !strings.Contains(stdout, `"domain": "cdn.example.net"`) {
 		t.Errorf("get: exit %d, %q", code, stdout)
 	}
-	if code, _, stderr := e.run("cf", "r2", "domain", "get", "assets", "www.example.net", "--profile", "beta"); code != cli.ExitNotFound || !strings.Contains(stderr, "not bound to bucket assets") {
+	if code, _, stderr := e.run("cf", "r2", "domain", "get", "assets", "www.example.net", "--profile", "beta"); code != cli.ExitOK || !strings.Contains(stderr, "not bound to bucket assets") {
 		t.Errorf("get unbound: exit %d, %s", code, stderr)
 	}
 	if w := e.f.writes(); len(w) != 0 {

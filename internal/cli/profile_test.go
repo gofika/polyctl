@@ -668,7 +668,7 @@ func TestDNSRoutesToAccountInsideProfile(t *testing.T) {
 		t.Errorf("stderr = %q", stderr)
 	}
 	// --profile b has no account that owns the zone.
-	if _, _, err := run(t, cfgPath, "dns", "list", "one.example", "--profile", "b", "--offline"); ExitCodeFor(err) != ExitNotFound {
+	if _, _, err := run(t, cfgPath, "dns", "list", "one.example", "--profile", "b", "--offline"); !foundNothing(err) {
 		t.Errorf("dns list via a profile that lacks the zone = %v (exit %d)", err, ExitCodeFor(err))
 	}
 }
@@ -919,8 +919,8 @@ func TestDNSPlatformFlagPicksAccountInsideProfile(t *testing.T) {
 		t.Errorf("dns delete --platform %s: %v (godaddy %v, cf %v)", p2, err, gd.calls, cf.calls)
 	}
 
-	// The zone on a platform that does not hold it is not found.
-	if _, _, err := run(t, cfgPath, "dns", "list", "other.example", "--offline", "--platform", p1); ExitCodeFor(err) != ExitNotFound {
+	// A platform that does not hold the zone has nothing to list.
+	if _, _, err := run(t, cfgPath, "dns", "list", "other.example", "--offline", "--platform", p1); !foundNothing(err) {
 		t.Errorf("dns list on the wrong platform = %v (exit %d)", err, ExitCodeFor(err))
 	}
 	// A platform without any account says so, without a login hint.

@@ -298,7 +298,7 @@ func TestFindNoMatch(t *testing.T) {
 	dir, cfgPath := setupFind(t)
 	seedFind(t, dir, platform.AWS, "acme", 0, fakeIPRes(platform.ResInstance, "i-1", []string{"10.0.0.1"}, nil))
 	stdout, stderr, err := run(t, cfgPath, "find", "203.0.113.99", "-o", "json")
-	if ExitCodeFor(err) != ExitNotFound {
+	if !foundNothing(err) {
 		t.Fatalf("exit = %d (%v)", ExitCodeFor(err), err)
 	}
 	r := decodeFind(t, stdout)
@@ -629,7 +629,7 @@ func TestFindByID(t *testing.T) {
 	// the name of a resource without one.
 	for _, query := range []string{"i-0a", "i-0", "445566", "eipalloc", "203.0.113", "0aaa"} {
 		stdout, _, err := run(t, cfgPath, "find", query, "-o", "json")
-		if r := decodeFind(t, stdout); ExitCodeFor(err) != ExitNotFound || len(r.Matches) != 0 {
+		if r := decodeFind(t, stdout); !foundNothing(err) || len(r.Matches) != 0 {
 			t.Errorf("%s = %s, exit %d", query, matchIDs(r), ExitCodeFor(err))
 		}
 	}
@@ -657,7 +657,7 @@ func TestFindNameAndDNS(t *testing.T) {
 	if r := decodeFind(t, stdout); err != nil || matchIDs(r) != "r1/orders=endpoint/" {
 		t.Errorf("endpoint = %s, %v", matchIDs(r), err)
 	}
-	if _, _, err := run(t, cfgPath, "find", "abc.rds", "-o", "json"); ExitCodeFor(err) != ExitNotFound {
+	if _, _, err := run(t, cfgPath, "find", "abc.rds", "-o", "json"); !foundNothing(err) {
 		t.Errorf("part of a DNS name: %v", err)
 	}
 }
@@ -714,7 +714,7 @@ func TestFindByOtherName(t *testing.T) {
 		}
 	}
 	// The address of an EIP still matches whole only.
-	if _, _, err := run(t, cfgPath, "find", "47.1"); ExitCodeFor(err) != ExitNotFound {
+	if _, _, err := run(t, cfgPath, "find", "47.1"); !foundNothing(err) {
 		t.Errorf("part of an address: %v", err)
 	}
 	// The table shows the name that matched next to what matched.
@@ -788,7 +788,7 @@ func TestFindByNameNoMatch(t *testing.T) {
 	dir, cfgPath := setupFind(t)
 	seedNames(t, dir)
 	stdout, _, err := run(t, cfgPath, "find", "no such box", "-o", "json")
-	if ExitCodeFor(err) != ExitNotFound {
+	if !foundNothing(err) {
 		t.Fatalf("exit = %d (%v)", ExitCodeFor(err), err)
 	}
 	if r := decodeFind(t, stdout); r.Kind != "name" || len(r.Matches) != 0 || r.Matches == nil || r.Hint != app.FindHintRefresh {
@@ -801,11 +801,11 @@ func TestFindByNameNoMatch(t *testing.T) {
 		}
 	}
 	stdout, _, err = run(t, cfgPath, "find", "no such box")
-	if ExitCodeFor(err) != ExitNotFound || !strings.HasPrefix(stdout, "PLATFORM") || !strings.Contains(stdout, "MATCH") {
+	if !foundNothing(err) || !strings.HasPrefix(stdout, "PLATFORM") || !strings.Contains(stdout, "MATCH") {
 		t.Errorf("empty table = %q, %v", stdout, err)
 	}
 	// A name of an account that is not selected is not found.
-	if _, _, err := run(t, cfgPath, "find", "bastion", "--platform", "aws"); ExitCodeFor(err) != ExitNotFound {
+	if _, _, err := run(t, cfgPath, "find", "bastion", "--platform", "aws"); !foundNothing(err) {
 		t.Errorf("--platform aws: %v", err)
 	}
 }

@@ -37,7 +37,7 @@ resources from the selected accounts first.
 
 Several matches are normal, and all are listed: the same private
 address exists in many networks, the same name in many accounts. No
-match is exit code 4.
+match is an empty result with a note, and exit code 0.
 
 Details: docs/commands.md#finding-resources-by-ip-dns-name-or-resource-name`,
 		Example: `  polyctl find 203.0.113.10
@@ -180,8 +180,10 @@ func findSyncTypes() string {
 }
 
 // findOutcome writes the status line of a find to stderr and returns its
-// exit status: nil with matches, not found without (or a general failure
-// when --refresh could sync no account).
+// exit status: nil with matches, an app.None without (the empty result is
+// printed already). It is a failure when the search could not cover what it
+// should: there is no account to search, nothing was ever synced, or
+// --refresh could not sync an account.
 func findOutcome(rt *app.Runtime, res *app.FindResult) error {
 	now := time.Now()
 	synced := "never synced"
@@ -202,28 +204,26 @@ func findOutcome(rt *app.Runtime, res *app.FindResult) error {
 	accounts := fmt.Sprintf("%d account(s)", res.Accounts)
 	switch {
 	case res.Accounts == 0:
-		return fmt.Errorf("%w: no selected account holds resources find can search (see `polyctl auth list`)", platform.ErrNotFound)
+		return platform.Unanswered(fmt.Errorf("%w: no selected account holds resources find can search (see `polyctl auth list`)", platform.ErrNotFound))
 	case res.AllFailed:
 		return fmt.Errorf("no resource found for %s: every selected account failed to sync (%d error(s) above)", res.Query, len(res.Errors))
+	case len(res.Errors) > 0:
+		return fmt.Errorf("no resource found for %s, but not every account could be asked (%d error(s) above)", res.Query, len(res.Errors))
 	case res.NeverSynced:
 		return fmt.Errorf("%w: no resource found for %s: the inventory has never been synced (%s); run: polyctl sync (or: polyctl find %s --refresh)",
 			inventory.ErrNeverSynced, res.Query, accounts, shellquote.Arg(res.Query))
 	case !res.Cached:
-		return fmt.Errorf("%w: no resource found for %s (%s, %s)", platform.ErrNotFound, res.Query, accounts, synced)
+		return &app.None{Err: fmt.Errorf("no resource found for %s (%s, %s)", res.Query, accounts, synced)}
 	}
-	return fmt.Errorf("%w", &findNotFound{query: res.Query, accounts: accounts, synced: synced})
+	return &app.None{Err: errors.New(findNotFound(res.Query, accounts, synced))}
 }
 
 // findNotFound is the message of a find without matches in the inventory,
 // with the commands that sync it.
-type findNotFound struct{ query, accounts, synced string }
-
-func (e *findNotFound) Error() string {
+func findNotFound(query, accounts, synced string) string {
 	return fmt.Sprintf("no resource found for %s in the local inventory (%s, last %s).\n"+
 		"The inventory may be stale. To re-sync from the platforms and search again:\n"+
 		"  polyctl find %s --refresh\n"+
 		"  polyctl sync --type %s      # sync only, no search",
-		e.query, e.accounts, e.synced, shellquote.Arg(e.query), findSyncTypes())
+		query, accounts, synced, shellquote.Arg(query), findSyncTypes())
 }
-
-func (e *findNotFound) Is(target error) bool { return errors.Is(platform.ErrNotFound, target) }

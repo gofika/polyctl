@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -436,7 +435,7 @@ func diskFree(ctx context.Context, c *client, zone, name string) error {
 		return fmt.Errorf("disk %s already exists in %s (%dGB %s): use `polyctl gcp compute disk get %s`, or choose another name",
 			name, c.at(zone), d.SizeGb, lastSegment(d.Type), name)
 	}
-	if errors.Is(err, platform.ErrNotFound) {
+	if absent(err) {
 		return nil
 	}
 	return err

@@ -78,7 +78,7 @@ func (r *RootEditor) scriptError(user string, stdout, stderr []byte, code int) e
 	msg := scriptMessage(stderr)
 	switch {
 	case code == exitNoUser:
-		return fmt.Errorf("%w: %s", platform.ErrNotFound, msg)
+		return platform.Unanswered(fmt.Errorf("%w: %s", platform.ErrNotFound, msg))
 	case code == exitChanged:
 		return fmt.Errorf("%w: %s", ErrChanged, msg)
 	case msg != "":

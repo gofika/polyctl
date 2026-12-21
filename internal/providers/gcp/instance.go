@@ -138,7 +138,7 @@ func (c *client) getInstance(ctx context.Context, zone, name string) (*compute.I
 // not exist.
 func (c *client) findInstance(ctx context.Context, zone, name string) (*compute.Instance, error) {
 	in, err := c.getInstance(ctx, zone, name)
-	if errors.Is(err, platform.ErrNotFound) {
+	if absent(err) {
 		return nil, nil
 	}
 	return in, err
@@ -358,7 +358,7 @@ func (c *client) machineType(ctx context.Context, zone, typ string) (*compute.Ma
 	mt, err := c.compute.MachineTypes.Get(c.project, zone, typ).Context(ctx).Do()
 	if err != nil {
 		err = computeErr(err)
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return nil, fmt.Errorf("%w: machine type %s does not exist in %s (the equivalent of `gcloud compute machine-types list --zones %s`)", platform.ErrInvalidInput, typ, c.at(zone), zone)
 		}
 		return nil, err
@@ -390,7 +390,7 @@ func (c *client) network(ctx context.Context, name string) (*compute.Network, er
 	n, err := c.compute.Networks.Get(c.project, name).Context(ctx).Do()
 	if err != nil {
 		err = computeErr(err)
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return nil, fmt.Errorf("%w: network %s in %s", platform.ErrNotFound, name, c.at(""))
 		}
 		return nil, err
@@ -403,7 +403,7 @@ func (c *client) subnetwork(ctx context.Context, region, name string) (*compute.
 	s, err := c.compute.Subnetworks.Get(c.project, region, name).Context(ctx).Do()
 	if err != nil {
 		err = computeErr(err)
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return nil, fmt.Errorf("%w: subnetwork %s in %s", platform.ErrNotFound, name, c.at(region))
 		}
 		return nil, err

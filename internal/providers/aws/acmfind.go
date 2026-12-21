@@ -193,7 +193,7 @@ func certsInRegion(ctx context.Context, rt *app.Runtime, logins []config.Account
 		}
 	}
 	if len(hits) == 0 && failure != nil {
-		return nil, fmt.Errorf("cannot tell where the certificate of %s is: %w", domain, failure)
+		return nil, platform.Unanswered(fmt.Errorf("cannot tell where the certificate of %s is: %w", domain, failure))
 	}
 	return hits, nil
 }

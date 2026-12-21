@@ -45,9 +45,9 @@ func TestRoutingIndexFailureIsNotUnknown(t *testing.T) {
 			if ExitCodeFor(err) != tc.code || strings.TrimSpace(out) != "[]" {
 				t.Errorf("domain list --refresh = %q, %v (exit %d)", out, err, ExitCodeFor(err))
 			}
-			// Once the sync works, an unknown domain is exit code 4 again.
+			// Once the sync works, an unknown domain is one no account holds.
 			fc.syncErrs = nil
-			if _, _, err := run(t, cfgPath, "dns", "list", "nosuch.org", "--refresh"); ExitCodeFor(err) != ExitNotFound {
+			if _, _, err := run(t, cfgPath, "dns", "list", "nosuch.org", "--refresh"); !foundNothing(err) {
 				t.Errorf("unknown domain = %v", err)
 			}
 			if _, _, err := run(t, cfgPath, "domain", "list", "--refresh"); err != nil {

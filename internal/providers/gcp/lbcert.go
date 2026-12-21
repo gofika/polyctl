@@ -55,11 +55,11 @@ type lbRef struct {
 func (s certScope) urlMapOfTarget(ctx context.Context, target string) (string, error) {
 	if p, err := s.getProxy(ctx, target); err == nil {
 		return lastSegment(p.UrlMap), nil
-	} else if !errors.Is(err, platform.ErrNotFound) {
+	} else if !absent(err) {
 		return "", err
 	}
 	p, err := s.getHTTPProxy(ctx, target)
-	if errors.Is(err, platform.ErrNotFound) {
+	if absent(err) {
 		return "", fmt.Errorf("the forwarding rule targets %s, which is not a target HTTP or HTTPS proxy (%s): only Application Load Balancers take certificates this way", target, s.label())
 	}
 	if err != nil {
@@ -243,7 +243,7 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string, all boo
 	switch len(hits) {
 	case 0:
 		if firstErr != nil {
-			return nil, fmt.Errorf("cannot tell where load balancer %q is: %w", ref, firstErr)
+			return nil, platform.Unanswered(fmt.Errorf("cannot tell where load balancer %q is: %w", ref, firstErr))
 		}
 		where := "any scope"
 		if !all {
@@ -281,7 +281,7 @@ type ruleHit struct {
 func cachedRuleHits(ctx context.Context, rt *app.Runtime, ref string) ([]ruleHit, error) {
 	scopes, err := lbScopes(ctx, rt, ref)
 	if err != nil {
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return nil, nil
 		}
 		return nil, err
@@ -599,7 +599,7 @@ func planCertSet(ctx context.Context, rt *app.Runtime, lb *lbRef, o lbCertOption
 	httpsName := prefixedName(httpProxy.Name, cfg.NamingTemplate("gcp_proxy_prefix"), "https")
 	if existing, err := s.getProxy(ctx, httpsName); err == nil {
 		return nil, fmt.Errorf("target HTTPS proxy %s exists but uses URL map %s, not %s: delete or rename it first", httpsName, lastSegment(existing.UrlMap), lb.urlMap)
-	} else if !errors.Is(err, platform.ErrNotFound) {
+	} else if !absent(err) {
 		return nil, err
 	}
 	certName, reuse, err := s.newCertName(ctx, base, mat)

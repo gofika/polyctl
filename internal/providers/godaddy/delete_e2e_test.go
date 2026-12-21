@@ -61,11 +61,7 @@ func (e *deleteEnv) run(p *prompttest.Picker, stdin string, args ...string) (int
 	root.SetErr(&errb)
 	err := root.ExecuteContext(context.Background())
 	_ = rt.Close()
-	text := errb.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(&errb, err), out.String(), errb.String()
 }
 
 // records lists the records of the fake, sorted.

@@ -500,6 +500,7 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
+	rt.EmptyAnswer(cmd, func([]string) any { return recordsResult{} })
 	return cmd
 }
 

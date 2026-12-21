@@ -202,7 +202,7 @@ func volumeInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config
 		return nil, err
 	}
 	if len(hits) == 0 && syncErr != nil {
-		return nil, fmt.Errorf("cannot tell where %s is: %w", what, syncErr)
+		return nil, platform.Unanswered(fmt.Errorf("cannot tell where %s is: %w", what, syncErr))
 	}
 	return hits, nil
 }
@@ -386,7 +386,7 @@ func resolveVolume(ctx context.Context, rt *app.Runtime, ref, region string) (*l
 			return volumeOptionLabel(l.c.at(l.profile, ""), volumeFrom(l.region, l.vol))
 		})
 	case failure != nil:
-		return nil, fmt.Errorf("cannot tell where volume %q is: %w", ref, failure)
+		return nil, platform.Unanswered(fmt.Errorf("cannot tell where volume %q is: %w", ref, failure))
 	}
 	return nil, fmt.Errorf("%w: volume named %q in the selected AWS accounts (a name is looked up in the profile's region; pass --region for another one)", platform.ErrNotFound, ref)
 }

@@ -85,7 +85,7 @@ func (rt *Runtime) ResolveResourceWith(ctx context.Context, l ResourceLookup) (i
 		what = l.What
 	}
 	if len(accounts) == 0 {
-		return inventory.Resource{}, fmt.Errorf("%w: no account selected by --profile is able to hold %ss", platform.ErrNotFound, what)
+		return inventory.Resource{}, platform.Unanswered(fmt.Errorf("%w: no account selected by --profile is able to hold %ss", platform.ErrNotFound, what))
 	}
 	db, err := rt.DB()
 	if err != nil {
@@ -164,7 +164,7 @@ func (rt *Runtime) ResolveResourceWith(ctx context.Context, l ResourceLookup) (i
 			if len(found) == 0 && syncErr != nil {
 				// An account that could not be listed may hold it: that
 				// is not "not found".
-				return inventory.Resource{}, fmt.Errorf("cannot tell where %s %q is: %w", what, ref, syncErr)
+				return inventory.Resource{}, platform.Unanswered(fmt.Errorf("cannot tell where %s %q is: %w", what, ref, syncErr))
 			}
 		}
 	}
@@ -232,7 +232,7 @@ func (rt *Runtime) resourceAccounts(id platform.ID, kind platform.ResourceType) 
 	}
 	if rt.Flags.Profile != "" {
 		if _, err := cfg.Profile(rt.Flags.Profile); err != nil {
-			return nil, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+			return nil, platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 		}
 	}
 	// --platform narrows the search of a platform-neutral command, as it

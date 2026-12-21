@@ -567,7 +567,7 @@ func TestDomainWhichValidatesProfile(t *testing.T) {
 	for _, sel := range [][]string{{"--profile", "b"}, {"--platform", p2}} {
 		args := append([]string{"domain", "which", "one.example"}, sel...)
 		stdout, _, err := run(t, cfgPath, args...)
-		if !errors.Is(err, app.ErrDomainUnknown) || ExitCodeFor(err) != ExitNotFound || stdout != "" || !strings.Contains(err.Error(), "--profile / --platform") {
+		if !errors.Is(err, app.ErrDomainUnknown) || !foundNothing(err) || stdout != "" || !strings.Contains(err.Error(), "--profile / --platform") {
 			t.Errorf("%v = %q, %v; want no owner under that selection", args, stdout, err)
 		}
 	}

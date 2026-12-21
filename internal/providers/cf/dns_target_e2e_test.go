@@ -39,11 +39,7 @@ func (e *r2Env) runTerm(p *prompttest.Picker, answers string, args ...string) (i
 	root.SetErr(&errb)
 	err := root.ExecuteContext(context.Background())
 	_ = rt.Close()
-	text := errb.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(&errb, err), out.String(), errb.String()
 }
 
 func (e *r2Env) recordIDs() string {

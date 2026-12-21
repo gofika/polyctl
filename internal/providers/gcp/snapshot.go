@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -269,7 +268,7 @@ func snapshotsNamed(ctx context.Context, rt *app.Runtime, name string, keep func
 		var snaps []*compute.Snapshot
 		if name != "" {
 			s, err := c.snapshot(ctx, name)
-			if errors.Is(err, platform.ErrNotFound) {
+			if absent(err) {
 				return nil, nil
 			}
 			if err != nil {
@@ -307,7 +306,7 @@ func snapshotsNamed(ctx context.Context, rt *app.Runtime, name string, keep func
 		if name == "" {
 			return nil, nil, fmt.Errorf("cannot list every snapshot: %w", missed)
 		}
-		return nil, nil, fmt.Errorf("cannot tell where snapshot %q is: %w", name, missed)
+		return nil, nil, platform.Unanswered(fmt.Errorf("cannot tell where snapshot %q is: %w", name, missed))
 	}
 	return hits, searched, nil
 }

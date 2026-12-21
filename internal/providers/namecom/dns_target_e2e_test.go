@@ -40,11 +40,7 @@ func (e *recordEnv) runTerm(p *prompttest.Picker, answers string, args ...string
 	root.SetErr(&errb)
 	err := root.ExecuteContext(context.Background())
 	_ = rt.Close()
-	text := errb.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(&errb, err), out.String(), errb.String()
 }
 
 func (e *recordEnv) ids() string { return e.f.IDs("example.com") }

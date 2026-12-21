@@ -123,11 +123,7 @@ func (e *cliEnv) runWith(ctx context.Context, interactive bool, onURL func(authU
 	root.SetErr(errw)
 	err := root.ExecuteContext(ctx)
 	_ = rt.Close()
-	text := errw.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(errw, err), out.String(), errw.String()
 }
 
 func (e *cliEnv) secret(key string) map[string]string {

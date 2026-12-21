@@ -59,7 +59,7 @@ func (s certScope) waitBackendHealthy(ctx context.Context, bs, group string, tim
 		func(ctx context.Context) (platform.WaitState, string, error) {
 			list, err := s.backendHealth(ctx, bs, group)
 			if err != nil {
-				if errors.Is(err, platform.ErrUnauthorized) || errors.Is(err, platform.ErrNotFound) {
+				if errors.Is(err, platform.ErrUnauthorized) || absent(err) {
 					return platform.KeepWaiting, "", err
 				}
 				if ctx.Err() != nil {

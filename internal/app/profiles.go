@@ -259,7 +259,7 @@ func (rt *Runtime) ProfileFinding(ctx context.Context, id platform.ID, what, ref
 	case len(hits) > 0:
 		return rt.chooseHolder(id, ref, hits)
 	case first != nil:
-		return "", fmt.Errorf("%w; cannot tell whether %s %q exists", first, what, ref)
+		return "", platform.Unanswered(fmt.Errorf("%w; cannot tell whether %s %q exists", first, what, ref))
 	}
 	return "", fmt.Errorf("%w: %s %q in the %s profiles %s", platform.ErrNotFound, what, ref, id, strings.Join(names, ", "))
 }

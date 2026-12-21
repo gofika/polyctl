@@ -103,7 +103,7 @@ func (c *client) inAccount(ctx context.Context, id string) (*client, error) {
 	if id == "" || c.cov == nil || !c.cov.src.multi() {
 		if id != "" && c.cov != nil {
 			if own := c.ownerAccount(ctx); own != "" && own != id {
-				return nil, fmt.Errorf("%w: AWS account %s is not the account of %s (%s)", platform.ErrNotFound, id, c.label(), own)
+				return nil, platform.Unanswered(fmt.Errorf("%w: AWS account %s is not the account of %s (%s)", platform.ErrNotFound, id, c.label(), own))
 			}
 		}
 		return c.bound(), nil
@@ -127,7 +127,7 @@ func (c *client) inAccount(ctx context.Context, id string) (*client, error) {
 		cp.account, cp.pinned = id, true
 		out = &cp
 	case !ok:
-		return nil, fmt.Errorf("%w: no AWS profile of %s reaches account %s (polyctl aws account list shows the accounts)", platform.ErrNotFound, c.label(), id)
+		return nil, platform.Unanswered(fmt.Errorf("%w: no AWS profile of %s reaches account %s (polyctl aws account list shows the accounts)", platform.ErrNotFound, c.label(), id))
 	default:
 		var err error
 		if out, err = cov.open(ctx, a); err != nil {
@@ -182,7 +182,7 @@ func (cov *coverage) open(ctx context.Context, a awsAccount) (*client, error) {
 		return out, nil
 	}
 	if first == nil {
-		first = fmt.Errorf("%w: no AWS profile of the shared files reaches account %s any more", platform.ErrNotFound, a.ID)
+		first = platform.Unanswered(fmt.Errorf("%w: no AWS profile of the shared files reaches account %s any more", platform.ErrNotFound, a.ID))
 	}
 	return nil, first
 }

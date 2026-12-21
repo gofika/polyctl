@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -63,7 +62,7 @@ func accountMeta(rt *app.Runtime, profile string) (home string, disabled []strin
 	}
 	a, err := cfg.Account(profile, platform.GCP)
 	if err != nil {
-		return "", nil, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+		return "", nil, platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 	}
 	return strings.TrimSpace(a.Metadata[metaProject]), disabledProjects(a.Metadata), nil
 }
@@ -518,7 +517,7 @@ func notFoundIs(err error) (bool, error) {
 	switch {
 	case err == nil:
 		return true, nil
-	case errors.Is(err, platform.ErrNotFound):
+	case absent(err):
 		return false, nil
 	}
 	return false, err
@@ -586,7 +585,7 @@ func ensureProject(ctx context.Context, rt *app.Runtime, c *client, profile, wha
 		return c, nil
 	}
 	pc, err := locateProject(ctx, rt, c, profile, what, name, exists)
-	if errors.Is(err, platform.ErrNotFound) {
+	if absent(err) {
 		return newProject(ctx, rt, c, "the new "+what)
 	}
 	return pc, err

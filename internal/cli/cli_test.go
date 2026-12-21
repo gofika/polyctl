@@ -220,14 +220,21 @@ func TestDNSListOfflineFromInventory(t *testing.T) {
 		t.Errorf("filtered records = %+v", res.Records)
 	}
 
-	// Unknown domains cannot be indexed offline.
+	// Every account is indexed: the index answers for a domain none holds.
 	_, _, err = run(t, cfgPath, "dns", "list", "nothere.org", "--offline")
-	if !errors.Is(err, app.ErrDomainUnknown) || ExitCodeFor(err) != ExitNotFound {
+	if !errors.Is(err, app.ErrDomainUnknown) || !foundNothing(err) {
 		t.Errorf("unknown offline = %v (exit %d)", err, ExitCodeFor(err))
 	}
 }
 
 func intp(i int) *int { return &i }
+
+// foundNothing reports whether err is the outcome of a query that found
+// nothing: a note, and exit code 0.
+func foundNothing(err error) bool {
+	var none *app.None
+	return errors.As(err, &none) && ExitCodeFor(err) == ExitOK
+}
 
 // dns add reads the zone before it writes: a zone that cannot be read fails
 // the command, and its --dry-run, without a create.
@@ -785,9 +792,9 @@ func TestInventoryPathHonoursEnv(t *testing.T) {
 func TestDomainInfoErrors(t *testing.T) {
 	dir, cfgPath := setup(t, true)
 	seed(t, dir, []platform.Zone{{ID: "z1", Name: "example.com"}}, nil)
-	// Both lookups miss: one message, exit 4.
+	// Both lookups miss: one message.
 	_, _, err := run(t, cfgPath, "domain", "info", "nothere.org")
-	if !errors.Is(err, app.ErrDomainUnknown) || ExitCodeFor(err) != ExitNotFound {
+	if !errors.Is(err, app.ErrDomainUnknown) || !foundNothing(err) {
 		t.Fatalf("double miss = %v (exit %d)", err, ExitCodeFor(err))
 	}
 	if n := strings.Count(err.Error(), app.ErrDomainUnknown.Error()); n != 1 || !strings.Contains(err.Error(), "neither a registered domain nor a DNS zone") {

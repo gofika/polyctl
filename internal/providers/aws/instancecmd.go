@@ -296,7 +296,7 @@ func pickInstance(rt *app.Runtime, ref string, found []*locatedInstance, failure
 	if failure != nil {
 		// An account that could not be asked may hold it: that is not
 		// "not found".
-		return nil, fmt.Errorf("cannot tell where instance %q is: %w", ref, failure)
+		return nil, platform.Unanswered(fmt.Errorf("cannot tell where instance %q is: %w", ref, failure))
 	}
 	what := "instance"
 	if len(found) > 0 {

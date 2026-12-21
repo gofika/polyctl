@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -43,7 +42,7 @@ func (c *client) getAddress(ctx context.Context, region, name string) (*compute.
 	}
 	if err != nil {
 		err = computeErr(err)
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return nil, nil
 		}
 		return nil, err

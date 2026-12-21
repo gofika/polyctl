@@ -178,9 +178,9 @@ func TestDomainNSCheckNoZone(t *testing.T) {
 	if err != nil || res.Status != "no-zone" || res.Zone.Available || len(res.Zones) != 0 {
 		t.Errorf("no zone = %+v, %v", res, err)
 	}
-	// On a named platform that holds nothing, the domain is not found.
+	// On a named platform that holds nothing there is nothing to compare.
 	clientOn("a", fakePlatform2).domains = nil
-	if _, _, err := nsCheck(t, cfgPath, srv, "example.com", "--platform", "godaddy", "--refresh"); ExitCodeFor(err) != ExitNotFound {
+	if _, _, err := nsCheck(t, cfgPath, srv, "example.com", "--platform", "godaddy", "--refresh"); !foundNothing(err) {
 		t.Errorf("--platform without the domain = %v", err)
 	}
 }

@@ -165,6 +165,7 @@ Details: docs/commands.md#dns`,
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
+	rt.EmptyAnswer(cmd, func([]string) any { return dnsResult{} })
 	return cmd
 }
 

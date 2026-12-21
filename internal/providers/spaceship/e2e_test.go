@@ -60,11 +60,7 @@ func (e *env) run(p *prompttest.Picker, stdin string, args ...string) (int, stri
 	root.SetErr(&errb)
 	err := root.ExecuteContext(context.Background())
 	_ = rt.Close()
-	text := errb.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(&errb, err), out.String(), errb.String()
 }
 
 // ok runs a command line that has to succeed and returns its output.
@@ -378,7 +374,7 @@ func TestNameserversElsewhereForgetTheZone(t *testing.T) {
 	e.f.SetRecords("example.com", www1)
 	e.ok("dns", "list", "example.com")
 	e.ok("spaceship", "domain", "ns", "set", "example.com", "ns1.example.net", "ns2.example.net")
-	if code, _, stderr := e.run(nil, "", "dns", "list", "example.com", "--offline"); code != cli.ExitNotFound {
+	if code, _, stderr := e.run(nil, "", "dns", "list", "example.com", "--offline"); code != cli.ExitOK || !strings.Contains(stderr, "domain not found in local index") {
 		t.Errorf("the zone is still known: exit %d, %s", code, stderr)
 	}
 	e.ok("spaceship", "domain", "ns", "set", "example.com", "launch1.spaceship.net", "launch2.spaceship.net")
@@ -455,8 +451,8 @@ func TestDomainListAndGet(t *testing.T) {
 	if stdout, _ := e.ok("domain", "list"); !strings.Contains(stdout, "elsewhere.example") || !strings.Contains(stdout, "spaceship") {
 		t.Errorf("neutral domain list:\n%s", stdout)
 	}
-	if code, _, _ := e.run(nil, "", "dns", "list", "elsewhere.example"); code != cli.ExitNotFound {
-		t.Errorf("dns list of a domain served elsewhere: exit %d", code)
+	if code, _, stderr := e.run(nil, "", "dns", "list", "elsewhere.example"); code != cli.ExitOK || !strings.Contains(stderr, "is not a zone") {
+		t.Errorf("dns list of a domain served elsewhere: exit %d, %s", code, stderr)
 	}
 	if stdout, _ := e.ok("spaceship", "domain", "get", "example.com", "--offline"); !strings.Contains(stdout, "epp_statuses") || !strings.Contains(stdout, "clientTransferProhibited") || strings.Contains(stdout, "[clientTransferProhibited]") {
 		t.Errorf("domain get from the inventory:\n%s", stdout)
@@ -464,25 +460,31 @@ func TestDomainListAndGet(t *testing.T) {
 }
 
 // A domain the account does not have is not found, whatever is asked about
-// it, and the message names the account.
+// it, and the message names the account. To a command that only reads, that
+// is an answer.
 func TestUnknownDomainNamesTheAccount(t *testing.T) {
 	e := newEnv(t)
 	for _, tc := range []struct {
-		args []string
-		what string
+		args  []string
+		what  string
+		reads bool
 	}{
-		{[]string{"domain", "get", "gone.example"}, "domain"},
-		{[]string{"domain", "ns", "get", "gone.example"}, "domain"},
-		{[]string{"domain", "ns", "set", "gone.example", "ns1.example.net", "ns2.example.net"}, "domain"},
-		{[]string{"domain", "lock", "gone.example"}, "domain"},
-		{[]string{"domain", "autorenew", "gone.example", "on"}, "domain"},
-		{[]string{"dns", "list", "gone.example"}, "zone"},
-		{[]string{"dns", "add", "gone.example", "www", "A", "203.0.113.1"}, "zone"},
-		{[]string{"dns", "upsert", "gone.example", "www", "A", "203.0.113.1"}, "zone"},
-		{[]string{"dns", "delete", "gone.example", "www", "--yes"}, "zone"},
+		{[]string{"domain", "get", "gone.example"}, "domain", true},
+		{[]string{"domain", "ns", "get", "gone.example"}, "domain", true},
+		{[]string{"domain", "ns", "set", "gone.example", "ns1.example.net", "ns2.example.net"}, "domain", false},
+		{[]string{"domain", "lock", "gone.example"}, "domain", false},
+		{[]string{"domain", "autorenew", "gone.example", "on"}, "domain", false},
+		{[]string{"dns", "list", "gone.example"}, "zone", true},
+		{[]string{"dns", "add", "gone.example", "www", "A", "203.0.113.1"}, "zone", false},
+		{[]string{"dns", "upsert", "gone.example", "www", "A", "203.0.113.1"}, "zone", false},
+		{[]string{"dns", "delete", "gone.example", "www", "--yes"}, "zone", false},
 	} {
 		code, stdout, stderr := e.run(nil, "", append([]string{"spaceship"}, tc.args...)...)
-		if want := "error: not found: " + tc.what + " gone.example is not in spaceship/sp, account key abc123\n"; code != cli.ExitNotFound || stdout != "" || stderr != want {
+		want, exit := "not found: "+tc.what+" gone.example is not in spaceship/sp, account key abc123\n", cli.ExitOK
+		if !tc.reads {
+			want, exit = "error: "+want, cli.ExitNotFound
+		}
+		if code != exit || stdout != "" || stderr != want {
 			t.Errorf("%v: exit %d, %q (stdout %q), want %q", tc.args, code, stderr, stdout, want)
 		}
 	}

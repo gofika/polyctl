@@ -253,7 +253,7 @@ func (c *Client) r2Account(ctx context.Context) (string, error) {
 		if c.api.accountID != "" {
 			return c.api.accountID, nil
 		}
-		return "", fmt.Errorf("%w: cf profile %q sees no enabled account", platform.ErrNotFound, c.profile.Name)
+		return "", platform.Unanswered(fmt.Errorf("%w: cf profile %q sees no enabled account", platform.ErrNotFound, c.profile.Name))
 	case 1:
 		c.r2AccountID = enabled[0].ID
 		return c.r2AccountID, nil

@@ -269,7 +269,7 @@ func resolveZone(ctx context.Context, rt *app.Runtime, profile, arg string) (*zo
 		switch {
 		case err == nil:
 			return []platform.Zone{*z}, nil
-		case errors.Is(err, platform.ErrNotFound):
+		case absent(err):
 			mu.Lock()
 			if first == nil {
 				first = err
@@ -658,6 +658,7 @@ what "record delete --id" takes.`,
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only records of this name: relative (www), @ for the apex, or a full name")
+	rt.EmptyAnswer(cmd, func(args []string) any { return recordResult{Zone: zoneRef{Name: app.Arg(args, 0)}} })
 	return cmd
 }
 

@@ -181,7 +181,7 @@ func componentsOf(ctx context.Context, rt *app.Runtime, kind lbKind, name string
 		if name == "" {
 			return nil, nil, fmt.Errorf("cannot list every %s: %w", kind, missed)
 		}
-		return nil, nil, fmt.Errorf("cannot tell where %s %q is: %w", kind, name, missed)
+		return nil, nil, platform.Unanswered(fmt.Errorf("cannot tell where %s %q is: %w", kind, name, missed))
 	}
 	return hits, searched, nil
 }

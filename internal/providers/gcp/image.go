@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -403,7 +402,7 @@ func (c *client) explicitImage(ctx context.Context, path string, warn func(strin
 	}
 	if err != nil {
 		err = computeErr(err)
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return imageChoice{}, fmt.Errorf("image %s: %w", path, err)
 		}
 		warn(fmt.Sprintf("warning: cannot read image %s (%v); assuming a minimum boot disk of %d GB", path, err, defaultImageMinDiskGB))

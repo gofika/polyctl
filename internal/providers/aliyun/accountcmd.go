@@ -71,7 +71,7 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 	}
 	a, err := cfg.Account(profile, platform.Aliyun)
 	if err != nil {
-		return loginInfo{}, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+		return loginInfo{}, platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 	}
 	l := loginInfo{profile: profile, method: storedMethod(a.Metadata), region: strings.TrimSpace(a.Metadata[metaRegion])}
 	if coversCLIConfig(a.Metadata) {
@@ -111,7 +111,7 @@ func pinTo(ctx context.Context, c *client, ref, profile string) (*client, error)
 		if c.account != "" && ref == c.account {
 			return c, nil
 		}
-		return nil, fmt.Errorf("%w: --account %s: the login of aliyun/%s reaches one account (%s); name it, or leave --account out", platform.ErrNotFound, ref, profile, c.account)
+		return nil, platform.Unanswered(fmt.Errorf("%w: --account %s: the login of aliyun/%s reaches one account (%s); name it, or leave --account out", platform.ErrNotFound, ref, profile, c.account))
 	}
 	accounts, unknown, err := c.cov.resolve(ctx, false, true)
 	if err != nil {
@@ -136,12 +136,12 @@ func pinTo(ctx context.Context, c *client, ref, profile string) (*client, error)
 		if why == "" {
 			why = "its account is not known yet"
 		}
-		return nil, fmt.Errorf("%w: --account %s: aliyun CLI profile %s cannot be used: %s", platform.ErrNotFound, ref, ref, why)
+		return nil, platform.Unanswered(fmt.Errorf("%w: --account %s: aliyun CLI profile %s cannot be used: %s", platform.ErrNotFound, ref, ref, why))
 	}
 	if isAccountID(ref) {
 		return c.inAccount(ctx, ref)
 	}
-	return nil, fmt.Errorf("%w: --account %s: no aliyun CLI profile is named so, and it is not an account id (polyctl aliyun account list%s shows the accounts)", platform.ErrNotFound, ref, profileFlagOf(c))
+	return nil, platform.Unanswered(fmt.Errorf("%w: --account %s: no aliyun CLI profile is named so, and it is not an account id (polyctl aliyun account list%s shows the accounts)", platform.ErrNotFound, ref, profileFlagOf(c)))
 }
 
 // ---------------------------------------------------------------- account

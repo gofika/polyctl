@@ -163,7 +163,7 @@ func currentOf(rt *app.Runtime, profile string) (currentAccount, error) {
 	}
 	a, err := cfg.Account(profile, platform.Cloudflare)
 	if err != nil {
-		return currentAccount{}, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+		return currentAccount{}, platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 	}
 	cur := currentAccount{Profile: profile, Disabled: disabledAccounts(a.Metadata), Method: a.Metadata[metaMethod], Email: a.Metadata[metaEmail]}
 	sort.Strings(cur.Disabled)

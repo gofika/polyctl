@@ -366,7 +366,7 @@ Each owner is shown with its kind, profile and platform, and with the
 account of the platform that holds it, as "polyctl domain list" does.
 
 --profile and --platform narrow the list to their accounts. A domain
-that no account holds is exit code 4.
+that no account holds is an empty list with a note, and exit code 0.
 
 Details: docs/commands.md#domains`,
 		Example: `  polyctl domain which www.example.com

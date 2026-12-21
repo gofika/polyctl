@@ -231,7 +231,7 @@ func dbInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.Acc
 		return nil, err
 	}
 	if len(hits) == 0 && syncErr != nil {
-		return nil, fmt.Errorf("cannot tell where %s is: %w", what, syncErr)
+		return nil, platform.Unanswered(fmt.Errorf("cannot tell where %s is: %w", what, syncErr))
 	}
 	return hits, nil
 }

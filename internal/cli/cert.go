@@ -212,7 +212,8 @@ certificate.
 fullchain, cert, chain or privkey. The private key is shown in no other
 way; protect the file you write it to.
 
-A domain without a certificate is exit code 4.
+A domain without a certificate is an empty answer with a note and exit
+code 0; with --print, which has no file to write, it is exit code 4.
 
 Details: docs/commands.md#cert-get`,
 		Example: `  polyctl cert get example.com
@@ -253,7 +254,13 @@ Details: docs/commands.md#cert-get`,
 				return err
 			}
 			if b == nil {
-				return fmt.Errorf("%w: no certificate of %s in the store %s; run `polyctl cert ensure %s`", platform.ErrNotFound, root, st.Base, root)
+				err := fmt.Errorf("%w: no certificate of %s in the store %s; run `polyctl cert ensure %s`", platform.ErrNotFound, root, st.Base, root)
+				if print != "" {
+					// What was asked for is a file, and an empty one is
+					// not an answer.
+					err = platform.Unanswered(err)
+				}
+				return err
 			}
 			if print != "" {
 				data := map[string][]byte{"fullchain": b.FullchainPEM, "cert": b.CertPEM, "chain": b.ChainPEM, "privkey": b.PrivKeyPEM}[print]

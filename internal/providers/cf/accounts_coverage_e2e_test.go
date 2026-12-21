@@ -78,7 +78,7 @@ func (e *r2Env) onlyAcc1(what string) {
 	}
 	e.f.reset()
 	code, stdout, stderr := e.run("dns", "list", "example.net", "--profile", "both", "-o", "json")
-	if code == cli.ExitOK || strings.Contains(stdout, "rec-beta") || e.f.count("GET /zones/zone-beta/") != 0 {
+	if code != cli.ExitOK || !strings.Contains(stdout, `"records": []`) || !strings.Contains(stderr, "domain not found in local index") || e.f.count("GET /zones/zone-beta/") != 0 {
 		e.t.Errorf("%s: dns list of a zone of acc2: exit %d, %s%s", what, code, stdout, stderr)
 	}
 }
@@ -232,7 +232,7 @@ func TestReloginDropsRowsWithoutAParent(t *testing.T) {
 		t.Errorf("domains: %v", got)
 	}
 	e.f.reset()
-	if code, stdout, stderr := e.run("dns", "list", "example.com", "--profile", "both", "-o", "json"); code == cli.ExitOK || e.f.count("GET /zones/zone-ex/") != 0 {
+	if code, stdout, stderr := e.run("dns", "list", "example.com", "--profile", "both", "-o", "json"); code != cli.ExitOK || !strings.Contains(stdout, `"records": []`) || !strings.Contains(stderr, "domain not found in local index") || e.f.count("GET /zones/zone-ex/") != 0 {
 		t.Errorf("dns list of a zone of the account that was disabled: exit %d, %s%s", code, stdout, stderr)
 	}
 }

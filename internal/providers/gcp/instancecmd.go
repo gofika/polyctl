@@ -283,7 +283,7 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, all
 		}
 		flushScopes(scopes)
 		if len(found) == 0 && m.first != nil {
-			return nil, fmt.Errorf("cannot tell where instance %q is in zone %s: %w", ref, zone, m.first)
+			return nil, platform.Unanswered(fmt.Errorf("cannot tell where instance %q is in zone %s: %w", ref, zone, m.first))
 		}
 		if len(found) == 1 {
 			storeInstance(ctx, rt, found[0].c, found[0].profile, found[0].inst)
@@ -307,7 +307,7 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, all
 			return nil, fmt.Errorf("%w: %s %q in zone %s (it is in zones %s; pass one of them as --zone)", platform.ErrNotFound, what, ref, zone, strings.Join(elsewhere, ", "))
 		}
 		if syncErr != nil {
-			return nil, fmt.Errorf("cannot tell where %s %q is: %w", what, ref, syncErr)
+			return nil, platform.Unanswered(fmt.Errorf("cannot tell where %s %q is: %w", what, ref, syncErr))
 		}
 		if pin := pinnedProject(rt); pin != "" {
 			return nil, fmt.Errorf("%w: %s %q in project %s of the selected GCP accounts", platform.ErrNotFound, what, ref, pin)
@@ -329,7 +329,7 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, all
 		c.markHeld()
 	}
 	in, err := c.getInstance(ctx, h.inst.Zone, h.inst.Name)
-	if errors.Is(err, platform.ErrNotFound) {
+	if absent(err) {
 		dropInstance(ctx, rt, h.profile, h.inst.ID)
 		return nil, fmt.Errorf("%w: instance %s in %s no longer exists (the local inventory was stale)", platform.ErrNotFound, h.inst.Name, c.at(h.inst.Zone))
 	}
@@ -391,7 +391,7 @@ func liveInstanceHits(ctx context.Context, rt *app.Runtime, accounts []config.Ac
 		hits = append(hits, other...)
 	}
 	if len(hits) == 0 && m.first != nil {
-		return nil, fmt.Errorf("cannot tell where instance %q is: %w", ref, m.first)
+		return nil, platform.Unanswered(fmt.Errorf("cannot tell where instance %q is: %w", ref, m.first))
 	}
 	return hits, nil
 }

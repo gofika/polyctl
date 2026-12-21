@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"google.golang.org/api/compute/v1"
-
-	"github.com/gofika/polyctl/internal/platform"
 )
 
 // The components of a load balancer, one small function per call, in the
@@ -44,7 +42,7 @@ func nilIfMissing[T any](v *T, err error) (*T, error) {
 		return v, nil
 	}
 	err = computeErr(err)
-	if errors.Is(err, platform.ErrNotFound) {
+	if absent(err) {
 		return nil, nil
 	}
 	return nil, err

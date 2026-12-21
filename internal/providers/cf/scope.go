@@ -54,7 +54,7 @@ func loginAccounts(rt *app.Runtime, profile string) (stored, storedName string, 
 	}
 	a, err := cfg.Account(profile, platform.Cloudflare)
 	if err != nil {
-		return "", "", nil, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+		return "", "", nil, platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 	}
 	stored = storedAccount(a.Metadata)
 	if stored != "" {
@@ -299,7 +299,7 @@ func matchAccount(rt *app.Runtime, profile, ref, prefix string, accounts []accou
 		// be the id of one without.
 		return ref, nil
 	}
-	return "", fmt.Errorf("%w: account %q is not visible to the credentials of cf/%s (visible: %s)", platform.ErrNotFound, ref, profile, accountNames(accounts))
+	return "", platform.Unanswered(fmt.Errorf("%w: account %q is not visible to the credentials of cf/%s (visible: %s)", platform.ErrNotFound, ref, profile, accountNames(accounts)))
 }
 
 // acctScope is what one call covers in one profile.
@@ -567,17 +567,18 @@ func pickAmbiguousZone(rt *app.Runtime, profile, ref string, zs []apiZone, byID 
 }
 
 // disabledZoneErr is the answer for a zone in an account that is disabled
-// for the login.
+// for the login. It is no answer to a query (platform.Unanswered): the zone
+// is there, and the login was told to leave it alone.
 func disabledZoneErr(name, id string, acc account) error {
-	return fmt.Errorf("%w: zone %s (%s) is in account %s, which is disabled for this login: enable it with \"polyctl cf account enable %s\", or pass --account %s to the cf commands",
-		platform.ErrNotFound, platform.NormalizeDomain(name), id, acc.owner().Full(), acc.ID, acc.ID)
+	return platform.Unanswered(fmt.Errorf("%w: zone %s (%s) is in account %s, which is disabled for this login: enable it with \"polyctl cf account enable %s\", or pass --account %s to the cf commands",
+		platform.ErrNotFound, platform.NormalizeDomain(name), id, acc.owner().Full(), acc.ID, acc.ID))
 }
 
 // disabledNameErr is the answer for a zone name that only a disabled
-// account holds a zone of.
+// account holds a zone of; see disabledZoneErr.
 func disabledNameErr(name string, acc account) error {
-	return fmt.Errorf("%w: zone %q (it is in account %s, which is disabled: polyctl cf account enable %s, or --account %s)",
-		platform.ErrNotFound, name, acc.owner().Full(), acc.ID, acc.ID)
+	return platform.Unanswered(fmt.Errorf("%w: zone %q (it is in account %s, which is disabled: polyctl cf account enable %s, or --account %s)",
+		platform.ErrNotFound, name, acc.owner().Full(), acc.ID, acc.ID))
 }
 
 // zoneOfDisabledAccount asks the platform whether the zone ref (a

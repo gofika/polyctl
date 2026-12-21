@@ -536,7 +536,7 @@ func certInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.A
 		return nil, err
 	}
 	if len(hits) == 0 && syncErr != nil {
-		return nil, fmt.Errorf("cannot tell where %s is: %w", what, syncErr)
+		return nil, platform.Unanswered(fmt.Errorf("cannot tell where %s is: %w", what, syncErr))
 	}
 	return hits, nil
 }
@@ -595,7 +595,7 @@ func acmProfileForAccount(ctx context.Context, rt *app.Runtime, account string) 
 	}
 	switch len(hits) {
 	case 0:
-		return "", fmt.Errorf("%w: no selected AWS profile belongs to account %s (pass --profile)", platform.ErrNotFound, account)
+		return "", platform.Unanswered(fmt.Errorf("%w: no selected AWS profile belongs to account %s (pass --profile)", platform.ErrNotFound, account))
 	case 1:
 		return hits[0], nil
 	}

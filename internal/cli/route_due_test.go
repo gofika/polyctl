@@ -26,7 +26,7 @@ func TestRoutingIndexesSetsMarkedDue(t *testing.T) {
 	fc.records = map[string][]platform.Record{"z2": {{ID: "r1", Name: "www.newlycovered.io", Type: "A", Value: "192.0.2.1"}}}
 
 	// A set that is fresh, or past its TTL, is not indexed by a miss.
-	if _, _, err := run(t, cfgPath, "dns", "list", "newlycovered.io"); ExitCodeFor(err) != ExitNotFound {
+	if _, _, err := run(t, cfgPath, "dns", "list", "newlycovered.io"); !foundNothing(err) {
 		t.Fatalf("before the mark = %v", err)
 	}
 	if n := fc.count("Sync"); n != 0 {
@@ -42,7 +42,7 @@ func TestRoutingIndexesSetsMarkedDue(t *testing.T) {
 		t.Fatalf("state = %+v, %v; want past its TTL", st, err)
 	}
 	db.Close()
-	if _, stderr, err := run(t, cfgPath, "dns", "list", "newlycovered.io"); ExitCodeFor(err) != ExitNotFound || strings.Contains(stderr, "indexing") {
+	if _, stderr, err := run(t, cfgPath, "dns", "list", "newlycovered.io"); !foundNothing(err) || strings.Contains(stderr, "indexing") {
 		t.Fatalf("past the TTL = %v (%s)", err, stderr)
 	}
 	if n := fc.count("Sync"); n != 0 {
@@ -56,7 +56,7 @@ func TestRoutingIndexesSetsMarkedDue(t *testing.T) {
 	db.Close()
 
 	_, stderr, err := run(t, cfgPath, "dns", "list", "newlycovered.io", "--offline")
-	if ExitCodeFor(err) != ExitNotFound || !strings.Contains(err.Error(), "when online") || strings.Contains(stderr, "indexing") {
+	if !foundNothing(err) || !strings.Contains(err.Error(), "when online") || strings.Contains(stderr, "indexing") {
 		t.Fatalf("offline = %v (%s)", err, stderr)
 	}
 	if n := len(fc.calls); n != 0 {
@@ -74,7 +74,7 @@ func TestRoutingIndexesSetsMarkedDue(t *testing.T) {
 		t.Errorf("zone sync count = %d, want 1", n)
 	}
 	// The set is fresh again: the next run asks nobody.
-	if _, _, err := run(t, cfgPath, "dns", "list", "nosuch.org"); ExitCodeFor(err) != ExitNotFound {
+	if _, _, err := run(t, cfgPath, "dns", "list", "nosuch.org"); !foundNothing(err) {
 		t.Errorf("unknown domain = %v", err)
 	}
 	if n := fc.count("Sync:zone"); n != 1 {

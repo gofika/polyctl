@@ -124,7 +124,7 @@ func (s certScope) getCert(ctx context.Context, name string) (*compute.SslCertif
 // findCert reads a certificate, nil when it does not exist.
 func (s certScope) findCert(ctx context.Context, name string) (*compute.SslCertificate, error) {
 	sc, err := s.getCert(ctx, name)
-	if errors.Is(err, platform.ErrNotFound) {
+	if absent(err) {
 		return nil, nil
 	}
 	return sc, err

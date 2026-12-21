@@ -25,11 +25,7 @@ func (e *zoneEnv) runPick(p *prompttest.Picker, args ...string) (int, string, st
 	root.SetErr(&errb)
 	err := root.ExecuteContext(context.Background())
 	_ = rt.Close()
-	text := errb.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(&errb, err), out.String(), errb.String()
 }
 
 // zone setting set without arguments: the zones of every account, then
@@ -80,11 +76,7 @@ func (e *r2Env) runPick(p *prompttest.Picker, args ...string) (int, string, stri
 	root.SetErr(&errb)
 	err := root.ExecuteContext(context.Background())
 	_ = rt.Close()
-	text := errb.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(&errb, err), out.String(), errb.String()
 }
 
 // r2 domain update without arguments: the buckets, then the custom domains

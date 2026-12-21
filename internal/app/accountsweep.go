@@ -172,7 +172,7 @@ func FindAccount[C any](ctx context.Context, rt *Runtime, s AccountScope[C], wha
 // cannotTell is the error of a lookup of what named ref that found nothing
 // while an account failed with failed.
 func cannotTell(failed error, what, ref string) error {
-	return fmt.Errorf("%w; cannot tell whether %s %q exists", failed, what, ref)
+	return platform.Unanswered(fmt.Errorf("%w; cannot tell whether %s %q exists", failed, what, ref))
 }
 
 // findHolder is FindAccount that also returns, when nothing was found, the

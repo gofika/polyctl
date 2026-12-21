@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -203,7 +202,7 @@ func snapshotFree(ctx context.Context, c *client, name string) error {
 	if err == nil {
 		return fmt.Errorf("snapshot %s already exists in %s (of disk %s, %s): choose another name", name, c.at(""), dash(lastSegment(s.SourceDisk)), s.CreationTimestamp)
 	}
-	if errors.Is(err, platform.ErrNotFound) {
+	if absent(err) {
 		return nil
 	}
 	return err
@@ -248,7 +247,7 @@ a list.`,
 			rt.Infof("  status    %s", v.Status)
 			rt.Infof("  created   %s", orNone(v.CreationTimestamp))
 			if project, zone, disk := diskPathParts(l.snap.SourceDisk); disk != "" {
-				if _, err := l.c.inProject(project).disk(ctx, zone, disk); errors.Is(err, platform.ErrNotFound) {
+				if _, err := l.c.inProject(project).disk(ctx, zone, disk); absent(err) {
 					rt.Infof("  WARNING: disk %s no longer exists: this snapshot may be the last copy of its data", disk)
 				}
 			}

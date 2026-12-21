@@ -504,7 +504,7 @@ func addressesMatching(ctx context.Context, rt *app.Runtime, ref, region string,
 		if ref == "" {
 			return nil, nil, fmt.Errorf("cannot list every static address: %w", missed)
 		}
-		return nil, nil, fmt.Errorf("cannot tell where address %q is: %w", ref, missed)
+		return nil, nil, platform.Unanswered(fmt.Errorf("cannot tell where address %q is: %w", ref, missed))
 	}
 	return hits, searched, nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -81,7 +82,11 @@ func mapErr(err error) error {
 		case http.StatusUnauthorized, http.StatusForbidden:
 			return fmt.Errorf("%w: %w", platform.ErrUnauthorized, err)
 		case http.StatusNotFound:
-			return fmt.Errorf("%w: %w", platform.ErrNotFound, err)
+			err = fmt.Errorf("%w: %w", platform.ErrNotFound, err)
+			if noProject.MatchString(ge.Message) {
+				return platform.Unanswered(err)
+			}
+			return err
 		}
 		return err
 	}
@@ -90,6 +95,16 @@ func mapErr(err error) error {
 		return fmt.Errorf("%w: %w", platform.ErrUnauthorized, err)
 	}
 	return err
+}
+
+// noProject matches the message of Compute Engine for a request in a
+// project that does not exist (a mistyped --project).
+var noProject = regexp.MustCompile(`'projects/[^/']+' was not found`)
+
+// absent reports whether err says that what a request named is not in its
+// project. A project that is not there does not say that.
+func absent(err error) bool {
+	return errors.Is(err, platform.ErrNotFound) && !errors.Is(err, platform.ErrUnanswered)
 }
 
 // googleReason returns the reason of a Compute REST error at submission
@@ -372,7 +387,7 @@ func (c *client) ListRecords(ctx context.Context, zoneID string) ([]platform.Rec
 func (c *client) getRRSet(ctx context.Context, zoneID, name, typ string) (*dns.ResourceRecordSet, error) {
 	sets, err := c.listRRSets(ctx, zoneID, name, typ)
 	if err != nil {
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return nil, nil
 		}
 		return nil, err

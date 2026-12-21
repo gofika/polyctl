@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -391,7 +390,7 @@ func disksNamed(ctx context.Context, rt *app.Runtime, name, zone string, keep fu
 		var disks []*compute.Disk
 		if name != "" && zone != "" {
 			d, err := c.disk(ctx, zone, name)
-			if errors.Is(err, platform.ErrNotFound) {
+			if absent(err) {
 				return nil, nil
 			}
 			if err != nil {
@@ -436,7 +435,7 @@ func disksNamed(ctx context.Context, rt *app.Runtime, name, zone string, keep fu
 		if name == "" {
 			return nil, nil, fmt.Errorf("cannot list every disk: %w", missed)
 		}
-		return nil, nil, fmt.Errorf("cannot tell where disk %q is: %w", name, missed)
+		return nil, nil, platform.Unanswered(fmt.Errorf("cannot tell where disk %q is: %w", name, missed))
 	}
 	return hits, searched, nil
 }

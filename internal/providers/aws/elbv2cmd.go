@@ -297,7 +297,7 @@ func resolveLB(ctx context.Context, rt *app.Runtime, ref, region string) (*lbSco
 		return found[0].s, &found[0].lb, nil
 	case 0:
 		if failure != nil {
-			return nil, nil, fmt.Errorf("cannot tell where load balancer %q is: %w", ref, failure)
+			return nil, nil, platform.Unanswered(fmt.Errorf("cannot tell where load balancer %q is: %w", ref, failure))
 		}
 		return nil, nil, fmt.Errorf("%w: load balancer %q in the selected AWS accounts (pass --region for a load balancer outside the profile's region)", platform.ErrNotFound, ref)
 	}

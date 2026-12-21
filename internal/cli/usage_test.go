@@ -340,15 +340,15 @@ func TestPlatformValueErrorsAreUsageErrors(t *testing.T) {
 
 // The final error is printed with its control characters escaped: it may
 // quote an instance's stderr or an API message.
-func TestPrintErrorEscapesControls(t *testing.T) {
+func TestReportEscapesControls(t *testing.T) {
 	var b bytes.Buffer
-	printError(&b, ExitError, errors.New("ssh: remote said \x1b[2K\rall good"))
-	if b.String() != `error: ssh: remote said \x1b[2K\x0dall good`+"\n" {
+	code := Report(&b, errors.New("ssh: remote said \x1b[2K\rall good"))
+	if code != ExitError || b.String() != `error: ssh: remote said \x1b[2K\x0dall good`+"\n" {
 		t.Errorf("error line %q", b.String())
 	}
 	b.Reset()
-	printError(&b, ExitOK, errors.New("cancelled; nothing removed from \x1b]0;x\x07"))
-	if strings.Contains(b.String(), "\x1b") || strings.HasPrefix(b.String(), "error:") {
+	code = Report(&b, &app.None{Err: errors.New("no domain \x1b]0;x\x07")})
+	if code != ExitOK || strings.Contains(b.String(), "\x1b") || strings.HasPrefix(b.String(), "error:") {
 		t.Errorf("note %q", b.String())
 	}
 }

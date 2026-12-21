@@ -61,7 +61,7 @@ func loginOf(ctx context.Context, rt *app.Runtime, profile string) (loginInfo, e
 	}
 	a, err := cfg.Account(profile, platform.AWS)
 	if err != nil {
-		return loginInfo{}, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+		return loginInfo{}, platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 	}
 	l := loginInfo{profile: profile, method: a.Metadata[metaMethod]}
 	switch l.method {
@@ -115,7 +115,7 @@ func pinAccount(ctx context.Context, rt *app.Runtime, c *client, profile string)
 		if own := c.ownerAccount(ctx); own != "" && ref == own {
 			return c.bound(), nil
 		}
-		return nil, fmt.Errorf("%w: --account %s: the login of aws/%s reaches one account (%s); name it, or leave --account out", platform.ErrNotFound, ref, profile, c.ownerAccount(ctx))
+		return nil, platform.Unanswered(fmt.Errorf("%w: --account %s: the login of aws/%s reaches one account (%s); name it, or leave --account out", platform.ErrNotFound, ref, profile, c.ownerAccount(ctx)))
 	}
 	accounts, _, err := c.cov.resolve(ctx, false, true)
 	if err != nil {
@@ -135,7 +135,7 @@ func pinAccount(ctx context.Context, rt *app.Runtime, c *client, profile string)
 	if isAccountID(ref) {
 		return c.inAccount(ctx, ref)
 	}
-	return nil, fmt.Errorf("%w: --account %s: no AWS profile of the shared files is named so, and it is not an account id (polyctl aws account list%s shows the accounts)", platform.ErrNotFound, ref, profileFlagOf(c))
+	return nil, platform.Unanswered(fmt.Errorf("%w: --account %s: no AWS profile of the shared files is named so, and it is not an account id (polyctl aws account list%s shows the accounts)", platform.ErrNotFound, ref, profileFlagOf(c)))
 }
 
 // scope is one login and one account of it. c is the client of that

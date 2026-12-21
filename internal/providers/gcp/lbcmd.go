@@ -499,7 +499,7 @@ func lbScopes(ctx context.Context, rt *app.Runtime, ref string) ([]scope, error)
 			names = append(names, placeOf(a.Profile, pinnedProject(rt), "").String())
 		}
 		if syncErr != nil {
-			return nil, fmt.Errorf("cannot tell where load balancer %q is: %w", ref, syncErr)
+			return nil, platform.Unanswered(fmt.Errorf("cannot tell where load balancer %q is: %w", ref, syncErr))
 		}
 		return nil, fmt.Errorf("%w: load balancer %q: no forwarding rule of that name or load balancer in %s", platform.ErrNotFound, ref, strings.Join(names, "; "))
 	}
@@ -578,7 +578,7 @@ func resolveLBTarget(ctx context.Context, rt *app.Runtime, ref, region string, a
 	switch len(hits) {
 	case 0:
 		if m.first != nil {
-			return nil, fmt.Errorf("cannot tell where load balancer %q is: %w", ref, m.first)
+			return nil, platform.Unanswered(fmt.Errorf("cannot tell where load balancer %q is: %w", ref, m.first))
 		}
 		where := ""
 		if !all {
@@ -979,7 +979,7 @@ not static goes with its forwarding rule.`,
 					Apply: func(ctx context.Context) (platform.Change, error) {
 						err := s.deleteComponent(ctx, d.kind, d.name)
 						switch {
-						case errors.Is(err, platform.ErrNotFound):
+						case absent(err):
 							return platform.Change{Action: platform.Skipped, Detail: "already deleted"}, nil
 						case isReason(err, reasonInUse):
 							return platform.Change{}, fmt.Errorf("%s is used by %s: delete that first", res, inUseByRef(err))

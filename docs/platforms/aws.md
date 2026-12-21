@@ -60,7 +60,7 @@ A denied call exits with code 3 and names the IAM action it needed (for example 
 - **Waiting**: commands with `--wait` also accept `--no-wait`; `--timeout <duration>` bounds the wait. A wait that runs out of time is exit code 1 with the resource's last status.
 - **Confirmations**: destructive commands show what they will do and ask (default no). `--yes` skips the question; the non-interactive flow needs `--yes` (exit code 2 without). A declined confirmation is exit code 0. See [Confirmations](../interactive.md#confirmations).
 - **Dry runs and reports**: write commands print a change report and support `--dry-run`; see [Dry runs and change reports](../configuration.md#dry-runs-and-change-reports). `ensure` commands are idempotent: they create or change only what differs, report `unchanged` for the rest, and never delete.
-- **Empty results**: a list with no match prints an empty list (`[]` with `-o json`), a note on stderr, and exits 0. Nothing found by a `get` or by name is exit code 4; several matches are exit code 5 (pass `--profile`, `--account`, `--region` or the id).
+- **Empty results**: a list with no match prints an empty list (`[]` with `-o json`), a note on stderr, and exits 0. So does a `get` of something that is not there, which prints `null` with `-o json` ([Nothing found](../configuration.md#nothing-found)); to a command that changes something it is exit code 4. Several matches are exit code 5 (pass `--profile`, `--account`, `--region` or the id).
 - Tags of `defaults.aws.tags` go on every resource polyctl creates.
 - **Retries**: AWS calls are retried by the SDK (3 attempts, 5 for ACM). The creates that have no idempotency token (`CreateKeyPair` of a Windows instance, `ImportCertificate` of a new certificate, `CreateSnapshot`) are retried only when AWS refused the request for its rate; after a server-side error or a broken connection the request may have been carried out, so it is not sent again and the command fails (exit code 1) saying what may have been created: a key pair whose private key never reached polyctl (delete it before running create again), a certificate or a snapshot (list them before creating another).
 
@@ -265,7 +265,7 @@ Quotas (`RulesPerSecurityGroupLimitExceeded`: 60 ingress rules per group by defa
 
 ## EBS volumes and snapshots
 
-Volumes are named by id (`vol-...`) or Name tag. An id is looked up in the inventory, which holds the volumes of every enabled region of every selected account (synced once when it does not know the id); with `--region` that region is asked directly, of the profile whose inventory holds the id, else of every enabled account of every profile (found nowhere: exit code 4). A Name tag is looked up live in the default region of each selected account, or in `--region`; several volumes of one name are a list to choose from on a terminal and exit code 5 otherwise. On a terminal a missing volume is picked from the inventory.
+Volumes are named by id (`vol-...`) or Name tag. An id is looked up in the inventory, which holds the volumes of every enabled region of every selected account (synced once when it does not know the id); with `--region` that region is asked directly, of the profile whose inventory holds the id, else of every enabled account of every profile (found nowhere: [Nothing found](../configuration.md#nothing-found)). A Name tag is looked up live in the default region of each selected account, or in `--region`; several volumes of one name are a list to choose from on a terminal and exit code 5 otherwise. On a terminal a missing volume is picked from the inventory.
 
 - `volume list` reads the profile's region live (`--offline`: from the inventory). Filters: `--instance`, `--state` (`available` lists unattached volumes, such as data disks left by deleted instances), `--az`, `--name` (`*` / `?`).
 - `volume get` shows a volume, its attachments (with the instance names) and its latest modification (state, progress, original and target size and type). AWS keeps only the latest modification of a volume, for a limited time. With `--offline` the inventory's copy is shown, without the modification.
@@ -430,7 +430,7 @@ RDS_PW=... polyctl aws rds instance create db-test-01 --size 50 --az eu-west-1a 
 
 **delete** — takes a final snapshot `<id>-final-snapshot` unless `--final-snapshot <name>` or `--skip-final-snapshot` (data gone for good). An existing snapshot name is exit code 1. Automated backups are deleted with the instance. Asks `Delete RDS instance <id>? (y/N)`. Deletion protection is switched off first unless `--keep-protection` (then exit code 1). An instance that is being deleted already is `unchanged`. `--wait` waits until gone (30 second polls, `--timeout 60m`).
 
-Errors: `DBInstanceNotFound` is exit code 4; other RDS errors are exit code 1 with the AWS code, message and a hint (for example a zone missing from the subnet group, or `InsufficientDBInstanceCapacity`).
+Errors: `DBInstanceNotFound` is not found (exit code 4, or 0 for `get`); other RDS errors are exit code 1 with the AWS code, message and a hint (for example a zone missing from the subnet group, or `InsufficientDBInstanceCapacity`).
 
 ## CloudFront
 

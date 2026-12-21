@@ -51,7 +51,7 @@ func TestMessagesNameTheAccount(t *testing.T) {
 			t.Errorf("%v: no account in %s (%v)", tc.args, stdout, err)
 		}
 	}
-	if code, _, stderr := e.run(nil, "namecom", "domain", "get", "other.example", "--offline"); code != cli.ExitNotFound || !strings.Contains(stderr, "inventory of namecom/nc, account "+account) {
+	if code, _, stderr := e.run(nil, "namecom", "domain", "get", "other.example", "--offline"); code != cli.ExitOK || strings.Contains(stderr, "error:") || !strings.Contains(stderr, "inventory of namecom/nc, account "+account) {
 		t.Errorf("a domain not stored: exit %d, %s", code, stderr)
 	}
 }

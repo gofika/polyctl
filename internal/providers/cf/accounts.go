@@ -328,7 +328,7 @@ func (c *Client) enabledAccounts(ctx context.Context) ([]string, error) {
 	case err != nil:
 		return nil, fmt.Errorf("cf profile %q cannot list its accounts (name one with --account <id>): %w", c.profile.Name, err)
 	default:
-		return nil, fmt.Errorf("%w: cf profile %q sees no account", platform.ErrNotFound, c.profile.Name)
+		return nil, platform.Unanswered(fmt.Errorf("%w: cf profile %q sees no account", platform.ErrNotFound, c.profile.Name))
 	}
 	if c.memo != nil {
 		c.memo.mu.Lock()

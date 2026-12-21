@@ -677,6 +677,7 @@ type.`,
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
+	rt.EmptyAnswer(cmd, func(args []string) any { return recordsResult{Domain: app.Arg(args, 0)} })
 	return cmd
 }
 

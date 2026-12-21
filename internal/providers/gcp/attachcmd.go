@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -232,7 +231,7 @@ func diskOfInstance(ctx context.Context, rt *app.Runtime, l *locatedInstance, re
 		return nil, err
 	}
 	d, err := l.c.disk(ctx, l.zone, ref)
-	if err == nil || !errors.Is(err, platform.ErrNotFound) {
+	if err == nil || !absent(err) {
 		return d, err
 	}
 	var elsewhere []string
@@ -296,7 +295,7 @@ does not start until it has a boot disk again ("attach-disk --boot").`,
 			if ad == nil {
 				d, err := l.c.disk(ctx, l.zone, ref)
 				if err != nil {
-					if errors.Is(err, platform.ErrNotFound) {
+					if absent(err) {
 						return fmt.Errorf("%w: instance %s has no disk or device %q, and %s holds no disk of that name", platform.ErrNotFound, l.label(), ref, l.target())
 					}
 					return err

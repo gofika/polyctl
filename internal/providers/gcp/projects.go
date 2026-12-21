@@ -163,7 +163,7 @@ func (c *client) enabledProjects(ctx context.Context) ([]string, error) {
 		out = append(out, home)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("%w: every project of %s is disabled (polyctl gcp project enable%s)", platform.ErrNotFound, c.accountLabel(), profileFlag(c.accountLabel()))
+		return nil, platform.Unanswered(fmt.Errorf("%w: every project of %s is disabled (polyctl gcp project enable%s)", platform.ErrNotFound, c.accountLabel(), profileFlag(c.accountLabel())))
 	}
 	sort.Strings(out)
 	return out, nil

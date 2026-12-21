@@ -522,6 +522,7 @@ type. The SET column is the set identifier of a routing-policy set.`,
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only records of this name: relative (www), @ for the apex, or a full name")
+	rt.EmptyAnswer(cmd, func([]string) any { return recordResult{} })
 	return cmd
 }
 

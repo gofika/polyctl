@@ -379,7 +379,7 @@ func (c *Client) scriptError(user string, stdout, stderr []byte, code int) error
 	sudoFailed := msg == "" && c.NeedsSudo(user) && bytes.Contains(stderr, []byte("sudo"))
 	switch {
 	case sudoFailed && bytes.Contains(stderr, []byte("unknown user")):
-		return fmt.Errorf("%w: there is no user %s on the instance", platform.ErrNotFound, user)
+		return platform.Unanswered(fmt.Errorf("%w: there is no user %s on the instance", platform.ErrNotFound, user))
 	case sudoFailed && bytes.Contains(stderr, []byte("password")):
 		return fmt.Errorf("editing the keys of %s needs sudo, and sudo on the instance asks %s for a password (%s); polyctl only runs `sudo -n`: log in as %s (--login-user %s), or allow %s passwordless sudo",
 			user, c.User, firstLine(string(stderr)), user, user, c.User)
@@ -387,7 +387,7 @@ func (c *Client) scriptError(user string, stdout, stderr []byte, code int) error
 		return fmt.Errorf("editing the keys of %s runs `sudo -n -u %s` as %s, which failed (%s): log in as %s (--login-user %s), or allow %s to run commands as %s with sudo",
 			user, user, c.User, firstLine(string(stderr)), user, user, c.User, user)
 	case code == exitNoUser:
-		return fmt.Errorf("%w: %s", platform.ErrNotFound, msg)
+		return platform.Unanswered(fmt.Errorf("%w: %s", platform.ErrNotFound, msg))
 	case code == exitChanged:
 		return fmt.Errorf("%w: %s", ErrChanged, msg)
 	case msg != "":

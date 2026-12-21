@@ -54,11 +54,7 @@ func (e *recordEnv) run(p *prompttest.Picker, args ...string) (int, string, stri
 	root.SetErr(&errb)
 	err := root.ExecuteContext(context.Background())
 	_ = rt.Close()
-	text := errb.String()
-	if err != nil {
-		text += "error: " + err.Error() + "\n"
-	}
-	return cli.ExitCodeFor(err), out.String(), text
+	return cli.Report(&errb, err), out.String(), errb.String()
 }
 
 func (e *recordEnv) records() string { return strings.Join(e.f.Records("example.com"), ",") }

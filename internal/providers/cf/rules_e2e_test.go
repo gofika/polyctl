@@ -691,7 +691,7 @@ func TestCacheRuleZoneGoneAndPermissions(t *testing.T) {
 	}
 	z.deleted = true
 	code, _, stderr := e.run("cf", "cache", "rule", "list", "example.com")
-	if code != cli.ExitNotFound || !strings.Contains(stderr, "not found") {
+	if code != cli.ExitOK || !strings.Contains(stderr, "zone example.com not found") {
 		t.Fatalf("gone zone: exit %d: %s", code, stderr)
 	}
 	if rows := e.inventory(platform.ResZone); len(rows) != 0 {

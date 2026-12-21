@@ -339,6 +339,7 @@ status and id of each.`,
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only the records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only the records of this name: relative (www), @ or a full name")
+	rt.EmptyAnswer(cmd, func(args []string) any { return recordList{Zone: app.Arg(args, 0)} })
 	return cmd
 }
 

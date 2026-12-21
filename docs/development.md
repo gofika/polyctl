@@ -221,6 +221,14 @@ created 1, unchanged 2 via aws/ops, account prod (123456789012), region ap-east-
 - **The result in json and yaml.** A command that reads or changes something in an account and prints a shape of its own embeds `platform.Held` (`target.Held()`): `profile` with `account` and `account_name`, or `project`. `platform.HeldZone` and `platform.HeldDomain` are a zone and a domain with it. A list gives it to each row (`platform.HeldZones` for zones). Every attrs of a cert deployer starts from `platform.DeployAttrs`.
 - **What was done.** A message names the object so that it can be found again: the name with the id where the name is not unique, and the old and the new value of an update (`min_tls_version of zone example.com set: 1.0 -> 1.2`; `platform.RecordUpdateNote` writes it for a DNS record).
 
+## Queries that find nothing
+
+A query that finds nothing has an answer, so it exits 0 with a note and an empty result ([Nothing found](configuration.md#nothing-found)). `NewRoot` does this for every command whose verb is in `queryVerbs` and that names something by position (`Runtime.AnswerNone`): the command returns its `platform.ErrNotFound` as always. Three things are up to the command:
+
+- A "not found" that is no answer is wrapped in `platform.Unanswered`: a flag names an account or a project that is not there, or an account could not be looked into. The message and the exit code stay.
+- A list that prints an object with its rows in it sets the empty object with `rt.EmptyAnswer`; the others print `[]` or `null`.
+- A command that prints a bare value for another program is no query: `password` and `latest` are no such verbs, any other goes into `rawQueries`.
+
 ## Names polyctl chooses
 
 Anything polyctl creates by itself, without the user naming it (a security group, a firewall rule, and whatever comes next), is named `polyctl-{scope}-{role}` (`platform.ManagedName`): `{scope}` says what it serves, `{role}` what it does. `polyctl-bastion-ssh` (TCP 22, Linux) and `polyctl-bastion-rdp` (TCP 3389, Windows) are the login ports of instances (`platform.BastionRole`); `polyctl-<bucket>-oac` is the CloudFront origin access control of an S3 bucket. A new kind of resource polyctl creates on its own gets a name of this form, not a name of its own design. The name is fixed, so a later run finds the one it made by name, together with the managed tag where the platform has tags (`polyctl:managed=true` on AWS and Alibaba Cloud; on GCP the description written by `platform.FormatAccessMap`, checked with `platform.IsAccessMap`), adds to it, and never creates a second one. A group of that name without the tag is someone else's: polyctl refuses to change it. Names the user can set go through `naming` in `config.yaml` instead.

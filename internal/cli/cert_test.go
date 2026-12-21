@@ -314,7 +314,7 @@ func TestCertEnsureFailures(t *testing.T) {
 			t.Errorf("%v = %v", args, err)
 		}
 	}
-	if _, _, err := run(t, cfgPath, "cert", "get", "example.com"); ExitCodeFor(err) != ExitNotFound || !strings.Contains(err.Error(), "cert ensure example.com") {
+	if _, _, err := run(t, cfgPath, "cert", "get", "example.com"); !foundNothing(err) || !strings.Contains(err.Error(), "cert ensure example.com") {
 		t.Errorf("get missing = %v", err)
 	}
 	cfg = loadConfig(t, cfgPath)
@@ -339,7 +339,7 @@ func TestCertStagingIsSeparate(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "certs", "ca", "acme-staging-v02.api.letsencrypt.org", "live", "example.com")); err != nil {
 		t.Errorf("staging store: %v", err)
 	}
-	if _, _, err := run(t, cfgPath, "cert", "get", "example.com"); ExitCodeFor(err) != ExitNotFound {
+	if _, _, err := run(t, cfgPath, "cert", "get", "example.com"); !foundNothing(err) {
 		t.Errorf("production store sees staging: %v", err)
 	}
 	if out, _, err := run(t, cfgPath, "cert", "get", "example.com", "--staging"); err != nil || !strings.Contains(out, "example.com") {

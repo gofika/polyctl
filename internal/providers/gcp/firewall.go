@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -55,7 +54,7 @@ func (c *client) getFirewall(ctx context.Context, name string) (*compute.Firewal
 	fw, err := c.compute.Firewalls.Get(c.project, name).Context(ctx).Do()
 	if err != nil {
 		err = computeErr(err)
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return nil, fmt.Errorf("%w: firewall rule %s in %s", platform.ErrNotFound, name, c.at(""))
 		}
 		return nil, err
@@ -67,7 +66,7 @@ func (c *client) getFirewall(ctx context.Context, name string) (*compute.Firewal
 // exist.
 func (c *client) findFirewall(ctx context.Context, name string) (*compute.Firewall, error) {
 	fw, err := c.getFirewall(ctx, name)
-	if errors.Is(err, platform.ErrNotFound) {
+	if absent(err) {
 		return nil, nil
 	}
 	return fw, err
@@ -138,7 +137,7 @@ func (c *client) deleteFirewall(ctx context.Context, name string, wait bool) err
 	op, err := c.compute.Firewalls.Delete(c.project, name).Context(ctx).Do()
 	if err != nil {
 		err = computeErr(err)
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return fmt.Errorf("%w: firewall rule %s in %s", platform.ErrNotFound, name, c.at(""))
 		}
 		return err

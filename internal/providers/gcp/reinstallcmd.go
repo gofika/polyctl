@@ -434,7 +434,7 @@ func newBootDiskName(ctx context.Context, c *client, zone, instance string) (str
 	for _, suffix := range []string{"-boot", "-boot-" + now.Format("20060102"), "-boot-" + now.Format("20060102-150405")} {
 		name := withSuffix(instance, suffix)
 		_, err := c.disk(ctx, zone, name)
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			return name, nil
 		}
 		if err != nil {
@@ -1075,7 +1075,7 @@ func (r *reinstall) noteNewDisk(ctx context.Context) {
 		defer cancel()
 		_, err := r.l.c.disk(ctx, r.l.zone, name)
 		switch {
-		case errors.Is(err, platform.ErrNotFound):
+		case absent(err):
 			return
 		case err != nil:
 			r.rt.Infof("note: the create of the new disk %s was cut short, and the disk cannot be read (%v): `polyctl gcp compute disk get %s` tells whether it exists", name, err, name)

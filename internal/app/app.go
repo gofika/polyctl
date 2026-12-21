@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/gofika/polyctl/internal/browser"
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/creds"
@@ -141,6 +143,9 @@ type Runtime struct {
 	// pinKnowers say, by platform, whether a profile knows the account
 	// (or project) of --account without the network (SetPinKnower).
 	pinKnowers map[platform.ID]func(ctx context.Context, profile string) bool
+	// emptyAnswers holds, by command, what a query prints when what it
+	// was asked about is not there (EmptyAnswer).
+	emptyAnswers map[*cobra.Command]func(args []string) any
 	// routeRefreshed records the kinds whose domain index --refresh has
 	// already rebuilt in this run, so that several lookups re-index once.
 	routeRefreshed map[platform.ResourceType]bool

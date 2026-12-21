@@ -120,7 +120,7 @@ func openR2Accounts(ctx context.Context, rt *app.Runtime, sc acctScope, jurisdic
 			return nil, err
 		}
 		if len(ids) == 0 {
-			return nil, fmt.Errorf("%w: every account the credentials of cf/%s see is disabled", platform.ErrNotFound, sc.profile)
+			return nil, platform.Unanswered(fmt.Errorf("%w: every account the credentials of cf/%s see is disabled", platform.ErrNotFound, sc.profile))
 		}
 	}
 	out := make([]*r2Acct, 0, len(ids))
@@ -796,7 +796,7 @@ func liveBuckets(ctx context.Context, rt *app.Runtime, sc acctScope, jurisdictio
 // --- domain list / get -------------------------------------------------------
 
 func newR2DomainListCmd(rt *app.Runtime, jur *string) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "list <bucket>",
 		Short: "List the custom domains of a bucket",
 		Long: help("r2-custom-domains", `List the custom domains bound to <bucket>: whether each is enabled, its
@@ -838,6 +838,8 @@ zone, its minimum TLS version and the status of its certificate.`,
 			return rt.RenderTitled(title, r2DomainListResult{Bucket: bucket, Profile: a.profile, AccountID: a.account, AccountName: a.at.AccountName, Domains: views}, func() output.Grid { return domainGrid(views) })
 		},
 	}
+	rt.EmptyAnswer(cmd, func(args []string) any { return r2DomainListResult{Bucket: app.Arg(args, 0)} })
+	return cmd
 }
 
 // domainArg validates the <domain> argument (a usage error otherwise).

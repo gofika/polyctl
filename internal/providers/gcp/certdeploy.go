@@ -246,7 +246,7 @@ func (d lbDeployer) discoverProject(ctx context.Context, c *client, acct *platfo
 			continue
 		}
 		p, err := s.getProxy(ctx, ht.proxy)
-		if errors.Is(err, platform.ErrNotFound) {
+		if absent(err) {
 			continue
 		}
 		if err != nil {

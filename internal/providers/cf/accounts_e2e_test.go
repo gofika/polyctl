@@ -229,7 +229,7 @@ func TestDomainRoutingSeveralAccounts(t *testing.T) {
 	}
 	// A login does not see the zone of an account that is disabled for it.
 	e.loginBoth("acc1", "acc2")
-	if code, _, stderr := e.run("dns", "list", "example.net", "--profile", "both", "--refresh"); code != cli.ExitNotFound {
+	if code, _, stderr := e.run("dns", "list", "example.net", "--profile", "both", "--refresh"); code != cli.ExitOK || !strings.Contains(stderr, "is not a zone in the accounts selected") {
 		t.Fatalf("a disabled account: exit %d, %s", code, stderr)
 	}
 }
@@ -413,7 +413,7 @@ func TestDisabledAccountIsReadLive(t *testing.T) {
 	if n := e.f.count("GET /zones/zone-beta/"); n != 0 {
 		t.Errorf("the sync asked a zone of the disabled account %d time(s)", n)
 	}
-	if code, _, stderr := e.run("dns", "list", "example.net", "--profile", "both"); code != cli.ExitNotFound {
+	if code, _, stderr := e.run("dns", "list", "example.net", "--profile", "both"); code != cli.ExitOK || !strings.Contains(stderr, "domain not found in local index") {
 		t.Errorf("neutral dns list of a zone of the disabled account: exit %d, %s", code, stderr)
 	}
 	code, stdout, stderr := e.run("cf", "zone", "list", "--profile", "both")
@@ -463,7 +463,7 @@ func TestDisabledAccountIsReadLive(t *testing.T) {
 		}
 	}
 	// A zone nobody holds stays the plain answer.
-	if code, _, stderr = e.run("cf", "ssl-mode", "nowhere.example", "--profile", "both"); code != cli.ExitNotFound || strings.Contains(stderr, "disabled") {
+	if code, _, stderr = e.run("cf", "ssl-mode", "nowhere.example", "--profile", "both"); code != cli.ExitOK || !strings.Contains(stderr, `zone "nowhere.example"`) || strings.Contains(stderr, "disabled") {
 		t.Errorf("ssl-mode get of an unknown zone: exit %d, %s", code, stderr)
 	}
 	// A zone of an enabled account, named by id with the --account of
@@ -487,7 +487,7 @@ func TestDisabledAccountRowsAreOutOfScope(t *testing.T) {
 	if code != cli.ExitOK || strings.Contains(stdout, "example.net") || !strings.Contains(stdout, "example.com") {
 		t.Errorf("list after the account was disabled: exit %d, %s%s", code, stdout, stderr)
 	}
-	if code, _, stderr = e.run("cf", "zone", "get", "example.net", "--profile", "both", "--offline"); code != cli.ExitNotFound {
+	if code, _, stderr = e.run("cf", "zone", "get", "example.net", "--profile", "both", "--offline"); code != cli.ExitOK || !strings.Contains(stderr, "is not in the local inventory") {
 		t.Errorf("get after the account was disabled: exit %d, %s", code, stderr)
 	}
 }
@@ -725,7 +725,7 @@ func TestRoutedZoneDisabledAccount(t *testing.T) {
 	if got := e.zoneRows("beta"); got != net.id {
 		t.Errorf("zones stored for beta: %q", got)
 	}
-	if code, _, stderr = e.run("cf", "zone", "setting", "get", "example.com", "ssl", "--account", "acc2"); code != cli.ExitNotFound {
+	if code, _, stderr = e.run("cf", "zone", "setting", "get", "example.com", "ssl", "--account", "acc2"); code != cli.ExitOK || !strings.Contains(stderr, `zone "example.com" in the selected accounts`) {
 		t.Errorf("a zone of acc1 with --account acc2: exit %d, %s", code, stderr)
 	}
 }
@@ -1075,13 +1075,13 @@ func TestR2DomainInTheSecondAccount(t *testing.T) {
 	}
 	// A bucket of neither account: the accounts searched are named.
 	code, _, stderr = e.run("cf", "r2", "domain", "list", "nosuch", "--profile", "both")
-	if code != cli.ExitNotFound || !strings.Contains(stderr, "bucket nosuch not found in the enabled accounts of cf/both (Acme, Beta)") {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bucket nosuch not found in the enabled accounts of cf/both (Acme, Beta)") {
 		t.Errorf("missing bucket: exit %d, %s", code, stderr)
 	}
 	// An account without R2 is skipped and named.
 	e.f.accounts["acc1"].r2Disabled = true
 	code, _, stderr = e.run("cf", "r2", "domain", "list", "nosuch", "--profile", "both")
-	if code != cli.ExitNotFound || !strings.Contains(stderr, "these accounts were skipped: cf/both, account Acme (R2 is not enabled)") {
+	if code != cli.ExitOK || !strings.Contains(stderr, "these accounts were skipped: cf/both, account Acme (R2 is not enabled)") {
 		t.Errorf("missing bucket, acc1 without R2: exit %d, %s", code, stderr)
 	}
 	e.f.accounts["acc1"].r2Disabled = false
@@ -1110,7 +1110,7 @@ func TestR2DomainInTheSecondAccount(t *testing.T) {
 	// A bucket of a disabled account: --account reaches it, and nothing of
 	// the binding is cached.
 	e.loginBoth("acc1", "acc2")
-	if code, _, stderr := e.run("cf", "r2", "domain", "list", "media", "--profile", "both"); code != cli.ExitNotFound {
+	if code, _, stderr := e.run("cf", "r2", "domain", "list", "media", "--profile", "both"); code != cli.ExitOK || !strings.Contains(stderr, "bucket media not found") {
 		t.Errorf("disabled account without --account: exit %d, %s", code, stderr)
 	}
 	code, _, stderr = e.run("cf", "r2", "domain", "attach", "media", "cdn.example.net", "--profile", "both", "--account", "acc2")
@@ -1903,7 +1903,7 @@ func TestR2AccountALoginCannotUseIsReadThroughAnother(t *testing.T) {
 	// A bucket no account holds names the login that was skipped only
 	// for an account nobody could read.
 	code, _, stderr := e.run("cf", "r2", "domain", "list", "nowhere")
-	if code != cli.ExitNotFound || strings.Contains(stderr, "were skipped") {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bucket nowhere not found") || strings.Contains(stderr, "were skipped") {
 		t.Errorf("domain list nowhere: exit %d, %s", code, stderr)
 	}
 

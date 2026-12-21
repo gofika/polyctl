@@ -44,6 +44,7 @@ func ExitCodeFor(err error) int {
 	var amb *app.AmbiguousError
 	var partial *platform.PartialError
 	var invalidCfg *config.InvalidError
+	var none *app.None
 	switch {
 	case err == nil:
 		return ExitOK
@@ -54,7 +55,7 @@ func ExitCodeFor(err error) int {
 		// comes before "nothing to do": a first item the user declined
 		// does not make the other failures a success.
 		return ExitError
-	case errors.Is(err, errNothingToDo):
+	case errors.Is(err, errNothingToDo), errors.As(err, &none):
 		return ExitOK
 	case errors.As(err, &amb), errors.Is(err, platform.ErrAmbiguous):
 		return ExitAmbiguous
@@ -289,23 +290,24 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		rt.Infof("%s limits how often it is asked; trying again in %s", host, wait.Round(time.Second))
 	}))
 	_ = rt.Close()
+	return Report(stderr, err)
+}
+
+// Report prints the error a command ended with to w, its stderr, and returns
+// the exit code: a note when that is 0 (nothing to do, or a query that found
+// nothing), an error otherwise. The control characters are escaped: an error
+// may quote remote text (an instance's stderr, an API message).
+func Report(w io.Writer, err error) int {
 	if err == nil {
 		return ExitOK
 	}
 	code := ExitCodeFor(err)
-	printError(stderr, code, err)
-	return code
-}
-
-// printError prints the error a command ended with: a note when it exits
-// 0 (nothing to do). Its control characters are escaped: an error may
-// quote remote text (an instance's stderr, an API message).
-func printError(w io.Writer, code int, err error) {
+	prefix := "error: "
 	if code == ExitOK {
-		fmt.Fprintf(w, "%s\n", output.Clean(err.Error())) // nothing to do: a note, not an error
-		return
+		prefix = ""
 	}
-	fmt.Fprintf(w, "error: %s\n", output.Clean(err.Error()))
+	fmt.Fprintf(w, "%s%s\n", prefix, output.Clean(err.Error()))
+	return code
 }
 
 // notifyFunc has the signature of signal.NotifyContext.
@@ -450,8 +452,50 @@ Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 		return usageErr("%v", err)
 	})
 	wrapArgs(root)
+	wrapQueries(rt, root)
 	wrapAbort(rt, root)
 	return root
+}
+
+// queryVerbs are the commands that ask about the thing their first argument
+// names, or about one that fits their flags, and change nothing. The value
+// is the most arguments they are a query with: "cf ssl-mode <zone>" shows
+// the mode, "cf ssl-mode <zone> full" sets it.
+//
+// A command whose output is a bare value for another program is not among
+// them, as it has no way to say "none": a script would go on with an empty
+// password, image id or startup script (password, image latest, and
+// rawQueries).
+var queryVerbs = map[string]int{
+	"get": 9, "list": 9, "which": 9, "info": 9, "check": 9, "find": 9,
+	"firewall": 9, "serial-output": 9, "dev-mode": 1, "ssl-mode": 1,
+}
+
+// rawQueries are the commands with a verb of queryVerbs that print a bare
+// value.
+var rawQueries = map[string]bool{"polyctl gcp compute instance metadata get": true}
+
+// wrapQueries applies app.Runtime.AnswerNone to every query of the tree, so
+// that one about something that is not there prints an empty answer with a
+// note and exits 0.
+func wrapQueries(rt *app.Runtime, cmd *cobra.Command) {
+	for _, c := range cmd.Commands() {
+		wrapQueries(rt, c)
+	}
+	limit, query := queryVerbs[cmd.Name()]
+	if !query || cmd.HasSubCommands() || cmd.RunE == nil || !strings.Contains(cmd.Use, "<") || rawQueries[cmd.CommandPath()] {
+		// A list that names nothing has a flag to blame for a "not
+		// found": a network or a zone that is not there.
+		return
+	}
+	run := cmd.RunE
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		err := run(c, args)
+		if len(args) > limit {
+			return err
+		}
+		return rt.AnswerNone(c, args, c.Name() == "list" || c.Name() == "which", err)
+	}
 }
 
 // wrapAbort applies app.QuietAbort to every command of the tree, so that
