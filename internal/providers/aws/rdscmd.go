@@ -763,7 +763,7 @@ func rdsDefaults(rt *app.Runtime, profile string) (rdsSettings, error) {
 }
 
 // readPassword reads the master password from stdin (--password-stdin:
-// one line of a pipe, or a question without echo on a terminal) or from an
+// one line of a pipe, or a hidden question on a terminal) or from an
 // environment variable (--password-env). It is never an argument, so it
 // stays out of the shell history and the process list.
 func readPassword(ctx context.Context, rt *app.Runtime, fromStdin bool, env string) (string, error) {
@@ -1508,7 +1508,7 @@ instance is gone.`),
 }
 
 // askPassword asks for the master password of a new instance in the
-// interactive flow: typed twice without echo, at least 8 characters.
+// interactive flow: typed twice, hidden, at least 8 characters.
 func askPassword(ctx context.Context, rt *app.Runtime) (string, error) {
 	p := rt.Prompt().WithContext(ctx)
 	for {

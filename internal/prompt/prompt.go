@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/term"
 
@@ -42,8 +43,10 @@ type IO struct {
 	interactive bool
 	// ctx ends a prompt that is waiting for input (see WithContext).
 	ctx context.Context
-	// editor reads lines from a terminal in raw mode. It is kept between
-	// prompts because it holds the input read past the end of a line.
+	// typed is the input of a terminal in raw mode. It is kept between
+	// prompts because it holds what was read past the end of a line.
+	typed *lineInput
+	// editor reads the visible lines of typed.
 	editor *term.Terminal
 }
 
@@ -127,8 +130,8 @@ func (p *IO) done() <-chan struct{} {
 // ends the prompt through the context.
 const rawLineEditor = runtime.GOOS != "windows"
 
-// read prints label and reads one line: without echo when secret is set and
-// the input is a terminal. Leaving the prompt (Ctrl-C, Ctrl-D on an empty
+// read prints label and reads one line: masked when secret is set and the
+// input is a terminal. Leaving the prompt (Ctrl-C, Ctrl-D on an empty
 // line, an interrupted command, input that ends) is ErrAborted. In the
 // non-interactive flow nothing is printed or read: it is ErrNotInteractive.
 func (p *IO) read(label string, secret bool) (string, error) {
@@ -213,35 +216,48 @@ func (p *IO) readRaw(f *os.File, label string, secret bool) (s string, err error
 		}
 	}
 	defer restore()
-	if p.editor == nil {
+	if p.typed == nil {
+		p.typed = &lineInput{r: f}
 		p.editor = term.NewTerminal(struct {
 			io.Reader
 			io.Writer
-		}{f, p.Err}, "")
+		}{p.typed, p.Err}, "")
 	}
-	ed := p.editor
+	cols := 0
 	if out, isFile := p.Err.(*os.File); isFile {
 		if w, h, err := term.GetSize(int(out.Fd())); err == nil && w > 0 && h > 0 {
-			_ = ed.SetSize(w, h)
+			cols = w
+			_ = p.editor.SetSize(w, h)
 		}
+	}
+	readLine := p.editor.ReadLine
+	if secret {
+		// Where the label is not on a terminal, neither is the mask.
+		var mask io.Writer
+		if IsTerminal(p.Err) {
+			mask = p.Err
+		}
+		readLine = newMaskedLine(p.typed, mask, label, cols).read
+		fmt.Fprint(p.Err, label)
+	} else {
+		p.editor.SetPrompt(label)
 	}
 	ch := make(chan lineResult, 1)
 	go func() {
 		var r lineResult
-		if secret {
-			r.s, r.err = ed.ReadPassword(label)
-		} else {
-			ed.SetPrompt(label)
-			r.s, r.err = ed.ReadLine()
-		}
+		r.s, r.err = readLine()
 		ch <- r
 	}()
 	select {
 	case r := <-ch:
 		if r.err == nil {
+			if secret {
+				restore()
+				fmt.Fprintln(p.Err)
+			}
 			return r.s, nil, true
 		}
-		// The editor reports Ctrl-C, Ctrl-D on an empty line and a closed
+		// Both ways to read report Ctrl-C, Ctrl-D on an empty line and a closed
 		// terminal alike as the end of the input.
 		restore()
 		fmt.Fprintln(p.Err)
@@ -250,17 +266,20 @@ func (p *IO) readRaw(f *os.File, label string, secret bool) (s string, err error
 		}
 		return "", r.err, true
 	case <-p.done():
-		// Interrupted from outside (SIGINT, SIGTERM). The editor stays
-		// blocked in its read and is not used again.
-		p.editor = nil
+		// Interrupted from outside (SIGINT, SIGTERM). The read stays
+		// blocked, and what it reads from is not used again.
+		p.forgetTyped()
 		restore()
 		fmt.Fprintln(p.Err)
 		return "", ErrAborted, true
 	}
 }
 
-// readPassword reads a line without echo in the terminal's line mode. The
-// read cannot be stopped, so on an interrupted command it is left behind
+// forgetTyped drops what was read from the terminal and not used yet.
+func (p *IO) forgetTyped() { p.typed, p.editor = nil, nil }
+
+// readPassword reads a line without echo in the terminal's line mode, and
+// says after it how long it was. The read cannot be stopped, so on an interrupted command it is left behind
 // and the terminal is given its echo back.
 func (p *IO) readPassword(f *os.File, label string) (string, error) {
 	fd := int(f.Fd())
@@ -273,6 +292,9 @@ func (p *IO) readPassword(f *os.File, label string) (string, error) {
 	}()
 	select {
 	case r := <-ch:
+		if n := utf8.RuneCountInString(r.s); n > 0 && IsTerminal(p.Err) {
+			fmt.Fprint(p.Err, hiddenCount(n))
+		}
 		fmt.Fprintln(p.Err)
 		if errors.Is(r.err, io.EOF) {
 			return "", ErrAborted
@@ -317,7 +339,8 @@ func (p *IO) Required(label string) (string, error) {
 	}
 }
 
-// Secret prompts without echo when possible.
+// Secret prompts for a credential, or a part of one: on a terminal the value
+// is never shown, only how long it is.
 func (p *IO) Secret(label string) (string, error) {
 	s, err := p.read(label+": ", true)
 	if err != nil {
@@ -353,7 +376,7 @@ func (p *IO) Confirm(label string, def bool) (bool, error) {
 	// (only a terminal holds such input; for anything else this is a no-op).
 	if f, ok := p.In.(*os.File); ok {
 		discardInput(f)
-		p.editor = nil // with what it had read ahead
+		p.forgetTyped()
 	}
 	s, err := p.Line(fmt.Sprintf("%s (%s)", label, hint), "")
 	if err != nil {
