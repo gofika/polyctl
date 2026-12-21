@@ -39,7 +39,7 @@ Website: [polyctl.top](https://polyctl.top). [Install](#install) it with Homebre
 
 ![polyctl dns list example.net asks which of two AWS accounts that both hold the zone to use](docs/images/choose-account.png)
 
-On a terminal you choose. In a script `polyctl` lists the candidates and exits with code 5; `--profile` or `--platform` picks one.
+This happens after a move, when the old account still has the zone. On a terminal you choose. In a script `polyctl` lists the candidates and exits with code 5; `--profile` or `--platform` picks one.
 
 ### Your IP address changed and SSH won't connect
 
