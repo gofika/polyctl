@@ -26,7 +26,16 @@ import (
 // the client has no secret and authenticates each login with PKCE. The
 // client is public at Cloudflare: every Cloudflare user can approve it, so
 // the interactive `auth login cf` uses the browser by default.
-const oauthClientID = "4fca7aad480603e808aabf9b2acfe87a"
+//
+// Its client URL is https://polyctl.top. Cloudflare does not let a verified
+// client URL move to another domain, so a new domain is a new client.
+const oauthClientID = "b42150e178f88a5690d98d24e9720b7d"
+
+// oauthClientBefore014 is the client of the logins made before 0.14.0, whose
+// secret does not name one. A refresh token works only with the client it was
+// issued to, so those logins keep it until the next `auth login cf`: the
+// client has to stay registered at Cloudflare.
+const oauthClientBefore014 = "4fca7aad480603e808aabf9b2acfe87a"
 
 // oauthCallbackPath is the path of the registered loopback redirect URIs
 // (http://127.0.0.1/oauth/callback). Cloudflare accepts any port there, but
@@ -173,10 +182,16 @@ type oauthToken struct {
 	Expiry time.Time
 	// Scopes granted; nil when the server did not say.
 	Scopes []string
+	// Client is the OAuth client the tokens were issued to, the only one
+	// that can renew and revoke them.
+	Client string
 }
 
 func tokenFromSecret(s map[string]string) oauthToken {
-	t := oauthToken{Access: strings.TrimSpace(s[secretAccessToken]), Refresh: strings.TrimSpace(s[secretRefreshToken])}
+	t := oauthToken{Access: strings.TrimSpace(s[secretAccessToken]), Refresh: strings.TrimSpace(s[secretRefreshToken]), Client: s[secretClientID]}
+	if t.Client == "" {
+		t.Client = oauthClientBefore014
+	}
 	if exp, err := time.Parse(time.RFC3339, s[secretExpiry]); err == nil {
 		t.Expiry = exp
 	}
@@ -186,7 +201,7 @@ func tokenFromSecret(s map[string]string) oauthToken {
 
 // secret writes the token over base, keeping whatever else base holds.
 func (t oauthToken) secret(base map[string]string) map[string]string {
-	out := make(map[string]string, len(base)+4)
+	out := make(map[string]string, len(base)+5)
 	for k, v := range base {
 		out[k] = v
 	}
@@ -197,6 +212,7 @@ func (t oauthToken) secret(base map[string]string) map[string]string {
 		out[secretExpiry] = t.Expiry.UTC().Format(time.RFC3339)
 	}
 	out[secretScopes] = strings.Join(t.Scopes, " ")
+	out[secretClientID] = t.Client
 	return out
 }
 
@@ -313,16 +329,16 @@ func postForm(ctx context.Context, endpoint string, form url.Values) (map[string
 	return nil, te
 }
 
-// requestToken runs a grant at the token endpoint. prev supplies what the
-// answer may leave out: the refresh token (a server that does not rotate it
-// returns none) and the scopes.
+// requestToken runs a grant at the token endpoint as the client of prev. prev
+// also supplies what the answer may leave out: the refresh token (a server
+// that does not rotate it returns none) and the scopes.
 func requestToken(ctx context.Context, form url.Values, prev oauthToken) (oauthToken, error) {
-	form.Set("client_id", oauthClientID)
+	form.Set("client_id", prev.Client)
 	body, err := postForm(ctx, oauthEP.Token, form)
 	if err != nil {
 		return oauthToken{}, err
 	}
-	t := oauthToken{Refresh: prev.Refresh, Scopes: prev.Scopes}
+	t := oauthToken{Refresh: prev.Refresh, Scopes: prev.Scopes, Client: prev.Client}
 	t.Access, _ = body["access_token"].(string)
 	if t.Access == "" {
 		return oauthToken{}, errors.New("the Cloudflare authorization server returned no access token")
@@ -432,7 +448,7 @@ func authorize(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (oau
 		"code":          {code},
 		"code_verifier": {verifier},
 		"redirect_uri":  {lb.RedirectURL()},
-	}, oauthToken{})
+	}, oauthToken{Client: oauthClientID})
 	if err != nil {
 		if ctx.Err() != nil {
 			return oauthToken{}, prompt.ErrAborted
@@ -535,7 +551,7 @@ func (s *oauthSession) renewLocked(ctx context.Context, rejected string) error {
 			return nil, nil
 		}
 		if stored.Refresh == "" {
-			stored.Refresh = s.tok.Refresh
+			stored.Refresh, stored.Client = s.tok.Refresh, s.tok.Client
 		}
 		if stored.Refresh == "" {
 			renewErr = fmt.Errorf("%w: the Cloudflare authorization has expired and holds no refresh token; run `%s` again", platform.ErrUnauthorized, s.loginAgain())
@@ -758,7 +774,7 @@ func (p *provider) Revoke(ctx context.Context, prof platform.Profile) error {
 		_, err := postForm(ctx, oauthEP.Revoke, url.Values{
 			"token":           {tk.value},
 			"token_type_hint": {tk.hint},
-			"client_id":       {oauthClientID},
+			"client_id":       {t.Client},
 		})
 		if err != nil && first == nil {
 			first = fmt.Errorf("revoke the %s: %w", strings.ReplaceAll(tk.hint, "_", " "), err)

@@ -180,7 +180,7 @@ func TestCLIBrowserLogin(t *testing.T) {
 	}
 	e.noSecrets("login", stdout, stderr)
 	sec := e.secret("work/cloudflare")
-	if sec[cf.SecretAccessToken] == "" || sec[cf.SecretRefreshToken] == "" || sec[cf.SecretExpiry] == "" || sec[cf.SecretScopes] == "" || len(sec) != 4 {
+	if sec[cf.SecretAccessToken] == "" || sec[cf.SecretRefreshToken] == "" || sec[cf.SecretExpiry] == "" || sec[cf.SecretScopes] == "" || sec[cf.SecretClientID] == "" || len(sec) != 5 {
 		t.Errorf("stored secret has the keys %v", keysOf(sec))
 	}
 	cfg, err := config.Load(filepath.Join(e.dir, "config.yaml"))

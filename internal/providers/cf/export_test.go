@@ -79,6 +79,7 @@ func (x *E2E) FailRevocation(status int) {
 // Secret keys, for assertions on the stored secret.
 const (
 	SecretAccessToken  = secretAccessToken
+	SecretClientID     = secretClientID
 	SecretRefreshToken = secretRefreshToken
 	SecretExpiry       = secretExpiry
 	SecretScopes       = secretScopes

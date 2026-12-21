@@ -69,6 +69,8 @@ const storedToken = "api_token"
 //	               Cloudflare did not say
 //	scopes         the granted scopes, separated by spaces; empty when
 //	               Cloudflare did not say
+//	client_id      the OAuth client the tokens were issued to (public);
+//	               absent in logins made before 0.14.0
 //
 // Metadata keys (stored in plaintext config.yaml, never sensitive):
 //
@@ -91,6 +93,7 @@ const (
 	secretRefreshToken = "refresh_token"
 	secretExpiry       = "expiry"
 	secretScopes       = "scopes"
+	secretClientID     = "client_id"
 	metaMethod         = "method"
 	metaAccountID      = "account_id"
 	metaAccountName    = "account_name"

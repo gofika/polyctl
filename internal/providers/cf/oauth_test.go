@@ -65,6 +65,7 @@ type fakeAS struct {
 	codes      map[string]pendingCode
 	access     map[string][]string // access token -> scopes
 	refresh    map[string][]string // refresh token -> scopes
+	client     map[string]string   // token -> the client it was issued to
 	exchanges  int
 	refreshes  int
 	revoked    []string
@@ -74,12 +75,12 @@ type fakeAS struct {
 }
 
 type pendingCode struct {
-	challenge, redirect string
-	scopes              []string
+	client, challenge, redirect string
+	scopes                      []string
 }
 
 func newFakeAS(t *testing.T) *fakeAS {
-	as := &fakeAS{t: t, expiresIn: 3600, codes: map[string]pendingCode{}, access: map[string][]string{}, refresh: map[string][]string{}, userinfoEmail: "ops@example.com"}
+	as := &fakeAS{t: t, expiresIn: 3600, codes: map[string]pendingCode{}, access: map[string][]string{}, refresh: map[string][]string{}, client: map[string]string{}, userinfoEmail: "ops@example.com"}
 	as.srv = httptest.NewServer(as)
 	t.Cleanup(as.srv.Close)
 	old := oauthEP
@@ -148,15 +149,15 @@ func (as *fakeAS) approve(authURL string) (*url.URL, error) {
 	}
 	as.n++
 	code := fmt.Sprintf("code-%d-secret", as.n)
-	as.codes[code] = pendingCode{challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri"), scopes: scopes}
+	as.codes[code] = pendingCode{client: q.Get("client_id"), challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri"), scopes: scopes}
 	red.RawQuery = url.Values{"code": {code}, "state": {q.Get("state")}}.Encode()
 	return red, nil
 }
 
-func (as *fakeAS) issue(scopes []string, withRefresh bool) map[string]any {
+func (as *fakeAS) issue(client string, scopes []string, withRefresh bool) map[string]any {
 	as.n++
 	access := fmt.Sprintf("at-%d-secret", as.n)
-	as.access[access] = scopes
+	as.access[access], as.client[access] = scopes, client
 	out := map[string]any{"access_token": access, "token_type": "bearer"}
 	if !as.omitExpiry {
 		out["expires_in"] = as.expiresIn
@@ -166,7 +167,7 @@ func (as *fakeAS) issue(scopes []string, withRefresh bool) map[string]any {
 	}
 	if withRefresh {
 		refresh := fmt.Sprintf("rt-%d-secret", as.n)
-		as.refresh[refresh] = scopes
+		as.refresh[refresh], as.client[refresh] = scopes, client
 		out["refresh_token"] = refresh
 	}
 	return out
@@ -207,7 +208,8 @@ func (as *fakeAS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		as.t.Errorf("%s: %v", r.URL.Path, err)
 	}
 	f := r.PostForm
-	if f.Get("client_id") != oauthClientID || f.Get("client_secret") != "" {
+	client := f.Get("client_id")
+	if (client != oauthClientID && client != oauthClientBefore014) || f.Get("client_secret") != "" {
 		as.t.Errorf("%s: client_id %q, client_secret %q", r.URL.Path, f.Get("client_id"), f.Get("client_secret"))
 	}
 	if r.URL.Path == "/oauth2/revoke" {
@@ -218,6 +220,10 @@ func (as *fakeAS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		tok := f.Get("token")
+		if as.client[tok] != client {
+			as.oauthErr(w, 400, "invalid_client")
+			return
+		}
 		as.revoked = append(as.revoked, f.Get("token_type_hint")+":"+tok)
 		delete(as.access, tok)
 		delete(as.refresh, tok)
@@ -236,11 +242,11 @@ func (as *fakeAS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pc, ok := as.codes[f.Get("code")]
 		delete(as.codes, f.Get("code")) // single use
 		as.lastVerify = f.Get("code_verifier")
-		if !ok || pkceChallenge(f.Get("code_verifier")) != pc.challenge || f.Get("redirect_uri") != pc.redirect {
+		if !ok || pc.client != client || pkceChallenge(f.Get("code_verifier")) != pc.challenge || f.Get("redirect_uri") != pc.redirect {
 			as.oauthErr(w, 400, "invalid_grant")
 			return
 		}
-		_ = json.NewEncoder(w).Encode(as.issue(pc.scopes, true))
+		_ = json.NewEncoder(w).Encode(as.issue(client, pc.scopes, true))
 	case "refresh_token":
 		if as.refreshDelay > 0 {
 			time.Sleep(as.refreshDelay)
@@ -257,14 +263,14 @@ func (as *fakeAS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		scopes, ok := as.refresh[f.Get("refresh_token")]
-		if !ok {
+		if !ok || as.client[f.Get("refresh_token")] != client {
 			as.oauthErr(w, 400, "invalid_grant")
 			return
 		}
 		if as.rotate {
 			delete(as.refresh, f.Get("refresh_token"))
 		}
-		_ = json.NewEncoder(w).Encode(as.issue(scopes, as.rotate))
+		_ = json.NewEncoder(w).Encode(as.issue(client, scopes, as.rotate))
 	default:
 		as.oauthErr(w, 400, "unsupported_grant_type")
 	}
@@ -585,7 +591,7 @@ func TestOAuthLoginExchangeOddAnswers(t *testing.T) {
 	_ = as
 	for name, want := range map[string]string{"html": "HTTP 502", "echo": "[redacted]", "empty": "no access token"} {
 		oauthEP.Token = odd.URL + "/?case=" + name
-		_, err := requestToken(context.Background(), url.Values{"grant_type": {"authorization_code"}, "code": {"code-secret-value"}, "code_verifier": {"verifier-secret-value"}}, oauthToken{})
+		_, err := requestToken(context.Background(), url.Values{"grant_type": {"authorization_code"}, "code": {"code-secret-value"}, "code_verifier": {"verifier-secret-value"}}, oauthToken{Client: oauthClientID})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", name, err, want)
 		}
@@ -1079,9 +1085,9 @@ func (e *oauthEnv) grant(scopes []string, expiry time.Time) *stored {
 	scopes = append([]string(nil), scopes...)
 	sort.Strings(scopes)
 	e.as.mu.Lock()
-	body := e.as.issue(scopes, true)
+	body := e.as.issue(oauthClientID, scopes, true)
 	e.as.mu.Unlock()
-	tok := oauthToken{Access: body["access_token"].(string), Refresh: body["refresh_token"].(string), Expiry: expiry, Scopes: scopes}
+	tok := oauthToken{Access: body["access_token"].(string), Refresh: body["refresh_token"].(string), Expiry: expiry, Scopes: scopes, Client: oauthClientID}
 	return &stored{secret: tok.secret(nil)}
 }
 
@@ -1163,6 +1169,37 @@ func TestOAuthRefreshesExpiredToken(t *testing.T) {
 				t.Errorf("renewed again: %d refreshes", refreshes)
 			}
 		})
+	}
+}
+
+// The tokens of a login work only with the client they were issued to: a
+// login made before 0.14.0, whose secret names no client, is renewed and
+// revoked as the client of that time, and a new login as today's.
+func TestOAuthKeepsTheClientOfTheLogin(t *testing.T) {
+	e := newOAuthEnv(t)
+	e.as.rotate = true
+	st := e.grant(nil, time.Now().Add(-time.Minute))
+	if got := st.get()[secretClientID]; got != oauthClientID {
+		t.Errorf("the secret of a new login names client %q", got)
+	}
+	delete(st.secret, secretClientID)
+	for _, k := range []string{secretAccessToken, secretRefreshToken} {
+		e.as.client[st.secret[k]] = oauthClientBefore014
+	}
+	for i := 1; i <= 2; i++ {
+		if _, err := e.open(t, st.profile(nil)).ListZones(context.Background()); err != nil {
+			t.Fatalf("renewal %d: %v", i, err)
+		}
+		if got := st.get()[secretClientID]; got != oauthClientBefore014 {
+			t.Fatalf("after renewal %d the secret names client %q", i, got)
+		}
+		st.secret[secretExpiry] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	}
+	if _, refreshes := e.as.counts(); refreshes != 2 {
+		t.Errorf("%d refreshes, want 2", refreshes)
+	}
+	if err := e.p.Revoke(context.Background(), st.profile(nil)); err != nil || len(e.as.revoked) != 2 {
+		t.Errorf("revoke: %v, revoked %v", err, e.as.revoked)
 	}
 }
 
