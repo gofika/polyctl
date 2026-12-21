@@ -127,7 +127,7 @@ export function home(t, all, bare) {
     title: t.home_title,
     description: t.home_description,
     className: "home",
-    scripts: ["site.js", "language.js"],
+    scripts: ["site.js"],
     body: `<main id="main">
 <div class="hero">
 <div class="intro">
@@ -158,7 +158,6 @@ export function privacy(t, all, bare) {
     title: t.privacy_title,
     description: t.privacy_description,
     className: "text",
-    scripts: ["language.js"],
     body: `<main id="main" class="prose">
 <h1>${esc(t.privacy_h1)}</h1>
 <p class="lead">${prose(t.privacy_lead)}</p>

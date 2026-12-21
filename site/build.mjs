@@ -51,8 +51,8 @@ const write = (file, text) => {
 for (const [address, html] of pages) write(`${address.slice(1)}index.html`, html);
 write("404.html", missing(english, texts));
 
-// Client scripts; language.js gets the texts of its bar.
-const hints = Object.fromEntries(LANGUAGES.map((code) => [code, [texts[code].hint_view, texts[code].hint_close]]));
+// Client scripts; language.js gets the texts of its strip.
+const hints = Object.fromEntries(LANGUAGES.map((code) => [code, { lang: texts[code].lang, name: texts[code].name, text: texts[code].hint_text, go: texts[code].hint_go, close: texts[code].hint_close }]));
 for (const name of readdirSync(join(SITE, "src", "client")))
   write(`assets/${name}`, readFileSync(join(SITE, "src", "client", name), "utf8").replace("HINTS = {}", `HINTS = ${JSON.stringify(hints)}`));
 

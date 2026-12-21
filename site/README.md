@@ -26,7 +26,7 @@ npm run deploy    # build and put it on https://polyctl.top
 
 ## Languages
 
-Each language has its addresses, `/en/` and `/zh/`. `/` and `/privacy/` are the English pages for everybody, with `/en/...` as their canonical address. Nobody is sent to another language because of the browser's language: a bar at the bottom of the window offers it. Someone who chose a language gets it at `/` from then on; the choice is kept in the browser. The documentation is English only.
+Each language has its addresses, `/en/` and `/zh/`. `/` and `/privacy/` are the English pages for everybody, with `/en/...` as their canonical address. Nobody is sent to another language because of the browser's language: a strip above the header offers it. Someone who chose a language gets it at `/` from then on; the choice is kept in the browser. The documentation is English only.
 
 A new language needs `content/<code>.json`, the code in `LANGUAGES` of `src/html.mjs`, and a font when Atkinson Hyperlegible does not have its letters.
 

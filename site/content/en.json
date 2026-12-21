@@ -1,7 +1,8 @@
 {
   "lang": "en",
   "name": "English",
-  "hint_view": "View this page in English",
+  "hint_text": "Choose the language of this site",
+  "hint_go": "Continue",
   "hint_close": "Stay on this page",
   "home_title": "polyctl: the Swiss Army knife for cloud and domains",
   "home_description": "One command-line tool for your accounts at AWS, Google Cloud, Alibaba Cloud, Cloudflare, name.com, GoDaddy and Spaceship: domains, DNS, servers, firewalls, load balancers and certificates. Free and open source.",

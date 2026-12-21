@@ -1,11 +1,12 @@
-// Offers the page in the visitor's language: a small bar with a link, never a
-// redirect. A language chosen in the header or in the bar, or closing the bar,
-// is remembered in this browser only.
+// Offers the page in the visitor's language: a strip above the header with a
+// choice, never a redirect. A language chosen in the header or in the strip, or
+// closing the strip, is remembered in this browser only.
+//
+// Runs where the strip goes, before the rest of the page is there: the page is
+// drawn with it and does not move down later.
 (() => {
   const HINTS = {};
   const KEY = "language";
-  const links = new Map(Array.from(document.querySelectorAll("[data-language]"), (a) => [a.dataset.language, a]));
-  const here = document.documentElement.lang.split("-")[0];
   const remember = (code) => {
     try {
       localStorage.setItem(KEY, code);
@@ -13,36 +14,43 @@
       // The choice lasts for this page only.
     }
   };
-  for (const [code, link] of links) link.addEventListener("click", () => remember(code));
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest?.("[data-language]");
+    if (link) remember(link.dataset.language);
+  });
   try {
     if (localStorage.getItem(KEY)) return;
   } catch {
     // No storage: offer it.
   }
+  const here = document.documentElement.lang.split("-")[0];
   const wanted = navigator.languages.map((tag) => tag.split("-")[0]).find((code) => HINTS[code]) ?? "en";
-  if (wanted === here || !links.has(wanted)) return;
+  if (wanted === here) return;
 
-  const [view, close] = HINTS[wanted];
-  const bar = document.createElement("aside");
-  const inner = document.createElement("div");
-  const link = document.createElement("a");
-  const button = document.createElement("button");
-  bar.className = "hint";
-  bar.lang = links.get(wanted).lang;
-  bar.setAttribute("aria-label", view);
-  inner.dataset.nosnippet = "";
-  link.href = links.get(wanted).getAttribute("href");
-  link.hreflang = bar.lang;
-  link.textContent = view;
-  link.addEventListener("click", () => remember(wanted));
-  button.type = "button";
-  button.setAttribute("aria-label", close);
-  button.textContent = "×";
-  button.addEventListener("click", () => {
+  const { lang, text, go, close } = HINTS[wanted];
+  const make = (name, properties, ...children) => {
+    const element = Object.assign(document.createElement(name), properties);
+    element.append(...children);
+    return element;
+  };
+  const languages = Object.entries(HINTS).map(([code, hint]) => make("option", { value: code, lang: hint.lang, selected: code === wanted }, hint.name));
+  const choice = make("select", { id: "hint-language", name: "language", autocomplete: "off" }, ...languages);
+  const form = make("form", {}, make("label", { htmlFor: choice.id }, text), make("span", { className: "pick" }, choice), make("button", { className: "go" }, go));
+  const shut = make("button", { type: "button", className: "close", ariaLabel: close }, "×");
+  const strip = make("aside", { className: "hint", lang, ariaLabel: text }, make("div", {}, form, shut));
+  strip.firstChild.dataset.nosnippet = "";
+
+  const stay = () => {
     remember(here);
-    bar.remove();
+    strip.remove();
+  };
+  shut.addEventListener("click", stay);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (choice.value === here) return stay();
+    remember(choice.value);
+    // The addresses of this page in the other languages are in its head.
+    location.assign(new URL(document.querySelector(`link[hreflang="${HINTS[choice.value].lang}"]`).href).pathname);
   });
-  inner.append(link, button);
-  bar.append(inner);
-  document.body.append(bar);
+  document.currentScript.after(strip);
 })();

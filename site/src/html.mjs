@@ -66,7 +66,7 @@ ${scripts.map((s) => `<script src="/assets/${s}" defer></script>`).join("\n")}
 </head>
 <body class="${className}">
 <a class="skip" href="#main">${esc(t.skip)}</a>
-<header class="top">
+${translated ? '<script src="/assets/language.js"></script>\n' : ""}<header class="top">
 <a class="brand" href="${home}">${mark}<span>polyctl</span></a>
 <nav aria-label="${esc(t.nav_label)}">
 <a href="${home}#install">${esc(t.nav_install)}</a>
