@@ -361,7 +361,7 @@ func loginOAuth(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (*p
 	}
 	var err error
 	if client.ID == "" {
-		if client.ID, err = pio.Required("OAuth client id"); err != nil {
+		if client.ID, err = pio.RequiredSecret("OAuth client id"); err != nil {
 			return nil, err
 		}
 	}

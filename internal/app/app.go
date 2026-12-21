@@ -287,16 +287,13 @@ func (rt *Runtime) Confirm(ctx context.Context, action string, def bool) (bool, 
 }
 
 // StdinValue returns the value of `--set key=-`. The interactive flow asks
-// for it on the terminal (without echo when secret is set). The
-// non-interactive flow reads one line of the piped stdin, printing nothing;
-// a stdin that is a terminal, or holds no value, is a usage error.
-func (rt *Runtime) StdinValue(ctx context.Context, key string, secret bool) (string, error) {
+// for it on the terminal, hidden whatever the key is. The non-interactive
+// flow reads one line of the piped stdin, printing nothing; a stdin that is
+// a terminal, or holds no value, is a usage error.
+func (rt *Runtime) StdinValue(ctx context.Context, key string) (string, error) {
 	p := rt.Prompt().WithContext(ctx)
 	if rt.Interactive() {
-		if secret {
-			return p.RequiredSecret(key)
-		}
-		return p.Required(key)
+		return p.RequiredSecret(key)
 	}
 	v, err := p.ReadValue()
 	switch {

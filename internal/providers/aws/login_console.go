@@ -142,7 +142,7 @@ func consoleSignIn(ctx context.Context, in platform.LoginInput, io *prompt.IO, r
 		fmt.Fprintln(io.Err)
 		fmt.Fprintln(io.Err, "    "+authURL)
 		fmt.Fprintln(io.Err)
-		pasted, err := io.Required("Authorization code shown in the browser")
+		pasted, err := io.RequiredSecret("Authorization code shown in the browser")
 		if err != nil {
 			return consoleSignedIn{}, err
 		}

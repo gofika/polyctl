@@ -409,7 +409,7 @@ Having nothing to do is success: exit 0, a `nothing to do: <reason>` note on std
 - On macOS you may be asked once to allow `polyctl` access to its Keychain items.
 - Treat `credentials.json` like `~/.aws/credentials`. Set `credential_store: keyring` to fail instead of falling back to the file.
 - `inventory.db` is not encrypted (except Windows passwords) and holds full record data, including TXT verification strings and instance IPs. Keep the config directory private or point `POLYCTL_INVENTORY_DB` at a protected location.
-- Secrets are read from the terminal without echo. `--set token=...` leaves the value in shell history and the process list; prefer the prompt, or `--set key=-` with the value on stdin.
+- A credential typed on a terminal is never shown, only how long it is; that holds for the id of an access key too. `--set token=...` leaves the value in shell history and the process list; prefer the prompt, or `--set key=-` with the value on stdin.
 - The credentials of an AWS console login and GCP access tokens are short-lived and minted on demand from the stored refresh tokens.
 - A Cloudflare browser login (`method=oauth`) authorizes a whole account; prefer an API token when single zones are enough. `auth logout` revokes the tokens at Cloudflare when reachable; otherwise (or with `--offline`) the account is removed locally and the authorization stays valid until you withdraw it in the Cloudflare dashboard.
 - Use least-privilege credentials: Cloudflare tokens scoped to your zones, GoDaddy / name.com tokens per machine, AWS roles limited to Route 53 / EC2, GCP service accounts with DNS Administrator and Compute Instance Admin only.

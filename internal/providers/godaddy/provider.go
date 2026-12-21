@@ -224,7 +224,7 @@ func (*provider) Login(ctx context.Context, in platform.LoginInput) (*platform.L
 			}
 		} else {
 			if cred.key == "" {
-				if cred.key, err = io.Required("API key"); err != nil {
+				if cred.key, err = io.RequiredSecret("API key"); err != nil {
 					return nil, err
 				}
 			}

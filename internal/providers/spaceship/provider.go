@@ -154,7 +154,7 @@ func ask(ctx context.Context, in platform.LoginInput, cred *credentials) error {
 	var err error
 	io := in.IO(ctx)
 	if cred.key == "" {
-		if cred.key, err = io.Required("API key"); err != nil {
+		if cred.key, err = io.RequiredSecret("API key"); err != nil {
 			return err
 		}
 	}

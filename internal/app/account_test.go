@@ -882,7 +882,7 @@ func TestStdinValue(t *testing.T) {
 	var stderr bytes.Buffer
 	rt := app.New(app.Flags{}, strings.NewReader("first\nsecond\n"), &bytes.Buffer{}, &stderr)
 	for _, want := range []string{"first", "second"} {
-		if v, err := rt.StdinValue(ctx, "key", true); err != nil || v != want {
+		if v, err := rt.StdinValue(ctx, "key"); err != nil || v != want {
 			t.Errorf("StdinValue = %q, %v; want %q", v, err, want)
 		}
 	}
@@ -890,7 +890,7 @@ func TestStdinValue(t *testing.T) {
 	if _, err := rt.LoginInput("p", nil, nil).IO(ctx).ReadValue(); !errors.Is(err, prompt.ErrNoValue) {
 		t.Errorf("read after both lines = %v, want ErrNoValue", err)
 	}
-	_, err := rt.StdinValue(ctx, "token", true)
+	_, err := rt.StdinValue(ctx, "token")
 	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set token=-") {
 		t.Errorf("StdinValue on an empty stdin = %v, want a usage error naming the key", err)
 	}
@@ -902,7 +902,7 @@ func TestStdinValue(t *testing.T) {
 	stderr.Reset()
 	rt = app.New(app.Flags{}, strings.NewReader("typed\n"), &bytes.Buffer{}, &stderr)
 	rt.Picker = &terminalStub{}
-	if v, err := rt.StdinValue(ctx, "token", true); err != nil || v != "typed" || !strings.Contains(stderr.String(), "token: ") {
+	if v, err := rt.StdinValue(ctx, "token"); err != nil || v != "typed" || !strings.Contains(stderr.String(), "token: ") {
 		t.Errorf("interactive StdinValue = %q, %v (stderr %q)", v, err, stderr.String())
 	}
 }

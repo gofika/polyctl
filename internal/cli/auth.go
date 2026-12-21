@@ -235,7 +235,7 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 				switch {
 				case v == "-":
 					// One line of stdin per key, in the order given.
-					if v, err = rt.StdinValue(cmd.Context(), k, secretOptionKeys[k]); err != nil {
+					if v, err = rt.StdinValue(cmd.Context(), k); err != nil {
 						return err
 					}
 				case secretOptionKeys[k] && v != "":

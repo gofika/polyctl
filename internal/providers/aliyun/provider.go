@@ -254,7 +254,7 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 			}
 		}
 		if keyID == "" {
-			if keyID, err = io.Required("AccessKey ID"); err != nil {
+			if keyID, err = io.RequiredSecret("AccessKey ID"); err != nil {
 				return nil, err
 			}
 		}

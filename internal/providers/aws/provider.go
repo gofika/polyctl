@@ -379,7 +379,7 @@ func loginKeys(ctx context.Context, in platform.LoginInput, io *prompt.IO, regio
 		fmt.Fprintln(io.Err, "Create an access key in the IAM console: https://console.aws.amazon.com/iam/home#/security_credentials")
 		var err error
 		if keyID == "" {
-			if keyID, err = io.Required("Access key id"); err != nil {
+			if keyID, err = io.RequiredSecret("Access key id"); err != nil {
 				return nil, err
 			}
 		}

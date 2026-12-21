@@ -49,7 +49,7 @@ internal/loopback/      127.0.0.1 listener for the redirect of a browser login (
 
 ## Adding a platform
 
-1. Implement `platform.Provider` (and `DNSService` / `RegistrarService` as applicable) in a new `internal/providers/<name>` package. Write its `LoginSummary`, `LoginHelp` and `LoginExample` to [Writing help](#writing-help), check them with `helptest.CheckLogin` in a test of the package, describe the login in `docs/accounts.md` and name that section in `loginDocs` (`internal/cli/auth.go`).
+1. Implement `platform.Provider` (and `DNSService` / `RegistrarService` as applicable) in a new `internal/providers/<name>` package. Write its `LoginSummary`, `LoginHelp` and `LoginExample` to [Writing help](#writing-help), check them with `helptest.CheckLogin` in a test of the package, describe the login in `docs/accounts.md` and name that section in `loginDocs` (`internal/cli/auth.go`). Ask for every part of a credential, the id of a key pair included, with `prompt.IO.RequiredSecret`, which hides it; a test of `internal/cli` checks the labels.
 2. Register it in `init()`.
 3. Mount its Cobra subtree in `internal/cli/platforms.go`. A registrar that keeps one DNS zone per domain takes it from `internal/registrar`.
 
