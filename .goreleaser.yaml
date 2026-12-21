@@ -74,7 +74,7 @@ homebrew_casks:
       # other template here. skip_upload below covers the unset case.
       token: "{{ .Env.RELEASE_GITHUB_TOKEN }}"
     homepage: https://github.com/gofika/polyctl
-    description: Manage domains, DNS and cloud resources across platforms
+    description: One CLI for your cloud, DNS and domain accounts
     binaries:
       - polyctl
     completions:
@@ -101,7 +101,7 @@ scoops:
       token: "{{ .Env.RELEASE_GITHUB_TOKEN }}"
     directory: bucket
     homepage: https://github.com/gofika/polyctl
-    description: Manage domains, DNS and cloud resources across platforms
+    description: One CLI for your cloud, DNS and domain accounts
     license: MIT
     skip_upload: '{{ if envOrDefault "RELEASE_GITHUB_TOKEN" "" }}auto{{ else }}true{{ end }}'
     commit_msg_template: "polyctl: bump to {{ .Version }}"
