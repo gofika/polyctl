@@ -191,6 +191,14 @@ func TestDomainNSCheckLiveOutcomes(t *testing.T) {
 	if err != nil || res.Status != "no-live" || res.Live.Result != "NXDOMAIN" || !res.Live.Available || len(res.Live.NS) != 0 || res.ProviderGuess != "cf" {
 		t.Errorf("nxdomain = %+v, %v", res, err)
 	}
+	// The account holds the domain, so it exists; without its answer
+	// that is not known.
+	if !strings.Contains(res.Live.Reason, "does not publish the domain although the registrar account holds it") {
+		t.Errorf("nxdomain of a domain the account holds: %s", res.Live.Reason)
+	}
+	if res, _, err := nsCheck(t, cfgPath, srv, "example.com", "--no-registrar"); err != nil || !strings.Contains(res.Live.Reason, "does not exist") {
+		t.Errorf("nxdomain without the registrar = %+v, %v", res, err)
+	}
 	srv.Set("example.com", dnstest.Answer{Rcode: dns.RcodeServerFailure})
 	if res, _, err := nsCheck(t, cfgPath, srv, "example.com"); err != nil || res.Status != "no-live" || !strings.Contains(res.Live.Reason, "DNSSEC") {
 		t.Errorf("servfail = %+v, %v", res, err)

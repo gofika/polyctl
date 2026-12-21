@@ -204,6 +204,9 @@ func (rt *Runtime) NSCheck(ctx context.Context, opts NSCheckOptions) (*NSCheckRe
 		return nil, fmt.Errorf("%w: %s is neither registered nor hosted in the accounts on %s", platform.ErrNotFound, checked, only)
 	}
 
+	if res.Live.Result == platform.NSNXDomain && res.Registrar.Available {
+		res.Live.Reason = "NXDOMAIN: the registry does not publish the domain although the registrar account holds it: a new registration takes a while, and an expired domain or one on hold is taken out"
+	}
 	res.evaluate(opts.NoZone, zoneErrs)
 
 	regFailed := opts.NoRegistrar || res.Registrar.err != nil
