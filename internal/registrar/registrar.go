@@ -216,6 +216,17 @@ func (c *commands) open(ctx context.Context) (Client, platform.Profile, error) {
 	return rc, p, nil
 }
 
+// missing puts what the platform answers about a domain or a zone it does not
+// have into words that name the account; any other error is returned as it
+// is.
+func (c *commands) missing(err error, what, domain string, place platform.Target) error {
+	if !errors.Is(err, platform.ErrNotFound) {
+		return err
+	}
+	c.rt.Verbosef("%v", err)
+	return fmt.Errorf("%w: %s %s is not in %s", platform.ErrNotFound, what, domain, place)
+}
+
 // at is the place of domain, "" for the account as a whole: the login and
 // its account.
 func (c *commands) at(ctx context.Context, profile, domain string) platform.Target {

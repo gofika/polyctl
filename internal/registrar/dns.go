@@ -106,7 +106,7 @@ func (c *commands) dnsListCmd() *cobra.Command {
 				}
 				recs, err := rc.ListRecords(ctx, zone)
 				if err != nil {
-					return nil, err
+					return nil, c.missing(err, "zone", zone, c.at(ctx, profile, zone))
 				}
 				return app.RecordResources(zone, zone, recs), nil
 			})
@@ -183,15 +183,19 @@ func (c *commands) prepare(cmd *cobra.Command, args []string, many bool, ttl int
 		return nil, err
 	}
 	zone := platform.NormalizeDomain(args[0])
-	if err := c.rt.CompleteRecord(in, app.RecordPrompt{Platform: c.ID, Zone: zone, WholeSet: many,
-		Existing: func() ([]platform.Record, error) { return rc.ListRecords(cmd.Context(), zone) }}); err != nil {
+	place := c.at(cmd.Context(), p.Name, zone)
+	existing := func() ([]platform.Record, error) {
+		recs, err := rc.ListRecords(cmd.Context(), zone)
+		return recs, c.missing(err, "zone", zone, place)
+	}
+	if err := c.rt.CompleteRecord(in, app.RecordPrompt{Platform: c.ID, Zone: zone, WholeSet: many, Existing: existing}); err != nil {
 		return nil, err
 	}
 	checked, err := in.Check(cmd, "")
 	if err != nil {
 		return nil, err
 	}
-	w := &write{client: rc, place: c.at(cmd.Context(), p.Name, zone), zone: zone, values: in.Values}
+	w := &write{client: rc, place: place, zone: zone, values: in.Values}
 	for _, v := range checked {
 		w.recs = append(w.recs, buildRecord(zone, in.Name, v, ttl))
 	}
@@ -239,7 +243,7 @@ func (c *commands) dnsAddCmd() *cobra.Command {
 			}
 			out, err := w.client.CreateRecord(cmd.Context(), w.zone, rec)
 			if err != nil {
-				return err
+				return c.missing(err, "zone", w.zone, w.place)
 			}
 			c.refreshRecords(cmd.Context(), w.client, w.place.Profile, w.zone)
 			c.rt.Infof("added %s %s -> %s %s", out.Name, out.Type, out.Value, w.place.Via())
@@ -282,7 +286,7 @@ func (c *commands) dnsUpsertCmd() *cobra.Command {
 			}
 			out, err := w.client.ReplaceRecords(cmd.Context(), w.zone, w.recs)
 			if err != nil {
-				return err
+				return c.missing(err, "zone", w.zone, w.place)
 			}
 			c.refreshRecords(cmd.Context(), w.client, w.place.Profile, w.zone)
 			c.rt.Infof("set %s %s to %s %s", name, typ, strings.Join(w.values, ", "), w.place.Via())
@@ -351,9 +355,10 @@ func (c *commands) dnsDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			place := c.at(cmd.Context(), p.Name, domain)
 			existing, err := rc.ListRecords(cmd.Context(), domain)
 			if err != nil {
-				return err
+				return c.missing(err, "zone", domain, place)
 			}
 			zone := platform.Zone{ID: domain, Name: domain}
 			sel := target.Select(app.RecordSelect{Zone: domain, Records: existing, ID: id, IDMatches: rc.RecordIDMatches, Verb: "Delete", Grid: c.recordGrid})
@@ -362,7 +367,6 @@ func (c *commands) dnsDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			place := c.at(cmd.Context(), p.Name, domain)
 			del := app.RecordsDelete{Target: place,
 				Zone: zone, DNS: rc, Records: chosen.Records, Grid: c.recordGrid, Exact: sel.Exact(chosen)}
 			if done, err := c.rt.DeleteRecords(cmd.Context(), del); !done || err != nil {

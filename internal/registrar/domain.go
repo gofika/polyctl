@@ -192,7 +192,7 @@ func (c *commands) loadDomain(ctx context.Context, name string) (*platform.Domai
 	}
 	d, err := rc.GetDomain(ctx, name)
 	if err != nil {
-		return nil, profile, false, err
+		return nil, profile, false, c.missing(err, "domain", name, c.at(ctx, profile, name))
 	}
 	c.cacheDomain(ctx, profile, d)
 	return d, profile, false, nil
@@ -347,7 +347,7 @@ func (c *commands) nsSetCmd() *cobra.Command {
 				return err
 			}
 			if err := rc.SetNameservers(cmd.Context(), name, ns); err != nil {
-				return err
+				return c.missing(err, "domain", name, place)
 			}
 			d := c.refreshDomain(cmd.Context(), rc, p.Name, name)
 			if len(d.Nameservers) == 0 {
@@ -391,7 +391,7 @@ func (c *commands) lockCmd(lock bool) *cobra.Command {
 				return err
 			}
 			if err := rc.SetLocked(cmd.Context(), name, lock); err != nil {
-				return err
+				return c.missing(err, "domain", name, place)
 			}
 			d := c.refreshDomain(cmd.Context(), rc, p.Name, name)
 			if d.Locked == nil {
@@ -450,7 +450,7 @@ func (c *commands) autorenewCmd() *cobra.Command {
 				return err
 			}
 			if err := rc.SetAutoRenew(cmd.Context(), name, on); err != nil {
-				return err
+				return c.missing(err, "domain", name, place)
 			}
 			d := c.refreshDomain(cmd.Context(), rc, p.Name, name)
 			if d.AutoRenew == nil {

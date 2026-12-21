@@ -463,6 +463,31 @@ func TestDomainListAndGet(t *testing.T) {
 	}
 }
 
+// A domain the account does not have is not found, whatever is asked about
+// it, and the message names the account.
+func TestUnknownDomainNamesTheAccount(t *testing.T) {
+	e := newEnv(t)
+	for _, tc := range []struct {
+		args []string
+		what string
+	}{
+		{[]string{"domain", "get", "gone.example"}, "domain"},
+		{[]string{"domain", "ns", "get", "gone.example"}, "domain"},
+		{[]string{"domain", "ns", "set", "gone.example", "ns1.example.net", "ns2.example.net"}, "domain"},
+		{[]string{"domain", "lock", "gone.example"}, "domain"},
+		{[]string{"domain", "autorenew", "gone.example", "on"}, "domain"},
+		{[]string{"dns", "list", "gone.example"}, "zone"},
+		{[]string{"dns", "add", "gone.example", "www", "A", "203.0.113.1"}, "zone"},
+		{[]string{"dns", "upsert", "gone.example", "www", "A", "203.0.113.1"}, "zone"},
+		{[]string{"dns", "delete", "gone.example", "www", "--yes"}, "zone"},
+	} {
+		code, stdout, stderr := e.run(nil, "", append([]string{"spaceship"}, tc.args...)...)
+		if want := "error: not found: " + tc.what + " gone.example is not in spaceship/sp, account key abc123\n"; code != cli.ExitNotFound || stdout != "" || stderr != want {
+			t.Errorf("%v: exit %d, %q (stdout %q), want %q", tc.args, code, stderr, stdout, want)
+		}
+	}
+}
+
 // The credentials are never part of an output.
 func TestWhoami(t *testing.T) {
 	e := newEnv(t)
