@@ -11,6 +11,7 @@ Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks and sna
 - [Disks and snapshots](#disks-and-snapshots)
 - [Firewall rules](#firewall-rules)
 - [Networks and subnetworks](#networks-and-subnetworks)
+- [Static addresses](#static-addresses)
 - [SSL certificates](#ssl-certificates)
 - [Load balancers](#load-balancers)
 
