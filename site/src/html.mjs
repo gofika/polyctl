@@ -8,13 +8,18 @@ export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "
 /** A text for reading: names and flags with a hyphen stay on one line. */
 export const prose = (s) => esc(s).replace(/x86-64|(?<![\w-])--[a-z][a-z-]+/g, '<span class="whole">$&</span>');
 
-/** A heading: a Chinese one breaks at its punctuation, not inside a word. */
-export const heading = (s) => esc(s).split(/(?<=[。，])/).map((part, i, all) => (all.length > 1 ? `<span class="part">${part}</span>` : part)).join("");
+/** A heading: a Chinese one breaks at its punctuation, a Japanese one also where its text has a "|". */
+export const heading = (s) => esc(s).split(/(?<=[。，])/).map((part, i, all) => (all.length > 1 ? `<span class="part">${part}</span>` : part)).join("").replaceAll("|", "<wbr>");
 
-/** The languages of the site. The first is also served on the addresses without a language. */
-export const LANGUAGES = ["en", "zh"];
+/** The languages of the site, as the menu lists them. The first is also served on the addresses without a language. */
+export const LANGUAGES = ["en", "id", "de", "es", "fr", "it", "pl", "pt", "vi", "tr", "ru", "ja", "zh", "zh-hant", "ko"];
 
 const mark = `<svg class="mark" viewBox="104 82 304 348" aria-hidden="true"><path d="M256 98.5 392 177.2v157.6L256 413.5 120 334.8V177.2z" fill="none" stroke="var(--cyan)" stroke-width="27" stroke-linejoin="round"/><path d="m194 199.1 56.9 56.9-56.9 56.9-8.9-8.9 47.5-48-47.5-48z" fill="currentColor" stroke="currentColor" stroke-width="12" stroke-linejoin="round"/><rect x="256" y="292" width="78" height="28" rx="5" fill="var(--cyan)"/></svg>`;
+
+const globe = `<svg class="globe" viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.6" ry="8"/><path d="M2.6 7.2h14.8M2.6 12.8h14.8"/></g></svg>`;
+
+/** The font of a language's first line of text, fetched with the page. Vietnamese is all in Noto Sans. */
+const first = (code) => (code === "vi" ? "noto-sans-vi" : "atkinson-hyperlegible-next-latin-wght-normal");
 
 /**
  * One page.
@@ -33,9 +38,10 @@ export function page({ texts: t, all, path, address, bare = false, title, descri
         .join("\n")
     : "";
   const languages = translated
-    ? `<nav class="languages" aria-label="${esc(t.nav_language)}">${LANGUAGES.filter((code) => code !== t.code)
-        .map((code) => `<a href="/${code}/${path}" hreflang="${all[code].lang}" lang="${all[code].lang}" data-language="${code}">${esc(all[code].name)}</a>`)
-        .join("")}</nav>`
+    ? `<nav class="languages" aria-label="${esc(t.nav_language)}"><details><summary>${globe}${esc(t.name)}</summary>
+<ul>
+${LANGUAGES.map((code) => `<li><a href="/${code}/${path}" hreflang="${all[code].lang}" lang="${all[code].lang}" data-language="${code}"${code === t.code ? ' aria-current="true"' : ""}>${esc(all[code].name)}</a></li>`).join("\n")}
+</ul></details></nav>`
     : "";
   return `<!DOCTYPE html>
 <html lang="${t.lang}">
@@ -60,7 +66,7 @@ ${alternates}
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preload" href="/assets/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/${first(t.code)}.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css">
 ${scripts.map((s) => `<script src="/assets/${s}" defer></script>`).join("\n")}
 </head>

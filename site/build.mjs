@@ -5,7 +5,7 @@
 //
 // Files under assets/ get a hash of their content in the name, so browsers can
 // keep them for good. The build fails on a missing text, a link that leads
-// nowhere and a character the Chinese font does not have.
+// nowhere and a character the fonts do not have.
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
@@ -50,6 +50,7 @@ const write = (file, text) => {
 };
 for (const [address, html] of pages) write(`${address.slice(1)}index.html`, html);
 write("404.html", missing(english, texts));
+write("assets/site.css", readFileSync(join(SITE, "src", "fonts.css"), "utf8") + readFileSync(join(SITE, "public", "assets", "site.css"), "utf8"));
 
 // Client scripts; language.js gets the texts of its strip.
 const hints = Object.fromEntries(LANGUAGES.map((code) => [code, { lang: texts[code].lang, name: texts[code].name, text: texts[code].hint_text, go: texts[code].hint_go, close: texts[code].hint_close }]));
@@ -74,11 +75,13 @@ for (const [address, html] of pages)
 // The Content-Security-Policy of _headers allows neither of these.
 for (const [address, html] of pages) if (/<[^>]+ style=|<script(?![^>]* src=)|<[^>]+ on[a-z]+=/.test(html)) problems.push(`${address}: a style or script inside the page, which the Content-Security-Policy blocks`);
 
-// The Chinese font holds only the characters of its pages (fonts.py).
-const coverage = new Set(readFileSync(join(SITE, "content", "zh-characters.txt"), "utf8"));
-const wanted = new Set([...Object.values(texts.zh).join("")].filter((c) => c > "\u2e7f"));
-const lacking = [...wanted].filter((c) => !coverage.has(c));
-if (lacking.length) problems.push(`the Chinese font has no ${lacking.join("")}: run uv run --script fonts.py`);
+// The fonts hold only the characters of the texts (fonts.py).
+const { atkinson, ...noto } = JSON.parse(readFileSync(join(SITE, "content", "characters.json"), "utf8"));
+for (const code of LANGUAGES) {
+  const has = new Set((code === "vi" ? "" : atkinson) + (noto[code] ?? ""));
+  const lacking = new Set([...Object.values(texts[code]).join("")].filter((c) => !has.has(c)));
+  if (lacking.size) problems.push(`the fonts of content/${code}.json have no ${[...lacking].join("")}: run uv run --script fonts.py`);
+}
 
 // Content hashes in the names under assets/, stylesheet last: it names the fonts.
 const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));

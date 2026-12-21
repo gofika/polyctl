@@ -19,28 +19,6 @@
   font-weight: 200 800;
   font-display: swap;
 }
-/* Chinese: made by fonts.py with the characters of the site only. The second file
-   holds the name of the language, so an English page does not fetch the first. */
-@font-face {
-  font-family: "Noto Sans SC Site";
-  src: url("/assets/fonts/noto-sans-sc-site.woff2") format("woff2");
-  font-weight: 400 640;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Noto Sans SC Site";
-  src: url("/assets/fonts/noto-sans-sc-name.woff2") format("woff2");
-  font-weight: 400 640;
-  font-display: swap;
-  unicode-range: U+4E2D, U+4F53, U+6587, U+7B80;
-}
-@font-face {
-  font-family: "Noto Sans SC Marks";
-  src: url("/assets/fonts/noto-sans-sc-site.woff2") format("woff2");
-  font-weight: 400 640;
-  font-display: swap;
-  unicode-range: U+2014, U+2018-2019, U+201C-201D, U+2026;
-}
 /* Stands in for Atkinson Next until it has loaded, at the same width. */
 @font-face {
   font-family: "Atkinson Fallback";
@@ -48,6 +26,15 @@
   size-adjust: 101%;
   ascent-override: 97%;
   descent-override: 31%;
+  line-gap-override: 0%;
+}
+/* The same for Noto Sans, which has the Vietnamese and the Cyrillic letters. */
+@font-face {
+  font-family: "Noto Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
+  size-adjust: 105%;
+  ascent-override: 102%;
+  descent-override: 28%;
   line-gap-override: 0%;
 }
 
@@ -62,13 +49,19 @@
   --quiet: light-dark(#48607c, #9db3c8);
   --line: light-dark(#cbd9e5, #24395a);
   --link: light-dark(#0a5fa8, #5fd3f3);
-  --sans: "Atkinson Next", "Atkinson Fallback", system-ui, sans-serif;
   --mono: "Atkinson Mono", ui-monospace, monospace;
   --edge: clamp(1.25rem, 4vw, 3.5rem);
   --wide: 78rem;
 }
-/* Quotation marks have one code for Latin and Chinese: Noto comes first for the Chinese ones. */
-[lang|="zh"] { --sans: "Noto Sans SC Marks", "Atkinson Next", "Atkinson Fallback", "Noto Sans SC Site", "PingFang SC", "Microsoft YaHei", sans-serif; font-family: var(--sans); }
+/* The faces "Noto ..." are in src/fonts.css. Quotation marks have one code for Latin and
+   Chinese: the Chinese ones come first where they belong. */
+[lang] { --sans: "Atkinson Next", "Atkinson Fallback", system-ui, sans-serif; font-family: var(--sans); }
+[lang="zh-Hans"] { --sans: "Noto zh marks", "Atkinson Next", "Noto zh", "Atkinson Fallback", "PingFang SC", "Microsoft YaHei", sans-serif; }
+[lang="zh-Hant"] { --sans: "Noto zh-hant marks", "Atkinson Next", "Noto zh-hant", "Atkinson Fallback", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+[lang="ja"] { --sans: "Noto ja marks", "Atkinson Next", "Noto ja", "Atkinson Fallback", "Hiragino Sans", "Yu Gothic", sans-serif; }
+[lang="ko"] { --sans: "Atkinson Next", "Noto ko", "Atkinson Fallback", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; word-break: keep-all; }
+[lang="ru"] { --sans: "Atkinson Next", "Noto ru", "Noto Fallback", system-ui, sans-serif; }
+[lang="vi"] { --sans: "Noto vi", "Noto Fallback", system-ui, sans-serif; }
 
 *, ::before, ::after { box-sizing: border-box; }
 html { scroll-padding-top: 1.5rem; -webkit-text-size-adjust: none; text-size-adjust: none; }
@@ -86,6 +79,8 @@ a { color: var(--link); text-underline-offset: 0.18em; text-decoration-thickness
 a:hover { text-decoration-thickness: 0.13em; }
 .whole { white-space: nowrap; }
 .part { display: inline-block; }
+[lang="ja"] :is(h1, h2) { word-break: keep-all; }
+h1, h2, th, td { hyphens: auto; hyphenate-limit-chars: 10; }
 code, pre { font-family: var(--mono); font-feature-settings: "liga" 0; }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; border-radius: 2px; }
@@ -110,6 +105,33 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .mark { height: 1.9rem; width: auto; --cyan: light-dark(#0aa6cc, #17cbf4); }
 .top nav { display: flex; gap: 1.75rem; }
 
+.languages details { position: relative; }
+.languages summary { display: flex; align-items: center; gap: 0.45rem; padding-block: 0.35rem; list-style: none; cursor: pointer; }
+.languages summary::-webkit-details-marker { display: none; }
+.languages summary::after { content: ""; width: 0.42rem; height: 0.42rem; margin: -0.25rem 0.15rem 0; border: solid; border-width: 0 2px 2px 0; rotate: 45deg; }
+.languages details[open] summary::after { rotate: 225deg; translate: 0 0.25rem; }
+.languages summary:hover { text-decoration: underline; }
+.globe { width: 1.15rem; height: 1.15rem; }
+.languages ul {
+  position: absolute;
+  z-index: 4;
+  inset: calc(100% + 0.5rem) -0.75rem auto auto;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--edge) + 1.5rem);
+  columns: 2;
+  column-gap: 0;
+  list-style: none;
+  padding: 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: light-dark(#fff, #0a1629);
+  color: var(--ink);
+  font-size: 0.9375rem;
+}
+.languages li { break-inside: avoid; }
+.languages li a { display: block; padding: 0.5rem 0.75rem; border-radius: 4px; }
+.languages li a:hover { background: var(--band); }
+
 .home .top { color: #fff; color-scheme: dark; }
 .home { background: var(--page) linear-gradient(var(--navy) 30rem, var(--page) 30rem) no-repeat; }
 
@@ -122,7 +144,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .intro { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 2rem clamp(2rem, 5vw, 5rem); align-items: start; }
 .hero h1 { font-size: clamp(2.5rem, 1.5rem + 3.6vw, 4.25rem); letter-spacing: -0.022em; line-height: 1.04; }
-[lang|="zh"] .hero h1 { font-size: clamp(2.2rem, 1rem + 4.6vw, 5.25rem); line-height: 1.12; }
+.hero h1:lang(zh) { font-size: clamp(2.2rem, 1rem + 4.6vw, 5.25rem); line-height: 1.12; }
 .hero .lead { color: #d2e0ee; font-size: 1.125rem; }
 .aside { color: #9cb7d1; font-size: 0.9375rem; }
 
@@ -143,8 +165,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border-radius: 6px;
   font-size: 0.9375rem;
 }
-.command code { flex: 1; min-width: 0; padding: 0.8rem 1rem; line-height: 1.5; overflow-wrap: anywhere; }
-.copy { flex: none; background: none; border: 0; padding: 0 1rem; color: var(--cyan); font-size: 0.9375rem; min-width: 5rem; }
+.command code { flex: 1; min-width: 0; padding: 0.8rem 0 0.8rem 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+/* A text for people and agents, not a command */
+#for-agents { font-family: var(--sans); }
+.copy { flex: none; background: none; border: 0; padding: 0 0.75rem; color: var(--cyan); font-size: 0.875rem; min-width: 5rem; }
 .copy:hover { text-decoration: underline; text-underline-offset: 0.18em; }
 .command :focus-visible { outline-offset: -3px; }
 
@@ -349,7 +373,7 @@ figcaption { margin-bottom: 0.45rem; font-weight: 640; }
   .hint .close { position: absolute; top: 0.15rem; right: var(--edge); }
   .top { flex-wrap: wrap; padding-block: 1rem; }
   .tabs { column-gap: 1rem; }
-  .top nav:not(.languages) { order: 3; flex-basis: 100%; }
+  .top nav:not(.languages) { order: 3; flex-basis: 100%; flex-wrap: wrap; column-gap: min(1.75rem, 5vw); }
   .switchboard { --label: 4.4rem; --row: 2.6rem; }
   .platform { writing-mode: sideways-lr; justify-self: center; text-align: start; padding: 0.6rem 0 0; font-size: 0.875rem; white-space: nowrap; }
   .profile { font-size: 0.875rem; }

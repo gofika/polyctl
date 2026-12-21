@@ -14,17 +14,31 @@
       // The choice lasts for this page only.
     }
   };
+  const menu = () => document.querySelector(".languages details[open]");
   document.addEventListener("click", (e) => {
     const link = e.target.closest?.("[data-language]");
     if (link) remember(link.dataset.language);
+    const open = menu();
+    if (open && !open.contains(e.target)) open.open = false;
+  });
+  document.addEventListener("keydown", (e) => {
+    const open = e.key === "Escape" && menu();
+    if (!open) return;
+    open.open = false;
+    open.firstElementChild.focus();
   });
   try {
     if (localStorage.getItem(KEY)) return;
   } catch {
     // No storage: offer it.
   }
-  const here = document.documentElement.lang.split("-")[0];
-  const wanted = navigator.languages.map((tag) => tag.split("-")[0]).find((code) => HINTS[code]) ?? "en";
+  const here = Object.keys(HINTS).find((code) => HINTS[code].lang === document.documentElement.lang);
+  // Taiwan, Hong Kong and Macau write the traditional characters: zh-TW is zh-Hant-TW in full.
+  const code = (tag) => {
+    const { language, script } = new Intl.Locale(tag).maximize();
+    return script === "Hant" ? "zh-hant" : language;
+  };
+  const wanted = navigator.languages.map(code).find((own) => HINTS[own]) ?? "en";
   if (wanted === here) return;
 
   const { lang, text, go, close } = HINTS[wanted];
