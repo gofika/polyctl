@@ -6,3 +6,6 @@
 *.out
 .DS_Store
 /completions/
+/site/.cloudflare/
+/site/dist/
+/site/node_modules/

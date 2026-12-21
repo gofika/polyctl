@@ -1,0 +1,21 @@
+{
+  "name": "polyctl-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs && cf build",
+    "dev": "node build.mjs && cf dev",
+    "deploy": "node build.mjs && cf deploy",
+    "pictures": "node pictures.mjs"
+  },
+  "dependencies": {
+    "github-slugger": "^2.0.0",
+    "markdown-it": "^15.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.0",
+    "cf": "^1.2.0",
+    "playwright": "^1.66.1",
+    "vite": "^8.4.4"
+  }
+}

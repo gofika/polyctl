@@ -2,6 +2,9 @@ module github.com/gofika/polyctl
 
 go 1.27.3
 
+// The website: no Go code, and its node_modules is large.
+ignore ./site
+
 require (
 	charm.land/bubbles/v2 v2.0.0
 	charm.land/bubbletea/v2 v2.0.2
