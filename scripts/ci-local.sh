@@ -17,7 +17,9 @@
 #   test's temporary directory is removed; macOS and Linux can);
 # - a build of the polyctl binary for every .goreleaser.yaml target;
 # - shellcheck of the install scripts, and a parse of install.ps1 when
-#   pwsh is installed.
+#   pwsh is installed;
+# - a build of the pages of polyctl.top (site/), which hold README.md and
+#   docs/: a link that leads nowhere fails it. GitHub does not run this one.
 #
 # The checks run in parallel; the script exits non-zero when any fails.
 # Usage: scripts/ci-local.sh
@@ -120,13 +122,27 @@ check_scripts() {
 	fi
 }
 
+# check_site builds the pages of polyctl.top. They hold README.md and docs/, so
+# a broken link in those fails here and not when the site is deployed.
+check_site() {
+	if ! command -v node >/dev/null 2>&1; then
+		echo "node not installed: the site not built"
+		return 0
+	fi
+	cd site || return 1
+	if [ ! -d node_modules/markdown-it ]; then
+		npm ci --omit=dev --prefer-offline --no-audit --no-fund || return 1
+	fi
+	node build.mjs
+}
+
 # The CRLF worktree tests the committed HEAD; warn when the tree differs.
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 	echo "note: uncommitted changes are not in the CRLF worktree check (it tests HEAD)"
 fi
 crlf="$logs/crlf"
 
-names=(host linux darwin windows crlf paths testmain release scripts)
+names=(host linux darwin windows crlf paths testmain release scripts site)
 check_host >"$logs/host.log" 2>&1 &
 pids=($!)
 for goos in linux darwin windows; do
@@ -142,6 +158,8 @@ pids+=($!)
 check_release >"$logs/release.log" 2>&1 &
 pids+=($!)
 check_scripts >"$logs/scripts.log" 2>&1 &
+pids+=($!)
+(check_site) >"$logs/site.log" 2>&1 &
 pids+=($!)
 
 failed=0

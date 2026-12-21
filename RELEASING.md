@@ -25,6 +25,18 @@ resolve the latest release at run time, so they need no change per release.
 Tags with a pre-release suffix (`v0.2.0-rc1`) are published as GitHub
 pre-releases and do not touch the tap or the bucket.
 
+## After a release
+
+Deploy [polyctl.top](https://polyctl.top), whose documentation is the one of
+this repository, and look at the home page when the release brings a platform
+or a kind of resource:
+
+```sh
+cd site
+npm ci
+npm run deploy
+```
+
 ## One-time setup
 
 The default `GITHUB_TOKEN` can only write to `gofika/polyctl`. Pushing to the

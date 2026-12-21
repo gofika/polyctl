@@ -252,7 +252,7 @@ Run before every push:
 scripts/ci-local.sh
 ```
 
-It runs locally, in parallel, what `.github/workflows/ci.yml` runs on GitHub, and exits non-zero when any check fails:
+It runs locally, in parallel, what `.github/workflows/ci.yml` runs on GitHub, and the `site` check, and exits non-zero when any check fails:
 
 | Check | What it does |
 | --- | --- |
@@ -263,10 +263,15 @@ It runs locally, in parallel, what `.github/workflows/ci.yml` runs on GitHub, an
 | `testmain` | Fails a package whose tests reach the inventory database but have no `TestMain` calling `inventorytest.Main` |
 | `release` | Builds the binary for every `.goreleaser.yaml` target with `CGO_ENABLED=0` |
 | `scripts` | `shellcheck` of `install.sh` and `scripts/*.sh`; parses `install.ps1` when `pwsh` is installed |
+| `site` | Builds the pages of [polyctl.top](#website); a link of `README.md` or `docs/` that leads nowhere fails it (skipped when `node` is not installed) |
 
 Windows cannot remove an open file, so a test that leaves its inventory database open fails there when `t.TempDir()` is removed, while macOS and Linux remove it silently. `internal/inventory/inventorytest` makes that fail everywhere: `inventorytest.Main` (the `TestMain` of each package whose tests reach the inventory) fails the run when a database is still open after the tests, and the test harnesses take their config directory from `inventorytest.TempDir(t)`, which fails the test that left a database under it open. A harness that replaces its `Runtime` closes each one it made (capture it in the cleanup, not `h.rt`). Write a path into a JSON text with `json.Marshal` and into a hook command with `app.HookArg`.
 
 Other `make` targets: `build` (writes `bin/polyctl`), `install`, `test`, `vet`, `fmt`, `lint`, `clean`.
+
+## Website
+
+[polyctl.top](https://polyctl.top) is built from `site/` ([site/README.md](../site/README.md)). Its documentation pages are `README.md` and the files of `docs/`, so a change there is on the site after its next deploy. A new file under `docs/` is a page once it has a name in `PAGES` of `site/src/docs.mjs`; until then links to it go to GitHub. A platform polyctl learns is added to the board and to the table of the home page (`site/src/home.mjs`).
 
 ## Releasing
 
