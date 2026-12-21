@@ -8,6 +8,9 @@ export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "
 /** A text for reading: names and flags with a hyphen stay on one line. */
 export const prose = (s) => esc(s).replace(/x86-64|(?<![\w-])--[a-z][a-z-]+/g, '<span class="whole">$&</span>');
 
+/** A heading: a Chinese one breaks at its punctuation, not inside a word. */
+export const heading = (s) => esc(s).split(/(?<=[。，])/).map((part, i, all) => (all.length > 1 ? `<span class="part">${part}</span>` : part)).join("");
+
 /** The languages of the site. The first is also served on the addresses without a language. */
 export const LANGUAGES = ["en", "zh"];
 
@@ -90,5 +93,5 @@ ${body}
 
 /** A command with a button that copies it. */
 export function command(t, id, text) {
-  return `<div class="command"><code id="${id}">${esc(text)}</code><button type="button" class="copy" data-copy="${id}" data-done="${esc(t.copied)}" aria-describedby="${id}">${esc(t.copy)}</button></div>`;
+  return `<div class="command"><code id="${id}">${prose(text)}</code><button type="button" class="copy" data-copy="${id}" data-done="${esc(t.copied)}" aria-describedby="${id}">${esc(t.copy)}</button></div>`;
 }

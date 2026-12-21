@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 
 const PUBLIC = join(import.meta.dirname, "public");
 const font = readFileSync(join(PUBLIC, "assets/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2")).toString("base64");
-const claim = JSON.parse(readFileSync(join(import.meta.dirname, "content/en.json"), "utf8")).h1.replace(". ", ".<br>");
+const claim = JSON.parse(readFileSync(join(import.meta.dirname, "content/en.json"), "utf8")).h1;
 
 // Tab size: the same picture, larger in its square and with thicker lines.
 const small = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0e264a"/><path d="M16 3.200 27.100 9.600v12.800L16 28.800 4.900 22.400V9.600z" fill="none" stroke="#17cbf4" stroke-width="2.800" stroke-linejoin="round"/><path d="m10.700 11.700 4.300 4.300-4.300 4.300" fill="none" stroke="#fff" stroke-width="2.900" stroke-linejoin="round" stroke-linecap="round"/><path d="M16.900 20.600h4.600" stroke="#17cbf4" stroke-width="2.800" stroke-linecap="round"/></svg>`;
@@ -75,7 +75,7 @@ writeFileSync(
     `<style>@font-face{font-family:A;src:url(data:font/woff2;base64,${font}) format("woff2");font-weight:200 800}
 body{width:1200px;height:630px;background:#0e264a;color:#fff;font-family:A;padding:72px 80px;display:flex;flex-direction:column;justify-content:space-between}
 .brand{display:flex;align-items:center;gap:22px;font-size:46px;font-weight:640}.brand svg{height:76px;width:auto}
-h1{font-size:84px;line-height:1.04;font-weight:640;letter-spacing:-.022em}p{font-size:31px;color:#b4c9dd;text-wrap:balance}</style>
+h1{text-wrap:balance;font-size:84px;line-height:1.04;font-weight:640;letter-spacing:-.022em}p{font-size:31px;color:#b4c9dd;text-wrap:balance}</style>
 <div class="brand">${bare}polyctl</div><h1>${claim}</h1><p>AWS, Google Cloud, Alibaba Cloud, Cloudflare, name.com, GoDaddy, Spaceship</p>`,
     1200,
     630,

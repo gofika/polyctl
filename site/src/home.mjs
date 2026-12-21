@@ -1,5 +1,5 @@
-// The home page: what polyctl does, shown on a board of accounts.
-import { command, esc, page, prose } from "./html.mjs";
+// The home page: the question people come with, answered on a board of accounts.
+import { command, esc, heading, page, prose } from "./html.mjs";
 
 const PLATFORMS = [
   ["cf", "Cloudflare"],
@@ -129,7 +129,7 @@ function coverage(t) {
     [t.cover_cdn, "CloudFront", "", "", t.cell_cf_cdn, ""],
   ];
   return `<section class="cover" aria-labelledby="cover">
-<h2 id="cover">${esc(t.cover_h2)}</h2>
+<h2 id="cover">${heading(t.cover_h2)}</h2>
 <p class="lead">${prose(t.cover_lead)}</p>
 <div class="scroll" role="group" aria-labelledby="cover" tabindex="0">
 <table>
@@ -142,23 +142,55 @@ ${rows.map(([name, ...cells]) => `<tr><th scope="row">${esc(name)}</th>${cells.m
 </section>`;
 }
 
-function behaviour(t) {
-  const items = ["dry", "ensure", "guess", "offline", "secret", "script"];
-  return `<section class="how" aria-labelledby="how">
-<h2 id="how">${esc(t.how_h2)}</h2>
-<div class="points">
-${items.map((k) => `<div><h3>${esc(t[`how_${k}_h3`])}</h3><p>${prose(t[`how_${k}`])}</p></div>`).join("\n")}
+// The same record written with the AWS CLI and with polyctl.
+const ROUTE53 = `aws route53 list-hosted-zones-by-name --dns-name example.com
+aws route53 change-resource-record-sets \\
+  --hosted-zone-id Z08412763KX5T2QWJ9NB \\
+  --change-batch '{"Changes":[{"Action":"UPSERT",
+    "ResourceRecordSet":{"Name":"api.example.com",
+    "Type":"A","TTL":300,
+    "ResourceRecords":[{"Value":"203.0.113.10"}]}}]}\'`;
+
+function why(t) {
+  return `<section class="why" aria-labelledby="why">
+<h2 id="why">${heading(t.why_h2)}</h2>
+<p>${prose(t.why_1)}</p>
+<div class="versus">
+<figure><figcaption id="with-aws">${esc(t.why_aws)}</figcaption><pre tabindex="0" role="group" aria-labelledby="with-aws">${esc(ROUTE53)}</pre></figure>
+<figure><figcaption id="with-polyctl">${esc(t.why_polyctl)}</figcaption><pre tabindex="0" role="group" aria-labelledby="with-polyctl">polyctl dns ensure example.com api A 203.0.113.10</pre></figure>
+</div>
+<div class="rest"><p>${prose(t.why_2)}</p>
+<p>${prose(t.why_3)}</p></div>
+</section>`;
+}
+
+function safety(t) {
+  return `<section class="beside" aria-labelledby="safe">
+<h2 id="safe">${heading(t.safe_h2)}</h2>
+<div>
+${[1, 2, 3].map((i) => `<p>${prose(t[`safe_${i}`])}</p>`).join("\n")}
+</div>
+</section>`;
+}
+
+function automation(t) {
+  return `<section class="beside" aria-labelledby="auto">
+<h2 id="auto">${heading(t.auto_h2)}</h2>
+<div>
+<p>${prose(t.auto_1)}</p>
+<p>${prose(t.auto_2)}</p>
+${command(t, "for-agents", t.auto_text)}
 </div>
 </section>`;
 }
 
 function start(t) {
-  const steps = ["polyctl auth login cf", "polyctl domain index", "polyctl dns ensure example.com www A 203.0.113.10"];
+  const steps = ["polyctl auth login cf", "polyctl sync", "polyctl dns ensure example.com www A 203.0.113.10 --dry-run"];
   return `<section class="start" aria-labelledby="start">
 <div>
-<h2 id="start">${esc(t.start_h2)}</h2>
+<h2 id="start">${heading(t.start_h2)}</h2>
 <ol>
-${steps.map((text, i) => `<li><h3>${esc(t[`start_${i + 1}_h3`])}</h3><p>${prose(t[`start_${i + 1}`])}</p>${command(t, `step-${i + 1}`, text)}</li>`).join("\n")}
+${steps.map((text, i) => `<li><p>${prose(t[`start_${i + 1}`])}</p>${command(t, `step-${i + 1}`, text)}</li>`).join("\n")}
 </ol>
 <p><a class="button" href="/docs/">${esc(t.start_more)}</a></p>
 </div>
@@ -178,7 +210,7 @@ export function home(t, all, bare) {
     body: `<main id="main">
 <div class="hero">
 <div class="intro">
-<h1>${t.h1.split(/(?<=[.。，])\s*/).filter(Boolean).map((s) => `<span>${esc(s)}</span>`).join(" ")}</h1>
+<h1>${heading(t.h1)}</h1>
 <div>
 <p class="lead">${prose(t.lead)}</p>
 ${install(t)}
@@ -186,8 +218,10 @@ ${install(t)}
 </div>
 ${demos(t)}
 </div>
+${why(t)}
 ${coverage(t)}
-${behaviour(t)}
+${safety(t)}
+${automation(t)}
 ${start(t)}
 </main>`,
   });
