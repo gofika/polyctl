@@ -96,5 +96,20 @@
   "cover_ips_gcp": "Địa chỉ tĩnh",
   "aliyun": "Alibaba Cloud",
   "aliyun_dns": "Alibaba Cloud DNS",
-  "foot_label": "Về polyctl"
+  "foot_label": "Về polyctl",
+  "docs_title": "Tài liệu polyctl",
+  "docs_guide": "Hướng dẫn",
+  "docs_platforms": "Nền tảng",
+  "docs_overview": "Tổng quan",
+  "docs_commands": "Lệnh",
+  "docs_accounts": "Tài khoản và profile",
+  "docs_configuration": "Cấu hình",
+  "docs_interactive": "Terminal và script",
+  "docs_instances": "Đăng nhập vào instance",
+  "docs_faq": "Câu hỏi thường gặp",
+  "docs_contents": "Mục lục",
+  "docs_table": "Bảng",
+  "docs_section": "Liên kết đến phần này",
+  "docs_source": "Trang này trên GitHub",
+  "docs_translated": "Trang này được dịch bằng máy. Nếu khác với bản gốc thì bản gốc mới đúng:"
 }

@@ -96,5 +96,20 @@
   "cover_ips_gcp": "Statik adresler",
   "aliyun": "Alibaba Cloud",
   "aliyun_dns": "Alibaba Cloud DNS",
-  "foot_label": "polyctl hakkında"
+  "foot_label": "polyctl hakkında",
+  "docs_title": "polyctl belgeleri",
+  "docs_guide": "Kılavuz",
+  "docs_platforms": "Platformlar",
+  "docs_overview": "Genel bakış",
+  "docs_commands": "Komutlar",
+  "docs_accounts": "Hesaplar ve profiller",
+  "docs_configuration": "Yapılandırma",
+  "docs_interactive": "Terminaller ve betikler",
+  "docs_instances": "Sunucuya giriş",
+  "docs_faq": "Sık sorulan sorular",
+  "docs_contents": "İçindekiler",
+  "docs_table": "Tablo",
+  "docs_section": "Bu bölümün bağlantısı",
+  "docs_source": "Bu sayfa GitHub’da",
+  "docs_translated": "Bu sayfa makine çevirisidir. Aslından farklıysa aslı geçerlidir:"
 }

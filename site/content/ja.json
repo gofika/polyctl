@@ -96,5 +96,20 @@
   "cover_ips_gcp": "静的アドレス",
   "aliyun": "Alibaba Cloud",
   "aliyun_dns": "Alibaba Cloud DNS",
-  "foot_label": "polyctl について"
+  "foot_label": "polyctl について",
+  "docs_title": "polyctl ドキュメント",
+  "docs_guide": "ガイド",
+  "docs_platforms": "プラットフォーム",
+  "docs_overview": "概要",
+  "docs_commands": "コマンド",
+  "docs_accounts": "アカウントとプロファイル",
+  "docs_configuration": "設定",
+  "docs_interactive": "ターミナルとスクリプト",
+  "docs_instances": "インスタンスへのログイン",
+  "docs_faq": "よくある質問",
+  "docs_contents": "目次",
+  "docs_table": "表",
+  "docs_section": "このセクションへのリンク",
+  "docs_source": "GitHub でこのページを見る",
+  "docs_translated": "このページは機械翻訳です。原文と違うところは、原文が正しい内容です。"
 }

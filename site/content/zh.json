@@ -96,5 +96,20 @@
   "cover_ips_gcp": "静态 IP",
   "aliyun": "阿里云",
   "aliyun_dns": "云解析 DNS",
-  "foot_label": "关于 polyctl"
+  "foot_label": "关于 polyctl",
+  "docs_title": "polyctl 文档",
+  "docs_guide": "指南",
+  "docs_platforms": "平台",
+  "docs_overview": "概览",
+  "docs_commands": "命令",
+  "docs_accounts": "账号与 profile",
+  "docs_configuration": "配置",
+  "docs_interactive": "终端与脚本",
+  "docs_instances": "登录实例",
+  "docs_faq": "常见问题",
+  "docs_contents": "目录",
+  "docs_table": "表格",
+  "docs_section": "本节链接",
+  "docs_source": "在 GitHub 上查看本页",
+  "docs_translated": "本页由机器翻译。与原文不一致时，以原文为准："
 }

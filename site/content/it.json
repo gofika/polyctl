@@ -96,5 +96,20 @@
   "cover_ips_gcp": "Indirizzi statici",
   "aliyun": "Alibaba Cloud",
   "aliyun_dns": "Alibaba Cloud DNS",
-  "foot_label": "Informazioni su polyctl"
+  "foot_label": "Informazioni su polyctl",
+  "docs_title": "Documentazione di polyctl",
+  "docs_guide": "Guida",
+  "docs_platforms": "Piattaforme",
+  "docs_overview": "Panoramica",
+  "docs_commands": "Comandi",
+  "docs_accounts": "Account e profili",
+  "docs_configuration": "Configurazione",
+  "docs_interactive": "Terminali e script",
+  "docs_instances": "Accesso alle istanze",
+  "docs_faq": "Domande frequenti",
+  "docs_contents": "Indice",
+  "docs_table": "Tabella",
+  "docs_section": "Link a questa sezione",
+  "docs_source": "Questa pagina su GitHub",
+  "docs_translated": "Questa pagina è stata tradotta automaticamente. In caso di differenze vale l’originale:"
 }

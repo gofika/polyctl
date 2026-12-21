@@ -271,7 +271,7 @@ Other `make` targets: `build` (writes `bin/polyctl`), `install`, `test`, `vet`, 
 
 ## Website
 
-[polyctl.top](https://polyctl.top) is built from `site/` ([site/README.md](../site/README.md)). Its documentation pages are `README.md` and the files of `docs/`, so a change there is on the site after its next deploy. A new file under `docs/` is a page once it has a name in `PAGES` of `site/src/docs.mjs`; until then links to it go to GitHub. A platform polyctl learns is added to the board and to the table of the home page (`site/src/home.mjs`).
+[polyctl.top](https://polyctl.top) is built from `site/` ([site/README.md](../site/README.md)). Its documentation pages are `README.md` and the files of `docs/`, so a change there is on the site after its next deploy. The site also has them in 14 other languages; a changed paragraph is shown in English there until it is [translated again](../site/README.md#translations-of-the-documentation). A new file under `docs/` is a page once it is in `PAGES` of `site/src/manual.mjs`; until then links to it go to GitHub. A platform polyctl learns is added to the board and to the table of the home page (`site/src/home.mjs`).
 
 ## Releasing
 

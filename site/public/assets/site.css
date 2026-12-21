@@ -323,6 +323,8 @@ figcaption { margin-bottom: 0.45rem; font-weight: 640; }
 .prose pre { background: var(--navy-deep); color: #e3edf6; color-scheme: dark; border-radius: 6px; padding: 1rem 1.2rem; overflow-x: auto; font-size: 0.875rem; line-height: 1.6; scrollbar-width: thin; }
 .prose img { display: block; max-width: 100%; height: auto; }
 .comment { color: #8fb0cf; }
+/* The font of the commands has the letters of English only. */
+[lang]:not([lang="en"]) pre .comment { font-family: var(--sans); }
 .anchor { color: var(--quiet); text-decoration: none; opacity: 0; font-weight: 400; }
 :is(h2, h3, h4):hover > .anchor, .anchor:focus-visible { opacity: 1; }
 .cover tbody th { position: sticky; left: 0; background: var(--page); }

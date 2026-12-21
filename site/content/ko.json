@@ -96,5 +96,20 @@
   "cover_ips_gcp": "고정 주소",
   "aliyun": "알리바바 클라우드",
   "aliyun_dns": "알리바바 클라우드 DNS",
-  "foot_label": "polyctl 정보"
+  "foot_label": "polyctl 정보",
+  "docs_title": "polyctl 문서",
+  "docs_guide": "가이드",
+  "docs_platforms": "플랫폼",
+  "docs_overview": "개요",
+  "docs_commands": "명령",
+  "docs_accounts": "계정과 프로필",
+  "docs_configuration": "설정",
+  "docs_interactive": "터미널과 스크립트",
+  "docs_instances": "인스턴스 로그인",
+  "docs_faq": "자주 묻는 질문",
+  "docs_contents": "목차",
+  "docs_table": "표",
+  "docs_section": "이 섹션 링크",
+  "docs_source": "GitHub에서 이 페이지 보기",
+  "docs_translated": "이 페이지는 기계로 번역했습니다. 원문과 다르면 원문이 맞습니다:"
 }

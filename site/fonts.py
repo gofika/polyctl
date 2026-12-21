@@ -12,6 +12,7 @@ when a text of content/ got a character the fonts do not have; build.mjs says
 so. It writes
 
     public/assets/fonts/noto-sans-<code>.woff2         the characters of the texts
+    public/assets/fonts/noto-sans-<code>-docs.woff2    what the documentation needs besides
     public/assets/fonts/noto-sans-<code>-offer.woff2   the name of the language and the
                                                        texts of the strip that offers it:
                                                        pages in other languages show these
@@ -92,6 +93,12 @@ def face(family: str, name: str, characters: set[str] | None = None) -> str:
     return f'@font-face {{ font-family: "{family}"; src: url("/assets/fonts/{name}") format("woff2"); font-weight: 400 640; font-display: swap;{only} }}\n'
 
 
+def documentation(code: str) -> set[str]:
+    """The characters of the translated documentation. A line break in a comment is none."""
+    pages = (SITE / "content" / "docs" / code).glob("*.json")
+    return {c for path in pages for text in json.loads(path.read_text("utf-8")).values() for c in text} - {"\n"}
+
+
 def main() -> None:
     texts = {path.stem: json.loads(path.read_text("utf-8")) for path in sorted((SITE / "content").glob("*.json")) if path.stem != "characters"}
     latin = atkinson()
@@ -105,10 +112,10 @@ def main() -> None:
         for old in FONTS.glob("noto-sans-*.woff2"):
             old.unlink()
         for code, text in texts.items():
-            used = set("".join(text.values()))
+            used, manual = set("".join(text.values())), documentation(code)
             if code not in SOURCES:
-                if used - latin:
-                    raise SystemExit(f"content/{code}.json: Atkinson has no {' '.join(sorted(used - latin))}")
+                if lacking := (used | manual) - latin:
+                    raise SystemExit(f"the texts of {code}: Atkinson has no {' '.join(f'{c} U+{ord(c):04X}' for c in sorted(lacking))}")
                 continue
             source = files[SOURCES[code]]
             wanted = used | set(string.printable.strip() + SIGNS) if code in WHOLE else used - latin
@@ -116,7 +123,12 @@ def main() -> None:
             offered = set(text["name"] + text["hint_text"] + text["hint_go"] + "×") & wanted
             write(source, wanted, f"noto-sans-{code}.woff2")
             write(source, offered, f"noto-sans-{code}-offer.woff2")
+            more = manual - wanted - (set() if code in WHOLE else latin)
             css += face(f"Noto {code}", f"noto-sans-{code}.woff2") + face(f"Noto {code}", f"noto-sans-{code}-offer.woff2", offered)
+            if more:  # The rule comes last: of two that have a character, a browser takes the later one.
+                write(source, more, f"noto-sans-{code}-docs.woff2")
+                css += face(f"Noto {code}", f"noto-sans-{code}-docs.woff2", more)
+                has[f"{code}-docs"] = more
             if code in OWN_MARKS:
                 css += face(f"Noto {code} marks", f"noto-sans-{code}.woff2", set(MARKS))
             has[code] = wanted

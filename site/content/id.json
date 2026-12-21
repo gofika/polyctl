@@ -96,5 +96,20 @@
   "cover_ips_gcp": "Alamat statis",
   "aliyun": "Alibaba Cloud",
   "aliyun_dns": "Alibaba Cloud DNS",
-  "foot_label": "Tentang polyctl"
+  "foot_label": "Tentang polyctl",
+  "docs_title": "Dokumentasi polyctl",
+  "docs_guide": "Panduan",
+  "docs_platforms": "Platform",
+  "docs_overview": "Ringkasan",
+  "docs_commands": "Perintah",
+  "docs_accounts": "Akun dan profil",
+  "docs_configuration": "Konfigurasi",
+  "docs_interactive": "Terminal dan skrip",
+  "docs_instances": "Login ke instance",
+  "docs_faq": "Tanya jawab",
+  "docs_contents": "Daftar isi",
+  "docs_table": "Tabel",
+  "docs_section": "Tautan ke bagian ini",
+  "docs_source": "Halaman ini di GitHub",
+  "docs_translated": "Halaman ini diterjemahkan oleh mesin. Jika berbeda dari aslinya, yang benar adalah versi aslinya:"
 }

@@ -96,5 +96,20 @@
   "cover_ips_gcp": "靜態位址",
   "aliyun": "阿里雲",
   "aliyun_dns": "阿里雲 DNS",
-  "foot_label": "關於 polyctl"
+  "foot_label": "關於 polyctl",
+  "docs_title": "polyctl 文件",
+  "docs_guide": "指南",
+  "docs_platforms": "平台",
+  "docs_overview": "總覽",
+  "docs_commands": "指令",
+  "docs_accounts": "帳號與 profile",
+  "docs_configuration": "設定",
+  "docs_interactive": "終端機與腳本",
+  "docs_instances": "登入執行個體",
+  "docs_faq": "常見問題",
+  "docs_contents": "目錄",
+  "docs_table": "表格",
+  "docs_section": "本節連結",
+  "docs_source": "在 GitHub 上檢視本頁",
+  "docs_translated": "本頁由機器翻譯。與原文不一致時，以原文為準："
 }

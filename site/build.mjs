@@ -12,6 +12,7 @@ import { basename, dirname, extname, join, relative } from "node:path";
 import { docs, IMAGES } from "./src/docs.mjs";
 import { home, missing, privacy } from "./src/home.mjs";
 import { LANGUAGES, ORIGIN } from "./src/html.mjs";
+import { FILES, parse, pieces, translations } from "./src/manual.mjs";
 
 const SITE = import.meta.dirname;
 const REPOSITORY = dirname(SITE);
@@ -30,6 +31,7 @@ for (const code of LANGUAGES) {
 
 // Pages by address.
 const english = texts[LANGUAGES[0]];
+const manuals = LANGUAGES.map((code) => [code, ...docs(REPOSITORY, SITE, texts[code], texts, false)]);
 const pages = new Map([
   ["/", home(english, texts, true)],
   ["/privacy/", privacy(english, texts, true)],
@@ -37,7 +39,8 @@ const pages = new Map([
     [`/${code}/`, home(texts[code], texts, false)],
     [`/${code}/privacy/`, privacy(texts[code], texts, false)],
   ]),
-  ...docs(REPOSITORY, english, texts),
+  ...docs(REPOSITORY, SITE, english, texts, true)[0],
+  ...manuals.flatMap(([, manual]) => [...manual]),
 ]);
 
 rmSync(OUT, { recursive: true, force: true });
@@ -58,7 +61,7 @@ for (const name of readdirSync(join(SITE, "src", "client")))
   write(`assets/${name}`, readFileSync(join(SITE, "src", "client", name), "utf8").replace("HINTS = {}", `HINTS = ${JSON.stringify(hints)}`));
 
 // The addresses without a language are copies of the English pages: only the pages under /en/ are listed.
-const listed = [...pages.keys()].filter((a) => a !== "/" && a !== "/privacy/");
+const listed = [...pages.keys()].filter((a) => LANGUAGES.some((code) => a.startsWith(`/${code}/`)));
 write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((a) => `<url><loc>${ORIGIN}${a}</loc></url>`).join("\n")}\n</urlset>\n`);
 
 // Links between pages, with their anchors.
@@ -78,9 +81,15 @@ for (const [address, html] of pages) if (/<[^>]+ style=|<script(?![^>]* src=)|<[
 // The fonts hold only the characters of the texts (fonts.py).
 const { atkinson, ...noto } = JSON.parse(readFileSync(join(SITE, "content", "characters.json"), "utf8"));
 for (const code of LANGUAGES) {
-  const has = new Set((code === "vi" ? "" : atkinson) + (noto[code] ?? ""));
-  const lacking = new Set([...Object.values(texts[code]).join("")].filter((c) => !has.has(c)));
-  if (lacking.size) problems.push(`the fonts of content/${code}.json have no ${[...lacking].join("")}: run uv run --script fonts.py`);
+  const has = (code === "vi" ? "" : atkinson) + (noto[code] ?? "");
+  for (const [where, all, font] of [
+    [`content/${code}.json`, Object.values(texts[code]), has],
+    [code === "en" ? "docs/" : `content/docs/${code}/`, code === "en" ? FILES.flatMap(({ file }) => pieces(parse(REPOSITORY, file)).map((p) => p.text)) : [...translations(SITE, code).values()], `${has}\n${noto[`${code}-docs`] ?? ""}`],
+  ]) {
+    const own = new Set(font);
+    const lacking = new Set([...all.join("")].filter((c) => !own.has(c)));
+    if (lacking.size) problems.push(`the fonts of ${where} have no ${[...lacking].join("")}: run uv run --script fonts.py`);
+  }
 }
 
 // Content hashes in the names under assets/, stylesheet last: it names the fonts.
@@ -112,3 +121,5 @@ if (problems.length) {
 }
 const size = files(OUT).reduce((sum, path) => sum + statSync(path).size, 0);
 console.log(`dist: ${pages.size + 1} pages, ${Math.round(size / 1024)} KB`);
+const behind = manuals.filter(([, , missing]) => missing).map(([code, , missing]) => `${code} ${missing}`);
+if (behind.length) console.log(`warning: texts of the documentation shown in English for want of a translation (docs-texts.mjs): ${behind.join(", ")}`);

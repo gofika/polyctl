@@ -25,8 +25,9 @@ const first = (code) => (code === "vi" ? "noto-sans-vi" : "atkinson-hyperlegible
  * One page.
  *
  * texts: the texts of its language; all: the texts of every language.
- * path: the address below the language, "" or "privacy/". Pages in one language
- * only (the documentation, 404) give `address` instead, the whole address.
+ * path: the address below the language, "", "privacy/" or "docs/...". bare: the
+ * English copy on the address without a language. A page in one language only
+ * (404) gives `address` instead, the whole address.
  */
 export function page({ texts: t, all, path, address, bare = false, title, description, body, className = "", section = "", scripts = [], index = true }) {
   const translated = path !== undefined;
@@ -76,7 +77,7 @@ ${translated ? '<script src="/assets/language.js"></script>\n' : ""}<header clas
 <a class="brand" href="${home}">${mark}<span>polyctl</span></a>
 <nav aria-label="${esc(t.nav_label)}">
 <a href="${home}#install">${esc(t.nav_install)}</a>
-<a href="/docs/"${section === "docs" ? ' aria-current="true"' : ""}>${esc(t.nav_docs)}</a>
+<a href="${home}docs/"${section === "docs" ? ' aria-current="true"' : ""}>${esc(t.nav_docs)}</a>
 <a href="${REPO}">GitHub</a>
 </nav>
 ${languages}
@@ -84,7 +85,7 @@ ${languages}
 ${body}
 <footer class="foot">
 <nav aria-label="${esc(t.foot_label)}">
-<a href="/docs/">${esc(t.foot_docs)}</a>
+<a href="${home}docs/">${esc(t.foot_docs)}</a>
 <a href="${REPO}">${esc(t.foot_source)}</a>
 <a href="${REPO}/releases">${esc(t.foot_releases)}</a>
 <a href="${REPO}/issues">${esc(t.foot_issues)}</a>

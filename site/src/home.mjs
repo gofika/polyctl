@@ -105,7 +105,7 @@ ${command(t, "for-agents", t.auto_text)}
 </section>`;
 }
 
-function start(t) {
+function start(t, bare) {
   const steps = ["polyctl auth login cf", "polyctl sync", "polyctl dns ensure example.com www A 203.0.113.10 --dry-run"];
   return `<section class="start" aria-labelledby="start">
 <div>
@@ -113,7 +113,7 @@ function start(t) {
 <ol>
 ${steps.map((text, i) => `<li><p>${prose(t[`start_${i + 1}`])}</p>${command(t, `step-${i + 1}`, text)}</li>`).join("\n")}
 </ol>
-<p><a class="button" href="/docs/">${esc(t.start_more)}</a></p>
+<p><a class="button" href="${bare ? "/" : `/${t.code}/`}docs/">${esc(t.start_more)}</a></p>
 </div>
 </section>`;
 }
@@ -143,7 +143,7 @@ ${coverage(t)}
 ${why(t)}
 ${safety(t)}
 ${automation(t)}
-${start(t)}
+${start(t, bare)}
 </main>`,
   });
 }

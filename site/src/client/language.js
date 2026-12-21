@@ -17,7 +17,10 @@
   const menu = () => document.querySelector(".languages details[open]");
   document.addEventListener("click", (e) => {
     const link = e.target.closest?.("[data-language]");
-    if (link) remember(link.dataset.language);
+    if (link) {
+      remember(link.dataset.language);
+      link.hash = location.hash; // Sections have the same names in every language.
+    }
     const open = menu();
     if (open && !open.contains(e.target)) open.open = false;
   });
@@ -64,7 +67,7 @@
     if (choice.value === here) return stay();
     remember(choice.value);
     // The addresses of this page in the other languages are in its head.
-    location.assign(new URL(document.querySelector(`link[hreflang="${HINTS[choice.value].lang}"]`).href).pathname);
+    location.assign(new URL(document.querySelector(`link[hreflang="${HINTS[choice.value].lang}"]`).href).pathname + location.hash);
   });
   document.currentScript.after(strip);
 })();
