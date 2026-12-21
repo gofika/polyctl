@@ -623,7 +623,7 @@ func profileRows(cfg *config.Config) []profileRow {
 }
 
 func metaSummary(m map[string]string) string {
-	keys := []string{"account", "account_id", "email", "user", "username", "iam_user", "project", "region", "site", "method"}
+	keys := []string{"account", "account_id", "key_prefix", "email", "user", "username", "iam_user", "project", "region", "site", "method"}
 	var parts []string
 	for _, k := range keys {
 		if v := metaFact(m, k); v != "" {
@@ -646,6 +646,15 @@ func metaFact(m map[string]string, k string) string {
 		return ""
 	}
 	switch k {
+	case "key_prefix":
+		// The start of a key tells logins apart whose platform names no
+		// account.
+		for _, named := range []string{"account", "account_id", "email", "user", "username"} {
+			if m[named] != "" {
+				return ""
+			}
+		}
+		k = "key"
 	case "project":
 		// A Google Cloud account names the project it checks its
 		// credentials against and how many projects are disabled: every
@@ -668,7 +677,7 @@ func metaFact(m map[string]string, k string) string {
 func metaCells(m map[string]string) []string {
 	var cells []string
 	for _, kind := range [][]string{
-		{"account", "account_id"},
+		{"account", "account_id", "key_prefix"},
 		{"email", "user", "username"},
 		{"project", "region"},
 		{"method"},

@@ -996,6 +996,15 @@ func TestMetaSummaryCountsProjects(t *testing.T) {
 	if got := identitySummary(&platform.Identity{User: "a@b", Extra: map[string]string{"disabled_accounts": "acc2,acc3"}}); got != "2 disabled accounts a@b" {
 		t.Errorf("identitySummary without a stored account = %q", got)
 	}
+	// The key names a login whose platform names no account, and only that.
+	key := map[string]string{"key_prefix": "abc123", "method": "pat"}
+	if got := metaSummary(key); got != "key=abc123 method=pat" || metaCells(key)[0] != "key=abc123" {
+		t.Errorf("metaSummary(%v) = %q, cells %q", key, got, metaCells(key))
+	}
+	key["account_id"] = "acc1"
+	if got := metaSummary(key); got != "account_id=acc1 method=pat" || metaCells(key)[0] != "account_id=acc1" {
+		t.Errorf("metaSummary(%v) = %q, cells %q", key, got, metaCells(key))
+	}
 	if got := metaSummary(map[string]string{"method": "api_token"}); got != "method=api_token" {
 		t.Errorf("metaSummary without accounts = %q", got)
 	}

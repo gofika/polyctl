@@ -106,7 +106,7 @@ Runs the platform's login flow, verifies the credentials, stores the secret and 
 
 ### auth list
 
-One row per account: profile, platform, credential backend (`STORE`), metadata summary. A GCP account shows its home project (the one its login checked the credentials against) and a Cloudflare login its stored account when it has one, each with the number of disabled ones when there are any (`project=acme-prod (2 disabled)`, `account_id=0123456789abcdef0123456789abcdef (1 disabled)`). A Cloudflare login without a stored account shows `2 disabled accounts` when it holds disabled accounts. The enabled ones are not counted: that needs the platform, and `auth list` reads the local configuration only. A profile without accounts shows as `(no accounts)` (in JSON/YAML: `name` only).
+One row per account: profile, platform, credential backend (`STORE`), metadata summary. A login whose platform names no account shows the start of its key (`key=3f2a9c`: Spaceship, GoDaddy). A GCP account shows its home project (the one its login checked the credentials against) and a Cloudflare login its stored account when it has one, each with the number of disabled ones when there are any (`project=acme-prod (2 disabled)`, `account_id=0123456789abcdef0123456789abcdef (1 disabled)`). A Cloudflare login without a stored account shows `2 disabled accounts` when it holds disabled accounts. The enabled ones are not counted: that needs the platform, and `auth list` reads the local configuration only. A profile without accounts shows as `(no accounts)` (in JSON/YAML: `name` only).
 
 ### auth status
 

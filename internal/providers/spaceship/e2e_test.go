@@ -495,4 +495,7 @@ func TestWhoami(t *testing.T) {
 	if !strings.Contains(stdout, "API key abc123...") || strings.Contains(stdout+stderr, spaceship.TestKey) || strings.Contains(stdout+stderr, spaceship.TestSecret) {
 		t.Errorf("whoami: %s%s", stdout, stderr)
 	}
+	if stdout, _ := e.ok("auth", "list"); !strings.Contains(stdout, "key=abc123") {
+		t.Errorf("auth list does not tell the login apart:\n%s", stdout)
+	}
 }
