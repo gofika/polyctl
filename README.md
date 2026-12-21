@@ -1,21 +1,47 @@
 # polyctl
 
-`polyctl` is one command-line tool for the accounts small teams juggle: cloud platforms (AWS, GCP, Alibaba Cloud), CDN/DNS (Cloudflare) and domain registrars (name.com, GoDaddy, Spaceship).
+You bought the domain at GoDaddy, its DNS is on Cloudflare, the server runs on AWS, and the next project has a whole other set of logins. `polyctl` is one CLI for all of those accounts. Give it a domain, an IP address or a server name, and it finds the account that holds it and does the work there.
 
-Platform-neutral commands (`dns`, `domain`, `cert`, `find`) find the account that owns a domain or address and route the call there; platform-specific commands (`cf`, `aws`, ...) expose each platform's native features. What polyctl learns about your accounts is cached in a local SQLite inventory, so reads are fast and work offline.
+```text
+$ polyctl find 203.0.113.10
+PLATFORM  PROFILE  TYPE           NAME      REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
+gcp       studio   instance       web-1     asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
+gcp       studio   load_balancer  fr-web-1  asia-east1    -           203.0.113.10  -        -
+matched 2 resource(s) (local inventory, synced 4m ago)
 
-## Features
+$ polyctl dns ensure example.com api A 203.0.113.10
+zone example.com via cf/acme, account Acme
+RESOURCE          ACTION   DETAIL
+dns-record/api/A  created  203.0.113.10 ttl=auto proxied=false
+```
 
-- Seven platforms: Cloudflare, name.com, GoDaddy, Spaceship, AWS, GCP, Alibaba Cloud.
-- Profiles: one profile holds one account per platform a project uses; keep as many profiles as you have projects or customers. One GCP account covers every Google Cloud project its credentials see, one Cloudflare login every Cloudflare account, and one AWS login made with an AWS profile every AWS account the profiles of the shared AWS files (`~/.aws/config` and `~/.aws/credentials`, or the files `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` name) reach, and one Alibaba Cloud login made with the aliyun CLI every account the profiles of `~/.aliyun/config.json` reach: all of them are synced and searched unless disabled (`polyctl gcp project enable`, `polyctl cf account enable`, `polyctl aws account enable` and `polyctl aliyun account enable` choose which ones are enabled). None is a default: a new resource goes where `--project` / `--account` says, else to the only enabled one, and with several a terminal lists them while a script gets exit code 5.
-- Secrets in the OS keyring (macOS Keychain, Windows Credential Manager, Secret Service), falling back to a `0600` file; `config.yaml` never holds a secret.
-- Domain routing: `polyctl dns list example.com` picks the right zone and account. A domain found in two accounts is reported, not guessed; `--profile` and `--platform` pick one (two Cloudflare accounts of one login: `--account` of the `cf` commands).
-- Reverse lookup: `polyctl find 203.0.113.10` lists the instances, load balancers, elastic / static IPs and database endpoints holding an address or DNS name, in every account; `polyctl find web-1` finds them by name or id.
-- Certificates: `polyctl cert ensure` issues and renews Let's Encrypt certificates through DNS-01; `polyctl cert deploy` puts them on Alibaba Cloud ALB and CAS, GCP HTTPS proxies and AWS ACM.
-- Cloud resources: instances (EC2, Compute Engine, ECS), security groups and firewalls, load balancers, EBS volumes and Compute Engine disks with their snapshots, RDS, CloudFront distributions, key pairs, elastic IPs, VPCs and platform certificates.
-- Reachable instances: `instance create` opens SSH (Linux) or RDP (Windows) to the public IP of the machine that runs polyctl, through one `polyctl-bastion-ssh` / `-rdp` group per network that keeps one entry per machine and replaces it when the IP changes; `<platform> ... instance access <instance>` does the same for an existing instance, and `--access=false` or `defaults.<platform>.access: false` turns it off ([Opening the login port](docs/instances.md#opening-the-login-port)).
-- Idempotent `ensure` commands that change only what differs and print a change report; `--dry-run` on any write command; destructive commands ask first (`--yes` in scripts).
-- `table`, `json` and `yaml` output; distinct exit codes; shell completion for bash, zsh, fish and PowerShell.
+It works with AWS, Google Cloud, Alibaba Cloud, Cloudflare, name.com, GoDaddy and Spaceship.
+
+## What it is for
+
+| You want to | Command |
+| --- | --- |
+| know which account holds a domain | `polyctl domain which example.com` |
+| know which server an IP address belongs to | `polyctl find 203.0.113.10` |
+| see every domain you have | `polyctl domain list` |
+| point a name somewhere else | `polyctl dns ensure example.com api A 203.0.113.10` |
+| send a domain to other nameservers | `polyctl domain ns set example.com ns1.example.net ns2.example.net` |
+| get a Let's Encrypt certificate, or renew it when it is due | `polyctl cert ensure example.com` |
+| put that certificate on your load balancers and into ACM | `polyctl cert deploy example.com` |
+| start a server and log in to it | `polyctl aws ec2 instance create web-1` (also `gcp compute`, `aliyun ecs`); it opens SSH or RDP to [your own IP address](docs/instances.md#opening-the-login-port) |
+
+`dns`, `domain`, `cert` and `find` are the same on every platform. Firewalls, load balancers, disks, RDS, CloudFront, Cloudflare cache and redirect rules and the rest have commands under the platform they belong to (`polyctl aws`, `polyctl cf`, ...), with the names that platform uses.
+
+A few things to know before you point it at production:
+
+- Every command that changes DNS or a cloud resource takes `--dry-run`. Deleting a server or several records at once needs a confirmation; in a script it fails unless you pass `--yes`. [All confirmations](docs/interactive.md#confirmations)
+- When two accounts hold the same domain, polyctl shows both and lets you choose. A script gets exit code 5. [Routing rules](docs/commands.md#routing-rules)
+- Keys and tokens go into the keyring of your system, or a `0600` file when it has none. Requests go from your computer straight to the platforms.
+- A profile holds the accounts of one project or customer. One login can cover many accounts: every Google Cloud project it sees, every Cloudflare account, every profile of your `~/.aws/config` or `~/.aliyun/config.json`. [Accounts and profiles](docs/accounts.md)
+- What polyctl reads is kept in a local SQLite file, so lookups are quick, and `--offline` answers from it without a network. [Caching](docs/configuration.md#caching)
+- Without a terminal it never prompts. It prints JSON or YAML when you ask for it and has an exit code for each kind of failure. That suits cron jobs, and AI agents that run commands. [Interactive and non-interactive use](docs/interactive.md)
+
+It does not replace the official CLIs: IAM, Kubernetes and object storage are not covered. What you keep in Terraform should be changed in Terraform.
 
 ## Install
 
