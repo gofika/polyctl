@@ -1,6 +1,6 @@
 # polyctl installer for Windows.
 #
-#   irm https://raw.githubusercontent.com/gofika/polyctl/main/install.ps1 | iex
+#   irm https://polyctl.top/install.ps1 | iex
 #
 # Environment:
 #   POLYCTL_VERSION      version to install (e.g. 0.3.0 or v0.3.0); default: latest release

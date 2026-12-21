@@ -42,6 +42,7 @@ archives:
       - README.md
       - docs/*.md
       - docs/platforms/*.md
+      - docs/images/*.png
       - LICENSE
       - completions/*
 
@@ -73,8 +74,8 @@ homebrew_casks:
       # Must be exactly one {{ .Env.NAME }} reference; GoReleaser rejects any
       # other template here. skip_upload below covers the unset case.
       token: "{{ .Env.RELEASE_GITHUB_TOKEN }}"
-    homepage: https://github.com/gofika/polyctl
-    description: One CLI for your cloud, DNS and domain accounts
+    homepage: https://polyctl.top
+    description: "Swiss Army knife for cloud and domains: DNS, servers, certificates"
     binaries:
       - polyctl
     completions:
@@ -100,8 +101,8 @@ scoops:
       name: scoop-bucket
       token: "{{ .Env.RELEASE_GITHUB_TOKEN }}"
     directory: bucket
-    homepage: https://github.com/gofika/polyctl
-    description: One CLI for your cloud, DNS and domain accounts
+    homepage: https://polyctl.top
+    description: "Swiss Army knife for cloud and domains: DNS, servers, certificates"
     license: MIT
     skip_upload: '{{ if envOrDefault "RELEASE_GITHUB_TOKEN" "" }}auto{{ else }}true{{ end }}'
     commit_msg_template: "polyctl: bump to {{ .Version }}"

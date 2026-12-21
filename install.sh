@@ -1,7 +1,7 @@
 #!/bin/sh
 # polyctl installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/gofika/polyctl/main/install.sh | sh
+#   curl -fsSL https://polyctl.top/install.sh | sh
 #
 # Environment:
 #   POLYCTL_VERSION      version to install (e.g. 0.3.0 or v0.3.0); default: latest release
