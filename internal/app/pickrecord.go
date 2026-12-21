@@ -72,7 +72,7 @@ func RecordLabel(r platform.Record, more ...string) string {
 	if r.Proxied != nil && *r.Proxied {
 		proxied = "proxied"
 	}
-	return prompt.Cells(append([]string{r.Name, r.Type, r.Value, ttl, proxied}, more...)...)
+	return prompt.Cells(append([]string{r.Name, r.Type, r.Shown(), ttl, proxied}, more...)...)
 }
 
 // ParseOnOff reads the on|off argument of a switch: on, true, yes or

@@ -249,11 +249,7 @@ func recordGrid(recs []platform.Record) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "LINE", "STATUS", "ID"}, Empty: "no records",
 		Context: []string{"LINE"}, Optional: []string{"STATUS"}}
 	for _, r := range recs {
-		content := r.Value
-		if r.Priority != nil {
-			content = fmt.Sprintf("%d %s", *r.Priority, r.Value)
-		}
-		g.Rows = append(g.Rows, []string{r.Name, r.Type, content, platform.TTLLabel(platform.Aliyun, r), output.Str(r.Extra["line"]), output.Str(r.Extra["status"]), r.ID})
+		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(platform.Aliyun, r), output.Str(r.Extra["line"]), output.Str(r.Extra["status"]), r.ID})
 	}
 	return g
 }
@@ -420,7 +416,7 @@ are kept.`,
 				return err
 			}
 			upsertRecord(rt, cmd.Context(), p.Name, zone, *out)
-			title := fmt.Sprintf("created %s %s -> %s (id %s)%s", out.Name, out.Type, out.Value, out.ID, rt.Via(at))
+			title := fmt.Sprintf("created %s %s -> %s (id %s)%s", out.Name, out.Type, out.Shown(), out.ID, rt.Via(at))
 			return rt.RenderTitled(title, recordList{Held: at.Held(), Zone: zone, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out})
 			})

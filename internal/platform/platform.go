@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -546,6 +547,16 @@ type Record struct {
 	// group of a record that is not one of the zone's custom records, the
 	// only ones its API changes (group). Empty elsewhere.
 	Meta map[string]any `json:"meta,omitempty" yaml:"meta,omitempty"`
+}
+
+// Shown is the value as tables and messages show it: with the priority in
+// front where the platform keeps it apart, "10 mail.example.com" for an MX
+// record.
+func (r Record) Shown() string {
+	if r.Priority == nil {
+		return r.Value
+	}
+	return strconv.Itoa(*r.Priority) + " " + r.Value
 }
 
 // UnmarshalJSON reads a record, accepting the "content" key polyctl 0.1.x

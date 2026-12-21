@@ -664,7 +664,7 @@ func (rt *Runtime) DeleteRecords(ctx context.Context, d RecordsDelete) (done boo
 		if db != nil {
 			_ = db.Delete(ctx, inventory.Set{Platform: d.Target.Platform, Profile: d.Target.Profile}, platform.ResDNSRecord, r.ID)
 		}
-		rt.Infof("deleted %s %s %s%s", r.Name, r.Type, r.Value, via)
+		rt.Infof("deleted %s %s %s%s", r.Name, r.Type, r.Shown(), via)
 	}
 	if len(failed) > 0 {
 		if len(d.Records) == 1 {

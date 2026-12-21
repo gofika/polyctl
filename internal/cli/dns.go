@@ -87,11 +87,7 @@ func recordGrid(recs []platform.Record, p platform.ID) output.Grid {
 	headers = append(headers, "ID")
 	g := output.Grid{Headers: headers, Empty: "no records", Optional: []string{"PROXIED"}}
 	for _, r := range recs {
-		value := r.Value
-		if r.Priority != nil {
-			value = fmt.Sprintf("%d %s", *r.Priority, r.Value)
-		}
-		row := []string{r.Name, r.Type, value, platform.TTLLabel(p, r)}
+		row := []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(p, r)}
 		if showProxied {
 			row = append(row, output.Str(r.Proxied))
 		}
@@ -301,7 +297,7 @@ Details: docs/commands.md#dns-add`,
 				return err
 			}
 			rememberRecord(cmd.Context(), rt, t, "", *out)
-			rt.Infof("created %s %s -> %s %s", out.Name, out.Type, out.Value, t.Via())
+			rt.Infof("created %s %s -> %s %s", out.Name, out.Type, out.Shown(), t.Via())
 			return rt.Render(dnsResult{Target: t, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out}, t.Platform)
 			})

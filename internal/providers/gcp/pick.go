@@ -510,18 +510,10 @@ func recordSetsOf(recs []platform.Record) []recordSet {
 	return out
 }
 
-// recordValue is a record value as shown: "10 mail.example.com" for MX.
-func recordValue(r platform.Record) string {
-	if r.Priority != nil {
-		return fmt.Sprintf("%d %s", *r.Priority, r.Value)
-	}
-	return r.Value
-}
-
 // recordSetLabel: "www.example.com  A  192.0.2.1  ttl 300  +1 more"; a set
 // without a TTL and with several values shows "-" in the TTL cell.
 func recordSetLabel(s recordSet) string {
-	v, more := recordValue(s.Records[0]), ""
+	v, more := s.Records[0].Shown(), ""
 	if n := len(s.Records); n > 1 {
 		more = fmt.Sprintf("+%d more", n-1)
 	}
@@ -562,7 +554,7 @@ func pickRecordToDelete(rt *app.Runtime, z *zoneRef, recs []platform.Record) (re
 			if r == nil {
 				return fmt.Sprintf("The whole set (%d values)", len(s.Records))
 			}
-			return "Only " + recordValue(*r)
+			return "Only " + r.Shown()
 		})
 	return s, one, err
 }

@@ -198,11 +198,7 @@ func domainKV(d *platform.Domain) output.Grid {
 func recordGrid(recs []platform.Record) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "ID"}, Empty: "no records"}
 	for _, r := range recs {
-		content := r.Value
-		if r.Priority != nil {
-			content = fmt.Sprintf("%d %s", *r.Priority, r.Value)
-		}
-		g.Rows = append(g.Rows, []string{r.Name, r.Type, content, platform.TTLLabel(platform.NameCom, r), r.ID})
+		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(platform.NameCom, r), r.ID})
 	}
 	return g
 }
@@ -737,7 +733,7 @@ are kept.`,
 				return err
 			}
 			warnInventory(rt, storeRecord(cmd.Context(), rt, p.Name, domain, out))
-			rt.Infof("created %s %s -> %s (id %s) %s", out.Name, out.Type, out.Value, out.ID, place.Via())
+			rt.Infof("created %s %s -> %s (id %s) %s", out.Name, out.Type, out.Shown(), out.ID, place.Via())
 			return rt.Render(recordsResult{Held: place.Held(), Domain: domain, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out})
 			})

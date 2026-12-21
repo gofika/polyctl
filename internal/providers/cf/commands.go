@@ -296,11 +296,7 @@ func zoneKV(z *platform.Zone) output.Grid {
 func recordGrid(recs []platform.Record) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "PROXIED", "ID"}, Empty: "no records", Optional: []string{"PROXIED"}}
 	for _, r := range recs {
-		content := r.Value
-		if r.Priority != nil {
-			content = fmt.Sprintf("%d %s", *r.Priority, r.Value)
-		}
-		g.Rows = append(g.Rows, []string{r.Name, r.Type, content, platform.TTLLabel(platform.Cloudflare, r), output.Str(r.Proxied), r.ID})
+		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(platform.Cloudflare, r), output.Str(r.Proxied), r.ID})
 	}
 	return g
 }
@@ -587,7 +583,7 @@ the name already has are kept.`,
 				return err
 			}
 			storeRecord(cmd.Context(), rt, profile, z, *out)
-			rt.Infof("created %s %s -> %s in zone %s %s", out.Name, out.Type, out.Value, z.Name, target.Via())
+			rt.Infof("created %s %s -> %s in zone %s %s", out.Name, out.Type, out.Shown(), z.Name, target.Via())
 			return rt.Render(recordsResult{Held: target.Held(), Zone: z, Records: []platform.Record{*out}}, func() output.Grid { return recordGrid([]platform.Record{*out}) })
 		},
 	}

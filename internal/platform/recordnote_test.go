@@ -29,3 +29,13 @@ func TestRecordUpdateNote(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordShown(t *testing.T) {
+	ten := 10
+	if got := (Record{Type: "MX", Value: "mail.example.com", Priority: &ten}).Shown(); got != "10 mail.example.com" {
+		t.Errorf("MX = %q", got)
+	}
+	if got := (Record{Type: "A", Value: "192.0.2.1"}).Shown(); got != "192.0.2.1" {
+		t.Errorf("A = %q", got)
+	}
+}

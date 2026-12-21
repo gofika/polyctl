@@ -478,11 +478,7 @@ type recordResult struct {
 func recordGrid(recs []platform.Record) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "ID"}, Empty: "no records"}
 	for _, r := range recs {
-		content := r.Value
-		if r.Priority != nil {
-			content = fmt.Sprintf("%d %s", *r.Priority, r.Value)
-		}
-		g.Rows = append(g.Rows, []string{r.Name, r.Type, content, platform.TTLLabel(platform.GCP, r), r.ID})
+		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(platform.GCP, r), r.ID})
 	}
 	return g
 }
@@ -710,7 +706,7 @@ and SPF values are quoted for you.`,
 			if err != nil {
 				return err
 			}
-			if err := rt.CompleteRecord(in, app.RecordPrompt{Platform: platform.GCP, Zone: z.Name, WholeSet: true, ValueOf: recordValue,
+			if err := rt.CompleteRecord(in, app.RecordPrompt{Platform: platform.GCP, Zone: z.Name, WholeSet: true, ValueOf: platform.Record.Shown,
 				Existing: func() ([]platform.Record, error) {
 					recs, _, err := cachedRecords(cmd.Context(), rt, profile, z)
 					return recs, err

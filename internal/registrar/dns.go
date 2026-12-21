@@ -40,11 +40,7 @@ type dnsResult struct {
 func (c *commands) recordGrid(recs []platform.Record) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "ID"}, Empty: "no records"}
 	for _, r := range recs {
-		content := r.Value
-		if r.Priority != nil {
-			content = fmt.Sprintf("%d %s", *r.Priority, r.Value)
-		}
-		g.Rows = append(g.Rows, []string{r.Name, r.Type, content, platform.TTLLabel(c.ID, r), r.ID})
+		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(c.ID, r), r.ID})
 	}
 	return g
 }
@@ -247,7 +243,7 @@ func (c *commands) dnsAddCmd() *cobra.Command {
 				return c.missing(err, "zone", w.zone, w.place)
 			}
 			c.refreshRecords(cmd.Context(), w.client, w.place.Profile, w.zone)
-			c.rt.Infof("added %s %s -> %s %s", out.Name, out.Type, out.Value, w.place.Via())
+			c.rt.Infof("added %s %s -> %s %s", out.Name, out.Type, out.Shown(), w.place.Via())
 			recs := []platform.Record{*out}
 			return c.rt.Render(dnsResult{Held: w.place.Held(), Zone: w.zone, Records: recs}, func() output.Grid { return c.recordGrid(recs) })
 		},

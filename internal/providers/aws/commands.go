@@ -282,10 +282,7 @@ type recordResult struct {
 func recordGrid(recs []platform.Record) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "SET", "ID"}, Empty: "no records", Optional: []string{"SET"}}
 	for _, r := range recs {
-		content := r.Value
-		if r.Priority != nil {
-			content = fmt.Sprintf("%d %s", *r.Priority, r.Value)
-		}
+		content := r.Shown()
 		if extraBool(r.Extra, "alias") {
 			content = "ALIAS " + content
 		}

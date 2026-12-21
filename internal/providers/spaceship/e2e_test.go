@@ -180,6 +180,20 @@ func TestDNSAddEveryType(t *testing.T) {
 	}
 }
 
+// The messages show an MX record with its priority, as the tables do.
+func TestMXMessagesShowThePriority(t *testing.T) {
+	e := newEnv(t)
+	for _, tree := range [][]string{{"dns"}, {"spaceship", "dns"}} {
+		word := map[int]string{1: "created", 2: "added"}[len(tree)]
+		if _, stderr := e.ok(append(tree, "add", "example.com", "@", "MX", "10 mail.example.com")...); !strings.Contains(stderr, word+" example.com MX -> 10 mail.example.com ") {
+			t.Errorf("%v add: %s", tree, stderr)
+		}
+		if _, stderr := e.ok(append(tree, "delete", "example.com", "@", "MX", "--yes")...); !strings.Contains(stderr, "deleted example.com MX 10 mail.example.com ") {
+			t.Errorf("%v delete: %s", tree, stderr)
+		}
+	}
+}
+
 // dns upsert makes the records of a name and type the values given: what is
 // there already stays, with its TTL.
 func TestDNSUpsert(t *testing.T) {
