@@ -34,6 +34,7 @@ function tabs(list, show) {
       t.setAttribute("aria-selected", t === tab);
       t.tabIndex = t === tab ? 0 : -1;
     }
+    if (byPerson) tab.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
     show(tab, all, byPerson);
   };
   list.addEventListener("click", (e) => {
@@ -52,7 +53,7 @@ function tabs(list, show) {
   return { all, select };
 }
 
-const panel = (tab) => document.getElementById(tab.getAttribute("aria-controls"));
+const panel = (tab) => document.getElementById(tab.dataset.panel);
 
 for (const box of document.querySelectorAll("[data-tabs]")) {
   const { all, select } = tabs(box.querySelector("[role=tablist]"), (tab, list) => {

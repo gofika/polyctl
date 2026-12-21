@@ -39,6 +39,7 @@ export function page({ texts: t, all, path, address, bare = false, title, descri
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 ${bare ? '<script src="/assets/chosen.js"></script>\n' : ""}<title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
 ${index ? `<link rel="canonical" href="${ORIGIN}${canonical}">` : '<meta name="robots" content="noindex">'}
@@ -89,5 +90,5 @@ ${body}
 
 /** A command with a button that copies it. */
 export function command(t, id, text) {
-  return `<div class="command"><code id="${id}">${esc(text)}</code><button type="button" class="copy" data-copy="${id}" data-done="${esc(t.copied)}" aria-label="${esc(`${t.copy}: ${text}`)}">${esc(t.copy)}</button></div>`;
+  return `<div class="command"><code id="${id}">${esc(text)}</code><button type="button" class="copy" data-copy="${id}" data-done="${esc(t.copied)}" aria-describedby="${id}">${esc(t.copy)}</button></div>`;
 }

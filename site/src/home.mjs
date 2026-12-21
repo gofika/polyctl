@@ -84,7 +84,7 @@ function demos(t) {
   return `<section class="switchboard" data-demos aria-label="${esc(t.demo_label)}">
 ${board(t, DEMOS[0])}
 <div class="questions" role="tablist" aria-label="${esc(t.demo_label)}" aria-orientation="vertical">
-${DEMOS.map((d, i) => `<button type="button" role="tab" id="ask-${d.key}" aria-controls="answer-${d.key}" aria-selected="${i === 0}"${i ? ' tabindex="-1"' : ""} data-hits="${d.hits.join(" ")}">${esc(t[`demo_${d.key}`])}</button>`).join("\n")}
+${DEMOS.map((d, i) => `<button type="button" role="tab" id="ask-${d.key}" data-panel="answer-${d.key}" aria-selected="${i === 0}"${i ? ' tabindex="-1"' : ""} data-hits="${d.hits.join(" ")}">${esc(t[`demo_${d.key}`])}</button>`).join("\n")}
 </div>
 <div class="terminal">
 ${DEMOS.map(
@@ -107,7 +107,7 @@ function install(t) {
   ];
   return `<div class="install" id="install" data-tabs>
 <div class="tabs" role="tablist" aria-label="${esc(t.install_label)}">
-${ways.map(([id, name], i) => `<button type="button" role="tab" id="way-${id}" aria-controls="with-${id}" aria-selected="${i === 0}"${i ? ' tabindex="-1"' : ""}>${esc(name)}</button>`).join("\n")}
+${ways.map(([id, name], i) => `<button type="button" role="tab" id="way-${id}" data-panel="with-${id}" aria-selected="${i === 0}"${i ? ' tabindex="-1"' : ""}>${esc(name)}</button>`).join("\n")}
 </div>
 ${ways.map(([id, , text], i) => `<div role="tabpanel" id="with-${id}" aria-labelledby="way-${id}"${i ? " hidden" : ""}>${command(t, `install-${id}`, text)}</div>`).join("\n")}
 <p class="aside">${prose(t.install_note)}</p>
