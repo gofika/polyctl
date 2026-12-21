@@ -1,84 +1,6 @@
-// The home page: the question people come with, answered on a board of accounts.
+// The home page: what the tool is, shown on a board of accounts that five examples light up.
+import { answer, board, DEMOS } from "./demos.mjs";
 import { command, esc, heading, page, prose } from "./html.mjs";
-
-const PLATFORMS = [
-  ["cf", "Cloudflare"],
-  ["aws", "AWS"],
-  ["gcp", "Google Cloud"],
-  ["aliyun", ""], // Named in the language of the page.
-  ["namecom", "name.com"],
-  ["godaddy", "GoDaddy"],
-  ["spaceship", "Spaceship"],
-];
-
-// The example accounts: a profile holds one account per platform.
-const PROFILES = {
-  default: ["cf", "aws", "gcp", "namecom"],
-  acme: ["cf", "aws", "spaceship"],
-  studio: ["gcp", "aliyun", "godaddy"],
-};
-
-// What polyctl prints for each example, in the form the commands print it.
-const DEMOS = [
-  {
-    key: "which",
-    hits: ["acme/cf", "acme/spaceship"],
-    command: "polyctl domain which example.com",
-    output: `2 owners of example.com
-DOMAIN       KIND    PROFILE  PLATFORM   ACCOUNT       RESOURCE ID                       INDEXED
-example.com  zone    acme     cf         Acme          9a1f3c5e7b2d4f6081a3c5e7f9b1d3f5  2026-12-21 09:12
-example.com  domain  acme     spaceship  key 7qf2kd9x  example.com                       2026-12-21 09:12`,
-  },
-  {
-    key: "find",
-    hits: ["studio/gcp"],
-    command: "polyctl find 203.0.113.10",
-    output: `PLATFORM  PROFILE  TYPE           NAME      REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
-gcp       studio   instance       web-1     asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
-gcp       studio   load_balancer  fr-web-1  asia-east1    -           203.0.113.10  -        -
-matched 2 resource(s) (local inventory, synced 4m ago)`,
-  },
-  {
-    key: "ensure",
-    hits: ["acme/cf"],
-    command: "polyctl dns ensure example.com api A 203.0.113.10",
-    output: `zone example.com via cf/acme, account Acme
-RESOURCE          ACTION   DETAIL
-dns-record/api/A  created  203.0.113.10 ttl=auto proxied=false`,
-  },
-  {
-    key: "list",
-    hits: ["default/aws", "default/namecom", "acme/cf", "acme/spaceship", "studio/aliyun", "studio/godaddy"],
-    command: "polyctl domain list",
-    output: `DOMAIN       KIND    PROFILE  PLATFORM   ACCOUNT         RESOURCE ID
-example.com  zone    acme     cf         Acme            9a1f3c5e7b2d4f6081a3c5e7f9b1d3f5
-example.com  domain  acme     spaceship  key 7qf2kd9x    example.com
-example.net  zone    default  aws        123456789012    Z08412763KX5T2QWJ9NB
-example.net  domain  default  namecom    example-user    example.net
-example.org  zone    studio   aliyun     1234567890123   3c5e7f9b1d3f59a1f3c5e7b2d4f6081a
-example.org  domain  studio   godaddy    token 1a2b3c4d  example.org`,
-  },
-];
-
-function board(t, demo) {
-  const names = Object.keys(PROFILES);
-  const lit = new Set(demo.hits);
-  // The rows a column is lit from: its wire runs from the socket down to the terminal.
-  const from = (platform) => names.findIndex((n) => lit.has(`${n}/${platform}`)) + 1;
-  return `<div class="board" role="img" aria-label="${esc(t.board_label)}">
-${PLATFORMS.map(([id, name], i) => `<span class="platform c${i + 1}">${esc(name || t[id])}</span><span class="wire c${i + 1}" data-platform="${id}" data-from="${from(id)}"></span>`).join("\n")}
-${names
-  .map(
-    (name, r) => `<span class="profile r${r + 1}">${name}</span>
-${PLATFORMS.map(([id], i) =>
-  PROFILES[name].includes(id)
-    ? `<svg class="socket r${r + 1} c${i + 1}" viewBox="0 0 304 348" data-account="${name}/${id}"${lit.has(`${name}/${id}`) ? " data-lit" : ""}><path class="shell" d="M152 16.500 288 95.200v157.600L152 331.500 16 252.800V95.200z"/><path class="sign" d="m90 117.100 56.900 56.900-56.900 56.900-8.900-8.900 47.500-48-47.500-48z"/><rect class="sign" x="152" y="210" width="78" height="28" rx="5"/></svg>`
-    : `<span class="vacant r${r + 1} c${i + 1}"></span>`,
-).join("")}`,
-  )
-  .join("\n")}
-</div>`;
-}
 
 function demos(t) {
   return `<section class="switchboard" data-demos aria-label="${esc(t.demo_label)}">
@@ -89,8 +11,7 @@ ${DEMOS.map((d, i) => `<button type="button" role="tab" id="ask-${d.key}" data-p
 <div class="terminal">
 ${DEMOS.map(
   (d, i) => `<div class="answer" role="tabpanel" id="answer-${d.key}" aria-labelledby="ask-${d.key}" tabindex="0"${i ? " inert" : ""}>
-<p class="line"><span class="prompt" aria-hidden="true">$</span> <code>${esc(d.command)}</code></p>
-<pre>${esc(d.output)}</pre>
+${answer(d)}
 </div>`,
 ).join("\n")}
 </div>
@@ -218,8 +139,8 @@ ${install(t)}
 </div>
 ${demos(t)}
 </div>
-${why(t)}
 ${coverage(t)}
+${why(t)}
 ${safety(t)}
 ${automation(t)}
 ${start(t)}

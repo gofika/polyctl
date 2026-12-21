@@ -122,7 +122,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .intro { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 2rem clamp(2rem, 5vw, 5rem); align-items: start; }
 .hero h1 { font-size: clamp(2.5rem, 1.5rem + 3.6vw, 4.25rem); letter-spacing: -0.022em; line-height: 1.04; }
-[lang|="zh"] .hero h1 { font-size: clamp(2.2rem, 1.2rem + 3.6vw, 3.9rem); line-height: 1.12; }
+[lang|="zh"] .hero h1 { font-size: clamp(2.2rem, 1rem + 4.6vw, 5.25rem); line-height: 1.12; }
 .hero .lead { color: #d2e0ee; font-size: 1.125rem; }
 .aside { color: #9cb7d1; font-size: 0.9375rem; }
 
@@ -184,7 +184,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .vacant { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: #2b4a73; }
 
 .questions { grid-column: 1; display: flex; flex-direction: column; justify-content: center; gap: 0.15rem; padding-inline-end: 1.5rem; }
-.questions button { display: grid; grid-template-columns: 0.75rem 1fr; column-gap: 0.6rem; align-items: baseline; text-align: start; background: none; border: 0; padding: 0.55rem 0; line-height: 1.3; color: #b4c9dd; }
+.questions button { display: grid; grid-template-columns: 0.75rem 1fr; column-gap: 0.6rem; align-items: baseline; text-align: start; text-wrap: balance; background: none; border: 0; padding: 0.55rem 0; line-height: 1.3; color: #b4c9dd; }
 .questions button:hover { color: #fff; }
 .questions button[aria-selected="true"] { color: #fff; }
 .questions button::before { content: ""; justify-self: center; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: #456a99; translate: 0 -0.08em; }
@@ -284,6 +284,7 @@ body:has(.hint) .foot { padding-bottom: 6rem; }
 .prose :not(pre) > code { font-size: 0.9em; background: var(--band); border-radius: 3px; padding: 0.08em 0.3em; }
 .prose a > code { background: none; padding: 0; }
 .prose pre { background: var(--navy-deep); color: #e3edf6; color-scheme: dark; border-radius: 6px; padding: 1rem 1.2rem; overflow-x: auto; font-size: 0.875rem; line-height: 1.6; scrollbar-width: thin; }
+.prose img { display: block; max-width: 100%; height: auto; }
 .comment { color: #8fb0cf; }
 .anchor { color: var(--quiet); text-decoration: none; opacity: 0; font-weight: 400; }
 :is(h2, h3, h4):hover > .anchor, .anchor:focus-visible { opacity: 1; }
