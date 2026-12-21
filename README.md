@@ -1,29 +1,20 @@
 # polyctl
 
-You bought the domain at GoDaddy, its DNS is on Cloudflare, the server runs on AWS, and the next project has a whole other set of logins. `polyctl` is one CLI for all of those accounts. Give it a domain, an IP address or a server name, and it finds the account that holds it and does the work there.
+**The Swiss Army knife for cloud and domains.**
 
-```text
-$ polyctl find 203.0.113.10
-PLATFORM  PROFILE  TYPE           NAME      REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
-gcp       studio   instance       web-1     asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
-gcp       studio   load_balancer  fr-web-1  asia-east1    -           203.0.113.10  -        -
-matched 2 resource(s) (local inventory, synced 4m ago)
+`polyctl` is one command-line tool for your accounts at AWS, Google Cloud, Alibaba Cloud, Cloudflare, name.com, GoDaddy and Spaceship. Log in to each once, and manage domains, DNS, servers, firewalls, load balancers and certificates from the same terminal. You don't have to remember which account holds a domain: name it and `polyctl` finds it.
 
-$ polyctl dns ensure example.com api A 203.0.113.10
-zone example.com via cf/acme, account Acme
-RESOURCE          ACTION   DETAIL
-dns-record/api/A  created  203.0.113.10 ttl=auto proxied=false
-```
+![polyctl domain list prints the domains of six accounts on six platforms as one table; the account and the platform of each are in its row](docs/images/overview.png)
 
-It works with AWS, Google Cloud, Alibaba Cloud, Cloudflare, name.com, GoDaddy and Spaceship.
+Website: [polyctl.top](https://polyctl.top). [Install](#install) it with Homebrew, Scoop or a script.
 
-## What it is for
+## What it does
 
 | You want to | Command |
 | --- | --- |
+| see every domain you have | `polyctl domain list` |
 | know which account holds a domain | `polyctl domain which example.com` |
 | know which server an IP address belongs to | `polyctl find 203.0.113.10` |
-| see every domain you have | `polyctl domain list` |
 | point a name somewhere else | `polyctl dns ensure example.com api A 203.0.113.10` |
 | send a domain to other nameservers | `polyctl domain ns set example.com ns1.example.net ns2.example.net` |
 | get a Let's Encrypt certificate, or renew it when it is due | `polyctl cert ensure example.com` |
@@ -32,7 +23,37 @@ It works with AWS, Google Cloud, Alibaba Cloud, Cloudflare, name.com, GoDaddy an
 
 `dns`, `domain`, `cert` and `find` are the same on every platform. Firewalls, load balancers, disks, RDS, CloudFront, Cloudflare cache and redirect rules and the rest have commands under the platform they belong to (`polyctl aws`, `polyctl cf`, ...), with the names that platform uses.
 
-A few things to know before you point it at production:
+### An alert names an IP address. Which server is it?
+
+![polyctl find 203.0.113.10 shows the Google Cloud server web-1 and the load balancer in front of it](docs/images/find.png)
+
+`find` also takes a DNS name, and the name or the ID of a resource.
+
+### Move a name to a new server
+
+![polyctl dns ensure with --dry-run shows that the record would go from 203.0.113.4 to 203.0.113.10; without it, the record is updated](docs/images/dns-ensure.png)
+
+`dns ensure` changes only what differs, so running it again does no harm. The line is the same whether the zone is on Cloudflare, Route 53, Cloud DNS or at a registrar.
+
+### The same domain is in two accounts
+
+![polyctl dns list example.net asks which of two AWS accounts that both hold the zone to use](docs/images/choose-account.png)
+
+On a terminal you choose. In a script `polyctl` lists the candidates and exits with code 5; `--profile` or `--platform` picks one.
+
+### Your IP address changed and SSH won't connect
+
+![polyctl aws ec2 instance access web-1 replaces the security group rule for the old IP address with one for the new](docs/images/access.png)
+
+`instance access` lets in the address you have now and takes out the one you had before. EC2, Compute Engine and ECS all have it.
+
+### A certificate is about to expire
+
+![polyctl cert ensure example.org renews the certificate for example.org and its wildcard, valid until March 2027](docs/images/cert.png)
+
+It proves the domain is yours with a DNS record in the account that hosts it. Run it every night: it does nothing until the certificate is due.
+
+## Before you point it at production
 
 - Every command that changes DNS or a cloud resource takes `--dry-run`. Deleting a server or several records at once needs a confirmation; in a script it fails unless you pass `--yes`. [All confirmations](docs/interactive.md#confirmations)
 - When two accounts hold the same domain, polyctl shows both and lets you choose. A script gets exit code 5. [Routing rules](docs/commands.md#routing-rules)
@@ -68,23 +89,23 @@ Upgrade with `scoop update polyctl`.
 
 ```sh
 # macOS, Linux: installs into ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/gofika/polyctl/main/install.sh | sh
+curl -fsSL https://polyctl.top/install.sh | sh
 ```
 
 ```powershell
 # Windows: installs into %LOCALAPPDATA%\polyctl\bin and adds it to your user PATH
-irm https://raw.githubusercontent.com/gofika/polyctl/main/install.ps1 | iex
+irm https://polyctl.top/install.ps1 | iex
 ```
 
 The scripts verify the SHA-256 checksum of the download. Run the same command again to upgrade.
 
 | Variable | Effect |
 | --- | --- |
-| `POLYCTL_VERSION` | Install this version (for example `0.1.2`) instead of the latest release. |
+| `POLYCTL_VERSION` | Install this version (for example `0.14.0`) instead of the latest release. |
 | `POLYCTL_INSTALL_DIR` | Install the binary into this directory. |
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gofika/polyctl/main/install.sh | POLYCTL_VERSION=0.1.2 POLYCTL_INSTALL_DIR="$HOME/bin" sh
+curl -fsSL https://polyctl.top/install.sh | POLYCTL_VERSION=0.14.0 POLYCTL_INSTALL_DIR="$HOME/bin" sh
 ```
 
 ### Manual download
@@ -115,6 +136,10 @@ polyctl completion powershell | Out-String | Invoke-Expression
 Completion knows your profiles (`--profile`, `auth rename`), platform names (`auth login`, `auth logout`, `--platform`) and the indexed domains (the `<domain>` argument of `dns`, `domain` and `cert`). A bad setting (an unknown `POLYCTL_OUTPUT`, a broken `config.yaml`) does not break it: the script is still printed, and only the candidates read from the configuration are left out.
 
 ## Quick start
+
+`polyctl auth login` asks for the platform, then for the way to log in. Where the platform offers it, approving the login in the browser is the quickest.
+
+![polyctl auth login aws lists four ways to log in, with how many accounts each covers and when it expires](docs/images/login.png)
 
 ```sh
 # 1. Log in (secrets go to the keyring). The first login creates the profile

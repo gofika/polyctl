@@ -1,17 +1,23 @@
 // Draws the pictures made from the logo: public/favicon.ico (16, 32 and 48
 // pixels), public/apple-touch-icon.png and public/assets/share.png, the picture
-// of a shared link. Run it after a change of the logo or of the claim:
+// of a shared link; and the pictures of README.md, docs/images/*.png, from the
+// examples of the home page (src/demos.mjs). Run it after a change of the logo,
+// of the claim, of an example or of the stylesheet:
 //
 //     npm run pictures
 //
 // Needs the full Chromium of Playwright: npx playwright install chromium --no-shell
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, extname, join } from "node:path";
 import { chromium } from "playwright";
+import { answer, board, DEMOS } from "./src/demos.mjs";
+import { esc, ORIGIN } from "./src/html.mjs";
 
 const PUBLIC = join(import.meta.dirname, "public");
+const IMAGES = join(dirname(import.meta.dirname), "docs/images");
 const font = readFileSync(join(PUBLIC, "assets/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2")).toString("base64");
-const claim = JSON.parse(readFileSync(join(import.meta.dirname, "content/en.json"), "utf8")).h1;
+const english = JSON.parse(readFileSync(join(import.meta.dirname, "content/en.json"), "utf8"));
+const claim = english.h1;
 
 // Tab size: the same picture, larger in its square and with thicker lines.
 const small = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0e264a"/><path d="M16 3.200 27.100 9.600v12.800L16 28.800 4.900 22.400V9.600z" fill="none" stroke="#17cbf4" stroke-width="2.800" stroke-linejoin="round"/><path d="m10.700 11.700 4.300 4.300-4.300 4.300" fill="none" stroke="#fff" stroke-width="2.900" stroke-linejoin="round" stroke-linecap="round"/><path d="M16.900 20.600h4.600" stroke="#17cbf4" stroke-width="2.800" stroke-linecap="round"/></svg>`;
@@ -81,4 +87,60 @@ h1{text-wrap:balance;font-size:84px;line-height:1.04;font-weight:640;letter-spac
     630,
   ),
 );
+
+// The pictures of README.md: a terminal of the home page, twice as fine as it is
+// wide on GitHub.
+const demo = (key) => DEMOS.find((d) => d.key === key);
+/** A question of polyctl on a terminal; the first option is under the cursor. */
+const question = ({ command, title, options }) => `<p class="line"><span class="prompt">$</span> <code>${esc(command)}</code></p>
+<pre class="ask"><b>${esc(title)}</b>
+${options.map((o, i) => (i ? `  ${esc(o)}` : `<i>&gt;</i> <em>${esc(o)}</em>`)).join("\n")}</pre>
+<pre class="keys">enter confirm • esc cancel • ↑/↓ move • / filter</pre>`;
+const pictures = {
+  overview: `<div class="switchboard">${board(english, demo("list"))}<div class="terminal"><div class="answer">${answer(demo("list"))}</div></div></div>`,
+  find: answer(demo("find")),
+  "dns-ensure":
+    answer({ command: `${demo("ensure").command} --dry-run`, output: demo("ensure").output.replace("ACTION ", "ACTION      ").replace("updated ", "would update ") }) + answer(demo("ensure")),
+  "choose-account": question({
+    command: "polyctl dns list example.net",
+    title: 'Ambiguous owner of zone "example.net"; use which one?',
+    options: ["aws/default  account 123456789012  zone  example.net  id Z08412763KX5T2QWJ9NB", "aws/acme     account 210987654321  zone  example.net  id Z01957382MB6R4YHD1PC"],
+  }),
+  access: answer(demo("access")),
+  cert: answer(demo("cert")),
+  login: question({
+    command: "polyctl auth login aws",
+    title: "How do you want to log in?",
+    options: [
+      "Sign in to the AWS console, then create an access key  one account, no expiry",
+      "Sign in to the AWS console in the browser              one account, ends with the sign-in session",
+      "Enter an access key                                    one account",
+      "Use a profile of ~/.aws/config                         every account the ~/.aws profiles reach",
+    ],
+  }),
+};
+const types = { ".css": "text/css", ".woff2": "font/woff2" };
+const terminal = await browser.newPage({ viewport: { width: 940, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark", reducedMotion: "reduce" });
+await terminal.route("**/*", (route) => {
+  const { pathname } = new URL(route.request().url());
+  return pathname === "/" ? route.fulfill({ contentType: "text/html", body: "<!DOCTYPE html><title>pictures</title>" }) : route.fulfill({ contentType: types[extname(pathname)], body: readFileSync(join(PUBLIC, pathname)) });
+});
+mkdirSync(IMAGES, { recursive: true });
+for (const [name, html] of Object.entries(pictures)) {
+  await terminal.goto(`${ORIGIN}/`);
+  await terminal.setContent(`<!DOCTYPE html><html lang="en"><link rel="stylesheet" href="${ORIGIN}/assets/site.css">
+<style>body{background:none;color-scheme:dark}
+.picture{border:1px solid #24395a;border-radius:8px;overflow:hidden;color:#fff}
+.picture.board-on-top{background:var(--navy);padding:1.5rem 1.5rem 1.6rem}
+.switchboard{margin:0}.board{--label:7rem}.switchboard .terminal{grid-column:1/-1}
+.picture>.terminal{border-radius:0}
+.answer{padding-block:1.25rem 1.4rem;overflow:hidden}.answer pre+.line{margin-top:1.5rem}
+.ask{border-left:3px solid #3b5c86;padding-left:.8rem}.ask b{color:#fff}.ask i{font-style:normal;color:#f780e2}.ask em{font-style:normal;color:#2fd6a3}
+.keys{margin-top:1rem;color:#9cb7d1!important}</style>
+<div class="picture${name === "overview" ? " board-on-top" : ""}">${name === "overview" ? html : `<div class="terminal"><div class="answer">${html}</div></div>`}</div>`);
+  await terminal.evaluate(() => document.fonts.ready);
+  const cut = await terminal.evaluate(() => [...document.querySelectorAll(".answer")].some((a) => a.scrollWidth > a.clientWidth));
+  if (cut) throw new Error(`${name}: a line is wider than the picture`);
+  await terminal.locator(".picture").screenshot({ path: join(IMAGES, `${name}.png`), omitBackground: true });
+}
 await browser.close();

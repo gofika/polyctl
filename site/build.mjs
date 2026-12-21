@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
-import { docs } from "./src/docs.mjs";
+import { docs, IMAGES } from "./src/docs.mjs";
 import { home, missing, privacy } from "./src/home.mjs";
 import { LANGUAGES, ORIGIN } from "./src/html.mjs";
 
@@ -42,6 +42,7 @@ const pages = new Map([
 
 rmSync(OUT, { recursive: true, force: true });
 cpSync(join(SITE, "public"), OUT, { recursive: true, filter: (path) => !JUNK.test(basename(path)) });
+cpSync(join(REPOSITORY, IMAGES), join(OUT, "assets", "docs"), { recursive: true, filter: (path) => !JUNK.test(basename(path)) });
 for (const name of ["install.sh", "install.ps1"]) cpSync(join(REPOSITORY, name), join(OUT, name));
 const write = (file, text) => {
   mkdirSync(dirname(join(OUT, file)), { recursive: true });
