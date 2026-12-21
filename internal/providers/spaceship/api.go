@@ -203,11 +203,17 @@ func wrapErr(err error, what, scope string) error {
 	}
 	ae := &apiError{What: what, Status: he.Status, Code: he.Header.Get("spaceship-error-code"), Scope: scope}
 	var body struct {
-		Detail string          `json:"detail"`
-		Data   []apiErrorField `json:"data"`
+		Detail string `json:"detail"`
+		// Data lists the fields that are wrong; of an error that is about
+		// none it is an empty object.
+		Data json.RawMessage `json:"data"`
 	}
 	if json.Unmarshal([]byte(he.Body), &body) == nil {
-		ae.Detail, ae.Fields = strings.TrimSuffix(body.Detail, "."), body.Data
+		ae.Detail = strings.TrimSuffix(body.Detail, ".")
+		var fields []apiErrorField
+		if json.Unmarshal(body.Data, &fields) == nil {
+			ae.Fields = fields
+		}
 	}
 	return ae
 }

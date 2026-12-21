@@ -129,8 +129,10 @@ func TestErrors(t *testing.T) {
 	}{
 		{"a wrong secret", func() error { _, err := bad.Verify(ctx); return err }, platform.ErrUnauthorized, "application.auth.unauthorized",
 			"spaceship: list domains: HTTP 401: Unauthorized"},
-		{"an unknown domain", func() error { _, err := c.GetDomain(ctx, "gone.example"); return err }, platform.ErrNotFound, "business.domain.notFound",
-			"spaceship: get domain gone.example: HTTP 404: Domain not found"},
+		{"an unknown domain", func() error { _, err := c.GetDomain(ctx, "gone.example"); return err }, platform.ErrNotFound, "business.notFound.userDomainNotFound",
+			"spaceship: get domain gone.example: HTTP 404: Domain 'gone.example' not found for User 'user1'"},
+		{"the records of an unknown domain", func() error { _, err := c.ListRecords(ctx, "gone.example"); return err }, platform.ErrNotFound, "business.notFound",
+			"spaceship: list the records of gone.example: HTTP 404: SOA record for domain gone.example not found"},
 		{"a refused record", func() error {
 			return c.api.putRecords(ctx, "example.com", []apiRecord{{Type: "A", Name: "www", TTL: 30, Fields: map[string]string{"address": "203.0.113.1"}}}, false)
 		}, nil, "business.validation", "spaceship: write records of example.com: HTTP 422: Validation failed; items[0]: ttl must be between 60 and 3600"},

@@ -195,7 +195,10 @@ func answer(w http.ResponseWriter, status int, v any) {
 // problem answers with an error of the API. fields are pairs of a field and
 // what is wrong with it.
 func problem(w http.ResponseWriter, status int, code, detail string, fields ...string) {
-	body := object{"detail": detail}
+	body := object{"detail": detail, "data": object{}}
+	if status == http.StatusUnauthorized {
+		delete(body, "data")
+	}
 	if len(fields) > 0 {
 		var data []object
 		for i := 0; i+1 < len(fields); i += 2 {
@@ -395,7 +398,7 @@ func (f *fakeSpaceship) pricing(w http.ResponseWriter, body any) {
 func (f *fakeSpaceship) domain(w http.ResponseWriter, name, setting string, body any) {
 	d, ok := f.domains[name]
 	if !ok {
-		problem(w, http.StatusNotFound, "business.domain.notFound", "Domain not found.")
+		problem(w, http.StatusNotFound, "business.notFound.userDomainNotFound", fmt.Sprintf("Domain '%s' not found for User 'user1'", name))
 		return
 	}
 	if setting == "" {
@@ -543,7 +546,7 @@ func conflict(have []object, r object) string {
 // zone answers the requests about the records of a domain.
 func (f *fakeSpaceship) zone(w http.ResponseWriter, r *http.Request, name string, body any) {
 	if f.domains[name] == nil {
-		problem(w, http.StatusNotFound, "business.domain.notFound", "Domain not found.")
+		problem(w, http.StatusNotFound, "business.notFound", "SOA record for domain "+name+" not found.")
 		return
 	}
 	var items []any
