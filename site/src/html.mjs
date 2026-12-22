@@ -63,7 +63,7 @@ ${alternates}
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${ORIGIN}${canonical}">
-<meta property="og:image" content="${ORIGIN}/assets/share.png">
+<meta property="og:image" content="${ORIGIN}/assets/share-${t.code}.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">

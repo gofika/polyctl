@@ -24,7 +24,7 @@ npm run deploy    # build and put it on https://polyctl.top
 | `src/client/` | The scripts of the pages. |
 | `public/` | Files published as they are: stylesheet, fonts, icons, headers. |
 | `build.mjs` | Writes `dist/`. Fails on a missing text, a link that leads nowhere, a missing file and a character the fonts do not have. |
-| `pictures.mjs` | Draws `favicon.ico`, `apple-touch-icon.png` and `share.png` from the logo, and the pictures of the repository's `README.md` (`docs/images/`) from the examples (`npm run pictures`, needs `npx playwright install chromium --no-shell`). |
+| `pictures.mjs` | Draws `favicon.ico` and `apple-touch-icon.png` from the logo, the picture for shared links in each language (`share-<code>.png`) from the texts of the home page, and the pictures of the repository's `README.md` (`docs/images/`) from the examples (`npm run pictures`, needs `npx playwright install chromium --no-shell`). |
 | `fonts.py` | Makes the fonts for the languages Atkinson Hyperlegible has no letters for, with only the characters the texts use, and writes `src/fonts.css` and `content/characters.json` (`uv run --script fonts.py`). Run it when a text gets a new character; `build.mjs` fails and says so when it is needed. |
 
 ## Languages
