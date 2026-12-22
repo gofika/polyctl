@@ -10,7 +10,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { chromium } from "playwright";
-import { answer, board, DEMOS } from "./src/demos.mjs";
+import { answer, board, CHOICE, demo, DRY_RUN, question } from "./src/demos.mjs";
 import { esc, heading, LANGUAGES, ORIGIN } from "./src/html.mjs";
 
 const PUBLIC = join(import.meta.dirname, "public");
@@ -113,25 +113,16 @@ h1{font-size:84px;line-height:1.08;letter-spacing:-.022em}:lang(zh) h1,:lang(ja)
 
 // The pictures of README.md: a terminal of the home page, twice as fine as it is
 // wide on GitHub.
-const demo = (key) => DEMOS.find((d) => d.key === key);
-/** A question of polyctl on a terminal; the first option is under the cursor. */
-const question = ({ command, title, options }) => `<p class="line"><span class="prompt">$</span> <code>${esc(command)}</code></p>
-<pre class="ask"><b>${esc(title)}</b>
-${options.map((o, i) => (i ? `  ${esc(o)}` : `<i>&gt;</i> <em>${esc(o)}</em>`)).join("\n")}</pre>
+const asked = (what) => `${question(what)}
 <pre class="keys">enter confirm • esc cancel • ↑/↓ move • / filter</pre>`;
 const pictures = {
   overview: `<div class="switchboard">${board(english, demo("list"))}<div class="terminal"><div class="answer">${answer(demo("list"))}</div></div></div>`,
   find: answer(demo("find")),
-  "dns-ensure":
-    answer({ command: `${demo("ensure").command} --dry-run`, output: demo("ensure").output.replace("ACTION ", "ACTION      ").replace("updated ", "would update ") }) + answer(demo("ensure")),
-  "choose-account": question({
-    command: "polyctl dns list example.net",
-    title: 'Ambiguous owner of zone "example.net"; use which one?',
-    options: ["aws/default  account 123456789012  zone  example.net  id Z08412763KX5T2QWJ9NB", "aws/acme     account 210987654321  zone  example.net  id Z01957382MB6R4YHD1PC"],
-  }),
+  "dns-ensure": answer(DRY_RUN) + answer(demo("ensure")),
+  "choose-account": asked(CHOICE),
   access: answer(demo("access")),
   cert: answer(demo("cert")),
-  login: question({
+  login: asked({
     command: "polyctl auth login aws",
     title: "How do you want to log in?",
     options: [

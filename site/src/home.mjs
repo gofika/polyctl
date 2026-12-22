@@ -1,5 +1,5 @@
 // The home page: what the tool is, shown on a board of accounts that five examples light up.
-import { answer, board, DEMOS } from "./demos.mjs";
+import { answer, board, CHOICE, DEMOS, DRY_RUN, PLATFORMS, question } from "./demos.mjs";
 import { command, esc, heading, page, prose } from "./html.mjs";
 
 function demos(t) {
@@ -35,31 +35,37 @@ ${ways.map(([id, , text], i) => `<div role="tabpanel" id="with-${id}" aria-label
 </div>`;
 }
 
-function coverage(t) {
-  const columns = ["AWS", "Google Cloud", t.aliyun, "Cloudflare", t.cover_registrars];
-  const rows = [
-    [t.cover_dns, "Route 53", "Cloud DNS", t.aliyun_dns, t.cell_hosted, t.cell_hosted],
-    [t.cover_domains, t.cell_registrar_ns, "", t.cell_registrar_ns, "", t.cell_registrar_full],
-    [t.cover_servers, "EC2", "Compute Engine", "ECS", "", ""],
-    [t.cover_firewalls, t.cell_sg, t.cell_fw, t.cell_sg, "", ""],
-    [t.cover_lb, "ELB v2", "Cloud Load Balancing", "ALB", "", ""],
-    [t.cover_certs, "ACM", t.cover_certs_gcp, "CAS", "", ""],
-    [t.cover_disks, "EBS", "Persistent Disk", "", "", ""],
-    [t.cover_ips, "", t.cover_ips_gcp, "EIP", "", ""],
-    [t.cover_db, "RDS", "", "", "", ""],
-    [t.cover_cdn, "CloudFront", "", "", t.cell_cf_cdn, ""],
-  ];
+// The kinds of work, each with a command and the platforms that have it. The
+// first four are the same command on all of them.
+const WORK = [
+  ["find", "polyctl find 203.0.113.10"],
+  ["dns", "polyctl dns ensure example.com api A 203.0.113.10"],
+  ["cert", "polyctl cert ensure example.com"],
+  ["ns", "polyctl domain ns set example.com ns1.example.net ns2.example.net", "aws", "aliyun", "namecom", "godaddy", "spaceship"],
+  ["server", "polyctl aws ec2 instance create web-1", "aws", "gcp", "aliyun"],
+  ["lb", "polyctl gcp compute load-balancer ensure web-1 --protocol http", "aws", "gcp", "aliyun"],
+  ["snapshot", "polyctl gcp compute snapshot create --disk web-1", "aws", "gcp"],
+  ["cdn", "polyctl cf cache purge example.com --everything", "cf", "aws"],
+];
+const PLUG = '<svg class="plug" viewBox="0 0 304 348"><path d="M152 16.500 288 95.200v157.600L152 331.500 16 252.800V95.200z"/></svg>';
+
+function coverage(t, bare) {
+  const names = PLATFORMS.map(([id, name]) => [id, name || t[id]]);
+  const comma = /^(zh|ja)/.test(t.lang) ? "、" : ", ";
+  // The plugs are for the eye: the names of the platforms are beside each command, and all a phone shows.
   return `<section class="cover" aria-labelledby="cover">
 <h2 id="cover">${heading(t.cover_h2)}</h2>
 <p class="lead">${prose(t.cover_lead)}</p>
-<div class="scroll" role="group" aria-labelledby="cover" tabindex="0">
-<table>
-<thead><tr><th scope="col">${esc(t.cover_resource)}</th>${columns.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead>
-<tbody>
-${rows.map(([name, ...cells]) => `<tr><th scope="row">${esc(name)}</th>${cells.map((c) => (c ? `<td>${esc(c)}</td>` : `<td class="none"><span class="hidden">${esc(t.cover_none)}</span></td>`)).join("")}</tr>`).join("\n")}
-</tbody>
-</table>
-</div>
+<div class="work head" aria-hidden="true"><span></span>${names.map(([, name]) => `<span>${esc(name)}</span>`).join("")}</div>
+<ul>
+${WORK.map(([key, text, ...only]) => {
+  const has = names.filter(([id]) => !only.length || only.includes(id));
+  return `<li class="work"><div><h3>${esc(t[`do_${key}`])}</h3>
+<p><code>${esc(text).replace(/\S*-\S*/g, '<span class="whole">$&</span>')}</code></p>
+<p class="on">${esc(only.length ? has.map(([, name]) => name).join(comma) : t.cover_all)}</p></div>${names.map((name) => `<span aria-hidden="true">${has.includes(name) ? PLUG : '<span class="vacant"></span>'}</span>`).join("")}</li>`;
+}).join("\n")}
+</ul>
+<p class="more">${prose(t.cover_more)} <a href="${bare ? "/" : `/${t.code}/`}docs/commands/#what-each-platform-has">${esc(t.cover_link)}</a></p>
 </section>`;
 }
 
@@ -86,11 +92,14 @@ function why(t) {
 }
 
 function safety(t) {
-  return `<section class="beside" aria-labelledby="safe">
+  const terminal = (label, html) => `<div class="terminal"><div class="answer" role="group" aria-labelledby="${label}" tabindex="0">${html}</div></div>`;
+  return `<section class="safe" aria-labelledby="safe">
 <h2 id="safe">${heading(t.safe_h2)}</h2>
-<div>
-${[1, 2, 3].map((i) => `<p>${prose(t[`safe_${i}`])}</p>`).join("\n")}
-</div>
+<div class="pair"><div><h3 id="safe-look">${heading(t.safe_look)}</h3><p>${prose(t.safe_1)}</p></div>
+${terminal("safe-look", answer(DRY_RUN).replace("would update", "<em>$&</em>"))}</div>
+<div class="pair"><div><h3 id="safe-choose">${heading(t.safe_choose)}</h3><p>${prose(t.safe_2)}</p></div>
+${terminal("safe-choose", question(CHOICE))}</div>
+<p>${prose(t.safe_3)}</p>
 </section>`;
 }
 
@@ -139,7 +148,7 @@ ${install(t)}
 </div>
 ${demos(t)}
 </div>
-${coverage(t)}
+${coverage(t, bare)}
 ${why(t)}
 ${safety(t)}
 ${automation(t)}

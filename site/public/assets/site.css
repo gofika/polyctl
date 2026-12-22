@@ -240,20 +240,28 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @keyframes light { from { fill: var(--navy); stroke: #6f93b8; } }
 
 /* Sections below the board */
-.why, .cover, .beside { max-width: var(--wide); margin-inline: auto; padding: clamp(3.5rem, 8vw, 6.5rem) var(--edge) 0; }
+.why, .cover, .safe, .beside { max-width: var(--wide); margin-inline: auto; padding: clamp(3.5rem, 8vw, 6.5rem) var(--edge) 0; }
 h2 { font-size: clamp(1.7rem, 1.3rem + 1.3vw, 2.4rem); letter-spacing: -0.012em; }
 .lead { max-width: 44rem; }
 .cover .lead { margin-top: 0.9rem; color: var(--quiet); }
 
 .scroll { position: relative; overflow-x: auto; scrollbar-width: thin; }
 table { border-collapse: collapse; }
-.cover .scroll { margin-top: 2rem; }
-.cover table { width: 100%; min-width: 58rem; table-layout: fixed; }
-.cover th, .cover td { text-align: start; vertical-align: top; padding: 0.7rem 1.25rem 0.7rem 0; line-height: 1.35; }
-.cover thead th { font-weight: 640; vertical-align: bottom; border-bottom: 2px solid var(--ink); }
-.cover tbody th { font-weight: 640; }
-.cover tbody tr + tr > * { border-top: 1px solid var(--line); }
-.cover td.none::before { content: "–"; color: var(--quiet); }
+/* The board again: a row for each kind of work, a plug where a platform has it */
+.cover ul { list-style: none; padding: 0; }
+.work { display: grid; grid-template-columns: minmax(0, 1fr) repeat(7, 5.4rem); align-items: center; padding-block: 0.75rem; }
+.work > span { justify-self: center; text-align: center; }
+li.work { border-top: 1px solid var(--line); }
+/* A name of two words takes two lines */
+.head span { padding-inline: 0.5rem; }
+.head { margin-top: 1.75rem; align-items: end; color: var(--quiet); font-size: 0.875rem; line-height: 1.2; }
+.work h3, .pair h3 { font-size: 1.125rem; line-height: 1.35; }
+.work code { font-size: 0.875rem; }
+.work p { padding-inline-end: 1.25rem; line-height: 1.5; }
+.work .on { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.plug { display: block; height: 1.9rem; fill: light-dark(var(--navy), var(--cyan)); }
+.work .vacant { display: block; background: light-dark(#b9cad8, #35507a); }
+.more { margin-top: 1.75rem; color: var(--quiet); }
 
 /* The same record twice: the size of the two panels makes the point */
 .why { display: grid; grid-template: auto auto 1fr / minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem clamp(2rem, 5vw, 4.5rem); align-items: start; }
@@ -267,6 +275,24 @@ figcaption { margin-bottom: 0.45rem; font-weight: 640; }
 .versus .short pre { color: #fff; border-top: 3px solid var(--cyan); border-radius: 0 0 6px 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .home p > code { font-size: 0.94em; color: var(--ink); }
+
+/* What can go wrong, with what polyctl shows then */
+.safe p { color: var(--quiet); }
+.safe > p { margin-top: 2.5rem; max-width: 44rem; }
+.pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.25rem clamp(2rem, 4vw, 3.5rem); align-items: center; margin-top: 2.25rem; }
+.pair h3 { font-size: 1.3rem; margin-bottom: 0.5rem; }
+.pair .terminal { color-scheme: dark; }
+.pair .answer { padding: 1.1rem 1.25rem 1.3rem; }
+.pair .answer .line { font-size: 0.9375rem; white-space: pre-wrap; }
+.pair .line code { display: inline; }
+.pair .answer pre { font-size: clamp(0.72rem, (100cqi - 2.6rem) / 50, 0.875rem); }
+.pair :is(em, i) { font-style: normal; color: var(--cyan); }
+.pair b { color: #fff; font-weight: 640; }
+
+@media (max-width: 75rem) {
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .pair p:not(.line) { max-width: 44rem; }
+}
 
 /* A heading with its text beside it */
 .beside { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem clamp(2rem, 5vw, 4.5rem); align-items: start; }
@@ -346,7 +372,6 @@ figcaption { margin-bottom: 0.45rem; font-weight: 640; }
 [lang]:not([lang="en"]) pre .comment { font-family: var(--sans); }
 .anchor { color: var(--quiet); text-decoration: none; opacity: 0; font-weight: 400; }
 :is(h2, h3, h4):hover > .anchor, .anchor:focus-visible { opacity: 1; }
-.cover tbody th { position: sticky; left: 0; background: var(--page); }
 .docs table { font-size: 0.9375rem; line-height: 1.45; min-width: 100%; }
 .docs th, .docs td { text-align: start; vertical-align: top; padding: 0.55rem 1.25rem 0.55rem 0; border-bottom: 1px solid var(--line); min-width: 7rem; max-width: 36rem; }
 .docs .right { text-align: end; }
@@ -430,6 +455,11 @@ figcaption { margin-bottom: 0.45rem; font-weight: 640; }
   .start li { grid-template-columns: 2.5rem minmax(0, 1fr); }
   .start .command { grid-column: 2; margin-top: 0.75rem; }
   .why, .beside { grid-template: none / minmax(0, 1fr); }
+  /* The names of the platforms in place of the plugs */
+  .head, .work > span { display: none; }
+  .cover ul { margin-top: 1.5rem; }
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .work .on { position: static; width: auto; height: auto; clip-path: none; color: var(--quiet); font-size: 0.9375rem; }
   .versus { grid-column: 1; grid-row: auto; }
 }
 @media (max-width: 42rem) {

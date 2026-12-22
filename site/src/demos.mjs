@@ -3,7 +3,7 @@
 // them; pictures.mjs draws the pictures of README.md from them.
 import { esc } from "./html.mjs";
 
-const PLATFORMS = [
+export const PLATFORMS = [
   ["cf", "Cloudflare"],
   ["aws", "AWS"],
   ["gcp", "Google Cloud"],
@@ -73,6 +73,18 @@ cert/example.org          updated    names=example.org,*.example.org not_after=2
   },
 ];
 
+export const demo = (key) => DEMOS.find((d) => d.key === key);
+
+/** The example "ensure" with --dry-run. */
+export const DRY_RUN = { command: `${demo("ensure").command} --dry-run`, output: demo("ensure").output.replace("ACTION ", "ACTION      ").replace("updated ", "would update ") };
+
+/** The question when two accounts hold a domain. */
+export const CHOICE = {
+  command: "polyctl dns list example.net",
+  title: 'Ambiguous owner of zone "example.net"; use which one?',
+  options: ["aws/default  account 123456789012  zone  example.net  id Z08412763KX5T2QWJ9NB", "aws/acme     account 210987654321  zone  example.net  id Z01957382MB6R4YHD1PC"],
+};
+
 /** The board: the accounts a command reaches are lit, with a wire down to the terminal. */
 export function board(t, demo) {
   const names = Object.keys(PROFILES);
@@ -97,3 +109,8 @@ ${PLATFORMS.map(([id], i) =>
 /** A command line with what it prints below it. */
 export const answer = ({ command, output }) => `<p class="line"><span class="prompt" aria-hidden="true">$</span> <code>${esc(command)}</code></p>
 <pre>${esc(output)}</pre>`;
+
+/** A question of polyctl on a terminal; the first option is under the cursor. */
+export const question = ({ command, title, options }) => `<p class="line"><span class="prompt" aria-hidden="true">$</span> <code>${esc(command)}</code></p>
+<pre class="ask"><b>${esc(title)}</b>
+${options.map((o, i) => (i ? `  ${esc(o)}` : `<i>&gt;</i> <em>${esc(o)}</em>`)).join("\n")}</pre>`;
