@@ -210,9 +210,9 @@ func TestAddressGet(t *testing.T) {
 	for ref, name := range map[string]string{
 		"2001:db8:a1:874::":          "app-vpn-pub-ipv6-2",
 		"2001:db8:a1:874:0:0:0:0/96": "app-vpn-pub-ipv6-2",
-		"203.0.113.6":                   "app-vpn-pub-ip2",
-		"10.20.112.2":                  "app-vpn-priv-ip-2",
-		"34.120.0.1":                    "lb-ip",
+		"203.0.113.6":                "app-vpn-pub-ip2",
+		"10.20.112.2":                "app-vpn-priv-ip-2",
+		"34.120.0.1":                 "lb-ip",
 	} {
 		if got := get(ref); got.Name != name {
 			t.Errorf("get %s = %s, want %s", ref, got.Name, name)
