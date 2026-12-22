@@ -111,5 +111,11 @@
   "docs_table": "Tabelle",
   "docs_section": "Link zu diesem Abschnitt",
   "docs_source": "Diese Seite auf GitHub",
-  "docs_translated": "Diese Seite wurde maschinell übersetzt. Weicht sie vom Original ab, gilt das Original:"
+  "docs_translated": "Diese Seite wurde maschinell übersetzt. Weicht sie vom Original ab, gilt das Original:",
+  "docs_search": "Suchen",
+  "docs_search_found": "Gefundene Abschnitte: {n}",
+  "docs_search_none": "Kein Abschnitt enthält diese Wörter. Versuch es mit einem Befehl oder dem Namen einer Ressource.",
+  "docs_search_failed": "Die Suche konnte nicht geladen werden. Prüf deine Verbindung und versuch es noch einmal.",
+  "docs_search_close": "Schließen",
+  "docs_search_same": "server=instanz, vm=instanz"
 }

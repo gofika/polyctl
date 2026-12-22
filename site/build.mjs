@@ -62,6 +62,9 @@ const hints = Object.fromEntries(LANGUAGES.map((code) => [code, { lang: texts[co
 for (const name of readdirSync(join(SITE, "src", "client")))
   write(`assets/${name}`, readFileSync(join(SITE, "src", "client", name), "utf8").replace("HINTS = {}", `HINTS = ${JSON.stringify(hints)}`));
 
+// What the search of the documentation reads.
+for (const [code, , , index] of manuals) write(`assets/search-${code}.json`, JSON.stringify(index));
+
 // The addresses without a language are copies of the English pages: only the pages under /en/ are listed.
 const listed = [...pages.keys()].filter((a) => LANGUAGES.some((code) => a.startsWith(`/${code}/`)));
 write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((a) => `<url><loc>${ORIGIN}${a}</loc></url>`).join("\n")}\n</urlset>\n`);

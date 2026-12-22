@@ -111,5 +111,11 @@
   "docs_table": "Table",
   "docs_section": "Link to this section",
   "docs_source": "This page on GitHub",
-  "docs_translated": "This page was translated by machine. Where it differs from the original, the original is right:"
+  "docs_translated": "This page was translated by machine. Where it differs from the original, the original is right:",
+  "docs_search": "Search docs",
+  "docs_search_found": "Sections found: {n}",
+  "docs_search_none": "No section has these words. Try a command or the name of a resource.",
+  "docs_search_failed": "The search could not load. Check your connection and try again.",
+  "docs_search_close": "Close",
+  "docs_search_same": "server=instance, vm=instance"
 }

@@ -111,5 +111,11 @@
   "docs_table": "Tableau",
   "docs_section": "Lien vers cette section",
   "docs_source": "Cette page sur GitHub",
-  "docs_translated": "Cette page a été traduite automatiquement. En cas de différence, l’original fait foi :"
+  "docs_translated": "Cette page a été traduite automatiquement. En cas de différence, l’original fait foi :",
+  "docs_search": "Rechercher",
+  "docs_search_found": "Sections trouvées : {n}",
+  "docs_search_none": "Aucune section ne contient ces mots. Essayez une commande ou le nom d’une ressource.",
+  "docs_search_failed": "La recherche n’a pas pu être chargée. Vérifiez votre connexion et réessayez.",
+  "docs_search_close": "Fermer",
+  "docs_search_same": "serveur=instance, vm=instance, firewall=pare-feu"
 }

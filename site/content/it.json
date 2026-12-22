@@ -111,5 +111,11 @@
   "docs_table": "Tabella",
   "docs_section": "Link a questa sezione",
   "docs_source": "Questa pagina su GitHub",
-  "docs_translated": "Questa pagina è stata tradotta automaticamente. In caso di differenze vale l’originale:"
+  "docs_translated": "Questa pagina è stata tradotta automaticamente. In caso di differenze vale l’originale:",
+  "docs_search": "Cerca",
+  "docs_search_found": "Sezioni trovate: {n}",
+  "docs_search_none": "Nessuna sezione contiene queste parole. Prova con un comando o il nome di una risorsa.",
+  "docs_search_failed": "Impossibile caricare la ricerca. Controlla la connessione e riprova.",
+  "docs_search_close": "Chiudi",
+  "docs_search_same": "server=istanz, vm=istanz"
 }

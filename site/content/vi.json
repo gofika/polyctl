@@ -111,5 +111,11 @@
   "docs_table": "Bảng",
   "docs_section": "Liên kết đến phần này",
   "docs_source": "Trang này trên GitHub",
-  "docs_translated": "Trang này được dịch bằng máy. Nếu khác với bản gốc thì bản gốc mới đúng:"
+  "docs_translated": "Trang này được dịch bằng máy. Nếu khác với bản gốc thì bản gốc mới đúng:",
+  "docs_search": "Tìm kiếm",
+  "docs_search_found": "Số mục tìm thấy: {n}",
+  "docs_search_none": "Không có mục nào chứa những từ này. Hãy thử một lệnh hoặc tên tài nguyên.",
+  "docs_search_failed": "Không tải được phần tìm kiếm. Hãy kiểm tra kết nối rồi thử lại.",
+  "docs_search_close": "Đóng",
+  "docs_search_same": "server=instance, vm=instance, vps=instance, firewall=tường lửa"
 }

@@ -111,5 +111,11 @@
   "docs_table": "表格",
   "docs_section": "本节链接",
   "docs_source": "在 GitHub 上查看本页",
-  "docs_translated": "本页由机器翻译。与原文不一致时，以原文为准："
+  "docs_translated": "本页由机器翻译。与原文不一致时，以原文为准：",
+  "docs_search": "搜索文档",
+  "docs_search_found": "找到 {n} 个章节",
+  "docs_search_none": "没有章节包含这些词。换成命令或资源的名字试试。",
+  "docs_search_failed": "搜索没有加载成功。检查网络后再试一次。",
+  "docs_search_close": "关闭",
+  "docs_search_same": "服务器=实例, 虚拟机=实例, vm=实例, 云主机=实例"
 }

@@ -111,5 +111,11 @@
   "docs_table": "Tabel",
   "docs_section": "Tautan ke bagian ini",
   "docs_source": "Halaman ini di GitHub",
-  "docs_translated": "Halaman ini diterjemahkan oleh mesin. Jika berbeda dari aslinya, yang benar adalah versi aslinya:"
+  "docs_translated": "Halaman ini diterjemahkan oleh mesin. Jika berbeda dari aslinya, yang benar adalah versi aslinya:",
+  "docs_search": "Cari",
+  "docs_search_found": "Bagian yang ditemukan: {n}",
+  "docs_search_none": "Tidak ada bagian yang memuat kata-kata ini. Coba masukkan perintah atau nama sumber daya.",
+  "docs_search_failed": "Pencarian gagal dimuat. Periksa koneksi Anda dan coba lagi.",
+  "docs_search_close": "Tutup",
+  "docs_search_same": "server=instance, vm=instance, instans=instance"
 }

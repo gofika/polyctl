@@ -111,5 +111,11 @@
   "docs_table": "Tabela",
   "docs_section": "Link do tej sekcji",
   "docs_source": "Ta strona na GitHubie",
-  "docs_translated": "Ta strona została przetłumaczona maszynowo. Jeśli różni się od oryginału, obowiązuje oryginał:"
+  "docs_translated": "Ta strona została przetłumaczona maszynowo. Jeśli różni się od oryginału, obowiązuje oryginał:",
+  "docs_search": "Szukaj",
+  "docs_search_found": "Znalezione sekcje: {n}",
+  "docs_search_none": "Żadna sekcja nie zawiera tych słów. Wpisz polecenie albo nazwę zasobu.",
+  "docs_search_failed": "Nie udało się wczytać wyszukiwarki. Sprawdź połączenie i spróbuj ponownie.",
+  "docs_search_close": "Zamknij",
+  "docs_search_same": "serwer=instanc, vm=instanc, zapor=firewall"
 }

@@ -111,5 +111,11 @@
   "docs_table": "표",
   "docs_section": "이 섹션 링크",
   "docs_source": "GitHub에서 이 페이지 보기",
-  "docs_translated": "이 페이지는 기계로 번역했습니다. 원문과 다르면 원문이 맞습니다:"
+  "docs_translated": "이 페이지는 기계로 번역했습니다. 원문과 다르면 원문이 맞습니다:",
+  "docs_search": "문서 검색",
+  "docs_search_found": "찾은 섹션: {n}개",
+  "docs_search_none": "입력한 검색어가 들어 있는 섹션이 없어요. 명령이나 리소스 이름으로 찾아보세요.",
+  "docs_search_failed": "검색을 불러오지 못했어요. 연결을 확인하고 다시 시도하세요.",
+  "docs_search_close": "닫기",
+  "docs_search_same": "서버=인스턴스, vm=인스턴스, 가상머신=인스턴스, 머신=인스턴스"
 }

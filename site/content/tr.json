@@ -111,5 +111,11 @@
   "docs_table": "Tablo",
   "docs_section": "Bu bölümün bağlantısı",
   "docs_source": "Bu sayfa GitHub’da",
-  "docs_translated": "Bu sayfa makine çevirisidir. Aslından farklıysa aslı geçerlidir:"
+  "docs_translated": "Bu sayfa makine çevirisidir. Aslından farklıysa aslı geçerlidir:",
+  "docs_search": "Ara",
+  "docs_search_found": "Bulunan bölüm sayısı: {n}",
+  "docs_search_none": "Bu sözcükler hiçbir bölümde geçmiyor. Bir komut veya kaynak adı deneyin.",
+  "docs_search_failed": "Arama yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.",
+  "docs_search_close": "Kapat",
+  "docs_search_same": "sunucu=instance, vm=instance, firewall=güvenlik duvar"
 }

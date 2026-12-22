@@ -111,5 +111,11 @@
   "docs_table": "表格",
   "docs_section": "本節連結",
   "docs_source": "在 GitHub 上檢視本頁",
-  "docs_translated": "本頁由機器翻譯。與原文不一致時，以原文為準："
+  "docs_translated": "本頁由機器翻譯。與原文不一致時，以原文為準：",
+  "docs_search": "搜尋文件",
+  "docs_search_found": "找到 {n} 個章節",
+  "docs_search_none": "沒有章節包含這些字詞。換成指令或資源的名稱試試。",
+  "docs_search_failed": "搜尋功能載入失敗。請檢查網路連線後再試一次。",
+  "docs_search_close": "關閉",
+  "docs_search_same": "伺服器=執行個體, 虛擬機=執行個體, vm=執行個體, 實例=執行個體, 域名=網域, 證書=憑證"
 }

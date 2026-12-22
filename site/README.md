@@ -17,11 +17,11 @@ npm run deploy    # build and put it on https://polyctl.top
 | `src/home.mjs` | The home page, the privacy page and the 404 page. |
 | `src/demos.mjs` | The example accounts and the example commands with their output. |
 | `content/docs/<code>/<page>.json` | The translated texts of the documentation: the hash of an English text and its translation. |
-| `src/docs.mjs` | The documentation pages and their menu. |
+| `src/docs.mjs` | The documentation pages, their menu, the search and the text it looks through (`assets/search-<code>.json`). The overview is the repository's `README.md` without what only GitHub needs; `TASKS` says where the rows of its table lead. |
 | `src/manual.mjs` | Which files of the repository are pages (`PAGES`), and how they are taken apart into texts and put together with a translation. |
 | `docs-texts.mjs` | Lists what a language lacks, writes it into files for translating, checks the translated files and keeps them. |
 | `src/html.mjs` | The frame of every page. |
-| `src/client/` | The scripts of the pages. |
+| `src/client/` | The scripts of the pages: `chosen.js` and `language.js` for the choice of the language, `copy.js` for the copy buttons, `home.js` for the examples, `docs.js` for the search and the menu. |
 | `public/` | Files published as they are: stylesheet, fonts, icons, headers. |
 | `build.mjs` | Writes `dist/`. Fails on a missing text, a link that leads nowhere, a missing file and a character the fonts do not have. |
 | `pictures.mjs` | Draws `favicon.ico` and `apple-touch-icon.png` from the logo, the picture for shared links in each language (`share-<code>.png`) from the texts of the home page, and the pictures of the repository's `README.md` (`docs/images/`) from the examples (`npm run pictures`, needs `npx playwright install chromium --no-shell`). |

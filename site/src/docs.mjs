@@ -31,6 +31,26 @@ function linkTasks(tokens) {
   }
 }
 
+/** The words of an inline text, as someone reads them. */
+const words = (inline) => inline.children.map((c) => (c.type === "text" || c.type === "code_inline" ? c.content : /break$/.test(c.type) ? " " : "")).join("");
+
+/** What the search looks through: one entry for each section, [anchor, heading, headings above it, text]. */
+function sections(tokens) {
+  const out = [];
+  const above = [];
+  tokens.forEach((token, i) => {
+    if (token.type === "heading_open") {
+      const level = Number(token.tag[1]);
+      const text = words(tokens[i + 1]);
+      above.length = Math.max(0, level - 2);
+      out.push([level === 1 ? "" : token.attrGet("id"), text, above.filter(Boolean).join(" / "), []]);
+      if (level > 1) above[level - 2] = text;
+    } else if (token.type === "inline" && tokens[i - 1].type !== "heading_open") out.at(-1)[3].push(words(token));
+    else if (token.type === "fence") out.at(-1)[3].push((token.lines ?? lines(token)).map((line) => line.join("").trim()).join(" "));
+  });
+  return out.map(([id, heading, path, text]) => [id, heading, path, text.join(" ").replace(/\s+/g, " ").trim()]);
+}
+
 /** The pictures of the documentation, drawn at twice their size (pictures.mjs). */
 export const IMAGES = "docs/images";
 
@@ -70,12 +90,14 @@ function render(root, file, base, t, texts) {
     if (token.type === "paragraph_open" && first.length < 50 && i > 2) first = plain(tokens[(described = i + 1)]);
   });
   const missing = texts ? translate(tokens, texts) : 0;
+  const index = sections(tokens);
   if (file === "README.md") {
     linkTasks(tokens);
     // Its title says what the page is; the section of the pages would have the same one.
     const rename = (at, content) => Object.assign(tokens[at], markdown.parseInline(content, {})[0]);
     rename(1, t.docs_title);
     rename(tokens.findIndex((token) => token.type === "heading_open" && token.attrGet("id") === "documentation") + 1, t.docs_contents);
+    index[0][1] = t.docs_title;
   }
   const title = plain(tokens[1]);
   tokens.forEach((token, i) => {
@@ -91,7 +113,7 @@ function render(root, file, base, t, texts) {
   md.renderer.rules.image = (list, i) => picture(root, file, list[i].attrGet("src"), list[i].content, !pictures++);
   // Comments are set apart from the commands.
   const line = ([code, comment]) => esc(code) + (comment && `<span class="comment">${esc(comment)}</span>`);
-  md.renderer.rules.fence = (list, i) => `<pre tabindex="0"><code>${(list[i].lines ?? lines(list[i])).map(line).join("\n")}</code></pre>\n`;
+  md.renderer.rules.fence = (list, i) => `<div class="example"><pre tabindex="0"><code>${(list[i].lines ?? lines(list[i])).map(line).join("\n")}</code></pre><button type="button" class="copy-icon" data-copy data-done="${esc(t.copied)}" aria-label="${esc(t.copy)}" title="${esc(t.copy)}"></button></div>\n`;
   // A corner without a heading is no heading.
   tokens.forEach((token, i) => {
     if (token.type === "th_open" && !tokens[i + 1].content) token.tag = tokens[i + 2].tag = "td";
@@ -106,11 +128,21 @@ function render(root, file, base, t, texts) {
   const all = md.renderer.render(tokens, md.options, {});
   const body = all.indexOf("<h2");
   const html = all.slice(0, body).replace(/<ul>\n(<li><a href="[^"#]*#[^"]+">.*<\/a><\/li>\n)+<\/ul>\n/, "") + all.slice(body);
-  return { title, description: plain(tokens[described]), headings, html, missing };
+  return { title, description: plain(tokens[described]), headings, html, missing, index };
 }
 
 /** The name of a page in the menu. */
 const named = (t, { page: name, platform }) => platform ?? t[name === "aliyun" ? name : `docs_${name}`];
+
+/** The sections of a page, and the sections in each. */
+function outline(headings) {
+  const list = (level, all) => {
+    const starts = all.flatMap((h, i) => (h.level === level ? [i] : []));
+    if (level > 3 || !starts.length) return "";
+    return `<ul>${starts.map((at, i) => `<li><a href="#${all[at].id}">${esc(all[at].text)}</a>${list(level + 1, all.slice(at + 1, starts[i + 1]))}</li>`).join("")}</ul>`;
+  };
+  return list(2, headings);
+}
 
 function menu(t, base, current, headings) {
   return PAGES.map(
@@ -119,13 +151,21 @@ function menu(t, base, current, headings) {
 ${files
   .map((entry) => {
     const here = entry.file === current;
-    const sections = here ? headings.filter((h) => h.level === 2) : [];
-    return `<li><a href="${base}${paths.get(entry.file)}"${here ? ' aria-current="page"' : ""}>${esc(named(t, entry))}</a>${sections.length ? `<ul>${sections.map((h) => `<li><a href="#${h.id}">${esc(h.text)}</a></li>`).join("")}</ul>` : ""}</li>`;
+    return `<li><a href="${base}${paths.get(entry.file)}"${here ? ' aria-current="page"' : ""}>${esc(named(t, entry))}</a>${here ? outline(headings) : ""}</li>`;
   })
   .join("\n")}
 </ul>`,
   ).join("\n");
 }
+
+const lens = `<svg class="lens" viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8.500" cy="8.500" r="5.500"/><path d="m13 13 4.500 4.500"/></g></svg>`;
+
+/** The search, which client/docs.js opens and fills. */
+const search = (t, base) => `<dialog class="search" aria-label="${esc(t.docs_search)}" closedby="any" data-index="/assets/search-${t.code}.json" data-base="${base}" data-found="${esc(t.docs_search_found)}" data-none="${esc(t.docs_search_none)}" data-failed="${esc(t.docs_search_failed)}" data-same="${esc(t.docs_search_same)}">
+<div class="field">${lens}<input type="search" aria-label="${esc(t.docs_search)}" placeholder="${esc(t.docs_search)}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" autofocus><button type="button" class="close" aria-label="${esc(t.docs_search_close)}">×</button></div>
+<p class="state" role="status"></p>
+<ul></ul>
+</dialog>`;
 
 /** A description of at most 158 columns; a Chinese, Japanese or Korean character takes two. */
 function shorten(text) {
@@ -140,18 +180,21 @@ function shorten(text) {
 /**
  * Address -> HTML of every page of the documentation in the language of `t`.
  * bare: the copy on the addresses without a language. The second value is the
- * number of texts that are in English for want of a translation.
+ * number of texts that are in English for want of a translation, the third what
+ * the search of the language reads.
  */
 export function docs(root, site, t, all, bare) {
   const out = new Map();
   const base = bare ? "/" : `/${t.code}/`;
   const texts = t.code === "en" ? null : translations(site, t.code);
   let missing = 0;
+  const index = [];
   for (const entry of FILES) {
     const { file } = entry;
     const made = render(root, file, base, t, texts);
     missing += made.missing;
     const name = named(t, entry);
+    index.push({ address: paths.get(file), name, sections: made.index });
     const contents = menu(t, base, file, made.headings);
     out.set(
       base + paths.get(file),
@@ -164,16 +207,21 @@ export function docs(root, site, t, all, bare) {
         description: shorten(made.description),
         className: "docs",
         section: "docs",
+        scripts: ["copy.js", "docs.js"],
         body: `<div class="manual">
+<div class="side">
+<button type="button" class="find">${lens}<span>${esc(t.docs_search)}</span><kbd aria-hidden="true">/</kbd></button>
 <details class="contents-small"><summary>${esc(t.docs_contents)}</summary><nav aria-label="${esc(t.foot_docs)}">${contents}</nav></details>
 <nav class="contents" aria-label="${esc(t.foot_docs)}">${contents}</nav>
+</div>
 <main id="main" class="prose">
 ${made.html}
 <p class="source">${texts ? `${esc(t.docs_translated)} <a href="/en/${paths.get(file)}" hreflang="en" lang="en">English</a><br>` : ""}<a href="${REPO}/blob/main/${file}">${esc(t.docs_source)}</a></p>
 </main>
-</div>`,
+</div>
+${search(t, base)}`,
       }),
     );
   }
-  return [out, missing];
+  return [out, missing, index];
 }
