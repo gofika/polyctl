@@ -208,7 +208,7 @@ One login can cover several accounts: every Cloudflare account its credentials s
 
 ```text
 deleted www.example.com CNAME d29.cloudfront.net via cf/default, account Acme
-dry run: would create record/www.example.com/A (203.0.113.7) via gcp/lab, project p1
+dry run: would create record/www.example.com/A (203.0.113.7) via gcp/lab, project acme-lab
 created 1, unchanged 2 via aws/ops, account prod (123456789012), region ap-east-1
 ```
 

@@ -25,22 +25,21 @@ export const DEMOS = [
     key: "list",
     hits: ["default/aws", "default/namecom", "acme/cf", "acme/spaceship", "studio/aliyun", "studio/godaddy"],
     command: "polyctl domain list",
-    output: `DOMAIN          KIND    PROFILE  PLATFORM   ACCOUNT         RESOURCE ID
-acme.example    domain  acme     spaceship  key 7qf2kd9x    acme.example
-example.com     zone    acme     cf         Acme            9a1f3c5e7b2d4f6081a3c5e7f9b1d3f5
-example.net     zone    default  aws        123456789012    Z08412763KX5T2QWJ9NB
-example.org     zone    studio   aliyun     1234567890123   3c5e7f9b1d3f59a1f3c5e7b2d4f6081a
-home.example    domain  default  namecom    example-user    home.example
-studio.example  domain  studio   godaddy    token 1a2b3c4d  studio.example`,
+    output: `DOMAIN          KIND    PROFILE  PLATFORM   ACCOUNT           RESOURCE ID
+acme.example    domain  acme     spaceship  key 7qf2kd9x      acme.example
+example.com     zone    acme     cf         Acme              9a1f3c5e7b2d4f6081a3c5e7f9b1d3f5
+example.net     zone    default  aws        123456789012      Z08412763KX5T2QWJ9NB
+example.org     zone    studio   aliyun     1234567890123456  example.org
+home.example    domain  default  namecom    example-user      home.example
+studio.example  domain  studio   godaddy    token 1a2b3c4d    studio.example`,
   },
   {
     key: "find",
     hits: ["studio/gcp"],
     command: "polyctl find 203.0.113.10",
-    output: `PLATFORM  PROFILE  TYPE           NAME      REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
-gcp       studio   instance       web-1     asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
-gcp       studio   load_balancer  fr-web-1  asia-east1    -           203.0.113.10  -        -
-matched 2 resource(s) (local inventory, synced 4m ago)`,
+    output: `PLATFORM  PROFILE  TYPE      NAME   REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
+gcp       studio   instance  web-1  asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
+matched 1 resource(s) (local inventory, synced 4m ago)`,
   },
   {
     key: "ensure",
@@ -65,7 +64,7 @@ instance/web-1                           unchanged  polyctl-bastion-ssh already 
     key: "cert",
     hits: ["studio/aliyun"],
     command: "polyctl cert ensure example.org",
-    output: `zone example.org via aliyun/studio, account 1234567890123
+    output: `zone example.org via aliyun/studio, account 1234567890123456
 issuing a certificate for example.org, *.example.org via dns-01...
 RESOURCE                  ACTION     DETAIL
 acme-account/letsencrypt  unchanged  2417850693
@@ -80,9 +79,9 @@ export const DRY_RUN = { command: `${demo("ensure").command} --dry-run`, output:
 
 /** The question when two accounts hold a domain. */
 export const CHOICE = {
-  command: "polyctl dns list example.net",
-  title: 'Ambiguous owner of zone "example.net"; use which one?',
-  options: ["aws/default  account 123456789012  zone  example.net  id Z08412763KX5T2QWJ9NB", "aws/acme     account 210987654321  zone  example.net  id Z01957382MB6R4YHD1PC"],
+  command: "polyctl dns list lab.example",
+  title: 'Ambiguous owner of zone "lab.example"; use which one?',
+  options: ["aws/default  account 123456789012  zone  lab.example  id Z05938214HT7M3XPQK6D", "aws/acme     account 210987654321  zone  lab.example  id Z01957382MB6R4YHD1PC"],
 };
 
 /** The board: the accounts a command reaches are lit, with a wire down to the terminal. */

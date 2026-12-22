@@ -72,7 +72,7 @@ ${WORK.map(([key, text, ...only]) => {
 // The same record written with the AWS CLI and with polyctl.
 const ROUTE53 = `aws route53 list-hosted-zones-by-name --dns-name example.com
 aws route53 change-resource-record-sets \\
-  --hosted-zone-id Z08412763KX5T2QWJ9NB \\
+  --hosted-zone-id Z03761825LD9V6CTRF2MW \\
   --change-batch '{"Changes":[{"Action":"UPSERT",
     "ResourceRecordSet":{"Name":"api.example.com",
     "Type":"A","TTL":300,

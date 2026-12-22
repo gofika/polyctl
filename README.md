@@ -25,7 +25,7 @@ Website: [polyctl.top](https://polyctl.top). [Install](#install) it with Homebre
 
 ### An alert names an IP address. Which server is it?
 
-![polyctl find 203.0.113.10 shows the Google Cloud server web-1 and the load balancer in front of it](docs/images/find.png)
+![polyctl find 203.0.113.10 shows the Google Cloud server that has the address: web-1, in the profile studio](docs/images/find.png)
 
 `find` also takes a DNS name, and the name or the ID of a resource.
 
@@ -37,7 +37,7 @@ Website: [polyctl.top](https://polyctl.top). [Install](#install) it with Homebre
 
 ### The same domain is in two accounts
 
-![polyctl dns list example.net asks which of two AWS accounts that both hold the zone to use](docs/images/choose-account.png)
+![polyctl dns list lab.example asks which of two AWS accounts that both hold the zone to use](docs/images/choose-account.png)
 
 This happens after a move, when the old account still has the zone. On a terminal you choose. In a script `polyctl` lists the candidates and exits with code 5; `--profile` or `--platform` picks one.
 
@@ -177,7 +177,7 @@ polyctl dns ensure example.com mail MX "10 mx1.example.net" "20 mx2.example.net"
 polyctl dns ensure example.com www CNAME lb.example.net    # replaces the one record of www (asks first; --yes in scripts)
 polyctl dns add example.com @ TXT "google-site-verification=abc"   # one more record beside those of the name
 polyctl dns delete example.com old                         # <type> only when the name has records of several types
-polyctl domain ns set example.com ns1.cloudflare.com ns2.cloudflare.com
+polyctl domain ns set example.com ada.ns.cloudflare.com bob.ns.cloudflare.com
 
 #    When several accounts know the domain, say which one
 polyctl dns list example.com --profile acme --platform cf

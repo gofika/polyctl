@@ -380,17 +380,16 @@ polyctl find <ip|dns-name|name|id> [--platform <p>[,<p>...]] [--profile <name>] 
 
 ```text
 $ polyctl find 203.0.113.10
-PLATFORM  PROFILE  TYPE           NAME      REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
-gcp       acme     instance       web-1     asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
-gcp       acme     load_balancer  fr-web-1  asia-east1    -           203.0.113.10  -        -
-matched 2 resource(s) (local inventory, synced 4m ago)
+PLATFORM  PROFILE  TYPE      NAME   REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
+gcp       acme     instance  web-1  asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
+matched 1 resource(s) (local inventory, synced 4m ago)
 
 $ polyctl find web-1
 PLATFORM  PROFILE  TYPE           NAME         MATCH           REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
 aws       acme     instance       Web-1        name            us-east-1a    10.0.1.20   -             running  vpc-0a1b2c3d
 gcp       acme     instance       web-1        name            asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
 aws       acme     instance       prod-web-10  name (partial)  us-east-1b    10.0.2.31   -             running  vpc-0a1b2c3d
-gcp       acme     load_balancer  fr-web-1     name (partial)  asia-east1    -           203.0.113.10  -        -
+gcp       acme     load_balancer  fr-web-1     name (partial)  asia-east1    -           203.0.113.80  -        -
 matched 4 resource(s) (local inventory, synced 4m ago)
 ```
 
