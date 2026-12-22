@@ -45,7 +45,9 @@ const pages = new Map([
 
 rmSync(OUT, { recursive: true, force: true });
 cpSync(join(SITE, "public"), OUT, { recursive: true, filter: (path) => !JUNK.test(basename(path)) });
-cpSync(join(REPOSITORY, IMAGES), join(OUT, "assets", "docs"), { recursive: true, filter: (path) => !JUNK.test(basename(path)) });
+// The pictures the pages show; README.md has more on GitHub.
+const shown = new Set([...pages.values()].flatMap((html) => Array.from(html.matchAll(/"\/assets\/docs\/([^"]+)"/g), (m) => m[1])));
+for (const name of shown) cpSync(join(REPOSITORY, IMAGES, name), join(OUT, "assets", "docs", name));
 for (const name of ["install.sh", "install.ps1"]) cpSync(join(REPOSITORY, name), join(OUT, name));
 const write = (file, text) => {
   mkdirSync(dirname(join(OUT, file)), { recursive: true });

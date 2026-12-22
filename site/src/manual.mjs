@@ -38,7 +38,30 @@ export const PAGES = [
 export const FILES = PAGES.flatMap(([, files]) => files);
 
 export const markdown = new MarkdownIt({ html: false });
-export const parse = (root, file) => markdown.parse(readFileSync(join(root, file), "utf8"), {});
+
+// README.md introduces polyctl on GitHub, which the home page does here. The
+// overview of the documentation has the sections of it that help someone get
+// on, in this order; the first is only its table of tasks.
+const OVERVIEW = ["What it does", "Install", "Quick start", "Before you point it at production", "Documentation"];
+
+/** The tokens of README.md as the overview of the documentation. */
+function overview(tokens) {
+  const starts = tokens.flatMap((token, i) => (token.type === "heading_open" && token.tag === "h2" ? [i] : []));
+  const sections = new Map(starts.map((at, i) => [tokens[at + 1].content, tokens.slice(at, starts[i + 1])]));
+  for (const name of OVERVIEW) if (!sections.has(name)) throw new Error(`README.md: no section "${name}"`);
+  // Above the sections: the title and the paragraph that says what polyctl is.
+  const says = tokens.findIndex((token) => token.type === "inline" && token.content.startsWith("`polyctl` is "));
+  if (says < 0 || says > starts[0]) throw new Error("README.md: no paragraph that says what polyctl is");
+  const [tasks, ...others] = OVERVIEW.map((name) => sections.get(name));
+  const examples = tasks.findIndex((token) => token.type === "heading_open" && token.tag === "h3");
+  return [...tokens.slice(0, 3), ...tokens.slice(says - 1, says + 2), ...tasks.slice(0, examples < 0 ? undefined : examples), ...others.flat()];
+}
+
+/** The tokens of a file as the site shows it. */
+export function parse(root, file) {
+  const tokens = markdown.parse(readFileSync(join(root, file), "utf8"), {});
+  return file === "README.md" ? overview(tokens) : tokens;
+}
 
 const key = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
 const flat = (text) => text.replace(/\s+/g, " ").trim();

@@ -6,6 +6,31 @@ import GithubSlugger from "github-slugger";
 import { esc, page, REPO } from "./html.mjs";
 import { FILES, lines, markdown, PAGES, parse, translate, translations } from "./manual.mjs";
 
+// Where the overview sends someone for each task of its table, by the command of the row.
+const TASKS = [
+  ["polyctl domain which", "docs/commands.md#routing-rules"],
+  ["polyctl domain", "docs/commands.md#domains"],
+  ["polyctl find", "docs/commands.md#finding-resources-by-ip-dns-name-or-resource-name"],
+  ["polyctl dns ensure", "docs/commands.md#dns-ensure"],
+  ["polyctl cert ensure", "docs/commands.md#cert-ensure"],
+  ["polyctl cert deploy", "docs/commands.md#deploying-certificates"],
+  ["polyctl aws ec2 instance create", "docs/platforms/aws.md#ec2-instances"],
+];
+
+/** Makes the first cell of each row of the first table a link to where its command is explained. */
+function linkTasks(tokens) {
+  const end = tokens.findIndex((token) => token.type === "tbody_close");
+  for (let i = tokens.findIndex((token) => token.type === "tbody_open"); i < end; i++) {
+    if (tokens[i].type !== "tr_open") continue;
+    const [task, how] = tokens.slice(i, end).filter((token) => token.type === "inline");
+    const command = how.children.find((c) => c.type === "code_inline").content;
+    const to = TASKS.find(([start]) => command.startsWith(start));
+    if (!to) throw new Error(`README.md: no page for the task of ${command}`);
+    const [open, close] = markdown.parseInline(`[.](${to[1]})`, {})[0].children.filter((c) => c.type.startsWith("link_"));
+    task.children = [open, ...task.children, close];
+  }
+}
+
 /** The pictures of the documentation, drawn at twice their size (pictures.mjs). */
 export const IMAGES = "docs/images";
 
@@ -45,6 +70,13 @@ function render(root, file, base, t, texts) {
     if (token.type === "paragraph_open" && first.length < 50 && i > 2) first = plain(tokens[(described = i + 1)]);
   });
   const missing = texts ? translate(tokens, texts) : 0;
+  if (file === "README.md") {
+    linkTasks(tokens);
+    // Its title says what the page is; the section of the pages would have the same one.
+    const rename = (at, content) => Object.assign(tokens[at], markdown.parseInline(content, {})[0]);
+    rename(1, t.docs_title);
+    rename(tokens.findIndex((token) => token.type === "heading_open" && token.attrGet("id") === "documentation") + 1, t.docs_contents);
+  }
   const title = plain(tokens[1]);
   tokens.forEach((token, i) => {
     if (token.type === "heading_open" && token.tag !== "h1") headings.push({ level: Number(token.tag[1]), id: token.attrGet("id"), text: plain(tokens[i + 1]) });
