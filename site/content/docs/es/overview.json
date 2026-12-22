@@ -26,7 +26,7 @@
  "01d1f429d948": "Los scripts verifican la suma de comprobación SHA-256 de la descarga. Ejecuta el mismo comando de nuevo para actualizar.",
  "e57e99872603": "Variable",
  "2252d5cf9376": "Efecto",
- "97325f6c0a1a": "Instala esta versión (por ejemplo `0.14.0`) en lugar de la última.",
+ "bb9900d1b2e4": "Instala esta versión (por ejemplo `0.15.0`) en lugar de la última.",
  "e4f1897189bc": "Instala el binario en este directorio.",
  "8addc0ccba60": "Descarga manual",
  "05917bc2c503": "Descarga el archivo para tu plataforma desde la [página de versiones](https://github.com/gofika/polyctl/releases), compruébalo con `checksums.txt` y pon `polyctl` en tu `PATH`.",

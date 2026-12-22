@@ -26,7 +26,7 @@
  "01d1f429d948": "Skrip ini memverifikasi checksum SHA-256 dari unduhan. Jalankan perintah yang sama lagi untuk memperbarui.",
  "e57e99872603": "Variabel",
  "2252d5cf9376": "Efek",
- "97325f6c0a1a": "Instal versi ini (misalnya `0.14.0`), bukan rilis terbaru.",
+ "bb9900d1b2e4": "Instal versi ini (misalnya `0.15.0`), bukan rilis terbaru.",
  "e4f1897189bc": "Instal biner ke direktori ini.",
  "8addc0ccba60": "Unduhan manual",
  "05917bc2c503": "Unduh arsip untuk platform Anda dari [halaman rilis](https://github.com/gofika/polyctl/releases), cocokkan dengan `checksums.txt`, lalu letakkan `polyctl` di `PATH` Anda.",

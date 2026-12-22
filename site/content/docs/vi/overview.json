@@ -26,7 +26,7 @@
  "01d1f429d948": "Script sẽ xác minh mã băm SHA-256 của tệp tải về. Chạy lại cùng lệnh đó để nâng cấp.",
  "e57e99872603": "Biến",
  "2252d5cf9376": "Tác dụng",
- "97325f6c0a1a": "Cài đặt phiên bản này (ví dụ `0.14.0`) thay vì bản phát hành mới nhất.",
+ "bb9900d1b2e4": "Cài đặt phiên bản này (ví dụ `0.15.0`) thay vì bản phát hành mới nhất.",
  "e4f1897189bc": "Cài đặt tệp thực thi vào thư mục này.",
  "8addc0ccba60": "Tải xuống thủ công",
  "05917bc2c503": "Tải tệp nén cho nền tảng của bạn từ [trang phát hành](https://github.com/gofika/polyctl/releases), kiểm tra với `checksums.txt`, rồi đưa `polyctl` vào `PATH`.",

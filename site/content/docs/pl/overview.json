@@ -26,7 +26,7 @@
  "01d1f429d948": "Skrypty weryfikują sumę kontrolną SHA-256 pobranego pliku. Aby zaktualizować, uruchom to samo polecenie ponownie.",
  "e57e99872603": "Zmienna",
  "2252d5cf9376": "Działanie",
- "97325f6c0a1a": "Instaluje tę wersję (na przykład `0.14.0`) zamiast najnowszego wydania.",
+ "bb9900d1b2e4": "Instaluje tę wersję (na przykład `0.15.0`) zamiast najnowszego wydania.",
  "e4f1897189bc": "Instaluje plik binarny w tym katalogu.",
  "8addc0ccba60": "Ręczne pobieranie",
  "05917bc2c503": "Pobierz archiwum dla swojej platformy ze [strony wydań](https://github.com/gofika/polyctl/releases), sprawdź je względem `checksums.txt` i umieść `polyctl` w `PATH`.",

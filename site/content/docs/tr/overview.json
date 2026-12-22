@@ -26,7 +26,7 @@
  "01d1f429d948": "Betikler indirilen dosyanın SHA-256 sağlama toplamını doğrular. Yükseltmek için aynı komutu yeniden çalıştırın.",
  "e57e99872603": "Değişken",
  "2252d5cf9376": "Etki",
- "97325f6c0a1a": "En son sürüm yerine bu sürümü (örneğin `0.14.0`) kurun.",
+ "bb9900d1b2e4": "En son sürüm yerine bu sürümü (örneğin `0.15.0`) kurun.",
  "e4f1897189bc": "İkili dosyayı bu dizine kurun.",
  "8addc0ccba60": "Elle indirme",
  "05917bc2c503": "[Sürümler sayfasından](https://github.com/gofika/polyctl/releases) platformunuza uygun arşivi indirin, `checksums.txt` ile doğrulayın ve `polyctl` dosyasını `PATH` değişkenindeki bir dizine yerleştirin.",

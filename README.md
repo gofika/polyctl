@@ -101,11 +101,11 @@ The scripts verify the SHA-256 checksum of the download. Run the same command ag
 
 | Variable | Effect |
 | --- | --- |
-| `POLYCTL_VERSION` | Install this version (for example `0.14.0`) instead of the latest release. |
+| `POLYCTL_VERSION` | Install this version (for example `0.15.0`) instead of the latest release. |
 | `POLYCTL_INSTALL_DIR` | Install the binary into this directory. |
 
 ```sh
-curl -fsSL https://polyctl.top/install.sh | POLYCTL_VERSION=0.14.0 POLYCTL_INSTALL_DIR="$HOME/bin" sh
+curl -fsSL https://polyctl.top/install.sh | POLYCTL_VERSION=0.15.0 POLYCTL_INSTALL_DIR="$HOME/bin" sh
 ```
 
 ### Manual download

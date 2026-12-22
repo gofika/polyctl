@@ -26,7 +26,7 @@
  "01d1f429d948": "Die Skripte prüfen die SHA-256-Prüfsumme des Downloads. Führe denselben Befehl zum Aktualisieren erneut aus.",
  "e57e99872603": "Variable",
  "2252d5cf9376": "Wirkung",
- "97325f6c0a1a": "Installiert diese Version (zum Beispiel `0.14.0`) statt des neuesten Releases.",
+ "bb9900d1b2e4": "Installiert diese Version (zum Beispiel `0.15.0`) statt des neuesten Releases.",
  "e4f1897189bc": "Installiert das Binary in dieses Verzeichnis.",
  "8addc0ccba60": "Manueller Download",
  "05917bc2c503": "Lade das Archiv für deine Plattform von der [Releases-Seite](https://github.com/gofika/polyctl/releases) herunter, prüfe es anhand von `checksums.txt` und lege `polyctl` in einem Verzeichnis in deinem `PATH` ab.",
