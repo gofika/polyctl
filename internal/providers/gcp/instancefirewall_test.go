@@ -34,10 +34,10 @@ func addRules(h *gcpHarness, rules ...*compute.Firewall) {
 	}
 }
 
-// luaWork sets up the case of app-prod: three rules let tcp:10800 in, one
+// appProd sets up the case of app-prod: three rules let tcp:10800 in, one
 // for its network tag and two for every instance; a deny rule, a rule for
 // another tag, a disabled rule and a rule of another network do not.
-func luaWork(h *gcpHarness) *compute.Instance {
+func appProd(h *gcpHarness) *compute.Instance {
 	in := h.gce.addInstance("proj", "us-central1-a", "app-prod", "10.128.0.9", "34.1.2.3")
 	in.Tags = &compute.Tags{Items: []string{"allow-user-socks", "http-server"}}
 	in.ServiceAccounts = []*compute.ServiceAccount{{Email: "worker@proj.iam.gserviceaccount.com"}}
@@ -83,11 +83,11 @@ func ruleList(rules []effectiveRule) []string {
 	return out
 }
 
-var luaWorkAllowed = []string{"10.20.31.0/24", "10.20.112.2/32", "10.22.31.0/24", "34.96.0.0/20", "34.127.192.0/18", "35.191.0.0/16", "130.211.0.0/22"}
+var appProdAllowed = []string{"10.20.31.0/24", "10.20.112.2/32", "10.22.31.0/24", "34.96.0.0/20", "34.127.192.0/18", "35.191.0.0/16", "130.211.0.0/22"}
 
 func TestInstanceFirewallVerdict(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	luaWork(h)
+	appProd(h)
 	out := runFirewall(t, h, "--port", "tcp:10800")
 	if out.Instance != "app-prod" || out.Direction != "ingress" || out.Port != "tcp:10800" || out.Project != "proj" || out.Zone != "us-central1-a" || out.Profile != "lab" {
 		t.Fatalf("header = %+v", out)
@@ -117,7 +117,7 @@ func TestInstanceFirewallVerdict(t *testing.T) {
 		t.Fatalf("disabled = %v", got)
 	}
 	v := n.Verdict
-	if v == nil || !slices.Equal(v.Allowed, luaWorkAllowed) || !slices.Equal(v.Denied, []string{"0.0.0.0/0"}) || len(v.Inspected) != 0 || v.Partial || len(v.Notes) != 0 {
+	if v == nil || !slices.Equal(v.Allowed, appProdAllowed) || !slices.Equal(v.Denied, []string{"0.0.0.0/0"}) || len(v.Inspected) != 0 || v.Partial || len(v.Notes) != 0 {
 		t.Fatalf("verdict = %+v", v)
 	}
 	// The aliases of ParsePortSpec work, a port alone is tcp.
@@ -138,7 +138,7 @@ func TestInstanceFirewallVerdict(t *testing.T) {
 
 func TestInstanceFirewallAllRules(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	luaWork(h)
+	appProd(h)
 	addRules(h, &compute.Firewall{Name: "egress-smtp", Direction: dirEgress, Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"25"}}},
 		DestinationRanges: []string{"0.0.0.0/0"}})
 	n := runFirewall(t, h).Interfaces[0]
@@ -156,7 +156,7 @@ func TestInstanceFirewallAllRules(t *testing.T) {
 
 func TestInstanceFirewallEgress(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	luaWork(h)
+	appProd(h)
 	addRules(h,
 		&compute.Firewall{Name: "no-smtp", Direction: dirEgress, Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"25"}}},
 			DestinationRanges: []string{"0.0.0.0/0"}},
@@ -176,7 +176,7 @@ func TestInstanceFirewallEgress(t *testing.T) {
 
 func TestInstanceFirewallPolicies(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	luaWork(h)
+	appProd(h)
 	socks := []*compute.FirewallPolicyRuleMatcherLayer4Config{{IpProtocol: "tcp", Ports: []string{"10800"}}}
 	rule := func(prio int64, action string, src []string, l4 []*compute.FirewallPolicyRuleMatcherLayer4Config) *compute.FirewallPolicyRule {
 		return &compute.FirewallPolicyRule{Priority: prio, Action: action, Direction: dirIngress,
@@ -240,7 +240,7 @@ func TestInstanceFirewallPolicies(t *testing.T) {
 
 func TestInstanceFirewallPartial(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	luaWork(h)
+	appProd(h)
 	addRules(h,
 		&compute.Firewall{Name: "from-clients", Priority: 900, Denied: []*compute.FirewallDenied{{IPProtocol: "tcp"}}, SourceTags: []string{"socks-client"}},
 		&compute.Firewall{Name: "to-internal", Priority: 950, Allowed: tcpAllowed("10800"), SourceRanges: []string{"192.0.2.0/24"}, DestinationRanges: []string{"10.128.0.0/20"}})
@@ -250,7 +250,7 @@ func TestInstanceFirewallPartial(t *testing.T) {
 		{Type: "HIERARCHY", ShortName: "org-fw", Rules: []*compute.FirewallPolicyRule{geo}}}}
 	n := runFirewall(t, h, "--port", "tcp:10800").Interfaces[0]
 	v := n.Verdict
-	if !v.Partial || len(v.Notes) != 3 || !slices.Equal(v.Allowed, luaWorkAllowed) {
+	if !v.Partial || len(v.Notes) != 3 || !slices.Equal(v.Allowed, appProdAllowed) {
 		t.Fatalf("verdict = %+v", v)
 	}
 	for i, want := range []string{"rule no-geo of hierarchical policy org-fw (priority 5, deny) also matches region KP",
@@ -270,11 +270,11 @@ func TestInstanceFirewallPartial(t *testing.T) {
 
 func TestInstanceFirewallWithoutPermission(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	luaWork(h)
+	appProd(h)
 	const call = "GET /projects/proj/zones/us-central1-a/instances/app-prod/getEffectiveFirewalls"
 	h.gce.fail[call] = fakeErr{403, "forbidden", "Required 'compute.instances.getEffectiveFirewalls' permission for 'projects/proj/zones/us-central1-a/instances/app-prod'"}
 	n := runFirewall(t, h, "--port", "tcp:10800").Interfaces[0]
-	if v := n.Verdict; n.PoliciesRead || !v.Partial || len(v.Notes) != 1 || !strings.Contains(v.Notes[0], "were not read") || !slices.Equal(v.Allowed, luaWorkAllowed) {
+	if v := n.Verdict; n.PoliciesRead || !v.Partial || len(v.Notes) != 1 || !strings.Contains(v.Notes[0], "were not read") || !slices.Equal(v.Allowed, appProdAllowed) {
 		t.Fatalf("fallback: policies read %v, verdict %+v", n.PoliciesRead, v)
 	}
 	if got := ruleList(n.Rules); len(got) != 4 || got[1] != "vpc_firewall/allow-user-socks" {
@@ -294,7 +294,7 @@ func TestInstanceFirewallWithoutPermission(t *testing.T) {
 
 func TestInstanceFirewallTable(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{Output: "table"}, nil)
-	luaWork(h)
+	appProd(h)
 	if err := h.run("compute", "instance", "firewall", "app-prod", "--port", "tcp:10800"); err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestInstanceFirewallTable(t *testing.T) {
 		"vpc firewall  1000      allow-user-socks      allow   tcp:10800  10.20.31.14, 10.20.31.44, 10.20.112.2",
 		"implied       65535     implied-deny-ingress  deny    all        0.0.0.0/0",
 		"\n1 disabled rule (not evaluated):\n",
-		"\nVerdict for ingress tcp:10800 to app-prod:\nallowed from  " + strings.Join(luaWorkAllowed, ", ") + "\ndenied from   every other IPv4 address\n",
+		"\nVerdict for ingress tcp:10800 to app-prod:\nallowed from  " + strings.Join(appProdAllowed, ", ") + "\ndenied from   every other IPv4 address\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("stdout lacks %q:\n%s", want, out)
@@ -317,18 +317,18 @@ func TestInstanceFirewallTable(t *testing.T) {
 
 func TestInstanceFirewallIPv6(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	in := luaWork(h)
+	in := appProd(h)
 	in.NetworkInterfaces[0].StackType = "IPV4_IPV6"
 	addRules(h, &compute.Firewall{Name: "socks-v6", Allowed: tcpAllowed("10800"), SourceRanges: []string{"2001:db8::/32"}})
 	v := runFirewall(t, h, "--port", "tcp:10800").Interfaces[0].Verdict
-	if !slices.Equal(v.Denied, []string{"0.0.0.0/0", "::/0"}) || v.Allowed[len(v.Allowed)-1] != "2001:db8::/32" || len(v.Allowed) != len(luaWorkAllowed)+1 {
+	if !slices.Equal(v.Denied, []string{"0.0.0.0/0", "::/0"}) || v.Allowed[len(v.Allowed)-1] != "2001:db8::/32" || len(v.Allowed) != len(appProdAllowed)+1 {
 		t.Fatalf("verdict = %+v", v)
 	}
 }
 
 func TestInstanceFirewallUsage(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	luaWork(h)
+	appProd(h)
 	for _, args := range [][]string{{"--port", "tcp:1-2"}, {"--port", "icmp:8"}, {"--port", "gre:1"}, {"--port", "tcp:10800,10801"}, {"--direction", "sideways"}} {
 		if err := h.run(append([]string{"compute", "instance", "firewall", "app-prod"}, args...)...); exitClass(err) != "usage" {
 			t.Fatalf("%v: %v", args, err)

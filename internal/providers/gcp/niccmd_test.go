@@ -15,7 +15,7 @@ import (
 // only) and sub (dual-stack, external IPv6), and spare, a reserved
 // standard tier address of the region.
 func nicFixture(h *gcpHarness) {
-	luaVPN(h)
+	appVPN(h)
 	h.gce.mu.Lock()
 	h.gce.subnets["proj/asia-east2"] = []*compute.Subnetwork{
 		{Name: "default", Network: apiBase + "projects/proj/global/networks/default", IpCidrRange: "10.20.0.0/16"},

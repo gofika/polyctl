@@ -217,10 +217,10 @@ func TestInstanceGetDetail(t *testing.T) {
 	}
 }
 
-// luaVPN is a dual-stack instance with two interfaces, as app-vpn: nic0
+// appVPN is a dual-stack instance with two interfaces, as app-vpn: nic0
 // with an ephemeral external IPv6, nic1 with static addresses of all
 // three kinds.
-func luaVPN(h *gcpHarness) *compute.Instance {
+func appVPN(h *gcpHarness) *compute.Instance {
 	in := h.gce.addInstance("proj", "asia-east2-c", "app-vpn", "10.20.31.44", "203.0.113.99")
 	h.gce.mu.Lock()
 	defer h.gce.mu.Unlock()
@@ -250,7 +250,7 @@ func luaVPN(h *gcpHarness) *compute.Instance {
 // of them are static, and --field prints them.
 func TestInstanceGetIPv6(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	luaVPN(h)
+	appVPN(h)
 	if err := h.run("compute", "instance", "get", "app-vpn"); err != nil {
 		t.Fatal(err)
 	}
@@ -812,7 +812,7 @@ func TestInstanceDelete(t *testing.T) {
 // ranges are not billed.
 func TestInstanceDeleteKeptAddresses(t *testing.T) {
 	h := newGCPHarness(t, app.Flags{}, nil)
-	luaVPN(h)
+	appVPN(h)
 	if err := h.runDry("compute", "instance", "delete", "app-vpn"); err != nil {
 		t.Fatal(err)
 	}

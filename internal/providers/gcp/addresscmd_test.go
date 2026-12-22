@@ -78,7 +78,7 @@ func TestAddressPromote(t *testing.T) {
 // (internal, external IPv4, external IPv6), with a reserved address in
 // its region, one in another region and a global one.
 func addressFixture(h *gcpHarness) {
-	luaVPN(h)
+	appVPN(h)
 	h.gce.addAddress("asia-east2", &compute.Address{Name: "spare", Address: "34.96.1.1", AddressType: addrExternal, NetworkTier: "STANDARD"})
 	h.gce.addAddress("us-central1", &compute.Address{Name: "old-ip", Address: "35.1.0.9", NetworkTier: "PREMIUM"})
 	h.gce.addAddress("global", &compute.Address{Name: "lb-ip", Address: "34.120.0.1", NetworkTier: "PREMIUM"})
