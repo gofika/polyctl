@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "나중에 가져오기",
  "c73b783e2473": "polyctl이 생성",
  "127de6a123f8": "`password`는 로컬 저장소만 읽습니다. polyctl이 생성하지 않은 인스턴스의 비밀번호는 ECS 콘솔에서 재설정합니다.",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user`(기본값 `polyctl-admin`)",
  "eb5f0e077562": "게스트 에이전트를 통해 설정",
  "3e918aa8ed5b": "`password --reset`으로 새 비밀번호를 설정하며, polyctl이 생성하지 않은 인스턴스에서도 동작합니다.",

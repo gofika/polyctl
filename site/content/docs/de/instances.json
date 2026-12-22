@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "Später abrufen",
  "c73b783e2473": "von polyctl erzeugt",
  "127de6a123f8": "`password` liest nur den lokalen Speicher; bei einer nicht von polyctl erstellten Instanz setzt du es in der ECS-Konsole zurück",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user` (Vorgabe `polyctl-admin`)",
  "eb5f0e077562": "über den Guest Agent gesetzt",
  "3e918aa8ed5b": "`password --reset` setzt ein neues Passwort, auch bei nicht von polyctl erstellten Instanzen",

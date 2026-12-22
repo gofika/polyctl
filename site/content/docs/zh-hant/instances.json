@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "之後取得",
  "c73b783e2473": "由 polyctl 產生",
  "127de6a123f8": "`password` 只會讀取本機儲存區；若不是由 polyctl 建立的執行個體，請到 ECS 主控台重設",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user`（預設 `polyctl-admin`）",
  "eb5f0e077562": "透過 guest agent 設定",
  "3e918aa8ed5b": "`password --reset` 會設定新密碼，也適用於非 polyctl 建立的執行個體",

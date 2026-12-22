@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "後から取得",
  "c73b783e2473": "polyctl が生成",
  "127de6a123f8": "`password` はローカルの保存内容のみを読み取ります。polyctl が作成していないインスタンスでは、ECS コンソールでリセットしてください",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user`（デフォルトは `polyctl-admin`）",
  "eb5f0e077562": "ゲストエージェント経由で設定",
  "3e918aa8ed5b": "`password --reset` で新しいパスワードを設定できます。polyctl が作成していないインスタンスにも使えます",

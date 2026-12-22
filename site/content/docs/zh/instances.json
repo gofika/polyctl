@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "后续获取",
  "c73b783e2473": "由 polyctl 生成",
  "127de6a123f8": "`password` 仅读取本地存储；对于不是由 polyctl 创建的实例，请在 ECS 控制台重置密码",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user`（默认 `polyctl-admin`）",
  "eb5f0e077562": "通过客户机代理设置",
  "3e918aa8ed5b": "`password --reset` 会设置新密码，也适用于不是由 polyctl 创建的实例",

@@ -10,6 +10,7 @@ Platform-neutral commands that take a domain (or an address) and find the accoun
 - [Finding resources by IP, DNS name or resource name](#finding-resources-by-ip-dns-name-or-resource-name)
 - [Routing rules](#routing-rules)
 - [Platform-specific commands](#platform-specific-commands)
+- [What each platform has](#what-each-platform-has)
 
 ## Choosing the account
 
@@ -466,3 +467,20 @@ The same operation has the same verb and shape on every platform:
 - **`create`** makes one new resource and fails when it exists. **`set` / `upsert`** set one object (the nameservers of a domain, a zone setting, a record set) and never create anything else.
 - **`ensure`** converges a group of related resources: it reads what exists, changes only what differs, reports `unchanged` for what matches, and never deletes resources it was not told about (`dns ensure` replaces records of other types on a name it is given, as [What ensure changes](#what-ensure-changes) says). Any command that creates dependencies you did not name one by one (a VPC, a security group, a certificate, a listener) is an `ensure` command, with one exception: `instance create` also creates the `polyctl-bastion-ssh` / `-rdp` group that opens its login port to this machine (`--access=false` does not; see [Opening the login port](instances.md#opening-the-login-port)). Exit code 0 includes "everything was unchanged". It prints a [change report](configuration.md#dry-runs-and-change-reports).
 - **Waiting**: asynchronous changes take `--wait` (wait until the change has completed; the default of `ensure` commands and of every `instance create`), `--no-wait` (return once the change was requested; accepted by every command that has `--wait`) and `--timeout <duration>` (upper bound of the wait, default `10m`). A wait that runs out of time is exit code 1 and names the resource and its last status.
+
+## What each platform has
+
+An empty cell: polyctl has no commands for that resource there.
+
+| Resource | [AWS](platforms/aws.md) | [Google Cloud](platforms/gcp.md) | [Alibaba Cloud](platforms/aliyun.md) | [Cloudflare](platforms/cf.md) | name.com, GoDaddy, Spaceship |
+| --- | --- | --- | --- | --- | --- |
+| DNS records | Route 53 | Cloud DNS | Alibaba Cloud DNS | yes | yes |
+| Registered domains | view, nameservers | | view, nameservers | | nameservers, transfer lock, auto-renew |
+| Servers | EC2 | Compute Engine | ECS | | |
+| Firewalls | security groups | firewall rules | security groups | | |
+| Load balancers | ELB v2 | Cloud Load Balancing | ALB | | |
+| Certificates in the cloud | ACM | load balancer certificates | CAS | | |
+| Disks and snapshots | EBS | Persistent Disk | | | |
+| Fixed IP addresses | | static addresses | EIP | | |
+| Databases | RDS | | | | |
+| CDN | CloudFront | | | cache, redirects, SSL mode, R2 domains | |

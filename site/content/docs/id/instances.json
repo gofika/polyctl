@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "Ambil nanti",
  "c73b783e2473": "dibuat oleh polyctl",
  "127de6a123f8": "`password` hanya membaca penyimpanan lokal; untuk instance yang tidak dibuat oleh polyctl, reset kata sandinya di konsol ECS",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user` (bawaan `polyctl-admin`)",
  "eb5f0e077562": "diatur melalui guest agent",
  "3e918aa8ed5b": "`password --reset` menetapkan kata sandi baru, termasuk untuk instance yang tidak dibuat oleh polyctl",

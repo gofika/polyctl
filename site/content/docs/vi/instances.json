@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "Lấy lại sau",
  "c73b783e2473": "do polyctl tạo",
  "127de6a123f8": "`password` chỉ đọc kho lưu trữ cục bộ; với instance không do polyctl tạo, hãy đặt lại mật khẩu trong ECS console",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user` (mặc định `polyctl-admin`)",
  "eb5f0e077562": "đặt thông qua guest agent",
  "3e918aa8ed5b": "`password --reset` đặt mật khẩu mới, kể cả trên các instance không do polyctl tạo",

@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "Pobieranie później",
  "c73b783e2473": "wygenerowane przez polyctl",
  "127de6a123f8": "`password` czyta wyłącznie lokalny magazyn; dla instancji nieutworzonej przez polyctl zresetuj hasło w konsoli ECS",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user` (domyślnie `polyctl-admin`)",
  "eb5f0e077562": "ustawiane przez agenta systemu gościa",
  "3e918aa8ed5b": "`password --reset` ustawia nowe hasło, także na instancjach nieutworzonych przez polyctl",

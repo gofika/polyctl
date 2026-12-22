@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "Consultar depois",
  "c73b783e2473": "gerada pelo polyctl",
  "127de6a123f8": "`password` lê apenas o armazenamento local; para uma instância que o polyctl não criou, redefina a senha no console do ECS",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user` (padrão `polyctl-admin`)",
  "eb5f0e077562": "definida pelo agente do sistema convidado",
  "3e918aa8ed5b": "`password --reset` define uma nova senha, inclusive em instâncias que o polyctl não criou",

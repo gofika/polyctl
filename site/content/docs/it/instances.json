@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "Recupero successivo",
  "c73b783e2473": "generata da polyctl",
  "127de6a123f8": "`password` legge solo l’archivio locale; per un’istanza non creata da polyctl, reimpostala nella console ECS",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user` (predefinito `polyctl-admin`)",
  "eb5f0e077562": "impostata tramite il guest agent",
  "3e918aa8ed5b": "`password --reset` ne imposta una nuova, anche su istanze non create da polyctl",

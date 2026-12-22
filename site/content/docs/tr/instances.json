@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "Sonradan alma",
  "c73b783e2473": "polyctl tarafından üretilir",
  "127de6a123f8": "`password` yalnızca yerel depoyu okur; polyctl tarafından oluşturulmamış bir sunucu için parolayı ECS konsolunda sıfırlayın",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user` (varsayılan `polyctl-admin`)",
  "eb5f0e077562": "konuk aracısı üzerinden ayarlanır",
  "3e918aa8ed5b": "`password --reset`, polyctl tarafından oluşturulmamış sunucular dahil yeni bir parola ayarlar",

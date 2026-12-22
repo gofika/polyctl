@@ -17,7 +17,6 @@
  "ad544e7c4a4b": "Récupérer plus tard",
  "c73b783e2473": "généré par polyctl",
  "127de6a123f8": "`password` lit uniquement le stockage local ; pour une instance que polyctl n’a pas créée, réinitialisez-le dans la console ECS",
- "3b971cd8c304": "Compute Engine",
  "c01bff9affbe": "`--windows-user` (par défaut `polyctl-admin`)",
  "eb5f0e077562": "défini via l’agent invité",
  "3e918aa8ed5b": "`password --reset` en définit un nouveau, y compris sur les instances que polyctl n’a pas créées",
