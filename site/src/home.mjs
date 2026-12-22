@@ -78,7 +78,7 @@ function why(t) {
 <p>${prose(t.why_1)}</p>
 <div class="versus">
 <figure><figcaption id="with-aws">${esc(t.why_aws)}</figcaption><pre tabindex="0" role="group" aria-labelledby="with-aws">${esc(ROUTE53)}</pre></figure>
-<figure><figcaption id="with-polyctl">${esc(t.why_polyctl)}</figcaption><pre tabindex="0" role="group" aria-labelledby="with-polyctl">polyctl dns ensure example.com api A 203.0.113.10</pre></figure>
+<figure class="short"><figcaption id="with-polyctl">${esc(t.why_polyctl)}</figcaption><pre tabindex="0" role="group" aria-labelledby="with-polyctl">polyctl dns ensure example.com api A 203.0.113.10</pre></figure>
 </div>
 <div class="rest"><p>${prose(t.why_2)}</p>
 <p>${prose(t.why_3)}</p></div>
@@ -127,7 +127,7 @@ export function home(t, all, bare) {
     title: t.home_title,
     description: t.home_description,
     className: "home",
-    scripts: ["site.js"],
+    scripts: ["copy.js", "home.js"],
     body: `<main id="main">
 <div class="hero">
 <div class="intro">

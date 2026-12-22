@@ -1,30 +1,4 @@
-// Copy buttons, the install tabs and the examples of the home page.
-
-const status = document.createElement("div");
-status.className = "hidden";
-status.setAttribute("role", "status");
-document.body.append(status);
-
-for (const button of document.querySelectorAll("[data-copy]")) {
-  const label = button.textContent;
-  let timer;
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
-    } catch {
-      // No permission: select the command, so that the keyboard can copy it.
-      getSelection().selectAllChildren(document.getElementById(button.dataset.copy));
-      return;
-    }
-    clearTimeout(timer);
-    button.textContent = button.dataset.done;
-    status.textContent = button.dataset.done;
-    timer = setTimeout(() => {
-      button.textContent = label;
-      status.textContent = "";
-    }, 2000);
-  });
-}
+// The install tabs and the examples of the home page.
 
 /** Tabs with the keys of the ARIA pattern. show(tab, byPerson) displays the panel. */
 function tabs(list, show) {
@@ -66,7 +40,8 @@ for (const box of document.querySelectorAll("[data-tabs]")) {
 }
 
 // The examples play one after the other while they are on the screen. Choosing
-// one stops the round and plays that one.
+// one stops the round and plays that one. The round waits while someone reads
+// an answer: the pointer is on it, or a part of it is selected.
 for (const box of document.querySelectorAll("[data-demos]")) {
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const wires = [...box.querySelectorAll("[data-platform]")];
@@ -75,6 +50,9 @@ for (const box of document.querySelectorAll("[data-demos]")) {
   let timer;
   let chosen = false;
   let visible = false;
+  let reading = false;
+  const terminal = box.querySelector(".terminal");
+  const selecting = () => !getSelection().isCollapsed && terminal.contains(getSelection().anchorNode);
 
   const { all, select } = tabs(box.querySelector("[role=tablist]"), (tab, list, byPerson) => {
     chosen ||= byPerson;
@@ -93,7 +71,7 @@ for (const box of document.querySelectorAll("[data-demos]")) {
 
   function wait() {
     clearTimeout(timer);
-    if (chosen || !visible || document.hidden || still.matches) return;
+    if (chosen || reading || selecting() || !visible || document.hidden || still.matches) return;
     timer = setTimeout(() => {
       const at = all.findIndex((t) => t.getAttribute("aria-selected") === "true");
       select(all[(at + 1) % all.length], false);
@@ -105,7 +83,16 @@ for (const box of document.querySelectorAll("[data-demos]")) {
     visible = entry.isIntersecting;
     if (visible && !before && !box.classList.contains("play") && !still.matches) select(all[0], false);
     else wait();
-  }, { threshold: 0.35 }).observe(box);
+  }, { threshold: 0.2 }).observe(box);
+  terminal.addEventListener("pointerenter", (e) => {
+    reading = e.pointerType === "mouse"; // A finger leaves no sign that it is done.
+    wait();
+  });
+  terminal.addEventListener("pointerleave", () => {
+    reading = false;
+    wait();
+  });
+  document.addEventListener("selectionchange", wait);
   document.addEventListener("visibilitychange", wait);
   still.addEventListener("change", wait);
 }

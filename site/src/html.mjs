@@ -5,8 +5,13 @@ export const REPO = "https://github.com/gofika/polyctl";
 
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-/** A text for reading: names and flags with a hyphen stay on one line. */
-export const prose = (s) => esc(s).replace(/x86-64|(?<![\w-])--[a-z][a-z-]+/g, '<span class="whole">$&</span>');
+/** A text for reading: `code` is set as code; names and flags with a hyphen stay on one line. */
+export const prose = (s) =>
+  esc(s)
+    .split("`")
+    .map((part, i) => (i % 2 ? `<code>${part}</code>` : part))
+    .join("")
+    .replace(/x86-64|(?<![\w-])--[a-z][a-z-]+/g, '<span class="whole">$&</span>');
 
 /** A heading: a Chinese one breaks at its punctuation, a Japanese one also where its text has a "|". */
 export const heading = (s) => esc(s).split(/(?<=[。，])/).map((part, i, all) => (all.length > 1 ? `<span class="part">${part}</span>` : part)).join("").replaceAll("|", "<wbr>");

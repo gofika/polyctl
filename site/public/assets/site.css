@@ -175,7 +175,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .switchboard {
   --label: clamp(13rem, 21%, 17rem);
   --row: 3.35rem;
-  margin-top: clamp(2.5rem, 5vw, 4rem);
+  margin-top: clamp(2rem, 3.5vw, 3rem);
   display: grid;
   grid-template-columns: var(--label) minmax(0, 1fr);
 }
@@ -264,7 +264,9 @@ table { border-collapse: collapse; }
 figure { margin: 0; min-width: 0; }
 figcaption { margin-bottom: 0.45rem; font-weight: 640; }
 .versus pre { background: var(--navy-deep); color: #c9d9e8; color-scheme: dark; border-radius: 6px; padding: 1rem 1.2rem; overflow-x: auto; scrollbar-width: thin; font-size: 0.875rem; line-height: 1.6; }
-.versus figure:last-child pre { color: #fff; border-top: 3px solid var(--cyan); border-radius: 0 0 6px 6px; }
+.versus .short pre { color: #fff; border-top: 3px solid var(--cyan); border-radius: 0 0 6px 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.home p > code { font-size: 0.94em; color: var(--ink); }
 
 /* A heading with its text beside it */
 .beside { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem clamp(2rem, 5vw, 4.5rem); align-items: start; }
