@@ -66,11 +66,11 @@ def atkinson() -> set[str]:
 
 
 def write(source: Path, characters: set[str], name: str) -> None:
-    font = TTFont(source)
+    font = TTFont(source, recalcTimestamp=False)  # The same characters give the same file.
     if "wdth" in {axis.axisTag for axis in font["fvar"].axes}:
         normal = io.BytesIO()
         instancer.instantiateVariableFont(font, {"wdth": 100}).save(normal)
-        font = TTFont(normal)  # The subsetter does not take the tables as the instancer leaves them.
+        font = TTFont(normal, recalcTimestamp=False)  # The subsetter does not take the tables as the instancer leaves them.
     subsetter = subset.Subsetter(subset.Options(flavor="woff2", layout_features=["kern", "palt", "locl", "ccmp", "mark", "mkmk"], hinting=False))
     subsetter.populate(text="".join(sorted(characters)))
     subsetter.subset(font)
