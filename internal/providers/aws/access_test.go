@@ -106,6 +106,9 @@ func TestCreateOpensTheLoginPort(t *testing.T) {
 	}) {
 		t.Errorf("inventory groups = %+v", stored)
 	}
+	if !strings.Contains(h.stderr.String(), "\nnext: `ssh ec2-user@203.0.113.") {
+		t.Errorf("create does not tell how to log in:\n%s", h.stderr)
+	}
 	nic := h.ec2.inst.runs[0].NetworkInterfaces[0]
 	if strings.Join(nic.Groups, ",") != "sg-0def0000,"+g.id {
 		t.Errorf("launch groups = %v", nic.Groups)

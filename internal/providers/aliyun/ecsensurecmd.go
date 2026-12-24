@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -662,6 +663,11 @@ func (e *instanceEnsure) run(ctx context.Context) error {
 	}
 	if err == nil && !rep.DryRun && out.Result.PublicIP != "" {
 		rt.Infof("instance %s (%s): public ip %s", e.name, out.Result.InstanceID, out.Result.PublicIP)
+		if e.win == nil && slices.ContainsFunc(rep.Changes, func(c platform.Change) bool {
+			return c.Resource == "instance/"+e.name && c.Action == platform.Created
+		}) {
+			rt.SSHNext(rootUser, out.Result.PublicIP)
+		}
 	}
 	if rerr := rt.RenderReportAs(rep, out); rerr != nil && err == nil {
 		err = rerr

@@ -402,6 +402,9 @@ func TestInstanceCreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
+	if want := "next: `polyctl gcp compute instance ssh web-1` logs in\n"; !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("create does not tell how to log in:\n%s", h.stderr)
+	}
 	if got, want := h.gce.writes(), []string{"POST addresses", "POST addresses", "POST instances"}; !slices.Equal(got, want) {
 		t.Errorf("writes = %v, want %v", got, want)
 	}

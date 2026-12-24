@@ -1139,6 +1139,8 @@ A name that an instance of the region already has is refused.`,
 				if win != nil {
 					rt.Infof("waiting for the Windows password of instance %s (AWS generates it a few minutes after launch; up to %s)...", name, pwTimeout)
 					ch.Detail += "; " + win.wait(ctx, pwTimeout)
+				} else if users := familyOf(img.Name, "", "").Users; len(users) > 0 {
+					rt.SSHNext(users[0], pub)
 				}
 				return ch, nil
 			}})

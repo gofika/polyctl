@@ -974,11 +974,15 @@ network and the security group too.`,
 			if wait || f.eip {
 				plan.Add(waitStep(rt, s, name, id, timeout))
 			}
+			var res eipRef
 			if f.eip {
-				var res eipRef
 				plan.Add(eipStep(rt, s, name, id, ep, &res))
 			}
 			err = rt.Ensure(ctx, "aliyun.ecs.instance.create", s.target(), &plan)
+			if err == nil && win == nil {
+				// polyctl creates its instances to log in as root.
+				rt.SSHNext(rootUser, res.IP)
+			}
 			if werr := win.finish(ctx); werr != nil {
 				err = errors.Join(err, werr)
 			}

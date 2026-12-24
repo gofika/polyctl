@@ -1710,6 +1710,9 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 			createdID = strconv.FormatUint(in.Id, 10)
 			in2, ext := ips(in)
 			rt.Infof("instance %s is RUNNING: external ip %s, internal ip %s", name, orNone(ext), orNone(in2))
+			if win == nil {
+				rt.Infof("next: `polyctl gcp compute instance ssh %s` logs in", name)
+			}
 			return platform.Change{ID: strconv.FormatUint(in.Id, 10), Detail: fmt.Sprintf("RUNNING, external ip %s, internal ip %s", orNone(ext), orNone(in2)),
 				Attrs: map[string]string{"external_ip": ext, "internal_ip": in2}}, nil
 		}})

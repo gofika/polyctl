@@ -64,6 +64,10 @@ func TestInstanceEnsureCreatesTheChain(t *testing.T) {
 	if e := changeOf(t, out.Report, "eip/site_a"); e.Attrs["ip"] != out.Result.PublicIP {
 		t.Errorf("eip = %+v", e)
 	}
+	next := "next: `ssh root@" + out.Result.PublicIP + "` logs in\n"
+	if n := strings.Count(h.stderr.String(), next); n != 1 {
+		t.Errorf("a created instance: %d times %q in\n%s", n, next, h.stderr)
+	}
 
 	// Again: every row unchanged, nothing written.
 	f.writes = nil
@@ -82,6 +86,10 @@ func TestInstanceEnsureCreatesTheChain(t *testing.T) {
 	}
 	if out.Result.PublicIP == "" {
 		t.Errorf("result = %+v", out.Result)
+	}
+	// Whose login polyctl did not set up, it does not claim to know.
+	if strings.Count(h.stderr.String(), "next: ") > 1 {
+		t.Errorf("an instance that existed: %s", h.stderr)
 	}
 }
 
