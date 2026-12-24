@@ -629,13 +629,25 @@ func checkSpaceshipValue(typ, v string) string {
 	return ""
 }
 
-// ttlRange is the range of TTLs, in seconds, platform p takes for a DNS
-// record; both are 0 where the platform is left to decide.
-func ttlRange(p ID) (lo, hi int) {
-	if p == Spaceship {
-		return 60, 3600
+// ttlRange is the range of TTLs, in seconds, platform p documents for a DNS
+// record: lo and hi (0: no longest one is documented), and what else there is
+// to say of it. lo is 0 where the platform is left to decide.
+func ttlRange(p ID) (lo, hi int, more string) {
+	switch p {
+	case Spaceship:
+		return 60, 3600, ""
+	case GoDaddy:
+		return 600, 0, ""
+	case NameCom:
+		return 300, 0, ""
+	case Cloudflare:
+		// 30 on the Enterprise plan, 60 on the others, which only the
+		// platform knows; 1 is its automatic TTL.
+		return 30, 86400, ", or 1 for the automatic TTL"
+	case Aliyun:
+		return 1, 86400, " (600 at least in the free and the personal edition)"
 	}
-	return 0, 0
+	return 0, 0, ""
 }
 
 // CheckTTL refuses (exit code 2) a TTL platform p does not take for a DNS
@@ -650,10 +662,14 @@ func CheckTTL(p ID, ttl int) error {
 
 // checkTTL is CheckTTL, the error unwrapped.
 func checkTTL(p ID, ttl int) error {
-	if lo, hi := ttlRange(p); ttl != 0 && hi != 0 && (ttl < lo || ttl > hi) {
-		return fmt.Errorf("ttl %d cannot be set on %s, which takes %d to %d seconds", ttl, p, lo, hi)
+	lo, hi, more := ttlRange(p)
+	switch {
+	case ttl == 0 || lo == 0 || ttl >= lo && (hi == 0 || ttl <= hi) || p == Cloudflare && ttl == 1:
+		return nil
+	case hi == 0:
+		return fmt.Errorf("ttl %d cannot be set on %s, which takes %d seconds or more%s", ttl, p, lo, more)
 	}
-	return nil
+	return fmt.Errorf("ttl %d cannot be set on %s, which takes %d to %d seconds%s", ttl, p, lo, hi, more)
 }
 
 // CheckRecordName checks fqdn, the name of a record of type typ in zone, as

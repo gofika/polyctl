@@ -848,13 +848,13 @@ func TestDNSEnsureApexCNAME(t *testing.T) {
 func TestDNSEnsureSkippedApexCNAMENotRefused(t *testing.T) {
 	for _, p := range []ID{AWS, GCP, GoDaddy, NameCom} {
 		m := &memDNS{}
-		r := ensure(t, m, p, false, false, "@:CNAME:target.example.net:300:true", "www:A:192.0.2.9")
+		r := ensure(t, m, p, false, false, "@:CNAME:target.example.net:600:true", "www:A:192.0.2.9")
 		if r.err != nil || dnsActions(r.changes) != "dns-record/@/CNAME=skipped dns-record/www/A=created" || m.writes() != 1 {
 			t.Errorf("%s: %s, %v, calls %v", p, dnsActions(r.changes), r.err, m.calls)
 		}
 	}
 	// proxied=false is no skip: the CNAME is refused.
-	if r := ensure(t, &memDNS{}, AWS, false, false, "@:CNAME:target.example.net:300:false"); !errors.Is(r.err, ErrInvalidInput) {
+	if r := ensure(t, &memDNS{}, AWS, false, false, "@:CNAME:target.example.net:600:false"); !errors.Is(r.err, ErrInvalidInput) {
 		t.Errorf("proxied=false: %v", r.err)
 	}
 }

@@ -178,7 +178,7 @@ func TestDNSEnsureRoutingAndProxiedElsewhere(t *testing.T) {
 	if ExitCodeFor(err) != ExitAmbiguous {
 		t.Fatalf("ambiguous = %v", err)
 	}
-	out, stderr, err := run(t, cfgPath, "dns", "ensure", zoneName, "-r", "www:A:203.0.113.1:300:true", "-r", "api:A:203.0.113.2", "--platform", string(fakePlatform2), "-o", "json")
+	out, stderr, err := run(t, cfgPath, "dns", "ensure", zoneName, "-r", "www:A:203.0.113.1:600:true", "-r", "api:A:203.0.113.2", "--platform", string(fakePlatform2), "-o", "json")
 	if err != nil {
 		t.Fatalf("ensure: %v (%s)", err, stderr)
 	}

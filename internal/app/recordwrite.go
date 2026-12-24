@@ -131,7 +131,21 @@ func (rt *Runtime) RecordInput(cmd *cobra.Command, args []string, form RecordFor
 	} else if err := in.CheckType(""); err != nil {
 		return nil, err
 	}
+	if err := checkTTLFlag(cmd, form.Platform); err != nil {
+		return nil, err
+	}
 	return in, nil
+}
+
+// checkTTLFlag refuses a --ttl platform p does not take (platform.CheckTTL),
+// before anything is read. A command without the flag, or whose platform is
+// not known yet (p is ""), passes.
+func checkTTLFlag(cmd *cobra.Command, p platform.ID) error {
+	ttl, err := cmd.Flags().GetInt("ttl")
+	if err != nil {
+		return nil
+	}
+	return platform.CheckTTL(p, ttl)
 }
 
 // CheckType checks the type given, if any, before its value is asked or
@@ -215,9 +229,12 @@ func ProxiedFlag(cmd *cobra.Command) *bool {
 // CheckRecordChange checks, before anything is read, what the flags of an
 // update command say about the record it writes on platform p: the new type
 // (--type, else typ, the <type> that selects the record; "" when neither
-// says) is one p writes, and --value and --priority are valid for it. What
+// says) is one p writes, and --value, --priority and --ttl are valid. What
 // is known only once the record is read is checked by CheckRecordUpdate.
 func CheckRecordChange(cmd *cobra.Command, p platform.ID, typ string) error {
+	if err := checkTTLFlag(cmd, p); err != nil {
+		return err
+	}
 	if t := formerFlag(cmd, "type"); strings.TrimSpace(t) != "" {
 		typ = t
 	}

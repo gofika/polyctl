@@ -414,11 +414,24 @@ func TestCheckTTL(t *testing.T) {
 		ok  bool
 	}{
 		{Spaceship, 0, true}, {Spaceship, 59, false}, {Spaceship, 60, true}, {Spaceship, 3600, true}, {Spaceship, 3601, false}, {Spaceship, -1, false},
-		{GoDaddy, 1, true}, {AWS, 86400, true}, {"", 86400, true},
+		{GoDaddy, 599, false}, {GoDaddy, 600, true}, {GoDaddy, 604800, true}, {GoDaddy, 0, true},
+		{NameCom, 299, false}, {NameCom, 300, true}, {NameCom, 86400, true},
+		{Cloudflare, 1, true}, {Cloudflare, 2, false}, {Cloudflare, 30, true}, {Cloudflare, 86400, true}, {Cloudflare, 86401, false},
+		{Aliyun, 1, true}, {Aliyun, 600, true}, {Aliyun, 86401, false}, {Aliyun, -1, false},
+		{AWS, 86400, true}, {GCP, 5, true}, {"", 86400, true},
 	} {
 		err := CheckTTL(c.p, c.ttl)
-		if (err == nil) != c.ok || err != nil && (!errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "which takes 60 to 3600 seconds")) {
+		if (err == nil) != c.ok || err != nil && !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("CheckTTL(%q, %d) = %v", c.p, c.ttl, err)
+		}
+	}
+	for p, want := range map[ID]string{
+		Spaceship:  "ttl 7 cannot be set on spaceship, which takes 60 to 3600 seconds",
+		GoDaddy:    "ttl 7 cannot be set on godaddy, which takes 600 seconds or more",
+		Cloudflare: "ttl 7 cannot be set on cf, which takes 30 to 86400 seconds, or 1 for the automatic TTL",
+	} {
+		if err := CheckTTL(p, 7); err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("CheckTTL(%s, 7) = %v", p, err)
 		}
 	}
 }
