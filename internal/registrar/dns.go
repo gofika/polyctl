@@ -235,6 +235,17 @@ func (c *commands) dnsAddCmd() *cobra.Command {
 				return err
 			}
 			rec := w.recs[0]
+			existing, err := w.client.ListRecords(cmd.Context(), w.zone)
+			if err != nil {
+				return c.missing(err, "zone", w.zone, w.place)
+			}
+			if have, ok := platform.SameRecord(existing, rec); ok {
+				if err := c.rt.RecordExists(cmd.Context(), w.place, have, rec); err != nil || c.rt.DryRun() {
+					return err
+				}
+				recs := []platform.Record{have}
+				return c.rt.Render(dnsResult{Held: w.place.Held(), Zone: w.zone, Records: recs}, func() output.Grid { return c.recordGrid(recs) })
+			}
 			if done, err := c.rt.WouldWrite(w.place, platform.Change{Resource: app.RecordResource(rec.Name, rec.Type), Action: platform.Created, Detail: rec.Value}); done || err != nil {
 				return err
 			}

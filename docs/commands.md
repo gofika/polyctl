@@ -111,6 +111,8 @@ The hex data has the length its type calls for (TLSA / SMIMEA matching type 1: 6
 
 - `dns add` always creates one more record and leaves the others of the name alone, of its type or of others. Use it to build round-robin `A` records, several `TXT` / `MX` records, or records of several types on one name. To change a record, use `dns ensure`, which is for a name with one record.
 - A record whose name already holds a record it cannot share the name with (a CNAME beside an A record, a second CNAME, ...) is refused before the write.
+- A record the zone already holds (same name, type and value) is not written again: the command says so and exits with code 0. With a `--ttl` or `--proxied` that differs from what the record has, it is an error (exit code 1) that points at `dns ensure`.
+- `--proxied` is for zones on Cloudflare; for a zone on another platform it is exit code 2.
 
 ### dns ensure
 

@@ -1311,6 +1311,18 @@ func (d DesiredRecord) createError() error {
 	return nil
 }
 
+// SameRecord is the record of recs that r repeats, by name, type, value and
+// (for an MX record) priority; its TTL and proxied setting may differ.
+func SameRecord(recs []Record, r Record) (Record, bool) {
+	var of []Record
+	for _, e := range recs {
+		if NormalizeDomain(e.Name) == NormalizeDomain(r.Name) && strings.EqualFold(e.Type, r.Type) && recordLine(e) == recordLine(r) {
+			of = append(of, e)
+		}
+	}
+	return findValue(of, DesiredRecord{Type: strings.ToUpper(r.Type), Value: r.Value, Priority: r.Priority})
+}
+
 // findValue returns the record of recs whose value (and, when given, MX
 // priority) is the desired one.
 func findValue(recs []Record, d DesiredRecord) (Record, bool) {

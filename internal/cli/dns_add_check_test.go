@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -89,5 +90,75 @@ func TestRecordTypesHelp(t *testing.T) {
 	_, stdout, _ = mainRun(cfgPath, "namecom", "dns", "create", "--help")
 	if !strings.Contains(stdout, "Record types: A AAAA CNAME ANAME MX NS TXT SRV\n") {
 		t.Errorf("namecom dns create help:\n%s", stdout)
+	}
+}
+
+// A record the name already has is not written a second time: that is said,
+// and is no error. With another TTL than the one asked for it is one, that
+// names the command that changes it.
+func TestDNSAddOfARecordThatExists(t *testing.T) {
+	_, cfgPath, fc := ensureZone(t, wwwA, wwwMX)
+	for _, args := range [][]string{{"www", "A", "203.0.113.1"}, {"www", "A", "203.0.113.1", "--ttl", "300"}, {"www", "MX", "10 Mail.example.com."}} {
+		out, stderr, err := run(t, cfgPath, append([]string{"dns", "add", "example.com"}, args...)...)
+		if err != nil || writes(fc) != 0 || !strings.Contains(stderr, "exists already via ") || !strings.Contains(stderr, "nothing was written") || !strings.Contains(out, "www.example.com") {
+			t.Errorf("%v: %v, stdout %q, stderr %q, calls %v", args, err, out, stderr, fc.calls)
+		}
+	}
+	out, _, err := run(t, cfgPath, "dns", "add", "example.com", "www", "A", "203.0.113.1", "--dry-run", "-o", "json")
+	if rep := decodeReport(t, out); err != nil || dnsReportActions(rep) != "record/www.example.com/A=unchanged" {
+		t.Errorf("dry run: %v, %+v", err, rep)
+	}
+	_, _, err = run(t, cfgPath, "dns", "add", "example.com", "www", "A", "203.0.113.1", "--ttl", "600")
+	if ExitCodeFor(err) != ExitError || !strings.Contains(err.Error(), "www.example.com A 203.0.113.1 exists already with ttl 300, not 600") || !strings.Contains(err.Error(), "`polyctl dns ensure`") || writes(fc) != 0 {
+		t.Errorf("another TTL: %v, calls %v", err, fc.calls)
+	}
+	// Another value, and another priority, are records of their own.
+	for _, args := range [][]string{{"www", "A", "203.0.113.2"}, {"www", "MX", "20 mail.example.com"}} {
+		if _, _, err := run(t, cfgPath, append([]string{"dns", "add", "example.com"}, args...)...); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if fc.count("CreateRecord") != 2 {
+		t.Errorf("calls %v", fc.calls)
+	}
+}
+
+// --proxied off Cloudflare is refused before the zone is read.
+func TestDNSAddProxiedElsewhere(t *testing.T) {
+	cfgPath, gd := gdZone(t)
+	r := runFlow(t, context.Background(), cfgPath, nil, strings.NewReader(""), "dns", "add", "gd.example", "www", "A", "203.0.113.1", "--proxied")
+	if r.code != ExitUsage || !strings.Contains(errString(r.err), "--proxied is for a zone on Cloudflare; gd.example is served by "+string(fakePlatform2)+"/a") || len(gd.calls) != 0 {
+		t.Errorf("exit %d, %v, calls %v", r.code, r.err, gd.calls)
+	}
+	r = runFlow(t, context.Background(), cfgPath, nil, strings.NewReader(""), "dns", "add", "gd.example", "www", "A", "203.0.113.1", "--proxied=false")
+	if r.err != nil || writes(gd) != 1 {
+		t.Errorf("--proxied=false: %v, calls %v", r.err, gd.calls)
+	}
+}
+
+// What dns delete and a replacing dns ensure removed can be written again:
+// the command is printed.
+func TestDeletedRecordsCanBeWrittenAgain(t *testing.T) {
+	proxied := wwwA
+	proxied.TTL, proxied.Proxied = 1, boolp(true)
+	_, cfgPath, _ := ensureZone(t, proxied)
+	_, stderr, err := run(t, cfgPath, "dns", "delete", "example.com", "www")
+	if want := "to write it again: polyctl dns add example.com www A 203.0.113.1 --proxied --platform " + string(fakePlatform) + " --profile a\n"; err != nil || !strings.Contains(stderr, want) {
+		t.Errorf("delete: %v, stderr %q lacks %q", err, stderr, want)
+	}
+	_, cfgPath, _ = ensureZone(t, wwwA, platform.Record{ID: "a2", ZoneID: "z1", Name: "www.example.com", Type: "A", Value: "203.0.113.2"})
+	_, stderr, err = run(t, cfgPath, "dns", "delete", "example.com", "www", "--yes")
+	if err != nil || !strings.Contains(stderr, "to write them again:\n  polyctl dns add example.com www A 203.0.113.1 --ttl 300 ") || !strings.Contains(stderr, "\n  polyctl dns add example.com www A 203.0.113.2 --platform") {
+		t.Errorf("delete of two: %v, stderr %q", err, stderr)
+	}
+	_, cfgPath, _ = ensureZone(t, wwwTXT)
+	_, stderr, err = run(t, cfgPath, "dns", "ensure", "example.com", "www", "A", "203.0.113.9", "--yes")
+	if err != nil || !strings.Contains(stderr, "to write it again: polyctl dns add example.com www TXT ") {
+		t.Errorf("ensure: %v, stderr %q", err, stderr)
+	}
+	// Nothing was removed: nothing is printed.
+	_, stderr, err = run(t, cfgPath, "dns", "ensure", "example.com", "www", "A", "203.0.113.9")
+	if err != nil || strings.Contains(stderr, "write it again") {
+		t.Errorf("ensure again: %v, stderr %q", err, stderr)
 	}
 }

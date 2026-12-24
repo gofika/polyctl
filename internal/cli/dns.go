@@ -179,7 +179,7 @@ several TXT or MX records, or records of several types on one name.
 
 To change the record of a name, use "polyctl dns ensure". A record that
 cannot share the name with the others (a CNAME beside other records)
-is refused.
+is refused, and one the name already has is not written again.
 
 ` + recordHelp + `
 
@@ -229,6 +229,9 @@ Details: docs/commands.md#dns-add`,
 			}
 			if err := platform.CheckTTL(t.Platform, ttl); err != nil {
 				return err
+			}
+			if proxied && t.Platform != platform.Cloudflare {
+				return usageErr("--proxied is for a zone on Cloudflare; %s is served by %s, which has no proxy", t.Domain, t)
 			}
 			// A <domain> below its zone names the record (the former form
 			// `dns add www.example.com --type A --value ...`). The zone itself
@@ -294,6 +297,14 @@ Details: docs/commands.md#dns-add`,
 			if cmd.Flags().Changed("proxied") {
 				b := proxied
 				rec.Proxied = &b
+			}
+			if have, ok := platform.SameRecord(existing, rec); ok {
+				if err := rt.RecordExists(cmd.Context(), t.ReportTarget(), have, rec); err != nil || rt.DryRun() {
+					return err
+				}
+				return rt.Render(dnsResult{Target: t, Records: []platform.Record{have}}, func() output.Grid {
+					return recordGrid([]platform.Record{have}, t.Platform)
+				})
 			}
 			change := platform.Change{Resource: app.RecordResource(fqdn, rec.Type), Action: platform.Created, Detail: rec.Value}
 			if done, err := rt.WouldWrite(t.ReportTarget(), change); done || err != nil {
