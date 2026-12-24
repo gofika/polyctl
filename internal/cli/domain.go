@@ -651,11 +651,11 @@ Details: docs/commands.md#domains`,
 			if entries, err = rt.ConfiguredEntries(entries); err != nil {
 				return err
 			}
-			empty := "index is empty; run `polyctl domain index`"
+			empty := "index is empty; run `polyctl sync`"
 			if !rt.HasAccount() {
 				empty = app.NoAccounts
 			} else if filtered {
-				empty = "no indexed domain or zone matches --profile / --platform; run `polyctl domain index`"
+				empty = "no indexed domain or zone matches --profile / --platform; run `polyctl sync`"
 				var f []inventory.IndexEntry
 				for _, e := range entries {
 					if (rt.Flags.Profile == "" || e.Profile == rt.Flags.Profile) && (only == "" || e.Platform == only) {

@@ -148,7 +148,7 @@ func (rt *Runtime) PickDomain(ctx context.Context, p DomainPick) (string, error)
 		c.CreateLabel, c.Create = "Another domain...", p.Another
 	}
 	if len(opts) == 0 {
-		hint := " (run `polyctl domain index`)"
+		hint := " (run `polyctl sync`)"
 		if refs, err := rt.AccountsFor(dueKinds...); rt.Flags.Profile != "" || only != "" {
 			hint = " matching --profile / --platform"
 		} else if err == nil && len(refs) == 0 {
