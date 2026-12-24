@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -55,8 +56,13 @@ type FindResult struct {
 	Errors   []FindError          `json:"errors" yaml:"errors"`
 	Hint     string               `json:"hint,omitempty" yaml:"hint,omitempty"`
 
-	// Accounts is how many accounts were searched.
-	Accounts int `json:"-" yaml:"-"`
+	// Accounts are the labels of the accounts that were searched, but for
+	// those nothing was ever synced of.
+	Accounts []string `json:"-" yaml:"-"`
+	// Unsynced names what of them could not be searched, as nothing was
+	// ever synced of it: "aws/acme (db_instance)", or "gcp/lab" alone when
+	// that is all of the account.
+	Unsynced []string `json:"-" yaml:"-"`
 	// NeverSynced is true when no set searched was ever synced.
 	NeverSynced bool `json:"-" yaml:"-"`
 	// Stale is true when a set searched is older than its TTL.
@@ -131,7 +137,7 @@ func (rt *Runtime) Find(ctx context.Context, req FindRequest) (*FindResult, erro
 	if err != nil {
 		return nil, err
 	}
-	res := &FindResult{Query: req.Query.Value, Kind: req.Query.Kind, Cached: !req.Refresh, Accounts: len(accounts),
+	res := &FindResult{Query: req.Query.Value, Kind: req.Query.Kind, Cached: !req.Refresh,
 		Matches: []platform.FindMatch{}, Errors: []FindError{}}
 	if req.Refresh && len(accounts) > 0 {
 		rt.findSync(ctx, cfg, accounts, res)
@@ -236,17 +242,19 @@ func (rt *Runtime) findSync(ctx context.Context, cfg *config.Config, accounts []
 }
 
 // findFreshness records the oldest sync time of the sets searched and
-// whether any of them is stale or none was ever synced.
+// whether any of them is stale or was never synced.
 func (rt *Runtime) findFreshness(ctx context.Context, db *inventory.DB, accounts []findAccount, res *FindResult) error {
 	now := time.Now()
 	var oldest time.Time
 	for _, a := range accounts {
+		var never []string
 		for _, t := range a.types {
 			st, err := db.GetState(ctx, inventory.Set{Platform: a.ref.Platform, Profile: a.ref.Profile, Type: t})
 			if err != nil {
 				return err
 			}
 			if st == nil {
+				never = append(never, string(t))
 				continue
 			}
 			if oldest.IsZero() || st.SyncedAt.Before(oldest) {
@@ -256,6 +264,15 @@ func (rt *Runtime) findFreshness(ctx context.Context, db *inventory.DB, accounts
 				res.Stale = true
 			}
 		}
+		switch len(never) {
+		case 0:
+		case len(a.types):
+			res.Unsynced = append(res.Unsynced, a.ref.Label())
+			continue
+		default:
+			res.Unsynced = append(res.Unsynced, a.ref.Label()+" ("+strings.Join(never, ", ")+")")
+		}
+		res.Accounts = append(res.Accounts, a.ref.Label())
 	}
 	if oldest.IsZero() {
 		res.NeverSynced = true

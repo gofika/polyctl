@@ -305,7 +305,10 @@ func TestFindNoMatch(t *testing.T) {
 	if len(r.Matches) != 0 || r.Hint != app.FindHintRefresh || r.Matches == nil {
 		t.Errorf("result = %+v", r)
 	}
-	for _, want := range []string{"no resource found for 203.0.113.99 in the local inventory (3 accounts, last synced", "polyctl find 203.0.113.99 --refresh", "polyctl sync --type instance,load_balancer,eip,db_instance"} {
+	for _, want := range []string{"no resource found for 203.0.113.99 in the local inventory (searched aws/acme, last synced",
+		"\nNever synced, and so not searched: gcp/acme, aws/lab\n",
+		"\nOnly instances, load balancers, public addresses and databases are searched, not the DNS records that may point to it.\n",
+		"polyctl find 203.0.113.99 --refresh", "polyctl sync --type instance,load_balancer,eip,db_instance"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q (stderr %q)", err, want, stderr)
 		}
@@ -317,6 +320,10 @@ func TestFindNoMatch(t *testing.T) {
 	stdout, _, _ = run(t, cfgPath, "find", "203.0.113.99")
 	if stdout != "" {
 		t.Errorf("table = %q", stdout)
+	}
+	// A match does not hide that other accounts were never looked into.
+	if _, stderr, err = run(t, cfgPath, "find", "10.0.0.1"); err != nil || !strings.Contains(stderr, "never synced, and so not searched: gcp/acme, aws/lab; rerun with --refresh") {
+		t.Errorf("err = %v, stderr = %q", err, stderr)
 	}
 }
 

@@ -408,7 +408,8 @@ matched 4 resources (local inventory, synced 4m ago)
 - **Reads the local inventory only** and never syncs on its own. `--refresh` syncs those four types for the selected accounts first (`find.concurrency` accounts at a time). `--offline` cannot be combined with `--refresh` or `--detail`.
 - Several matches are normal (the same private address exists in many networks, the same name in many accounts): all are listed, exit code 0.
 - `--detail` looks up each matched instance's VPC and subnet on its platform (each within `find.detail_timeout`). The table shows console links with `-v` or `--detail`.
-- Nothing found is an empty result and exit code 0 ([Nothing found](configuration.md#nothing-found)); the note tells you to run `polyctl find <query> --refresh` or `polyctl sync --type instance,load_balancer,eip,db_instance`, and a name in a DNS zone of an account gets the `dns list` that shows its records. Stale results are shown with a note on stderr.
+- Nothing found is an empty result and exit code 0 ([Nothing found](configuration.md#nothing-found)); the note names the accounts that were searched and those that were never synced, and tells you to run `polyctl find <query> --refresh` or `polyctl sync --type instance,load_balancer,eip,db_instance`. A name in a DNS zone of an account gets the `dns list` that shows its records. Stale results are shown with a note on stderr, and so is an account that was never synced.
+- DNS records are not searched: `find` does not tell which name points to an address.
 - With `--refresh`, an account that cannot be synced is listed in `errors` and the others are still searched. Exit code 1 only when every account fails and nothing matches.
 
 Platform coverage:

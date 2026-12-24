@@ -210,11 +210,13 @@ func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult) erro
 		if res.Stale && res.Cached {
 			rt.Infof("the local inventory may be stale (%s); rerun with --refresh to sync it first", synced)
 		}
+		if len(res.Unsynced) > 0 {
+			rt.Infof("never synced, and so not searched: %s; rerun with --refresh to search it too", searched(res.Unsynced))
+		}
 		return nil
 	}
-	accounts := output.Count(res.Accounts, "account", "accounts")
 	switch {
-	case res.Accounts == 0:
+	case len(res.Accounts)+len(res.Unsynced) == 0:
 		if err := rt.NeedAccount(); err != nil {
 			return err
 		}
@@ -225,11 +227,34 @@ func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult) erro
 		return fmt.Errorf("no resource found for %s, but not every account could be asked (%d error(s) above)", res.Query, len(res.Errors))
 	case res.NeverSynced:
 		return fmt.Errorf("%w: no resource found for %s: the inventory has never been synced (%s); run: polyctl sync (or: polyctl find %s --refresh)",
-			inventory.ErrNeverSynced, res.Query, accounts, shellquote.Arg(res.Query))
+			inventory.ErrNeverSynced, res.Query, output.Count(len(res.Unsynced), "account", "accounts"), shellquote.Arg(res.Query))
 	case !res.Cached:
-		return &app.None{Err: fmt.Errorf("no resource found for %s (%s, %s)%s", res.Query, accounts, synced, findInZone(ctx, rt, res))}
+		return &app.None{Err: fmt.Errorf("no resource found for %s (searched %s, %s)%s%s", res.Query, searched(res.Accounts), synced, notSearched(res), findInZone(ctx, rt, res))}
 	}
-	return &app.None{Err: errors.New(findNotFound(res.Query, accounts, synced) + findInZone(ctx, rt, res))}
+	return &app.None{Err: errors.New(findNotFound(res, synced) + findInZone(ctx, rt, res))}
+}
+
+// searched names the accounts a find looked into, the first ones of many.
+func searched(accounts []string) string {
+	const most = 6
+	if n := len(accounts); n > most {
+		return strings.Join(accounts[:most-1], ", ") + fmt.Sprintf(" and %d more", n-most+1)
+	}
+	return strings.Join(accounts, ", ")
+}
+
+// notSearched says, on lines of their own, what a find without a match did
+// not look into: what was never synced, and, for an address, the DNS
+// records that may point to it.
+func notSearched(res *app.FindResult) string {
+	s := ""
+	if len(res.Unsynced) > 0 {
+		s += "\nNever synced, and so not searched: " + searched(res.Unsynced)
+	}
+	if res.Kind == platform.FindIP {
+		s += "\nOnly instances, load balancers, public addresses and databases are searched, not the DNS records that may point to it."
+	}
+	return s
 }
 
 // findInZone points a query that is a name in a DNS zone of an account to
@@ -252,10 +277,10 @@ func findInZone(ctx context.Context, rt *app.Runtime, res *app.FindResult) strin
 
 // findNotFound is the message of a find without matches in the inventory,
 // with the commands that sync it.
-func findNotFound(query, accounts, synced string) string {
-	return fmt.Sprintf("no resource found for %s in the local inventory (%s, last %s).\n"+
-		"The inventory may be stale. To re-sync from the platforms and search again:\n"+
+func findNotFound(res *app.FindResult, synced string) string {
+	return fmt.Sprintf("no resource found for %s in the local inventory (searched %s, last %s).%s\n"+
+		"To sync from the platforms and search again:\n"+
 		"  polyctl find %s --refresh\n"+
 		"  polyctl sync --type %s      # sync only, no search",
-		query, accounts, synced, shellquote.Arg(query), findSyncTypes())
+		res.Query, searched(res.Accounts), synced, notSearched(res), shellquote.Arg(res.Query), findSyncTypes())
 }
