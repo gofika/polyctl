@@ -275,10 +275,14 @@ func (c *client) qualifyRecordID(id string) string {
 
 // zoneFromManaged converts a managed zone into the neutral Zone type.
 func zoneFromManaged(project string, mz *dns.ManagedZone) platform.Zone {
+	var ns []string
+	for _, n := range mz.NameServers {
+		ns = append(ns, platform.NormalizeDomain(n)) // Cloud DNS ends them with a dot
+	}
 	z := platform.Zone{
 		ID:          zoneID(project, mz.Name),
 		Name:        platform.NormalizeDomain(mz.DnsName),
-		Nameservers: mz.NameServers,
+		Nameservers: ns,
 		Status:      mz.Visibility,
 		Extra: map[string]any{
 			"description":  mz.Description,

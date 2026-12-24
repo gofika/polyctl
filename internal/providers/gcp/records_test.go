@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -192,6 +193,9 @@ func TestZoneFromManaged(t *testing.T) {
 	if z.ID != "proj/example-zone" || z.Name != "example.com" || z.Status != "public" || z.Extra["id"] != "12345" || z.Extra["description"] != "d" ||
 		z.Extra["project"] != "proj" || z.Extra["managed_zone"] != "example-zone" {
 		t.Errorf("zone: %+v", z)
+	}
+	if !slices.Equal(z.Nameservers, []string{"ns-1.googledomains.com"}) {
+		t.Errorf("nameservers %q, want them without the dot", z.Nameservers)
 	}
 	if lbl, ok := z.Extra["labels"].(map[string]string); !ok || lbl["env"] != "prod" {
 		t.Errorf("labels: %v", z.Extra["labels"])
