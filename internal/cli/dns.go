@@ -794,6 +794,18 @@ Details: docs/commands.md#dns-ensure`,
 			// the replacements confirmed, before anything is written.
 			repl := &ensureReplace{rt: rt, t: t}
 			var removed []platform.Record
+			var updated []app.UpdatedRecord
+			// only reports whether r is, and stays, the one record of its
+			// name and type: dns ensure with one value then changes it back.
+			only := func(r platform.Record) bool {
+				n := len(app.MatchRecords(existing, platform.NormalizeDomain(r.Name), r.Type, ""))
+				for _, d := range desired {
+					if d.FQDN == platform.NormalizeDomain(r.Name) && strings.EqualFold(d.Type, r.Type) {
+						n++
+					}
+				}
+				return n == 2
+			}
 			plan, err := platform.PlanDNSEnsure(platform.DNSEnsure{
 				Platform:        t.Platform,
 				Zone:            t.Domain,
@@ -807,6 +819,11 @@ Details: docs/commands.md#dns-ensure`,
 				DNS:             dns,
 				Written: func(ctx context.Context, oldID string, r platform.Record) {
 					rememberRecord(ctx, rt, t, oldID, r)
+					for _, was := range existing {
+						if oldID != "" && was.ID == oldID && only(was) {
+							updated = append(updated, app.UpdatedRecord{Was: was, Now: r})
+						}
+					}
 				},
 				Removed: func(ctx context.Context, id string) {
 					forgetRecord(ctx, rt, t, id)
@@ -827,6 +844,7 @@ Details: docs/commands.md#dns-ensure`,
 				return err
 			}
 			rt.NoteRestore(t.ReportTarget(), t.Domain, removed)
+			rt.NoteRevert(t.ReportTarget(), t.Domain, updated)
 			return nil
 		},
 	}

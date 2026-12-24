@@ -289,7 +289,12 @@ func (c *commands) dnsUpsertCmd() *cobra.Command {
 				return err
 			}
 			name, typ := w.recs[0].Name, w.recs[0].Type
-			if done, err := c.rt.WouldWrite(w.place, platform.Change{Resource: app.RecordResource(name, typ), Action: platform.Updated, Detail: "set to " + strings.Join(w.values, ",")}); done || err != nil {
+			existing, err := w.client.ListRecords(cmd.Context(), w.zone)
+			if err != nil {
+				return c.missing(err, "zone", w.zone, w.place)
+			}
+			set := app.ReplacedSet{Args: []string{string(c.ID), "dns", "upsert", w.zone, platform.InputName(w.zone, name), typ}, Was: app.MatchRecords(existing, name, typ, "")}
+			if done, err := c.rt.WouldWrite(w.place, platform.Change{Resource: app.RecordResource(name, typ), Action: platform.Updated, Detail: set.Detail(w.values)}); done || err != nil {
 				return err
 			}
 			out, err := w.client.ReplaceRecords(cmd.Context(), w.zone, w.recs)
@@ -298,6 +303,7 @@ func (c *commands) dnsUpsertCmd() *cobra.Command {
 			}
 			c.refreshRecords(cmd.Context(), w.client, w.place.Profile, w.zone)
 			c.rt.Infof("set %s %s to %s %s", name, typ, strings.Join(w.values, ", "), w.place.Via())
+			c.rt.NoteSetBack(w.place, set, out)
 			return c.rt.Render(dnsResult{Held: w.place.Held(), Zone: w.zone, Records: out}, func() output.Grid { return c.recordGrid(out) })
 		},
 	}

@@ -199,16 +199,27 @@ func TestMXMessagesShowThePriority(t *testing.T) {
 func TestDNSUpsert(t *testing.T) {
 	e := newEnv(t)
 	e.f.SetRecords("example.com", www1, www2, text, redirect)
-	stdout, _ := e.ok("spaceship", "dns", "upsert", "example.com", "www", "A", "203.0.113.2", "203.0.113.3")
+	stdout, stderr := e.ok("spaceship", "dns", "upsert", "example.com", "www", "A", "203.0.113.2", "203.0.113.3")
 	if got := e.f.Records("example.com"); got != isRedirect+"\nA www address=203.0.113.2 600\nA www address=203.0.113.3 3600\nTXT www value=hello 600" {
 		t.Errorf("records:\n%s", got)
 	}
 	if !strings.Contains(stdout, "203.0.113.2") || !strings.Contains(stdout, "600") || !strings.Contains(stdout, "3600") {
 		t.Errorf("stdout:\n%s", stdout)
 	}
+	// The command that sets the former values again. One upsert gives the
+	// set one TTL, so for values that had two there is none; nor is there
+	// for a set it creates.
+	if !strings.Contains(stderr, "to go back: polyctl spaceship dns upsert example.com www A 203.0.113.1 203.0.113.2 --ttl 600 --profile ") {
+		t.Errorf("the way back: %s", stderr)
+	}
 	// The inventory is up to date.
 	if stdout, _ := e.ok("spaceship", "dns", "list", "example.com", "--offline"); strings.Contains(stdout, "203.0.113.1 ") || !strings.Contains(stdout, "203.0.113.3") {
 		t.Errorf("inventory:\n%s", stdout)
+	}
+	for _, args := range [][]string{{"www", "A", "203.0.113.4"}, {"note", "TXT", "two words"}} {
+		if _, stderr := e.ok(append([]string{"spaceship", "dns", "upsert", "example.com"}, args...)...); strings.Contains(stderr, "to go back") {
+			t.Errorf("%v: %s", args, stderr)
+		}
 	}
 	e.f.Forget()
 	code, _, stderr := e.run(nil, "", "spaceship", "dns", "upsert", "example.com", "go", "A", "203.0.113.9")

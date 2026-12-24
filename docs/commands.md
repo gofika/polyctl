@@ -159,7 +159,7 @@ For each name it is given. The SOA and NS records of the zone apex are the zone'
 | The name holds | dns ensure |
 | --- | --- |
 | no record | creates the record |
-| one record of the type | leaves it `unchanged` when it is as desired, else updates it in place (keeping its id; an existing TTL and proxied setting are kept unless given) |
+| one record of the type | leaves it `unchanged` when it is as desired, else updates it in place (keeping its id; an existing TTL and proxied setting are kept unless given). The command that sets the old value again is printed (`to go back: ...`) |
 | one record of another type | replaces it: deletes it, then creates the record. On Cloudflare a record that replaces a proxied one is proxied too, unless you say otherwise. The command that writes the old record again is printed. On a terminal the record is shown and confirmed first (default no); a script needs `--yes` (exit code 2 without it) |
 | a record of the type beside records of other types | updates that record as above and leaves the records of other types alone, unless the type cannot share the name with them (a CNAME): then as in the next row |
 | several records of other types, none of the type | on a terminal lists them and asks: replace them all (then confirmed, with the count), keep them and add the record beside them (as `dns add` does; offered when the types can share the name), or cancel. A script stops with exit code 5, with or without `--yes`, and the error lists them: use `dns add` to add the record beside them, or `dns delete` first to replace them. Several records of a name are never deleted without a terminal |

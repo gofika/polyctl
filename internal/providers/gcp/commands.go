@@ -727,11 +727,15 @@ and SPF values are quoted for you.`,
 				}
 				raw = append(raw, rd)
 			}
-			if done, err := rt.WouldWrite(z.at(profile), platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Updated, Detail: "set to " + strings.Join(values, ",")}); done || err != nil {
-				return err
-			}
 			c, _, err := openClient(cmd.Context(), rt)
 			if err != nil {
+				return err
+			}
+			set := app.ReplacedSet{Args: []string{"gcp", "dns", "record", "upsert", z.ID, platform.InputName(z.Name, fqdn), strings.ToUpper(typ)}}
+			if set.Was, err = c.RRSetRecords(cmd.Context(), z.ID, fqdn, typ); err != nil && !errors.Is(err, platform.ErrNotFound) {
+				return err
+			}
+			if done, err := rt.WouldWrite(z.at(profile), platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Updated, Detail: set.Detail(values)}); done || err != nil {
 				return err
 			}
 			if err := c.SetRRSet(cmd.Context(), z.ID, fqdn, typ, int64(ttl), raw); err != nil {
@@ -745,6 +749,7 @@ and SPF values are quoted for you.`,
 			refreshRecords(cmd.Context(), rt, c, profile, z)
 			place := z.at(profile)
 			rt.Infof("set %s %s to %s in zone %s %s", fqdn, strings.ToUpper(typ), strings.Join(values, ", "), z.Zone, place.Via())
+			rt.NoteSetBack(place, set, recs)
 			return rt.Render(recordResult{Held: place.Held(), Zone: *z, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}

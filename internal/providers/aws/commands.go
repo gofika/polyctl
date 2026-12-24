@@ -624,24 +624,36 @@ The set keeps its routing policy; this command cannot create one.`,
 				values[i] = v.ZoneValue()
 			}
 			fqdn := platform.FQDN(in.Name, z.Name)
-			if done, err := rt.WouldWrite(zoneAt(cmd.Context(), rt, c, prof.Name, z), platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Updated, Detail: "set to " + strings.Join(values, ",")}); done || err != nil {
-				return err
-			}
-			recs, err := c.ReplaceSet(cmd.Context(), z.ID, fqdn, typ, setID, values, ttl)
+			was, err := c.LookupSet(cmd.Context(), z.ID, fqdn, typ, setID)
 			var amb *app.AmbiguousError
 			if setID == "" && errors.As(err, &amb) {
 				// Only routing-policy sets and no --set-identifier: a list
 				// on a terminal, exit code 5 with the identifiers otherwise.
 				if setID, err = pickSetID(cmd.Context(), rt, c, z, fqdn, typ, amb); err == nil {
-					recs, err = c.ReplaceSet(cmd.Context(), z.ID, fqdn, typ, setID, values, ttl)
+					was, err = c.LookupSet(cmd.Context(), z.ID, fqdn, typ, setID)
 				}
 			}
+			set := app.ReplacedSet{Args: []string{"aws", "route53", "record", "upsert", zoneID(z.ID), platform.InputName(z.Name, fqdn), strings.ToUpper(typ)}}
+			switch {
+			case err == nil:
+				set.Was = recordsFromSet(zoneID(z.ID), *was)
+			case !errors.Is(err, platform.ErrNotFound) || setID != "" && rt.Flags.DryRun:
+				return err
+			}
+			if setID != "" {
+				set.Flags = []string{"--set-identifier", setID}
+			}
+			if done, err := rt.WouldWrite(zoneAt(cmd.Context(), rt, c, prof.Name, z), platform.Change{Resource: app.RecordResource(fqdn, typ), Action: platform.Updated, Detail: set.Detail(values)}); done || err != nil {
+				return err
+			}
+			recs, err := c.ReplaceSet(cmd.Context(), z.ID, fqdn, typ, setID, values, ttl)
 			if err != nil {
 				return err
 			}
 			syncRecordRows(cmd.Context(), rt, prof.Name, z, fqdn, typ, recs)
 			at := zoneAt(cmd.Context(), rt, c, prof.Name, z)
 			rt.Infof("set %s %s to %s in zone %s%s", fqdn, strings.ToUpper(typ), strings.Join(values, ", "), z.Name, rt.Via(at))
+			rt.NoteSetBack(at, set, recs)
 			return rt.Render(recordResult{Held: at.Held(), Zone: z, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}

@@ -162,3 +162,32 @@ func TestDeletedRecordsCanBeWrittenAgain(t *testing.T) {
 		t.Errorf("ensure again: %v, stderr %q", err, stderr)
 	}
 }
+
+// An update of dns ensure is followed by the command that goes back: with
+// the old value, and the TTL and the proxy setting where they changed. A
+// record that is one of several, and one left as it was, has none.
+func TestUpdatedRecordCanGoBack(t *testing.T) {
+	back := func(what string) string {
+		return "to go back: polyctl dns ensure example.com www A " + what + " --platform " + string(fakePlatform) + " --profile a\n"
+	}
+	proxied := wwwA
+	proxied.TTL, proxied.Proxied = 1, boolp(true)
+	for _, c := range []struct {
+		was  platform.Record
+		args []string
+		want string
+	}{
+		{wwwA, []string{"203.0.113.9"}, back("203.0.113.1")},
+		{wwwA, []string{"203.0.113.9", "--ttl", "600"}, back("203.0.113.1 --ttl 300")},
+		{wwwA, []string{"203.0.113.1", "--ttl", "600"}, back("203.0.113.1 --ttl 300")},
+		{wwwA, []string{"203.0.113.1"}, ""},
+		{wwwA, []string{"203.0.113.9", "--dry-run"}, ""},
+		{wwwA, []string{"203.0.113.1", "203.0.113.9", "--ttl", "600"}, ""},
+	} {
+		_, cfgPath, _ := ensureZone(t, c.was)
+		_, stderr, err := run(t, cfgPath, append([]string{"dns", "ensure", "example.com", "www", "A"}, c.args...)...)
+		if err != nil || !strings.Contains(stderr, c.want) || (c.want == "" && strings.Contains(stderr, "to go back")) {
+			t.Errorf("%v: %v, stderr %q, want %q", c.args, err, stderr, c.want)
+		}
+	}
+}

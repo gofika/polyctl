@@ -276,3 +276,36 @@ func TestRoute53RecordUpsertProposesCheckableValue(t *testing.T) {
 		}
 	}
 }
+
+// An upsert that replaces values prints the command that sets them again,
+// and its dry run what the set holds now; a set it creates, or leaves as it
+// is, has no way back.
+func TestRoute53RecordUpsertGoesBack(t *testing.T) {
+	h, r53, reset := positionalHarness(t)
+	reset()
+	run := func(args ...string) string {
+		t.Helper()
+		h.stderr.Reset()
+		h.stdout.Reset()
+		if err := h.run(append([]string{"route53", "record", "upsert", "other.org"}, args...)...); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return h.stderr.String() + h.stdout.String()
+	}
+	run("www", "A", "203.0.113.10", "203.0.113.11", "--ttl", "120")
+	h.rt.Flags.DryRun = true
+	if out := run("www", "A", "203.0.113.12"); !strings.Contains(out, "set to 203.0.113.12; now 203.0.113.10,203.0.113.11") {
+		t.Errorf("dry run: %s", out)
+	}
+	h.rt.Flags.DryRun = false
+	want := "to go back: polyctl aws route53 record upsert Z3 www A 203.0.113.10 203.0.113.11 --ttl 120 --profile lab\n"
+	if out := run("www", "A", "203.0.113.12"); !strings.Contains(out, want) {
+		t.Errorf("replaced: %s", out)
+	}
+	if out := run("www", "A", "203.0.113.12") + run("fresh", "A", "203.0.113.12"); strings.Contains(out, "to go back") {
+		t.Errorf("nothing replaced: %s", out)
+	}
+	if got := strings.Join(r53.values("Z3", "www.other.org.", "A"), ","); got != "203.0.113.12" {
+		t.Errorf("set = %s", got)
+	}
+}

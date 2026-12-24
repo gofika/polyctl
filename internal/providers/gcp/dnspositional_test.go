@@ -259,3 +259,32 @@ func TestDNSRecordDeleteCompletion(t *testing.T) {
 		}
 	}
 }
+
+// An upsert that replaces values prints the command that sets them again,
+// and its dry run what the set holds now.
+func TestDNSRecordUpsertGoesBack(t *testing.T) {
+	h, g := positionalHarness(t)
+	run := func(args ...string) string {
+		t.Helper()
+		h.stderr.Reset()
+		h.stdout.Reset()
+		if err := h.run(append([]string{"dns", "record", "upsert", "example-zone"}, args...)...); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return h.stderr.String() + h.stdout.String()
+	}
+	if out := run("new", "MX", "10 mx1.example.net", "--ttl", "120"); strings.Contains(out, "to go back") {
+		t.Errorf("created: %s", out)
+	}
+	h.rt.Flags.DryRun = true
+	if out := run("new", "MX", "20 mx2.example.net"); !strings.Contains(out, "set to 20 mx2.example.net; now 10 mx1.example.net") {
+		t.Errorf("dry run: %s", out)
+	}
+	h.rt.Flags.DryRun = false
+	if out := run("new", "MX", "20 mx2.example.net"); !strings.Contains(out, "to go back: polyctl gcp dns record upsert proj/example-zone new MX '10 mx1.example.net' --ttl 120 --profile lab\n") {
+		t.Errorf("replaced: %s", out)
+	}
+	if rs := g.rrset("example-zone", "new.example.com.", "MX"); rs == nil || strings.Join(rs.Rrdatas, ",") != "20 mx2.example.net." {
+		t.Errorf("set = %+v", rs)
+	}
+}
