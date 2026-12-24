@@ -169,7 +169,14 @@ Details: docs/commands.md#domains`,
 				return fmt.Errorf("%w: %q is neither a registered domain nor a DNS zone in any profile; run `polyctl domain index` or retry with --refresh%s", app.ErrDomainUnknown, info.Domain, rt.MissHint(cmd.Context(), info.Domain))
 			}
 			for _, e := range errs {
-				rt.Infof("note: %s", e.Error())
+				switch {
+				case !app.IsNone(e):
+					rt.Infof("note: %s", e.Error())
+				case info.Registrar == nil:
+					rt.Infof("note: none of your accounts holds the registration of %s", info.Domain)
+				default:
+					rt.Infof("note: none of your accounts hosts a DNS zone of %s", info.Domain)
+				}
 			}
 			rt.NoteUnserved(cmd.Context(), info.Zone)
 			return rt.Render(info, func() output.Grid {
