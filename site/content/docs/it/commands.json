@@ -121,7 +121,7 @@
  "eacb42de847e": "In modalità non interattiva: un selettore che corrisponde a più record non elimina nulla senza `-y` e il comando esce con codice di uscita 2 (`confirmation required: pass --yes to proceed ...`). Un solo record corrispondente viene eliminato senza `-y`, lì come in un terminale.",
  "4642c7354814": "Dopo un’eliminazione, su stderr viene stampato il comando `polyctl dns add ...` che riscrive ciascun record.",
  "0c46cdfe4145": "Nessun record corrispondente genera il codice di uscita 4.",
- "6842cb23a77f": "Un record che non riesce a essere eliminato non ferma gli altri; il comando termina con `N of M step(s) failed; first error: ...` (codice di uscita 1).",
+ "a4d6a6bedd95": "Un record che non riesce a essere eliminato non ferma gli altri; il comando termina con `N of M steps failed; first error: ...` (codice di uscita 1).",
  "5c0cab2116fb": "**`--all`** elimina ogni record della zona, per dismettere un dominio o svuotarlo prima di una migrazione.",
  "b47bb1ecacf3": "`--type` (ripetibile o separato da virgole, maiuscole o minuscole) lo limita a quei tipi in tutta la zona. Senza `--all`, `--type` accetta un solo tipo.",
  "79b5671d676b": "Non può essere combinato con un record posizionale o con `--id` (codice di uscita 2).",

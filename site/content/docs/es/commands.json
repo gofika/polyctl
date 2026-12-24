@@ -121,7 +121,7 @@
  "eacb42de847e": "No interactivo: un selector que coincide con varios registros no elimina nada sin `-y`, y el comando termina con el código de salida 2 (`confirmation required: pass --yes to proceed ...`). Un único registro coincidente se elimina sin `-y`, tanto ahí como en una terminal.",
  "4642c7354814": "Después de una eliminación se imprime en stderr, para cada registro eliminado, el comando `polyctl dns add ...` que permite restaurarlo.",
  "0c46cdfe4145": "Si no coincide ningún registro, devuelve el código de salida 4.",
- "6842cb23a77f": "Si falla la eliminación de un registro, las demás continúan; el comando termina con `N of M step(s) failed; first error: ...` (código de salida 1).",
+ "a4d6a6bedd95": "Si falla la eliminación de un registro, las demás continúan; el comando termina con `N of M steps failed; first error: ...` (código de salida 1).",
  "5c0cab2116fb": "**`--all`** elimina todos los registros de la zona, para dar de baja un dominio o vaciarlo antes de una migración.",
  "b47bb1ecacf3": "`--type` (repetible o separado por comas, sin distinción de mayúsculas) lo limita a esos tipos en toda la zona. Sin `--all`, `--type` acepta un único tipo.",
  "79b5671d676b": "No se puede combinar con un registro posicional ni con `--id` (código de salida 2).",

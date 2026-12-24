@@ -121,7 +121,7 @@
  "eacb42de847e": "No modo não interativo, um seletor que corresponde a vários registros não apaga nada sem `-y`, e o comando sai com código 2 (`confirmation required: pass --yes to proceed ...`). Um único registro correspondente é apagado sem `-y`, tanto no modo não interativo quanto no terminal.",
  "4642c7354814": "Depois de uma exclusão, é impresso em stderr, para cada registro excluído, o comando `polyctl dns add ...` que permite restaurá-lo.",
  "0c46cdfe4145": "Se nenhum registro corresponder, o código de saída é 4.",
- "6842cb23a77f": "Um registro que falha ao ser apagado não interrompe os demais; o comando termina com `N of M step(s) failed; first error: ...` (código de saída 1).",
+ "a4d6a6bedd95": "Um registro que falha ao ser apagado não interrompe os demais; o comando termina com `N of M steps failed; first error: ...` (código de saída 1).",
  "5c0cab2116fb": "**`--all`** apaga todos os registros da zona, para desativar um domínio ou esvaziá-lo antes de uma migração.",
  "b47bb1ecacf3": "`--type` (repetível ou separado por vírgulas, sem diferenciar maiúsculas de minúsculas) limita a esses tipos em toda a zona. Sem `--all`, `--type` aceita um único tipo.",
  "79b5671d676b": "Não pode ser combinado com um registro posicional nem com `--id` (código de saída 2).",

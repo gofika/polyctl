@@ -121,7 +121,7 @@
  "eacb42de847e": "Non-interaktif: selektor yang cocok dengan beberapa record tidak menghapus apa pun tanpa `-y`, dan perintah selesai dengan kode keluar 2 (`confirmation required: pass --yes to proceed ...`). Satu record yang cocok dihapus tanpa `-y`, di sana maupun di terminal.",
  "4642c7354814": "Setelah penghapusan, perintah `polyctl dns add ...` yang menulis kembali setiap record dicetak di stderr.",
  "0c46cdfe4145": "Tidak ada record yang cocok menghasilkan kode keluar 4.",
- "6842cb23a77f": "Record yang gagal dihapus tidak menghentikan record lainnya; perintah berakhir dengan `N of M step(s) failed; first error: ...` (kode keluar 1).",
+ "a4d6a6bedd95": "Record yang gagal dihapus tidak menghentikan record lainnya; perintah berakhir dengan `N of M steps failed; first error: ...` (kode keluar 1).",
  "5c0cab2116fb": "**`--all`** menghapus semua record di zona, untuk berhenti menggunakan domain atau mengosongkannya sebelum pemindahan.",
  "b47bb1ecacf3": "`--type` (dapat diulang atau dipisahkan koma, tidak peka huruf besar/kecil) membatasinya ke tipe-tipe tersebut di seluruh zona. Tanpa `--all`, `--type` menerima satu tipe saja.",
  "79b5671d676b": "Tidak dapat digabungkan dengan argumen posisional record atau `--id` (kode keluar 2).",

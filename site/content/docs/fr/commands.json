@@ -121,7 +121,7 @@
  "eacb42de847e": "En mode non interactif, un sélecteur qui correspond à plusieurs enregistrements ne supprime rien sans `-y`, et la commande s’arrête avec le code de retour 2 (`confirmation required: pass --yes to proceed ...`). Un unique enregistrement correspondant est supprimé sans `-y`, là comme dans un terminal.",
  "4642c7354814": "Après une suppression, la commande `polyctl dns add ...` permettant de rétablir chaque enregistrement supprimé est affichée sur stderr, à raison d’une commande par enregistrement.",
  "0c46cdfe4145": "Aucun enregistrement correspondant renvoie le code de retour 4.",
- "6842cb23a77f": "L’échec de la suppression d’un enregistrement n’arrête pas les autres ; la commande se termine par `N of M step(s) failed; first error: ...` (code de retour 1).",
+ "a4d6a6bedd95": "L’échec de la suppression d’un enregistrement n’arrête pas les autres ; la commande se termine par `N of M steps failed; first error: ...` (code de retour 1).",
  "5c0cab2116fb": "**`--all`** supprime tous les enregistrements de la zone, pour retirer un domaine ou le vider avant une migration.",
  "b47bb1ecacf3": "`--type` (répétable ou séparé par des virgules, insensible à la casse) restreint la suppression à ces types sur l’ensemble de la zone. Sans `--all`, `--type` accepte un seul type.",
  "79b5671d676b": "Ne peut pas être combiné avec un enregistrement positionnel ni avec `--id` (code de retour 2).",

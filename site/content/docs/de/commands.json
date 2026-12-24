@@ -121,7 +121,7 @@
  "eacb42de847e": "Nicht interaktiv: Ein Selektor, der mehrere Einträge trifft, löscht ohne `-y` nichts, und der Befehl beendet sich mit Exit-Code 2 (`confirmation required: pass --yes to proceed ...`). Ein einzelner passender Eintrag wird ohne `-y` gelöscht, hier wie im Terminal.",
  "4642c7354814": "Nach dem Löschen wird für jeden gelöschten Eintrag der Befehl `polyctl dns add ...` zur Wiederherstellung auf stderr ausgegeben.",
  "0c46cdfe4145": "Kein passender Eintrag liefert Exit-Code 4.",
- "6842cb23a77f": "Schlägt das Löschen eines Eintrags fehl, hält das die anderen nicht auf; der Befehl endet mit `N of M step(s) failed; first error: ...` (Exit-Code 1).",
+ "a4d6a6bedd95": "Schlägt das Löschen eines Eintrags fehl, hält das die anderen nicht auf; der Befehl endet mit `N of M steps failed; first error: ...` (Exit-Code 1).",
  "5c0cab2116fb": "**`--all`** löscht jeden Eintrag der Zone, etwa um eine Domain außer Betrieb zu nehmen oder sie vor einem Umzug zu leeren.",
  "b47bb1ecacf3": "`--type` (wiederholbar oder kommagetrennt, Groß-/Kleinschreibung egal) beschränkt dies zonenweit auf diese Typen. Ohne `--all` akzeptiert `--type` nur einen einzelnen Typ.",
  "79b5671d676b": "Lässt sich nicht mit einem als Positionsargumente angegebenen Eintrag oder `--id` kombinieren (Exit-Code 2).",

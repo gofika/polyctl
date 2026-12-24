@@ -121,7 +121,7 @@
  "eacb42de847e": "Etkileşimsiz kullanımda birden fazla kayıtla eşleşen bir seçici `-y` olmadan hiçbir şey silmez ve komut çıkış kodu 2 ile çıkar (`confirmation required: pass --yes to proceed ...`). Eşleşen tek bir kayıt ise terminalde olduğu gibi burada da `-y` olmadan silinir.",
  "4642c7354814": "Silme işleminden sonra, her kaydı yeniden yazan `polyctl dns add ...` komutu stderr'e yazdırılır.",
  "0c46cdfe4145": "Eşleşen kayıt olmaması çıkış kodu 4 verir.",
- "6842cb23a77f": "Silinemeyen bir kayıt diğerlerini durdurmaz; komut `N of M step(s) failed; first error: ...` ile biter (çıkış kodu 1).",
+ "a4d6a6bedd95": "Silinemeyen bir kayıt diğerlerini durdurmaz; komut `N of M steps failed; first error: ...` ile biter (çıkış kodu 1).",
  "5c0cab2116fb": "**`--all`**, bir alan adını kullanımdan kaldırmak veya taşımadan önce boşaltmak için DNS bölgesinin tüm kayıtlarını siler.",
  "b47bb1ecacf3": "`--type` (tekrarlanabilir veya virgülle ayrılmış, büyük/küçük harfe duyarsız) silme işlemini DNS bölgesi genelinde o türlerle sınırlar. `--all` olmadan `--type` tek bir tür alır.",
  "79b5671d676b": "Konumsal bir kayıt veya `--id` ile birlikte kullanılamaz (çıkış kodu 2).",

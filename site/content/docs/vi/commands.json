@@ -121,7 +121,7 @@
  "eacb42de847e": "Không tương tác: bộ chọn khớp với nhiều bản ghi sẽ không xóa gì nếu thiếu `-y`, và lệnh thoát với mã 2 (`confirmation required: pass --yes to proceed ...`). Khi chỉ khớp một bản ghi, bản ghi đó được xóa mà không cần `-y`, ở đây cũng như trong terminal.",
  "4642c7354814": "Sau khi xóa, lệnh `polyctl dns add ...` dùng để ghi lại từng bản ghi được in trên stderr.",
  "0c46cdfe4145": "Không tìm thấy bản ghi nào khớp sẽ trả về mã thoát 4.",
- "6842cb23a77f": "Bản ghi xóa lỗi không làm dừng các bản ghi khác; lệnh kết thúc bằng thông báo `N of M step(s) failed; first error: ...` (mã thoát 1).",
+ "a4d6a6bedd95": "Bản ghi xóa lỗi không làm dừng các bản ghi khác; lệnh kết thúc bằng thông báo `N of M steps failed; first error: ...` (mã thoát 1).",
  "5c0cab2116fb": "**`--all`** xóa mọi bản ghi của zone, dùng khi ngừng sử dụng tên miền hoặc dọn trống trước khi di chuyển.",
  "b47bb1ecacf3": "`--type` (lặp lại được hoặc phân cách bằng dấu phẩy, không phân biệt hoa thường) giới hạn theo các loại đó trên toàn zone. Khi không có `--all`, `--type` chỉ nhận một loại.",
  "79b5671d676b": "Không thể kết hợp với bản ghi theo vị trí hoặc `--id` (mã thoát 2).",

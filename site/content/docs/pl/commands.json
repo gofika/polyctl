@@ -121,7 +121,7 @@
  "eacb42de847e": "W trybie nieinteraktywnym selektor pasujący do kilku rekordów bez `-y` niczego nie usuwa, a polecenie kończy z kodem wyjścia 2 (`confirmation required: pass --yes to proceed ...`). Jeden pasujący rekord jest usuwany bez `-y`, tam tak samo jak w terminalu.",
  "4642c7354814": "Po usunięciu na stderr wypisywane jest polecenie `polyctl dns add ...`, które zapisuje z powrotem każdy rekord.",
  "0c46cdfe4145": "Brak pasującego rekordu to kod wyjścia 4.",
- "6842cb23a77f": "Błąd usunięcia jednego rekordu nie zatrzymuje pozostałych; polecenie kończy się komunikatem `N of M step(s) failed; first error: ...` (kod wyjścia 1).",
+ "a4d6a6bedd95": "Błąd usunięcia jednego rekordu nie zatrzymuje pozostałych; polecenie kończy się komunikatem `N of M steps failed; first error: ...` (kod wyjścia 1).",
  "5c0cab2116fb": "**`--all`** usuwa każdy rekord w strefie, co przydaje się przy wycofywaniu domeny lub opróżnianiu strefy przed przenosinami.",
  "b47bb1ecacf3": "`--type` (powtarzalna lub rozdzielona przecinkami, dowolna wielkość liter) ogranicza usuwanie do podanych typów w całej strefie. Bez `--all` opcja `--type` przyjmuje jeden typ.",
  "79b5671d676b": "Nie można jej łączyć z rekordem podanym pozycyjnie ani `--id` (kod wyjścia 2).",
