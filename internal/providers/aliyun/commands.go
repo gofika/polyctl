@@ -1038,7 +1038,10 @@ every state.`,
 		Example: `  polyctl aliyun ecs instance list
 
   # another region, as JSON
-  polyctl aliyun ecs instance list --region cn-hongkong -o json`,
+  polyctl aliyun ecs instance list --region cn-hongkong -o json
+
+  # every region
+  polyctl aliyun ecs instance list --region all`,
 		Args: cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			prof, err := rt.ProfileFor(platform.Aliyun)
@@ -1064,6 +1067,9 @@ every state.`,
 				list = append(list, in)
 				accounts = append(accounts, rowAccount(r))
 			}
+			if err := noteOtherRegions(cmd.Context(), rt, prof, region, platform.ResInstance, "instance", "instances", rows, nil); err != nil {
+				return err
+			}
 			at := listAt(cmd.Context(), rt, prof, len(rows))
 			title := listTitle(output.CountOrNo(len(list), "instance", "instances", "instances"), at, regions, cached)
 			view := viewOf(cmd.Context(), rt, prof)
@@ -1072,7 +1078,7 @@ every state.`,
 			})
 		}),
 	}
-	cmd.Flags().StringVar(&region, "region", "", regionFlag)
+	cmd.Flags().StringVar(&region, "region", "", listRegionsFlag)
 	return cmd
 }
 

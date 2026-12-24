@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"path/filepath"
@@ -119,6 +120,68 @@ func instancesBody(region string, ids ...string) map[string]any {
 		items = append(items, map[string]any{"InstanceId": id, "InstanceName": "n-" + id, "Status": "Running", "RegionId": region, "ZoneId": region + "-a"})
 	}
 	return map[string]any{"TotalCount": len(items), "Instances": map[string]any{"Instance": items}}
+}
+
+// regionsBody answers DescribeRegions with ids.
+func regionsBody(ids ...string) func(url.Values) (int, any) {
+	var items []map[string]any
+	for _, id := range ids {
+		items = append(items, map[string]any{"RegionId": id})
+	}
+	return func(url.Values) (int, any) {
+		return 200, map[string]any{"Regions": map[string]any{"Region": items}}
+	}
+}
+
+// The lists are of the region of the login and say when the inventory holds
+// more; --region all lists every region.
+func TestListsOfEveryRegion(t *testing.T) {
+	h := newHarness(t, app.Flags{Output: "table"})
+	h.api.on("DescribeRegions", regionsBody("cn-shanghai", "cn-beijing", "cn-hongkong"))
+	h.api.on("DescribeInstances", func(q url.Values) (int, any) {
+		if r := q.Get("RegionId"); r != "cn-hongkong" {
+			return 200, instancesBody(r, "i-"+r)
+		}
+		return 200, instancesBody("cn-hongkong")
+	})
+	h.api.on("DescribeEipAddresses", func(q url.Values) (int, any) {
+		r := q.Get("RegionId")
+		e := map[string]any{"AllocationId": "eip-" + r, "IpAddress": "203.0.113.7", "Status": "Available", "RegionId": r}
+		if r == "cn-beijing" {
+			e["InstanceId"], e["Status"] = "i-cn-beijing", "InUse"
+		}
+		return 200, map[string]any{"TotalCount": 1, "EipAddresses": map[string]any{"EipAddress": []map[string]any{e}}}
+	})
+	const more = "note: the inventory of aliyun/ali holds %s; --region all lists every region\n"
+	for _, c := range []struct {
+		args string
+		rows int
+		says string
+	}{
+		// Nothing is known of the other regions yet.
+		{"ecs instance list", 1, ""},
+		{"ecs instance list --region all", 2, ""},
+		{"ecs instance list", 1, fmt.Sprintf(more, "1 more instance in cn-beijing")},
+		{"ecs instance list --region cn-beijing", 1, ""},
+		{"eip address list --region all", 3, ""},
+		{"eip address list", 1, fmt.Sprintf(more, "2 more EIPs in cn-beijing, cn-hongkong")},
+		{"eip address list --unused", 1, fmt.Sprintf(more, "1 more EIP in cn-hongkong")},
+		{"eip address list --unused --region all", 2, ""},
+	} {
+		if err := h.run(strings.Fields(c.args)...); err != nil {
+			t.Fatalf("%s: %v", c.args, err)
+		}
+		if n := strings.Count(strings.TrimSpace(h.stdout.String()), "\n"); n != c.rows {
+			t.Errorf("%s: %d rows, want %d\n%s", c.args, n, c.rows, h.stdout.String())
+		}
+		if s := h.stderr.String(); strings.Contains(s, "note:") != (c.says != "") || !strings.Contains(s, c.says) {
+			t.Errorf("%s says %q, want %q", c.args, s, c.says)
+		}
+		// The title or the column says the region, not both.
+		if s := h.stderr.String(); strings.HasPrefix(c.args, "eip") && strings.Contains(h.stdout.String(), "REGION") == strings.Contains(s, "region cn-") {
+			t.Errorf("%s: %s%s", c.args, s, h.stdout.String())
+		}
+	}
 }
 
 func TestSyncAccountKeepsDomainsWhenRegistrarForbidden(t *testing.T) {

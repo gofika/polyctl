@@ -205,14 +205,14 @@ func checkEIPRef(ref string) error {
 }
 
 func eipGrid(eips []eipAddress) output.Grid {
-	g := output.Grid{Headers: []string{"ALLOCATION_ID", "IP", "STATUS", "BOUND_TO", "NAME / DESC", "BANDWIDTH", "ISP"}, Empty: "no EIPs",
-		Optional: []string{"BOUND_TO", "NAME / DESC", "BANDWIDTH", "ISP"}}
+	g := output.Grid{Headers: []string{"ALLOCATION_ID", "IP", "STATUS", "BOUND_TO", "NAME / DESC", "REGION", "BANDWIDTH", "ISP"}, Empty: "no EIPs",
+		Context: []string{"REGION"}, Optional: []string{"BOUND_TO", "NAME / DESC", "BANDWIDTH", "ISP"}}
 	for _, e := range eips {
 		label := e.Name
 		if label == "" {
 			label = e.Description
 		}
-		g.Rows = append(g.Rows, []string{e.AllocationID, e.IP, e.Status, e.boundTo(), orDash(label), e.Bandwidth, e.ISP})
+		g.Rows = append(g.Rows, []string{e.AllocationID, e.IP, e.Status, e.boundTo(), orDash(label), e.Region, e.Bandwidth, e.ISP})
 	}
 	return g
 }
@@ -233,8 +233,8 @@ each is bound to.`,
 same; --bound keeps the others.`),
 		Example: `  polyctl aliyun eip address list
 
-  # the EIPs nothing uses, as JSON
-  polyctl aliyun eip address list --unused -o json`,
+  # the EIPs nothing uses, in every region
+  polyctl aliyun eip address list --unused --region all`,
 		Args: cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.Aliyun, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -251,31 +251,42 @@ same; --bound keeps the others.`),
 			if err != nil {
 				return err
 			}
+			wanted := func(e eipAddress) bool { return !(unused && e.bound()) && !(bound && !e.bound()) }
 			eips := []eipAddress{}
 			for _, r := range rows {
 				var e eipAddress
 				if err := r.Decode(&e); err != nil {
 					return fmt.Errorf("decode cached EIP %s: %w", r.ID, err)
 				}
-				if (unused && e.bound()) || (bound && !e.bound()) {
-					continue
+				if wanted(e) {
+					eips = append(eips, e)
 				}
-				eips = append(eips, e)
 			}
-			rt.Infof("%s", listTitle(output.CountOrNo(len(eips), "EIP", "EIPs", "EIPs"), listAt(ctx, rt, prof, len(eips)), regions, cached))
+			if err := noteOtherRegions(ctx, rt, prof, region, platform.ResEIP, "EIP", "EIPs", rows, func(r inventory.Resource) bool {
+				var e eipAddress
+				return r.Decode(&e) == nil && wanted(e)
+			}); err != nil {
+				return err
+			}
+			title := listTitle(output.CountOrNo(len(eips), "EIP", "EIPs", "EIPs"), listAt(ctx, rt, prof, len(eips)), regions, cached)
 			view := viewOf(ctx, rt, prof)
-			return rt.Render(eips, func() output.Grid {
+			return rt.RenderTitled(title, eips, func() output.Grid {
 				accounts := make([]string, len(eips))
 				for i, e := range eips {
 					accounts[i] = e.Account
 				}
-				return view.withAccounts(eipGrid(eips), accounts)
+				g := view.withAccounts(eipGrid(eips), accounts)
+				if len(regions) == 1 {
+					// The title names the one region.
+					g.Said = append(g.Said, "REGION")
+				}
+				return g
 			})
 		}),
 	}
 	cmd.Flags().BoolVar(&unused, "unused", false, "only the EIPs bound to nothing")
 	cmd.Flags().BoolVar(&bound, "bound", false, "only the EIPs bound to an instance, a network interface or a load balancer")
-	cmd.Flags().StringVar(&region, "region", "", regionFlag)
+	cmd.Flags().StringVar(&region, "region", "", listRegionsFlag)
 	return cmd
 }
 

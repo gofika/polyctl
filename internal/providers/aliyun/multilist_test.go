@@ -99,6 +99,32 @@ func TestMultiAccountInstanceListOfOneAccount(t *testing.T) {
 	}
 }
 
+// What an account has in the region the list shows of another one is not
+// taken for shown.
+func TestMultiAccountListNotesOtherRegions(t *testing.T) {
+	h := newMultiHarness(t, app.Flags{}, nil)
+	h.api.on("DescribeRegions", regionsBody("cn-beijing", "cn-shanghai"))
+	h.api.on("DescribeInstances", func(q url.Values) (int, any) {
+		r := q.Get("RegionId")
+		return 200, instancesBody(r, "i-"+q.Get("AccessKeyId")+"-"+r)
+	})
+	if err := h.run("ecs", "instance", "list", "--region", "all"); err != nil {
+		t.Fatal(err)
+	}
+	var got []listedInstance
+	h.jsonOut(&got)
+	if len(got) != 4 || strings.Contains(h.stderr.String(), "note:") {
+		t.Errorf("every region = %+v\n%s", got, h.stderr.String())
+	}
+	if err := h.run("ecs", "instance", "list"); err != nil {
+		t.Fatal(err)
+	}
+	h.jsonOut(&got)
+	if len(got) != 2 || !strings.Contains(h.stderr.String(), "holds 2 more instances in cn-beijing, cn-shanghai; --region all lists every region\n") {
+		t.Errorf("default regions = %+v\n%s", got, h.stderr.String())
+	}
+}
+
 func TestMultiAccountListLeavesDisabledOut(t *testing.T) {
 	h := newMultiHarness(t, app.Flags{}, map[string]string{app.MetaDisabledAccounts: "1002"})
 	if err := h.run("ecs", "instance", "list"); err != nil {

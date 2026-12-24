@@ -97,7 +97,7 @@ aliyun dns record delete <domain> (<name> [<type> [<value>]] [--line <line>] | -
 aliyun domain list | get <domain>
 aliyun domain ns get <domain> | ns set <domain> <nameserver>...
 
-aliyun ecs instance list [--region <r>]
+aliyun ecs instance list [--region <r>|all]
 aliyun ecs instance get <name|id> [--region <r>]
 aliyun ecs instance create <name> --type <type|size> --security-group <name|id> [--vswitch <id|name>] [--image <id> | --os alibaba-cloud-linux|windows] [--disk 20] [--disk-category cloud_essd_entry] [--key-pair <name>] [--ssh-key <public key> | --ssh-key-file <path>] [--eip] [--access[=false]] [--no-wait] [--timeout 10m] [--region <r>]
 aliyun ecs instance ensure <name> [--type <type|size>] [--disk 20] [--disk-category <c>] [--image <id> | --os ...] [--vswitch <id|name>] [--security-group <name|id>] [--rule <rule>]... [--key-pair <name>] [--ssh-key ... | --ssh-key-file ...] [--eip[=false]] [--access[=false]] [--no-wait] [--timeout 10m] [--region <r>]
@@ -133,7 +133,7 @@ aliyun vpc vswitch get <name|id> [--vpc <id|name>] [--region <r>]
 aliyun vpc vswitch create <name> --vpc <id|name> --zone <zone-id|suffix> [--cidr <cidr>] [--region <r>]
 aliyun vpc vswitch ensure [--vpc <id|name>] [--zones b,c] [--prefix <name-prefix>] [--netmask 22] [--region <r>]
 
-aliyun eip address list [--unused | --bound] [--region <r>]
+aliyun eip address list [--unused | --bound] [--region <r>|all]
 aliyun eip address allocate [--bandwidth 200] [--isp BGP_PRO] [--resource-group default] [--region <r>]
 aliyun eip address associate <allocation-id|ip> --instance <name|id> [--region <r>]
 aliyun eip address ensure [--count 1] [--instance <name|id>] [--exclude <allocation-id>]... [--bandwidth 200] [--isp BGP_PRO] [--resource-group default] [--region <r>]
@@ -186,6 +186,8 @@ aliyun cas certificate delete (<cert-id> | --expired) [--force] [--region <r>]..
 ## ECS instances
 
 Instances are given by id (`i-...`) or name. Names are compared case-sensitively.
+
+**List.** `list` shows the region of your login (of each account), and a note says how many instances the inventory holds in other regions; `--region all` lists every region.
 
 **Lookup.** Without `--region`, `get`, `start`, `stop`, `delete`, `reboot`, `resize`, `ssh-key` and `access` find the instance in the local inventory of every selected account (synced once if it is not there) and then read it live. With `--region` every enabled account of every profile (or of `--profile`, or the account of `--account`) is asked in that region directly; several that hold it are a list on a terminal and exit code 5 in scripts.
 
@@ -306,7 +308,7 @@ Always read live. Names: up to 128 characters, not starting with `vpc-` / `vsw-`
 EIPs are given by allocation id (`eip-...`) or address. **An EIP is billed while it exists, bound or not.** polyctl has no release command; `list --unused` shows idle ones.
 
 - New EIPs: `--bandwidth` Mbps (`defaults.aliyun.eip.bandwidth`, else 200), `--isp` (`defaults.aliyun.eip.isp`, else `BGP_PRO`), pay by traffic, in `--resource-group` (a name or `rg-` id; default `defaults.aliyun.resource_group`, else `default`). A missing resource group is exit code 4; an ISP the region does not offer is exit code 7.
-- `list` shows `ALLOCATION_ID`, `IP`, `STATUS`, `BOUND_TO`, `NAME / DESC`, `BANDWIDTH`, `ISP`. `--unused` and `--bound` filter (not both). JSON: a list of `{"profile", "allocation_id", "ip", "status", "instance_id", "instance_type", "name", "description", "bandwidth", "isp", "charge_type", "internet_charge_type", "service_managed", "resource_group_id", "region"}`.
+- `list` shows `ALLOCATION_ID`, `IP`, `STATUS`, `BOUND_TO`, `NAME / DESC`, `BANDWIDTH`, `ISP` of the EIPs of one region, or of every region with `--region all` (`REGION`). `--unused` and `--bound` filter (not both). JSON: a list of `{"profile", "allocation_id", "ip", "status", "instance_id", "instance_type", "name", "description", "bandwidth", "isp", "charge_type", "internet_charge_type", "service_managed", "resource_group_id", "region"}`.
 - `allocate` allocates one EIP.
 - `associate <eip> --instance <name|id>` binds an EIP to an instance in the instance's region. An EIP bound elsewhere, or an instance that already has an EIP or is not in a VPC, is exit code 1; an EIP already bound to the instance is `unchanged`. The command waits up to 30 seconds for the EIP to be `InUse`. On a terminal a missing `--instance` is chosen from the instances without a public address or EIP, and a missing EIP from the idle EIPs of the instance's region or `Allocate a new EIP...`.
 - `ensure` makes sure `--count` EIPs exist (default 1), reusing idle EIPs of the account first (any idle one of the right ISP: bound to nothing, `Available` and not managed by a cloud product; a load balancer keeps its EIPs managed for up to a minute after letting them go), then allocating. The EIPs picked by one run are never picked twice. `--exclude` skips allocation ids. `--instance` (with `--count 1`) binds the EIP; an instance that already has one is `unchanged`. JSON adds `"result": {"eips": [{"allocation_id", "ip"}]}`.

@@ -130,8 +130,14 @@ func listedAccounts(ctx context.Context, rt *app.Runtime, prof, flagRegion strin
 // the region of that account (listedAccounts), read with that account's
 // client. An account whose set cannot be read is a warning while another
 // one answers. regions are the regions read, in order.
+// --region all (of a type whose sync covers every region) reads the set of
+// every region instead, and names none.
 func regionalRows(ctx context.Context, rt *app.Runtime, prof, flagRegion string, typ platform.ResourceType,
 	fetch func(ctx context.Context, c *client, region string) ([]platform.Resource, error)) (rows []inventory.Resource, cached bool, regions []string, err error) {
+	if flagRegion == app.EveryRegion {
+		rows, cached, err := accountRows(ctx, rt, prof, typ, func(ctx context.Context, c *client) ([]platform.Resource, error) { return c.Sync(ctx, typ) })
+		return rows, cached, nil, err
+	}
 	l, err := loginOf(ctx, rt, prof)
 	if err != nil || !l.Multi {
 		region, err := resolveRegion(rt, prof, flagRegion)
@@ -287,6 +293,38 @@ func accountRows(ctx context.Context, rt *app.Runtime, prof string, typ platform
 		return live()
 	}
 	return slices.DeleteFunc(rows, func(r inventory.Resource) bool { return !v.keep(r) }), cached, nil
+}
+
+// noteOtherRegions says that the inventory holds rows of type typ in other
+// regions than a list without --region read (Runtime.NoteOtherRegions):
+// those that are not among read, and that wanted keeps (nil: every one).
+// It reads the inventory only.
+func noteOtherRegions(ctx context.Context, rt *app.Runtime, prof, flagRegion string, typ platform.ResourceType, one, many string,
+	read []inventory.Resource, wanted func(inventory.Resource) bool) error {
+	if flagRegion != "" {
+		return nil
+	}
+	db, err := rt.DB()
+	if err != nil {
+		return err
+	}
+	rows, err := db.List(ctx, inventory.Query{Platform: platform.Aliyun, Profile: prof, Type: typ})
+	if err != nil {
+		return err
+	}
+	shown := make(map[string]bool, len(read))
+	for _, r := range read {
+		shown[r.ID] = true
+	}
+	v := viewOf(ctx, rt, prof)
+	var elsewhere []string
+	for _, r := range rows {
+		if region := regionOfRow(r); region != "" && !shown[r.ID] && v.keep(r) && (wanted == nil || wanted(r)) {
+			elsewhere = append(elsewhere, region)
+		}
+	}
+	rt.NoteOtherRegions(platform.Aliyun, prof, one, many, elsewhere)
+	return nil
 }
 
 // regionsLabel joins the regions a list read: "cn-hangzhou", or
