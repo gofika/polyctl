@@ -333,18 +333,22 @@ Details: docs/commands.md#dns-add`,
 // addConflict refuses a record of type typ for fqdn when the zone already
 // holds a record of that name it cannot share the name with (a CNAME beside
 // other records, ...: platform.RecordTypesConflict), or a CNAME when it adds
-// another one.
+// another one. The error names dns ensure, which puts the new record in the
+// place of the one the name holds; it does not do that for several, which
+// have to be deleted first.
 func addConflict(t *app.Target, existing []platform.Record, fqdn, typ string) error {
-	for _, r := range existing {
-		if platform.NormalizeDomain(r.Name) != fqdn {
-			continue
-		}
+	held := app.MatchRecords(existing, fqdn, "", "")
+	for _, r := range held {
 		other := strings.ToUpper(r.Type)
-		if typ == "CNAME" && other == "CNAME" {
-			return fmt.Errorf("%s already has a CNAME record, and a name has at most one; change it with `polyctl dns ensure`", fqdn)
+		if platform.OnePerName(typ) && other == typ {
+			return fmt.Errorf("%s already has a %s record, and a name has at most one; change it with `polyctl dns ensure`", fqdn, typ)
 		}
 		if platform.RecordTypesConflict(t.Platform, fqdn == platform.NormalizeDomain(t.Domain), typ, other) {
-			return fmt.Errorf("%s already has %s %s record, which %s %s record cannot share its name with on %s; remove it first with `polyctl dns delete`", fqdn, platform.TypeArticle(other), other, platform.TypeArticle(typ), typ, t.Platform)
+			way := "remove it first with `polyctl dns delete`"
+			if len(held) == 1 {
+				way = "`polyctl dns ensure` replaces it"
+			}
+			return fmt.Errorf("%s already has %s %s record, which %s %s record cannot share its name with on %s; %s", fqdn, platform.TypeArticle(other), other, platform.TypeArticle(typ), typ, t.Platform, way)
 		}
 	}
 	return nil

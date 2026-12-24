@@ -191,3 +191,27 @@ func TestUpdatedRecordCanGoBack(t *testing.T) {
 		}
 	}
 }
+
+// A record that cannot share its name is refused with the way out: dns
+// ensure replaces the one record of the name; several are deleted first.
+func TestDNSAddConflictNamesTheWayOut(t *testing.T) {
+	add := func(recs ...platform.Record) string {
+		t.Helper()
+		_, cfgPath, fc := ensureZone(t, recs...)
+		_, _, err := run(t, cfgPath, "dns", "add", "example.com", "www", "CNAME", "target.example.net")
+		if err == nil || writes(fc) != 0 {
+			t.Fatalf("%v: %v, calls %v", recs, err, fc.calls)
+		}
+		return err.Error()
+	}
+	const beside = "www.example.com already has an A record, which a CNAME record cannot share its name with on " + string(fakePlatform) + "; "
+	if got := add(wwwA); got != beside+"`polyctl dns ensure` replaces it" {
+		t.Errorf("one record: %s", got)
+	}
+	if got := add(wwwA, platform.Record{ID: "a2", ZoneID: "z1", Name: "www.example.com", Type: "A", Value: "203.0.113.2"}); got != beside+"remove it first with `polyctl dns delete`" {
+		t.Errorf("two records: %s", got)
+	}
+	if got := add(platform.Record{ID: "c1", ZoneID: "z1", Name: "www.example.com", Type: "CNAME", Value: "old.example.net"}); got != "www.example.com already has a CNAME record, and a name has at most one; change it with `polyctl dns ensure`" {
+		t.Errorf("a CNAME: %s", got)
+	}
+}
