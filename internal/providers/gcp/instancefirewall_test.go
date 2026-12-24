@@ -48,7 +48,7 @@ func appProd(h *gcpHarness) *compute.Instance {
 			SourceRanges: []string{"35.191.0.0/16", "130.211.0.0/22", "10.22.31.0/24", "10.20.31.0/24"}},
 		&compute.Firewall{Name: "allow-health-check", Allowed: tcpAllowed(),
 			SourceRanges: []string{"130.211.0.0/22", "35.191.0.0/16", "34.96.0.0/20", "34.127.192.0/18"}},
-		&compute.Firewall{Name: "basic-safe-rule", Priority: 100, Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"135-139", "445"}}},
+		&compute.Firewall{Name: "deny-smb", Priority: 100, Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"135-139", "445"}}},
 			SourceRanges: []string{"0.0.0.0/0"}},
 		&compute.Firewall{Name: "web-only", Allowed: tcpAllowed("10800"), SourceRanges: []string{"0.0.0.0/0"}, TargetTags: []string{"web"}},
 		&compute.Firewall{Name: "worker-sa", Allowed: tcpAllowed("22"), SourceRanges: []string{"35.235.240.0/20"},
@@ -96,7 +96,7 @@ func TestInstanceFirewallVerdict(t *testing.T) {
 	if n.Name != "nic0" || n.Network != "default" || n.InternalIP != "10.128.0.9" || n.ExternalIP != "34.1.2.3" || !n.PoliciesRead || n.EnforcementOrder != "" {
 		t.Fatalf("interface = %+v", n)
 	}
-	// basic-safe-rule denies other ports, web-only targets another tag,
+	// deny-smb denies other ports, web-only targets another tag,
 	// worker-sa another port, other-net another network.
 	want := []string{"vpc_firewall/allow-health-check", "vpc_firewall/allow-user-socks", "vpc_firewall/lb-health-check", "implied/implied-deny-ingress"}
 	if got := ruleList(n.Rules); !slices.Equal(got, want) {
@@ -131,7 +131,7 @@ func TestInstanceFirewallVerdict(t *testing.T) {
 	if v := out.Interfaces[0].Verdict; !slices.Equal(v.Allowed, []string{}) || !slices.Equal(v.Denied, []string{"0.0.0.0/0"}) {
 		t.Fatalf("tcp:445 verdict = %+v", v)
 	}
-	if got := ruleList(out.Interfaces[0].Rules); got[0] != "vpc_firewall/basic-safe-rule" {
+	if got := ruleList(out.Interfaces[0].Rules); got[0] != "vpc_firewall/deny-smb" {
 		t.Fatalf("tcp:445 rules = %v", got)
 	}
 }
@@ -142,7 +142,7 @@ func TestInstanceFirewallAllRules(t *testing.T) {
 	addRules(h, &compute.Firewall{Name: "egress-smtp", Direction: dirEgress, Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"25"}}},
 		DestinationRanges: []string{"0.0.0.0/0"}})
 	n := runFirewall(t, h).Interfaces[0]
-	want := []string{"vpc_firewall/basic-safe-rule", "vpc_firewall/allow-health-check", "vpc_firewall/allow-user-socks", "vpc_firewall/lb-health-check",
+	want := []string{"vpc_firewall/deny-smb", "vpc_firewall/allow-health-check", "vpc_firewall/allow-user-socks", "vpc_firewall/lb-health-check",
 		"vpc_firewall/worker-sa", "implied/implied-deny-ingress"}
 	if got := ruleList(n.Rules); !slices.Equal(got, want) || n.Verdict != nil {
 		t.Fatalf("rules = %v (verdict %+v), want %v", got, n.Verdict, want)
