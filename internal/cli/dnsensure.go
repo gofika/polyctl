@@ -3,14 +3,12 @@ package cli
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
-	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // ensureReplace settles the names of a dns ensure run that hold records of
@@ -131,27 +129,4 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
-}
-
-// restoreCommand is the command that writes r, a record of the zone of t,
-// again: `polyctl dns add` with its value, TTL and proxy setting, routed to
-// the account it was deleted from.
-func restoreCommand(t *app.Target, r platform.Record) string {
-	args := []string{"polyctl", "dns", "add", t.Domain, platform.InputName(t.Domain, r.Name), strings.ToUpper(r.Type)}
-	value := platform.RecordAddValue(r)
-	var flags []string
-	if r.TTL > 1 || (r.TTL == 1 && t.Platform != platform.Cloudflare) {
-		flags = append(flags, "--ttl", strconv.Itoa(r.TTL))
-	}
-	if r.Proxied != nil && *r.Proxied {
-		flags = append(flags, "--proxied")
-	}
-	flags = append(flags, "--platform", string(t.Platform), "--profile", t.Profile)
-	if strings.HasPrefix(value, "-") {
-		// Read as a flag otherwise.
-		args = append(append(args, flags...), "--", value)
-	} else {
-		args = append(append(args, value), flags...)
-	}
-	return shellquote.Join(args...)
 }

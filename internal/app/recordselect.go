@@ -638,6 +638,8 @@ func (rt *Runtime) DeleteRecords(ctx context.Context, d RecordsDelete) (done boo
 		via = ""
 	}
 	db, _ := rt.DB()
+	var gone []platform.Record
+	defer func() { rt.NoteRestore(d.Target, d.Zone.Name, gone) }()
 	var failed []error
 	fail := func(r platform.Record, err error) {
 		err = fmt.Errorf("delete %s %s (%s): %w", r.Name, r.Type, r.ID, err)
@@ -660,6 +662,8 @@ func (rt *Runtime) DeleteRecords(ctx context.Context, d RecordsDelete) (done boo
 		} else if err := d.DNS.DeleteRecord(ctx, d.Zone.ID, r.ID); err != nil {
 			fail(r, err)
 			continue
+		} else {
+			gone = append(gone, r)
 		}
 		if db != nil {
 			_ = db.Delete(ctx, inventory.Set{Platform: d.Target.Platform, Profile: d.Target.Profile}, platform.ResDNSRecord, r.ID)

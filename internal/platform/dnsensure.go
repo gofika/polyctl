@@ -482,7 +482,8 @@ func RecordAddValue(r Record) string {
 // RestoreValue is RecordAddValue of r when `dns add` on platform p writes r
 // again as it is, and otherwise an error that says why it cannot: a Route
 // 53 alias record, a record of a routing policy (a Route 53 set identifier,
-// a Cloud DNS routing policy), or a value dns add's own check refuses.
+// a Cloud DNS routing policy) or of an Alibaba Cloud line, or a value dns
+// add's own check refuses.
 func RestoreValue(p ID, r Record) (string, error) {
 	switch {
 	case extraFlag(r.Extra, "alias"):
@@ -491,6 +492,8 @@ func RestoreValue(p ID, r Record) (string, error) {
 		return "", fmt.Errorf("it belongs to a routing policy (set identifier %v), which dns add does not write", r.Extra["set_identifier"])
 	case r.Extra["routing_policy"] != nil:
 		return "", errors.New("it is a record set with a routing policy, which dns add does not write")
+	case recordLine(r) != "default":
+		return "", fmt.Errorf("it is for the line %s, which dns add does not write", recordLine(r))
 	}
 	v := RecordAddValue(r)
 	if _, err := CheckRecord(RecordCheck{Platform: p, Type: r.Type, Value: v, New: true}); err != nil {
@@ -498,6 +501,15 @@ func RestoreValue(p ID, r Record) (string, error) {
 		return "", fmt.Errorf("dns add refuses it: %s", strings.TrimPrefix(err.Error(), ErrInvalidInput.Error()+": "))
 	}
 	return v, nil
+}
+
+// recordLine is the resolution line of a record, which Alibaba Cloud tells
+// records of one name, type and value apart by; "default" anywhere else.
+func recordLine(r Record) string {
+	if l, _ := r.Extra["line"].(string); l != "" {
+		return l
+	}
+	return "default"
 }
 
 // RecordValueMatches reports whether value names the value of r, compared

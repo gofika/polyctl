@@ -348,8 +348,9 @@ Start here:
 
 On a terminal:
   A missing argument is asked for, a deletion is confirmed first and a
-  login prompts for credentials. A flag given without its value, such
-  as --region, lists the values to pick from.
+  login prompts for credentials. One DNS record is deleted at once, and
+  the command that writes it again is printed. A flag given without its
+  value, such as --region, lists the values to pick from.
 
 In scripts:
   Nothing is asked. A missing argument or an unconfirmed action is a

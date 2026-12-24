@@ -633,7 +633,8 @@ What it changes, for each name you give:
   - One record of the type: updated in place when it differs. Its TTL
     and proxied setting stay unless you give them.
   - One record of another type: replaced, which deletes it and creates
-    yours, after a confirmation.
+    yours, after a confirmation. The command that writes the old one
+    again is printed.
   - Several records of other types: on a terminal you choose to replace
     them, to add yours beside them, or to cancel.
   - Several records of the type: fine when one of them has the value.
@@ -781,6 +782,7 @@ Details: docs/commands.md#dns-ensure`,
 			// The names that hold records of other types are settled, and
 			// the replacements confirmed, before anything is written.
 			repl := &ensureReplace{rt: rt, t: t}
+			var removed []platform.Record
 			plan, err := platform.PlanDNSEnsure(platform.DNSEnsure{
 				Platform:        t.Platform,
 				Zone:            t.Domain,
@@ -790,13 +792,18 @@ Details: docs/commands.md#dns-ensure`,
 				PruneDuplicates: prune,
 				Decide:          repl.decide,
 				DecideSeveral:   repl.several,
-				Restore:         func(r platform.Record) string { return restoreCommand(t, r) },
+				Restore:         func(r platform.Record) string { return app.RestoreCommand(t.ReportTarget(), t.Domain, r) },
 				DNS:             dns,
 				Written: func(ctx context.Context, oldID string, r platform.Record) {
 					rememberRecord(ctx, rt, t, oldID, r)
 				},
 				Removed: func(ctx context.Context, id string) {
 					forgetRecord(ctx, rt, t, id)
+					for _, r := range existing {
+						if r.ID == id {
+							removed = append(removed, r)
+						}
+					}
 				},
 			})
 			if err != nil {
@@ -805,7 +812,11 @@ Details: docs/commands.md#dns-ensure`,
 			if err := repl.confirm(ctx); err != nil {
 				return err
 			}
-			return rt.Ensure(ctx, "dns.ensure", t.ReportTarget(), plan)
+			if err := rt.Ensure(ctx, "dns.ensure", t.ReportTarget(), plan); err != nil {
+				return err
+			}
+			rt.NoteRestore(t.ReportTarget(), t.Domain, removed)
+			return nil
 		},
 	}
 	cmd.Flags().StringArrayVarP(&records, "record", "r", nil, "record to ensure, as name:type:value[:ttl[:proxied]] (repeatable)")

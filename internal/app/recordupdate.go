@@ -68,7 +68,8 @@ In scripts:
 // it deletes and when it asks.
 func RecordDeleteHelp(first string) string {
 	return strings.ReplaceAll(`What it deletes:
-  - One matching record is deleted at once.
+  - One matching record is deleted at once. The command that writes it
+    again is printed.
   - Several matching records are listed and confirmed first; in scripts
     that needs --yes. Add <value> or use --id to delete only one.
   - A name with records of several types is not deleted as a whole:
