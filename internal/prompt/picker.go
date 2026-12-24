@@ -72,9 +72,9 @@ func IsTerminal(v any) bool {
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 
-// NewPicker returns the terminal Picker: arrow keys (or j/k) move, space
-// toggles in a multi-select, "/" filters, enter confirms (y and n only
-// select the answer of a yes/no question), Esc or Ctrl-C aborts. It reads
+// NewPicker returns the terminal Picker: arrow keys move, space toggles in a
+// multi-select, typed (or pasted) text filters a list, enter confirms (y and
+// n only select the answer of a yes/no question), Esc or Ctrl-C aborts. It reads
 // keys from in and draws on errw, never on stdout, which carries command
 // results only.
 func NewPicker(in io.Reader, errw io.Writer) Picker {
@@ -207,7 +207,7 @@ func (w gatedFile) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// filterer is implemented by the fields that have a "/" filter.
+// filterer is implemented by the fields that have a filter.
 type filterer interface{ GetFiltering() bool }
 
 // hoverer is implemented by the list fields; Hovered reports false when the
@@ -215,14 +215,32 @@ type filterer interface{ GetFiltering() bool }
 type hoverer interface{ Hovered() (string, bool) }
 
 // keyMap is the default key map with hints that say how to leave a prompt
-// and that name the toggle key people expect.
+// and that name the key for a tick people expect.
 func keyMap() *huh.KeyMap {
 	km := huh.NewDefaultKeyMap()
 	km.Select.Submit.SetHelp("enter", leaveHint)
 	km.MultiSelect.Submit.SetHelp("enter", leaveHint)
 	km.Confirm.Submit.SetHelp("enter", leaveHint)
 	km.Input.Submit.SetHelp("enter", leaveHint)
-	km.MultiSelect.Toggle.SetHelp("space", "toggle")
+	// A letter is the start of a filter, as in every other list people
+	// know: it neither moves nor ticks. Typed text that did nothing would
+	// leave the first row under the cursor, for Enter to choose.
+	km.MultiSelect.Toggle = key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "tick"))
+	for _, b := range []*key.Binding{&km.Select.Up, &km.MultiSelect.Up} {
+		b.SetKeys("up", "ctrl+p")
+	}
+	for _, b := range []*key.Binding{&km.Select.Down, &km.MultiSelect.Down} {
+		b.SetKeys("down", "ctrl+j", "ctrl+n")
+	}
+	for _, b := range []*key.Binding{&km.Select.GotoTop, &km.MultiSelect.GotoTop} {
+		b.SetKeys("home")
+	}
+	for _, b := range []*key.Binding{&km.Select.GotoBottom, &km.MultiSelect.GotoBottom} {
+		b.SetKeys("end")
+	}
+	for _, b := range []*key.Binding{&km.Select.Filter, &km.MultiSelect.Filter} {
+		b.SetHelp("type", "to find")
+	}
 	// Short enough for the whole hint line to fit 80 columns.
 	km.MultiSelect.SelectAll.SetHelp("ctrl+a", "all")
 	km.MultiSelect.SelectNone.SetHelp("ctrl+a", "none")
@@ -348,10 +366,6 @@ func fitHints(binds []key.Binding, width int) []key.Binding {
 	return binds
 }
 
-// selectUpKeys are the keys that move up in a select outside its filter
-// input (the library's defaults).
-var selectUpKeys = huh.NewDefaultKeyMap().Select.Up.Keys()
-
 const (
 	leaveHint  = "confirm • esc cancel"
 	filterHint = "confirm" // Esc belongs to the filter: the library's own hint says how
@@ -365,8 +379,7 @@ const (
 //
 // editing says that the key opens the filter input. The keys that edit its
 // text must not move the list as well: the half-page keys (ctrl+u and ctrl+d
-// delete text there) are switched off and ctrl+k (delete to the end of the
-// line) no longer moves up, until the input is closed again.
+// delete text there) are switched off until the input is closed again.
 func syncFilterHint(field huh.Field, km *huh.KeyMap, filtering, applied, escLeaves, editing bool) {
 	hint := filterHint
 	if escLeaves {
@@ -375,11 +388,6 @@ func syncFilterHint(field huh.Field, km *huh.KeyMap, filtering, applied, escLeav
 	s, m := &km.Select, &km.MultiSelect
 	for _, b := range []*key.Binding{&s.HalfPageUp, &s.HalfPageDown, &m.HalfPageUp, &m.HalfPageDown} {
 		b.SetEnabled(!editing)
-	}
-	if editing {
-		s.Up.SetKeys("up", "ctrl+p")
-	} else {
-		s.Up.SetKeys(selectUpKeys...)
 	}
 	s.Submit.SetHelp("enter", hint)
 	s.SetFilter.SetEnabled(filtering)
@@ -435,7 +443,7 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 	// after Enter on a No). It is cleared when the field rejected the value
 	// or did not take the Enter.
 	submitted := false
-	// filtered is set while a "/" filter is applied: Esc then clears the
+	// filtered is set while a filter is applied: Esc then clears the
 	// filter first and only the next Esc leaves the prompt.
 	filtered := false
 	// leaveFilterInput hands the key that closes the filter input to the
@@ -452,13 +460,28 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 		syncFilterHint(field, km, false, filtered, !filtered, false)
 		return p.sizeMsg()
 	}
+	// openFilter opens the filter input of a list, with the cursor on the
+	// first row: what is typed next narrows the list down, and the best
+	// match is then the one Enter takes.
+	openFilter := func() {
+		field.Update(tea.KeyPressMsg{Code: tea.KeyHome})
+		syncFilterHint(field, km, false, filtered, false, true)
+		field.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	}
 	shortcut, viaShortcut := "", false
-	// shortcutOr answers the prompt when k is a shortcut key pressed outside
-	// the filter input, and passes the key on otherwise.
-	shortcutOr := func(k tea.KeyPressMsg, filtering bool) tea.Msg {
-		if v, ok := shortcuts[k.String()]; ok && !filtering {
+	// typed handles a key without a meaning of its own: outside the filter
+	// input a shortcut key answers the prompt, and the first letter of any
+	// other text opens the filter input of a list and is typed into it.
+	typed := func(k tea.KeyPressMsg, canFilter, filtering bool) tea.Msg {
+		if filtering {
+			return k
+		}
+		if v, ok := shortcuts[k.String()]; ok {
 			shortcut, viaShortcut = v, true
 			return tea.InterruptMsg{}
+		}
+		if canFilter && k.Text != "" {
+			openFilter()
 		}
 		return k
 	}
@@ -469,7 +492,7 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 	// Any other time the key is passed on.
 	tickOr := func(k tea.KeyPressMsg) tea.Msg {
 		if ticks == nil || !ticks.reminding {
-			return shortcutOr(k, false)
+			return k
 		}
 		field.Update(k)
 		ticks.refresh()
@@ -492,6 +515,16 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 			if _, ok := msg.(drawnMsg); ok {
 				unseen = false
 				return nil
+			}
+			if paste, ok := msg.(tea.PasteMsg); ok && canFilter && !unseen && !submitted && !viaShortcut {
+				// The list looks at its filter text on a key only.
+				if !filtering {
+					openFilter()
+				}
+				for _, r := range strings.TrimSpace(paste.Content) {
+					field.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+				}
+				return p.sizeMsg()
 			}
 			k, isKey := msg.(tea.KeyPressMsg)
 			if !isKey {
@@ -538,7 +571,7 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 					return tea.KeyPressMsg{Code: tea.KeyHome}
 				}
 				return tickOr(k)
-			case "space", "x":
+			case "space":
 				if filtering {
 					return msg // typed into the filter
 				}
@@ -554,7 +587,7 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 					}
 					return nil
 				}
-				return shortcutOr(k, filtering)
+				return typed(k, canFilter, filtering)
 			case "enter":
 				if filtering && enterSetsFilter {
 					return leaveFilterInput(k)
@@ -584,10 +617,11 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 				return tea.InterruptMsg{}
 			case "/":
 				if canFilter && !filtering {
-					syncFilterHint(field, km, false, filtered, false, true)
+					openFilter()
+					return p.sizeMsg()
 				}
 			default:
-				return shortcutOr(k, filtering)
+				return typed(k, canFilter, filtering)
 			}
 			return msg
 		})).

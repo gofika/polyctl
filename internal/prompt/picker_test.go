@@ -182,9 +182,9 @@ func TestPickerSelect(t *testing.T) {
 	if err != nil || got != "c" {
 		t.Errorf("enter on the default = %q, %v; want c", got, err)
 	}
-	got, err = drive(t, []string{"k", keyEnter}, func(p Picker) (string, error) { return p.Select("Pick", abc, "c") })
+	got, err = drive(t, []string{keyUp, keyEnter}, func(p Picker) (string, error) { return p.Select("Pick", abc, "c") })
 	if err != nil || got != "b" {
-		t.Errorf("k+enter from c = %q, %v; want b", got, err)
+		t.Errorf("up+enter from c = %q, %v; want b", got, err)
 	}
 	_, err = drive(t, []string{keyCtrlC}, func(p Picker) (string, error) { return p.Select("Pick", abc, "") })
 	if !errors.Is(err, ErrAborted) {
@@ -509,10 +509,10 @@ func TestPickerMultiSelectTabDoesNotConfirm(t *testing.T) {
 }
 
 // The keys that edit the filter text must not move the list as well:
-// ctrl+u, ctrl+d and ctrl+k are editing keys there, and ctrl+a is the start
+// ctrl+u and ctrl+d are editing keys there, and ctrl+a is the start
 // of the line, not "tick all".
 func TestPickerFilterEditingKeysDoNotMoveTheList(t *testing.T) {
-	const keyCtrlA, keyCtrlD, keyCtrlK, keyCtrlU = "\x01", "\x04", "\x0b", "\x15"
+	const keyCtrlA, keyCtrlD, keyCtrlU = "\x01", "\x04", "\x15"
 	var many []Option
 	for i := 0; i < 30; i++ {
 		many = append(many, Option{Label: "option-" + string(rune('A'+i)), Value: string(rune('A' + i))})
@@ -524,13 +524,9 @@ func TestPickerFilterEditingKeysDoNotMoveTheList(t *testing.T) {
 		want string
 	}{
 		// The cursor is on the eleventh row (K) and must stay there.
-		"ctrl+u deletes the text":            {[]string{tenDown, "/", "option", keyCtrlU, keyEnter}, "K"},
-		"ctrl+d at the end of the text":      {[]string{tenDown, "/", "option", keyCtrlD, keyEnter}, "K"},
-		"ctrl+k at the end of the text":      {[]string{tenDown, "/", "option", keyCtrlK, keyEnter}, "K"},
+		"ctrl+u deletes the text":            {[]string{"/", "option", tenDown, keyCtrlU, keyEnter}, "K"},
+		"ctrl+d at the end of the text":      {[]string{"/", "option", tenDown, keyCtrlD, keyEnter}, "K"},
 		"ctrl+u on a filter without a match": {[]string{"/", "zzz", keyCtrlU, "option-c", keyEnter}, "C"},
-		// Outside the filter input they move as before.
-		"ctrl+k outside the filter": {[]string{keyDown + keyDown, keyCtrlK, keyEnter}, "B"},
-		"ctrl+k after the filter":   {[]string{"/", "option", "\x1b", keyDown + keyDown, keyCtrlK, keyEnter}, "B"},
 	} {
 		got, err := drive(t, tc.keys, sel)
 		if err != nil || got != tc.want {
@@ -718,5 +714,48 @@ func TestInterruptEndsAPlainPrompt(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the prompt still waits")
+	}
+}
+
+// Text typed or pasted into a list narrows it down at once, whatever the
+// first letter is, and the first match is the one Enter takes: text that did
+// nothing would leave Enter to choose a row nobody asked for.
+func TestPickerTypedTextFilters(t *testing.T) {
+	zones := []Option{{Label: "beta-labs.example", Value: "1"}, {Label: "example.com", Value: "2"}, {Label: "example.net", Value: "3"}, {Label: "json.example", Value: "4"},
+		{Label: "kilo.example", Value: "5"}, {Label: "xenon.example", Value: "6"}, {Label: "yard.example", Value: "7"}, {Label: "gamma.example", Value: "8"}}
+	const keyEsc = "\x1b"
+	for _, tc := range []struct {
+		keys []string
+		def  string
+		want string
+	}{
+		{[]string{"example.net", keyEnter}, "", "3"},
+		{[]string{"example.net", keyEnter}, "7", "3"},
+		{[]string{"\x1b[200~example.net\n\x1b[201~", keyEnter}, "7", "3"},
+		{[]string{"example.", keyDown, keyEnter}, "7", "3"},
+		{[]string{keyDown, keyDown, "example", keyEnter}, "", "1"},
+		{[]string{"json", keyEnter}, "", "4"},
+		{[]string{"kilo", keyEnter}, "", "5"},
+		{[]string{"yard", keyEnter}, "", "7"},
+		{[]string{"gamma", keyEnter}, "", "8"},
+		{[]string{"exampel", keyEnter, "\x7f\x7f", "le.net", keyEnter}, "", "3"},
+		{[]string{"yard", keyEsc, keyEsc, keyDown, keyEnter}, "", "2"},
+	} {
+		got, err := drive(t, tc.keys, func(p Picker) (string, error) { return p.Select("Zone", zones, tc.def) })
+		if err != nil || got != tc.want {
+			t.Errorf("select %q from %q = %q, %v; want %q", tc.keys, tc.def, got, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		keys []string
+		want []string
+	}{
+		{[]string{"xenon", keyEnter, " ", keyEnter}, []string{"6"}},
+		{[]string{"\x1b[200~json.example\x1b[201~", keyEnter, " ", keyEsc, "kilo", keyEnter, " ", keyEnter}, []string{"4", "5"}},
+	} {
+		got, err := drive(t, tc.keys, func(p Picker) ([]string, error) { return p.MultiSelect("Zones", zones) })
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("multi-select %q = %q, %v; want %q", tc.keys, got, err, tc.want)
+		}
 	}
 }

@@ -143,7 +143,7 @@ It is refused, with nothing changed, when an account's secret cannot be moved: i
 | Remove accounts or profiles | Tick accounts across profiles, review, confirm (default No), choose whether to keep the cached inventory (default No). With `auth manage --yes` both questions are skipped and the inventory is removed. |
 | Quit | Leave the menu (`q` too). |
 
-Keys: arrows or `j`/`k` move, space ticks, `/` filters, enter confirms. In yes/no questions `y`/`n` select and enter confirms. Esc or Ctrl-C returns to the menu; at the top level Esc, Ctrl-C or `q` exits with code 0. The menu re-reads `config.yaml` before every action, so changes made by other polyctl commands meanwhile are kept.
+Keys: arrows move, space ticks, typing filters the list, enter confirms. In yes/no questions `y`/`n` select and enter confirms. Esc or Ctrl-C returns to the menu; at the top level Esc, Ctrl-C or `q` exits with code 0. The menu re-reads `config.yaml` before every action, so changes made by other polyctl commands meanwhile are kept.
 
 `auth rename`, `auth login` and `auth logout [platform]` without their argument ask for it the same way on a terminal. Leaving such a prompt prints `cancelled` and exits 0.
 
