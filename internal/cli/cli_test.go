@@ -597,7 +597,7 @@ func TestDomainWhichAndListOffline(t *testing.T) {
 	stdout, stderr, err = run(t, cfgPath, "domain", "list")
 	// Where the domain is stays in the table, whatever the rows share; the
 	// kind, the same on every row, leaves without a word.
-	if err != nil || stdout != "DOMAIN       PROFILE  PLATFORM  ACCOUNT  RESOURCE ID\nexample.com  a        cf        acct-a   z1\n" ||
+	if err != nil || stdout != "DOMAIN       PROFILE  PLATFORM  ACCOUNT\nexample.com  a        cf        acct-a\n" ||
 		stderr != "1 entry in the domain index\n" {
 		t.Errorf("domain list = %q, %q, %v", stdout, stderr, err)
 	}
@@ -952,17 +952,17 @@ func TestDomainListSaysWhereADomainIs(t *testing.T) {
 
 	stdout, stderr, err := run(t, cfgPath, "domain", "list")
 	want := "" +
-		"DOMAIN       PROFILE  PLATFORM  ACCOUNT  RESOURCE ID\n" +
-		"example.com  a        cf        Acme     z1\n" +
-		"example.io   b        godaddy   acct-b   example.io\n" +
-		"example.net  a        cf        Beta     z2\n" +
-		"example.org  a        cf        -        z3\n"
+		"DOMAIN       PROFILE  PLATFORM  ACCOUNT\n" +
+		"example.com  a        cf        Acme\n" +
+		"example.io   b        godaddy   acct-b\n" +
+		"example.net  a        cf        Beta\n" +
+		"example.org  a        cf        -\n"
 	if err != nil || stdout != want || stderr != "4 entries in the domain index\n" {
 		t.Errorf("domain list = %v\n%s%s", err, stdout, stderr)
 	}
 	// Narrowed to one account, the columns stay: the list is read for them.
 	stdout, stderr, err = run(t, cfgPath, "domain", "list", "--profile", "b")
-	if err != nil || stdout != "DOMAIN      PROFILE  PLATFORM  ACCOUNT  RESOURCE ID\nexample.io  b        godaddy   acct-b   example.io\n" ||
+	if err != nil || stdout != "DOMAIN      PROFILE  PLATFORM  ACCOUNT\nexample.io  b        godaddy   acct-b\n" ||
 		stderr != "1 entry in the domain index\n" {
 		t.Errorf("domain list --profile b = %q, %q, %v", stdout, stderr, err)
 	}
@@ -1009,10 +1009,32 @@ func TestDomainListShowsKindWhenBothKinds(t *testing.T) {
 	}
 	stdout, stderr, err := run(t, cfgPath, "domain", "list")
 	want := "" +
-		"DOMAIN       KIND    PROFILE  PLATFORM  ACCOUNT  RESOURCE ID\n" +
-		"example.org  domain  b        godaddy   acct-b   example.org\n" +
-		"example.org  zone    b        godaddy   acct-b   example.org\n"
+		"DOMAIN       KIND    PROFILE  PLATFORM  ACCOUNT\n" +
+		"example.org  domain  b        godaddy   acct-b\n" +
+		"example.org  zone    b        godaddy   acct-b\n"
 	if err != nil || stdout != want || stderr != "2 entries in the domain index\n" {
+		t.Errorf("domain list = %v\n%s%s", err, stdout, stderr)
+	}
+}
+
+// Two zones of one name in one account are two rows that only the resource
+// id tells apart: it is a column then, on every row.
+func TestDomainListShowsTheIDOfSameNames(t *testing.T) {
+	dir, cfgPath := setupMulti(t)
+	db := openInventory(t, dir)
+	err := db.Replace(context.Background(), inventory.Set{Platform: fakePlatform2, Profile: "b", Type: platform.ResZone},
+		app.ZoneResources([]platform.Zone{{ID: "z1", Name: "example.org"}, {ID: "z2", Name: "example.org"}, {ID: "z3", Name: "example.net"}}), time.Hour)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, err := run(t, cfgPath, "domain", "list")
+	want := "" +
+		"DOMAIN       PROFILE  PLATFORM  ACCOUNT  RESOURCE ID\n" +
+		"example.net  b        godaddy   acct-b   z3\n" +
+		"example.org  b        godaddy   acct-b   z1\n" +
+		"example.org  b        godaddy   acct-b   z2\n"
+	if err != nil || stdout != want {
 		t.Errorf("domain list = %v\n%s%s", err, stdout, stderr)
 	}
 }

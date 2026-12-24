@@ -25,13 +25,13 @@ export const DEMOS = [
     key: "list",
     hits: ["default/aws", "default/namecom", "acme/cf", "acme/spaceship", "studio/aliyun", "studio/godaddy"],
     command: "polyctl domain list",
-    output: `DOMAIN          KIND    PROFILE  PLATFORM   ACCOUNT           RESOURCE ID
-acme.example    domain  acme     spaceship  key 7qf2kd9x      acme.example
-example.com     zone    acme     cf         Acme              9a1f3c5e7b2d4f6081a3c5e7f9b1d3f5
-example.net     zone    default  aws        123456789012      Z08412763KX5T2QWJ9NB
-example.org     zone    studio   aliyun     1234567890123456  example.org
-home.example    domain  default  namecom    example-user      home.example
-studio.example  domain  studio   godaddy    token 1a2b3c4d    studio.example`,
+    output: `DOMAIN          KIND    PROFILE  PLATFORM   ACCOUNT
+acme.example    domain  acme     spaceship  key 7qf2kd9x
+example.com     zone    acme     cf         Acme
+example.net     zone    default  aws        123456789012
+example.org     zone    studio   aliyun     1234567890123456
+home.example    domain  default  namecom    example-user
+studio.example  domain  studio   godaddy    token 1a2b3c4d`,
   },
   {
     key: "find",

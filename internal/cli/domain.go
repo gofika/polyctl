@@ -518,12 +518,26 @@ func entryAccount(e inventory.IndexEntry) string {
 // platform, account) is what the list is read for, so those columns stay
 // whatever the rows share. KIND is there to tell a registered domain from
 // the DNS zone of the same name: it is shown when the list holds both
-// kinds, and leaves without a word in the heading when it holds one.
+// kinds, and leaves without a word in the heading when it holds one. The
+// resource id is a column when two rows differ in nothing else (two hosted
+// zones of one name in an account): it is long, and otherwise tells nothing.
 func indexGrid(entries []inventory.IndexEntry) output.Grid {
-	g := output.Grid{Headers: []string{"DOMAIN", "KIND", output.HeaderProfile, output.HeaderPlatform, "ACCOUNT", "RESOURCE ID"},
+	g := output.Grid{Headers: []string{"DOMAIN", "KIND", output.HeaderProfile, output.HeaderPlatform, "ACCOUNT"},
 		Context: []string{"KIND"}, Said: []string{"KIND"}}
+	seen := map[string]bool{}
+	same := false
 	for _, e := range entries {
-		g.Rows = append(g.Rows, []string{e.Domain, string(e.Type), e.Profile, string(e.Platform), entryAccount(e), e.ResourceID})
+		row := []string{e.Domain, string(e.Type), e.Profile, string(e.Platform), entryAccount(e)}
+		key := strings.Join(row, "\x00")
+		same = same || seen[key]
+		seen[key] = true
+		g.Rows = append(g.Rows, row)
+	}
+	if same {
+		g.Headers = append(g.Headers, "RESOURCE ID")
+		for i, e := range entries {
+			g.Rows[i] = append(g.Rows[i], e.ResourceID)
+		}
 	}
 	return g
 }
@@ -587,8 +601,8 @@ func newDomainListCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "list",
 		Short: "List the domains and zones of every account",
 		Long: `List the registered domains and the DNS zones in the domain index,
-and where each of them is: the profile, the platform, the account of
-the platform that holds it, and the id of the resource.
+and where each of them is: the profile, the platform, and the account
+of the platform that holds it.
 
 ACCOUNT is the Cloudflare account, the Google Cloud project, the AWS or
 Alibaba Cloud account id, the name.com username, or for GoDaddy and
@@ -597,7 +611,9 @@ Spaceship the credential of the login ("token 1a2b3c4d", "key abcd1234").
 ACCOUNT is "-" for an entry stored before polyctl recorded the account:
 run "polyctl domain index" or pass --refresh to read it.
 
-KIND (domain or zone) is a column when the list holds both kinds.
+KIND (domain or zone) is a column when the list holds both kinds, and
+RESOURCE ID when one account has two zones of the same name. -o json has
+both always.
 
 The list is the index as it stands; --refresh fetches it from the
 platforms first. --profile and --platform narrow the list.
