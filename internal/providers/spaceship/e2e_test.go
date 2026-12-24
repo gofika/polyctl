@@ -391,6 +391,20 @@ func TestNameserverCount(t *testing.T) {
 	}
 }
 
+// Typed on a terminal, too few nameservers are asked again in place: the
+// answers so far are kept.
+func TestNameserverCountIsAskedAgain(t *testing.T) {
+	for _, cmd := range [][]string{{"spaceship", "domain", "ns", "set"}, {"domain", "ns", "set"}} {
+		e := newEnv(t)
+		p := prompttest.New(t, prompttest.Label("Enter nameservers"), "ns1.example.net", "ns1.example.net ns2.example.net")
+		code, _, stderr := e.run(p, "", append(cmd, "example.com")...)
+		if code != cli.ExitOK || len(e.f.Writes()) != 1 || !strings.Contains(stderr, "to ns1.example.net, ns2.example.net") {
+			t.Errorf("%v: exit %d, %q, writes %v", cmd, code, stderr, e.f.Writes())
+		}
+		p.Done()
+	}
+}
+
 // Moving the nameservers of a domain away from Spaceship drops its zone from
 // the inventory, so that neutral dns commands go there no more; moving them
 // back brings it again.

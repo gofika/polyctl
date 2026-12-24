@@ -169,9 +169,10 @@ const enterNameservers = "\x00enter"
 // PickNameservers asks for the nameservers of domain in the interactive
 // flow (the <nameserver>... of an `ns set` command): the nameserver sets of
 // the DNS zones of that name known to the index, labelled with their
-// account, or "Enter nameservers..." for a list checked as it is typed.
+// account, or "Enter nameservers..." for a list checked as it is typed, as
+// is how many the registrar on platform p takes.
 // The non-interactive flow returns the usage error of a missing list.
-func (rt *Runtime) PickNameservers(ctx context.Context, domain string) ([]string, error) {
+func (rt *Runtime) PickNameservers(ctx context.Context, p platform.ID, domain string) ([]string, error) {
 	if !rt.Interactive() {
 		return nil, UsageErrf("at least one nameserver is required")
 	}
@@ -214,8 +215,11 @@ func (rt *Runtime) PickNameservers(ctx context.Context, domain string) ([]string
 			if len(fields) == 0 {
 				return fmt.Errorf("at least one nameserver is required")
 			}
-			_, err := platform.Nameservers(fields)
-			return err
+			ns, err := platform.Nameservers(fields)
+			if err != nil {
+				return err
+			}
+			return platform.CheckNameservers(p, ns)
 		}); err != nil {
 			return nil, err
 		}

@@ -1116,7 +1116,7 @@ func nsSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			if len(args) < 2 {
-				more, err := rt.PickNameservers(cmd.Context(), args[0])
+				more, err := rt.PickNameservers(cmd.Context(), platform.AWS, args[0])
 				if err != nil {
 					return err
 				}

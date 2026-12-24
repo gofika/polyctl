@@ -375,7 +375,7 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			if len(args) < 2 {
-				ns, err := rt.PickNameservers(cmd.Context(), args[0])
+				ns, err := rt.PickNameservers(cmd.Context(), platform.NameCom, args[0])
 				if err != nil {
 					return err
 				}

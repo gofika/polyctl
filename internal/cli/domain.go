@@ -281,17 +281,20 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			var ns []string
-			if len(args) < 2 {
-				ns, err = rt.PickNameservers(cmd.Context(), args[0])
-			} else {
-				ns, err = app.Nameservers(args[1:])
-			}
-			if err != nil {
-				return err
+			if len(args) > 1 {
+				if ns, err = app.Nameservers(args[1:]); err != nil {
+					return err
+				}
 			}
 			t, err := rt.ResolveDomain(cmd.Context(), args[0], platform.ResDomain)
 			if err != nil {
 				return err
+			}
+			if len(args) < 2 {
+				// Only the registrar says how many it takes.
+				if ns, err = rt.PickNameservers(cmd.Context(), t.Platform, args[0]); err != nil {
+					return err
+				}
 			}
 			if err := platform.CheckNameservers(t.Platform, ns); err != nil {
 				return err

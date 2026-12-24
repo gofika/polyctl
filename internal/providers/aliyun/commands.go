@@ -929,7 +929,7 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			if len(args) < 2 {
-				more, err := rt.PickNameservers(cmd.Context(), args[0])
+				more, err := rt.PickNameservers(cmd.Context(), platform.Aliyun, args[0])
 				if err != nil {
 					return err
 				}

@@ -982,7 +982,7 @@ func TestPickersIgnoreRowsOfRemovedAccounts(t *testing.T) {
 
 	p = prompttest.New(t, prompttest.Label("Enter nameservers..."), "ns1.new.example ns2.new.example")
 	h.rt.Picker = p
-	if _, err := h.rt.PickNameservers(ctx, "example.com"); err != nil {
+	if _, err := h.rt.PickNameservers(ctx, "", "example.com"); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range p.Find("Nameservers for example.com").Options {

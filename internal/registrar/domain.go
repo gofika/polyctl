@@ -288,7 +288,7 @@ func (c *commands) nsSetCmd() *cobra.Command {
 				return err
 			}
 			if len(args) < 2 {
-				ns, err := c.rt.PickNameservers(cmd.Context(), args[0])
+				ns, err := c.rt.PickNameservers(cmd.Context(), c.ID, args[0])
 				if err != nil {
 					return err
 				}
