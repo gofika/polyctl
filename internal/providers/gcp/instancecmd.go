@@ -1922,7 +1922,7 @@ for the instance is removed.`),
 				return err
 			}
 			byName := map[string]*compute.Address{}
-			var kept, billed []string
+			var kept, billed, free []string
 			for _, a := range addrs {
 				byName[a.Name] = a
 				named := a.Name == extName || a.Name == intName
@@ -1932,6 +1932,8 @@ for the instance is removed.`),
 						if addressType(a) == addrExternal && ipVersionOf(a.Address) == ipv4 {
 							note = ", billed while reserved"
 							billed = append(billed, a.Name)
+						} else {
+							free = append(free, a.Name)
 						}
 						kept = append(kept, fmt.Sprintf("%s (%s%s)", a.Name, addressViewOf(l.c.addressRow(a)).Address, note))
 					}
@@ -2010,6 +2012,9 @@ for the instance is removed.`),
 			if err == nil && !rt.DryRun() {
 				for _, n := range billed {
 					rt.Infof("left behind: static address %s, still billed; once the instance is gone, `polyctl gcp compute address delete %s` releases it", n, n)
+				}
+				if len(free) > 0 {
+					rt.Infof("left behind, not billed: static address(es) %s; `polyctl gcp compute address delete <name>` releases one", strings.Join(free, ", "))
 				}
 			}
 			return err

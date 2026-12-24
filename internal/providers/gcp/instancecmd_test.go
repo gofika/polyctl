@@ -829,8 +829,9 @@ func TestInstanceDeleteKeptAddresses(t *testing.T) {
 	if err := h.run("compute", "instance", "delete", "app-vpn", "--yes"); err != nil {
 		t.Fatal(err)
 	}
-	want = "left behind: static address app-vpn-pub-ip2, still billed; once the instance is gone, `polyctl gcp compute address delete app-vpn-pub-ip2` releases it\n"
-	if s := h.stderr.String(); !strings.Contains(s, want) || strings.Count(s, "left behind") != 1 {
+	want = "left behind: static address app-vpn-pub-ip2, still billed; once the instance is gone, `polyctl gcp compute address delete app-vpn-pub-ip2` releases it\n" +
+		"left behind, not billed: static address(es) app-vpn-priv-ip-2, app-vpn-pub-ipv6-2; `polyctl gcp compute address delete <name>` releases one\n"
+	if s := h.stderr.String(); !strings.Contains(s, want) || strings.Count(s, "left behind") != 2 {
 		t.Errorf("stderr lacks %q:\n%s", want, s)
 	}
 	if r := rows(h.report()); len(r) != 1 || !strings.HasSuffix(r[0], "deleted zone asia-east2-c; deletion requested") {
