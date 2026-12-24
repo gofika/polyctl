@@ -114,7 +114,7 @@ h1{font-size:84px;line-height:1.08;letter-spacing:-.022em}:lang(zh) h1,:lang(ja)
 // The pictures of README.md: a terminal of the home page, twice as fine as it is
 // wide on GitHub.
 const asked = (what) => `${question(what)}
-<pre class="keys">enter confirm • esc cancel • ↑/↓ move • / filter</pre>`;
+<pre class="keys">enter confirm • esc cancel • ↑/↓ move • type to find</pre>`;
 const pictures = {
   overview: `<div class="switchboard">${board(english, demo("list"))}<div class="terminal"><div class="answer">${answer(demo("list"))}</div></div></div>`,
   find: answer(demo("find")),

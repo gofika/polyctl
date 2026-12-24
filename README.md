@@ -4,7 +4,7 @@
 
 `polyctl` is one command-line tool for your accounts at AWS, Google Cloud, Alibaba Cloud, Cloudflare, name.com, GoDaddy and Spaceship. Log in to each once, and manage domains, DNS, servers, firewalls, load balancers and certificates from the same terminal. You don't have to remember which account holds a domain: name it and `polyctl` finds it.
 
-![polyctl domain list prints the domains of six accounts on six platforms as one table; the account and the platform of each are in its row](docs/images/overview.png)
+![polyctl domain list prints the domains of six accounts on six platforms as one table; each row names the account and the platform, and the day a registered domain expires](docs/images/overview.png)
 
 Website: [polyctl.top](https://polyctl.top). [Install](#install) it with Homebrew, Scoop or a script.
 
@@ -31,7 +31,7 @@ Website: [polyctl.top](https://polyctl.top). [Install](#install) it with Homebre
 
 ### Move a name to a new server
 
-![polyctl dns ensure with --dry-run shows that the record would go from 203.0.113.4 to 203.0.113.10; without it, the record is updated](docs/images/dns-ensure.png)
+![polyctl dns ensure with --dry-run shows that the record would go from 203.0.113.4 to 203.0.113.10; without it, the record is updated and the command that goes back is printed](docs/images/dns-ensure.png)
 
 `dns ensure` changes only what differs, so running it again does no harm. The line is the same whether the zone is on Cloudflare, Route 53, Cloud DNS or at a registrar.
 
@@ -55,7 +55,7 @@ It proves the domain is yours with a DNS record in the account that hosts it. Ru
 
 ## Before you point it at production
 
-- Every command that changes DNS or a cloud resource takes `--dry-run`. Deleting a server or several records at once needs a confirmation; in a script it fails unless you pass `--yes`. [All confirmations](docs/interactive.md#confirmations)
+- Every command that changes DNS or a cloud resource takes `--dry-run`. Overwriting or deleting a DNS record prints the command that puts the old one back. Deleting a server or several records at once needs a confirmation; in a script it fails unless you pass `--yes`. [All confirmations](docs/interactive.md#confirmations)
 - When two accounts hold the same domain, polyctl shows both and lets you choose. A script gets exit code 5. [Routing rules](docs/commands.md#routing-rules)
 - Keys and tokens go into the keyring of your system, or a `0600` file when it has none. Requests go from your computer straight to the platforms.
 - A profile holds the accounts of one project or customer. One login can cover many accounts: every Google Cloud project it sees, every Cloudflare account, every profile of your `~/.aws/config` or `~/.aliyun/config.json`. [Accounts and profiles](docs/accounts.md)

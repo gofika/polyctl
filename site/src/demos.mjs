@@ -25,13 +25,14 @@ export const DEMOS = [
     key: "list",
     hits: ["default/aws", "default/namecom", "acme/cf", "acme/spaceship", "studio/aliyun", "studio/godaddy"],
     command: "polyctl domain list",
-    output: `DOMAIN          KIND    PROFILE  PLATFORM   ACCOUNT
-acme.example    domain  acme     spaceship  key 7qf2kd9x
-example.com     zone    acme     cf         Acme
-example.net     zone    default  aws        123456789012
-example.org     zone    studio   aliyun     1234567890123456
-home.example    domain  default  namecom    example-user
-studio.example  domain  studio   godaddy    token 1a2b3c4d`,
+    output: `6 entries in the domain index
+DOMAIN          KIND    PROFILE  PLATFORM   ACCOUNT           EXPIRES
+acme.example    domain  acme     spaceship  key 7qf2kd9x      2027-08-14
+example.com     zone    acme     cf         Acme              -
+example.net     zone    default  aws        123456789012      -
+example.org     zone    studio   aliyun     1234567890123456  -
+home.example    domain  default  namecom    example-user      2027-03-02
+studio.example  domain  studio   godaddy    token 1a2b3c4d    2028-11-30`,
   },
   {
     key: "find",
@@ -47,7 +48,8 @@ matched 1 resource (local inventory, synced 4m ago)`,
     command: "polyctl dns ensure example.com api A 203.0.113.10",
     output: `zone example.com via cf/acme, account Acme
 RESOURCE          ACTION   DETAIL
-dns-record/api/A  updated  value 203.0.113.4 -> 203.0.113.10`,
+dns-record/api/A  updated  value 203.0.113.4 -> 203.0.113.10
+to go back: polyctl dns ensure example.com api A 203.0.113.4 --platform cf --profile acme`,
   },
   {
     key: "access",
@@ -74,8 +76,11 @@ cert/example.org          updated    names=example.org,*.example.org not_after=2
 
 export const demo = (key) => DEMOS.find((d) => d.key === key);
 
-/** The example "ensure" with --dry-run. */
-export const DRY_RUN = { command: `${demo("ensure").command} --dry-run`, output: demo("ensure").output.replace("ACTION ", "ACTION      ").replace("updated ", "would update ") };
+/** The example "ensure" with --dry-run: nothing to go back from. */
+export const DRY_RUN = {
+  command: `${demo("ensure").command} --dry-run`,
+  output: demo("ensure").output.replace(/\nto go back: .*/, "").replace("ACTION ", "ACTION      ").replace("updated ", "would update "),
+};
 
 /** The question when two accounts hold a domain. */
 export const CHOICE = {
