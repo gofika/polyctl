@@ -123,9 +123,9 @@ their fingerprint and creation time.`,
 				}
 				kps = append(kps, k)
 			}
-			rt.Infof("%s", listTitle(rt, output.CountOrNo(len(kps), "key pair", "key pairs", "key pairs"), listAt(cmd.Context(), rt, prof, len(kps)), regions, cached))
+			title := listTitle(rt, output.CountOrNo(len(kps), "key pair", "key pairs", "key pairs"), listAt(cmd.Context(), rt, prof, len(kps)), regions, cached)
 			view := viewOf(cmd.Context(), rt, prof)
-			return rt.Render(kps, func() output.Grid {
+			return rt.RenderTitled(title, kps, func() output.Grid {
 				accounts := make([]string, len(kps))
 				for i, k := range kps {
 					accounts[i] = k.Account

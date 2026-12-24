@@ -128,12 +128,11 @@ takes: save it, edit it and write it back.`,
 			if out.Rules == nil {
 				out.Rules = []Rule{}
 			}
+			title := fmt.Sprintf("%s of zone %s %s", ph.count(len(out.Rules)), s.name(), s.at.Via())
 			if len(out.Rules) == 0 {
-				rt.Infof("zone %s has no %ss %s", s.name(), ph.Noun, s.at.Via())
-			} else {
-				rt.Infof("%s of zone %s %s", ph.count(len(out.Rules)), s.name(), s.at.Via())
+				title = fmt.Sprintf("zone %s has no %ss %s", s.name(), ph.Noun, s.at.Via())
 			}
-			return rt.Render(out, func() output.Grid { return rulesGrid(ph, out.Rules, wide) })
+			return rt.RenderTitled(title, out, func() output.Grid { return rulesGrid(ph, out.Rules, wide) })
 		},
 	}
 	cmd.Flags().BoolVar(&wide, "wide", false, "show expressions whole and add columns: REF, and STATUS_TTL for cache rules")

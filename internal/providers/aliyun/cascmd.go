@@ -178,12 +178,8 @@ start and end date (UTC) and the days left.`,
 				views = append(views, v)
 			}
 			counted := output.CountOrNo(len(views), "certificate", "certificates", "uploaded certificates"+casFilterNote(name, expired, filterWithin, within))
-			note := ""
-			if len(views) == 0 {
-				note = "note: "
-			}
-			rt.Infof("%s%s", note, rt.ListTitle(counted, listAt(cmd.Context(), rt, prof, len(views)), cached))
-			return rt.Render(views, func() output.Grid {
+			title := rt.ListTitle(counted, listAt(cmd.Context(), rt, prof, len(views)), cached)
+			return rt.RenderTitled(title, views, func() output.Grid {
 				g := output.Grid{Headers: []string{"ID", "NAME", "COMMON_NAME", "START", "END", "DAYS"}, Empty: "no certificates",
 					Optional: []string{"NAME", "COMMON_NAME", "START", "END"}}
 				accounts := make([]string, len(views))

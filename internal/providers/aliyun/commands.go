@@ -230,8 +230,8 @@ record count and nameservers.`,
 				accounts = append(accounts, account)
 			}
 			view := viewOf(cmd.Context(), rt, name)
-			rt.Infof("%s", rt.ListTitle(output.CountOrNo(len(res.Zones), "domain", "domains", "domains"), at, cached))
-			return rt.Render(res, func() output.Grid {
+			title := rt.ListTitle(output.CountOrNo(len(res.Zones), "domain", "domains", "domains"), at, cached)
+			return rt.RenderTitled(title, res, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "VERSION", "RECORDS", "NAMESERVERS"}, Empty: "no domains",
 					Optional: []string{"VERSION", "RECORDS", "NAMESERVERS"}}
 				for _, z := range res.Zones {
@@ -792,8 +792,8 @@ their status, expiry date and nameservers.`,
 				accounts = append(accounts, account)
 			}
 			view := viewOf(cmd.Context(), rt, prof)
-			rt.Infof("%s", rt.ListTitle(output.CountOrNo(len(res.Domains), "domain", "domains", "domains"), at, cached))
-			return rt.Render(res, func() output.Grid {
+			title := rt.ListTitle(output.CountOrNo(len(res.Domains), "domain", "domains", "domains"), at, cached)
+			return rt.RenderTitled(title, res, func() output.Grid {
 				return view.withAccounts(app.DomainGrid(res.Domains), accounts)
 			})
 		}),

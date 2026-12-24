@@ -226,7 +226,7 @@ func TestCASListFiltersAndPages(t *testing.T) {
 	if got := names("--name", "soon"); len(got) != 1 {
 		t.Errorf("--name = %v", got)
 	}
-	if got := names("--name", "nothing-like-this"); len(got) != 0 || strings.TrimSpace(h.stdout.String()) != "[]" || !strings.Contains(h.stderr.String(), "note: no uploaded certificates") {
+	if got := names("--name", "nothing-like-this"); len(got) != 0 || strings.TrimSpace(h.stdout.String()) != "[]" || !strings.Contains(h.stderr.String(), "no uploaded certificates") {
 		t.Errorf("empty = %v, stdout %q, stderr %q", got, h.stdout.String(), h.stderr.String())
 	}
 	if err := h.run("cas", "certificate", "list", "--expires-within", "-1"); !errors.Is(err, app.ErrUsage) {

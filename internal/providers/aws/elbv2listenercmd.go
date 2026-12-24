@@ -151,10 +151,8 @@ the target groups they forward to.`,
 			for _, l := range listeners {
 				views = append(views, listenerView(l))
 			}
-			if len(views) == 0 {
-				rt.Infof("load balancer %s has no listeners", lb.Name)
-			}
-			return rt.Render(views, func() output.Grid { return listenerListGrid(views) })
+			title := rt.ListTitle(output.CountOrNo(len(views), "listener", "listeners", "listeners")+" on "+lb.Name, s.target(), false)
+			return rt.RenderTitled(title, views, func() output.Grid { return listenerListGrid(views) })
 		},
 	}
 	cmd.Flags().StringVar(&region, "region", "", lbRegionFlag)
