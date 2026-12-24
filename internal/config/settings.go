@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -292,6 +293,11 @@ func (c *Config) validate() error {
 			if !slices.Contains(NamingVars, v) {
 				return fmt.Errorf("naming.%s: unknown variable {%s} (valid: {%s})", k, v, strings.Join(NamingVars, "}, {"))
 			}
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(c.TTL)) {
+		if d := time.Duration(c.TTL[k]); d < 0 {
+			return fmt.Errorf("ttl.%s: must not be negative, got %s", k, d)
 		}
 	}
 	if c.Cert.KeyType != "" && !slices.Contains(CertKeyTypes, c.Cert.KeyType) {

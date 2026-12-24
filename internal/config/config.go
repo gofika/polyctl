@@ -220,6 +220,8 @@ type Config struct {
 	// read is the state of the file when it was loaded or last saved; Save
 	// compares it with the file to notice a change made in between.
 	read fileState
+	// unknown are the keys of the file that nothing reads.
+	unknown []UnknownKey
 }
 
 // fileState identifies the contents of the config file.
@@ -314,6 +316,7 @@ func Load(path string) (*Config, error) {
 		return nil, &InvalidError{fmt.Errorf("%s: %w", path, err)}
 	}
 	c.moveFormerDefaults()
+	c.unknown = unknownKeys(b)
 	return c, nil
 }
 

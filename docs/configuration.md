@@ -111,6 +111,8 @@ profiles:
 
 Profile names must not contain spaces or slashes.
 
+A key that nothing reads, mostly a mistyped one, is told on stderr with its line and the key that was probably meant, and the command goes on without it. It is gone from the file the next time polyctl saves `config.yaml`.
+
 0.1.x files (`profiles.<name>.platform: cloudflare` with `metadata` next to it) are still read; each becomes a profile with that one platform. A profile mixing both layouts (`platform:` and `platforms:`, an empty `platform:`, or `metadata` / `credential_backend` / `created_at` / `updated_at` on the profile without `platform:`) is rejected (exit code 2): keep only `platforms:`.
 
 Files of polyctl up to 0.11 say `cloudflare` where `cf` stands now, under `platforms:` and `defaults:`. They are read as they are (both names at once are exit code 2), and the next command that saves `config.yaml` writes `cf`. Those releases read `cf` under `platforms:`, but refuse it under `defaults:`.

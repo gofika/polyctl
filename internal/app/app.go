@@ -121,6 +121,8 @@ type Runtime struct {
 	format    output.Format
 	warned    bool
 	configDir string
+	// toldUnknownKeys says the unknown keys of config.yaml were told.
+	toldUnknownKeys bool
 	// prompt is the one line reader on Stdin. It is shared because it reads
 	// ahead: a second reader on the same pipe would miss what the first
 	// one buffered.
@@ -419,6 +421,12 @@ func (rt *Runtime) Config() (*config.Config, error) {
 		return nil, err
 	}
 	rt.cfg = cfg
+	if !rt.toldUnknownKeys {
+		rt.toldUnknownKeys = true
+		for _, k := range cfg.Unknown() {
+			fmt.Fprintf(rt.Stderr, "warning: %s: %s\n", cfg.Path(), k)
+		}
+	}
 	return cfg, nil
 }
 
