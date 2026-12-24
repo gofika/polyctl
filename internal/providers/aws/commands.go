@@ -869,21 +869,6 @@ func (r domainResult) ListRows() any {
 	return rows
 }
 
-func domainGrid(domains []platform.Domain) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "EXPIRES", "AUTO_RENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no registered domains",
-		Optional: []string{"EXPIRES", "AUTO_RENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}
-	for _, d := range domains {
-		g.Rows = append(g.Rows, []string{d.Name, d.ExpiresAt, output.Str(d.AutoRenew), output.Str(d.Locked), output.Str(d.Privacy), strings.Join(d.Nameservers, ",")})
-	}
-	return g
-}
-
-func domainKV(d *platform.Domain) output.Grid {
-	return output.KV("NAME", d.Name, "STATUS", d.Status, "EXPIRES", d.ExpiresAt, "AUTO_RENEW", output.Str(d.AutoRenew),
-		"LOCKED", output.Str(d.Locked), "PRIVACY", output.Str(d.Privacy), "NAMESERVERS", strings.Join(d.Nameservers, ","),
-		"REGISTRAR", output.Str(d.Extra["registrar_name"]), "CREATED", output.Str(d.Extra["created_at"]))
-}
-
 func route53domainsCmd(rt *app.Runtime) *cobra.Command {
 	// route53domains is this tree's registrar group, like `domain` in the
 	// namecom, godaddy and aliyun trees: list, get and ns get|set sit
@@ -1018,7 +1003,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				accounts = append(accounts, account)
 			}
 			title := app.ListTitle(output.CountOrNo(len(res.Domains), "registered domain", "registered domains", "registered domains"), globalPlace(cmd.Context(), rt, nil, profName, len(res.Domains)), cached)
-			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(domainGrid(res.Domains), accounts) })
+			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(app.DomainGrid(res.Domains), accounts) })
 		}),
 	}
 }
@@ -1096,7 +1081,7 @@ registrar.`,
 			}
 			at := domainAt(cmd.Context(), rt, c, profName, d)
 			rt.Infof("domain %s %s%s", d.Name, at.Via(), output.CacheNote(c == nil))
-			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
+			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 }
@@ -1164,7 +1149,7 @@ func nsSetCmd(rt *app.Runtime) *cobra.Command {
 			} else {
 				storeDomain(cmd.Context(), rt, prof.Name, d)
 			}
-			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
+			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 	return cmd

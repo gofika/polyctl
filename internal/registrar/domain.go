@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -57,38 +56,6 @@ type nameserversResult struct {
 	Domain        string   `json:"domain" yaml:"domain"`
 	Nameservers   []string `json:"nameservers" yaml:"nameservers"`
 	platform.Held `yaml:",inline"`
-}
-
-func domainGrid(domains []platform.Domain) output.Grid {
-	g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains",
-		Optional: []string{"AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}
-	for _, d := range domains {
-		g.Rows = append(g.Rows, []string{d.Name, d.Status, shortDate(d.ExpiresAt), output.Str(d.AutoRenew), output.Str(d.Locked), output.Str(d.Privacy), strings.Join(d.Nameservers, ",")})
-	}
-	return g
-}
-
-func domainKV(d *platform.Domain) output.Grid {
-	pairs := []string{
-		"Domain", d.Name,
-		"Status", d.Status,
-		"Expires", d.ExpiresAt,
-		"Auto-renew", output.Str(d.AutoRenew),
-		"Locked", output.Str(d.Locked),
-		"Privacy", output.Str(d.Privacy),
-		"Nameservers", strings.Join(d.Nameservers, ", "),
-	}
-	for _, k := range slices.Sorted(maps.Keys(d.Extra)) {
-		pairs = append(pairs, k, output.Str(d.Extra[k]))
-	}
-	return output.KV(pairs...)
-}
-
-func shortDate(s string) string {
-	if len(s) >= 10 {
-		return s[:10]
-	}
-	return s
 }
 
 func (c *commands) domainListCmd() *cobra.Command {
@@ -145,7 +112,7 @@ func (c *commands) domainListCmd() *cobra.Command {
 			slices.SortFunc(domains, func(a, b platform.Domain) int { return strings.Compare(a.Name, b.Name) })
 			place := c.at(cmd.Context(), name, "")
 			c.rt.Infof("%s", app.ListTitle(output.Count(len(domains), "domain", "domains"), place, cached))
-			return c.rt.Render(domainResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid { return domainGrid(domains) })
+			return c.rt.Render(domainResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid { return app.DomainGrid(domains) })
 		}),
 	}
 	cmd.Flags().StringSliceVar(&statuses, "status", nil, c.text("only list domains with these statuses, comma-separated: {statuses}"))
@@ -263,7 +230,7 @@ func (c *commands) domainGetCmd() *cobra.Command {
 			}
 			place := c.at(cmd.Context(), profile, d.Name)
 			c.rt.Infof("domain %s %s%s", d.Name, place.Via(), output.CacheNote(cached))
-			return c.rt.Render(platform.HeldDomain{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
+			return c.rt.Render(platform.HeldDomain{Domain: d, Held: place.Held()}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 }
@@ -401,7 +368,7 @@ func (c *commands) lockCmd(lock bool) *cobra.Command {
 				d.Locked = &lock
 			}
 			c.rt.Infof("transfer lock of %s set to %v %s", name, lock, place.Via())
-			return c.rt.Render(platform.HeldDomain{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
+			return c.rt.Render(platform.HeldDomain{Domain: d, Held: place.Held()}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 }
@@ -459,8 +426,8 @@ func (c *commands) autorenewCmd() *cobra.Command {
 			if d.AutoRenew == nil {
 				d.AutoRenew = &on
 			}
-			c.rt.Infof("auto-renew of %s set to %v %s", name, on, place.Via())
-			return c.rt.Render(platform.HeldDomain{Domain: d, Held: place.Held()}, func() output.Grid { return domainKV(d) })
+			c.rt.Infof("%s", app.AutoRenewNote(d, on, place))
+			return c.rt.Render(platform.HeldDomain{Domain: d, Held: place.Held()}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 }

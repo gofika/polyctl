@@ -25,19 +25,6 @@ func TestRecordGridShowsDefaultInsteadOfZeroTTL(t *testing.T) {
 	}
 }
 
-// A column that is blank on every domain (a listing that names no
-// nameservers) leaves the table; STATUS stays when every domain agrees.
-func TestDomainGridFoldsBlankColumns(t *testing.T) {
-	yes := true
-	g, folded := domainGrid([]platform.Domain{
-		{Name: "example.com", Status: "ACTIVE", ExpiresAt: "2027-01-02T00:00:00Z", AutoRenew: &yes},
-		{Name: "example.net", Status: "ACTIVE", ExpiresAt: "2027-03-04T00:00:00Z"},
-	}).Fold()
-	if len(g.Headers) != 4 || g.Headers[1] != "STATUS" || g.Headers[3] != "AUTORENEW" || folded != "" {
-		t.Fatalf("headers %v, folded %q", g.Headers, folded)
-	}
-}
-
 // fakeServices holds three zones: one is served, with a record, one has no
 // zone at the platform, and one is dormant.
 type fakeServices struct {

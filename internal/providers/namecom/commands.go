@@ -167,34 +167,6 @@ func loadDomain(ctx context.Context, rt *app.Runtime, profile, name string) (*pl
 	return d, false, nil
 }
 
-func domainGrid(domains []platform.Domain) output.Grid {
-	g := output.Grid{Headers: []string{"DOMAIN", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains",
-		Optional: []string{"AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}
-	for _, d := range domains {
-		g.Rows = append(g.Rows, []string{d.Name, d.ExpiresAt, output.Str(d.AutoRenew), output.Str(d.Locked), output.Str(d.Privacy), strings.Join(d.Nameservers, ",")})
-	}
-	return g
-}
-
-func domainKV(d *platform.Domain) output.Grid {
-	pairs := []string{
-		"DOMAIN", d.Name,
-		"STATUS", d.Status,
-		"EXPIRES", d.ExpiresAt,
-		"AUTORENEW", output.Str(d.AutoRenew),
-		"LOCKED", output.Str(d.Locked),
-		"PRIVACY", output.Str(d.Privacy),
-		"NAMESERVERS", strings.Join(d.Nameservers, ","),
-	}
-	if v, ok := d.Extra["createDate"]; ok {
-		pairs = append(pairs, "CREATED", output.Str(v))
-	}
-	if v, ok := d.Extra["renewalPrice"]; ok {
-		pairs = append(pairs, "RENEWAL PRICE", output.Str(v))
-	}
-	return output.KV(pairs...)
-}
-
 func recordGrid(recs []platform.Record) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "ID"}, Empty: "no records"}
 	for _, r := range recs {
@@ -311,7 +283,7 @@ date, automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			place := at(cmd.Context(), rt, profile, "")
 			rt.Infof("%s", app.ListTitle(output.Count(len(domains), "domain", "domains"), place, cached))
 			return rt.Render(domainListResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid {
-				return domainGrid(domains)
+				return app.DomainGrid(domains)
 			})
 		}),
 	}
@@ -345,7 +317,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			}
 			place := at(cmd.Context(), rt, profile, d.Name)
 			rt.Infof("domain %s %s%s", d.Name, place.Via(), output.CacheNote(cached))
-			return rt.Render(domainResult{Held: place.Held(), Cached: cached, Domain: d}, func() output.Grid { return domainKV(d) })
+			return rt.Render(domainResult{Held: place.Held(), Cached: cached, Domain: d}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 }
@@ -479,7 +451,7 @@ func newDomainLockCmd(rt *app.Runtime, lock bool) *cobra.Command {
 			}
 			warnInventory(rt, storeDomain(cmd.Context(), rt, p.Name, d))
 			rt.Infof("transfer lock of %s set to %s %s", d.Name, output.Str(d.Locked), place.Via())
-			return rt.Render(domainResult{Held: place.Held(), Domain: d}, func() output.Grid { return domainKV(d) })
+			return rt.Render(domainResult{Held: place.Held(), Domain: d}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 }
@@ -535,8 +507,8 @@ func newDomainAutorenewCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			warnInventory(rt, storeDomain(cmd.Context(), rt, p.Name, d))
-			rt.Infof("auto-renew of %s set to %s %s", d.Name, output.Str(d.AutoRenew), place.Via())
-			return rt.Render(domainResult{Held: place.Held(), Domain: d}, func() output.Grid { return domainKV(d) })
+			rt.Infof("%s", app.AutoRenewNote(d, enabled, place))
+			return rt.Render(domainResult{Held: place.Held(), Domain: d}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 }

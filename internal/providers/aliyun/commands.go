@@ -804,29 +804,10 @@ their status, expiry date and nameservers.`,
 			view := viewOf(cmd.Context(), rt, prof)
 			rt.Infof("%s", app.ListTitle(output.Count(len(res.Domains), "domain", "domains"), at, cached))
 			return rt.Render(res, func() output.Grid {
-				g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "NAMESERVERS"}, Empty: "no domains",
-					Optional: []string{"EXPIRES", "NAMESERVERS"}}
-				for _, d := range res.Domains {
-					g.Rows = append(g.Rows, []string{d.Name, d.Status, d.ExpiresAt, strings.Join(d.Nameservers, ",")})
-				}
-				return view.withAccounts(g, accounts)
+				return view.withAccounts(app.DomainGrid(res.Domains), accounts)
 			})
 		}),
 	}
-}
-
-func domainKV(d *platform.Domain) output.Grid {
-	pairs := []string{"DOMAIN", d.Name, "STATUS", d.Status, "EXPIRES", d.ExpiresAt, "NAMESERVERS", strings.Join(d.Nameservers, ","),
-		"LOCKED", output.Str(d.Locked), "PRIVACY", output.Str(d.Privacy)}
-	keys := make([]string, 0, len(d.Extra))
-	for k := range d.Extra {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		pairs = append(pairs, strings.ToUpper(k), output.Str(d.Extra[k]))
-	}
-	return output.KV(pairs...)
 }
 
 // domainDetail is the output of `aliyun domain get`: the domain plus where
@@ -924,7 +905,7 @@ transfer lock and WHOIS privacy.`,
 			}
 			at := heldAt(cmd.Context(), rt, prof, platform.ResDomain, d.Name)
 			rt.Infof("domain %s %s%s", d.Name, at.Via(), output.CacheNote(cached))
-			return rt.Render(domainDetail{HeldDomain: platform.HeldDomain{Domain: d, Held: at.Held()}, Cached: cached}, func() output.Grid { return domainKV(d) })
+			return rt.Render(domainDetail{HeldDomain: platform.HeldDomain{Domain: d, Held: at.Held()}, Cached: cached}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 }
@@ -986,7 +967,7 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 				})
 			}
 			upsertDomain(rt, cmd.Context(), p.Name, d)
-			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return domainKV(d) })
+			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
 	return cmd

@@ -99,7 +99,7 @@ func TestMessagesNameTheAccount(t *testing.T) {
 		{"domain example.com via % (local inventory)", "domain get example.com"},
 		{"nameservers of example.com changed from launch1.spaceship.net, launch2.spaceship.net to ns1.example.net, ns2.example.net via %", "domain ns set example.com ns1.example.net ns2.example.net"},
 		{"transfer lock of example.com set to false via %", "domain unlock example.com"},
-		{"auto-renew of example.com set to true via %", "domain autorenew example.com on"},
+		{"automatic renewal of example.com is on via %: it is renewed before it expires on 2030-01-02, and the account is charged", "domain autorenew example.com on"},
 		{"zone example.com via %", "dns list example.com"},
 		{"added new.example.com A -> 192.0.2.1 via %", "dns add example.com new A 192.0.2.1"},
 		{"set new.example.com A to 192.0.2.2, 192.0.2.3 via %", "dns upsert example.com new A 192.0.2.2 192.0.2.3"},
@@ -468,7 +468,7 @@ func TestDomainListAndGet(t *testing.T) {
 	if code, _, stderr := e.run(nil, "", "dns", "list", "elsewhere.example"); code != cli.ExitOK || !strings.Contains(stderr, "is not a zone") {
 		t.Errorf("dns list of a domain served elsewhere: exit %d, %s", code, stderr)
 	}
-	if stdout, _ := e.ok("spaceship", "domain", "get", "example.com", "--offline"); !strings.Contains(stdout, "epp_statuses") || !strings.Contains(stdout, "clientTransferProhibited") || strings.Contains(stdout, "[clientTransferProhibited]") {
+	if stdout, _ := e.ok("spaceship", "domain", "get", "example.com", "--offline"); !strings.Contains(stdout, "EPP STATUSES") || !strings.Contains(stdout, "clientTransferProhibited") || strings.Contains(stdout, "[clientTransferProhibited]") {
 		t.Errorf("domain get from the inventory:\n%s", stdout)
 	}
 }

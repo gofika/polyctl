@@ -266,11 +266,7 @@ func domainLabel(r inventory.Resource, at platform.Target) string {
 		if r.Decode(&d) == nil {
 			status = d.Status
 			if d.ExpiresAt != "" {
-				exp := d.ExpiresAt
-				if len(exp) > 10 {
-					exp = exp[:10]
-				}
-				expires = "expires " + exp
+				expires = "expires " + dateOf(d.ExpiresAt)
 			}
 			if d.Locked != nil && *d.Locked {
 				locked = "locked"

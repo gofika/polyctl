@@ -74,16 +74,13 @@ func TestTablesFold(t *testing.T) {
 	}
 
 	// Private hosted zones have no delegation set, simple records no set
-	// identifier, and the list of registered domains no nameservers.
+	// identifier.
 	g, _ = zoneGrid([]platform.Zone{{ID: "Z1", Name: "corp.internal", Status: "private"}}).Fold()
 	headers(t, "private zones", g.Headers, []string{"ID", "NAME", "STATUS", "RECORDS"})
 	g, _ = recordGrid([]platform.Record{{ID: "r1", Name: "example.com", Type: "A", Value: "192.0.2.1", TTL: 300}}).Fold()
 	headers(t, "simple records", g.Headers, []string{"NAME", "TYPE", "VALUE", "TTL", "ID"})
 	g, _ = recordGrid([]platform.Record{{ID: "r1", Name: "example.com", Type: "A", Value: "192.0.2.1", TTL: 300, Extra: map[string]any{"set_identifier": "eu"}}}).Fold()
 	headers(t, "a routing-policy set", g.Headers, []string{"NAME", "TYPE", "VALUE", "TTL", "SET", "ID"})
-	renew := true
-	g, _ = domainGrid([]platform.Domain{{Name: "example.com", ExpiresAt: "2027-01-02", AutoRenew: &renew}}).Fold()
-	headers(t, "registered domains as the list reports them", g.Headers, []string{"NAME", "EXPIRES", "AUTO_RENEW"})
 	g, _ = keyPairGrid([]keyPairInfo{{Name: "deploy", Type: "ed25519", Fingerprint: "abc"}}).Fold()
 	headers(t, "key pair without a creation time", g.Headers, []string{"NAME", "TYPE", "FINGERPRINT"})
 }

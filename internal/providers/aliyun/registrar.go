@@ -30,13 +30,23 @@ func domainStatus(code string) string {
 	return code
 }
 
+// domainTime is a time of the domain API as the other registrars give one
+// (RFC 3339, UTC): it is told twice, as text that names no
+// time zone and in milliseconds, which are used when they are there.
+func domainTime(text string, ms int64) string {
+	if ms <= 0 {
+		return text
+	}
+	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+}
+
 // domainFromList converts a QueryDomainList entry.
 func domainFromList(d domain.Domain) platform.Domain {
 	out := platform.Domain{
 		Name:        platform.NormalizeDomain(d.DomainName),
 		Nameservers: append([]string(nil), d.DnsList.Dns...),
 		Status:      domainStatus(d.DomainStatus),
-		ExpiresAt:   d.ExpirationDate,
+		ExpiresAt:   domainTime(d.ExpirationDate, d.ExpirationDateLong),
 		Extra: map[string]any{
 			"status_code":     d.DomainStatus,
 			"registrant_type": d.RegistrantType,
@@ -47,7 +57,7 @@ func domainFromList(d domain.Domain) platform.Domain {
 		out.Extra["instance_id"] = d.InstanceId
 	}
 	if d.RegistrationDate != "" {
-		out.Extra["registered_at"] = d.RegistrationDate
+		out.Extra["registered_at"] = domainTime(d.RegistrationDate, d.RegistrationDateLong)
 	}
 	if d.DomainType != "" {
 		out.Extra["domain_type"] = d.DomainType
@@ -64,7 +74,7 @@ func domainFromDetail(r *domain.QueryDomainByDomainNameResponse) platform.Domain
 		Name:        platform.NormalizeDomain(r.DomainName),
 		Nameservers: append([]string(nil), r.DnsList.Dns...),
 		Status:      domainStatus(r.DomainStatus),
-		ExpiresAt:   r.ExpirationDate,
+		ExpiresAt:   domainTime(r.ExpirationDate, r.ExpirationDateLong),
 		Extra: map[string]any{
 			"status_code":     r.DomainStatus,
 			"registrant_type": r.RegistrantType,
@@ -85,7 +95,7 @@ func domainFromDetail(r *domain.QueryDomainByDomainNameResponse) platform.Domain
 	}
 	for k, v := range map[string]string{
 		"instance_id":        r.InstanceId,
-		"registered_at":      r.RegistrationDate,
+		"registered_at":      domainTime(r.RegistrationDate, r.RegistrationDateLong),
 		"domain_type":        r.DomainType,
 		"expiration_status":  r.ExpirationDateStatus,
 		"update_lock":        r.UpdateProhibitionLock,
