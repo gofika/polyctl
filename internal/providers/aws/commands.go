@@ -1452,7 +1452,7 @@ an instance that is stopped already is reported unchanged.`,
 					return cerr
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; instance %s was not stopped", platform.ErrNothingToDo, label)
+					return platform.Declinedf("instance %s was not stopped", label)
 				}
 				if cur == statePending {
 					// StopInstances refuses an instance that never ran:

@@ -559,7 +559,7 @@ match nothing are skipped; nothing to remove is not an error.`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; the metadata of instance %s was not changed", platform.ErrNothingToDo, l.name())
+				return platform.Declinedf("the metadata of instance %s was not changed", l.name())
 			}
 			// The items listed and confirmed, not those a pattern matches by
 			// the time of the write.

@@ -403,7 +403,7 @@ These writes print the written object instead of a report when run for real (a r
 | `6` | Offline: the command needs the network but `--offline` was given. |
 | `7` | Not supported by the platform or client; `cert deploy --platform` for a platform without a deployer; `ssh-key` commands on a Windows instance. |
 
-Having nothing to do is success: exit 0, a `nothing to do: <reason>` note on stderr, and an empty report on stdout (`[]` with `-o json`). Errors go to stderr as `error: <message>`.
+Having nothing to do is success: exit 0, a `nothing to do: <reason>` note on stderr, and an empty report on stdout (`[]` with `-o json`). So is a question answered with No: `cancelled; <what was not done>`. Errors go to stderr as `error: <message>`.
 
 ### Nothing found
 

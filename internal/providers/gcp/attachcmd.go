@@ -330,7 +330,7 @@ does not start until it has a boot disk again ("attach-disk --boot").`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; disk %s was not detached", platform.ErrNothingToDo, name)
+				return platform.Declinedf("disk %s was not detached", name)
 			}
 			wctx, cancel, conv := deadline(ctx, timeout, res, "detached")
 			defer cancel()

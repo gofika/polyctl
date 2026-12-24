@@ -1281,7 +1281,7 @@ instance is removed, with the key pair polyctl created for it.`),
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; instance %s was not terminated", platform.ErrNothingToDo, instanceLabel(l.inst))
+				return platform.Declinedf("instance %s was not terminated", instanceLabel(l.inst))
 			}
 			if err := l.c.DeleteInstance(ctx, l.region, l.id()); err != nil {
 				return err
@@ -1620,7 +1620,7 @@ the command again to continue.`),
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; instance %s was not changed", platform.ErrNothingToDo, instanceLabel(l.inst))
+					return platform.Declinedf("instance %s was not changed", instanceLabel(l.inst))
 				}
 			}
 			if err := rt.Ensure(ctx, "aws.ec2.instance.resize", target, &plan); err != nil || rt.DryRun() {

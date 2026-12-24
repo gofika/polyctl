@@ -499,7 +499,7 @@ func componentDeleteCmd(rt *app.Runtime, spec componentSpec) *cobra.Command {
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; %s %s was not deleted", platform.ErrNothingToDo, spec.kind, l.name)
+				return platform.Declinedf("%s %s was not deleted", spec.kind, l.name)
 			}
 			if spec.kind == kindInstanceGroup {
 				err = l.c.deleteInstanceGroup(ctx, l.zone, l.name, timeout)

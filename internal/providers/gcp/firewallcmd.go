@@ -736,7 +736,7 @@ create it again.`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; firewall rule %s was not deleted", platform.ErrNothingToDo, name)
+				return platform.Declinedf("firewall rule %s was not deleted", name)
 			}
 			wctx, cancel, conv := deadline(ctx, timeout, change.Resource, "deleted")
 			defer cancel()

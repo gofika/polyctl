@@ -295,7 +295,7 @@ func deleteDist(ctx context.Context, rt *app.Runtime, l *locatedDist, wait bool,
 			return err
 		}
 		if !ok {
-			return fmt.Errorf("%w: cancelled; distribution %s was not deleted", platform.ErrNothingToDo, name)
+			return platform.Declinedf("distribution %s was not deleted", name)
 		}
 	}
 

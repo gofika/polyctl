@@ -1216,7 +1216,7 @@ that is stopped already is reported unchanged.`,
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; instance %s was not stopped", platform.ErrNothingToDo, l.name())
+					return platform.Declinedf("instance %s was not stopped", l.name())
 				}
 			}
 			if !wait {

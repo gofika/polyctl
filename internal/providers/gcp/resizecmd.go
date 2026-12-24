@@ -309,7 +309,7 @@ is stopped, changed and started again: a few minutes of downtime.`,
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; instance %s was not changed", platform.ErrNothingToDo, name)
+					return platform.Declinedf("instance %s was not changed", name)
 				}
 			}
 			began := time.Now()

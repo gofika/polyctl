@@ -261,7 +261,7 @@ a list.`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; snapshot %s was not deleted", platform.ErrNothingToDo, l.name())
+				return platform.Declinedf("snapshot %s was not deleted", l.name())
 			}
 			wctx, cancel, conv := deadline(ctx, timeout, l.resource(), "deleted")
 			defer cancel()

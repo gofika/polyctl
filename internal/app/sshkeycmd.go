@@ -713,7 +713,7 @@ func sshKeyRemoveCommand(rt *Runtime, sc SSHKeyCommand) *cobra.Command {
 					return err
 				}
 				if !ok {
-					return NothingToDof("cancelled; no key was removed from instance %s", s.inst.label())
+					return platform.Declinedf("no key was removed from instance %s", s.inst.label())
 				}
 			}
 			plan := &platform.Plan{}

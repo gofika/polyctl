@@ -964,7 +964,7 @@ source, is not deleted: detach it or remove that rule first.`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; security group %s was not deleted", platform.ErrNothingToDo, sg.ID)
+				return platform.Declinedf("security group %s was not deleted", sg.ID)
 			}
 			if err := s.c.DeleteSecurityGroup(ctx, s.region, sg.ID); err != nil {
 				if !platform.HasErrorCode(err, errGroupNotFound) {
@@ -1118,7 +1118,7 @@ unchanged.`,
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; no rule of security group %s was removed", platform.ErrNothingToDo, sg.ID)
+					return platform.Declinedf("no rule of security group %s was removed", sg.ID)
 				}
 			}
 			return rt.Ensure(ctx, "aws.ec2.security-group.rule.remove", s.target(), &plan)

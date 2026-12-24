@@ -2000,7 +2000,7 @@ for the instance is removed.`),
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; instance %s was not deleted", platform.ErrNothingToDo, l.name())
+					return platform.Declinedf("instance %s was not deleted", l.name())
 				}
 			}
 			rep, err := rt.RunPlan(ctx, l.target(), &plan)
@@ -2079,7 +2079,7 @@ a terminal, leave it out to choose the instance from a list.`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; instance %s was not reset", platform.ErrNothingToDo, l.name())
+				return platform.Declinedf("instance %s was not reset", l.name())
 			}
 			wctx, cancel, conv := deadline(ctx, timeout, l.resource(), "reset")
 			defer cancel()

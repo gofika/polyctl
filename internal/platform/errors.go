@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -29,6 +30,19 @@ var ErrAmbiguous = errors.New("ambiguous")
 // question the user left: not a failure. It maps to exit code 0, and the
 // message is printed as a note.
 var ErrNothingToDo = errors.New("nothing to do")
+
+// Declinedf is the end of a command whose confirmation was answered with No:
+// "cancelled; instance web-1 was not deleted". It is an ErrNothingToDo
+// (exit code 0, printed as a note) without those words: there was something
+// to do, and the user chose not to.
+func Declinedf(format string, args ...any) error {
+	return declined{"cancelled; " + fmt.Sprintf(format, args...)}
+}
+
+type declined struct{ message string }
+
+func (d declined) Error() string { return d.message }
+func (declined) Unwrap() error   { return ErrNothingToDo }
 
 // ErrUnanswered marks an error that says "not found" and is no answer to a
 // query: the profile, account or project a flag names is not there, or an

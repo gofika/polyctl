@@ -201,7 +201,7 @@ func deleteCert(ctx context.Context, rt *app.Runtime, profile string, cert *plat
 			return err
 		}
 		if !ok {
-			return fmt.Errorf("%w: cancelled; certificate %s was not deleted", platform.ErrNothingToDo, cert.ID)
+			return platform.Declinedf("certificate %s was not deleted", cert.ID)
 		}
 	}
 

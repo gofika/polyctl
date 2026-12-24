@@ -688,7 +688,7 @@ func (u *nicUpdate) run(ctx context.Context) error {
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; network interface %s of instance %s was not changed", platform.ErrNothingToDo, u.name, l.name())
+				return platform.Declinedf("network interface %s of instance %s was not changed", u.name, l.name())
 			}
 		}
 	}

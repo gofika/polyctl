@@ -908,7 +908,7 @@ func TestDNSDeleteDeclinedIsNotAnError(t *testing.T) {
 	}
 	args := []string{"dns", "delete", "example.com", "--type", "A", "--name", "www"}
 	// A no says how to delete one of the records only.
-	const declined = "nothing to do: no record was deleted; to delete one of them only, give its value with --value, or its id with --id <id>"
+	const declined = "cancelled; no record was deleted; to delete one of them only, give its value with --value, or its id with --id <id>"
 	deleted := func() bool { return fc.count("DeleteRecord") != 0 || len(fc.records["z1"]) != 2 || cached() != 2 }
 
 	// The question belongs to the interactive flow. "n", and an empty

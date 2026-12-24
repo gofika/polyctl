@@ -647,7 +647,7 @@ func (d *casDeleter) one(ctx context.Context, ct casCertificate) error {
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("%w: certificate %s was not deleted", platform.ErrNothingToDo, ct.ID)
+		return platform.Declinedf("certificate %s was not deleted", ct.ID)
 	}
 	plan := platform.Plan{Steps: []platform.Step{d.deleteStep(ct)}}
 	rep, err := d.rt.RunPlan(ctx, d.target(), &plan)
@@ -699,7 +699,7 @@ func (d *casDeleter) expired(ctx context.Context, certs []casCertificate) error 
 			return err
 		}
 		if !ok {
-			return fmt.Errorf("%w: no certificate was deleted", platform.ErrNothingToDo)
+			return platform.Declinedf("no certificate was deleted")
 		}
 	}
 	rep, err := d.rt.RunPlan(ctx, d.target(), &plan)

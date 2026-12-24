@@ -91,7 +91,7 @@ func TestDNSRecordDeleteByNameOffersTheSets(t *testing.T) {
 	h.rt.Stdin = strings.NewReader("n\n")
 	const hint = "to delete one of them only, give its <value> after the <type>, or its id with --id <id>"
 	err := h.run("dns", "record", "delete", "example-zone", "www")
-	if exitClass(err) != "nothing" || err.Error() != "nothing to do: no record was deleted; "+hint || g.rrset("example-zone", "www.example.com.", "A") == nil {
+	if exitClass(err) != "nothing" || err.Error() != "cancelled; no record was deleted; "+hint || g.rrset("example-zone", "www.example.com.", "A") == nil {
 		t.Fatalf("declined = %v", err)
 	}
 	s := h.stderr.String()

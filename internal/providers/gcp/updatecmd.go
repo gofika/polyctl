@@ -348,7 +348,7 @@ func (u *update) run(ctx context.Context) error {
 			return err
 		}
 		if !ok {
-			return fmt.Errorf("%w: cancelled; instance %s was not changed", platform.ErrNothingToDo, l.name())
+			return platform.Declinedf("instance %s was not changed", l.name())
 		}
 	}
 	origInt, origExt := ips(l.inst)

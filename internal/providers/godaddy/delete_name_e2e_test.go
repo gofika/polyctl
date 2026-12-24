@@ -36,7 +36,7 @@ func TestDNSDeleteByNameOfOneType(t *testing.T) {
 		}
 		// A no deletes nothing and says how to delete one record.
 		code, _, stderr := e.run(prompttest.New(t), "n\n", args...)
-		if code != cli.ExitOK || len(e.f.Writes()) != 0 || !strings.Contains(stderr, "nothing to do: no record was deleted; "+hint) {
+		if code != cli.ExitOK || len(e.f.Writes()) != 0 || !strings.Contains(stderr, "cancelled; no record was deleted; "+hint) {
 			t.Errorf("%v, no: exit %d, writes %v, %s", form, code, e.f.Writes(), stderr)
 		}
 		for _, want := range []string{"example.com|A|www|203.0.113.1", "example.com|A|www|203.0.113.2", "2 records match; " + hint, "delete 2 records in zone example.com (y/N)"} {

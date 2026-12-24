@@ -129,7 +129,7 @@ func TestConfirmRecordDelete(t *testing.T) {
 		t.Errorf("non-interactive stderr %q", s)
 	}
 	// Interactive: no is nothing to do with the hint, yes goes on.
-	for answer, want := range map[string]string{"n\n": "nothing to do: no record was deleted; to delete one of them only, give its <value>", "y\n": ""} {
+	for answer, want := range map[string]string{"n\n": "cancelled; no record was deleted; to delete one of them only, give its <value>", "y\n": ""} {
 		rt, errb = newRT(app.Flags{}, answer)
 		rt.Picker = prompttest.New(t)
 		t.Setenv(app.EnvNonInteractive, "")
@@ -145,7 +145,7 @@ func TestConfirmRecordDelete(t *testing.T) {
 	rt, errb = newRT(app.Flags{}, "n\n")
 	rt.Picker = prompttest.New(t)
 	d.Exact = ""
-	if err := rt.ConfirmRecordDelete(context.Background(), d); err == nil || err.Error() != "nothing to do: no record was deleted" || strings.Contains(errb.String(), "records match") {
+	if err := rt.ConfirmRecordDelete(context.Background(), d); err == nil || err.Error() != "cancelled; no record was deleted" || strings.Contains(errb.String(), "records match") {
 		t.Errorf("no hint: %v, %q", err, errb.String())
 	}
 }

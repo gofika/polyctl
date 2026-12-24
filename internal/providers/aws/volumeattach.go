@@ -328,7 +328,7 @@ volume whose normal detach is stuck; it can lose data.`),
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; volume %s was not detached", platform.ErrNothingToDo, l.id())
+				return platform.Declinedf("volume %s was not detached", l.id())
 			}
 			if err := l.c.detachVolume(ctx, l.region, l.id(), force); err != nil {
 				return err
@@ -440,7 +440,7 @@ first.`),
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; volume %s was not deleted", platform.ErrNothingToDo, l.id())
+				return platform.Declinedf("volume %s was not deleted", l.id())
 			}
 			gone, err := l.c.deleteVolume(ctx, l.region, l.id())
 			if err != nil {

@@ -230,7 +230,7 @@ needs --yes. --dry-run shows the changes and writes nothing.`,
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; the %ss of zone %s were not changed", platform.ErrNothingToDo, ph.Noun, s.name())
+					return platform.Declinedf("the %ss of zone %s were not changed", ph.Noun, s.name())
 				}
 			}
 			out, err := s.c.api.putEntrypoint(ctx, s.z.ID, ph.Phase, plan.Final)

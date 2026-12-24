@@ -671,7 +671,7 @@ deleted: change or delete the listener first.`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; target group %s was not deleted", platform.ErrNothingToDo, tg.Name)
+				return platform.Declinedf("target group %s was not deleted", tg.Name)
 			}
 			if err := s.c.DeleteTargetGroup(ctx, s.region, tg.ID); err != nil {
 				if platform.HasErrorCode(err, errResourceInUse) {

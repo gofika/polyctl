@@ -207,7 +207,7 @@ func (rt *Runtime) ConfirmRecordDelete(ctx context.Context, d RecordDelete) erro
 	}
 	if !ok {
 		if d.Declined != "" {
-			return NothingToDof("%s", d.Declined)
+			return platform.Declinedf("%s", d.Declined)
 		}
 		return NoRecordDeleted(hint)
 	}
@@ -215,13 +215,13 @@ func (rt *Runtime) ConfirmRecordDelete(ctx context.Context, d RecordDelete) erro
 }
 
 // NoRecordDeleted is the declined confirmation of every record delete
-// command: "nothing to do" (exit code 0), with hint (how to delete one
+// command: "cancelled; ..." (exit code 0), with hint (how to delete one
 // record only) when there is one.
 func NoRecordDeleted(hint string) error {
 	if hint != "" {
-		return NothingToDof("no record was deleted; %s", hint)
+		return platform.Declinedf("no record was deleted; %s", hint)
 	}
-	return NothingToDof("no record was deleted")
+	return platform.Declinedf("no record was deleted")
 }
 
 // RecordSelect says which records of a zone a command acts on: the one way

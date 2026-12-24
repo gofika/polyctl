@@ -1475,7 +1475,7 @@ instance is gone.`),
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; RDS instance %s was not deleted", platform.ErrNothingToDo, l.id())
+				return platform.Declinedf("RDS instance %s was not deleted", l.id())
 			}
 			if protected {
 				if err := l.c.disableProtection(ctx, l.region, l.id()); err != nil {

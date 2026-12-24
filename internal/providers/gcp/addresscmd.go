@@ -692,7 +692,7 @@ to Google Cloud.`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; address %s was not deleted", platform.ErrNothingToDo, l.name())
+				return platform.Declinedf("address %s was not deleted", l.name())
 			}
 			wctx, cancel, conv := deadline(ctx, timeout, l.resource(), "deleted")
 			defer cancel()

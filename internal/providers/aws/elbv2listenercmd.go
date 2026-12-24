@@ -550,7 +550,7 @@ stays.`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; %s was not deleted", platform.ErrNothingToDo, listenerName(*l))
+				return platform.Declinedf("%s was not deleted", listenerName(*l))
 			}
 			if err := s.c.DeleteListener(ctx, s.region, l.ID); err != nil {
 				if !elbNotFound(err) {

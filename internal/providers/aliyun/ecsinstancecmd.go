@@ -1231,7 +1231,7 @@ for the instance is removed. --wait waits until the instance is gone.`),
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; instance %s was not deleted", platform.ErrNothingToDo, label)
+				return platform.Declinedf("instance %s was not deleted", label)
 			}
 			st, err := settle(ctx, rt, s, in, timeout)
 			if err != nil {
@@ -1344,7 +1344,7 @@ that is not saved is lost.`,
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; instance %s was not rebooted", platform.ErrNothingToDo, label)
+					return platform.Declinedf("instance %s was not rebooted", label)
 				}
 			}
 			if err := s.c.rebootInstance(ctx, s.region, in.ID, force); err != nil {
@@ -1550,7 +1550,7 @@ until it runs again; --wait-port also until a TCP port answers.`),
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; instance %s was not changed", platform.ErrNothingToDo, label)
+					return platform.Declinedf("instance %s was not changed", label)
 				}
 			}
 			if err := rt.Ensure(ctx, "aliyun.ecs.instance.resize", s.target(), &plan); err != nil || rt.DryRun() || port == 0 {

@@ -995,7 +995,7 @@ not static goes with its forwarding rule.`,
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; load balancer %s was not deleted", platform.ErrNothingToDo, t.name)
+					return platform.Declinedf("load balancer %s was not deleted", t.name)
 				}
 			}
 			if touchesAddresses(&plan) {

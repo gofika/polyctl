@@ -1431,7 +1431,7 @@ CNAME record it created for the domain.`,
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: custom domain %s was not detached", platform.ErrNothingToDo, domain)
+					return platform.Declinedf("custom domain %s was not detached", domain)
 				}
 				if err := a.api.removeCustomDomain(ctx, a.account, bucket, domain); err != nil {
 					return run.finish(ctx, "", run.fail(res, r2Err(err, a, bucket)))

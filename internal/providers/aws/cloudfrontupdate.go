@@ -566,7 +566,7 @@ the change is at every edge location, which takes minutes.`)
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; distribution %s was not disabled", platform.ErrNothingToDo, l.d.name())
+					return platform.Declinedf("distribution %s was not disabled", l.d.name())
 				}
 			}
 			return runDistUpdate(ctx, rt, verb, l, &distSettings{enabled: awssdk.Bool(enable)}, wait, timeout)

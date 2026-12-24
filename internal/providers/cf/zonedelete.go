@@ -74,7 +74,7 @@ changes the billing of the zone; without it the command stops.`),
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; zone %s was not deleted", platform.ErrNothingToDo, name)
+				return platform.Declinedf("zone %s was not deleted", name)
 			}
 			var done []platform.Change
 			if enterprise {

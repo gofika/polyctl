@@ -79,7 +79,7 @@ func TestDNSDeleteByNameConfirmsSeveralRecords(t *testing.T) {
 	}
 	// On a terminal a no deletes nothing, is exit code 0 and repeats the hint.
 	r := runFlow(t, context.Background(), cfgPath, &scriptedPicker{T: t}, strings.NewReader("n\n"), "dns", "delete", "example.com", "www")
-	if r.code != ExitOK || writes(fc) != 0 || r.err == nil || r.err.Error() != "nothing to do: no record was deleted; "+hint {
+	if r.code != ExitOK || writes(fc) != 0 || r.err == nil || r.err.Error() != "cancelled; no record was deleted; "+hint {
 		t.Errorf("answer no: exit %d, %v, calls %v", r.code, r.err, fc.calls)
 	}
 	if !strings.Contains(r.stderr, "2 records match; "+hint) || !strings.Contains(r.stderr, "delete 2 records in zone example.com (y/N)") {

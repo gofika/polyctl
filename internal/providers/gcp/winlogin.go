@@ -594,7 +594,7 @@ func runPasswordReset(ctx context.Context, rt *app.Runtime, ref, zone, user stri
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("%w: cancelled; the password of instance %s was not changed", platform.ErrNothingToDo, l.name())
+		return platform.Declinedf("the password of instance %s was not changed", l.name())
 	}
 	if err := rt.PrepareSecrets(); err != nil {
 		return fmt.Errorf("the new password could not be stored, nothing was changed: %w", err)

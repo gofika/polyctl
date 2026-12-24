@@ -1195,7 +1195,7 @@ an instance that is stopped already is reported unchanged.`,
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; instance %s was not stopped", platform.ErrNothingToDo, label)
+					return platform.Declinedf("instance %s was not stopped", label)
 				}
 				err = s.c.StopInstance(ctx, s.region, in.ID, force)
 			} else {

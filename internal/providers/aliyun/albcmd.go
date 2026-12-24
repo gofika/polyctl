@@ -1056,7 +1056,7 @@ waits until the load balancer is gone.`),
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; load balancer %s was not deleted", platform.ErrNothingToDo, lb.ID)
+				return platform.Declinedf("load balancer %s was not deleted", lb.ID)
 			}
 			if err := sc.a.deleteLoadBalancer(ctx, lb.ID); err != nil {
 				if !platform.HasErrorCode(err, errALBLoadBalancerNotFound) {
@@ -1607,7 +1607,7 @@ func albListenerDeleteCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; listener %s was not deleted", platform.ErrNothingToDo, l.ID)
+				return platform.Declinedf("listener %s was not deleted", l.ID)
 			}
 			if err := sc.a.deleteListener(ctx, l.ID); err != nil {
 				if !platform.HasErrorCode(err, errALBListenerNotFound) {
@@ -2168,7 +2168,7 @@ not deleted: point the listener to another group, or delete it, first.`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; server group %s was not deleted", platform.ErrNothingToDo, g.ID)
+				return platform.Declinedf("server group %s was not deleted", g.ID)
 			}
 			if err := sc.a.deleteServerGroup(ctx, g.ID); err != nil {
 				if !platform.HasErrorCode(err, errALBServerGroupNotFound) {
@@ -2522,7 +2522,7 @@ func albACLDeleteCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; ACL %s was not deleted", platform.ErrNothingToDo, x.ID)
+				return platform.Declinedf("ACL %s was not deleted", x.ID)
 			}
 			if err := sc.a.deleteACL(ctx, x.ID); err != nil {
 				if !platform.HasErrorCode(err, errALBACLNotFound) {

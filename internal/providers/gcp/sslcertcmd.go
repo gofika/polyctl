@@ -622,7 +622,7 @@ update" or "load-balancer cert set".`,
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; certificate %s was not deleted", platform.ErrNothingToDo, name)
+				return platform.Declinedf("certificate %s was not deleted", name)
 			}
 			if err := s.deleteCert(ctx, name); err != nil {
 				if isReason(err, reasonInUse) {

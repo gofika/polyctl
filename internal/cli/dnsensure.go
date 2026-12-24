@@ -65,7 +65,7 @@ func (e *ensureReplace) decide(o platform.OccupiedName) (bool, error) {
 	case keepThem:
 		return false, nil
 	}
-	return false, app.NothingToDof("nothing was written")
+	return false, platform.Declinedf("nothing was written")
 }
 
 // several is the platform.DNSEnsure.DecideSeveral of the run: a name with
@@ -86,7 +86,7 @@ func (e *ensureReplace) several(d platform.DesiredRecord, recs []platform.Record
 		return false, err
 	}
 	if v == cancelRun {
-		return false, app.NothingToDof("nothing was written")
+		return false, platform.Declinedf("nothing was written")
 	}
 	return v == replaceThem, nil
 }

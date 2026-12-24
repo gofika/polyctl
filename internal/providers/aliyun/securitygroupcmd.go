@@ -859,7 +859,7 @@ names, is not deleted: take the instances out or remove that rule first.`),
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; security group %s was not deleted", platform.ErrNothingToDo, sg.ID)
+				return platform.Declinedf("security group %s was not deleted", sg.ID)
 			}
 			if err := s.c.deleteSecurityGroup(ctx, s.region, sg.ID); err != nil {
 				switch {
@@ -1113,7 +1113,7 @@ the group does not have is reported unchanged.`,
 					return err
 				}
 				if !ok {
-					return fmt.Errorf("%w: cancelled; no rule of security group %s was removed", platform.ErrNothingToDo, sg.ID)
+					return platform.Declinedf("no rule of security group %s was removed", sg.ID)
 				}
 			}
 			return rt.Ensure(ctx, "aliyun.ecs.security-group.rule.remove", s.target(), &plan)

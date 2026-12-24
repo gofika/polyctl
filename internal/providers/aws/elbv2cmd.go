@@ -1221,7 +1221,7 @@ protection off first, with "update --deletion-protection=false".
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w: cancelled; load balancer %s was not deleted", platform.ErrNothingToDo, lb.Name)
+				return platform.Declinedf("load balancer %s was not deleted", lb.Name)
 			}
 			rep := platform.Report{Target: s.target()}
 			if err := s.c.DeleteLoadBalancer(ctx, s.region, lb.ID); err != nil {
