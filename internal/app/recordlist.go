@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -50,4 +51,21 @@ func FilterRecords(recs []platform.Record, zone, name, typ string) ([]platform.R
 		recs = slices.DeleteFunc(recs, func(r platform.Record) bool { return !strings.EqualFold(r.Type, typ) })
 	}
 	return recs, nil
+}
+
+// Searched says in a table of what FilterRecords left what was looked for,
+// when that is nothing: "no TXT records of www.example.com". The zone may
+// well have other records.
+func Searched(g output.Grid, zone, name, typ string) output.Grid {
+	what := "no records"
+	if typ != "" {
+		what = "no " + strings.ToUpper(typ) + " records"
+	}
+	if fqdn, err := platform.ZoneName(zone, name); name != "" && err == nil {
+		what += " of " + fqdn
+	}
+	if name != "" || typ != "" {
+		g.Empty = what
+	}
+	return g
 }

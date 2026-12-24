@@ -319,7 +319,7 @@ status and id of each.`,
 			at := heldAt(cmd.Context(), rt, prof, platform.ResZone, zone)
 			title := rt.ListTitle(output.Count(len(recs), "record", "records")+" in "+zone, at, cached)
 			return rt.RenderTitled(title, recordList{Held: at.Held(), Zone: zone, Cached: cached, Records: recs}, func() output.Grid {
-				return recordGrid(recs)
+				return app.Searched(recordGrid(recs), zone, name, typ)
 			})
 		},
 	}

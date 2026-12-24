@@ -483,7 +483,9 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 			sortRecords(recs)
 			target := zoneTarget(cmd.Context(), rt, profile, *z)
 			rt.Infof("zone %s %s%s", z.Name, target.Via(), rt.CacheNote(cached))
-			return rt.Render(recordsResult{Held: target.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			return rt.Render(recordsResult{Held: target.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid {
+				return app.Searched(recordGrid(recs), z.Name, name, typ)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")

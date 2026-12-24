@@ -505,7 +505,9 @@ type. The SET column is the set identifier of a routing-policy set.`,
 			sortRecords(recs)
 			at := zoneAt(cmd.Context(), rt, live, profName, z)
 			rt.Infof("zone %s %s%s", orID(z), at.Via(), rt.CacheNote(cached))
-			return rt.Render(recordResult{Held: at.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			return rt.Render(recordResult{Held: at.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid {
+				return app.Searched(recordGrid(recs), z.Name, name, typ)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")

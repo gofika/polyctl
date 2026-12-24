@@ -144,7 +144,7 @@ Details: docs/commands.md#dns`,
 			}
 			rt.NoteUnserved(cmd.Context(), t)
 			return rt.Render(dnsResult{Target: t, Cached: cached, Records: recs}, func() output.Grid {
-				return recordGrid(recs, t.Platform)
+				return app.Searched(recordGrid(recs, t.Platform), t.Domain, name, typ)
 			})
 		},
 	}

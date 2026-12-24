@@ -637,7 +637,7 @@ type.`,
 			place := at(cmd.Context(), rt, profile, domain)
 			rt.Infof("zone %s %s%s", domain, place.Via(), rt.CacheNote(cached))
 			return rt.Render(recordsResult{Held: place.Held(), Cached: cached, Domain: domain, Records: recs}, func() output.Grid {
-				return recordGrid(recs)
+				return app.Searched(recordGrid(recs), domain, name, typ)
 			})
 		},
 	}

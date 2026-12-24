@@ -640,7 +640,9 @@ what "record delete --id" takes.`,
 			sortRecords(recs)
 			place := z.at(profile)
 			rt.Infof("zone %s (%s) %s%s", z.Zone, z.Name, place.Via(), rt.CacheNote(cached))
-			return rt.Render(recordResult{Held: place.Held(), Zone: *z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
+			return rt.Render(recordResult{Held: place.Held(), Zone: *z, Cached: cached, Records: recs}, func() output.Grid {
+				return app.Searched(recordGrid(recs), z.Name, name, typ)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")

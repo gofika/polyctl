@@ -125,7 +125,7 @@ func (c *commands) dnsListCmd() *cobra.Command {
 			})
 			place := c.at(cmd.Context(), profile, zone)
 			c.rt.Infof("zone %s %s%s", zone, place.Via(), c.rt.CacheNote(cached))
-			return c.rt.Render(dnsResult{Held: place.Held(), Zone: zone, Cached: cached, Records: recs}, func() output.Grid { return c.recordGrid(recs) })
+			return c.rt.Render(dnsResult{Held: place.Held(), Zone: zone, Cached: cached, Records: recs}, func() output.Grid { return app.Searched(c.recordGrid(recs), zone, name, typ) })
 		},
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")

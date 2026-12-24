@@ -41,6 +41,17 @@ func TestDNSListOfAName(t *testing.T) {
 			t.Errorf("dns list %v: stderr = %q", c.args, stderr)
 		}
 	}
+	// Finding nothing tells what was looked for: the zone has other records.
+	for want, args := range map[string][]string{
+		"no records of ftp.example.com":    {"example.com", "ftp"},
+		"no MX records of www.example.com": {"example.com", "www", "--type", "mx"},
+		"no CAA records":                   {"example.com", "--type", "CAA"},
+		"no records of example.com":        {"example.com", "@"},
+	} {
+		if code, stdout, stderr := mainRun(cfgPath, append([]string{"dns", "list"}, args...)...); code != ExitOK || !strings.Contains(stdout+stderr, want+"\n") {
+			t.Errorf("dns list %v: exit %d, %q, %q, want %s", args, code, stdout, stderr, want)
+		}
+	}
 	for _, args := range [][]string{{"example.com", "www", "--name", "api"}, {"example.com", "www.example.org"}, {"example.com", "--name", "www.example.org"}, {"example.com", "www", "api"}} {
 		if code, _, stderr := mainRun(cfgPath, append([]string{"dns", "list"}, args...)...); code != ExitUsage {
 			t.Errorf("dns list %v: exit %d, %q", args, code, stderr)
