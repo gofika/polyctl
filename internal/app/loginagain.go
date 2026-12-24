@@ -11,7 +11,7 @@ import (
 	"github.com/gofika/polyctl/internal/platform"
 )
 
-// usedLogins are the accounts whose credentials a run loaded, each once.
+// usedLogins are accounts of a run, each once.
 type usedLogins struct {
 	mu   sync.Mutex
 	refs []config.AccountRef
@@ -42,27 +42,34 @@ func LoginCommand(ref config.AccountRef) string {
 	return fmt.Sprintf("polyctl auth login %s --profile %s", ref.Platform, ref.Profile)
 }
 
-// LoginAgain is the command that puts right the error a run ended with, when
-// a platform refused the credentials of a login: the one login the run
-// used, or the one of several the error names. It is "" for any other
-// error, for one that says how to log in already, and when it cannot be
-// told which login was refused.
-func (rt *Runtime) LoginAgain(err error) string {
-	if !errors.Is(err, platform.ErrUnauthorized) {
-		return ""
+// LoginAgain returns the commands that log in again to the accounts whose
+// credentials a platform refused in this run, which ended with err (nil
+// when it did not fail): each account refused while the others were read
+// (a sync, an index), and the one err is about, which is the only login
+// the run used, or the only one of several that err names. It returns none
+// for an error that says how to log in already, and when it cannot be told
+// which login was refused.
+func (rt *Runtime) LoginAgain(err error) []string {
+	refs := rt.refused.all()
+	if errors.Is(err, platform.ErrUnauthorized) && !saysLogin(err.Error()) {
+		used := rt.logins.all()
+		if len(used) > 1 {
+			used = slices.DeleteFunc(used, func(ref config.AccountRef) bool { return !namesLogin(err.Error(), ref) })
+		}
+		if len(used) == 1 && !slices.Contains(refs, used[0]) {
+			refs = append(refs, used[0])
+		}
 	}
-	text := err.Error()
-	if strings.Contains(text, "auth login") || strings.Contains(text, "log in again") {
-		return ""
+	commands := make([]string, len(refs))
+	for i, ref := range refs {
+		commands[i] = LoginCommand(ref)
 	}
-	refs := rt.logins.all()
-	if len(refs) > 1 {
-		refs = slices.DeleteFunc(refs, func(ref config.AccountRef) bool { return !namesLogin(text, ref) })
-	}
-	if len(refs) != 1 {
-		return ""
-	}
-	return LoginCommand(refs[0])
+	return commands
+}
+
+// saysLogin reports whether text says already how to log in again.
+func saysLogin(text string) bool {
+	return strings.Contains(text, "auth login") || strings.Contains(text, "log in again")
 }
 
 // namesLogin reports whether text names the login ref, in one of the two

@@ -169,13 +169,16 @@ type Runtime struct {
 	said *saidLines
 	// names holds the account names of the logins (accountName).
 	names *accountNames
+	// refused are the accounts whose credentials a platform refused while
+	// the run went on with the others (LoginAgain).
+	refused *usedLogins
 	// logins are the accounts whose credentials this run loaded (LoginAgain).
 	logins *usedLogins
 }
 
 // New creates a Runtime; nothing is loaded until first use.
 func New(flags Flags, stdin io.Reader, stdout, stderr io.Writer) *Runtime {
-	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr, said: &saidLines{}, names: &accountNames{}, logins: &usedLogins{}}
+	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr, said: &saidLines{}, names: &accountNames{}, logins: &usedLogins{}, refused: &usedLogins{}}
 }
 
 // Init validates flags and loads config. Call once before running a command.
@@ -1213,6 +1216,9 @@ func (rt *Runtime) SyncClient(ctx context.Context, p platform.Profile, client pl
 			if platform.AsRegionSyncError(err) == nil {
 				reports = append(reports, rep)
 				if errors.Is(err, platform.ErrUnauthorized) {
+					if !saysLogin(err.Error()) {
+						rt.refused.add(config.AccountRef{Profile: name, Platform: p.Platform})
+					}
 					return reports, err
 				}
 				continue

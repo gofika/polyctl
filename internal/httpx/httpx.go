@@ -64,11 +64,28 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
+	return fmt.Sprintf("%s %s: HTTP %d: %s", e.Method, e.URL, e.Status, e.reason())
+}
+
+// reason is what the body says went wrong: its message and details when it
+// is a JSON object with those (as name.com answers), else the body itself,
+// shortened.
+func (e *Error) reason() string {
+	var said struct {
+		Message string `json:"message"`
+		Details string `json:"details"`
+	}
+	if json.Unmarshal([]byte(e.Body), &said) == nil && said.Message != "" {
+		if said.Details != "" && said.Details != said.Message {
+			return said.Message + " (" + said.Details + ")"
+		}
+		return said.Message
+	}
 	body := e.Body
 	if len(body) > 400 {
 		body = body[:400] + "..."
 	}
-	return fmt.Sprintf("%s %s: HTTP %d: %s", e.Method, e.URL, e.Status, strings.TrimSpace(body))
+	return strings.TrimSpace(body)
 }
 
 // Unwrap maps 401/403 to platform.ErrUnauthorized and 404 to platform.ErrNotFound.

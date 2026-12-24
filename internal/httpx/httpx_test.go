@@ -89,3 +89,19 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 		t.Error("redirect was followed")
 	}
 }
+
+// The body of an error is said in words when it has some.
+func TestErrorSaysTheMessage(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"message":"Unauthenticated","details":"invalid credentials"}`: "Unauthenticated (invalid credentials)",
+		`{"message":"Not Found"}`: "Not Found",
+		`{"error":"nope"}`:        `{"error":"nope"}`,
+		" bad gateway\n":          "bad gateway",
+		"":                        "",
+	} {
+		e := &Error{Status: 401, Method: "GET", URL: "https://api.example.com/v4/hello", Body: body}
+		if got := e.Error(); got != "GET https://api.example.com/v4/hello: HTTP 401: "+want {
+			t.Errorf("%s: %q", body, got)
+		}
+	}
+}
