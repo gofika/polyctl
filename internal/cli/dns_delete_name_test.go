@@ -87,7 +87,7 @@ func TestDNSDeleteByNameConfirmsSeveralRecords(t *testing.T) {
 	}
 	// --dry-run reports both and asks nothing.
 	r = runFlow(t, context.Background(), cfgPath, &scriptedPicker{T: t}, strings.NewReader(""), "dns", "delete", "example.com", "www", "--dry-run")
-	if r.err != nil || writes(fc) != 0 || strings.Contains(r.stderr, "(y/N)") || strings.Count(r.stderr, "dry run: would delete") != 2 {
+	if r.err != nil || writes(fc) != 0 || strings.Contains(r.stderr, "(y/N)") || !strings.Contains(r.stderr, "dry run: would delete 2 via ") {
 		t.Errorf("dry run: %v, calls %v, stderr %q", r.err, fc.calls, r.stderr)
 	}
 	// A yes, and --yes, delete both.

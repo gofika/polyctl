@@ -310,7 +310,6 @@ An expired certificate is refused.`),
 				ch.Action = ch.Action.DryRun()
 				rep.ARN = ch.ID
 				rep.Changes = append(rep.Changes, ch)
-				rt.Infof("dry run: %s %s (%s)", ch.Action.Label(), resource, desc)
 				return finish(nil)
 			}
 			imp := platform.CertificateImport{Region: region, Cert: b.CertPEM, Chain: b.ChainPEM, Key: b.PrivKeyPEM}

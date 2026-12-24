@@ -258,7 +258,6 @@ it through them. On Cloudflare they must not be proxied.`),
 				rep.Changes = append(rep.Changes,
 					platform.Change{Resource: resource, Action: platform.WouldCreate, ID: platform.Pending, Detail: desc},
 					platform.Change{Resource: resource + "/validation", Action: platform.Skipped, Detail: "validation record available after request (dry-run)"})
-				rt.Infof("dry run: would create %s (%s)%s", resource, desc, rt.Via(target))
 				return finish(nil)
 			}
 			allTags, err := keyPairTags(rt, profile)

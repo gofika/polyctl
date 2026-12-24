@@ -27,7 +27,7 @@ func TestWouldWrite(t *testing.T) {
 	if !done || err != nil {
 		t.Fatalf("with --dry-run: %v %v", done, err)
 	}
-	if !strings.Contains(out.String(), "instance/i-1  would update  stop") || !strings.Contains(errb.String(), "dry run: would update instance/i-1 (stop)") {
+	if !strings.Contains(out.String(), "instance/i-1  would update  stop") || !strings.Contains(errb.String(), "dry run: would update 1 via ") {
 		t.Errorf("stdout %q stderr %q", out.String(), errb.String())
 	}
 	out.Reset()
@@ -111,14 +111,14 @@ func TestChangesNameThePlaceOnce(t *testing.T) {
 	}{
 		{"one dry run change", func() {
 			_, _ = rt.WouldWrite(target, ch("record/a/A", platform.Created))
-		}, "dry run: would create record/a/A via cf/default, account Acme\n"},
+		}, "dry run: would create 1 via cf/default, account Acme\n"},
 		{"several dry run changes", func() {
 			_, _ = rt.WouldWrite(target, ch("a", platform.Created), ch("b", platform.Deleted))
-		}, "dry run: 2 changes via cf/default, account Acme:\ndry run: would create a\ndry run: would delete b\n"},
+		}, "dry run: would create 1, would delete 1 via cf/default, account Acme\n"},
 		{"nothing to change", func() { _, _ = rt.WouldWrite(target) }, "dry run: nothing would change via cf/default, account Acme\n"},
 		{"an account that is not known", func() {
 			_, _ = rt.WouldWrite(platform.Target{Platform: platform.Cloudflare, Profile: "default"}, ch("a", platform.Created))
-		}, "dry run: would create a via cf/default\n"},
+		}, "dry run: would create 1 via cf/default\n"},
 		{"a report", func() {
 			_ = rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{ch("a", platform.Created), ch("b", platform.Unchanged), ch("c", platform.Unchanged)}})
 		}, "created 1, unchanged 2 via cf/default, account Acme\n"},

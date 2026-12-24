@@ -1030,9 +1030,6 @@ the wait runs out of time, the instance is kept.`),
 			if wait {
 				changes = append(changes, platform.Change{Resource: resource + "/wait", Action: platform.Skipped, Detail: "(dry-run)"})
 			}
-			if rt.DryRun() {
-				rt.Infof("dry run: endpoint=%s", platform.Pending)
-			}
 			if done, err := rt.WouldWrite(target, changes...); done || err != nil {
 				return err
 			}

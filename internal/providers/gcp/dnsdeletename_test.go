@@ -26,7 +26,7 @@ func TestDNSRecordDeleteByNameOfOneSet(t *testing.T) {
 		t.Errorf("no --yes = %v", err)
 	}
 	h.rt.Flags.DryRun = true
-	if err := h.run("dns", "record", "delete", "example-zone", "www"); err != nil || !strings.Contains(h.stderr.String(), "dry run: would delete") {
+	if err := h.run("dns", "record", "delete", "example-zone", "www"); err != nil || !h.report().DryRun {
 		t.Errorf("dry run = %v, stderr %q", err, h.stderr.String())
 	}
 	h.rt.Flags.DryRun = false

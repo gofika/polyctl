@@ -946,9 +946,6 @@ type r2Run struct {
 
 func (r *r2Run) add(c platform.Change) {
 	r.changes = append(r.changes, c)
-	if r.rt.DryRun() && c.Action.Writes() {
-		r.rt.Infof("dry run: %s %s (%s)%s", c.Action.Label(), c.Resource, c.Detail, r.rt.Via(r.target))
-	}
 }
 
 // fail records the failed step and returns err.

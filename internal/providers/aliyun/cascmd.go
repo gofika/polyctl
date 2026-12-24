@@ -625,7 +625,6 @@ func (d *casDeleter) one(ctx context.Context, ct casCertificate) error {
 	}
 	if used := refs.of(ct.ID); len(used) > 0 {
 		if d.rt.DryRun() {
-			d.rt.Infof("dry run: would refuse %s: used by %s", casResource(ct.ID), casRefList(used))
 			return d.rt.RenderReport(platform.Report{Target: d.target(), DryRun: true, Changes: []platform.Change{{Resource: casResource(ct.ID),
 				Action: platform.Skipped, ID: ct.ID, Detail: "would refuse: used by " + casRefList(used)}}})
 		}

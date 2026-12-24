@@ -1208,7 +1208,7 @@ func TestProjectEnableDisableDryRun(t *testing.T) {
 	for _, sub := range []string{"enable", "add"} {
 		check(sub, h.run("project", sub, "p4"), "project/p4 would_update enabled")
 	}
-	if !strings.Contains(h.stderr.String(), "dry run: would update project/p4 (enabled)") {
+	if !strings.Contains(h.stderr.String(), "dry run: would update 1 via gcp/lab") {
 		t.Errorf("stderr = %q", h.stderr.String())
 	}
 	// Nothing to do stays nothing to do, and a usage error a usage error.

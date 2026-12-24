@@ -22,7 +22,7 @@ func TestMessagesNameTheAccount(t *testing.T) {
 		{"created api.b.example A -> 192.0.2.9 (id r-new) " + b, []string{"dns", "record", "create", "b.example", "api", "A", "192.0.2.9"}},
 		{"updated www.b.example A (id r-LTAIb): value 192.0.2.1 -> 192.0.2.9, ttl 600 -> 900 " + b,
 			[]string{"dns", "record", "update", "b.example", "www", "--value", "192.0.2.9", "--ttl", "900"}},
-		{"dry run: would update record/www.b.example/A (192.0.2.1 -> 192.0.2.9) " + b,
+		{"dry run: would update 1 " + b,
 			[]string{"dns", "record", "update", "b.example", "www", "--value", "192.0.2.9", "--dry-run"}},
 		{"nameservers of b.example are ns1.example.net, ns2.example.net already " + b + "; nothing changed", []string{"domain", "ns", "set", "b.example", "ns1.example.net", "ns2.example.net"}},
 		{"nameservers of b.example " + b, []string{"domain", "ns", "get", "b.example"}},

@@ -26,7 +26,7 @@ func TestMessagesNameTheAccount(t *testing.T) {
 		args []string
 	}{
 		{"stop of api (i-0bbbbbbbbbbbbbbb2) requested " + prod + " (was running)", []string{"ec2", "instance", "stop", "api"}},
-		{"dry run: would update instance/api (stop) " + prod, []string{"ec2", "instance", "stop", "api", "--dry-run"}},
+		{"dry run: would update 1 " + prod, []string{"ec2", "instance", "stop", "api", "--dry-run"}},
 		{"instance api " + prod, []string{"ec2", "instance", "delete", "api"}},
 		{"volume vol-0777 (old-data) " + main, []string{"ec2", "volume", "delete", "vol-0777"}},
 	} {

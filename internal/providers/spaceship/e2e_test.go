@@ -103,7 +103,7 @@ func TestMessagesNameTheAccount(t *testing.T) {
 		{"zone example.com via %", "dns list example.com"},
 		{"added new.example.com A -> 192.0.2.1 via %", "dns add example.com new A 192.0.2.1"},
 		{"set new.example.com A to 192.0.2.2, 192.0.2.3 via %", "dns upsert example.com new A 192.0.2.2 192.0.2.3"},
-		{"dry run: would update record/new.example.com/A (set to 192.0.2.4) via %", "dns upsert example.com new A 192.0.2.4 --dry-run"},
+		{"dry run: would update 1 via %", "dns upsert example.com new A 192.0.2.4 --dry-run"},
 		{"deleted www.example.com TXT hello via %", "dns delete example.com www TXT"},
 	} {
 		stdout, stderr := e.ok(append(append([]string{"spaceship"}, strings.Fields(tc.args)...), "-o", "json")...)

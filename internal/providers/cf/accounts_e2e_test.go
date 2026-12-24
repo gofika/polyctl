@@ -1822,7 +1822,7 @@ func TestAccountEnableDisableDryRun(t *testing.T) {
 	for _, sub := range []string{"enable", "add"} {
 		code, stdout, stderr := acct(sub, "acc3")
 		check(sub, stdout, code, "account/acc3 would_update enabled")
-		if !strings.Contains(stderr, "dry run: would update account/acc3 (enabled)") {
+		if !strings.Contains(stderr, "dry run: would update 1 via cf/all") {
 			t.Errorf("%s stderr = %q", sub, stderr)
 		}
 	}

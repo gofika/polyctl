@@ -65,7 +65,7 @@ func TestZoneCommandsNameTheAccount(t *testing.T) {
 	}{
 		{"setting set", []string{"zone", "setting", "set", "example.net", "min_tls_version", "1.2"}, "min_tls_version of zone example.net set: 1.0 -> 1.2 " + at},
 		{"setting set, dry run", []string{"zone", "setting", "set", "example.net", "min_tls_version", "1.2", "--dry-run"},
-			"dry run: would update zone/example.net/setting/min_tls_version (1.0 -> 1.2) " + at},
+			"dry run: would update 1 " + at},
 		{"setting unchanged", []string{"zone", "setting", "set", "example.net", "ssl", "full"}, "unchanged 1 " + at},
 		{"setting list", []string{"zone", "setting", "list", "example.net"}, " settings of zone example.net " + at},
 		{"setting get", []string{"zone", "setting", "get", "example.net", "ssl"}, "zone example.net " + at},
@@ -118,7 +118,7 @@ func TestDNSCommandsNameTheAccount(t *testing.T) {
 	}{
 		{"list", []string{"dns", "list", "example.net"}, "zone example.net " + at},
 		{"create", []string{"dns", "create", "example.net", "new", "A", "192.0.2.9"}, "created new.example.net A -> 192.0.2.9 in zone example.net " + at},
-		{"create, dry run", []string{"dns", "create", "example.net", "new", "A", "192.0.2.9", "--dry-run"}, "dry run: would create record/new.example.net/A (192.0.2.9) " + at},
+		{"create, dry run", []string{"dns", "create", "example.net", "new", "A", "192.0.2.9", "--dry-run"}, "dry run: would create 1 " + at},
 		{"update", []string{"dns", "update", "example.net", "www", "--value", "192.0.2.2", "--proxied"},
 			"updated www.example.net A in zone example.net: value 192.0.2.1 -> 192.0.2.2, proxied false -> true " + at},
 		{"delete", []string{"dns", "delete", "example.net", "www"}, "deleted www.example.net A 192.0.2.1 " + at},
@@ -178,7 +178,7 @@ func TestR2CommandsNameTheAccount(t *testing.T) {
 		want  string
 	}{
 		{"attach", false, []string{"attach", "media", "cdn.example.net"}, "bound cdn.example.net to bucket media (enabled=true zone=example.net)\n"},
-		{"attach, dry run", false, []string{"attach", "media", "cdn.example.net", "--dry-run"}, "dry run: would create r2/media/domain/cdn.example.net (enabled=true zone=example.net)\n"},
+		{"attach, dry run", false, []string{"attach", "media", "cdn.example.net", "--dry-run"}, bucket},
 		{"update", true, []string{"update", "media", "cdn.example.net", "--min-tls", "1.2"}, "updated custom domain cdn.example.net of bucket media: min_tls - -> 1.2\n"},
 		{"ensure", true, []string{"ensure", "media", "cdn.example.net"}, bucket},
 		{"detach", true, []string{"detach", "media", "cdn.example.net", "--yes"}, "unbound cdn.example.net from bucket media\n"},

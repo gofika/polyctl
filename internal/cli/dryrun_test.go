@@ -48,7 +48,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 		rep.Target.Platform != fakePlatform || rep.Target.Profile != "a" || rep.Target.Domain != "example.com" {
 		t.Errorf("report = %+v", rep)
 	}
-	if !strings.Contains(stderr, "dry run: would create record/new.example.com/A") {
+	if !strings.Contains(stderr, "dry run: would create 1 via ") {
 		t.Errorf("stderr = %q", stderr)
 	}
 	// An existing record: would_update, as a table.

@@ -157,8 +157,7 @@ func TestFirewallCreate(t *testing.T) {
 	if err := h.run("compute", "firewall", "create", "r3", "--allow", "tcp:80", "--source-range", "0.0.0.0/0"); err != nil {
 		t.Fatal(err)
 	}
-	if rep := h.report(); !rep.DryRun || rep.Changes[0].Action != platform.WouldCreate || len(h.gce.firewallWrites()) != 0 || h.gce.firewall("r3") != nil ||
-		!strings.Contains(h.stderr.String(), "would create firewall/r3") {
+	if rep := h.report(); !rep.DryRun || rep.Changes[0].Action != platform.WouldCreate || len(h.gce.firewallWrites()) != 0 || h.gce.firewall("r3") != nil {
 		t.Errorf("dry run = %+v %v", rep, h.gce.firewallWrites())
 	}
 }

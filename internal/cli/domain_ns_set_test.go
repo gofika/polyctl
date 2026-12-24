@@ -15,8 +15,8 @@ func TestNameserversSetSaysTheOldOnes(t *testing.T) {
 	fc := client("a")
 	fc.domains = []platform.Domain{{Name: "example.com", Nameservers: []string{"b.old.example.net", "a.old.example.net"}}}
 	back := "to go back: polyctl domain ns set example.com a.old.example.net b.old.example.net\n"
-	_, stderr, err := run(t, cfgPath, "domain", "ns", "set", "example.com", "ns1.example.net", "ns2.example.net", "--dry-run")
-	if err != nil || !strings.Contains(stderr, "a.old.example.net,b.old.example.net -> ns1.example.net,ns2.example.net") || !strings.HasSuffix(stderr, back) {
+	stdout, stderr, err := run(t, cfgPath, "domain", "ns", "set", "example.com", "ns1.example.net", "ns2.example.net", "--dry-run")
+	if err != nil || !strings.Contains(stdout, "a.old.example.net,b.old.example.net -> ns1.example.net,ns2.example.net") || !strings.HasSuffix(stderr, back) {
 		t.Errorf("dry run: %q, %v", stderr, err)
 	}
 	_, stderr, err = run(t, cfgPath, "domain", "ns", "set", "example.com", "ns1.example.net", "ns2.example.net")

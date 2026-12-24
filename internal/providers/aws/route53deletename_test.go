@@ -70,7 +70,7 @@ func TestRoute53RecordDeleteByNameOfOneSet(t *testing.T) {
 	}
 	// A dry run reports the set and asks nothing.
 	h.rt.Flags.DryRun = true
-	if err := h.run("route53", "record", "delete", "other.org", "www"); err != nil || len(r53.changes) != 0 || !strings.Contains(h.stderr.String(), "dry run: would delete") {
+	if err := h.run("route53", "record", "delete", "other.org", "www"); err != nil || len(r53.changes) != 0 || !h.report().DryRun {
 		t.Errorf("dry run = %v, changes %v, stderr %q", err, r53.changes, h.stderr.String())
 	}
 }

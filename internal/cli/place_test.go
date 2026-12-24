@@ -37,11 +37,11 @@ func TestDNSMessagesNameTheAccountOfTheZone(t *testing.T) {
 	}{
 		{[]string{"dns", "list", "example.com", "--offline"}, "zone example.com " + where + " (local inventory)"},
 		{[]string{"dns", "add", "example.com", "new", "A", "1.1.1.1"}, "created new.example.com A -> 1.1.1.1 " + where},
-		{[]string{"dns", "add", "example.com", "new", "A", "1.1.1.1", "--dry-run"}, "dry run: would create record/new.example.com/A (1.1.1.1) " + where},
+		{[]string{"dns", "add", "example.com", "new", "A", "1.1.1.1", "--dry-run"}, "dry run: would create 1 " + where},
 		{[]string{"dns", "delete", "example.com", "one"}, "deleted one.example.com CNAME target.example.net " + where},
 		{[]string{"dns", "delete", "example.com", "www"}, "2 records " + where},
 		{[]string{"dns", "delete", "example.com", "www", "--yes"}, "deleting 2 records of zone example.com " + where + ":\ndeleted www.example.com A 192.0.2.1\ndeleted www.example.com A 192.0.2.2"},
-		{[]string{"dns", "delete", "example.com", "www", "--dry-run"}, "dry run: 2 changes " + where + ":"},
+		{[]string{"dns", "delete", "example.com", "www", "--dry-run"}, "dry run: would delete 2 " + where},
 		{[]string{"dns", "delete", "example.com", "--all", "--yes"}, "zone example.com " + where},
 		{[]string{"dns", "delete", "example.com", "--all", "--dry-run"}, "zone example.com " + where},
 		{[]string{"dns", "ensure", "example.com", "one", "CNAME", "target.example.net"}, "zone example.com " + where},

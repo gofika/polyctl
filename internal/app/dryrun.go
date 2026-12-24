@@ -89,44 +89,25 @@ func changeCounts(rep platform.Report) string {
 // WouldWrite is the --dry-run gate of a write command that does not build a
 // Plan (single-record writes, power actions). Without --dry-run it returns
 // false and the command goes on to write. With --dry-run it prints the
-// report of the changes in their dry-run form ("would create ...") and a
-// note on stderr that names the place (Locate fills in the account), and
-// returns true: the command must then return the error
-// (nil) without writing anything and without asking for a confirmation.
-// Call it after the read-only work that tells what would change, and
-// before any confirmation.
+// report of the changes in their dry-run form ("would create ..."), whose
+// heading names the place, and returns true: the command must then return
+// the error (nil) without writing anything and without asking for a
+// confirmation. Call it after the read-only work that tells what would
+// change, and before any confirmation.
 func (rt *Runtime) WouldWrite(target platform.Target, changes ...platform.Change) (bool, error) {
 	if !rt.Flags.DryRun {
 		return false, nil
 	}
-	target = rt.Locate(context.Background(), target)
-	// The place is named once: by a line before this one, in the line of a
-	// single change, else in a line above the changes.
-	via := rt.Via(target)
-	switch {
-	case len(changes) == 0:
-		rt.Infof("dry run: nothing would change%s", via)
-	case len(changes) > 1 && via != "":
-		rt.Infof("dry run: %d changes%s:", len(changes), via)
-		via = ""
+	if len(changes) == 0 {
+		target = rt.Locate(context.Background(), target)
+		rt.Infof("dry run: nothing would change%s", rt.Via(target))
 	}
 	rep := platform.Report{Target: target, DryRun: true, Changes: make([]platform.Change, 0, len(changes))}
 	for _, c := range changes {
 		c.Action = c.Action.DryRun()
 		rep.Changes = append(rep.Changes, c)
-		rt.Infof("dry run: %s %s%s%s", c.Action.Label(), c.Resource, detailNote(c), via)
 	}
 	return true, rt.RenderReport(rep)
-}
-
-func detailNote(c platform.Change) string {
-	if c.Detail != "" {
-		return " (" + c.Detail + ")"
-	}
-	if c.ID != "" {
-		return " (" + c.ID + ")"
-	}
-	return ""
 }
 
 // RunPlan runs plan in the flow of the command (a dry run with --dry-run)
