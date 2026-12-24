@@ -91,6 +91,30 @@ func TestInstanceCreateInteractive(t *testing.T) {
 	}
 }
 
+// A zone whose region the network has no subnetwork in is refused when it is
+// chosen, and the zone asked again, before the other questions.
+func TestInstanceCreateAsksForAnotherRegion(t *testing.T) {
+	h, _ := interactiveGCP(t, nil)
+	h.rt.Flags.DryRun = true
+	p := h.answer("europe-west1-b", "us-central1-a", "e2-small", "web-9")
+	if err := h.run("compute", "instance", "create"); err != nil {
+		t.Fatalf("create: %v\n%s", err, h.stderr.String())
+	}
+	p.Done()
+	if p.Asked[0].Title != "Zone" || p.Asked[1].Title != "Zone" {
+		t.Errorf("asked %+v", p.Asked)
+	}
+	if s := h.stderr.String(); !strings.Contains(s, "network default has no subnetwork in region europe-west1 to reserve the internal address in: choose a zone of another region\n") {
+		t.Errorf("stderr = %s", s)
+	}
+	// In a script the flags that help are named.
+	h.nonInteractive()
+	err := h.run("compute", "instance", "create", "web-9", "--machine-type", "e2-small", "--zone", "europe-west1-b")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "pass --subnet, or --static-ip=false") {
+		t.Errorf("non-interactive = %v", err)
+	}
+}
+
 // Several ordinary subnetworks of the network in the zone's region are a
 // pick (proxy-only ones left out); the non-interactive flow names --subnet.
 func TestInstanceCreatePicksSubnet(t *testing.T) {

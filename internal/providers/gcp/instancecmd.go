@@ -1451,10 +1451,29 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 	if c, err = newProject(ctx, rt, c, "the new instance"); err != nil {
 		return err
 	}
-	if o.zone == "" {
+	askZone := o.zone == ""
+	if askZone {
 		if o.zone, err = pickZone(ctx, rt, c, profile); err != nil {
 			return err
 		}
+	}
+	if o.network == "" {
+		if o.network, err = builtinNetwork(ctx, rt, c); err != nil {
+			return err
+		}
+	}
+	// A region the network cannot be used in is found out here, before the
+	// other questions, and a zone that was chosen is asked again.
+	subnet, err := createSubnet(ctx, rt, c, o)
+	for no := (*noSubnetError)(nil); askZone && errors.As(err, &no); {
+		rt.Infof("%s: choose a zone of another region", no.what)
+		if o.zone, err = pickZone(ctx, rt, c, profile); err != nil {
+			return err
+		}
+		subnet, err = createSubnet(ctx, rt, c, o)
+	}
+	if err != nil {
+		return err
 	}
 	if o.machineType == "" {
 		if o.machineType, err = pickMachineType(ctx, rt, c, o.zone, "", defaultPickMachineType, true); err != nil {
@@ -1464,11 +1483,6 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 	size, isSize, err := platform.ParseTypeShorthand(o.machineType)
 	if err != nil {
 		return err
-	}
-	if o.network == "" {
-		if o.network, err = builtinNetwork(ctx, rt, c); err != nil {
-			return err
-		}
 	}
 	zone, region := o.zone, regionOf(o.zone)
 	target := c.at(zone)
@@ -1593,13 +1607,6 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 			return app.UsageErrf("--boot-disk-size %d is smaller than the %d GB image %s needs", o.bootDiskSize, img.MinDiskGB, img.Name)
 		}
 		bootGB = o.bootDiskSize
-	}
-	subnet, err := resolveSubnet(ctx, rt, c, region, o.network, o.subnet)
-	if err != nil {
-		return err
-	}
-	if o.staticIP && subnet == "" {
-		return fmt.Errorf("network %s has no subnetwork in region %s to reserve the internal address %s in: pass --subnet, or --static-ip=false", o.network, region, intName)
 	}
 
 	var plan platform.Plan
@@ -1746,6 +1753,23 @@ func runCreate(cmd *cobra.Command, rt *app.Runtime, o *createOptions, name strin
 	return err
 }
 
+// noSubnetError is a network without a subnetwork for the new instance in
+// the region of its zone: what is wrong, and the flags that help.
+type noSubnetError struct{ what, fix string }
+
+func (e *noSubnetError) Error() string { return e.what + ": " + e.fix }
+
+// createSubnet is resolveSubnet for the new instance o describes, whose
+// static internal address needs a subnetwork to be reserved in.
+func createSubnet(ctx context.Context, rt *app.Runtime, c *client, o *createOptions) (string, error) {
+	region := regionOf(o.zone)
+	subnet, err := resolveSubnet(ctx, rt, c, region, o.network, o.subnet)
+	if err == nil && o.staticIP && subnet == "" {
+		err = &noSubnetError{fmt.Sprintf("network %s has no subnetwork in region %s to reserve the internal address in", o.network, region), "pass --subnet, or --static-ip=false"}
+	}
+	return subnet, err
+}
+
 // resolveSubnet decides the subnetwork of the NIC: the one given (which
 // must exist and belong to network), else the only ordinary (not
 // proxy-only) subnetwork of network in the region. Several are a pick in the interactive flow and a usage
@@ -1797,7 +1821,7 @@ func resolveSubnet(ctx context.Context, rt *app.Runtime, c *client, region, netw
 	if n.AutoCreateSubnetworks || n.IPv4Range != "" {
 		return "", nil
 	}
-	return "", fmt.Errorf("network %s is a custom-mode network without a subnetwork in region %s: create one, or pass --subnet / --network", network, region)
+	return "", &noSubnetError{fmt.Sprintf("network %s is a custom-mode network without a subnetwork in region %s", network, region), "create one, or pass --subnet / --network"}
 }
 
 // instanceBody builds the instance create inserts.
