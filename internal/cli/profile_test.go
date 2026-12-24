@@ -1187,7 +1187,11 @@ func TestAuthStatusExitCodeFollowsFailures(t *testing.T) {
 		// The summary counts the failures; why each account failed is in
 		// its row and is not said a second time.
 		if n := btoi(c.a != nil) + btoi(c.a2 != nil) + btoi(c.b != nil); n > 0 {
-			if want := fmt.Sprintf("%d of 3 account(s) failed verification", n); err == nil || err.Error() != want {
+			want := fmt.Sprintf("%d of 3 account(s) failed verification", n)
+			if c.a != nil {
+				want += "; log in again with `polyctl auth login " + p1 + " --profile a`"
+			}
+			if err == nil || err.Error() != want {
 				t.Errorf("%s: error %v, want %q", c.name, err, want)
 			}
 		}

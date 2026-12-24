@@ -161,11 +161,13 @@ type Runtime struct {
 	said *saidLines
 	// names holds the account names of the logins (accountName).
 	names *accountNames
+	// logins are the accounts whose credentials this run loaded (LoginAgain).
+	logins *usedLogins
 }
 
 // New creates a Runtime; nothing is loaded until first use.
 func New(flags Flags, stdin io.Reader, stdout, stderr io.Writer) *Runtime {
-	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr, said: &saidLines{}, names: &accountNames{}}
+	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr, said: &saidLines{}, names: &accountNames{}, logins: &usedLogins{}}
 }
 
 // Init validates flags and loads config. Call once before running a command.
@@ -844,6 +846,7 @@ func (rt *Runtime) LoadProfile(name string, id platform.ID) (platform.Profile, e
 		// selection (exit code 4), as an unknown --profile is in Accounts.
 		return platform.Profile{}, platform.Unanswered(fmt.Errorf("%w: %v", platform.ErrNotFound, err))
 	}
+	rt.logins.add(config.AccountRef{Profile: name, Platform: id})
 	st, err := rt.Creds()
 	if err != nil {
 		return platform.Profile{}, err

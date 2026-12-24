@@ -886,7 +886,7 @@ Details: docs/accounts.md#auth-status`,
 			if err := rt.Render(rows, func() output.Grid { return statusGrid(rows) }); err != nil {
 				return err
 			}
-			return errVerificationFailed(failures, len(rows))
+			return errVerificationFailed(failures, len(rows), refusedLogins(rows, failures))
 		},
 	}
 }
@@ -895,13 +895,21 @@ Details: docs/accounts.md#auth-status`,
 // failed with failures: an authentication error (exit code 3) when every
 // one of them is a credential or permission failure, like cert deploy,
 // otherwise a general error (exit code 1). A network failure, a timeout or
-// a platform outage says nothing about the credentials. Its text only
-// counts the failures: the row of each account already says why it failed.
-func errVerificationFailed(failures []error, total int) error {
+// a platform outage says nothing about the credentials. Its text counts the
+// failures, since the row of each account already says why it failed, and
+// names the commands that log in again to the refused accounts.
+func errVerificationFailed(failures []error, total int, refused []config.AccountRef) error {
 	if len(failures) == 0 {
 		return nil
 	}
 	e := &verificationError{text: fmt.Sprintf("%d of %d account(s) failed verification", len(failures), total), cause: failures[0]}
+	if len(refused) > 0 {
+		cmds := make([]string, len(refused))
+		for i, ref := range refused {
+			cmds[i] = "`" + app.LoginCommand(ref) + "`"
+		}
+		e.text += "; log in again with " + strings.Join(cmds, ", ")
+	}
 	for _, err := range failures {
 		if !errors.Is(err, platform.ErrUnauthorized) && !errors.Is(err, platform.ErrForbidden) {
 			e.cause = nil
@@ -909,6 +917,24 @@ func errVerificationFailed(failures []error, total int) error {
 		}
 	}
 	return e
+}
+
+// refusedLogins are the accounts of rows whose credentials the platform
+// refused: a new login puts them right. failures are the errors of the rows
+// that failed, in the order of the rows.
+func refusedLogins(rows []statusRow, failures []error) []config.AccountRef {
+	var refs []config.AccountRef
+	i := 0
+	for _, r := range rows {
+		if r.OK {
+			continue
+		}
+		if errors.Is(failures[i], platform.ErrUnauthorized) {
+			refs = append(refs, config.AccountRef{Profile: r.Name, Platform: r.Platform})
+		}
+		i++
+	}
+	return refs
 }
 
 // verificationError is the summary of the failed accounts of auth status.

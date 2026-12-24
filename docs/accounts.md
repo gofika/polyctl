@@ -112,7 +112,7 @@ One row per account: profile, platform, credential backend (`STORE`), metadata s
 
 ### auth status
 
-Verifies the stored credentials of every account (or of `--profile`) against the platform and prints the resolved identity (account, user, email, ARN, project...; for GCP the home project and for Cloudflare the stored account, with `(N disabled)` when projects or accounts are disabled; a Cloudflare login without a stored account says `N disabled accounts`). Exits with code 3 when every failing account failed for its credentials or permissions, and with code 1 when one failed for another reason (network, timeout, platform outage); each row keeps its own error. Ctrl-C stops it before the accounts left. With `--offline` it only checks that credentials are present.
+Verifies the stored credentials of every account (or of `--profile`) against the platform and prints the resolved identity (account, user, email, ARN, project...; for GCP the home project and for Cloudflare the stored account, with `(N disabled)` when projects or accounts are disabled; a Cloudflare login without a stored account says `N disabled accounts`). Exits with code 3 when every failing account failed for its credentials or permissions, and with code 1 when one failed for another reason (network, timeout, platform outage); each row keeps its own error, and the last line names the command that logs in again to each account whose credentials the platform refused. Ctrl-C stops it before the accounts left. With `--offline` it only checks that credentials are present.
 
 ### auth rename
 

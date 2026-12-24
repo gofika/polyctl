@@ -290,7 +290,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		rt.Infof("%s limits how often it is asked; trying again in %s", host, wait.Round(time.Second))
 	}))
 	_ = rt.Close()
-	return Report(stderr, err)
+	code := Report(stderr, err)
+	if again := rt.LoginAgain(err); again != "" {
+		fmt.Fprintf(stderr, "next: `%s` logs in again\n", again)
+	}
+	return code
 }
 
 // Report prints the error a command ended with to w, its stderr, and returns
