@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -83,8 +85,9 @@ type Env struct {
 	AskEmail func(ctx context.Context) (string, error)
 	// ConfirmTOS asks for the agreement to the CA's terms of service in
 	// the interactive flow (false: declined); in the non-interactive one
-	// it returns the usage error. Nil: usage error.
-	ConfirmTOS func(ctx context.Context, directory string) (bool, error)
+	// it returns the usage error. Nil: usage error. terms is where the
+	// terms can be read, or the directory of the CA when it names none.
+	ConfirmTOS func(ctx context.Context, terms string) (bool, error)
 	// Remember records an issued certificate in the inventory (nil: not).
 	Remember func(ctx context.Context, b *Bundle)
 	// Lookup and Sleep replace DNS queries and waits in tests.
@@ -227,6 +230,9 @@ func Ensure(ctx context.Context, env *Env, o EnsureOptions) (*Result, error) {
 		res.Bundle = cur
 		res.Changes = append(res.Changes, certChange(certRes, unchangedOr(recovered), cur, env.now()))
 		return res, nil
+	}
+	if w := alwaysDue(cur, o); w != "" {
+		env.infof("%s", w)
 	}
 	if o.Offline {
 		return res, fmt.Errorf("%w: issuing the certificate of %s needs the network (%s)", app.ErrOffline, root, reason)
@@ -432,7 +438,15 @@ func confirmTOS(ctx context.Context, env *Env) (bool, error) {
 	if env.ConfirmTOS == nil {
 		return false, usage("registering an ACME account needs the agreement to the CA's terms of service: pass --agree-tos or set cert.agree_tos: true")
 	}
-	return env.ConfirmTOS(ctx, env.Store.Directory)
+	terms := env.Store.Directory
+	if i, ok := env.Issuer.(interface {
+		TermsOfService(ctx context.Context) string
+	}); ok {
+		if u := i.TermsOfService(ctx); u != "" {
+			terms = u
+		}
+	}
+	return env.ConfirmTOS(ctx, terms)
 }
 
 // renewReason says why the certificate needs issuing ("" when it does not)
@@ -453,6 +467,21 @@ func renewReason(cur *Bundle, o EnsureOptions, now time.Time) (string, platform.
 		return fmt.Sprintf("%d days left <= %d", left, o.Days), platform.Updated
 	}
 	return "", platform.Unchanged
+}
+
+// alwaysDue warns of a renewal window that is not shorter than the life of
+// the certificate: every run renews it then, until the CA's rate limit
+// refuses. "" when it is shorter, or this renewal is not due to it.
+func alwaysDue(cur *Bundle, o EnsureOptions) string {
+	if cur == nil || o.Force {
+		return ""
+	}
+	life := int(math.Round(cur.NotAfter.Sub(cur.NotBefore).Hours() / 24))
+	if o.Days < life {
+		return ""
+	}
+	return fmt.Sprintf("warning: the certificate of %s is made for %s, and it is renewed at %s left or fewer: every run renews it, until the CA refuses; lower --days (or cert.renew_days)",
+		cur.Domain, output.Count(life, "day", "days"), output.Count(o.Days, "day", "days"))
 }
 
 // certChange is the report row of a certificate.

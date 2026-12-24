@@ -3,9 +3,12 @@ package cert
 import (
 	"context"
 	"crypto"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -135,6 +138,41 @@ var legoKeyTypes = map[string]certcrypto.KeyType{
 	KeyEC384:   certcrypto.EC384,
 	KeyRSA2048: certcrypto.RSA2048,
 	KeyRSA4096: certcrypto.RSA4096,
+}
+
+// TermsOfService is the document the directory of the CA names as its terms
+// of service (RFC 8555 section 7.1.1), "" when it names none or cannot be
+// read: then the directory stands for it.
+func (l *LegoIssuer) TermsOfService(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.Directory, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", l.UserAgent)
+	c := l.HTTPClient
+	if c == nil {
+		c = http.DefaultClient
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var dir struct {
+		Meta struct {
+			TermsOfService string `json:"termsOfService"`
+		} `json:"meta"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&dir) != nil {
+		return ""
+	}
+	u, err := url.Parse(dir.Meta.TermsOfService)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+		return ""
+	}
+	return u.String()
 }
 
 // ResolveAccount looks the account key up at the CA (newAccount with

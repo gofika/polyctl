@@ -138,17 +138,17 @@ func NewEnv(rt *app.Runtime, staging bool) (*Env, error) {
 		if !rt.Interactive() {
 			return "", usage("an ACME account e-mail address is required to register an account: pass --email or set cert.email")
 		}
-		v, err := rt.Pick().Input("ACME account e-mail address (for expiry notices)", "", validEmail)
+		v, err := rt.Pick().Input("E-mail address of the ACME account (the CA may write to it)", "", validEmail)
 		if errors.Is(err, prompt.ErrAborted) {
 			return "", fmt.Errorf("%w: no e-mail address given; no certificate was issued", platform.ErrNothingToDo)
 		}
 		return strings.TrimSpace(v), err
 	}
-	env.ConfirmTOS = func(ctx context.Context, directory string) (bool, error) {
+	env.ConfirmTOS = func(ctx context.Context, terms string) (bool, error) {
 		if !rt.Interactive() {
-			return false, usage("registering an ACME account needs the agreement to the CA's terms of service: pass --agree-tos or set cert.agree_tos: true")
+			return false, usage("registering an ACME account needs the agreement to the CA's terms of service (%s): pass --agree-tos or set cert.agree_tos: true", terms)
 		}
-		ok, err := rt.Pick().Confirm(fmt.Sprintf("Agree to the terms of service of the CA (%s)?", directory), false)
+		ok, err := rt.Pick().Confirm(fmt.Sprintf("Agree to the terms of service of the CA (%s)?", terms), false)
 		if errors.Is(err, prompt.ErrAborted) {
 			return false, nil
 		}

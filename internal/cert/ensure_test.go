@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -668,9 +669,17 @@ func TestEnsureWithLego(t *testing.T) {
 	fx.env.Lookup = func(ctx context.Context, r, fqdn string) txtAnswer {
 		return txtAnswer{Kind: platform.NSOK, Values: s.dns.values(strings.TrimSuffix(fqdn, "."))}
 	}
-	res, err := Ensure(context.Background(), fx.env, fx.opts())
+	// The question names the terms the CA publishes, not its directory.
+	var terms string
+	fx.env.ConfirmTOS = func(ctx context.Context, t string) (bool, error) { terms = t; return true, nil }
+	o := fx.opts()
+	o.AgreeTOS = false
+	res, err := Ensure(context.Background(), fx.env, o)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := s.acme.url("/terms"); terms != want {
+		t.Errorf("terms = %q, want %q", terms, want)
 	}
 	if res.Changes[0].Action != platform.Created || res.Changes[1].Action != platform.Created || !res.Bundle.CoversRoot() {
 		t.Fatalf("changes = %+v", res.Changes)
@@ -680,6 +689,39 @@ func TestEnsureWithLego(t *testing.T) {
 	}
 	if len(s.dns.records) != 0 || s.acme.challenges != 2 {
 		t.Errorf("records left %v, challenges %d", s.dns.records, s.acme.challenges)
+	}
+}
+
+// A window as long as the certificate lives renews it on every run, which
+// is told; one renewal on purpose is not.
+func TestEnsureTellsAWindowThatIsAlwaysDue(t *testing.T) {
+	fx := newEnsureFixture(t)
+	fx.iss.validity = 90 * 24 * time.Hour
+	if _, err := Ensure(context.Background(), fx.env, fx.opts()); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		n := 0
+		for _, l := range fx.infos {
+			if strings.Contains(l, "every run renews it") {
+				n++
+			}
+		}
+		return n
+	}
+	o := fx.opts()
+	o.Force = true
+	o.Days = 400
+	if _, err := Ensure(context.Background(), fx.env, o); err != nil || count() != 0 {
+		t.Fatalf("%v, told %v", err, fx.infos)
+	}
+	o.Force = false
+	if _, err := Ensure(context.Background(), fx.env, o); err != nil {
+		t.Fatal(err)
+	}
+	want := "warning: the certificate of example.com is made for 90 days, and it is renewed at 400 days left or fewer: every run renews it, until the CA refuses; lower --days (or cert.renew_days)"
+	if count() != 1 || !slices.Contains(fx.infos, want) {
+		t.Errorf("told %q\nwant %q", fx.infos, want)
 	}
 }
 
