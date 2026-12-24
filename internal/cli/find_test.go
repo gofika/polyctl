@@ -341,6 +341,23 @@ func TestFindNeverSynced(t *testing.T) {
 	}
 }
 
+// Of an account of which one set is out of date, only that one is named: a
+// command of polyctl marks what it changed as due.
+func TestFindNamesTheStaleSet(t *testing.T) {
+	dir, cfgPath := setupFind(t)
+	seedFind(t, dir, platform.AWS, "acme", 0, fakeIPRes(platform.ResInstance, "i-1", []string{"10.0.0.1"}, nil))
+	db := openInventory(t, dir)
+	err := db.ExpireSet(context.Background(), inventory.Set{Platform: platform.AWS, Profile: "acme", Type: platform.ResEIP})
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := run(t, cfgPath, "find", "10.0.0.1")
+	if err != nil || !strings.Contains(stderr, "out of date in the local inventory: aws/acme (eip); rerun with --refresh to sync first\n") {
+		t.Errorf("%v, stderr = %q", err, stderr)
+	}
+}
+
 func TestFindStaleStillMatches(t *testing.T) {
 	dir, cfgPath := setupFind(t)
 	seedFind(t, dir, platform.AWS, "acme", 3*time.Hour, fakeIPRes(platform.ResInstance, "i-1", []string{"10.0.0.1"}, nil))
@@ -348,7 +365,7 @@ func TestFindStaleStillMatches(t *testing.T) {
 	if err != nil || len(decodeFind(t, stdout).Matches) != 1 {
 		t.Fatalf("stale = %q, %v", stdout, err)
 	}
-	if !strings.Contains(stderr, "may be stale") || !strings.Contains(stderr, "--refresh") {
+	if !strings.Contains(stderr, "(local inventory, synced just now)") || !strings.Contains(stderr, "out of date in the local inventory: aws/acme; rerun with --refresh to sync first") {
 		t.Errorf("stderr = %q", stderr)
 	}
 	if calls := ipState.callList(); len(calls) != 0 {

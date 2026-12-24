@@ -65,8 +65,9 @@ type FindResult struct {
 	Unsynced []string `json:"-" yaml:"-"`
 	// NeverSynced is true when no set searched was ever synced.
 	NeverSynced bool `json:"-" yaml:"-"`
-	// Stale is true when a set searched is older than its TTL.
-	Stale bool `json:"-" yaml:"-"`
+	// Stale names, as Unsynced does, what was searched although it is older
+	// than its TTL, or was changed since by polyctl itself.
+	Stale []string `json:"-" yaml:"-"`
 	// AllFailed is true when --refresh could sync no account at all.
 	AllFailed bool `json:"-" yaml:"-"`
 }
@@ -247,7 +248,7 @@ func (rt *Runtime) findFreshness(ctx context.Context, db *inventory.DB, accounts
 	now := time.Now()
 	var oldest time.Time
 	for _, a := range accounts {
-		var never []string
+		var never, stale []string
 		for _, t := range a.types {
 			st, err := db.GetState(ctx, inventory.Set{Platform: a.ref.Platform, Profile: a.ref.Profile, Type: t})
 			if err != nil {
@@ -261,8 +262,15 @@ func (rt *Runtime) findFreshness(ctx context.Context, db *inventory.DB, accounts
 				oldest = st.SyncedAt
 			}
 			if !st.Fresh(now) {
-				res.Stale = true
+				stale = append(stale, string(t))
 			}
+		}
+		switch len(stale) {
+		case 0:
+		case len(a.types):
+			res.Stale = append(res.Stale, a.ref.Label())
+		default:
+			res.Stale = append(res.Stale, a.ref.Label()+" ("+strings.Join(stale, ", ")+")")
 		}
 		switch len(never) {
 		case 0:

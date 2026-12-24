@@ -207,8 +207,8 @@ func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult) erro
 			src = "after --refresh, "
 		}
 		rt.Infof("matched %s (%s%s)", output.Count(len(res.Matches), "resource", "resources"), src, synced)
-		if res.Stale && res.Cached {
-			rt.Infof("the local inventory may be stale (%s); rerun with --refresh to sync it first", synced)
+		if len(res.Stale) > 0 && res.Cached {
+			rt.Infof("out of date in the local inventory: %s; rerun with --refresh to sync first", searched(res.Stale))
 		}
 		if len(res.Unsynced) > 0 {
 			rt.Infof("never synced, and so not searched: %s; rerun with --refresh to search it too", searched(res.Unsynced))
