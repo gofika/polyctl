@@ -51,7 +51,13 @@
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
         Write-Host "Downloading polyctl $version (windows/$arch)..."
-        Invoke-WebRequest -UseBasicParsing -Uri "$url/$archive" -OutFile (Join-Path $tmp $archive)
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$url/$archive" -OutFile (Join-Path $tmp $archive)
+        }
+        catch {
+            if (-not $env:POLYCTL_VERSION) { throw }
+            throw "Download failed: $url/$archive ($($_.Exception.Message)). Not every version has downloads: $baseUrl/releases lists them, and without POLYCTL_VERSION the latest is installed."
+        }
         Invoke-WebRequest -UseBasicParsing -Uri "$url/checksums.txt" -OutFile (Join-Path $tmp 'checksums.txt')
 
         $want = $null

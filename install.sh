@@ -101,8 +101,11 @@ main() {
 	trap 'exit 143' TERM
 
 	say "Downloading polyctl ${version} (${os}/${arch})..."
-	fetch "${url}/${archive}" "${tmp}/${archive}" ||
+	fetch "${url}/${archive}" "${tmp}/${archive}" || {
+		[ -z "${POLYCTL_VERSION:-}" ] ||
+			fail "download failed: ${url}/${archive}; not every version has downloads: ${BASE_URL}/releases lists them, and without POLYCTL_VERSION the latest is installed"
 		fail "download failed: ${url}/${archive}"
+	}
 	fetch "${url}/checksums.txt" "${tmp}/checksums.txt" ||
 		fail "download failed: ${url}/checksums.txt"
 
