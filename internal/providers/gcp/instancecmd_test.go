@@ -1211,11 +1211,22 @@ func TestInstanceStartStop(t *testing.T) {
 	if r := rows(h.report()); !slices.Equal(r, []string{"instance/web-1 updated stop; TERMINATED"}) {
 		t.Errorf("stop rows = %v", r)
 	}
+	if s := h.stderr.String(); !strings.Contains(s, "instance web-1 is stopped (TERMINATED) via gcp/lab, project proj") {
+		t.Errorf("stop --wait: stderr = %s", s)
+	}
 	if err := h.run("compute", "instance", "start", "web-1", "--wait"); err != nil {
 		t.Fatal(err)
 	}
 	if r := rows(h.report()); !slices.Equal(r, []string{"instance/web-1 updated start; RUNNING"}) {
 		t.Errorf("start rows = %v", r)
+	}
+	// Without --wait the command says that it asked for it, not the state
+	// of the operation: "RUNNING" would read as the instance's.
+	if err := h.run("compute", "instance", "stop", "web-1", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.stderr.String(); !strings.Contains(s, "stop of instance web-1 requested") || !strings.Contains(s, "; it completes within a few minutes (operation ") || strings.Contains(s, "RUNNING") {
+		t.Errorf("stop: stderr = %s", s)
 	}
 	// An instance nobody has: not found (exit code 4), not a general error.
 	if err := h.run("compute", "instance", "start", "nope"); exitClass(err) != "notfound" {

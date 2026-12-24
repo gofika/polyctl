@@ -1233,14 +1233,18 @@ that is stopped already is reported unchanged.`,
 			if err = conv(err); err != nil {
 				return err
 			}
-			rt.Infof("%s of instance %s: operation %s is %s%s", verb, l.name(), res.Operation, res.Status, rt.Via(l.target()))
 			l.reread(ctx, rt)
-			if wait {
+			if !wait {
+				rt.Infof("%s of instance %s requested%s; it completes within a few minutes (operation %s)", verb, l.name(), rt.Via(l.target()), res.Operation)
+			} else {
 				change.Detail += "; " + l.inst.Status
+				at := rt.Via(l.target())
 				if verb == "start" {
 					internal, external := ips(l.inst)
 					change.Attrs = map[string]string{"internal_ip": internal, "external_ip": external}
-					rt.Infof("instance %s is %s: external ip %s, internal ip %s", l.name(), l.inst.Status, orNone(external), orNone(internal))
+					rt.Infof("instance %s is %s%s: external ip %s, internal ip %s", l.name(), l.inst.Status, at, orNone(external), orNone(internal))
+				} else {
+					rt.Infof("instance %s is stopped (%s)%s", l.name(), l.inst.Status, at)
 				}
 			}
 			return rt.RenderReport(platform.Report{Target: l.target(), Changes: []platform.Change{change}})
