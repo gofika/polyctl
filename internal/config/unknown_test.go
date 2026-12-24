@@ -158,3 +158,16 @@ func TestDefaultKeysNamePlatforms(t *testing.T) {
 		}
 	}
 }
+
+// A value of the wrong kind is told without the names of Go types.
+func TestWrongKindOfValue(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	if err := os.WriteFile(path, []byte("ttl: 5m\ncert:\n  renew_days: soon\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(path)
+	want := "parse " + path + ": line 1: cannot read this str `5m`; line 3: cannot read this str `soon` into int"
+	if err == nil || err.Error() != want {
+		t.Errorf("got  %v\nwant %s", err, want)
+	}
+}

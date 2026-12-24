@@ -219,12 +219,16 @@ func ParseRecordFile(r io.Reader) ([]RecordSpec, error) {
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
+	var top yaml.Node
+	if yaml.Unmarshal(data, &top) == nil && len(top.Content) == 1 && top.Content[0].Kind == yaml.SequenceNode {
+		return nil, invalid("records file: line %d: the records go in a list under a records: key", top.Content[0].Line)
+	}
 	var f recordsFile
 	if err := dec.Decode(&f); err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil, invalid("records file is empty")
 		}
-		return nil, invalid("records file: %v", err)
+		return nil, invalid("records file: %s", YAMLProblem(err))
 	}
 	out := make([]RecordSpec, 0, len(f.Records))
 	for i, fr := range f.Records {

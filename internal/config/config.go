@@ -297,7 +297,7 @@ func Load(path string) (*Config, error) {
 	}
 	c.read = stateOf(b)
 	if err := yaml.Unmarshal(b, c); err != nil {
-		return nil, &InvalidError{fmt.Errorf("parse %s: %w", path, err)}
+		return nil, &InvalidError{fmt.Errorf("parse %s: %s", path, platform.YAMLProblem(err))}
 	}
 	if c.Profiles == nil {
 		c.Profiles = map[string]*Profile{}
