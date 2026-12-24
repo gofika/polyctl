@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/creds"
+	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
@@ -455,8 +457,12 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 	if err != nil {
 		return err
 	}
+	var lost []platform.Owner
 	if acct != nil {
-		if name, err = profileForHolder(rt, cfg, id, name, existing, res.Metadata); err != nil {
+		if lost, err = lostAccounts(ctx, rt, prov, name, existing, res.Sees); err != nil {
+			return err
+		}
+		if name, err = profileForHolder(rt, cfg, id, name, existing, res.Metadata, lost); err != nil {
 			return err
 		}
 	}
@@ -539,7 +545,7 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 		return fmt.Errorf("save config: %w (stored %s credentials for profile %q were %s)", err, id, name, kept)
 	}
 	if !isNew {
-		forgetUncovered(ctx, rt, prov, name, before.Metadata, res.Metadata)
+		forgetUncovered(ctx, rt, prov, name, before.Metadata, res, lost)
 	}
 	switch {
 	case res.AfterStore != nil:
@@ -582,18 +588,34 @@ func runLogin(ctx context.Context, rt *app.Runtime, prov platform.Provider, in p
 // keep both, the new one in a profile of its own, or to replace the one
 // there. A script goes on as it was told, and the replacement is said. A
 // login of the same account goes to name, without a word.
-func profileForHolder(rt *app.Runtime, cfg *config.Config, id platform.ID, name string, before, after map[string]string) (string, error) {
+//
+// The same is asked and said for a login that works on several accounts
+// and does not see some that the one before covered (lostAccounts).
+func profileForHolder(rt *app.Runtime, cfg *config.Config, id platform.ID, name string, before, after map[string]string, lost []platform.Owner) (string, error) {
 	was, is := differentHolder(id, before, after)
+	note := fmt.Sprintf("profile %q held %s of %s until now, this login is %s", name, was, id, is)
+	title := fmt.Sprintf("Profile %s is logged in to %s of %s. Where does %s go?", name, was, id, is)
+	replace := fmt.Sprintf("Profile %s, in place of %s", name, was)
 	if was == "" {
-		return name, nil
+		if len(lost) == 0 {
+			return name, nil
+		}
+		names := make([]string, len(lost))
+		for i, o := range lost {
+			names[i] = platform.Target{Platform: id}.WithOwner(o).Holder()
+		}
+		gone := strings.Join(names, ", ")
+		note = fmt.Sprintf("profile %q covered %s of %s until now, which this login does not see", name, gone, id)
+		title = fmt.Sprintf("This login does not see %s, which profile %s covers. Where does it go?", gone, name)
+		replace = fmt.Sprintf("Profile %s, which then no longer covers %s", name, gone)
 	}
 	if !rt.Interactive() || rt.Flags.Yes {
-		rt.Infof("note: profile %q held %s of %s until now, this login is %s; to keep both, log in with --profile <new name>", name, was, id, is)
+		rt.Infof("note: %s; to keep both, log in with --profile <new name>", note)
 		return name, nil
 	}
-	v, err := rt.Pick().Select(fmt.Sprintf("Profile %s is logged in to %s of %s. Where does %s go?", name, was, id, is), []prompt.Option{
+	v, err := rt.Pick().Select(title, []prompt.Option{
 		{Label: "A new profile, so that polyctl manages both", Value: newProfileValue},
-		{Label: fmt.Sprintf("Profile %s, in place of %s", name, was), Value: name},
+		{Label: replace, Value: name},
 	}, newProfileValue)
 	if err != nil || v != newProfileValue {
 		return name, err
@@ -606,6 +628,40 @@ func profileForHolder(rt *app.Runtime, cfg *config.Config, id platform.ID, name 
 		return "", usageErr("%v", err)
 	}
 	return v, nil
+}
+
+// lostAccounts are the accounts (or projects) the cached inventory of a
+// login holds something of, and that are not among sees, the ones the
+// credentials of a new login list, by name. None when those cannot list
+// them (nil).
+func lostAccounts(ctx context.Context, rt *app.Runtime, prov platform.Provider, profile string, meta map[string]string, sees []string) ([]platform.Owner, error) {
+	namer, ok := prov.(platform.OwnerAccounter)
+	if !ok || len(sees) == 0 {
+		return nil, nil
+	}
+	db, err := rt.DB()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.List(ctx, inventory.Query{Platform: prov.ID(), Profile: profile})
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]platform.Owner{}
+	for _, r := range rows {
+		if r.Type == platform.ResDNSRecord {
+			continue // its zone has a row
+		}
+		o := namer.OwnerAccount(meta, r.Type, r.ID, r.ParentID, r.Data)
+		if o.ID != "" && !slices.Contains(sees, o.ID) && byID[o.ID].Name == "" {
+			byID[o.ID] = o
+		}
+	}
+	lost := slices.Collect(maps.Values(byID))
+	slices.SortFunc(lost, func(a, b platform.Owner) int {
+		return cmp.Or(cmp.Compare(a.String(), b.String()), cmp.Compare(a.ID, b.ID))
+	})
+	return lost, nil
 }
 
 // differentHolder names the holders of two logins of platform id
@@ -629,26 +685,40 @@ func differentHolder(id platform.ID, before, after map[string]string) (was, is s
 }
 
 // forgetUncovered brings the inventory in line with a re-login that changed
-// what the account covers (platform.CoverageChanger: the projects of a
-// Google Cloud account, or the accounts of a Cloudflare login, that are not
-// disabled): the rows cached for what it
-// no longer covers are dropped (the trees the provider names, and what it
-// drops itself as an app.CoverageForgetter), and its cached sets are made
-// due. The login has succeeded by now, so a failure here is a warning that
-// says how to get there by hand.
-func forgetUncovered(ctx context.Context, rt *app.Runtime, prov platform.Provider, name string, before, after map[string]string) {
-	cc, ok := prov.(platform.CoverageChanger)
-	if !ok {
-		return
+// what the account covers: the projects of a Google Cloud account, or the
+// accounts of a Cloudflare login, that are not disabled
+// (platform.CoverageChanger), and lost, the ones the new credentials do not
+// see. The rows cached for what it no longer covers are dropped (the trees
+// the provider names, and what it drops itself as an app.CoverageForgetter),
+// and its cached sets are made due. When the login is of another account
+// and nothing says which rows are whose, all of them are dropped. The login
+// has succeeded by now, so a failure here is a warning that says how to get
+// there by hand.
+func forgetUncovered(ctx context.Context, rt *app.Runtime, prov platform.Provider, name string, before map[string]string, res *platform.LoginResult, lost []platform.Owner) {
+	after := res.Metadata
+	var dropped []string
+	changed := len(lost) > 0
+	if cc, ok := prov.(platform.CoverageChanger); ok {
+		d, c := cc.CoverageChange(before, after)
+		dropped, changed = d, changed || c
 	}
-	dropped, changed := cc.CoverageChange(before, after)
-	if !changed {
+	for _, o := range lost {
+		if !slices.Contains(dropped, o.ID) {
+			dropped = append(dropped, o.ID)
+		}
+	}
+	other, _ := differentHolder(prov.ID(), before, after)
+	replaced := other != "" && len(res.Sees) == 0 && !changed
+	if !changed && !replaced {
 		return
 	}
 	err := func() error {
 		db, err := rt.DB()
 		if err != nil {
 			return err
+		}
+		if replaced {
+			return db.Purge(ctx, prov.ID(), name)
 		}
 		for _, tree := range dropped {
 			if err := db.PurgeTree(ctx, prov.ID(), name, tree); err != nil {

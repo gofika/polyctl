@@ -238,7 +238,7 @@ func loginADC(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (*pla
 	if email != "" {
 		meta["email"] = email
 	}
-	return &platform.LoginResult{Secret: map[string]string{}, Metadata: meta, Label: label(c.email, lp)}, nil
+	return &platform.LoginResult{Secret: map[string]string{}, Metadata: meta, Label: label(c.email, lp), Sees: lp.visible}, nil
 }
 
 // serviceAccountKey is the subset of a JSON key file polyctl inspects.
@@ -292,6 +292,7 @@ func loginServiceAccount(ctx context.Context, in platform.LoginInput, pio *promp
 		Secret:   map[string]string{"service_account_json": string(data)},
 		Metadata: meta,
 		Label:    label(c.email, lp),
+		Sees:     lp.visible,
 	}, nil
 }
 
@@ -397,7 +398,7 @@ func loginOAuth(ctx context.Context, in platform.LoginInput, pio *prompt.IO) (*p
 	} else {
 		secret["client_id"], secret["client_secret"] = client.ID, client.Secret
 	}
-	return &platform.LoginResult{Secret: secret, Metadata: meta, Label: label(c.email, lp)}, nil
+	return &platform.LoginResult{Secret: secret, Metadata: meta, Label: label(c.email, lp), Sees: lp.visible}, nil
 }
 
 // ownClientNote says why a re-login of an account that holds an OAuth

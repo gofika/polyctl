@@ -1338,3 +1338,79 @@ func TestAuthLoginOfAnotherAccount(t *testing.T) {
 		t.Errorf("script: %v, stderr %q lacks %q", r.err, r.stderr, note)
 	}
 }
+
+// A login that works on several accounts and is replaced by one that sees
+// fewer: the accounts that would be lost are named, a terminal asks whether
+// to keep both, and what the inventory holds of them leaves with them.
+func TestAuthLoginThatSeesFewerAccounts(t *testing.T) {
+	dir, cfgPath := setup(t, false)
+	login := func(p *scriptedPicker, args ...string) flowResult {
+		t.Helper()
+		return runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), append([]string{"auth", "login", p1}, args...)...)
+	}
+	fill := func() {
+		t.Helper()
+		db := openInventory(t, dir)
+		defer db.Close()
+		zones := app.ZoneResources([]platform.Zone{{ID: "z1", Name: "example.com"}, {ID: "z2", Name: "example.net"}})
+		zones[0].ParentID, zones[1].ParentID = "Acme", "Beta"
+		err := db.Replace(context.Background(), inventory.Set{Platform: fakePlatform, Profile: "default", Type: platform.ResZone}, zones, time.Hour)
+		if err == nil {
+			err = db.Replace(context.Background(), inventory.Set{Platform: fakePlatform, Profile: "default", Type: platform.ResDNSRecord, Scope: "z1"},
+				[]platform.Resource{{Type: platform.ResDNSRecord, ID: "r1", Name: "www.example.com", ParentID: "z1"}}, time.Hour)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	domains := func() string {
+		t.Helper()
+		stdout, _, err := run(t, cfgPath, "domain", "list", "-o", "json")
+		var entries []inventory.IndexEntry
+		if err != nil || json.Unmarshal([]byte(stdout), &entries) != nil {
+			t.Fatalf("domain list: %v %s", err, stdout)
+		}
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Domain)
+		}
+		return strings.Join(names, " ")
+	}
+	if r := login(nil, "--set", "sees=Acme,Beta", "--set", "token=both"); r.err != nil {
+		t.Fatal(r.err)
+	}
+	fill()
+
+	// It sees the same accounts, or more: no question, no note.
+	if r := login(&scriptedPicker{T: t}, "--set", "sees=Acme,Beta,Gamma"); r.err != nil || strings.Contains(r.stderr, "does not see") || domains() != "example.com example.net" {
+		t.Fatalf("no account lost: %v, stderr %q, domains %q", r.err, r.stderr, domains())
+	}
+	// Both are kept.
+	const title = "This login does not see account Acme, which profile default covers. Where does it go?"
+	pk := &scriptedPicker{T: t, Answers: []any{newProfileValue, "second"}}
+	if r := login(pk, "--set", "sees=Beta"); r.err != nil || domains() != "example.com example.net" || !strings.Contains(r.stderr, `in profile "second"`) {
+		t.Fatalf("keep both: %v, domains %q, stderr %q", r.err, domains(), r.stderr)
+	}
+	if a := pk.Find(title); a.Default != newProfileValue || len(a.Options) != 2 || a.Options[1].Label != "Profile default, which then no longer covers account Acme" {
+		t.Errorf("choice = %+v, asked %v", a, pk.Titles())
+	}
+	// Replaced: the zones of the lost account leave the lists.
+	if r := login(&scriptedPicker{T: t, Answers: []any{"default"}}, "--profile", "default", "--set", "sees=Beta"); r.err != nil || domains() != "example.net" {
+		t.Fatalf("replace: %v, domains %q", r.err, domains())
+	}
+	// A script replaces, and says so.
+	fill()
+	note := `note: profile "default" covered account Acme of ` + p1 + ` until now, which this login does not see; to keep both, log in with --profile <new name>`
+	if r := login(nil, "--profile", "default", "--set", "sees=Beta"); r.err != nil || !strings.Contains(r.stderr, note) || domains() != "example.net" {
+		t.Errorf("script: %v, stderr %q lacks %q; domains %q", r.err, r.stderr, note, domains())
+	}
+	// A login of another account that does not list its accounts keeps
+	// nothing of the one before.
+	if r := login(nil, "--profile", "default", "--set", "account=acct-1"); r.err != nil {
+		t.Fatal(r.err)
+	}
+	fill()
+	if r := login(nil, "--profile", "default", "--set", "account=acct-2"); r.err != nil || domains() != "" {
+		t.Errorf("another account: %v, domains %q", r.err, domains())
+	}
+}

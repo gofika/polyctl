@@ -363,6 +363,11 @@ type LoginResult struct {
 	Metadata map[string]string
 	// Label is a short human description shown after login (e.g. the account email).
 	Label string
+	// Sees are the ids of the accounts (or projects) the credentials list,
+	// for a login that works on all of them; nil when they cannot be
+	// listed. An account the login this one replaces covered and that is
+	// not among them is lost with it, which is said.
+	Sees []string
 	// AfterStore, when set, runs once the login is stored, and only then:
 	// it withdraws what the login this one replaces created on the
 	// platform (an access key rotated out), which must outlive a login

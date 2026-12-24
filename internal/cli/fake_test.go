@@ -155,7 +155,7 @@ func (*fakeProvider) LoginHelp() string     { return "fake login" }
 func (*fakeProvider) LoginExample() string  { return "  polyctl auth login fake" }
 func (*fakeProvider) LoginSummary() string  { return "fake" }
 func (*fakeProvider) LoginOptions() []string {
-	return []string{"token", "account", "api_key", "api_secret", "created_key", "rotate"}
+	return []string{"token", "account", "api_key", "api_secret", "created_key", "rotate", "sees"}
 }
 func (*fakeProvider) ResourceTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResZone, platform.ResDNSRecord, platform.ResDomain}
@@ -193,6 +193,11 @@ func (p *fakeProvider) Login(ctx context.Context, in platform.LoginInput) (*plat
 			fakeAfterStores++
 			fakeMu.Unlock()
 		}
+	}
+	// --set sees=a,b: the credentials list these accounts, and the login
+	// names none of its own.
+	if s := in.Options["sees"]; s != "" {
+		res.Sees, account = strings.Split(s, ","), ""
 	}
 	if account != "" {
 		res.Metadata = map[string]string{"account": account}

@@ -638,6 +638,7 @@ func (p *provider) loginToken(ctx context.Context, in platform.LoginInput, io *p
 		Secret:   map[string]string{secretToken: token},
 		Metadata: meta,
 		Label:    loginLabel(meta, chosen, "token "+tok.ID),
+		Sees:     chosen.sees,
 	}, nil
 }
 
@@ -714,6 +715,7 @@ func (p *provider) loginOAuth(ctx context.Context, in platform.LoginInput, io *p
 		Secret:   tok.secret(nil),
 		Metadata: meta,
 		Label:    loginLabel(meta, chosen, "browser authorization"),
+		Sees:     chosen.sees,
 	}, nil
 }
 
@@ -752,6 +754,9 @@ func loginLabel(meta map[string]string, l *loginChoice, fallback string) string 
 type loginChoice struct {
 	stored   account
 	disabled []string
+	// sees are the ids of the accounts the credentials list, nil when
+	// they cannot list them.
+	sees []string
 }
 
 // store writes the accounts into the metadata of the login.
@@ -857,6 +862,7 @@ func chooseAccounts(in platform.LoginInput, pio *prompt.IO, accounts []account, 
 	if visible && complete {
 		enabled := 0
 		for _, a := range accounts {
+			l.sees = append(l.sees, a.ID)
 			if !slices.Contains(disabled, a.ID) {
 				enabled++
 			}
