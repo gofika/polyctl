@@ -79,7 +79,7 @@ func (e *ensureReplace) several(d platform.DesiredRecord, recs []platform.Record
 	_ = output.RenderGrid(e.rt.Stderr, "", recordGrid(recs, e.t.Platform))
 	v, err := e.rt.Choose(app.Choice{Title: fmt.Sprintf("What should dns ensure do with %s?", d.Value), Default: keepThem, Arg: "<value>", Options: []prompt.Option{
 		{Label: fmt.Sprintf("Add it beside the %d records, as dns add does", len(recs)), Value: keepThem},
-		{Label: fmt.Sprintf("Keep it alone: the %d records are replaced by it", len(recs)), Value: replaceThem},
+		{Label: fmt.Sprintf("Replace the %d records with it", len(recs)), Value: replaceThem},
 		{Label: "Cancel: write nothing", Value: cancelRun},
 	}})
 	if err != nil {

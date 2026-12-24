@@ -98,7 +98,7 @@ func TestDNSEnsureRulesAreDocumented(t *testing.T) {
 		"One record of the type: updated in place when it differs.",
 		"One record of another type: replaced, which deletes it and creates yours, after a confirmation.",
 		"Several records of other types: on a terminal you choose to replace them, to add yours beside them, or to cancel.",
-		"Several records of the type: fine when one of them has the value. Otherwise on a terminal you choose to add yours beside them, to keep yours alone, or to cancel. --prune-duplicates keeps yours alone without asking.",
+		"Several records of the type: fine when one of them has the value. Otherwise on a terminal you choose to add yours beside them, to replace them with yours, or to cancel. --prune-duplicates replaces them without asking.",
 		"Records of other names are never touched",
 		"Replacing a record of another type needs --yes (exit code 2 without it).",
 		"Exit code 5: the name has several records and none is the one you give. Use dns add to put yours beside them, or dns delete first.",

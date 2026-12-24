@@ -652,8 +652,8 @@ What it changes, for each name you give:
     them, to add yours beside them, or to cancel.
   - Several records of the type: fine when one of them has the value.
     Otherwise on a terminal you choose to add yours beside them, to
-    keep yours alone, or to cancel. --prune-duplicates keeps yours
-    alone without asking.
+    replace them with yours, or to cancel. --prune-duplicates replaces
+    them without asking.
   Records of other names are never touched, nor are the SOA and NS
   records of the zone apex.
 

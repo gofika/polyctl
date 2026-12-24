@@ -963,7 +963,7 @@ func SeveralError(d DesiredRecord, recs []Record) error {
 	if d.Index > 0 {
 		lead = d.label() + ": "
 	}
-	return fmt.Errorf("%w: %s%s has %d %s records and none of them is %s: add it beside them with `polyctl dns add`, or pass --prune-duplicates to keep it alone (the oldest record is updated, the others are deleted)",
+	return fmt.Errorf("%w: %s%s has %d %s records and none of them is %s: add it beside them with `polyctl dns add`, or pass --prune-duplicates to replace them with it (the oldest record is updated, the others are deleted)",
 		ErrAmbiguous, lead, d.FQDN, len(recs), d.Type, d.Value)
 }
 
