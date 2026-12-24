@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -348,15 +349,11 @@ func (rt *Runtime) missed(ctx context.Context, domain string, kind platform.Reso
 		if err := rt.NeedAccount(); err != nil {
 			return err
 		}
-		what := "DNS zones"
-		if kind == platform.ResDomain {
-			what = "registered domains"
-		}
 		if selected {
-			return fmt.Errorf("%w: %q, and %w selected by --profile / --platform can hold %s", ErrDomainUnknown, domain, ErrNoAccount, what)
+			return fmt.Errorf("%w: %q, and %w selected by --profile / --platform can hold %s", ErrDomainUnknown, domain, ErrNoAccount, kind.Words())
 		}
 		return fmt.Errorf("%w: %q, and no account can hold %s; if it is at %s, log in there with `polyctl auth login`",
-			ErrDomainUnknown, domain, what, orList(platform.Holding(kind)))
+			ErrDomainUnknown, domain, kind.Words(), orList(platform.Holding(kind)))
 	}
 	// An account that could not be asked in this run may hold the domain.
 	var errs []error
@@ -482,7 +479,7 @@ func (rt *Runtime) indexDue(ctx context.Context, kind platform.ResourceType, pro
 		}
 	}
 	if len(due) > 0 {
-		rt.Infof("indexing %s in %d account(s) whose cached inventory was marked due...", kind, len(due))
+		rt.Infof("indexing the %s of %s whose cached inventory was marked due...", kind.Words(), output.Count(len(due), "account", "accounts"))
 		if rt.dueIndexed == nil {
 			rt.dueIndexed = map[dueKey]error{}
 		}
@@ -496,7 +493,7 @@ func (rt *Runtime) indexDue(ctx context.Context, kind platform.ResourceType, pro
 	if tried == 0 || len(errs) < tried {
 		return nil, nil
 	}
-	return indexFailure(ctx, string(kind)+"s", "the account(s) whose cached inventory was marked due", errs), nil
+	return indexFailure(ctx, string(kind)+"s", output.Count(tried, "account", "accounts")+" whose cached inventory was marked due", errs), nil
 }
 
 // dueOutcome returns how many of profiles indexDue tried in this run for
@@ -520,7 +517,7 @@ func (rt *Runtime) dueOutcome(kind platform.ResourceType, profiles []config.Acco
 // so (see IndexFailure), because a lookup that finds nothing then means
 // "could not ask", not "unknown domain".
 func (rt *Runtime) indexKind(ctx context.Context, kind platform.ResourceType, profiles []config.AccountRef) error {
-	rt.Infof("indexing %s across %d account(s)...", kind, len(profiles))
+	rt.Infof("indexing the %s of %s...", kind.Words(), output.Count(len(profiles), "account", "accounts"))
 	var errs []error
 	for _, p := range profiles {
 		if err := rt.indexAccount(ctx, p, kind); err != nil {
@@ -573,7 +570,7 @@ func SyncError(reports []SyncReport, err error) error {
 func IndexFailure(ctx context.Context, what string, errs []error, total int) error {
 	which := "any account"
 	if len(errs) < total {
-		which = fmt.Sprintf("%d of %d account(s)", len(errs), total)
+		which = fmt.Sprintf("%d of %s", len(errs), output.Count(total, "account", "accounts"))
 	}
 	return indexFailure(ctx, what, which, errs)
 }

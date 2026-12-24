@@ -11,6 +11,8 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/gofika/polyctl/internal/output"
 )
 
 // IPKind classifies an entry of the IP index of the inventory.
@@ -567,7 +569,7 @@ func (e *RegionSyncError) Error() string {
 	if noun == "" {
 		noun = "region"
 	}
-	return fmt.Sprintf("%d %s(s) failed: %s", len(e.Failures), noun, strings.Join(parts, "; "))
+	return fmt.Sprintf("%s failed: %s", output.Count(len(e.Failures), noun, noun+"s"), strings.Join(parts, "; "))
 }
 
 // SyncRegions runs fn for every region, at most concurrency at a time, and

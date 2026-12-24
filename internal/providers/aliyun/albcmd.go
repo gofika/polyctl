@@ -1042,11 +1042,11 @@ waits until the load balancer is gone.`),
 				return fmt.Errorf("load balancer %s has deletion protection on: switch it off first with `polyctl aliyun alb load-balancer update %s --deletion-protection=false` (delete never does)", lb.ID, lb.ID)
 			}
 			if len(ls) > 0 && !force {
-				return app.UsageErrf("load balancer %s has %d listener(s), which are deleted with it: pass --force to delete them too", lb.ID, len(ls))
+				return app.UsageErrf("load balancer %s has %s: pass --force to delete the load balancer with them", lb.ID, output.Count(len(ls), "listener", "listeners"))
 			}
 			change := platform.Change{Resource: "load-balancer/" + orID(lb.Name, lb.ID), Action: platform.Deleted, ID: lb.ID}
 			if len(ls) > 0 {
-				change.Detail = fmt.Sprintf("with %d listener(s)", len(ls))
+				change.Detail = fmt.Sprintf("with %s", output.Count(len(ls), "listener", "listeners"))
 			}
 			if done, err := rt.WouldWrite(sc.target(), change); done || err != nil {
 				return err
@@ -2158,7 +2158,7 @@ not deleted: point the listener to another group, or delete it, first.`,
 			if err != nil {
 				return err
 			}
-			rt.Infof("server group %s (%s, %s, %d server(s)) %s", orDash(g.Name), g.ID, g.Protocol, g.ServerCount, sc.target().Via())
+			rt.Infof("server group %s (%s, %s, %s) %s", orDash(g.Name), g.ID, g.Protocol, output.Count(g.ServerCount, "server", "servers"), sc.target().Via())
 			change := platform.Change{Resource: "server-group/" + orID(g.Name, g.ID), Action: platform.Deleted, ID: g.ID}
 			if done, err := rt.WouldWrite(sc.target(), change); done || err != nil {
 				return err

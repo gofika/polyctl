@@ -631,7 +631,7 @@ func (d *casDeleter) one(ctx context.Context, ct casCertificate) error {
 		for _, r := range used {
 			d.rt.Infof("cannot delete certificate %s: used by %s", ct.ID, r)
 		}
-		return fmt.Errorf("certificate %s is used by %d ALB listener(s): switch them to another certificate first, or pass --force to delete it anyway", ct.ID, len(used))
+		return fmt.Errorf("certificate %s is used by %s: put another certificate there first, or pass --force to delete it anyway", ct.ID, output.Count(len(used), "ALB listener", "ALB listeners"))
 	}
 	d.rt.Infof("certificate %s in %s%s", casLabel(ct), d.store.Endpoint, d.rt.Via(d.target()))
 	change := platform.Change{Resource: casResource(ct.ID), Action: platform.Deleted, ID: ct.ID, Detail: ct.Name}
@@ -690,9 +690,9 @@ func (d *casDeleter) expired(ctx context.Context, certs []casCertificate) error 
 		for _, ct := range doomed {
 			d.rt.Infof("  %s", casLabel(ct))
 		}
-		question := fmt.Sprintf("Delete %d expired certificate(s)?", len(doomed))
+		question := fmt.Sprintf("Delete %s?", output.Count(len(doomed), "expired certificate", "expired certificates"))
 		if d.force {
-			question = fmt.Sprintf("Delete %d expired certificate(s) without checking ALB listeners?", len(doomed))
+			question = fmt.Sprintf("Delete %s without checking ALB listeners?", output.Count(len(doomed), "expired certificate", "expired certificates"))
 		}
 		ok, err := d.rt.Confirm(ctx, question, false)
 		if err != nil {
@@ -710,7 +710,7 @@ func (d *casDeleter) expired(ctx context.Context, certs []casCertificate) error 
 	}
 	var pe *platform.PartialError
 	if errors.As(err, &pe) {
-		return fmt.Errorf("%d of %d expired certificate deletion(s) failed; first error: %v", pe.Failed, len(doomed), pe.First)
+		return fmt.Errorf("%d of %s failed; first error: %v", pe.Failed, output.Count(len(doomed), "expired certificate deletion", "expired certificate deletions"), pe.First)
 	}
 	return err
 }

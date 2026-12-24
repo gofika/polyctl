@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"golang.org/x/net/publicsuffix"
+
+	"github.com/gofika/polyctl/internal/output"
 )
 
 // RecordTyper is implemented by providers that host DNS zones: the record
@@ -1071,7 +1073,7 @@ func PlanDNSEnsure(in DNSEnsure) (*Plan, error) {
 				keep = 0
 			}
 			others := len(recs) - 1
-			note := fmt.Sprintf("%d other record(s) of %s %s left alone", others, d.Name, d.Type)
+			note := fmt.Sprintf("%s of %s %s left alone", output.Count(others, "other record", "other records"), d.Name, d.Type)
 			if prune {
 				note = fmt.Sprintf("the one of %d that stays", len(recs))
 				for i, r := range recs {

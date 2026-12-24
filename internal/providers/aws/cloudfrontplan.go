@@ -14,6 +14,7 @@ import (
 	pptypes "github.com/aws/aws-sdk-go-v2/service/pricingplanmanager/types"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -82,7 +83,7 @@ func (l *locatedDist) deletable(ctx context.Context, rt *app.Runtime) error {
 			return fmt.Errorf("distribution %s is a multi-tenant one, and whether it has tenants is not known; nothing was changed: %w", l.d.ID, err)
 		}
 		if len(tenants) > 0 {
-			return fmt.Errorf("distribution %s still has %d distribution tenant(s) (%s), and CloudFront deletes it only without them; nothing was changed. Delete them in the AWS console first", l.d.ID, len(tenants), strings.Join(tenants, ", "))
+			return fmt.Errorf("distribution %s still has %s (%s), and CloudFront deletes no distribution that has tenants; nothing was changed. Delete them in the AWS console first", l.d.ID, output.Count(len(tenants), "distribution tenant", "distribution tenants"), strings.Join(tenants, ", "))
 		}
 	}
 	// The plans are sold for the aws partition only.

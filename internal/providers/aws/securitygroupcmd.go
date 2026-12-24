@@ -953,7 +953,7 @@ source, is not deleted: detach it or remove that rule first.`,
 			rt.Infof("  rules      %d ingress", len(sg.Ingress))
 			rt.Infof("  instances  %s", orNone(strings.Join(insts, ", ")))
 			if len(insts) > 0 {
-				rt.Infof("warning: the group is attached to %d instance(s); AWS refuses to delete it until it is detached", len(insts))
+				rt.Infof("warning: the group is attached to %s; AWS refuses to delete it until it is detached", output.Count(len(insts), "instance", "instances"))
 			}
 			change := platform.Change{Resource: "security-group/" + sg.Name, Action: platform.Deleted, ID: sg.ID}
 			if done, err := rt.WouldWrite(s.target(), change); done || err != nil {
@@ -1113,7 +1113,7 @@ unchanged.`,
 				for _, r := range present {
 					rt.Infof("  %s", r)
 				}
-				ok, err := rt.Confirm(ctx, fmt.Sprintf("Remove %d rule(s) from security group %s?", len(present), sg.ID), false)
+				ok, err := rt.Confirm(ctx, fmt.Sprintf("Remove %s from security group %s?", output.Count(len(present), "rule", "rules"), sg.ID), false)
 				if err != nil {
 					return err
 				}

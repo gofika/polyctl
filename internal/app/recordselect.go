@@ -335,8 +335,8 @@ func (rt *Runtime) SelectRecords(s RecordSelect) (RecordSelection, error) {
 		named := MatchRecords(s.Records, s.Name, "", "")
 		switch byID := s.withID(s.IDOrName); {
 		case len(byID) > 0 && len(named) > 0:
-			return RecordSelection{}, fmt.Errorf("%w: %s is the id of a record and the name of %d record(s) in zone %s; pass --id %s for the record with that id, or the full name %s for the records of the name",
-				platform.ErrAmbiguous, s.IDOrName, len(named), zone, s.IDOrName, platform.NormalizeDomain(s.Name))
+			return RecordSelection{}, fmt.Errorf("%w: %s is the id of a record and the name of %s in zone %s; pass --id %s for the record with that id, or the full name %s for the records of the name",
+				platform.ErrAmbiguous, s.IDOrName, output.Count(len(named), "record", "records"), zone, s.IDOrName, platform.NormalizeDomain(s.Name))
 		case len(byID) > 0:
 			s.ID = s.IDOrName
 		case len(named) == 0:

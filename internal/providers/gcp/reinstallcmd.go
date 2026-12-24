@@ -17,6 +17,7 @@ import (
 	"google.golang.org/api/compute/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 	"github.com/gofika/polyctl/internal/secrets"
@@ -520,7 +521,7 @@ func (r *reinstall) build(ctx context.Context, cmd *cobra.Command) error {
 		return platform.Change{}, conv(l.c.attachDisk(wctx, l.zone, name, r.newAD, true))
 	}})
 	if len(r.keys) > 0 {
-		r.addMetadata(sshKeysItem, fmt.Sprintf("add %d SSH key(s): %s", len(r.keys), keyUsers(r.keys)), func(md *compute.Metadata) bool {
+		r.addMetadata(sshKeysItem, fmt.Sprintf("add %s: %s", output.Count(len(r.keys), "SSH key", "SSH keys"), keyUsers(r.keys)), func(md *compute.Metadata) bool {
 			cur, _ := metadataValue(md, sshKeysItem)
 			have := metadataKeys(md)
 			var lines []string
@@ -765,7 +766,7 @@ func (r *reinstall) loginKeys(ctx context.Context) error {
 	switch {
 	case len(keys) > 0:
 	case len(have) > 0:
-		rt.Infof("note: no SSH key given: the instance keeps the %d SSH key(s) of its ssh-keys metadata", len(have))
+		rt.Infof("note: no SSH key given: the instance keeps the %s of its ssh-keys metadata", output.Count(len(have), "SSH key", "SSH keys"))
 	case osLoginEnabled(md):
 		rt.Infof("note: no SSH key given: the instance enables OS Login (enable-oslogin=TRUE), so SSH access needs roles/compute.osLogin in IAM")
 	default:

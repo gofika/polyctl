@@ -13,6 +13,7 @@ import (
 	"github.com/aliyun/alibaba-cloud-sdk-go/services/cas"
 
 	"github.com/gofika/polyctl/internal/config"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -366,7 +367,7 @@ func (d albDeployer) Plan(ctx context.Context, acct *platform.DeployAccount, t p
 	raw := t.Attrs["listener_cert_id"]
 	note := ""
 	if n, _ := strconv.Atoi(t.Attrs["additional"]); n > 0 {
-		note = fmt.Sprintf("; %d additional certificate(s) left alone", n)
+		note = fmt.Sprintf("; %s left alone", output.Count(n, "additional certificate", "additional certificates"))
 	}
 	attrs := map[string]string{"cert_name": name}
 	if certID != "" && certID != platform.Pending && listenerCertID(st.scope.Region, certID) == raw {

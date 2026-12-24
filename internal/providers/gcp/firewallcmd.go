@@ -302,9 +302,9 @@ func (f *ruleFlags) parseRule() (*ruleSpec, error) {
 func ruleDesc(network string, s *ruleSpec) string {
 	parts := []string{strings.ToLower(s.direction), allowedLabel(s.allowed)}
 	if s.direction == dirEgress {
-		parts = append(parts, plural(len(s.dests), "destination range"))
+		parts = append(parts, output.Count(len(s.dests), "destination range", "destination ranges"))
 	} else {
-		parts = append(parts, plural(len(s.sources), "source range"))
+		parts = append(parts, output.Count(len(s.sources), "source range", "source ranges"))
 	}
 	if len(s.targetTags) > 0 {
 		parts = append(parts, "tag "+strings.Join(s.targetTags, ","))
@@ -570,7 +570,7 @@ rule and create it again.`,
 				union, added := unionRanges(fw.SourceRanges, adds)
 				if len(added) > 0 {
 					patch.SourceRanges = union
-					details = append(details, fmt.Sprintf("+%s (now %s)", strings.Join(added, ", +"), plural(len(union), "range")))
+					details = append(details, fmt.Sprintf("+%s (now %s)", strings.Join(added, ", +"), output.Count(len(union), "range", "ranges")))
 				}
 			}
 			if set("destination-range") && !sameSet(dests, fw.DestinationRanges) {

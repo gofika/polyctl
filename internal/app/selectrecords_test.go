@@ -44,7 +44,7 @@ func TestSelectRecordsNonInteractive(t *testing.T) {
 		{"former form: an id", app.RecordSelect{IDOrName: "deadbeef", Name: fq("deadbeef")}, "deadbeef", true, nil, ""},
 		{"former form: a name", app.RecordSelect{IDOrName: "x", Name: fq("x")}, "deadbeef", false, nil, ""},
 		{"former form: both an id and a name", app.RecordSelect{IDOrName: "www", Name: fq("www")}, "", false, platform.ErrAmbiguous,
-			"www is the id of a record and the name of 2 record(s) in zone example.com; pass --id www for the record with that id, or the full name www.example.com for the records of the name"},
+			"www is the id of a record and the name of 2 records in zone example.com; pass --id www for the record with that id, or the full name www.example.com for the records of the name"},
 		{"former form: neither", app.RecordSelect{IDOrName: "nope", Name: fq("nope")}, "", false, platform.ErrNotFound, "no record with the name or the id nope in zone example.com"},
 		{"no name", app.RecordSelect{Name: fq("nope")}, "", false, platform.ErrNotFound, "no matching record in zone example.com"},
 		{"nothing given", app.RecordSelect{}, "", false, app.ErrUsage, "a record is required"},

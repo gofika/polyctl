@@ -168,7 +168,7 @@ func TestALBDeployerUploadsOnceAndBindsEveryDueListener(t *testing.T) {
 	for _, w := range []string{
 		"aliyun-alb/acme/lb-example(HTTPS:9443) skipped listener lsn-3 is stopped",
 		"aliyun-alb/acme/cert created upload_example.com_2027-02-18 -> cert_id=" + newID,
-		"aliyun-alb/acme/lb-example(HTTPS:443) updated cert_id=" + want + " (was 1111-ap-southeast-1); 1 additional certificate(s) left alone",
+		"aliyun-alb/acme/lb-example(HTTPS:443) updated cert_id=" + want + " (was 1111-ap-southeast-1); 1 additional certificate left alone",
 		"aliyun-alb/acme/lb-example(HTTPS:8443) updated cert_id=" + want + " (was 1111-ap-southeast-1)",
 		"aliyun-alb/acme/lb-other(HTTPS:443) unchanged days_left=100",
 	} {

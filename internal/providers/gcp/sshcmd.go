@@ -17,6 +17,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/config"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 	"github.com/gofika/polyctl/internal/shellquote"
@@ -305,7 +306,7 @@ func loginUser(ctx context.Context, rt *app.Runtime, l *locatedInstance, identit
 	var opts []prompt.Option
 	var names []string
 	for _, u := range matched {
-		note := fmt.Sprintf("%d key(s) in %s", u.keys, u.where)
+		note := fmt.Sprintf("%s in %s", output.Count(u.keys, "key", "keys"), u.where)
 		if u.local > 0 {
 			note += ", a local key matches"
 		}

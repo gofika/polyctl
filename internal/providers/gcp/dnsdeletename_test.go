@@ -95,7 +95,7 @@ func TestDNSRecordDeleteByNameOffersTheSets(t *testing.T) {
 		t.Fatalf("declined = %v", err)
 	}
 	s := h.stderr.String()
-	for _, want := range []string{"2 records match; " + hint, "|A|www.example.com|1.1.1.1", "|A|www.example.com|2.2.2.2", "Delete the A record set of www.example.com (2 value(s))?"} {
+	for _, want := range []string{"2 records match; " + hint, "|A|www.example.com|1.1.1.1", "|A|www.example.com|2.2.2.2", "Delete the A record set of www.example.com (2 values)?"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("the question lacks %q: %s", want, s)
 		}

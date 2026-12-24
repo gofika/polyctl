@@ -462,7 +462,7 @@ func lbScopes(ctx context.Context, rt *app.Runtime, ref string) ([]scope, error)
 			return found, err
 		}
 	}
-	rt.Infof("looking up load balancer %q: syncing the forwarding rules of %d account(s)...", ref, len(accounts))
+	rt.Infof("looking up load balancer %q: syncing the forwarding rules of %s...", ref, output.Count(len(accounts), "account", "accounts"))
 	var syncErr error
 	for _, a := range accounts {
 		reps, err := rt.SyncAccount(ctx, a, []platform.ResourceType{platform.ResLoadBalancer})

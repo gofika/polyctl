@@ -411,7 +411,7 @@ func TestSyncCountsDisabledAPIAsEmpty(t *testing.T) {
 	if n := strings.Count(calls, "GET /dns/v1/projects/p1/managedZones\n"); n != 1 {
 		t.Errorf("the zones of p1 were listed %d times in one run, want once:\n%s", n, calls)
 	}
-	want := "note: gcp/lab: skipped 1 project(s) in which an API is not enabled or billing is off: p2 (Cloud DNS API); they hold nothing there. To stop asking them: polyctl gcp project disable p2 --profile lab\n"
+	want := "note: gcp/lab: skipped 1 project in which an API is not enabled or billing is off: p2 (Cloud DNS API); they hold nothing there. To stop asking them: polyctl gcp project disable p2 --profile lab\n"
 	if got := h.stderr.String(); got != want {
 		t.Errorf("stderr = %q\nwant     %q", got, want)
 	}
@@ -429,7 +429,7 @@ func TestSyncCountsDisabledAPIAsEmpty(t *testing.T) {
 	if err != nil || reps[0].Err != nil || reps[0].Count != 0 || reps[1].Err != nil || reps[1].Count != 0 {
 		t.Fatalf("one project, API not enabled: %+v, %v; want nothing and no error", reps, err)
 	}
-	want = "note: gcp/lab: skipped 1 project(s) in which an API is not enabled or billing is off: p2 (Cloud DNS API); they hold nothing there.\n"
+	want = "note: gcp/lab: skipped 1 project in which an API is not enabled or billing is off: p2 (Cloud DNS API); they hold nothing there.\n"
 	if got := h.stderr.String(); got != want {
 		t.Errorf("stderr = %q\nwant     %q", got, want)
 	}
@@ -442,7 +442,7 @@ func TestSyncCountsDisabledAPIAsEmpty(t *testing.T) {
 	if reps, err = h.sync(platform.ResZone); err != nil || reps[0].Err != nil || reps[0].Count != 1 {
 		t.Fatalf("billing off: %+v, %v; want one zone and no error", reps, err)
 	}
-	want = "note: gcp/lab: skipped 2 project(s) in which an API is not enabled or billing is off: p2 (Cloud DNS API), p3 (an API); they hold nothing there. To stop asking them: polyctl gcp project disable p2 p3 --profile lab\n"
+	want = "note: gcp/lab: skipped 2 projects in which an API is not enabled or billing is off: p2 (Cloud DNS API), p3 (an API); they hold nothing there. To stop asking them: polyctl gcp project disable p2 p3 --profile lab\n"
 	if got := h.stderr.String(); got != want {
 		t.Errorf("stderr = %q\nwant     %q", got, want)
 	}
@@ -468,7 +468,7 @@ func TestZoneListSkipsProjectWithoutTheAPI(t *testing.T) {
 	if err := h.run("dns", "zone", "list"); err != nil {
 		t.Fatalf("zone list = %v, want no error", err)
 	}
-	if !strings.Contains(h.stderr.String(), "skipped 1 project(s)") || strings.Contains(h.stderr.String(), "project disable") {
+	if !strings.Contains(h.stderr.String(), "skipped 1 project in") || strings.Contains(h.stderr.String(), "project disable") {
 		t.Errorf("stderr = %q", h.stderr.String())
 	}
 	c, err := openAccount(context.Background(), h.rt, "lab")

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -189,7 +190,7 @@ func (s *firewallEnsureSpec) rangeWord() string {
 // summary renders a rule as the report shows it ("tcp, 5 source ranges,
 // tag lb-health-check").
 func (s *firewallEnsureSpec) summary(allowed []*compute.FirewallAllowed, ranges, tags []string) string {
-	parts := []string{allowedLabel(allowed), plural(len(ranges), s.rangeWord())}
+	parts := []string{allowedLabel(allowed), output.Count(len(ranges), s.rangeWord(), s.rangeWord()+"s")}
 	if len(tags) > 0 {
 		parts = append(parts, "tag "+strings.Join(tags, ","))
 	} else {
@@ -263,7 +264,7 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 		} else {
 			patch.SourceRanges = union
 		}
-		details = append(details, fmt.Sprintf("+%s (now %s)", strings.Join(added, ", +"), plural(len(union), "range")))
+		details = append(details, fmt.Sprintf("+%s (now %s)", strings.Join(added, ", +"), output.Count(len(union), "range", "ranges")))
 	}
 	// A rule without target tags or target service accounts already applies
 	// to every instance of the network: adding a tag would narrow it to the

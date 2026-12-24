@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -140,11 +141,11 @@ func (p *DNSProvider) Present(domain, token, keyAuth string) error {
 			p.forget(ctx, id)
 		}
 		if foreign > 0 {
-			p.warnf("note: kept %d %s TXT record(s) polyctl has no record of writing (another ACME client may be validating the domain)", foreign, fqdn)
+			p.warnf("note: kept %s polyctl has no record of writing (another ACME client may be validating the domain)", output.Count(foreign, fqdn+" TXT record", fqdn+" TXT records"))
 		}
 		p.cleaned = true
 		if deleted > 0 && p.SettleDelay > 0 {
-			p.verbosef("deleted %d stale challenge record(s); waiting %s for resolvers to forget them", deleted, p.SettleDelay)
+			p.verbosef("deleted %s; waiting %s for resolvers to forget them", output.Count(deleted, "stale challenge record", "stale challenge records"), p.SettleDelay)
 			if err := p.sleep(ctx, p.SettleDelay); err != nil {
 				return err
 			}

@@ -230,9 +230,9 @@ func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult, sele
 		}
 		return &app.None{Err: errors.New(s + findInZone(ctx, rt, res))}
 	case res.AllFailed:
-		return fmt.Errorf("no resource found for %s: every selected account failed to sync (%d error(s) above)", res.Query, len(res.Errors))
+		return fmt.Errorf("no resource found for %s: every selected account failed to sync (%s above)", res.Query, output.Count(len(res.Errors), "error", "errors"))
 	case len(res.Errors) > 0:
-		return fmt.Errorf("no resource found for %s, but not every account could be asked (%d error(s) above)", res.Query, len(res.Errors))
+		return fmt.Errorf("no resource found for %s, but not every account could be asked (%s above)", res.Query, output.Count(len(res.Errors), "error", "errors"))
 	case res.NeverSynced:
 		return fmt.Errorf("%w: no resource found for %s: the inventory has never been synced (%s); run: polyctl sync (or: polyctl find %s --refresh)",
 			inventory.ErrNeverSynced, res.Query, output.Count(len(res.Unsynced), "account", "accounts"), shellquote.Arg(res.Query))

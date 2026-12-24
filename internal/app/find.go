@@ -12,6 +12,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -202,7 +203,7 @@ func (rt *Runtime) findSync(ctx context.Context, cfg *config.Config, accounts []
 		}
 		rt.Infof("%s", msg)
 	}
-	rt.Infof("syncing %d account(s) for find...", len(accounts))
+	rt.Infof("syncing %s for find...", output.Count(len(accounts), "account", "accounts"))
 	for _, a := range accounts {
 		c, p, err := rt.Open(ctx, a.ref.Profile, a.ref.Platform)
 		if err != nil {

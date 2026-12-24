@@ -262,7 +262,7 @@ func TestResolveDomainProfileFlagWithSeveralAccounts(t *testing.T) {
 	if tgt.Profile != "proj" || tgt.Platform != platform.GoDaddy || tgt.ResourceID != "z-gd" {
 		t.Errorf("target = %+v", tgt)
 	}
-	if !strings.Contains(h.stderr.String(), "indexing zone across 2 account(s)") {
+	if !strings.Contains(h.stderr.String(), "indexing the DNS zones of 2 accounts...") {
 		t.Errorf("stderr = %q", h.stderr.String())
 	}
 	if nc.count("Sync:zone") != 1 || gd.count("Sync:zone") != 1 {
@@ -1051,7 +1051,7 @@ func TestResolveDomainPlatformFlagLimitsIndexing(t *testing.T) {
 	if err != nil || tgt.Profile != "proj" || tgt.Platform != platform.GoDaddy || tgt.ResourceID != "z-gd" {
 		t.Fatalf("target = %+v, %v", tgt, err)
 	}
-	if !strings.Contains(h.stderr.String(), "indexing zone across 2 account(s)") {
+	if !strings.Contains(h.stderr.String(), "indexing the DNS zones of 2 accounts...") {
 		t.Errorf("stderr = %q", h.stderr.String())
 	}
 	if clientFor("c", platform.GoDaddy).count("Sync:zone") != 1 || clientFor("proj", platform.GoDaddy).count("Sync:zone") != 1 {

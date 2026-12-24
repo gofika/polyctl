@@ -243,7 +243,7 @@ func inventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.Accou
 	if len(stale) == 0 {
 		return nil, nil
 	}
-	rt.Infof("looking up instance %q: syncing the instances of %d account(s)...", ref, len(stale))
+	rt.Infof("looking up instance %q: syncing the instances of %s...", ref, output.Count(len(stale), "account", "accounts"))
 	for _, a := range stale {
 		reps, err := rt.SyncAccount(ctx, a, []platform.ResourceType{platform.ResInstance})
 		if err == nil {
@@ -1299,10 +1299,10 @@ instance is removed, with the key pair polyctl created for it.`),
 			}
 			dropInstance(ctx, rt, l.profile, l.id())
 			if len(kept) > 0 {
-				rt.Infof("left behind: data volume(s) %s, now available and still billed; delete them separately when no longer needed", strings.Join(kept, ", "))
+				rt.Infof("left behind: %s (%s), now available and still billed; delete separately when no longer needed", output.Count(len(kept), "data volume", "data volumes"), strings.Join(kept, ", "))
 			}
 			if ips := elasticIPs(l.inst); len(ips) > 0 {
-				rt.Infof("left behind: Elastic IP(s) %s, still billed; release them in AWS when no longer needed", strings.Join(ips, ", "))
+				rt.Infof("left behind: %s (%s), still billed; release in AWS when no longer needed", output.Count(len(ips), "Elastic IP", "Elastic IPs"), strings.Join(ips, ", "))
 			}
 			rt.Infof("note: snapshots of its volumes are not deleted")
 			changes := []platform.Change{change}

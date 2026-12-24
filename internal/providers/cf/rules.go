@@ -376,7 +376,7 @@ func parseRulesFile(data []byte, ph *rulesetPhase) ([]Rule, error) {
 		}
 		if len(unknown) > 0 {
 			sort.Strings(unknown)
-			return nil, app.UsageErrf("the rules file has unknown top-level key(s) %s (expected rules)", strings.Join(unknown, ", "))
+			return nil, app.UsageErrf("the rules file has %s: %s (expected rules)", output.Count(len(unknown), "unknown top-level key", "unknown top-level keys"), strings.Join(unknown, ", "))
 		}
 		if p, ok := x["phase"]; ok && p != nil && fmt.Sprint(p) != ph.Phase {
 			return nil, app.UsageErrf("the rules file holds rules of phase %v, not %s (%ss)", p, ph.Phase, ph.Noun)
@@ -411,7 +411,7 @@ func parseRulesFile(data []byte, ph *rulesetPhase) ([]Rule, error) {
 		}
 		if len(unknown) > 0 {
 			sort.Strings(unknown)
-			return nil, app.UsageErrf("rule %d: unknown key(s) %s (allowed: action, expression, description, enabled, action_parameters, ref)", n, strings.Join(unknown, ", "))
+			return nil, app.UsageErrf("rule %d: %s: %s (allowed: action, expression, description, enabled, action_parameters, ref)", n, output.Count(len(unknown), "unknown key", "unknown keys"), strings.Join(unknown, ", "))
 		}
 		str := func(k string) (string, error) {
 			v, ok := m[k]

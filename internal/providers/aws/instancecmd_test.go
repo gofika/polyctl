@@ -445,7 +445,7 @@ func TestInstanceDelete(t *testing.T) {
 	if st, _ := h.instState("ap-east-1", "i-0aaaaaaaaaaaaaaa1"); st != stateTerminated {
 		t.Errorf("state = %s", st)
 	}
-	if rep := h.report(); rep.Changes[0].Action != platform.Deleted || rep.Changes[0].Detail != "terminated" || !strings.Contains(h.stderr.String(), "left behind: data volume(s) vol-0222") {
+	if rep := h.report(); rep.Changes[0].Action != platform.Deleted || rep.Changes[0].Detail != "terminated" || !strings.Contains(h.stderr.String(), "left behind: 1 data volume (vol-0222), now available and still billed") {
 		t.Errorf("report %+v / %s", rep, h.stderr.String())
 	}
 

@@ -133,6 +133,17 @@ var resourceTypes = []ResourceTypeInfo{
 	{ResDistribution, time.Hour, "CDN distributions"},
 }
 
+// Words names the things of this type in the plural: "DNS zones". An
+// unknown type gives its own name.
+func (rt ResourceType) Words() string {
+	for _, info := range resourceTypes {
+		if info.Type == rt {
+			return info.Description
+		}
+	}
+	return string(rt)
+}
+
 // ResourceTypes returns every known inventory resource type, in display
 // order.
 func ResourceTypes() []ResourceTypeInfo { return append([]ResourceTypeInfo(nil), resourceTypes...) }

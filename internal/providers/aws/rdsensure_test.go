@@ -130,7 +130,7 @@ func TestRDSEnsureFailures(t *testing.T) {
 
 	// A missing and a creating instance fail; the others go on.
 	err = h.run("rds", "instance", "ensure", "db-missing", "db-new", "db-a", "--state", "stopped")
-	if err == nil || errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "the following 2 instance(s) failed: db-missing, db-new") {
+	if err == nil || errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "2 instances failed: db-missing, db-new") {
 		t.Fatalf("err = %v", err)
 	}
 	ch := byResource(h.report())

@@ -266,8 +266,8 @@ func flushOffNotes(account string) {
 		others = append(others, p.project)
 		enabled = max(enabled, p.enabled)
 	}
-	msg := fmt.Sprintf("note: %s: skipped %d project(s) in which an API is not enabled or billing is off: %s; they hold nothing there.",
-		account, len(list), strings.Join(names, ", "))
+	msg := fmt.Sprintf("note: %s: skipped %s in which an API is not enabled or billing is off: %s; they hold nothing there.",
+		account, output.Count(len(list), "project", "projects"), strings.Join(names, ", "))
 	if enabled == 0 || len(others) < enabled {
 		msg += " To stop asking them: polyctl gcp project disable " + strings.Join(others, " ") + profileFlag(account)
 	}

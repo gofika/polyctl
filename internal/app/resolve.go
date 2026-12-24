@@ -8,6 +8,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -137,7 +138,7 @@ func (rt *Runtime) ResolveResourceWith(ctx context.Context, l ResourceLookup) (i
 			}
 		}
 		if len(stale) > 0 {
-			rt.Infof("looking up %s %q: syncing %s of %d account(s)...", what, ref, kind, len(stale))
+			rt.Infof("looking up %s %q: syncing the %s of %s...", what, ref, kind.Words(), output.Count(len(stale), "account", "accounts"))
 			var syncErr error
 			for _, a := range stale {
 				reps, err := rt.SyncAccount(ctx, a, []platform.ResourceType{kind})

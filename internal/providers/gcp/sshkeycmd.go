@@ -14,6 +14,7 @@ import (
 	"google.golang.org/api/compute/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/sshremote"
 )
@@ -188,7 +189,7 @@ func (s *metadataKeyStore) List(ctx context.Context) (*app.SSHKeyListing, error)
 			ReadOnly: true, Ignored: osLogin || blocked || k.Expired})
 	}
 	if expired > 0 {
-		out.Notes = append(out.Notes, fmt.Sprintf("note: %d listed key(s) have expired (google-ssh expireOn in the past): they no longer log in, and add puts such a key in again without an expiry", expired))
+		out.Notes = append(out.Notes, fmt.Sprintf("note: %s expired (google-ssh expireOn in the past): no login works with them, and add puts such a key in again without an expiry", output.Count(expired, "listed key has", "listed keys have")))
 	}
 	if blocked {
 		out.Notes = append(out.Notes, fmt.Sprintf("note: instance %s blocks project-wide SSH keys (block-project-ssh-keys=TRUE in the %s metadata): the project metadata keys do not log in to it", name, blockWhere))

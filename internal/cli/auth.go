@@ -981,7 +981,7 @@ func errVerificationFailed(failures []error, total int, refused []config.Account
 	if len(failures) == 0 {
 		return nil
 	}
-	e := &verificationError{text: fmt.Sprintf("%d of %d account(s) failed verification", len(failures), total), cause: failures[0]}
+	e := &verificationError{text: fmt.Sprintf("%d of %s failed verification", len(failures), output.Count(total, "account", "accounts")), cause: failures[0]}
 	if len(refused) > 0 {
 		cmds := make([]string, len(refused))
 		for i, ref := range refused {

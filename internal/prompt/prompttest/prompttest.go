@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/prompt"
 )
 
@@ -210,7 +211,7 @@ func (p *Picker) Titles() []string {
 func (p *Picker) Done() {
 	p.T.Helper()
 	if len(p.Answers) != 0 {
-		p.T.Errorf("%d scripted answer(s) were never asked for: %#v (prompts: %v)", len(p.Answers), p.Answers, p.Titles())
+		p.T.Errorf("%s were never asked for: %#v (prompts: %v)", output.Count(len(p.Answers), "scripted answer", "scripted answers"), p.Answers, p.Titles())
 	}
 }
 

@@ -1108,7 +1108,7 @@ the group does not have is reported unchanged.`,
 				for _, r := range rows {
 					rt.Infof("  %s", r.desc)
 				}
-				ok, err := rt.Confirm(ctx, fmt.Sprintf("Remove %d rule(s) from security group %s?", len(all), sg.ID), false)
+				ok, err := rt.Confirm(ctx, fmt.Sprintf("Remove %s from security group %s?", output.Count(len(all), "rule", "rules"), sg.ID), false)
 				if err != nil {
 					return err
 				}

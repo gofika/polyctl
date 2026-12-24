@@ -14,6 +14,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -318,7 +319,7 @@ In scripts:
 			if errors.Is(err, context.Canceled) {
 				return err
 			}
-			summary := fmt.Sprintf("the following %d instance(s) failed: %s", len(failed), strings.Join(failed, ", "))
+			summary := fmt.Sprintf("%s failed: %s", output.Count(len(failed), "instance", "instances"), strings.Join(failed, ", "))
 			var final error
 			switch {
 			case len(failed) == 0:

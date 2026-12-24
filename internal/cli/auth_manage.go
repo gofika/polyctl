@@ -215,7 +215,7 @@ func removeInteractive(ctx context.Context, rt *app.Runtime, only platform.ID, k
 		}
 	}
 	if !rt.Flags.Yes {
-		ok, err := rt.Pick().Confirm(fmt.Sprintf("Remove %s?", countNoun(len(accounts)+len(empties), "entry", "entries")), false)
+		ok, err := rt.Pick().Confirm(fmt.Sprintf("Remove %s?", output.Count(len(accounts)+len(empties), "entry", "entries")), false)
 		if err != nil {
 			return err
 		}
@@ -268,13 +268,6 @@ func removeInteractive(ctx context.Context, rt *app.Runtime, only platform.ID, k
 		rt.Infof("profile %q removed", n)
 	}
 	return nil
-}
-
-func countNoun(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, many)
 }
 
 func newAuthRenameCmd(rt *app.Runtime) *cobra.Command {

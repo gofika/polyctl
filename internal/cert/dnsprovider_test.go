@@ -196,7 +196,7 @@ func TestPresentDeletesStaleRecordsFirst(t *testing.T) {
 	if !slices.Equal(sl.got, []time.Duration{20 * time.Second}) {
 		t.Errorf("sleeps = %v", sl.got)
 	}
-	if len(warned) != 1 || !strings.Contains(warned[0], "kept 1 _acme-challenge.example.com TXT record(s) polyctl has no record of writing") {
+	if len(warned) != 1 || !strings.Contains(warned[0], "kept 1 _acme-challenge.example.com TXT record polyctl has no record of writing") {
 		t.Errorf("warnings = %v", warned)
 	}
 	// The ledger holds this run's records (and the other zone's entry);

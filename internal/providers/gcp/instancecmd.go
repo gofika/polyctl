@@ -173,7 +173,7 @@ func inventoryInstanceHits(ctx context.Context, rt *app.Runtime, accounts []conf
 	if len(stale) == 0 {
 		return nil, nil, nil
 	}
-	rt.Infof("looking up instance %q: syncing the instances of %d account(s)...", ref, len(stale))
+	rt.Infof("looking up instance %q: syncing the instances of %s...", ref, output.Count(len(stale), "account", "accounts"))
 	for _, a := range stale {
 		reps, err := rt.SyncAccount(ctx, a, []platform.ResourceType{platform.ResInstance})
 		if err == nil {
@@ -1995,7 +1995,7 @@ for the instance is removed.`),
 				rt.Infof("  disk          %s %dGB %s", lastSegment(d.Source), d.DiskSizeGb, fate)
 			}
 			if k := kept(); len(k) > 0 {
-				rt.Infof("  kept          static address(es) %s", describe(k))
+				rt.Infof("  kept          %s: %s", output.Count(len(k), "static address", "static addresses"), describe(k))
 			}
 			if !rt.DryRun() {
 				rt.Infof("This cannot be undone! The instance and its auto-delete disks will be permanently deleted!")
@@ -2068,7 +2068,7 @@ for the instance is removed.`),
 					rt.Infof("left behind: static address %s, still billed; once the instance is gone, `polyctl gcp compute address delete %s` releases it", a.Name, a.Name)
 				}
 				if len(free) > 0 {
-					rt.Infof("left behind, not billed: static address(es) %s; `polyctl gcp compute address delete <name>` releases one", strings.Join(free, ", "))
+					rt.Infof("left behind, not billed: %s (%s); `polyctl gcp compute address delete <name>` releases one", output.Count(len(free), "static address", "static addresses"), strings.Join(free, ", "))
 				}
 			}
 			return err

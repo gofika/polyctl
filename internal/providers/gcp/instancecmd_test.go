@@ -819,7 +819,7 @@ func TestInstanceDeleteKeptAddresses(t *testing.T) {
 	if err := h.runDry("compute", "instance", "delete", "app-vpn"); err != nil {
 		t.Fatal(err)
 	}
-	want := "  kept          static address(es) app-vpn-priv-ip-2 (10.20.112.2), app-vpn-pub-ip2 (203.0.113.6, billed while reserved), app-vpn-pub-ipv6-2 (2001:db8:a1:874::/96)\n"
+	want := "  kept          3 static addresses: app-vpn-priv-ip-2 (10.20.112.2), app-vpn-pub-ip2 (203.0.113.6, billed while reserved), app-vpn-pub-ipv6-2 (2001:db8:a1:874::/96)\n"
 	if s := h.stderr.String(); !strings.Contains(s, want) {
 		t.Errorf("stderr lacks %q:\n%s", want, s)
 	}
@@ -830,7 +830,7 @@ func TestInstanceDeleteKeptAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = "left behind: static address app-vpn-pub-ip2, still billed; once the instance is gone, `polyctl gcp compute address delete app-vpn-pub-ip2` releases it\n" +
-		"left behind, not billed: static address(es) app-vpn-priv-ip-2, app-vpn-pub-ipv6-2; `polyctl gcp compute address delete <name>` releases one\n"
+		"left behind, not billed: 2 static addresses (app-vpn-priv-ip-2, app-vpn-pub-ipv6-2); `polyctl gcp compute address delete <name>` releases one\n"
 	if s := h.stderr.String(); !strings.Contains(s, want) || strings.Count(s, "left behind") != 2 {
 		t.Errorf("stderr lacks %q:\n%s", want, s)
 	}

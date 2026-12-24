@@ -188,7 +188,7 @@ polyctl dns delete example.com --all --type TXT --dry-run
 - Non-interactive: a selector that matches several records deletes nothing without `-y`, and the command exits with code 2 (`confirmation required: pass --yes to proceed ...`). One matching record is deleted without `-y`, there as on a terminal.
 - After a deletion the `polyctl dns add ...` command that writes each record again is printed on stderr.
 - No matching record is exit code 4.
-- A record that fails to delete does not stop the others; the command ends with `N of M step(s) failed; first error: ...` (exit code 1).
+- A record that fails to delete does not stop the others; the command ends with `N of M steps failed; first error: ...` (exit code 1).
 
 **`--all`** deletes every record of the zone, for retiring a domain or emptying it before a move.
 

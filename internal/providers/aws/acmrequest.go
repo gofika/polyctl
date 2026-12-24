@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -251,7 +252,7 @@ it through them. On Cloudflare they must not be proxied.`),
 				return finish(err)
 			}
 			if len(others) > 0 {
-				rt.Infof("note: %s already has certificate(s) with other names or key algorithm: %s; requesting a new one", primary, strings.Join(others, "; "))
+				rt.Infof("note: %s already has %s with other names or key algorithm: %s; requesting a new one", primary, output.Count(len(others), "certificate", "certificates"), strings.Join(others, "; "))
 			}
 			if rt.DryRun() {
 				rep.ARN = platform.Pending

@@ -122,7 +122,7 @@ func TestRoute53RecordDeleteByNameOffersTheSets(t *testing.T) {
 	if err := h.run("route53", "record", "delete", "other.org", "www"); !errors.Is(err, platform.ErrNothingToDo) || setsOf(r53, "Z3") != before {
 		t.Fatalf("declined = %v, sets %s", err, setsOf(r53, "Z3"))
 	}
-	if s := h.stderr.String(); !strings.Contains(s, "198.51.100.8") || !strings.Contains(s, "Delete the A record set of www.other.org (2 value(s))?") {
+	if s := h.stderr.String(); !strings.Contains(s, "198.51.100.8") || !strings.Contains(s, "Delete the A record set of www.other.org (2 values)?") {
 		t.Errorf("question: %q", s)
 	}
 }

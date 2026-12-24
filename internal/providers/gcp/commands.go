@@ -941,7 +941,7 @@ nothing.`),
 						return err
 					}
 					if err := rt.ConfirmRecordDelete(cmd.Context(), app.RecordDelete{Target: z.at(profile), Records: recordGrid(recs), Exact: app.ExactRecordHint(typeArg, true, true),
-						Question: fmt.Sprintf("Delete the %s record set of %s (%d value(s))?", strings.ToUpper(typ), fqdn, len(recs)),
+						Question: fmt.Sprintf("Delete the %s record set of %s (%s)?", strings.ToUpper(typ), fqdn, output.Count(len(recs), "value", "values")),
 						Refusal:  fmt.Sprintf("delete the %s record set of %s", strings.ToUpper(typ), fqdn)}); err != nil {
 						return err
 					}

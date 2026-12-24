@@ -309,7 +309,7 @@ func TestResolveDomainAutoIndexesWhenIndexMissing(t *testing.T) {
 			t.Errorf("profile %s synced domains although only zones were needed", p)
 		}
 	}
-	if !strings.Contains(h.stderr.String(), "indexing zone across 3 account(s)") {
+	if !strings.Contains(h.stderr.String(), "indexing the DNS zones of 3 accounts...") {
 		t.Errorf("stderr = %q", h.stderr.String())
 	}
 	st, err := h.db().GetState(ctx, inventory.Set{Platform: platform.NameCom, Profile: "a", Type: platform.ResZone})

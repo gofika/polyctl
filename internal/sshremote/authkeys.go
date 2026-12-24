@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/shellquote"
 )
@@ -671,7 +672,7 @@ func removeKeys(ctx context.Context, r keyRunner, user string, keys []ssh.Public
 			continue
 		}
 		if err != nil && total > 0 {
-			return total, fmt.Errorf("%d line(s) holding the key were deleted, but not all: %w", total, err)
+			return total, fmt.Errorf("%s deleted, but not all: %w", output.Count(total, "line holding the key was", "lines holding the key were"), err)
 		}
 		return total, err
 	}

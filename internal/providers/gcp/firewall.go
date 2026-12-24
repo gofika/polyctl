@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"google.golang.org/api/compute/v1"
@@ -411,12 +410,4 @@ func rangeCount(fw *compute.Firewall) int {
 		return len(fw.DestinationRanges)
 	}
 	return len(fw.SourceRanges)
-}
-
-// plural renders "1 source range" / "5 source ranges".
-func plural(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return strconv.Itoa(n) + " " + word + "s"
 }

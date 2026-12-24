@@ -234,7 +234,7 @@ func dbInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.Acc
 	// A miss syncs every candidate account once, fresh or not: an instance
 	// created since the last sync is found without --refresh.
 	stale := accounts
-	rt.Infof("looking up %s: syncing the RDS instances of %d account(s)...", what, len(stale))
+	rt.Infof("looking up %s: syncing the RDS instances of %s...", what, output.Count(len(stale), "account", "accounts"))
 	var syncErr error
 	for _, a := range stale {
 		if err := syncDBs(ctx, rt, a); err != nil {

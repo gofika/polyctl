@@ -49,7 +49,7 @@ func checkNames(ctx context.Context, _ *app.Runtime, c registrar.Client, names [
 			price = fmt.Sprintf("%.2f %s", float64(a.Price)/1e6, a.Currency)
 		}
 		if a.Period > 0 {
-			period = fmt.Sprintf("%d year(s)", a.Period)
+			period = output.Count(a.Period, "year", "years")
 		}
 		g.Rows = append(g.Rows, []string{a.Domain, fmt.Sprint(a.Available), fmt.Sprint(a.Definitive), price, period})
 	}

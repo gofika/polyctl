@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/gofika/polyctl/internal/output"
 )
 
 // Action is what happened (or, in a dry run, would happen) to one resource
@@ -149,7 +151,7 @@ type PartialError struct {
 }
 
 func (e *PartialError) Error() string {
-	return fmt.Sprintf("%d of %d step(s) failed; first error: %v", e.Failed, e.Total, e.First)
+	return fmt.Sprintf("%d of %s failed; first error: %v", e.Failed, output.Count(e.Total, "step", "steps"), e.First)
 }
 
 func (e *PartialError) Unwrap() error { return e.First }

@@ -365,7 +365,7 @@ func lbInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.Acc
 	if len(stale) == 0 {
 		return nil, nil
 	}
-	rt.Infof("looking up load balancer %q: syncing the load balancers of %d account(s)...", ref, len(stale))
+	rt.Infof("looking up load balancer %q: syncing the load balancers of %s...", ref, output.Count(len(stale), "account", "accounts"))
 	for _, a := range stale {
 		reps, err := rt.SyncAccount(ctx, a, []platform.ResourceType{platform.ResLoadBalancer})
 		if err == nil {
@@ -1213,7 +1213,7 @@ protection off first, with "update --deletion-protection=false".
 					}
 				}
 				if n > 0 {
-					what += fmt.Sprintf(" and its %d target group(s)", n)
+					what += fmt.Sprintf(" and its %s", output.Count(n, "target group", "target groups"))
 				}
 			}
 			ok, err := rt.Confirm(ctx, what+"?", false)

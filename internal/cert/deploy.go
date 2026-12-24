@@ -11,6 +11,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/config"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -206,7 +207,7 @@ func (r *deployRun) result() error {
 		return nil
 	}
 	if r.auth == r.failed {
-		return fmt.Errorf("%d item(s) failed for lack of credentials or permissions; first: %w", r.failed, r.first)
+		return fmt.Errorf("%s failed for lack of credentials or permissions; first: %w", output.Count(r.failed, "item", "items"), r.first)
 	}
 	return &platform.PartialError{Failed: r.failed, Total: r.total, First: r.first}
 }

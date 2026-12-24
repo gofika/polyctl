@@ -174,7 +174,7 @@ func TestDNSDeleteAllFailuresGoOn(t *testing.T) {
 		rep.Changes[3].Detail != "the record has no id" {
 		t.Errorf("report = %+v", rep)
 	}
-	if !strings.Contains(stderr, "2 of 4 step(s) failed") {
+	if !strings.Contains(stderr, "2 of 4 steps failed") {
 		t.Errorf("stderr = %q", stderr)
 	}
 	// The failed record stays in the inventory, the deleted ones are gone.
@@ -189,7 +189,7 @@ func TestDNSDeleteAllFailuresGoOn(t *testing.T) {
 func TestDNSDeleteAllOnlyRecordsWithoutID(t *testing.T) {
 	_, cfgPath, fc := ensureZone(t, platform.Record{ZoneID: "z1", Name: "noid.example.com", Type: "A", Value: "192.0.2.9"})
 	code, _, stderr := mainRun(cfgPath, "dns", "delete", "example.com", "--all", "-y")
-	if code != ExitError || writes(fc) != 0 || strings.Contains(stderr, "no records to clean up") || !strings.Contains(stderr, "1 record(s) have no id") {
+	if code != ExitError || writes(fc) != 0 || strings.Contains(stderr, "no records to clean up") || !strings.Contains(stderr, "nothing can be deleted: 1 record has no id") {
 		t.Errorf("exit %d, %q, %v", code, stderr, fc.calls)
 	}
 }

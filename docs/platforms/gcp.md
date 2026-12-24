@@ -72,8 +72,8 @@ polyctl gcp project disable acme-lab --dry-run -o json     # report only
 **Projects in which an API is not enabled.** An enabled project in which the API of a type is not enabled, or whose billing is off, holds nothing of that type (a DNS-only project does not fail the instance sync), also when it is the only project of the account. Syncs and lists skip it with exit code 0, and a note on stderr names the skipped projects, the API, and `polyctl gcp project disable <id>... --profile <name>`, which stops asking them (the profile is named so that the command reaches the account of the note whatever profile the command would otherwise use). Each project is named once per run. The projects one listing skipped share a note; a run that reads several types (a `polyctl sync` of DNS zones and of instances) prints a note for each API it found switched off:
 
 ```text
-note: gcp/acme: skipped 1 project(s) in which an API is not enabled or billing is off: acme-lab (Cloud DNS API); they hold nothing there. To stop asking them: polyctl gcp project disable acme-lab --profile acme
-note: gcp/acme: skipped 2 project(s) in which an API is not enabled or billing is off: acme-dns (Compute Engine API), acme-old (Compute Engine API); they hold nothing there. To stop asking them: polyctl gcp project disable acme-dns acme-old --profile acme
+note: gcp/acme: skipped 1 project in which an API is not enabled or billing is off: acme-lab (Cloud DNS API); they hold nothing there. To stop asking them: polyctl gcp project disable acme-lab --profile acme
+note: gcp/acme: skipped 2 projects in which an API is not enabled or billing is off: acme-dns (Compute Engine API), acme-old (Compute Engine API); they hold nothing there. To stop asking them: polyctl gcp project disable acme-dns acme-old --profile acme
 ```
 
 - When the skipped projects are every enabled project of the account, the note names no command: disabling them all would be refused.

@@ -521,7 +521,7 @@ func certInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config.A
 	if len(stale) == 0 {
 		return nil, nil
 	}
-	rt.Infof("looking up %s: syncing the certificates of %d account(s)...", what, len(stale))
+	rt.Infof("looking up %s: syncing the certificates of %s...", what, output.Count(len(stale), "account", "accounts"))
 	var syncErr error
 	for _, a := range stale {
 		err := syncCerts(ctx, rt, a)

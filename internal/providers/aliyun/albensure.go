@@ -624,7 +624,7 @@ func (e *albEnsure) buildNewLB(ctx context.Context) error {
 			return err
 		}
 		if len(offered) < 2 {
-			return fmt.Errorf("%w: region %s offers ALB in %d zone(s); a dual-zone load balancer needs 2", platform.ErrNotSupported, sc.region, len(offered))
+			return fmt.Errorf("%w: region %s offers ALB in %s; a dual-zone load balancer needs 2", platform.ErrNotSupported, sc.region, output.Count(len(offered), "zone", "zones"))
 		}
 		for _, z := range offered[:2] {
 			zones = append(zones, zoneTarget{ID: z, Suffix: zoneSuffix(sc.region, z)})

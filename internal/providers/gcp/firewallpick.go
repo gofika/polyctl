@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/compute/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/prompt"
 )
 
@@ -402,7 +403,7 @@ func pickHealthCheckRegion(ctx context.Context, rt *app.Runtime, c *client, netw
 	sort.Strings(regions)
 	var opts []prompt.Option
 	for _, r := range regions {
-		opts = append(opts, prompt.Option{Label: prompt.Cells(r, plural(count[r], "subnet")), Value: r})
+		opts = append(opts, prompt.Option{Label: prompt.Cells(r, output.Count(count[r], "subnet", "subnets")), Value: r})
 	}
 	def := ""
 	if len(opts) == 1 {

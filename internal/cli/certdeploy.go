@@ -348,7 +348,7 @@ func certDeployEnv(rt *app.Runtime, cfg *config.Config, accounts []config.Accoun
 			for _, r := range resources {
 				rt.Infof("  %s", r)
 			}
-			return rt.Confirm(ctx, fmt.Sprintf("Delete these %d expired certificate(s)?", len(resources)), false)
+			return rt.Confirm(ctx, fmt.Sprintf("Delete %s?", output.Count(len(resources), "expired certificate", "expired certificates")), false)
 		}
 	}
 	return env, nil

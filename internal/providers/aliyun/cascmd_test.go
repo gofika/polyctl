@@ -459,7 +459,7 @@ func TestCASDeleteExpired(t *testing.T) {
 		return 200, map[string]any{"Regions": map[string]any{"Region": []map[string]any{{"RegionId": "cn-shanghai"}, {"RegionId": "cn-beijing"}}}}
 	})
 	err := h.run("cas", "certificate", "delete", "--expired")
-	if err == nil || !strings.Contains(err.Error(), "1 of 3 expired certificate deletion(s) failed") || errors.Is(err, platform.ErrNotFound) {
+	if err == nil || !strings.Contains(err.Error(), "1 of 3 expired certificate deletions failed") || errors.Is(err, platform.ErrNotFound) {
 		t.Fatalf("delete --expired = %v", err)
 	}
 	if strings.Join(f.deletes, ",") != "1,4" {

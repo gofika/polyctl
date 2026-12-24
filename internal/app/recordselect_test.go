@@ -177,7 +177,7 @@ func TestConfirmRecordDeleteRefusal(t *testing.T) {
 	rt := app.New(app.Flags{}, strings.NewReader(""), &bytes.Buffer{}, &errb)
 	err := rt.ConfirmRecordDelete(context.Background(), app.RecordDelete{
 		Records:  output.Grid{Headers: []string{"NAME", "ID"}, Rows: [][]string{{"www.example.com", "a1"}}},
-		Question: "Delete the A record set of www.example.com (1 value(s))?",
+		Question: "Delete the A record set of www.example.com (1 value)?",
 		Refusal:  "delete the A record set of www.example.com",
 	})
 	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "pass --yes to proceed (would delete the A record set of www.example.com)") || !strings.Contains(errb.String(), "a1") {

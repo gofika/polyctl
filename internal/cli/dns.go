@@ -521,7 +521,7 @@ func runDNSDeleteAll(ctx context.Context, rt *app.Runtime, domain string, rawTyp
 	n := plan.Deletes()
 	if n == 0 {
 		if noID := countDisposition(plan.Items, platform.DispNoID); noID > 0 {
-			rt.Infof("nothing can be deleted: %d record(s) have no id", noID)
+			rt.Infof("nothing can be deleted: %s no id", output.Count(noID, "record has", "records have"))
 		} else {
 			rt.Infof("no records to clean up")
 		}

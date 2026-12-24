@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/gofika/polyctl/internal/output"
 )
 
 // A login can reach several accounts through the named profiles of a
@@ -227,5 +229,5 @@ func UnknownReachNote(label, word string, unknown []ReachState) string {
 		}
 		parts = append(parts, p.Name+" ("+why+")")
 	}
-	return fmt.Sprintf("note: %s: %d %s(s) left out, their account is not known: %s", label, len(unknown), word, strings.Join(parts, "; "))
+	return fmt.Sprintf("note: %s: %s left out, account not known: %s", label, output.Count(len(unknown), word, word+"s"), strings.Join(parts, "; "))
 }

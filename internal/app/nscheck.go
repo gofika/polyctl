@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -328,7 +329,7 @@ func (rt *Runtime) nsAccountEntries(ctx context.Context, domain string, kind pla
 	}
 	syncErrs := dueErrs
 	if len(stale) > 0 {
-		rt.Infof("indexing %s across %d account(s)...", kind, len(stale))
+		rt.Infof("indexing the %s of %s...", kind.Words(), output.Count(len(stale), "account", "accounts"))
 	}
 	for _, a := range stale {
 		reps, err := rt.SyncAccount(ctx, a, []platform.ResourceType{kind})

@@ -12,6 +12,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/inventory"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -56,11 +57,11 @@ func lbArg(ctx context.Context, rt *app.Runtime, args []string, arg, region, wha
 // activeLB keeps the active load balancers.
 func activeLB(l loadBalancer) bool { return l.State == "active" }
 
-// tgOptionLabel: "web-80  TCP:80  instance  vpc-0abc  2 load balancer(s)".
+// tgOptionLabel: "web-80  TCP:80  instance  vpc-0abc  2 load balancers".
 func tgOptionLabel(g platform.LBTargetGroup) string {
 	lbs := ""
 	if n := len(g.LoadBalancers); n > 0 {
-		lbs = fmt.Sprintf("%d load balancer(s)", n)
+		lbs = output.Count(n, "load balancer", "load balancers")
 	}
 	return prompt.Cells(g.Name, fmt.Sprintf("%s:%d", g.Protocol, g.Port), g.TargetType, g.VPC, lbs)
 }

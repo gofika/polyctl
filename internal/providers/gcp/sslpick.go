@@ -12,6 +12,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/cert"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -198,7 +199,7 @@ func pickCert(ctx context.Context, rt *app.Runtime, c *client, profile, name str
 		found = append(found, sc)
 	}
 	if left > 0 && note != "" {
-		rt.Infof("note: %d certificate(s) left out: %s", left, note)
+		rt.Infof("note: %s left out: %s", output.Count(left, "certificate", "certificates"), note)
 	}
 	label := func(sc *compute.SslCertificate) string { return certOptionLabel(sc, users[resourceKey(sc.SelfLink)]) }
 	var sc *compute.SslCertificate

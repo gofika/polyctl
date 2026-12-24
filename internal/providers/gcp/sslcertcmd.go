@@ -269,7 +269,7 @@ left.`,
 			}
 			if orphans > 0 {
 				// The legend of the * mark follows the table.
-				defer rt.Infof("* %d self-managed certificate(s) no target HTTPS proxy uses", orphans)
+				defer rt.Infof("* %s no target HTTPS proxy uses", output.Count(orphans, "self-managed certificate", "self-managed certificates"))
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, "TYPE", "DOMAINS", "EXPIRES", "DAYS", "USED-BY"}, Empty: "no SSL certificates",

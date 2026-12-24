@@ -794,7 +794,7 @@ scripts that needs --yes (exit code 2 without it).`),
 			// of its values only, so the confirmation names none.
 			cur := recordsFromSet(zoneID(z.ID), *rs)
 			if err := rt.ConfirmRecordDelete(cmd.Context(), app.RecordDelete{Target: zoneAt(cmd.Context(), rt, c, prof.Name, z), Records: recordGrid(cur),
-				Question: fmt.Sprintf("Delete the %s record set of %s (%d value(s))?", strings.ToUpper(typ), platform.NormalizeDomain(fqdn), len(cur)),
+				Question: fmt.Sprintf("Delete the %s record set of %s (%s)?", strings.ToUpper(typ), platform.NormalizeDomain(fqdn), output.Count(len(cur), "value", "values")),
 				Refusal:  fmt.Sprintf("delete the %s record set of %s", strings.ToUpper(typ), platform.NormalizeDomain(fqdn))}); err != nil {
 				return err
 			}
@@ -804,7 +804,7 @@ scripts that needs --yes (exit code 2 without it).`),
 			}
 			syncRecordRows(cmd.Context(), rt, prof.Name, z, fqdn, typ, nil)
 			at := zoneAt(cmd.Context(), rt, c, prof.Name, z)
-			rt.Infof("deleted %s %s (%d value(s)) from zone %s%s", fqdn, strings.ToUpper(typ), len(recs), z.Name, rt.Via(at))
+			rt.Infof("deleted %s %s (%s) from zone %s%s", fqdn, strings.ToUpper(typ), output.Count(len(recs), "value", "values"), z.Name, rt.Via(at))
 			return rt.Render(recordResult{Held: at.Held(), Zone: z, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/aliyun/alibaba-cloud-sdk-go/sdk/requests"
 	"github.com/aliyun/alibaba-cloud-sdk-go/services/vpc"
 
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -381,7 +382,7 @@ func allocateCIDR(existing []string, base string, mask int, n int) ([]string, er
 		}
 	}
 	if len(out) < n {
-		return out, fmt.Errorf("%w: %s holds %d free /%d block(s), %d needed", errNoCIDRSpace, bp, len(out), mask, n)
+		return out, fmt.Errorf("%w: %s holds %s of /%d, %d needed", errNoCIDRSpace, bp, output.Count(len(out), "free block", "free blocks"), mask, n)
 	}
 	return out, nil
 }

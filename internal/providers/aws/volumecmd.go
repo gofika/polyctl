@@ -188,7 +188,7 @@ func volumeInventoryHits(ctx context.Context, rt *app.Runtime, accounts []config
 		return nil, fmt.Errorf("%w: the EBS volumes of the selected AWS accounts are not in the local inventory", inventory.ErrNeverSynced)
 	}
 	// A volume created since the last sync is found without --refresh.
-	rt.Infof("looking up %s: syncing the EBS volumes of %d account(s)...", what, len(accounts))
+	rt.Infof("looking up %s: syncing the EBS volumes of %s...", what, output.Count(len(accounts), "account", "accounts"))
 	var syncErr error
 	for _, a := range accounts {
 		if err := syncSet(ctx, rt, a, platform.ResVolume); err != nil {

@@ -197,7 +197,7 @@ func Ensure(ctx context.Context, env *Env, o EnsureOptions) (*Result, error) {
 		return nil, usage("--key-type: %q is not one of %s", o.KeyType, strings.Join(KeyTypes, ", "))
 	}
 	if n := len(env.DNS.Resolvers); env.DNS.MinResolvers > n {
-		return nil, usage("cert.dns.min_resolvers is %d but only %d resolver(s) are configured in cert.dns.resolvers", env.DNS.MinResolvers, n)
+		return nil, usage("cert.dns.min_resolvers is %d but cert.dns.resolvers has only %s", env.DNS.MinResolvers, output.Count(n, "resolver", "resolvers"))
 	}
 	st := env.Store
 	res := &Result{Target: ReportTarget{Store: st.Dir, ACME: st.Directory}, DryRun: o.DryRun, Changes: []platform.Change{}}

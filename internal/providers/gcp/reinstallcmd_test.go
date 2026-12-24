@@ -538,7 +538,7 @@ func TestReinstallSSHKeys(t *testing.T) {
 	}
 	got := rows(h.report())
 	if !slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, "ssh-key/ops unchanged present in project metadata") }) ||
-		!slices.Contains(got, "instance/app-prod/metadata/ssh-keys created add 1 SSH key(s): deploy") {
+		!slices.Contains(got, "instance/app-prod/metadata/ssh-keys created add 1 SSH key: deploy") {
 		t.Errorf("rows:\n%s", strings.Join(got, "\n"))
 	}
 }

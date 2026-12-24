@@ -294,7 +294,7 @@ func TestDNSEnsureDuplicates(t *testing.T) {
 	// One of them as desired: unchanged, the other left alone.
 	m = dup()
 	r = ensure(t, m, Cloudflare, false, false, "www:A:203.0.113.2")
-	if r.err != nil || m.writes() != 0 || r.changes[0].Action != Unchanged || !strings.Contains(r.changes[0].Detail, "1 other record(s)") || r.changes[0].ID != "r2" {
+	if r.err != nil || m.writes() != 0 || r.changes[0].Action != Unchanged || !strings.Contains(r.changes[0].Detail, "1 other record ") || r.changes[0].ID != "r2" {
 		t.Fatalf("one satisfied = %+v, %v", r.changes, r.err)
 	}
 	// ... deleted with --prune-duplicates; in a dry run only reported.
@@ -314,7 +314,7 @@ func TestDNSEnsureDuplicates(t *testing.T) {
 	}
 	m = ttl()
 	r = ensure(t, m, Cloudflare, false, false, "www:A:203.0.113.2:300")
-	if r.err != nil || strings.Join(m.calls, ",") != "update:r2:203.0.113.2" || dnsActions(r.changes) != "dns-record/www/A=updated" || !strings.Contains(r.changes[0].Detail, "1 other record(s)") {
+	if r.err != nil || strings.Join(m.calls, ",") != "update:r2:203.0.113.2" || dnsActions(r.changes) != "dns-record/www/A=updated" || !strings.Contains(r.changes[0].Detail, "1 other record ") {
 		t.Fatalf("value match, other ttl = %+v, %v, %v", r.changes, r.err, m.calls)
 	}
 	m = ttl()
