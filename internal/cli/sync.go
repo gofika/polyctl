@@ -228,6 +228,10 @@ Details: docs/configuration.md#caching`,
 fetched: nothing is read from the platforms. --profile, --platform,
 --type and --name narrow the list.
 
+DETAIL is what is known of a resource besides its name: the type and
+value of a DNS record, the state and addresses of an instance, the day a
+domain or certificate expires. -o json has the whole stored data.
+
 ` + resourceTypesHelp + `
 
 Details: docs/configuration.md#caching`,
@@ -235,6 +239,9 @@ Details: docs/configuration.md#caching`,
 
   # the instances and load balancers of two platforms
   polyctl inventory list --platform aws,gcp --type instance,load_balancer
+
+  # when each registered domain expires
+  polyctl inventory list --type domain
 
   # every resource with this name
   polyctl inventory list --name web-1`,
@@ -276,10 +283,11 @@ Details: docs/configuration.md#caching`,
 				title = output.Count(len(rows), "resource", "resources") + " in the inventory"
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "ID", "UPDATED"}, Empty: emptyInventory(rt, "no cached resources"),
-					Context: append([]string{"TYPE"}, accountContext...), Optional: []string{"NAME"}}
-				for _, r := range rows {
-					g.Rows = append(g.Rows, []string{string(r.Platform), r.Profile, string(r.Type), r.Name, r.ID, r.UpdatedAt.Format("2006-01-02 15:04")})
+				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "DETAIL", "ID", "UPDATED"}, Empty: emptyInventory(rt, "no cached resources"),
+					Context: append([]string{"TYPE"}, accountContext...), Optional: []string{"NAME", "DETAIL"}}
+				details := rt.ResourceDetails(rows)
+				for i, r := range rows {
+					g.Rows = append(g.Rows, []string{string(r.Platform), r.Profile, string(r.Type), r.Name, details[i], r.ID, r.UpdatedAt.Format("2006-01-02 15:04")})
 				}
 				return g
 			})
