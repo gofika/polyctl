@@ -400,6 +400,7 @@ func TestArgumentCountErrorsNameTheArguments(t *testing.T) {
 		{"delete <domain> <name> [<type> [<value>]]", []string{"d"}, "<name> is required: usage: polyctl delete <domain> <name> [<type> [<value>]]"},
 		{"ensure [<name>]", nil, "<name> is required: usage: polyctl ensure [<name>]"},
 		{"check <name>...", nil, "<name>... is required: usage: polyctl check <name>..."},
+		{"logout [platform] [--profile <name>]", []string{"a", "b"}, `unexpected argument "b": usage: polyctl logout [platform] [--profile <name>]`},
 	} {
 		c := &cobra.Command{Use: tc.use, Args: cobra.ExactArgs(len(specOf(&cobra.Command{Use: tc.use}).required))}
 		if strings.HasPrefix(tc.use, "ensure") {

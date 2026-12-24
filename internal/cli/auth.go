@@ -1065,8 +1065,9 @@ The access key an AWS login made with --create-key is deleted too, after
 a confirmation on a terminal, or with --yes in scripts. The IAM user stays.
 
 On a terminal:
-  Leave --profile out to tick the accounts to remove in a list. You confirm
-  before anything is removed; --yes skips the confirmations.
+  Leave --profile out to tick the accounts to remove in a list, and confirm.
+  With --profile, one account is removed at once; a profile with several is
+  removed after a confirmation that lists them. --yes skips the confirmations.
 
 In scripts:
   --profile is required. Naming the profile is the confirmation.
@@ -1083,18 +1084,17 @@ Details: docs/accounts.md#auth-logout`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completePlatforms,
 		RunE: quietAbort(rt, func(cmd *cobra.Command, args []string) error {
+			var only platform.ID
+			if len(args) == 1 {
+				var err error
+				if only, err = logoutPlatform(rt, args[0]); err != nil {
+					return err
+				}
+			}
 			name := rt.Flags.Profile
 			if name == "" {
 				if !rt.Interactive() {
 					return usageErr("--profile <name> is required")
-				}
-				var only platform.ID
-				if len(args) == 1 {
-					id, err := platform.Parse(args[0])
-					if err != nil {
-						return usageErr("%v", err)
-					}
-					only = id
 				}
 				keep := keepUnset
 				if cmd.Flags().Changed("keep-inventory") {
@@ -1106,32 +1106,44 @@ Details: docs/accounts.md#auth-logout`,
 				return removeInteractive(cmd.Context(), rt, only, keep)
 			}
 			var cfg *config.Config
-			var ids []platform.ID
 			// resolve names what to remove in the config as loaded now.
-			resolve := func() error {
-				var err error
+			resolve := func() (refs []config.AccountRef, err error) {
 				if cfg, err = rt.Config(); err != nil {
-					return err
+					return nil, err
 				}
 				prof, err := cfg.Profile(name)
 				if err != nil {
-					return fmt.Errorf("%w: %v", platform.ErrNotFound, err)
+					return nil, fmt.Errorf("%w: %v", platform.ErrNotFound, err)
 				}
-				ids = prof.PlatformIDs()
-				if len(args) == 1 {
-					id, err := platform.Parse(args[0])
-					if err != nil {
-						return usageErr("%v", err)
+				for _, id := range prof.PlatformIDs() {
+					if only == "" || id == only {
+						refs = append(refs, config.AccountRef{Profile: name, Platform: id})
 					}
-					if _, ok := prof.Platforms[id]; !ok {
-						return fmt.Errorf("%w: profile %q has no %s account", platform.ErrNotFound, name, id)
-					}
-					ids = []platform.ID{id}
 				}
-				return nil
+				if only != "" && len(refs) == 0 {
+					return nil, fmt.Errorf("%w: profile %q has no %s account", platform.ErrNotFound, name, only)
+				}
+				return refs, nil
 			}
-			if err := resolve(); err != nil {
+			refs, err := resolve()
+			if err != nil {
 				return err
+			}
+			// One account goes as it was named. A profile with several takes
+			// them all along, which its name does not say.
+			if len(refs) > 1 && rt.Interactive() && !rt.Flags.Yes {
+				rt.Infof("The following will be removed, with the stored credentials:")
+				for _, ref := range refs {
+					rt.Infof("  account  %s", accountLabel(cfg, ref))
+				}
+				ok, err := rt.Pick().Confirm(fmt.Sprintf("Remove profile %s with its %d accounts?", name, len(refs)), false)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					rt.Infof("cancelled")
+					return nil
+				}
 			}
 			if _, err := rt.Creds(); err != nil {
 				return err
@@ -1144,32 +1156,50 @@ Details: docs/accounts.md#auth-logout`,
 				if _, err := rt.ReloadConfig(); err != nil {
 					return err
 				}
-				if err := resolve(); err != nil {
+				now, err := resolve()
+				if err != nil {
 					return err
 				}
+				if rt.Interactive() && !slices.Equal(now, refs) {
+					return fmt.Errorf("the accounts of profile %q changed meanwhile; nothing was removed, run the command again", name)
+				}
+				refs = now
 			}
-			if len(ids) == 0 {
+			if len(refs) == 0 {
 				if err := removeEmptyProfile(rt, name); err != nil {
 					return err
 				}
 			}
-			for _, id := range ids {
-				if err := removeAccount(cmd.Context(), rt, config.AccountRef{Profile: name, Platform: id}, keepInventory); err != nil {
+			for _, ref := range refs {
+				if err := removeAccount(cmd.Context(), rt, ref, keepInventory); err != nil {
 					return err
 				}
+				rt.Infof("%s account removed from profile %q", ref.Platform, name)
 			}
-			_, kept := cfg.Profiles[name]
-			removedProfile := !kept
-			if removedProfile {
+			if _, kept := cfg.Profiles[name]; !kept {
 				rt.Infof("profile %q removed", name)
-			} else {
-				rt.Infof("%s account removed from profile %q", ids[0], name)
 			}
 			return nil
 		}),
 	}
 	cmd.Flags().BoolVar(&keepInventory, "keep-inventory", false, "keep what the local inventory holds of the removed accounts")
 	return cmd
+}
+
+// logoutPlatform is the platform the argument of auth logout names. The
+// name of a profile, the likely mistake, is told apart from a word that is
+// neither.
+func logoutPlatform(rt *app.Runtime, arg string) (platform.ID, error) {
+	id, err := platform.Parse(arg)
+	if err == nil {
+		return id, nil
+	}
+	if cfg, cerr := rt.Config(); cerr == nil {
+		if _, perr := cfg.Profile(arg); perr == nil {
+			return "", usageErr("%q is a profile, not a platform; to remove it with its accounts, run `polyctl auth logout --profile %s`", arg, arg)
+		}
+	}
+	return "", usageErr("%v", err)
 }
 
 // removeEmptyProfile removes a profile without accounts (hand-edited config).

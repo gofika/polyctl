@@ -544,6 +544,59 @@ func TestAuthLogoutProfileRemovesEveryAccount(t *testing.T) {
 	}
 }
 
+// A profile with several accounts is removed on a terminal after a
+// confirmation that lists them; one account goes as it was named, and
+// --yes asks nothing.
+func TestAuthLogoutProfileConfirms(t *testing.T) {
+	const title = "Remove profile a with its 2 accounts?"
+	_, cfgPath := setupMulti(t)
+	all := accountNames(loadConfig(t, cfgPath))
+	_, stderr, err, p := runPick(t, cfgPath, []any{false}, "auth", "logout", "--profile", "a")
+	if err != nil || p.Find(title).Kind != "confirm" || !strings.Contains(stderr, "cancelled") {
+		t.Errorf("declined: %v, prompts %v, stderr %q", err, p.Titles(), stderr)
+	}
+	for _, id := range []string{p1, p2} {
+		if !strings.Contains(stderr, "account  a / "+id) {
+			t.Errorf("the %s account is not listed: %q", id, stderr)
+		}
+	}
+	if got := accountNames(loadConfig(t, cfgPath)); got != all {
+		t.Fatalf("a declined logout left %q, want %q", got, all)
+	}
+	if _, stderr, err, _ = runPick(t, cfgPath, []any{true}, "auth", "logout", "--profile", "a"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{p1 + ` account removed from profile "a"`, p2 + ` account removed from profile "a"`, `profile "a" removed`} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not say %q: %q", want, stderr)
+		}
+	}
+	if got := accountNames(loadConfig(t, cfgPath)); got != "b/"+p2 {
+		t.Errorf("accounts = %q", got)
+	}
+	// One account of its profile, and --yes: nothing is asked.
+	if _, _, err, _ := runPick(t, cfgPath, nil, "auth", "logout", "--profile", "b"); err != nil {
+		t.Errorf("a profile with one account: %v", err)
+	}
+	_, cfgPath = setupMulti(t)
+	if _, _, err, _ := runPick(t, cfgPath, nil, "auth", "logout", "--profile", "a", "--yes"); err != nil {
+		t.Errorf("--yes: %v", err)
+	}
+}
+
+// The name of a profile in the place of the platform is told for what it
+// is, with the command that was meant.
+func TestAuthLogoutProfileAsPlatform(t *testing.T) {
+	_, cfgPath := setupMulti(t)
+	code, _, stderr := mainRun(cfgPath, "auth", "logout", "a")
+	if code != ExitUsage || !strings.Contains(stderr, `"a" is a profile, not a platform; to remove it with its accounts, run `+"`polyctl auth logout --profile a`") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+	if code, _, stderr := mainRun(cfgPath, "auth", "logout", "nope"); code != ExitUsage || !strings.Contains(stderr, `unknown platform "nope"`) {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
 func TestSyncSelectsAccounts(t *testing.T) {
 	_, cfgPath := setupMulti(t)
 	refs := []config.AccountRef{{Profile: "a", Platform: fakePlatform}, {Profile: "a", Platform: fakePlatform2}, {Profile: "b", Platform: fakePlatform2}}

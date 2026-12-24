@@ -24,16 +24,23 @@ type argsSpec struct {
 
 // specOf reads the arguments of c from its usage line: a word outside
 // brackets is required, one inside them optional, and "..." makes the
-// last one repeatable.
+// last one repeatable. A flag the usage line shows ("[--profile <name>]") is
+// no argument.
 func specOf(c *cobra.Command) argsSpec {
 	words := strings.Fields(c.Use)
 	if len(words) < 2 {
 		return argsSpec{}
 	}
 	spec := argsSpec{text: strings.Join(words[1:], " ")}
-	depth := 0
+	depth, flag := 0, false
 	for _, w := range words[1:] {
+		flag = flag || strings.HasPrefix(w, "[--")
 		depth += strings.Count(w, "[")
+		if flag {
+			depth -= strings.Count(w, "]")
+			flag = depth > 0
+			continue
+		}
 		name := strings.Trim(w, "[]")
 		if strings.HasSuffix(name, "...") {
 			spec.variadic = true
