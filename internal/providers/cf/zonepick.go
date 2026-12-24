@@ -82,11 +82,11 @@ func pickLiveZone(ctx context.Context, rt *app.Runtime, keep func(inventory.Reso
 // hosts, tags or prefixes (the last three on Enterprise plans only).
 func askPurge(rt *app.Runtime) (everything bool, urls, hosts, tags, prefixes []string, err error) {
 	kind, err := rt.Choose(app.Choice{Title: "Purge what?", Arg: "--everything", Options: []prompt.Option{
-		{Label: "Everything in the zone's cache", Value: "everything"},
 		{Label: "URLs...", Value: "url"},
-		{Label: "Hosts... (Enterprise)", Value: "host"},
-		{Label: "Cache tags... (Enterprise)", Value: "tag"},
-		{Label: "URL prefixes... (Enterprise)", Value: "prefix"},
+		{Label: "Hosts...", Value: "host"},
+		{Label: "URL prefixes...", Value: "prefix"},
+		{Label: "Cache tags...", Value: "tag"},
+		{Label: "Everything in the zone's cache", Value: "everything"},
 	}})
 	if err != nil || kind == "everything" {
 		return kind == "everything", nil, nil, nil, nil, err

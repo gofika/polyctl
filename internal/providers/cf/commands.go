@@ -853,9 +853,9 @@ cache: the next request fetches it from your origin again. Purge
 everything, or only what you name:`,
 			`  --everything  the whole cache of the zone
   --url         one URL, such as https://example.com/logo.png
-  --host        every URL of a hostname          (Enterprise plans)
-  --tag         every response with a cache tag  (Enterprise plans)
-  --prefix      every URL below a prefix         (Enterprise plans)`,
+  --host        every URL of a hostname
+  --tag         every response with a cache tag
+  --prefix      every URL below a prefix`,
 			`--url, --host, --tag and --prefix are repeatable and combine;
 --everything stands alone. The purge is not confirmed first.`,
 			`On a terminal:
@@ -923,11 +923,11 @@ everything, or only what you name:`,
 	purge.Flags().BoolVar(&everything, "everything", false, "purge the whole cache of the zone")
 	purge.Flags().StringArrayVar(&urls, "url", nil, "purge this URL (repeatable)")
 	app.FlagValue(purge.Flags(), "url", "url")
-	purge.Flags().StringArrayVar(&hosts, "host", nil, "purge every URL of this hostname (repeatable; Enterprise plans)")
+	purge.Flags().StringArrayVar(&hosts, "host", nil, "purge every URL of this hostname (repeatable)")
 	app.FlagValue(purge.Flags(), "host", "host")
-	purge.Flags().StringArrayVar(&tags, "tag", nil, "purge the responses with this cache tag (repeatable; Enterprise plans)")
+	purge.Flags().StringArrayVar(&tags, "tag", nil, "purge the responses with this cache tag (repeatable)")
 	app.FlagValue(purge.Flags(), "tag", "tag")
-	purge.Flags().StringArrayVar(&prefixes, "prefix", nil, "purge every URL below this prefix (repeatable; Enterprise plans)")
+	purge.Flags().StringArrayVar(&prefixes, "prefix", nil, "purge every URL below this prefix (repeatable)")
 	app.FlagValue(purge.Flags(), "prefix", "prefix")
 	cmd.AddCommand(purge, newRuleCmd(rt, cacheRules))
 	return cmd

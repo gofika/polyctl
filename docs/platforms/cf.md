@@ -34,7 +34,7 @@ cf dns list <zone> [--type] [--name]
 cf dns create <zone> <name> <type> <value> [--ttl 1] [--proxied[=false]] [--priority] [--comment]
 cf dns update <zone> (<name> [<type> [<value>]] | --id <record-id>) [--type] [--name] [--value] [--ttl] [--priority] [--proxied[=false]] [--comment]
 cf dns delete <zone> (<name> [<type> [<value>]] | --id <record-id>) [-y]
-cf cache purge <zone> (--everything | --url <url>... | --host <h>... | --tag <t>... | --prefix <p>...)   # host/tag/prefix need Enterprise
+cf cache purge <zone> (--everything | --url <url>... | --host <h>... | --tag <t>... | --prefix <p>...)
 cf cache rule list <zone> [--wide]
 cf cache rule set  <zone> --file rules.yaml [--replace] [--first] [-y]
 cf redirect rule list <zone> [--wide]
@@ -234,8 +234,8 @@ polyctl cf ssl-mode example.com strict
 
 **`cache purge <zone>`** removes content of the zone from Cloudflare's cache.
 
-- `--everything` purges the whole cache of the zone. `--url`, `--host`, `--tag` and `--prefix` purge what they name; each is repeatable and they combine in one request. `--host`, `--tag` and `--prefix` need an Enterprise plan. `--everything` together with one of the others is exit code 2.
-- On a terminal, without any of these flags, polyctl asks what to purge: everything, or URLs, hosts, cache tags or URL prefixes, typed as a list separated by spaces or commas (a URL starts with `http://` or `https://`). In scripts one of the flags is required (exit code 2).
+- `--everything` purges the whole cache of the zone. `--url`, `--host`, `--tag` and `--prefix` purge what they name; each is repeatable and they combine in one request. Every plan has them; the plan decides how many purges Cloudflare takes per minute. `--everything` together with one of the others is exit code 2.
+- On a terminal, without any of these flags, polyctl asks what to purge: URLs, hosts, URL prefixes or cache tags, typed as a list separated by spaces or commas (a URL starts with `http://` or `https://`), or everything. In scripts one of the flags is required (exit code 2).
 - The purge is not confirmed first. `--dry-run` reports what would be purged and purges nothing. `--offline` is refused (exit code 6).
 - JSON: `{"profile", "account", "account_name", "zone", "zone_id", "request", "id"}`; `request` is the body sent to Cloudflare and `id` the id Cloudflare gives the purge.
 
