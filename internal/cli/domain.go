@@ -279,9 +279,6 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 			if err := platform.CheckNameservers(t.Platform, ns); err != nil {
 				return err
 			}
-			if done, err := rt.WouldWrite(t.ReportTarget(), app.NameserverChange(t.Domain, ns)); done || err != nil {
-				return err
-			}
 			if rt.Flags.Offline {
 				return app.ErrOffline
 			}
@@ -289,8 +286,14 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := reg.SetNameservers(cmd.Context(), t.Domain, ns); err != nil {
+			plan, done, err := rt.PlanNameservers(cmd.Context(), "polyctl domain ns set", t.ReportTarget(), t.Domain, ns, reg.GetDomain)
+			if done || err != nil {
 				return err
+			}
+			if !plan.Same() {
+				if err := reg.SetNameservers(cmd.Context(), t.Domain, ns); err != nil {
+					return err
+				}
 			}
 			d, err := reg.GetDomain(cmd.Context(), t.Domain)
 			if err == nil {
@@ -301,8 +304,10 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 			} else {
 				d = &platform.Domain{Name: t.Domain, Nameservers: ns}
 			}
-			rt.Infof("nameservers of %s set to %s %s", t.Domain, strings.Join(d.Nameservers, ", "), t.Via())
-			reindexZonesAfterNSChange(cmd.Context(), rt, t)
+			plan.Said(rt)
+			if !plan.Same() {
+				reindexZonesAfterNSChange(cmd.Context(), rt, t)
+			}
 			return rt.Render(map[string]any{"domain": d.Name, "nameservers": d.Nameservers, "target": t}, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}}
 				for _, n := range d.Nameservers {

@@ -1144,15 +1144,19 @@ func nsSetCmd(rt *app.Runtime) *cobra.Command {
 					at = domainAt(cmd.Context(), rt, c, prof.Name, row)
 				}
 			}
-			if done, err := rt.WouldWrite(at, app.NameserverChange(name, ns)); done || err != nil {
+			plan, done, err := rt.PlanNameservers(cmd.Context(), "polyctl aws route53domains ns set", at, name, ns, c.GetDomain)
+			if done || err != nil {
 				return err
 			}
-			if err := c.SetNameservers(cmd.Context(), name, ns); err != nil {
-				return err
+			if !plan.Same() {
+				if err := c.SetNameservers(cmd.Context(), name, ns); err != nil {
+					return err
+				}
 			}
-			// SetNameservers found the account that holds the domain.
+			// The calls above found the account that holds the domain.
 			at = domainAt(cmd.Context(), rt, c, prof.Name, &platform.Domain{Name: name})
-			rt.Infof("nameservers of %s set to %s%s", name, strings.Join(ns, ","), rt.Via(at))
+			plan.At(at)
+			plan.Said(rt)
 			d, err := c.GetDomain(cmd.Context(), name)
 			if err != nil {
 				rt.Infof("note: could not re-read the domain: %v", err)

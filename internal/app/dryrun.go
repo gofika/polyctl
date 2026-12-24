@@ -211,11 +211,6 @@ func RecordResource(fqdn, typ string) string {
 	return "record/" + platform.NormalizeDomain(fqdn) + "/" + strings.ToUpper(typ)
 }
 
-// NameserverChange is the change of a nameserver update at a registrar.
-func NameserverChange(domain string, ns []string) platform.Change {
-	return platform.Change{Resource: "domain/" + platform.NormalizeDomain(domain) + "/nameservers", Action: platform.Updated, Detail: strings.Join(ns, ",")}
-}
-
 // ResourceChange is the change of a write to one resource of a platform
 // tree: kind/name with action and detail. A shortcut for the single-resource
 // write commands' dry runs.

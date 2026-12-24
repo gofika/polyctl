@@ -69,7 +69,7 @@ func TestRecordMessagesNameTheAccount(t *testing.T) {
 		{"zone other.org " + where, []string{"route53", "record", "list", "other.org"}},
 		{"set www.other.org A to 192.0.2.1, 192.0.2.2 in zone other.org " + where, []string{"route53", "record", "upsert", "other.org", "www", "A", "192.0.2.1", "192.0.2.2"}},
 		{"nameservers of example.com " + where, []string{"route53domains", "ns", "get", "example.com"}},
-		{"nameservers of example.com set to ns1.example.net,ns2.example.net " + where, []string{"route53domains", "ns", "set", "example.com", "ns1.example.net", "ns2.example.net"}},
+		{"nameservers of example.com set to ns1.example.net, ns2.example.net " + where, []string{"route53domains", "ns", "set", "example.com", "ns1.example.net", "ns2.example.net"}},
 	} {
 		h, r53, r53d := dnsPickHarness(t)
 		r53.zones = []r53types.HostedZone{hostedZone("Z3", "other.org", false)}

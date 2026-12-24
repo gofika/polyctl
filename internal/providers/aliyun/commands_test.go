@@ -334,8 +334,8 @@ func TestDomainNSSetDoesNotCacheOnPendingTask(t *testing.T) {
 	if !errors.Is(err, ErrTaskPending) {
 		t.Fatalf("pending task = %v, want ErrTaskPending", err)
 	}
-	if gets != 0 {
-		t.Error("the old record must not be re-read while the task is pending")
+	if gets != 1 {
+		t.Errorf("%d reads of the domain, want the one before the change: the old record must not be re-read while the task is pending", gets)
 	}
 	rows, _ := h.db().List(context.Background(), inventory.Query{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResDomain})
 	if len(rows) != 0 {
@@ -348,14 +348,18 @@ func TestDomainNSSetDoesNotCacheOnPendingTask(t *testing.T) {
 	})
 	h.api.on("QueryDomainByDomainName", func(q url.Values) (int, any) {
 		gets++
-		return 200, map[string]any{"DomainName": "d1.example", "DomainStatus": "3", "DnsList": map[string]any{"Dns": []string{"ns1.example.net", "ns2.example.net"}}}
+		ns := []string{"old1.x", "old2.x"}
+		if gets > 2 {
+			ns = []string{"ns1.example.net", "ns2.example.net"}
+		}
+		return 200, map[string]any{"DomainName": "d1.example", "DomainStatus": "3", "DnsList": map[string]any{"Dns": ns}}
 	})
 	if err := h.run("domain", "ns", "set", "d1.example", "ns1.example.net", "ns2.example.net"); err != nil {
 		t.Fatal(err)
 	}
 	var out platform.Domain
 	h.jsonOut(&out)
-	if gets != 1 || strings.Join(out.Nameservers, ",") != "ns1.example.net,ns2.example.net" {
+	if gets != 3 || strings.Join(out.Nameservers, ",") != "ns1.example.net,ns2.example.net" {
 		t.Errorf("after success: %+v (gets %d)", out, gets)
 	}
 	rows, _ = h.db().List(context.Background(), inventory.Query{Platform: platform.Aliyun, Profile: "ali", Type: platform.ResDomain})

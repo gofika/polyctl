@@ -343,17 +343,20 @@ func (c *commands) nsSetCmd() *cobra.Command {
 			}
 			name := platform.NormalizeDomain(args[0])
 			place := c.at(cmd.Context(), p.Name, name)
-			if done, err := c.rt.WouldWrite(place, app.NameserverChange(name, ns)); done || err != nil {
+			plan, done, err := c.rt.PlanNameservers(cmd.Context(), c.text("polyctl {id} domain ns set"), place, name, ns, rc.GetDomain)
+			if done || err != nil {
 				return err
 			}
-			if err := rc.SetNameservers(cmd.Context(), name, ns); err != nil {
-				return c.missing(err, "domain", name, place)
+			if !plan.Same() {
+				if err := rc.SetNameservers(cmd.Context(), name, ns); err != nil {
+					return c.missing(err, "domain", name, place)
+				}
 			}
 			d := c.refreshDomain(cmd.Context(), rc, p.Name, name)
 			if len(d.Nameservers) == 0 {
 				d.Nameservers = ns
 			}
-			c.rt.Infof("nameservers of %s set to %s %s", name, strings.Join(ns, ","), place.Via())
+			plan.Said(c.rt)
 			return c.rt.Render(nameserversResult{Domain: d.Name, Nameservers: d.Nameservers, Held: place.Held()}, func() output.Grid { return nsGrid(d.Nameservers) })
 		},
 	}

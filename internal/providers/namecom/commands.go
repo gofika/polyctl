@@ -418,15 +418,21 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			place := at(cmd.Context(), rt, p.Name, args[0])
-			if done, err := rt.WouldWrite(place, app.NameserverChange(args[0], ns)); done || err != nil {
+			plan, done, err := rt.PlanNameservers(cmd.Context(), "polyctl namecom domain ns set", place, args[0], ns, c.GetDomain)
+			if done || err != nil {
 				return err
 			}
-			d, err := c.SetNameserversDomain(cmd.Context(), args[0], ns)
+			var d *platform.Domain
+			if plan.Same() {
+				d, err = c.GetDomain(cmd.Context(), args[0])
+			} else {
+				d, err = c.SetNameserversDomain(cmd.Context(), args[0], ns)
+			}
 			if err != nil {
 				return err
 			}
 			warnInventory(rt, storeDomain(cmd.Context(), rt, p.Name, d))
-			rt.Infof("nameservers of %s set to %s %s", d.Name, strings.Join(d.Nameservers, ","), place.Via())
+			plan.Said(rt)
 			res := nameserversResult{Held: place.Held(), Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}}

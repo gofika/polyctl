@@ -967,15 +967,18 @@ func newDomainNSSetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			at := c.domainAt(p.Name, name)
-			if done, err := rt.WouldWrite(at, app.NameserverChange(name, ns)); done || err != nil {
+			plan, done, err := rt.PlanNameservers(cmd.Context(), "polyctl aliyun domain ns set", at, name, ns, c.GetDomain)
+			if done || err != nil {
 				return err
 			}
 			// SetNameservers waits for the registrar task; on ErrTaskPending
 			// (or any failure) nothing is mirrored into the inventory.
-			if err := c.SetNameservers(cmd.Context(), name, ns); err != nil {
-				return err
+			if !plan.Same() {
+				if err := c.SetNameservers(cmd.Context(), name, ns); err != nil {
+					return err
+				}
 			}
-			rt.Infof("nameservers of %s set to %s%s", name, strings.Join(ns, ","), rt.Via(at))
+			plan.Said(rt)
 			d, err := c.GetDomain(cmd.Context(), name)
 			if err != nil {
 				return rt.Render(nameserversResult{Held: at.Held(), Domain: name, Nameservers: ns}, func() output.Grid {

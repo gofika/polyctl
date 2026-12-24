@@ -94,7 +94,7 @@ func TestDryRunNameservers(t *testing.T) {
 		t.Fatalf("ns set --dry-run: %v", err)
 	}
 	rep := decodeReport(t, out)
-	if len(rep.Changes) != 1 || rep.Changes[0].Action != platform.WouldUpdate || rep.Changes[0].Detail != "ns1.example.net,ns2.example.net" {
+	if len(rep.Changes) != 1 || rep.Changes[0].Action != platform.WouldUpdate || rep.Changes[0].Detail != "a.ns -> ns1.example.net,ns2.example.net" {
 		t.Errorf("report = %+v", rep)
 	}
 	if fc.count("SetNameservers") != 0 {

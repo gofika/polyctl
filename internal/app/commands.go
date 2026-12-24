@@ -117,7 +117,8 @@ const NameserverHelp = "Pass one nameserver per argument, or several separated b
 // NameserverSetHelp is the paragraphs every `ns set` command shows about
 // what it changes and what a terminal offers.
 const NameserverSetHelp = `The change is made at once, without a question: --dry-run shows it
-first.
+first. Both name the nameservers it replaces, and the command that sets
+them again.
 
 On a terminal:
   Leave out the nameservers to choose those of a DNS zone of the domain

@@ -24,7 +24,7 @@ func TestDomainNSSetPicks(t *testing.T) {
 	if r.err != nil {
 		t.Fatalf("ns set: %v (%s)", r.err, r.stderr)
 	}
-	if rep := decodeReport(t, r.stdout); len(rep.Changes) != 1 || rep.Changes[0].Detail != "alice.ns.example.net,bob.ns.example.net" {
+	if rep := decodeReport(t, r.stdout); len(rep.Changes) != 1 || rep.Changes[0].Detail != "a.ns -> alice.ns.example.net,bob.ns.example.net" {
 		t.Errorf("report = %+v", rep)
 	}
 	if a := p.Find("Registered domain"); prompttest.Values(a.Options) != "example.com" || !strings.Contains(a.Options[0].Label, "domain cf/a") {
@@ -35,7 +35,7 @@ func TestDomainNSSetPicks(t *testing.T) {
 	// Typed nameservers, an empty list re-asked.
 	p = prompttest.New(t, "example.com", prompttest.Label("Enter nameservers"), " , ", "ns1.example.org, ns2.example.org")
 	r = runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), "domain", "ns", "set", "--dry-run", "-o", "json")
-	if rep := decodeReport(t, r.stdout); r.err != nil || len(rep.Changes) != 1 || rep.Changes[0].Detail != "ns1.example.org,ns2.example.org" {
+	if rep := decodeReport(t, r.stdout); r.err != nil || len(rep.Changes) != 1 || rep.Changes[0].Detail != "a.ns -> ns1.example.org,ns2.example.org" {
 		t.Errorf("typed: %v, %+v", r.err, rep)
 	}
 	p.Done()

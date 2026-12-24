@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 )
@@ -107,6 +108,9 @@ func Nameservers(args []string) ([]string, error) {
 			if n == "" {
 				return nil, fmt.Errorf("empty nameserver in %q", a)
 			}
+			if err := checkNameserver(n); err != nil {
+				return nil, err
+			}
 			out = append(out, n)
 		}
 	}
@@ -114,6 +118,21 @@ func Nameservers(args []string) ([]string, error) {
 		return nil, errors.New("at least one nameserver is required")
 	}
 	return out, nil
+}
+
+// checkNameserver refuses what no nameserver is called: an address, a name
+// without a dot, characters no host name has.
+func checkNameserver(n string) error {
+	switch _, err := netip.ParseAddr(n); {
+	case err == nil:
+		return fmt.Errorf("nameserver %q is an IP address: give its host name, such as ns1.example.net", n)
+	case !strings.Contains(n, "."):
+		return fmt.Errorf("nameserver %q is not a whole host name, such as ns1.example.net", n)
+	}
+	if err := checkHostName(domainASCII(n), false); err != nil {
+		return fmt.Errorf("nameserver %q is not a host name: %v", n, err)
+	}
+	return nil
 }
 
 // nameserverRange is how many nameservers platform p takes for a domain

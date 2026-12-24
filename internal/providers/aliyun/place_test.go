@@ -24,7 +24,7 @@ func TestMessagesNameTheAccount(t *testing.T) {
 			[]string{"dns", "record", "update", "b.example", "www", "--value", "192.0.2.9", "--ttl", "900"}},
 		{"dry run: would update record/www.b.example/A (192.0.2.1 -> 192.0.2.9) " + b,
 			[]string{"dns", "record", "update", "b.example", "www", "--value", "192.0.2.9", "--dry-run"}},
-		{"nameservers of b.example set to ns1.example.net,ns2.example.net " + b, []string{"domain", "ns", "set", "b.example", "ns1.example.net", "ns2.example.net"}},
+		{"nameservers of b.example are ns1.example.net, ns2.example.net already " + b + "; nothing changed", []string{"domain", "ns", "set", "b.example", "ns1.example.net", "ns2.example.net"}},
 		{"nameservers of b.example " + b, []string{"domain", "ns", "get", "b.example"}},
 		{"stop of n-i-LTAIb requested " + b + ", region cn-shanghai (was Running)", []string{"ecs", "instance", "stop", "n-i-LTAIb"}},
 		{"instance i-LTAIb " + b + ", region cn-shanghai", []string{"ecs", "instance", "get", "n-i-LTAIb"}},
