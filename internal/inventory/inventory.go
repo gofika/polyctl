@@ -841,7 +841,10 @@ type IndexEntry struct {
 	// is not a column of the index: the lists that show it fill it from
 	// the stored resource and the login (app.Runtime.EntryAccounts), and
 	// it is "" everywhere else and when nothing says it.
-	Account    string                `json:"account" yaml:"account"`
+	Account string `json:"account" yaml:"account"`
+	// ExpiresAt is when the registration of a domain ends, as its
+	// registrar writes it; "" for a zone. It is filled like Account.
+	ExpiresAt  string                `json:"expires_at,omitempty" yaml:"expires_at,omitempty"`
 	Type       platform.ResourceType `json:"resource_type" yaml:"resource_type"`
 	ResourceID string                `json:"resource_id" yaml:"resource_id"`
 	UpdatedAt  time.Time             `json:"updated_at" yaml:"updated_at"`

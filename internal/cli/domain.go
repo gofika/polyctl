@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -518,16 +519,17 @@ func entryAccount(e inventory.IndexEntry) string {
 // platform, account) is what the list is read for, so those columns stay
 // whatever the rows share. KIND is there to tell a registered domain from
 // the DNS zone of the same name: it is shown when the list holds both
-// kinds, and leaves without a word in the heading when it holds one. The
+// kinds, and leaves without a word in the heading when it holds one.
+// EXPIRES is the last day of a registration, "-" for a zone. The
 // resource id is a column when two rows differ in nothing else (two hosted
 // zones of one name in an account): it is long, and otherwise tells nothing.
 func indexGrid(entries []inventory.IndexEntry) output.Grid {
-	g := output.Grid{Headers: []string{"DOMAIN", "KIND", output.HeaderProfile, output.HeaderPlatform, "ACCOUNT"},
-		Context: []string{"KIND"}, Said: []string{"KIND"}}
+	g := output.Grid{Headers: []string{"DOMAIN", "KIND", output.HeaderProfile, output.HeaderPlatform, "ACCOUNT", "EXPIRES"},
+		Context: []string{"KIND"}, Said: []string{"KIND"}, Optional: []string{"EXPIRES"}}
 	seen := map[string]bool{}
 	same := false
 	for _, e := range entries {
-		row := []string{e.Domain, string(e.Type), e.Profile, string(e.Platform), entryAccount(e)}
+		row := []string{e.Domain, string(e.Type), e.Profile, string(e.Platform), entryAccount(e), cmp.Or(app.DateOf(e.ExpiresAt), "-")}
 		key := strings.Join(row, "\x00")
 		same = same || seen[key]
 		seen[key] = true
@@ -611,9 +613,10 @@ Spaceship the credential of the login ("token 1a2b3c4d", "key abcd1234").
 ACCOUNT is "-" for an entry stored before polyctl recorded the account:
 run "polyctl domain index" or pass --refresh to read it.
 
-KIND (domain or zone) is a column when the list holds both kinds, and
-RESOURCE ID when one account has two zones of the same name. -o json has
-both always.
+EXPIRES is the day the registration of a domain ends, and is "-" for a
+DNS zone. KIND (domain or zone) is a column when the list holds both
+kinds, and RESOURCE ID when one account has two zones of the same name.
+-o json has them always.
 
 The list is the index as it stands; --refresh fetches it from the
 platforms first. --profile and --platform narrow the list.

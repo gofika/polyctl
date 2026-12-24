@@ -49,7 +49,7 @@ func (rt *Runtime) resourceDetail(cfg *config.Config, r inventory.Resource) stri
 	}
 	_ = r.Decode(&d)
 	parts := []string{strings.ToLower(cmp.Or(d.State, d.Status))}
-	if day := dateOf(cmp.Or(d.ExpiresAt, d.NotAfter, d.ExpireTime)); day != "" {
+	if day := DateOf(cmp.Or(d.ExpiresAt, d.NotAfter, d.ExpireTime)); day != "" {
 		parts = append(parts, "expires "+day)
 	}
 	// The addresses are kept differently by each platform, whose find reads

@@ -681,8 +681,9 @@ func (rt *Runtime) ConfiguredEntries(entries []inventory.IndexEntry) ([]inventor
 }
 
 // EntryAccounts returns entries with the account of the platform that
-// holds each of them (IndexEntry.Account), for the lists that show where a
-// domain is. Nothing is requested: the provider reads it from the metadata
+// holds each of them (IndexEntry.Account), and the day a registered domain
+// expires (IndexEntry.ExpiresAt), for the lists that show where a domain
+// is. Nothing is requested: the provider reads it from the metadata
 // of the login and from the stored zone or domain (platform.OwnerAccounter).
 // An entry stays without an account when its platform cannot name one or
 // its row was stored before the platform recorded it.
@@ -721,6 +722,13 @@ func (rt *Runtime) EntryAccounts(ctx context.Context, entries []inventory.IndexE
 	out := make([]inventory.IndexEntry, len(entries))
 	for i, e := range entries {
 		out[i] = e
+		r := rows[key{e.Platform, e.Profile, e.Type, e.ResourceID}]
+		if e.Type == platform.ResDomain {
+			var d platform.Domain
+			if r.Decode(&d) == nil {
+				out[i].ExpiresAt = d.ExpiresAt
+			}
+		}
 		prov, err := platform.Get(e.Platform)
 		if err != nil {
 			continue
@@ -733,7 +741,6 @@ func (rt *Runtime) EntryAccounts(ctx context.Context, entries []inventory.IndexE
 		if a, err := cfg.Account(e.Profile, e.Platform); err == nil {
 			meta = a.Metadata
 		}
-		r := rows[key{e.Platform, e.Profile, e.Type, e.ResourceID}]
 		out[i].Account = strings.TrimSpace(namer.OwnerAccount(meta, e.Type, e.ResourceID, r.ParentID, r.Data).String())
 	}
 	return out, nil

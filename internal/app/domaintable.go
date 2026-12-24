@@ -17,7 +17,7 @@ func DomainGrid(domains []platform.Domain) output.Grid {
 	g := output.Grid{Headers: []string{"DOMAIN", "STATUS", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}, Empty: "no domains",
 		Optional: []string{"STATUS", "EXPIRES", "AUTORENEW", "LOCKED", "PRIVACY", "NAMESERVERS"}}
 	for _, d := range domains {
-		g.Rows = append(g.Rows, []string{d.Name, d.Status, dateOf(d.ExpiresAt), output.Str(d.AutoRenew), output.Str(d.Locked), output.Str(d.Privacy), strings.Join(d.Nameservers, ",")})
+		g.Rows = append(g.Rows, []string{d.Name, d.Status, DateOf(d.ExpiresAt), output.Str(d.AutoRenew), output.Str(d.Locked), output.Str(d.Privacy), strings.Join(d.Nameservers, ",")})
 	}
 	return g
 }
@@ -58,9 +58,9 @@ func extraLabel(key string) string {
 	return b.String()
 }
 
-// dateOf is the date of a time written as a registrar writes one, "" for
+// DateOf is the date of a time written as a registrar writes one, "" for
 // none.
-func dateOf(s string) string {
+func DateOf(s string) string {
 	if len(s) > 10 {
 		return s[:10]
 	}
@@ -70,7 +70,7 @@ func dateOf(s string) string {
 // AutoRenewNote says that the automatic renewal of d is now on or off, and
 // what that means for the day it expires.
 func AutoRenewNote(d *platform.Domain, on bool, at platform.Target) string {
-	day := dateOf(d.ExpiresAt)
+	day := DateOf(d.ExpiresAt)
 	switch {
 	case on && day != "":
 		return fmt.Sprintf("automatic renewal of %s is on %s: it is renewed before it expires on %s, and the account is charged", d.Name, at.Via(), day)

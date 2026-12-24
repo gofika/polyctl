@@ -992,7 +992,8 @@ func TestDomainListSaysWhereADomainIs(t *testing.T) {
 }
 
 // A name that is a registered domain and a DNS zone of one account is two
-// rows that only the kind tells apart: KIND is a column then.
+// rows that only the kind tells apart: KIND is a column then. The
+// registration says when it ends.
 func TestDomainListShowsKindWhenBothKinds(t *testing.T) {
 	dir, cfgPath := setupMulti(t)
 	ctx := context.Background()
@@ -1001,7 +1002,7 @@ func TestDomainListShowsKindWhenBothKinds(t *testing.T) {
 		app.ZoneResources([]platform.Zone{{ID: "example.org", Name: "example.org"}}), time.Hour)
 	if err == nil {
 		err = db.Replace(ctx, inventory.Set{Platform: fakePlatform2, Profile: "b", Type: platform.ResDomain},
-			app.DomainResources([]platform.Domain{{Name: "example.org"}}), time.Hour)
+			app.DomainResources([]platform.Domain{{Name: "example.org", ExpiresAt: "2027-03-09T10:00:00Z"}}), time.Hour)
 	}
 	db.Close()
 	if err != nil {
@@ -1009,11 +1010,16 @@ func TestDomainListShowsKindWhenBothKinds(t *testing.T) {
 	}
 	stdout, stderr, err := run(t, cfgPath, "domain", "list")
 	want := "" +
-		"DOMAIN       KIND    PROFILE  PLATFORM  ACCOUNT\n" +
-		"example.org  domain  b        godaddy   acct-b\n" +
-		"example.org  zone    b        godaddy   acct-b\n"
+		"DOMAIN       KIND    PROFILE  PLATFORM  ACCOUNT  EXPIRES\n" +
+		"example.org  domain  b        godaddy   acct-b   2027-03-09\n" +
+		"example.org  zone    b        godaddy   acct-b   -\n"
 	if err != nil || stdout != want || stderr != "2 entries in the domain index\n" {
 		t.Errorf("domain list = %v\n%s%s", err, stdout, stderr)
+	}
+	// json has the time as the registrar writes it, and nothing for a zone.
+	stdout, _, err = run(t, cfgPath, "domain", "list", "-o", "json")
+	if err != nil || strings.Count(stdout, `"expires_at"`) != 1 || !strings.Contains(stdout, `"expires_at": "2027-03-09T10:00:00Z"`) {
+		t.Errorf("domain list -o json = %v\n%s", err, stdout)
 	}
 }
 
