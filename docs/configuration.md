@@ -135,11 +135,11 @@ defaults:                         # defaults.<platform>.<key>
     tags: { team: ops }
     rds:                          # aws rds instance create
       default_class: db.t3.micro  # --class (built-in db.m5.large)
-      default_major: "8.0"        # --major (built-in 8.0)
+      default_major: "8.4"        # --major (built-in 8.4)
       default_storage_type: gp3   # --storage-type (built-in gp3)
       subnet_group: default       # --subnet-group
       security_group_ids: [sg-0123456789abcdef0]   # --security-group
-      parameter_group: default.mysql8.0            # --parameter-group
+      parameter_group: default.mysql8.4            # --parameter-group
       default_tags: { backup: daily }              # added to Name=<id> and defaults.aws.tags
     acm:
       default_key_algorithm: EC_secp384r1          # aws acm certificate request --key-algorithm

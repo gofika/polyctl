@@ -27,7 +27,7 @@ import (
 // flags override them.
 const (
 	rdsDefaultClass       = "db.m5.large"
-	rdsDefaultMajor       = "8.0"
+	rdsDefaultMajor       = "8.4"
 	rdsDefaultStorageType = "gp3"
 	rdsDefaultMaxSize     = 1000
 	rdsDefaultRetention   = 7
@@ -36,6 +36,23 @@ const (
 	rdsDefaultMasterUser  = "admin"
 	rdsEngineMySQL        = "mysql"
 )
+
+// rdsStandardSupportEnd holds the MySQL major versions RDS runs under
+// Extended Support, with the last day of their standard support (the release
+// calendar of the RDS User Guide, 2026-12-25): AWS bills them by the
+// vCPU-hour on top of the instance.
+var rdsStandardSupportEnd = map[string]string{"5.7": "2024-02-29", "8.0": "2026-07-31"}
+
+// extendedSupportNote says what choosing a version under Extended Support
+// costs, "" for any other version.
+func extendedSupportNote(version string) string {
+	for major, end := range rdsStandardSupportEnd {
+		if version == major || strings.HasPrefix(version, major+".") {
+			return fmt.Sprintf("note: the standard support of MySQL %s on RDS ended on %s; AWS bills RDS Extended Support for it by the vCPU-hour (--major %s has no such charge)", major, end, rdsDefaultMajor)
+		}
+	}
+	return ""
+}
 
 // Default timeouts of the RDS waits.
 const (
@@ -842,7 +859,7 @@ print its endpoint.`,
   a password  for the master user, from --password-stdin or from
               --password-env <VAR>; it is never an argument`,
 			`What you get without other flags:
-  the newest MySQL 8.0 on a db.m5.large, gp3 storage that grows up to
+  the newest MySQL 8.4 on a db.m5.large, gp3 storage that grows up to
   1000 GB, 7 days of backups, the master user admin, no public address.
   defaults.aws.rds in config.yaml changes these defaults.`,
 			`On a terminal:
@@ -990,6 +1007,9 @@ the wait runs out of time, the instance is kept.`),
 				}
 				rt.Infof("using MySQL version %s", version)
 			}
+			if note := extendedSupportNote(version); note != "" {
+				rt.Infof("%s", note)
+			}
 			if _, err := c.describeDB(ctx, region, id); err == nil {
 				return fmt.Errorf("RDS instance %s already exists in %s (create never changes an existing instance)", id, c.at(profile, region))
 			} else if !errors.Is(err, platform.ErrNotFound) {
@@ -1055,7 +1075,7 @@ the wait runs out of time, the instance is kept.`),
 	f.BoolVar(&passwordStdin, "password-stdin", false, "read the master password from stdin")
 	f.StringVar(&passwordEnv, "password-env", "", "read the master password from this environment variable, <VAR>")
 	f.StringVar(&engine, "engine", rdsEngineMySQL, "database engine; only mysql can be created")
-	f.StringVar(&version, "engine-version", "latest", "engine version such as 8.0.36, or latest: the newest of --major")
+	f.StringVar(&version, "engine-version", "latest", "engine version such as 8.4.13, or latest: the newest of --major")
 	f.StringVar(&major, "major", rdsDefaultMajor, "major version that latest picks from, X.Y")
 	f.StringVar(&class, "class", "", "instance class (default: defaults.aws.rds.default_class, else "+rdsDefaultClass+")")
 	f.StringVar(&user, "master-user", rdsDefaultMasterUser, "name of the master user")

@@ -241,7 +241,7 @@ func TestRDSCreate(t *testing.T) {
 	}
 	var res createResult
 	h.jsonOut(&res)
-	if res.ID != "db-test-01" || res.Endpoint != "db-test-01.abc123.ap-east-1.rds.amazonaws.com" || res.Port != 3306 || res.EngineVersion != "8.0.46" || res.Status != dbAvailable {
+	if res.ID != "db-test-01" || res.Endpoint != "db-test-01.abc123.ap-east-1.rds.amazonaws.com" || res.Port != 3306 || res.EngineVersion != "8.4.13" || res.Status != dbAvailable {
 		t.Errorf("result = %+v", res)
 	}
 	r := h.rds()
@@ -254,7 +254,7 @@ func TestRDSCreate(t *testing.T) {
 		tags[awssdk.ToString(tg.Key)] = awssdk.ToString(tg.Value)
 	}
 	if awssdk.ToString(in.DBInstanceIdentifier) != "db-test-01" || awssdk.ToString(in.DBInstanceClass) != "db.t3.micro" || awssdk.ToString(in.Engine) != "mysql" ||
-		awssdk.ToString(in.EngineVersion) != "8.0.46" || awssdk.ToString(in.MasterUsername) != "admin" || awssdk.ToString(in.MasterUserPassword) != "s3cret-pass" ||
+		awssdk.ToString(in.EngineVersion) != "8.4.13" || awssdk.ToString(in.MasterUsername) != "admin" || awssdk.ToString(in.MasterUserPassword) != "s3cret-pass" ||
 		awssdk.ToInt32(in.AllocatedStorage) != 50 || awssdk.ToInt32(in.MaxAllocatedStorage) != 1000 || awssdk.ToString(in.StorageType) != "gp3" ||
 		awssdk.ToString(in.DBSubnetGroupName) != "grp" || len(in.VpcSecurityGroupIds) != 1 || in.VpcSecurityGroupIds[0] != "sg-0123" || in.DBParameterGroupName != nil ||
 		awssdk.ToString(in.AvailabilityZone) != "ap-east-1a" || awssdk.ToBool(in.PubliclyAccessible) || awssdk.ToInt32(in.BackupRetentionPeriod) != 7 ||
@@ -268,7 +268,7 @@ func TestRDSCreate(t *testing.T) {
 	if len(clk.slept) == 0 || clk.slept[0] != dbCreatePoll {
 		t.Errorf("slept = %v", clk.slept)
 	}
-	if !strings.Contains(h.stderr.String(), "using MySQL version 8.0.46") {
+	if !strings.Contains(h.stderr.String(), "using MySQL version 8.4.13") {
 		t.Errorf("stderr = %s", h.stderr.String())
 	}
 	// The password is nowhere but in the request.
@@ -301,8 +301,12 @@ func TestRDSCreate(t *testing.T) {
 	if out := h.stdout.String(); out != "RDS_ENDPOINT=db-test-02.abc123.ap-east-1.rds.amazonaws.com\nRDS_PORT=3306\n" {
 		t.Errorf("table = %q", out)
 	}
+	// A version under Extended Support is said to cost more.
+	if n := strings.Count(h.stderr.String(), "note: the standard support of MySQL 8.0 on RDS ended on 2026-07-31"); n != 1 {
+		t.Errorf("the Extended Support note is said %d time(s): %s", n, h.stderr.String())
+	}
 	// A given version is sent as it is, without asking for the versions.
-	if r.count("DescribeDBEngineVersions(8.0)") != 2 || awssdk.ToString(r.creates[1].EngineVersion) != "8.0.36" {
+	if r.count("DescribeDBEngineVersions(8.4)") != 2 || awssdk.ToString(r.creates[1].EngineVersion) != "8.0.36" {
 		t.Errorf("explicit version: %v", r.calls)
 	}
 }
@@ -382,7 +386,7 @@ func TestRDSCreateDryRun(t *testing.T) {
 	}
 	rep := h.report()
 	if !rep.DryRun || len(rep.Changes) != 2 || rep.Changes[0].Action != platform.WouldCreate ||
-		rep.Changes[0].Detail != "mysql 8.0.46 db.m5.large 50GB gp3 az=ap-east-1a" || rep.Changes[0].Attrs["endpoint"] != platform.Pending ||
+		rep.Changes[0].Detail != "mysql 8.4.13 db.m5.large 50GB gp3 az=ap-east-1a" || rep.Changes[0].Attrs["endpoint"] != platform.Pending ||
 		rep.Changes[1].Resource != "db-instance/db-x/wait" || rep.Changes[1].Action != platform.Skipped {
 		t.Errorf("report = %+v", rep)
 	}
@@ -805,5 +809,13 @@ func TestWaitDBTransientErrors(t *testing.T) {
 	r.errOnce = map[string][]error{"DescribeDBInstances": {flaky, flaky, flaky}}
 	if _, err := c.waitDB(context.Background(), w); err == nil || !strings.Contains(err.Error(), "rate exceeded") {
 		t.Errorf("three transient errors = %v", err)
+	}
+}
+
+func TestExtendedSupportNote(t *testing.T) {
+	for version, want := range map[string]bool{"8.0.46": true, "8.0": true, "5.7.44-rds.20260902": true, "8.4.13": false, "9.7.4": false, "8.01": false} {
+		if got := extendedSupportNote(version) != ""; got != want {
+			t.Errorf("extendedSupportNote(%s) said: %v, want %v", version, got, want)
+		}
 	}
 }

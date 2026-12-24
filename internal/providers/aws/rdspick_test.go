@@ -105,7 +105,7 @@ func TestRDSCreateEnsureAsks(t *testing.T) {
 	h.ec2.mu.Lock()
 	h.ec2.rds.orderable = []rdstypes.OrderableDBInstanceOption{orderable("db.t3.micro", "gp3", "ap-east-1b")}
 	h.ec2.mu.Unlock()
-	h.rds().versions = versions("8.0.46")
+	h.rds().versions = versions("8.4.13")
 	h.rt.Stdin = strings.NewReader("short\nlong-password\nlong-password\n")
 	p := prompttest.New(t, "db-a", "db-new", "10", "30", "ap-east-1b")
 	h.rt.Picker = p
