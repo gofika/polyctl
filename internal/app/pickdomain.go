@@ -149,8 +149,10 @@ func (rt *Runtime) PickDomain(ctx context.Context, p DomainPick) (string, error)
 	}
 	if len(opts) == 0 {
 		hint := " (run `polyctl domain index`)"
-		if rt.Flags.Profile != "" || only != "" {
+		if refs, err := rt.AccountsFor(dueKinds...); rt.Flags.Profile != "" || only != "" {
 			hint = " matching --profile / --platform"
+		} else if err == nil && len(refs) == 0 {
+			hint = ": no account that holds domains is logged in (run `polyctl auth login`)"
 		}
 		if p.Required {
 			c.Empty = UsageErrf("%s is required, and there is no %s to choose from%s", p.Arg, what, hint)

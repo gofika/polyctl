@@ -180,13 +180,16 @@ type FindQuery struct {
 // script (an AWS Name tag, an Alibaba Cloud instance name), so only what
 // no name can be is ErrInvalidInput: an empty string, a control character,
 // more than 256 characters, and an address written in a form find does not
-// take (a prefix, an address with a port, a URL), which is a mistyped
-// address and not a name.
+// take (a prefix, an address with a port), which is a mistyped address and
+// not a name. Of a URL it is the host.
 func ParseFindQuery(s string) (FindQuery, error) {
 	raw := s
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return FindQuery{}, fmt.Errorf("%w: the query is empty: pass an IP address, a DNS name, or the name or id of a resource", ErrInvalidInput)
+	}
+	if strings.Contains(s, "://") {
+		s = DomainArg(s)
 	}
 	if a, ok := CanonicalAddr(s); ok {
 		return FindQuery{Raw: raw, Kind: FindIP, Value: a.String(), Addr: a}, nil
@@ -210,9 +213,6 @@ func ParseFindQuery(s string) (FindQuery, error) {
 	}
 	if ap, err := netip.ParseAddrPort(s); err == nil {
 		return FindQuery{}, fmt.Errorf("%w: %q is an address with a port: pass the address alone, %s", ErrInvalidInput, raw, ap.Addr().WithZone("").Unmap())
-	}
-	if strings.Contains(s, "://") {
-		return FindQuery{}, fmt.Errorf("%w: %q is a URL: pass its host name or its address alone", ErrInvalidInput, raw)
 	}
 	return FindQuery{Raw: raw, Kind: FindName, Value: s, Name: s}, nil
 }

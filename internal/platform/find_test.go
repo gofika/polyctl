@@ -45,7 +45,10 @@ func TestParseFindQuery(t *testing.T) {
 		{in: "2001:db8::/32", bad: true},
 		{in: "10.0.0.1:80", bad: true},
 		{in: "[2001:db8::1]:443", bad: true},
-		{in: "https://example.com/x", bad: true},
+		{in: "https://[2001:db8::1]:8443/", bad: true},
+		// Of a URL it is the host.
+		{in: "https://www.example.com:8443/x", kind: "dns", value: "www.example.com"},
+		{in: "http://203.0.113.10/", kind: "ip", value: "203.0.113.10"},
 	} {
 		q, err := ParseFindQuery(tc.in)
 		if tc.bad {

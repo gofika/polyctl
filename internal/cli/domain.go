@@ -163,7 +163,7 @@ Details: docs/commands.md#domains`,
 				for _, e := range errs {
 					rt.Verbosef("%v", e)
 				}
-				return fmt.Errorf("%w: %q is neither a registered domain nor a DNS zone in any profile; run `polyctl domain index` or retry with --refresh", app.ErrDomainUnknown, info.Domain)
+				return fmt.Errorf("%w: %q is neither a registered domain nor a DNS zone in any profile; run `polyctl domain index` or retry with --refresh%s", app.ErrDomainUnknown, info.Domain, rt.MissHint(cmd.Context(), info.Domain))
 			}
 			for _, e := range errs {
 				rt.Infof("note: %s", e.Error())
@@ -394,10 +394,10 @@ Details: docs/commands.md#domains`,
 			if err != nil {
 				return err
 			}
-			cands := platform.Candidates(args[0])
-			if len(cands) == 0 {
-				return usageErr("invalid domain %q", args[0])
+			if err := platform.CheckDomain(args[0]); err != nil {
+				return usageErr("%v", err)
 			}
+			cands := platform.Candidates(args[0])
 			lookup := func() ([]inventory.IndexEntry, error) {
 				entries, err := db.LookupDomain(cmd.Context(), cands, "")
 				if err == nil {
@@ -457,9 +457,9 @@ Details: docs/commands.md#domains`,
 					return err
 				}
 				if filtered {
-					return fmt.Errorf("%w: %q has no owner matching --profile / --platform", app.ErrDomainUnknown, args[0])
+					return fmt.Errorf("%w: %q has no owner matching --profile / --platform%s", app.ErrDomainUnknown, args[0], rt.MissHint(cmd.Context(), args[0]))
 				}
-				return fmt.Errorf("%w: %q; run `polyctl domain index` or retry with --refresh", app.ErrDomainUnknown, args[0])
+				return fmt.Errorf("%w: %q; run `polyctl domain index` or retry with --refresh%s", app.ErrDomainUnknown, args[0], rt.MissHint(cmd.Context(), args[0]))
 			}
 			if entries, err = rt.EntryAccounts(cmd.Context(), entries); err != nil {
 				return err

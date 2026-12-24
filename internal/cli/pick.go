@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -27,6 +28,26 @@ func domainArgs(cmd *cobra.Command, rt *app.Runtime, args []string, p app.Domain
 		return nil, err
 	}
 	return []string{d}, nil
+}
+
+// readDomainArgs reads the <domain> and <zone> arguments of cmd from the
+// forms they are at hand in, such as the address of a page
+// (platform.DomainArg), before the command sees them, and says what it read.
+// Cobra hands args to the command itself.
+func readDomainArgs(rt *app.Runtime, cmd *cobra.Command, args []string) {
+	for i, word := range strings.Fields(cmd.Use)[1:] {
+		word = strings.Trim(word, "([])")
+		if i >= len(args) {
+			return
+		}
+		if word != "<domain>" && word != "<zone>" {
+			continue
+		}
+		if d := platform.DomainArg(args[i]); d != args[i] {
+			rt.Infof("note: %q is read as %s", args[i], d)
+			args[i] = d
+		}
+	}
 }
 
 // zoneKinds and domainKinds are the index entries the pickers offer.

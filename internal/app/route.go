@@ -93,7 +93,8 @@ var ErrDomainUnknown = errors.New("domain not found in local index")
 // longest matching domain in the index wins. Index rows of accounts that are
 // no longer in the config (kept by `auth logout --keep-inventory`, or left by
 // a hand edit) take no part. If several accounts (or several resources of
-// one account) own the same best match, an AmbiguousError is returned.
+// one account) own the same best match, an AmbiguousError is returned; a
+// zone that several logins of one account see is one owner (onePlace).
 // With --refresh the candidate accounts are indexed before the lookup, once
 // per run and kind. Without it, the candidate accounts whose set of kind
 // was marked due (see IndexDue) are indexed before the lookup, once per run;
@@ -102,11 +103,11 @@ var ErrDomainUnknown = errors.New("domain not found in local index")
 // again by a lookup. A miss while a candidate could not be asked is the error
 // of that account, not "unknown domain".
 func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platform.ResourceType) (*Target, error) {
+	if err := platform.CheckDomain(domain); err != nil {
+		return nil, UsageErrf("%v", err)
+	}
 	domain = platform.NormalizeDomain(domain)
 	cands := platform.Candidates(domain)
-	if len(cands) == 0 {
-		return nil, fmt.Errorf("invalid domain %q", domain)
-	}
 	db, err := rt.DB()
 	if err != nil {
 		return nil, err
@@ -152,6 +153,7 @@ func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platfo
 				owners = append(owners, e)
 			}
 		}
+		owners = rt.onePlace(ctx, owners)
 		if len(owners) > 1 {
 			rows := make([]inventory.Resource, len(owners))
 			wheres := make([]platform.Target, len(owners))
@@ -285,6 +287,40 @@ func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platfo
 	return nil, rt.missed(ctx, domain, kind, profiles)
 }
 
+// onePlace keeps one entry of each zone or registered domain that several
+// logins see: two profiles logged in to the same account of a platform hold
+// the same zone, by its id, and it does not matter which of them writes. The
+// first one in the order of the index stays. Logins whose account polyctl
+// does not know are never taken for one: a domain name is the id of a
+// registered domain, and says nothing about who holds it.
+func (rt *Runtime) onePlace(ctx context.Context, owners []inventory.IndexEntry) []inventory.IndexEntry {
+	if len(owners) < 2 {
+		return owners
+	}
+	type place struct {
+		platform platform.ID
+		id       string
+		project  string
+		account  string
+	}
+	seen := map[place]bool{}
+	var out []inventory.IndexEntry
+	for _, o := range owners {
+		w := rt.LocateEntry(ctx, o)
+		if w.Project == "" && w.Account == "" {
+			out = append(out, o)
+			continue
+		}
+		p := place{o.Platform, o.ResourceID, w.Project, w.Account}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, o)
+	}
+	return out
+}
+
 // ErrNoAccount is part of the error of a lookup that had no account to look
 // into.
 var ErrNoAccount = errors.New("no account")
@@ -329,8 +365,11 @@ func (rt *Runtime) missed(ctx context.Context, domain string, kind platform.Reso
 		return IndexFailure(ctx, string(kind)+"s", errs, len(profiles))
 	case len(errs) > 0:
 		return fmt.Errorf("cannot tell whether %q is a %s of an account: %w", domain, kind, IndexFailure(ctx, string(kind)+"s", errs, len(profiles)))
+	}
+	hint := rt.MissHint(ctx, domain, kind)
+	switch {
 	case rt.Flags.Offline:
-		err := fmt.Errorf("%w: %q (%s); run `polyctl domain index` when online", ErrDomainUnknown, domain, kind)
+		err := fmt.Errorf("%w: %q (%s); run `polyctl domain index` when online%s", ErrDomainUnknown, domain, kind, hint)
 		if never, serr := rt.neverIndexed(ctx, kind, profiles); serr != nil {
 			return serr
 		} else if len(never) > 0 {
@@ -338,13 +377,13 @@ func (rt *Runtime) missed(ctx context.Context, domain string, kind platform.Reso
 		}
 		return err
 	case asked < len(profiles):
-		return fmt.Errorf("%w: %q (%s); run `polyctl domain index` or retry with --refresh", ErrDomainUnknown, domain, kind)
+		return fmt.Errorf("%w: %q (%s); run `polyctl domain index` or retry with --refresh%s", ErrDomainUnknown, domain, kind, hint)
 	}
 	where := "any configured account"
 	if selected {
 		where = "the accounts selected by --profile / --platform"
 	}
-	return fmt.Errorf("%w: %q is not a %s in %s", ErrDomainUnknown, domain, kind, where)
+	return fmt.Errorf("%w: %q is not a %s in %s%s", ErrDomainUnknown, domain, kind, where, hint)
 }
 
 // refreshIndex indexes kind in profiles for --refresh, once per run: a

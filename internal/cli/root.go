@@ -389,6 +389,7 @@ Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 			if err := rt.Init(); err != nil {
 				return err
 			}
+			readDomainArgs(rt, cmd, args)
 			// A flag given without its value is asked for (BareFlags).
 			return rt.AskBareFlags(cmd.Context(), cmd, args)
 		},

@@ -443,7 +443,6 @@ func TestFindUsage(t *testing.T) {
 		{"find", strings.Repeat("a", 257)},
 		{"find", "10.0.0.0/24"},
 		{"find", "10.0.0.1:80"},
-		{"find", "https://example.com/x"},
 		{"find", "10.0.0.1", "--refresh", "--offline"},
 		{"find", "10.0.0.1", "--detail", "--offline"},
 		{"find", "10.0.0.1", "--platform", "nope"},

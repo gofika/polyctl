@@ -205,3 +205,56 @@ func TestCheckNameservers(t *testing.T) {
 		}
 	}
 }
+
+func TestDomainArg(t *testing.T) {
+	for in, want := range map[string]string{
+		"example.com":                           "example.com",
+		" Example.com. ":                        " Example.com. ", // for NormalizeDomain
+		"https://www.example.com":               "www.example.com",
+		"https://www.example.com:8443/a?b=c#d":  "www.example.com",
+		"http://alice:pw@example.com/":          "example.com",
+		"https://example.com?next=/a":           "example.com",
+		"example.com/path":                      "example.com",
+		"example.com:443":                       "example.com",
+		"ｅｘａｍｐｌｅ．ｃｏｍ":                           "example.com",
+		"example。com":                           "example.com",
+		"bücher.example":                        "xn--bcher-kva.example",
+		"_acme-challenge.bücher.example":        "_acme-challenge.xn--bcher-kva.example",
+		"*.example.com":                         "*.example.com",
+		"0123456789abcdef0123456789abcdef":      "0123456789abcdef0123456789abcdef",
+		"2001:db8::1":                           "2001:db8::1",
+		"projects/acme-prod/managedZones/a.com": "projects/acme-prod/managedZones/a.com",
+		"":                                      "",
+	} {
+		if got := platform.DomainArg(in); got != want {
+			t.Errorf("DomainArg(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestCheckDomain(t *testing.T) {
+	for _, ok := range []string{"example.com", "Example.COM.", "_dmarc.example.com", "*.example.com", "bücher.example"} {
+		if err := platform.CheckDomain(ok); err != nil {
+			t.Errorf("CheckDomain(%q) = %v", ok, err)
+		}
+	}
+	for in, want := range map[string]string{
+		"":             "give the whole name",
+		"example":      "give the whole name",
+		"203.0.113.10": "polyctl find 203.0.113.10",
+		"2001:db8::1":  "polyctl find 2001:db8::1",
+		"a b.com":      "invalid domain",
+		"a..com":       "empty label",
+	} {
+		if err := platform.CheckDomain(in); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("CheckDomain(%q) = %v, want %q", in, err, want)
+		}
+	}
+}
+
+func TestCandidatesOfAnInternationalizedName(t *testing.T) {
+	want := []string{"www.xn--bcher-kva.example", "www.bücher.example", "xn--bcher-kva.example", "bücher.example"}
+	if got := platform.Candidates("www.xn--bcher-kva.example"); !reflect.DeepEqual(got, want) {
+		t.Errorf("Candidates = %q, want %q", got, want)
+	}
+}

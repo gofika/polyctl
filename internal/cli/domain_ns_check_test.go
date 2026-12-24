@@ -263,8 +263,6 @@ func TestDomainNSCheckUsage(t *testing.T) {
 		"localhost":     {"localhost", "--resolver", srv.Addr},
 		"ip":            {"1.2.3.4", "--resolver", srv.Addr},
 		"bare suffix":   {"co.uk", "--resolver", srv.Addr},
-		"url":           {"https://example.com", "--resolver", srv.Addr},
-		"with port":     {"example.com:443", "--resolver", srv.Addr},
 		"bad resolver":  {"example.com", "--resolver", "dns.google"},
 		"zero timeout":  {"example.com", "--resolver", srv.Addr, "--timeout", "0s"},
 		"no domain":     {},
@@ -275,6 +273,11 @@ func TestDomainNSCheckUsage(t *testing.T) {
 	for name, args := range cases {
 		if _, _, err := run(t, cfgPath, append([]string{"domain", "ns", "check"}, args...)...); ExitCodeFor(err) != ExitUsage {
 			t.Errorf("%s: %v, want a usage error", name, err)
+		}
+	}
+	for _, d := range []string{"https://example.com/a", "example.com:443"} {
+		if _, stderr, err := run(t, cfgPath, "domain", "ns", "check", d, "--resolver", srv.Addr); err != nil || !strings.Contains(stderr, "is read as example.com") {
+			t.Errorf("%s: %q, %v", d, stderr, err)
 		}
 	}
 	if _, _, err := run(t, cfgPath, "domain", "ns", "check", "example.com", "--offline"); ExitCodeFor(err) != ExitOffline {
