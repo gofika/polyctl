@@ -48,7 +48,7 @@ All state lives in one directory, `~/.config/polyctl/` by default (created with 
 | `-y, --yes` | Confirm the commands listed in [Confirmations](interactive.md#confirmations), the interactive `auth logout` and the removal in `auth manage`. Required for them in the non-interactive flow (otherwise exit code 2). It confirms, it does not fill in missing arguments. |
 | `--dry-run` | Write commands print a change report (`would create` / `would update` / `would delete`), write nothing and exit 0. Reads still happen; nothing is asked and `--yes` is not needed. Read-only commands ignore it. `auth login`, `auth logout`, `auth rename`, and `auth manage` refuse it (exit code 2). |
 | `--non-interactive` | Never ask, choose or confirm, also on a terminal. Missing arguments and unconfirmed actions are usage errors (exit code 2) naming what to pass. Overrides `POLYCTL_NON_INTERACTIVE`; `--non-interactive=false` keeps a terminal interactive. With `--yes`, destructive actions proceed without a question. See [Interactive use](interactive.md). |
-| `--version` | Print the build version. |
+| `--version` | Print the build version, as `polyctl version` does. |
 
 Precedence for every setting: **flag > environment variable > `config.yaml` > built-in default**. A command is only interactive when stdin and stderr are terminals.
 

@@ -87,9 +87,9 @@ func nothingToDo(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", errNothingToDo, fmt.Sprintf(format, args...))
 }
 
-// asksNothing reports whether cmd is help or shell completion (cobra's
-// help, completion, __complete and __completeNoDesc commands, or anything
-// below them). They never ask a question, so an invalid
+// asksNothing reports whether cmd is help, version or shell completion
+// (cobra's help, completion, __complete and __completeNoDesc commands, or
+// anything below them). They never ask a question, so an invalid
 // POLYCTL_NON_INTERACTIVE value does not concern them and must not break them.
 func asksNothing(cmd *cobra.Command) bool {
 	for c := cmd; c != nil && c.HasParent(); c = c.Parent() {
@@ -97,7 +97,7 @@ func asksNothing(cmd *cobra.Command) bool {
 			continue
 		}
 		switch c.Name() {
-		case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+		case "help", "version", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
 			return true
 		}
 	}
@@ -258,6 +258,24 @@ func completeList(candidates func() []string) func(*cobra.Command, []string, str
 			}
 		}
 		return out, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+	}
+}
+
+// newVersionCmd is --version as a command, which is what many tools have.
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the version of polyctl",
+		Long: `Print the version of polyctl, as "polyctl --version" does.
+
+Details: docs/configuration.md#environment-variables-and-global-flags`,
+		Example: `  polyctl version`,
+		GroupID: "core",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "polyctl version %s\n", Version)
+			return err
+		},
 	}
 }
 
@@ -439,7 +457,7 @@ Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 	root.AddCommand(platformCommands(rt)...)
 	// The completion command is polyctl's own (newCompletionCmd).
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(newCompletionCmd())
+	root.AddCommand(newCompletionCmd(), newVersionCmd())
 	root.SetHelpCommand(newHelpCmd(root))
 	// A group is runnable only to have its arguments validated: its usage
 	// shows the subcommand form alone, not a line of its own.
