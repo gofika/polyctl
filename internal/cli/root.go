@@ -281,6 +281,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	httpx.UserAgent = "polyctl/" + Version
 	rt := app.New(app.Flags{}, stdin, stdout, stderr)
+	rt.Context = ctx
 	root := NewRoot(rt)
 	root.SetArgs(rt.BareFlags(root, args))
 	root.SetIn(stdin)

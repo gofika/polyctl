@@ -1,7 +1,9 @@
 package prompt
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"regexp"
@@ -85,6 +87,14 @@ func NewPicker(in io.Reader, errw io.Writer) Picker {
 	return &terminalPicker{in: in, out: errw, dropTypeAhead: IsTerminal(in)}
 }
 
+// NewPickerContext is NewPicker for prompts that end with ErrAborted once
+// ctx is done (the command was interrupted).
+func NewPickerContext(ctx context.Context, in io.Reader, errw io.Writer) Picker {
+	p := NewPicker(in, errw).(*terminalPicker)
+	p.done = ctx.Done()
+	return p
+}
+
 type terminalPicker struct {
 	in  io.Reader
 	out io.Writer
@@ -92,6 +102,27 @@ type terminalPicker struct {
 	// screen are not answers to it. Only a terminal has such input to drop;
 	// a pipe keeps every byte.
 	dropTypeAhead bool
+	// done is closed when the command was interrupted (nil: never).
+	done <-chan struct{}
+}
+
+// runForm runs the form of a prompt. In raw mode the form ends by itself when
+// the program is interrupted. On a terminal that cannot draw (TERM=dumb) the
+// form reads whole lines and would wait for the next one: that read is left
+// behind, and nothing uses it.
+func (p *terminalPicker) runForm(form *huh.Form) error {
+	if os.Getenv("TERM") != "dumb" {
+		return form.Run()
+	}
+	ch := make(chan error, 1)
+	go func() { ch <- form.Run() }()
+	select {
+	case err := <-ch:
+		return err
+	case <-p.done:
+		fmt.Fprintln(p.out)
+		return ErrAborted
+	}
 }
 
 // drawGate tells when a prompt is on screen. The program draws a frame some
@@ -562,7 +593,7 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 		})).
 		WithInput(p.in).
 		WithOutput(out)
-	err := mapAbort(form.Run())
+	err := mapAbort(p.runForm(form))
 	if viaShortcut {
 		return shortcut, nil
 	}

@@ -121,6 +121,9 @@ type Runtime struct {
 	format    output.Format
 	warned    bool
 	configDir string
+	// Context is the context of the command: its questions end when it is
+	// interrupted (nil: they do not).
+	Context context.Context
 	// toldUnknownKeys says the unknown keys of config.yaml were told.
 	toldUnknownKeys bool
 	// staleSince is when the oldest expired data an --offline run read was
@@ -341,6 +344,9 @@ func (rt *Runtime) Pick() prompt.Picker {
 	}
 	if rt.Picker != nil {
 		return rt.Picker
+	}
+	if rt.Context != nil {
+		return prompt.NewPickerContext(rt.Context, rt.Stdin, rt.Stderr)
 	}
 	return prompt.NewPicker(rt.Stdin, rt.Stderr)
 }

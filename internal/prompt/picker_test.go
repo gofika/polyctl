@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -693,5 +694,29 @@ func TestFieldError(t *testing.T) {
 	}
 	if err := fieldError(nil); err != nil {
 		t.Errorf("fieldError(nil) = %v", err)
+	}
+}
+
+// On a terminal that cannot draw, an interrupted command does not wait for
+// the line of a question nobody will answer.
+func TestInterruptEndsAPlainPrompt(t *testing.T) {
+	t.Setenv("TERM", "dumb")
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := NewPickerContext(ctx, pr, &syncBuffer{}).Confirm("Delete it?", false)
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrAborted) {
+			t.Errorf("err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the prompt still waits")
 	}
 }
