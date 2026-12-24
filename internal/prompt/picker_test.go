@@ -808,7 +808,10 @@ func TestPickerOpenOption(t *testing.T) {
 		// Corrected, applied with Esc, cleared with the next one.
 		{[]string{"blox", "\x7f", "g", keyEsc, keyEnter}, "other", "blog"},
 		{[]string{"blog", keyEsc, keyEsc, keyDown, keyDown, keyDown, keyEnter}, "other", ""},
-		{[]string{"www", keyEsc, keyEsc, "another", keyEnter}, "other", "another"},
+		{[]string{"www", keyEsc, keyEsc, "other", keyEnter}, "other", "other"},
+		// Typed to find the entry itself.
+		{[]string{"Anoth", keyEnter}, "other", ""},
+		{[]string{"another x", keyEnter}, "other", "another x"},
 	} {
 		typed := ""
 		got, err := drive(t, tc.keys, func(p Picker) (string, error) {

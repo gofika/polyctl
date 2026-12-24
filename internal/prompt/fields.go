@@ -33,8 +33,22 @@ func newOpenSelect(title string, opts []Option, options []huh.Option[string], va
 	return s
 }
 
-// text is what is typed in the filter input, or applied from it.
-func (s *openSelect) text() string { return strings.TrimSpace(s.typed.Value()) }
+// text is what is typed in the filter input, or applied from it, as a value
+// the list does not have: "" when it is the beginning of the label of an
+// open option, typed to find that option ("anoth" for "Another name...").
+// Fewer than three letters are a value, such as the name "a" of a record.
+func (s *openSelect) text() string {
+	text := strings.TrimSpace(s.typed.Value())
+	if len(text) < 3 {
+		return text
+	}
+	for _, label := range s.open {
+		if strings.HasPrefix(strings.ToLower(label), strings.ToLower(text)) {
+			return ""
+		}
+	}
+	return text
+}
 
 // isOpen reports whether value is the one of an open option.
 func (s *openSelect) isOpen(value string) bool {
@@ -48,7 +62,7 @@ func (s *openSelect) isOpen(value string) bool {
 
 func (s *openSelect) relabel() {
 	for i, label := range s.open {
-		if s.typed.Value() != "" {
+		if s.text() != "" {
 			label = strings.TrimSuffix(label, "...") + ": " + s.typed.Value()
 		}
 		s.options[i].Key = label
