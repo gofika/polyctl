@@ -108,7 +108,8 @@ func TestLoginKeysSources(t *testing.T) {
 	if err != nil || seen.AccessKeyID != "AKIASET" || seen.SecretAccessKey != "setsecret" || seen.SessionToken != "" {
 		t.Fatalf("--set keys: %v %+v", err, seen)
 	}
-	if res.Secret[secretAccessKeyID] != "AKIASET" || res.Secret[secretSecretAccessKey] != "setsecret" || res.Metadata[metaMethod] != methodKeys {
+	if res.Secret[secretAccessKeyID] != "AKIASET" || res.Secret[secretSecretAccessKey] != "setsecret" || res.Metadata[metaMethod] != methodKeys ||
+		res.Metadata[metaAccountID] != "111122223333" {
 		t.Errorf("--set keys result: %+v", res)
 	}
 	if _, has := res.Secret[secretSessionToken]; has || stderr != "" {

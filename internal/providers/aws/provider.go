@@ -415,11 +415,12 @@ func loginKeys(ctx context.Context, in platform.LoginInput, io *prompt.IO, regio
 	if session != "" {
 		sec[secretSessionToken] = session
 	}
-	return &platform.LoginResult{
-		Secret:   sec,
-		Metadata: map[string]string{metaMethod: methodKeys, metaRegion: region},
-		Label:    identityLabel(id),
-	}, nil
+	// The account tells the login apart from the others in `auth list`.
+	meta := map[string]string{metaMethod: methodKeys, metaRegion: region}
+	if id.Account != "" {
+		meta[metaAccountID] = id.Account
+	}
+	return &platform.LoginResult{Secret: sec, Metadata: meta, Label: identityLabel(id)}, nil
 }
 
 // keysConfig is the configuration of a static access key.
