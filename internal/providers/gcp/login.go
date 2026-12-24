@@ -689,7 +689,7 @@ func verifyHome(ctx context.Context, pio *prompt.IO, ts oauth2.TokenSource, lp l
 	}
 	c.cov.disabled = lp.disabled
 	if n := lp.enabled(); lp.listed && n > 1 {
-		fmt.Fprintf(pio.Err, "%d projects are enabled (everything the credentials see); choose which ones stay enabled with polyctl gcp project enable\n", n)
+		fmt.Fprintf(pio.Err, "%d projects are enabled (everything the credentials see); to leave some out: polyctl gcp project disable\n", n)
 	}
 	return c, nil
 }

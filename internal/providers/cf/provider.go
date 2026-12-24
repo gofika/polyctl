@@ -865,7 +865,7 @@ func chooseAccounts(in platform.LoginInput, pio *prompt.IO, accounts []account, 
 		case enabled == 0:
 			return nil, app.UsageErrf("--set disabled_accounts disables every account the %s sees; a login needs one", what)
 		case enabled > 1:
-			fmt.Fprintf(pio.Err, "%d accounts are enabled (everything the %s sees); choose which ones stay enabled with polyctl cf account enable\n", enabled, what)
+			fmt.Fprintf(pio.Err, "%d accounts are enabled (everything the %s sees); to leave some out: polyctl cf account disable\n", enabled, what)
 		}
 	}
 	return l, nil

@@ -887,7 +887,7 @@ func TestOAuthLoginSeveralAccounts(t *testing.T) {
 	if strings.Contains(stderrText, "Default account") {
 		t.Errorf("a default account is asked: %q", stderrText)
 	}
-	if !strings.Contains(stderrText, "2 accounts are enabled (everything the authorization sees)") || !strings.Contains(stderrText, "polyctl cf account enable") {
+	if !strings.Contains(stderrText, "2 accounts are enabled (everything the authorization sees)") || !strings.Contains(stderrText, "polyctl cf account disable") {
 		t.Errorf("the login does not say what is enabled: %q", stderrText)
 	}
 	if res.Label != "ops@example.com" {

@@ -1297,7 +1297,7 @@ func TestLoginInteractiveAsksNoAccount(t *testing.T) {
 	if strings.Contains(stderr, "Default account") || strings.Contains(stderr, "accounts to work on") {
 		t.Errorf("a question: stderr %q", stderr)
 	}
-	if !strings.Contains(stderr, "2 accounts are enabled (everything the token sees); choose which ones stay enabled with polyctl cf account enable") {
+	if !strings.Contains(stderr, "2 accounts are enabled (everything the token sees); to leave some out: polyctl cf account disable") {
 		t.Errorf("the login does not say what is enabled: %q", stderr)
 	}
 	if res.Label != "ops@example.com" {

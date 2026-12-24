@@ -956,7 +956,7 @@ func TestLoginADC(t *testing.T) {
 		t.Errorf("adc must not store secrets: %v", res.Secret)
 	}
 	if out := errBuf.String(); strings.Contains(out, "Default project") || strings.Contains(out, "default") ||
-		!strings.Contains(out, "2 projects are enabled (everything the credentials see); choose which ones stay enabled with polyctl gcp project enable") {
+		!strings.Contains(out, "2 projects are enabled (everything the credentials see); to leave some out: polyctl gcp project disable") {
 		t.Errorf("login said: %s", out)
 	}
 	if res.Label != "me@example.com (2 projects enabled)" {
