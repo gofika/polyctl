@@ -169,7 +169,7 @@ func TestDNSRecordWithOnlyTheZoneAsks(t *testing.T) {
 		t.Fatalf("upsert <name>: %v\n%s", err, h.stderr.String())
 	}
 	p.Done()
-	if a := p.Find("Record type"); a.Default != "A" {
+	if a := p.Find("Record type of www.example.com"); a.Default != "A" {
 		t.Errorf("type preselected %q", a.Default)
 	}
 	if rs := g.rrset("example-zone", "www.example.com.", "A"); rs == nil || strings.Join(rs.Rrdatas, ",") != "1.1.1.1,192.0.2.8" {

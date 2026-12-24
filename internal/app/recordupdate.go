@@ -124,7 +124,7 @@ func (rt *Runtime) RecordChanges(cmd *cobra.Command, flags ...string) (bool, err
 func (rt *Runtime) AskNewRecordValue(p platform.ID, cur platform.Record) (string, error) {
 	def := platform.RecordAddValue(cur)
 	// The record keeps its type: an MX record keeps its priority.
-	value, err := rt.AskRecordValue(platform.RecordCheck{Platform: p, Type: cur.Type, New: !strings.EqualFold(cur.Type, "MX")}, def)
+	value, err := rt.AskRecordValue(cur.Name, platform.RecordCheck{Platform: p, Type: cur.Type, New: !strings.EqualFold(cur.Type, "MX")}, def)
 	if err != nil {
 		return "", err
 	}

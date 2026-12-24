@@ -252,7 +252,7 @@ func TestDNSRecordUpdateLists(t *testing.T) {
 	if err := h.run("dns", "record", "update", "example.com"); err != nil || len(z.updated) != 1 || z.updated[0] != "p1 api A 203.0.113.44 600 default" {
 		t.Fatalf("domain list: %v, sent %q, %s", err, z.updated, h.stderr.String())
 	}
-	if a := p.Find("Value of the A record"); a == nil || a.Default != "203.0.113.4" {
+	if a := p.Find("Value of the A record of api.example.com"); a == nil || a.Default != "203.0.113.4" {
 		t.Errorf("value question %+v", a)
 	}
 	p.Done()

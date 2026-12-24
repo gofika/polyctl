@@ -93,7 +93,7 @@ func TestDNSRecordValueAskedAgainWhenTheCommandWouldRefuseIt(t *testing.T) {
 // zone lacks, which then needs a priority. A value that would make the set
 // fail is asked again instead of failing after the answers.
 func TestDNSEnsureSetValuesCheckedAsTheSetIsWritten(t *testing.T) {
-	another := "input:Another value of the MX record (empty to finish)"
+	another := "input:Another value of the MX record of www.example.com (empty to finish)"
 	for _, c := range []struct {
 		answers []any
 		asked   int // the questions for another value

@@ -154,7 +154,7 @@ func TestDNSCreateWithOnlyTheDomainAsks(t *testing.T) {
 		t.Fatalf("<name>: exit %d, %s", code, stderr)
 	}
 	p.Done()
-	if a := p.Find("Record type"); a.Default != "TXT" {
+	if a := p.Find("Record type of www.example.com"); a.Default != "TXT" {
 		t.Errorf("type preselected %q", a.Default)
 	}
 	p = prompttest.New(t, "203.0.113.11")

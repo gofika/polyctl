@@ -130,10 +130,10 @@ func TestDNSRecordCreateWithOnlyTheDomainAsks(t *testing.T) {
 		t.Fatalf("create <name>: %v\n%s", err, h.stderr.String())
 	}
 	p.Done()
-	if a := p.Find("Record type"); a.Default != "TXT" {
+	if a := p.Find("Record type of www.example.com"); a.Default != "TXT" {
 		t.Errorf("type preselected %q", a.Default)
 	}
-	if a := p.Find("Value of the TXT record"); a.Default != "" {
+	if a := p.Find("Value of the TXT record of www.example.com"); a.Default != "" {
 		t.Errorf("value proposed %q", a.Default)
 	}
 	// <domain> <name> <type>, and a name typed in.

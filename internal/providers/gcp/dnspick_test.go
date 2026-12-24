@@ -68,7 +68,7 @@ func TestDNSRecordUpsertAsks(t *testing.T) {
 		t.Fatalf("upsert: %v\n%s", err, h.stderr.String())
 	}
 	p.Done()
-	if in := p.Find("Value of the A record"); in.Kind != "input" || in.Default != "1.1.1.1" {
+	if in := p.Find("Value of the A record of www.example.com"); in.Kind != "input" || in.Default != "1.1.1.1" {
 		t.Errorf("value prompt %+v", in)
 	}
 	if rs := g.rrset("example-zone", "www.example.com.", "A"); rs == nil || strings.Join(rs.Rrdatas, ",") != "192.0.2.7" {

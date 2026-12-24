@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -159,7 +160,7 @@ func TestRoute53RecordUpsertWithOnlyTheZoneAsks(t *testing.T) {
 		t.Fatalf("upsert <name>: %v\n%s", err, h.stderr.String())
 	}
 	p.Done()
-	if a := p.Find("Record type"); a.Default != "A" {
+	if a := p.Find("Record type of www.other.org"); a.Default != "A" {
 		t.Errorf("type preselected %q", a.Default)
 	}
 	if got := r53.values("Z3", "www.other.org.", "A"); strings.Join(got, ",") != "198.51.100.7,198.51.100.8" {
@@ -263,7 +264,7 @@ func TestRoute53RecordUpsertProposesCheckableValue(t *testing.T) {
 			t.Fatalf("upsert %s %s: %v\n%s", c.name, c.typ, err, h.stderr.String())
 		}
 		p.Done()
-		if a := p.Find("Value of the " + c.typ + " record"); a == nil || a.Default != c.def {
+		if a := p.Find("Value of the " + c.typ + " record of " + platform.FQDN(c.name, "other.org")); a == nil || a.Default != c.def {
 			t.Errorf("%s default %+v, want %q", c.typ, a, c.def)
 		}
 		fqdn := "other.org."

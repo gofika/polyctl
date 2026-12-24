@@ -249,7 +249,7 @@ func TestDNSAddWithOnlyTheDomainAsks(t *testing.T) {
 		t.Errorf("names offered:\n%s", prompttest.Labels(a.Options))
 	}
 	// add proposes no current value.
-	if a := p.Find("Value of the A record"); a.Default != "" {
+	if a := p.Find("Value of the A record of example.com"); a.Default != "" {
 		t.Errorf("add proposed %q", a.Default)
 	}
 }
@@ -266,10 +266,10 @@ func TestDNSWriteCompletesAPartialRecord(t *testing.T) {
 		t.Fatalf("ensure <name>: %v, %q", r.err, r.stderr)
 	}
 	p.Done()
-	if a := p.Find("Record type"); a.Default != "MX" {
+	if a := p.Find("Record type of mail.example.com"); a.Default != "MX" {
 		t.Errorf("type preselected %q", a.Default)
 	}
-	if a := p.Find("Value of the MX record"); a.Default != "mx.example.net" {
+	if a := p.Find("Value of the MX record of mail.example.com"); a.Default != "mx.example.net" {
 		t.Errorf("value proposed %q", a.Default)
 	}
 	p = prompttest.New(t, "192.0.2.9")
@@ -337,7 +337,7 @@ func TestDNSEnsureAsksForARecord(t *testing.T) {
 		t.Fatalf("ensure <name>: %v, %q", r.err, r.stderr)
 	}
 	p.Done()
-	if a := p.Find("Value of the A record"); a.Default != "203.0.113.10" {
+	if a := p.Find("Value of the A record of www.example.com"); a.Default != "203.0.113.10" {
 		t.Errorf("value proposed %q", a.Default)
 	}
 	r = runFlow(t, context.Background(), cfgPath, prompttest.New(t), strings.NewReader(""), "dns", "ensure", "example.com", "-r", "www:A:203.0.113.10", "--dry-run")

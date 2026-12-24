@@ -66,7 +66,7 @@ func TestDNSEnsureAsksTypeAndValue(t *testing.T) {
 	if r.err != nil || fc.count("UpdateRecord") != 1 || fc.records["z1"][0].Value != "203.0.113.20" {
 		t.Fatalf("ensure: %v, %q, calls %v", r.err, r.stderr, fc.calls)
 	}
-	if a := p.Find("Value of the A record"); a.Default != "203.0.113.10" {
+	if a := p.Find("Value of the A record of example.com"); a.Default != "203.0.113.10" {
 		t.Errorf("value default %q", a.Default)
 	}
 	p.Done()

@@ -240,7 +240,7 @@ func TestDNSUpdateLists(t *testing.T) {
 	if a := p.Find("Update which record of example.com?"); a == nil || prompttest.Values(a.Options) != "w1 w2 m1 m2 p1" {
 		t.Errorf("zone list options %+v", a)
 	}
-	if a := p.Find("Value of the A record"); a == nil || a.Default != "203.0.113.4" {
+	if a := p.Find("Value of the A record of api.example.com"); a == nil || a.Default != "203.0.113.4" {
 		t.Errorf("value question %+v", a)
 	}
 	p.Done()

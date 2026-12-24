@@ -102,7 +102,7 @@ func TestCompleteRecordAsksWhatIsMissing(t *testing.T) {
 		check   func(t *testing.T, p *prompttest.Picker)
 	}{
 		{name: "zone alone", args: []string{"example.com"}, answers: []any{"www", "A", "203.0.113.9"},
-			titles: "select:Record name in example.com,select:Record type,input:Value of the A record", want: "www A 203.0.113.9",
+			titles: "select:Record name in example.com,select:Record type of www.example.com,input:Value of the A record of www.example.com", want: "www A 203.0.113.9",
 			check: func(t *testing.T, p *prompttest.Picker) {
 				if l := prompttest.Labels(p.Asked[0].Options); l != "@ (apex)  NS MX\napi  CNAME\nwww  A\nAnother name..." {
 					t.Errorf("names:\n%s", l)
@@ -112,21 +112,21 @@ func TestCompleteRecordAsksWhatIsMissing(t *testing.T) {
 				}
 			}},
 		{name: "name given: its one type preselected", args: []string{"example.com", "api"}, prompt: app.RecordPrompt{Replaces: true},
-			answers: []any{"CNAME", prompttest.KeepDefault{}}, titles: "select:Record type,input:Value of the CNAME record", want: "api CNAME target.example.net",
+			answers: []any{"CNAME", prompttest.KeepDefault{}}, titles: "select:Record type of api.example.com,input:Value of the CNAME record of api.example.com", want: "api CNAME target.example.net",
 			check: func(t *testing.T, p *prompttest.Picker) {
 				if p.Asked[0].Default != "CNAME" {
 					t.Errorf("type preselected %q", p.Asked[0].Default)
 				}
 			}},
 		{name: "apex: NS is not what the name has", args: []string{"example.com", "@"}, answers: []any{"MX", "mx2.example.net"},
-			titles: "select:Record type,input:Value of the MX record", want: "@ MX mx2.example.net",
+			titles: "select:Record type of example.com,input:Value of the MX record of example.com", want: "@ MX mx2.example.net",
 			check: func(t *testing.T, p *prompttest.Picker) {
 				if p.Asked[0].Default != "MX" {
 					t.Errorf("type preselected %q", p.Asked[0].Default)
 				}
 			}},
 		{name: "name and type given: several records propose nothing", args: []string{"example.com", "www", "a"}, prompt: app.RecordPrompt{Replaces: true},
-			answers: []any{"203.0.113.9"}, titles: "input:Value of the A record", want: "www A 203.0.113.9",
+			answers: []any{"203.0.113.9"}, titles: "input:Value of the A record of www.example.com", want: "www A 203.0.113.9",
 			check: func(t *testing.T, p *prompttest.Picker) {
 				if p.Asked[0].Default != "" {
 					t.Errorf("value proposed %q", p.Asked[0].Default)
@@ -134,10 +134,10 @@ func TestCompleteRecordAsksWhatIsMissing(t *testing.T) {
 			}},
 		{name: "whole set: first value proposed, more values asked", args: []string{"example.com", "www", "A"}, prompt: app.RecordPrompt{WholeSet: true}, many: true,
 			answers: []any{prompttest.KeepDefault{}, "not-an-ip", "203.0.113.9", ""},
-			titles:  "input:Value of the A record,input:Another value of the A record (empty to finish),input:Another value of the A record (empty to finish),input:Another value of the A record (empty to finish)",
+			titles:  "input:Value of the A record of www.example.com,input:Another value of the A record of www.example.com (empty to finish),input:Another value of the A record of www.example.com (empty to finish),input:Another value of the A record of www.example.com (empty to finish)",
 			want:    "www A 203.0.113.1,203.0.113.9"},
 		{name: "a name typed in", args: []string{"example.com"}, answers: []any{prompttest.Label("Another name"), "", "a.b.example.org.", "new.example.com", "TXT", "x"},
-			titles: "select:Record name in example.com,input:Record name (relative to example.com, or a full name inside it),input:Record name (relative to example.com, or a full name inside it),input:Record name (relative to example.com, or a full name inside it),select:Record type,input:Value of the TXT record",
+			titles: "select:Record name in example.com,input:Record name (relative to example.com, or a full name inside it),input:Record name (relative to example.com, or a full name inside it),input:Record name (relative to example.com, or a full name inside it),select:Record type of new.example.com,input:Value of the TXT record of new.example.com",
 			want:   "new.example.com TXT x"},
 		{name: "complete", args: []string{"example.com", "www", "A", "203.0.113.9"}, want: "www A 203.0.113.9"},
 	} {

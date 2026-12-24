@@ -108,7 +108,7 @@ func TestDNSTypeListLeavesOutTypesRefusedForTheName(t *testing.T) {
 		}
 		p := prompttest.New(t, append(answers, "TXT", "hello", "")...)
 		r := runFlow(t, context.Background(), cfgPath, (*scriptedPicker)(p), strings.NewReader(""), c.args...)
-		if a := p.Find("Record type"); prompttest.Values(a.Options) != c.offered {
+		if a := p.Find("Record type of " + platform.FQDN(c.name, "gd.example")); prompttest.Values(a.Options) != c.offered {
 			t.Errorf("%v name %s: types %q, want %q", c.args, c.name, prompttest.Values(a.Options), c.offered)
 		}
 		if r.err != nil {
@@ -119,8 +119,8 @@ func TestDNSTypeListLeavesOutTypesRefusedForTheName(t *testing.T) {
 	_, cfgPath, _ := ensureZone(t)
 	fakeRecordTypes = types
 	p := prompttest.New(t, "@", "TXT", "hello", "")
-	if r := runFlow(t, context.Background(), cfgPath, (*scriptedPicker)(p), strings.NewReader(""), "dns", "ensure", "example.com"); r.err != nil || prompttest.Values(p.Find("Record type").Options) != "A CNAME MX TXT SRV" {
-		t.Errorf("cf apex: %v, types %q", r.err, prompttest.Values(p.Find("Record type").Options))
+	if r := runFlow(t, context.Background(), cfgPath, (*scriptedPicker)(p), strings.NewReader(""), "dns", "ensure", "example.com"); r.err != nil || prompttest.Values(p.Find("Record type of example.com").Options) != "A CNAME MX TXT SRV" {
+		t.Errorf("cf apex: %v, types %q", r.err, prompttest.Values(p.Find("Record type of example.com").Options))
 	}
 }
 
@@ -156,7 +156,7 @@ func TestDNSEnsureProxiedTypeRefusedBeforeAsking(t *testing.T) {
 	fakeRecordTypes = []string{"A", "CNAME", "MX", "NS", "TXT", "SRV"}
 	pp := prompttest.New(t, "@", "A", "192.0.2.1", "")
 	r = runFlow(t, context.Background(), cfgPath, (*scriptedPicker)(pp), strings.NewReader(""), "dns", "ensure", "gd.example", "--proxied")
-	if got := prompttest.Values(pp.Find("Record type").Options); got != "A CNAME" || r.err != nil {
+	if got := prompttest.Values(pp.Find("Record type of gd.example").Options); got != "A CNAME" || r.err != nil {
 		t.Errorf("godaddy @ --proxied: types %q, %v", got, r.err)
 	}
 }
@@ -204,7 +204,7 @@ func TestDNSAddProxiedRefusedOnATypeThatCannotBeProxied(t *testing.T) {
 	fakeRecordTypes = types
 	p := prompttest.New(t, "A", "192.0.2.1")
 	r := runFlow(t, context.Background(), cfgPath, (*scriptedPicker)(p), strings.NewReader(""), "dns", "add", "example.com", "www", "--proxied")
-	if a := p.Find("Record type"); a == nil || prompttest.Values(a.Options) != "A AAAA CNAME" {
+	if a := p.Find("Record type of www.example.com"); a == nil || prompttest.Values(a.Options) != "A AAAA CNAME" {
 		t.Errorf("types under --proxied: %+v", a)
 	}
 	if r.err != nil || fc.count("CreateRecord:www.example.com:A") != 1 {
@@ -213,7 +213,7 @@ func TestDNSAddProxiedRefusedOnATypeThatCannotBeProxied(t *testing.T) {
 	// So does --priority: only the types it belongs to are offered.
 	p = prompttest.New(t, "MX", "mail.example.com")
 	r = runFlow(t, context.Background(), cfgPath, (*scriptedPicker)(p), strings.NewReader(""), "dns", "add", "example.com", "mx", "--priority", "10")
-	if a := p.Find("Record type"); a == nil || prompttest.Values(a.Options) != "MX" {
+	if a := p.Find("Record type of mx.example.com"); a == nil || prompttest.Values(a.Options) != "MX" {
 		t.Errorf("types under --priority: %+v", a)
 	}
 	if r.err != nil || fc.count("CreateRecord:mx.example.com:MX") != 1 {

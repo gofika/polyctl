@@ -9,11 +9,12 @@ import (
 	"github.com/gofika/polyctl/internal/prompt"
 )
 
-// pickRecordType asks for a record type the target platform can write. def
-// is the type preselected (the one the name already has); "" or a type the
-// platform does not write preselects A. A type refused (refused(type) not
-// nil: the name and type check of the command) is left out.
-func (rt *Runtime) pickRecordType(id platform.ID, def string, refused func(string) error) (string, error) {
+// pickRecordType asks for the type of the record fqdn, one the target
+// platform can write. def is the type preselected (the one the name already
+// has); "" or a type the platform does not write preselects A. A type
+// refused (refused(type) not nil: the name and type check of the command)
+// is left out.
+func (rt *Runtime) pickRecordType(id platform.ID, fqdn, def string, refused func(string) error) (string, error) {
 	types := platform.WritableRecordTypes(id)
 	if types == nil {
 		types = platform.KnownRecordTypes
@@ -29,20 +30,22 @@ func (rt *Runtime) pickRecordType(id platform.ID, def string, refused func(strin
 			pre = t
 		}
 	}
-	return rt.Choose(Choice{Title: "Record type", Options: opts, Default: pre, Arg: "<type>", Required: true, What: "record type"})
+	return rt.Choose(Choice{Title: "Record type of " + fqdn, Options: opts, Default: pre, Arg: "<type>", Required: true, What: "record type"})
 }
 
-// AskRecordValue asks for the value of the record c (its Value aside),
+// AskRecordValue asks for the value of the record fqdn, the one c describes
+// (its Value aside); the question names it, so that a wrong choice in the
+// lists before it is seen before the record is written. The value is
 // checked as it is typed with the check the command runs before it writes
 // (platform.CheckRecord: the platform, the priority given apart, whether
 // the record is created), so a value the command would refuse is asked
 // again; def is the current value of the record, if any. A type or a
 // priority no value can make valid is the error at once.
-func (rt *Runtime) AskRecordValue(c platform.RecordCheck, def string) (string, error) {
+func (rt *Runtime) AskRecordValue(fqdn string, c platform.RecordCheck, def string) (string, error) {
 	if err := platform.CheckRecordType(c); err != nil {
 		return "", err
 	}
-	return rt.AskInput("<value>", "Value of the "+strings.ToUpper(c.Type)+" record", def, func(s string) error {
+	return rt.AskInput("<value>", "Value of the "+strings.ToUpper(c.Type)+" record of "+fqdn, def, func(s string) error {
 		if strings.TrimSpace(s) == "" {
 			return fmt.Errorf("a value is required")
 		}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/cli"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -224,7 +225,7 @@ func TestDNSUpdateLists(t *testing.T) {
 	if a := p.Find("Update which record of example.com?"); a == nil || prompttest.Values(a.Options) != "101 102 103 104 105" {
 		t.Errorf("domain list options %+v", a)
 	}
-	if a := p.Find("Value of the A record"); a == nil || a.Default != "203.0.113.4" {
+	if a := p.Find("Value of the A record of api.example.com"); a == nil || a.Default != "203.0.113.4" {
 		t.Errorf("value question %+v", a)
 	}
 	p.Done()
@@ -258,7 +259,7 @@ func TestDNSUpdateProposesCheckableValue(t *testing.T) {
 		if code != cli.ExitOK || e.records() != before || !strings.Contains(stderr, "keeps the value "+c.def) {
 			t.Errorf("%s keep: exit %d, records %q, %s", c.typ, code, e.records(), stderr)
 		}
-		if a := p.Find("Value of the " + c.typ + " record"); a == nil || a.Default != c.def {
+		if a := p.Find("Value of the " + c.typ + " record of " + platform.FQDN(c.name, "example.com")); a == nil || a.Default != c.def {
 			t.Errorf("%s default %+v, want %q", c.typ, a, c.def)
 		}
 	}

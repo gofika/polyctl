@@ -443,7 +443,7 @@ func (rt *Runtime) CompleteRecord(in *RecordInput, p RecordPrompt) error {
 		// The types offered are the ones the record can have: those the
 		// --priority and --proxied given belong to, and that the command
 		// takes for the name.
-		if in.Type, err = rt.pickRecordType(p.Platform, has.Type(), func(typ string) error {
+		if in.Type, err = rt.pickRecordType(p.Platform, fqdn, has.Type(), func(typ string) error {
 			c := in.check(p.Platform, false)
 			c.Type = typ
 			if err := platform.CheckRecordType(c); err != nil {
@@ -491,14 +491,14 @@ func (rt *Runtime) CompleteRecord(in *RecordInput, p RecordPrompt) error {
 	recs := MatchRecords(existing, fqdn, in.Type, "")
 	check := in.check(p.Platform, len(recs) > 0)
 	if len(in.Values) == 0 {
-		v, err := rt.AskRecordValue(check, def)
+		v, err := rt.AskRecordValue(fqdn, check, def)
 		if err != nil {
 			return err
 		}
 		in.Values = append(in.Values, v)
 	}
 	for in.form.MaxValues < 0 || len(in.Values) < in.form.MaxValues {
-		v, err := rt.askAnotherRecordValue(in.Type, func(s string) error {
+		v, err := rt.askAnotherRecordValue(fqdn, in.Type, func(s string) error {
 			if err := recordValueError(check, s); err != nil {
 				return err
 			}
@@ -564,10 +564,10 @@ func (rt *Runtime) PickRecordName(zone string, existing []platform.Record) (stri
 	})
 }
 
-// askAnotherRecordValue asks for one more value of a record set of type
-// typ, checked with check; an empty answer ends the set.
-func (rt *Runtime) askAnotherRecordValue(typ string, check func(string) error) (string, error) {
-	return rt.AskInput("<value>", "Another value of the "+strings.ToUpper(typ)+" record (empty to finish)", "", func(s string) error {
+// askAnotherRecordValue asks for one more value of the record set fqdn of
+// type typ, checked with check; an empty answer ends the set.
+func (rt *Runtime) askAnotherRecordValue(fqdn, typ string, check func(string) error) (string, error) {
+	return rt.AskInput("<value>", "Another value of the "+strings.ToUpper(typ)+" record of "+fqdn+" (empty to finish)", "", func(s string) error {
 		if strings.TrimSpace(s) == "" {
 			return nil
 		}

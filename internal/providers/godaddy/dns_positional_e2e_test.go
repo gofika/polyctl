@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/cli"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -286,7 +287,7 @@ func TestDNSUpsertProposesCheckableValue(t *testing.T) {
 			t.Fatalf("upsert %s: exit %d, %s", c.typ, code, stderr)
 		}
 		p.Done()
-		if a := p.Find("Value of the " + c.typ + " record"); a == nil || a.Default != c.value {
+		if a := p.Find("Value of the " + c.typ + " record of " + platform.FQDN(c.name, "example.com")); a == nil || a.Default != c.value {
 			t.Errorf("%s default %+v, want %q", c.typ, a, c.value)
 		}
 		if got := e.records(); c.typ == "MX" && got != before {
@@ -309,7 +310,7 @@ func TestDNSWritesApexTarget(t *testing.T) {
 		t.Fatalf("interactive upsert: exit %d, records %q, %s", code, e.records(), stderr)
 	}
 	p.Done()
-	if a := p.Find("Value of the CNAME record"); a == nil || a.Default != "@" {
+	if a := p.Find("Value of the CNAME record of shop.example.com"); a == nil || a.Default != "@" {
 		t.Errorf("default %+v", a)
 	}
 	if code, _, stderr := e.run(nil, "", "godaddy", "dns", "add", "example.com", "@", "MX", "10 @"); code != cli.ExitOK || !strings.Contains(e.records(), "MX @ @") {
