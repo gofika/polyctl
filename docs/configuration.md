@@ -326,7 +326,8 @@ example.org  active  Pro   carl.ns...,dana.ns...   b02...
 - This holds for the columns that say where a row comes from: its kind or type, platform, profile, account, project, region. When the rows differ, the column is shown (`ACCOUNT` in the list above, for a login that works on several accounts).
 - A column that is empty on every row is left out too.
 - A column that describes the row itself (name, id, status, value, dates) is always shown, also when every row agrees. So are the columns that are the answer of a command: the platform and profile in `find`, `domain which` and `auth list`, and the profile, platform and account in `domain list`, which is read to see where a domain is.
-- So the columns of a table depend on its rows: read `-o json` or `-o yaml` in scripts, never a table.
+- On a terminal too narrow for a table, a value that is much longer than the others (the TXT record of a DKIM key) wraps only its own row. When that is not enough, a column the rows can do without, like the id of a DNS record, is left out, and a note under the table names it. In a file or a pipe the table is never shortened.
+- So the columns of a table depend on its rows and on the terminal: read `-o json` or `-o yaml` in scripts, never a table.
 
 JSON and YAML contain the full result, every field on every row, including routing:
 

@@ -85,7 +85,7 @@ func recordGrid(recs []platform.Record, p platform.ID) output.Grid {
 		headers = append(headers, "PROXIED")
 	}
 	headers = append(headers, "ID")
-	g := output.Grid{Headers: headers, Empty: "no records", Optional: []string{"PROXIED"}}
+	g := output.Grid{Headers: headers, Empty: "no records", Optional: []string{"PROXIED"}, Wide: []string{"ID"}}
 	for _, r := range recs {
 		row := []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(p, r)}
 		if showProxied {

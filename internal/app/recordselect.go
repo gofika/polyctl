@@ -187,7 +187,9 @@ func (rt *Runtime) ConfirmRecordDelete(ctx context.Context, d RecordDelete) erro
 	if via := d.Target.Via(); via != "" {
 		title += " " + via
 		rt.said.add(title)
-		_ = output.Render(rt.Stderr, rt.Stderr, output.Table, title, nil, func() output.Grid { return d.Records })
+		records := d.Records
+		records.Wide = nil // the hint below names the ids
+		_ = output.Render(rt.Stderr, rt.Stderr, output.Table, title, nil, func() output.Grid { return records })
 	} else {
 		_ = output.RenderGrid(rt.Stderr, title, d.Records)
 	}

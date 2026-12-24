@@ -68,6 +68,11 @@ type Grid struct {
 	// Such a column leaves the table like any other, without a word in
 	// the heading.
 	Said []string
+	// Wide names, by header, the columns that leave the table when a
+	// terminal has no room for them, the first one first: the id of a
+	// record, which its name, type and value stand for. A note then says
+	// so. In a file or a pipe they are always there.
+	Wide []string
 }
 
 // Headers of the two context columns that the heading joins into
@@ -288,7 +293,11 @@ func Render(w, head io.Writer, f Format, title string, value any, grid func() Gr
 		defer enc.Close()
 		return enc.Encode(value)
 	default:
-		return renderRows(w, g)
+		left, err := renderRows(w, g)
+		if err == nil && len(left) > 0 {
+			_, err = fmt.Fprintln(head, leftOut(left))
+		}
+		return err
 	}
 }
 
@@ -451,7 +460,8 @@ func fillSlices(v reflect.Value, depth int) (reflect.Value, bool) {
 
 // RenderGrid folds a grid (see Grid.Fold) and prints it to w: for a table
 // that is shown beside a question, on stderr. Results go through Render.
-// title says what the rows are ("2 records"); it is printed, followed by
+// No column is left out for its width (Wide): the question may be answered
+// with it. title says what the rows are ("2 records"); it is printed, followed by
 // the folded values, only when something was folded ("2 records, line
 // default"), as the text around the table says the rest. Without a title
 // the context columns stay in the table.
@@ -465,33 +475,44 @@ func RenderGrid(w io.Writer, title string, g Grid) error {
 			return err
 		}
 	}
-	return renderRows(w, g)
+	g.Wide = nil
+	_, err := renderRows(w, g)
+	return err
 }
 
 // renderRows prints a grid with aligned columns; control characters of the
-// cells are escaped (see Clean).
-func renderRows(w io.Writer, g Grid) error {
+// cells are escaped (see Clean). On a terminal the table is fitted to its
+// width (Grid.fit); the columns left out for that are returned.
+func renderRows(w io.Writer, g Grid) (left []string, err error) {
 	if len(g.Rows) == 0 {
 		if g.Empty != "" {
 			_, err := fmt.Fprintln(w, Clean(g.Empty))
-			return err
+			return nil, err
 		}
 		if len(g.Headers) == 0 {
-			return nil
+			return nil, nil
 		}
 	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	rows := make([][]string, len(g.Rows))
+	for i, r := range g.Rows {
+		rows[i] = make([]string, len(r))
+		for j, c := range r {
+			rows[i][j] = Clean(strings.ReplaceAll(strings.ReplaceAll(c, "\t", " "), "\n", " "))
+		}
+	}
+	g.Rows = rows
+	if columns := columnsOf(w); columns > 0 {
+		fitted, l, left := g.fit(columns)
+		return left, l.write(w, fitted)
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, gap, ' ', 0)
 	if len(g.Headers) > 0 {
-		fmt.Fprintln(tw, Clean(strings.Join(g.Headers, "\t")))
+		fmt.Fprintln(tw, strings.Join(g.Headers, "\t"))
 	}
 	for _, r := range g.Rows {
-		cells := make([]string, len(r))
-		for i, c := range r {
-			cells[i] = Clean(strings.ReplaceAll(strings.ReplaceAll(c, "\t", " "), "\n", " "))
-		}
-		fmt.Fprintln(tw, strings.Join(cells, "\t"))
+		fmt.Fprintln(tw, strings.Join(r, "\t"))
 	}
-	return tw.Flush()
+	return nil, tw.Flush()
 }
 
 // KV renders a two-column key/value grid (used for single-object views).

@@ -38,7 +38,7 @@ type dnsResult struct {
 }
 
 func (c *commands) recordGrid(recs []platform.Record) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "ID"}, Empty: "no records"}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "ID"}, Empty: "no records", Wide: []string{"ID"}}
 	for _, r := range recs {
 		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(c.ID, r), r.ID})
 	}

@@ -284,7 +284,7 @@ Details: docs/configuration.md#caching`,
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid {
 				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "DETAIL", "ID", "UPDATED"}, Empty: emptyInventory(rt, "no cached resources"),
-					Context: append([]string{"TYPE"}, accountContext...), Optional: []string{"NAME", "DETAIL"}}
+					Context: append([]string{"TYPE"}, accountContext...), Optional: []string{"NAME", "DETAIL"}, Wide: []string{"UPDATED"}}
 				details := rt.ResourceDetails(rows)
 				for i, r := range rows {
 					g.Rows = append(g.Rows, []string{string(r.Platform), r.Profile, string(r.Type), r.Name, details[i], r.ID, r.UpdatedAt.Format("2006-01-02 15:04")})

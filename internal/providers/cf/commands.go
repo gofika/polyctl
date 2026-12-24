@@ -273,7 +273,7 @@ func zoneAccounts(ctx context.Context, rt *app.Runtime, profile string, zones []
 // and in the title otherwise.
 func zoneGrid(zones []platform.Zone, at map[string]platform.Target) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "ACCOUNT", "STATUS", "PLAN", "NAMESERVERS", "ID"}, Empty: "no zones",
-		Context: []string{"ACCOUNT"}, Said: []string{"ACCOUNT"}, Optional: []string{"PLAN", "NAMESERVERS"}}
+		Context: []string{"ACCOUNT"}, Said: []string{"ACCOUNT"}, Optional: []string{"PLAN", "NAMESERVERS"}, Wide: []string{"ID"}}
 	for _, z := range zones {
 		g.Rows = append(g.Rows, []string{z.Name, at[zoneAccount(z)].AccountLabel(), z.Status, output.Str(z.Extra["plan"]), strings.Join(z.Nameservers, ","), z.ID})
 	}
@@ -294,7 +294,7 @@ func zoneKV(z *platform.Zone) output.Grid {
 }
 
 func recordGrid(recs []platform.Record) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "PROXIED", "ID"}, Empty: "no records", Optional: []string{"PROXIED"}}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "PROXIED", "ID"}, Empty: "no records", Optional: []string{"PROXIED"}, Wide: []string{"ID"}}
 	for _, r := range recs {
 		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(platform.Cloudflare, r), output.Str(r.Proxied), r.ID})
 	}

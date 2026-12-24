@@ -280,7 +280,7 @@ type recordResult struct {
 }
 
 func recordGrid(recs []platform.Record) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "SET", "ID"}, Empty: "no records", Optional: []string{"SET"}}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "SET", "ID"}, Empty: "no records", Optional: []string{"SET"}, Wide: []string{"ID"}}
 	for _, r := range recs {
 		content := r.Shown()
 		if extraBool(r.Extra, "alias") {

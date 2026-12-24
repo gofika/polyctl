@@ -247,7 +247,7 @@ record count and nameservers.`,
 
 func recordGrid(recs []platform.Record) output.Grid {
 	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "LINE", "STATUS", "ID"}, Empty: "no records",
-		Context: []string{"LINE"}, Optional: []string{"STATUS"}}
+		Context: []string{"LINE"}, Optional: []string{"STATUS"}, Wide: []string{"ID"}}
 	for _, r := range recs {
 		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(platform.Aliyun, r), output.Str(r.Extra["line"]), output.Str(r.Extra["status"]), r.ID})
 	}

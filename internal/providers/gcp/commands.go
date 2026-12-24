@@ -476,7 +476,7 @@ type recordResult struct {
 }
 
 func recordGrid(recs []platform.Record) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "ID"}, Empty: "no records"}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "VALUE", "TTL", "ID"}, Empty: "no records", Wide: []string{"ID"}}
 	for _, r := range recs {
 		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Shown(), platform.TTLLabel(platform.GCP, r), r.ID})
 	}
@@ -1131,7 +1131,7 @@ zone and status, with their machine type and addresses.`,
 			title := fmt.Sprintf("%s via gcp/%s%s", output.Count(len(list), "instance", "instances"), profile, output.CacheNote(cached))
 			return rt.RenderTitled(title, instanceResult{Profile: profile, Cached: cached, Instances: list}, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAME", headerProject, headerZone, "MACHINE_TYPE", "STATUS", "INTERNAL_IP", "EXTERNAL_IP", "ID"}, Empty: "no instances",
-					Context: []string{headerProject, headerZone}, Optional: []string{"INTERNAL_IP", "EXTERNAL_IP"}}
+					Context: []string{headerProject, headerZone}, Optional: []string{"INTERNAL_IP", "EXTERNAL_IP"}, Wide: []string{"ID"}}
 				for _, in := range list {
 					g.Rows = append(g.Rows, []string{in.Name, in.Project, in.Zone, in.MachineType, in.Status, in.InternalIP, in.ExternalIP, in.ID})
 				}
