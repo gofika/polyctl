@@ -71,6 +71,8 @@ type DB struct {
 	once sync.Once
 	// writes counts the writes of the cache through this handle (Writes).
 	writes atomic.Uint64
+	// OnState, when set, is told of every sync state GetState finds.
+	OnState func(*State)
 }
 
 // Writes counts the writes to the cached rows and the memos through this
@@ -412,7 +414,11 @@ func (d *DB) GetState(ctx context.Context, s Set) (*State, error) {
 		}
 		return nil, err
 	}
-	return &State{SyncedAt: time.Unix(syncedAt, 0), ExpiresAt: time.Unix(expiresAt, 0)}, nil
+	st := &State{SyncedAt: time.Unix(syncedAt, 0), ExpiresAt: time.Unix(expiresAt, 0)}
+	if d.OnState != nil {
+		d.OnState(st)
+	}
+	return st, nil
 }
 
 // Replace atomically replaces the contents of a set with resources, records

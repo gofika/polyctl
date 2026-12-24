@@ -197,6 +197,7 @@ func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult) erro
 	if res.SyncedAt != nil {
 		synced = "synced " + app.Ago(*res.SyncedAt, now)
 	}
+	rt.StaleTold()
 	if len(res.Matches) > 0 {
 		src := "local inventory, "
 		if !res.Cached {

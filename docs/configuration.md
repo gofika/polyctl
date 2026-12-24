@@ -269,7 +269,7 @@ Every read goes through the inventory:
 | Cached and younger than its TTL | Served from `inventory.db`; output notes `(local inventory)`. |
 | Missing or expired | Fetched, stored, served. |
 | `--refresh` | Always fetched and stored. |
-| `--offline` | Always served from cache, even expired. Never synced: exit code 4. Any write to a platform: exit code 6. |
+| `--offline` | Always served from cache, even expired; stderr then says how old the data is. Never synced: exit code 4. Any write to a platform: exit code 6. |
 
 `polyctl find` always reads the inventory as is and syncs only with `--refresh`. DNS records are cached per zone.
 

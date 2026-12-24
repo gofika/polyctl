@@ -123,6 +123,9 @@ type Runtime struct {
 	configDir string
 	// toldUnknownKeys says the unknown keys of config.yaml were told.
 	toldUnknownKeys bool
+	// staleSince is when the oldest expired data an --offline run read was
+	// synced (see StaleNote).
+	staleSince time.Time
 	// prompt is the one line reader on Stdin. It is shared because it reads
 	// ahead: a second reader on the same pipe would miss what the first
 	// one buffered.
@@ -823,9 +826,32 @@ func (rt *Runtime) DB() (*inventory.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if rt.Flags.Offline {
+		db.OnState = rt.noteStale
+	}
 	rt.db = db
 	return db, nil
 }
+
+// noteStale remembers the oldest expired data an --offline run was answered
+// from. Any other run fetches a set that expired.
+func (rt *Runtime) noteStale(st *inventory.State) {
+	if !st.Fresh(time.Now()) && (rt.staleSince.IsZero() || st.SyncedAt.Before(rt.staleSince)) {
+		rt.staleSince = st.SyncedAt
+	}
+}
+
+// StaleNote says how old the data is that an --offline command answered
+// from, once it is past its freshness; "" when it is not.
+func (rt *Runtime) StaleNote() string {
+	if rt.staleSince.IsZero() {
+		return ""
+	}
+	return "note: --offline answered from data synced up to " + Ago(rt.staleSince, time.Now()) + "; without it, polyctl fetches what is out of date"
+}
+
+// StaleTold says that the command told the age of its data itself.
+func (rt *Runtime) StaleTold() { rt.staleSince = time.Time{} }
 
 // LoginInput builds the input for a provider login flow. It carries the flow
 // of the command, and never lets a non-interactive login open a browser.

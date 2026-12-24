@@ -291,6 +291,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}))
 	_ = rt.Close()
 	code := Report(stderr, err)
+	if note := rt.StaleNote(); note != "" {
+		rt.Infof("%s", note)
+	}
 	if again := rt.LoginAgain(err); again != "" {
 		fmt.Fprintf(stderr, "next: `%s` logs in again\n", again)
 	}
