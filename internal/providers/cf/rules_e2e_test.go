@@ -607,8 +607,8 @@ func TestCacheRuleListShapes(t *testing.T) {
 		out.Phase != phaseCache || out.Zone.Name != "example.com" || out.Zone.ID != z.id {
 		t.Fatalf("empty list = %s (%v)", stdout, err)
 	}
-	if code, stdout, _ := e.run("cf", "cache", "rule", "list", "example.com"); code != cli.ExitOK || !strings.Contains(stdout, "no cache rules") {
-		t.Errorf("empty table: %q", stdout)
+	if code, stdout, stderr := e.run("cf", "cache", "rule", "list", "example.com"); code != cli.ExitOK || stdout != "" || !strings.HasPrefix(stderr, "no cache rules of zone example.com via cf/") {
+		t.Errorf("empty table: %q, %q", stdout, stderr)
 	}
 
 	e.f.seedRules(z.id, phaseCache,

@@ -58,7 +58,9 @@ type rulesetPhase struct {
 }
 
 // count is a number of rules of the phase: "1 cache rule", "3 cache rules".
-func (ph *rulesetPhase) count(n int) string { return output.Count(n, ph.Noun, ph.Noun+"s") }
+func (ph *rulesetPhase) count(n int) string {
+	return output.CountOrNo(n, ph.Noun, ph.Noun+"s", ph.Noun+"s")
+}
 
 var (
 	cacheRules = &rulesetPhase{

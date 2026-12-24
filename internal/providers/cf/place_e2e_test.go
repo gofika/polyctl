@@ -70,7 +70,7 @@ func TestZoneCommandsNameTheAccount(t *testing.T) {
 		{"setting list", []string{"zone", "setting", "list", "example.net"}, " settings of zone example.net " + at},
 		{"setting get", []string{"zone", "setting", "get", "example.net", "ssl"}, "zone example.net " + at},
 		{"rule set", []string{"cache", "rule", "set", "example.net", "--file", "FILE"}, "zone example.net now has 1 cache rule"},
-		{"no rules", []string{"cache", "rule", "list", "example.net"}, "zone example.net has no cache rules " + at},
+		{"no rules", []string{"cache", "rule", "list", "example.net"}, "no cache rules of zone example.net " + at},
 		{"zone delete", []string{"zone", "delete", "example.net", "--yes"}, "active, 0 DNS records) " + at},
 		{"zone ensure", []string{"zone", "ensure", "example.net"}, "unchanged 1 " + at},
 		{"zone create", []string{"zone", "create", "new.example", "--account", "acc2"}, "created 1, skipped 1 " + at},

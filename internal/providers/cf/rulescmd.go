@@ -129,9 +129,6 @@ takes: save it, edit it and write it back.`,
 				out.Rules = []Rule{}
 			}
 			title := fmt.Sprintf("%s of zone %s %s", ph.count(len(out.Rules)), s.name(), s.at.Via())
-			if len(out.Rules) == 0 {
-				title = fmt.Sprintf("zone %s has no %ss %s", s.name(), ph.Noun, s.at.Via())
-			}
 			return rt.RenderTitled(title, out, func() output.Grid { return rulesGrid(ph, out.Rules, wide) })
 		},
 	}
