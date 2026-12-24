@@ -291,7 +291,41 @@ func (h *hinted) View() string {
 	if h.gate != nil {
 		h.gate.viewed.Store(true)
 	}
+	if h.noMatch() {
+		return sayNoMatch(h.Field.View())
+	}
 	return h.Field.View()
+}
+
+// noMatch reports whether the filter being typed matches no option.
+func (h *hinted) noMatch() bool {
+	f, ok := h.Field.(filterer)
+	if !ok || !f.GetFiltering() {
+		return false
+	}
+	hv, ok := h.Field.(hoverer)
+	if !ok {
+		return false
+	}
+	_, any := hv.Hovered()
+	return !any
+}
+
+// noMatchText stands where the options were while none matches what was
+// typed: an empty list looks like a program that hangs.
+const noMatchText = "nothing in the list matches"
+
+// sayNoMatch writes noMatchText on the first empty row of view, the drawing
+// of a list without a row.
+func sayNoMatch(view string) string {
+	lines := strings.Split(view, "\n")
+	for i, l := range lines {
+		if i > 0 && strings.Trim(ansi.Strip(l), "┃ ") == "" {
+			lines[i] = strings.TrimRight(l, " ") + "   " + noMatchText
+			break
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (h *hinted) WithWidth(width int) huh.Field {
@@ -302,16 +336,12 @@ func (h *hinted) WithWidth(width int) huh.Field {
 
 // KeyBinds leaves out the keys that do something else in the field's current
 // state. In the filter input space and ctrl+a go to the text; while the text
-// matches no option there is nothing to confirm or to move to, and run drops
-// those keys.
+// matches no option there is nothing to confirm or to move to, run drops
+// those keys, and Esc brings the whole list back.
 func (h *hinted) KeyBinds() []key.Binding {
 	binds := h.Field.KeyBinds()
 	if f, ok := h.Field.(filterer); ok && f.GetFiltering() {
-		noMatch := false
-		if hv, ok := h.Field.(hoverer); ok {
-			_, any := hv.Hovered()
-			noMatch = !any
-		}
+		noMatch := h.noMatch()
 		kept := make([]key.Binding, 0, len(binds))
 		for _, b := range binds {
 			switch b.Help().Key {
@@ -320,6 +350,10 @@ func (h *hinted) KeyBinds() []key.Binding {
 			case "enter", "↑", "↓":
 				if noMatch {
 					continue
+				}
+			case "esc":
+				if noMatch {
+					b.SetHelp("esc", "show all")
 				}
 			}
 			kept = append(kept, b)

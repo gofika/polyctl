@@ -346,13 +346,17 @@ func TestHintsInTheFilterInput(t *testing.T) {
 				t.Errorf("%s, filter with matches: hint lacks %q: %q", name, want, hint)
 			}
 		}
-		hint = hintLine(press(form, cols, runeKey('z'), runeKey('z')))
+		view := press(form, cols, runeKey('z'), runeKey('z'))
+		if !strings.Contains(ansi.Strip(view), noMatchText) {
+			t.Errorf("%s, filter without a match: the empty list says nothing:\n%s", name, view)
+		}
+		hint = hintLine(view)
 		for _, bad := range []string{"enter", "move", "space", "ctrl+a"} {
 			if strings.Contains(hint, bad) {
 				t.Errorf("%s, filter without a match: hint shows %q: %q", name, bad, hint)
 			}
 		}
-		if !strings.Contains(hint, "esc set filter") {
+		if !strings.Contains(hint, "esc show all") {
 			t.Errorf("%s, filter without a match: hint = %q", name, hint)
 		}
 		// What leaveFilterInput does with the key that closes the input.
