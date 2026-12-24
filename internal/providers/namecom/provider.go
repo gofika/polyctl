@@ -103,6 +103,13 @@ func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _
 	return platform.Owner{ID: meta[metaUsername]}
 }
 
+var _ platform.LoginHolder = (*provider)(nil)
+
+// LoginHolder is the username of the login.
+func (*provider) LoginHolder(meta map[string]string) (kind, name string) {
+	return "user", meta[metaUsername]
+}
+
 func (*provider) ResourceTypes() []platform.ResourceType {
 	return []platform.ResourceType{platform.ResDomain, platform.ResZone, platform.ResDNSRecord}
 }

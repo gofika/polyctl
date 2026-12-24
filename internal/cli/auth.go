@@ -246,7 +246,11 @@ func newAuthLoginCmd(rt *app.Runtime) *cobra.Command {
 			if err := applyLoginFlags(cmd, prov, opts); err != nil {
 				return err
 			}
-			return loginAccount(cmd.Context(), rt, prov, name, opts)
+			if err := loginAccount(cmd.Context(), rt, prov, name, opts); err != nil {
+				return err
+			}
+			rt.Infof("next: `polyctl sync` fetches what the account holds, so that `polyctl find` and `polyctl domain list` know it")
+			return nil
 		}),
 	}
 	cmd.Flags().StringArrayVar(&sets, "set", nil, "login option of the platform, key=value (repeatable); key=- reads the value from stdin")
@@ -451,6 +455,11 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 	if err != nil {
 		return err
 	}
+	if acct != nil {
+		if name, err = profileForHolder(rt, cfg, id, name, existing, res.Metadata); err != nil {
+			return err
+		}
+	}
 	store, err := rt.Creds()
 	if err != nil {
 		return err
@@ -544,6 +553,58 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 	}
 	rt.Infof("logged in to %s in profile %q%s; credentials stored in %s", prov.DisplayName(), name, label, store.Name())
 	return nil
+}
+
+// profileForHolder is the profile a login goes to that turned out to be of
+// another account than the one profile name holds on the platform: before
+// and after are the metadata of the two logins. A terminal asks whether to
+// keep both, the new one in a profile of its own, or to replace the one
+// there. A script goes on as it was told, and the replacement is said. A
+// login of the same account goes to name, without a word.
+func profileForHolder(rt *app.Runtime, cfg *config.Config, id platform.ID, name string, before, after map[string]string) (string, error) {
+	was, is := differentHolder(id, before, after)
+	if was == "" {
+		return name, nil
+	}
+	if !rt.Interactive() || rt.Flags.Yes {
+		rt.Infof("note: profile %q held %s of %s until now, this login is %s; to keep both, log in with --profile <new name>", name, was, id, is)
+		return name, nil
+	}
+	v, err := rt.Pick().Select(fmt.Sprintf("Profile %s is logged in to %s of %s. Where does %s go?", name, was, id, is), []prompt.Option{
+		{Label: "A new profile, so that polyctl manages both", Value: newProfileValue},
+		{Label: fmt.Sprintf("Profile %s, in place of %s", name, was), Value: name},
+	}, newProfileValue)
+	if err != nil || v != newProfileValue {
+		return name, err
+	}
+	if v, err = rt.Pick().Input("Name of the new profile", "", func(s string) error { return checkNewProfileName(cfg, s) }); err != nil {
+		return "", err
+	}
+	// The terminal picker validates already; an injected one may not.
+	if err := checkNewProfileName(cfg, v); err != nil {
+		return "", usageErr("%v", err)
+	}
+	return v, nil
+}
+
+// differentHolder names the holders of two logins of platform id
+// ("account 123456789012"), when they are known to be two; "" and "" for one
+// holder, and when that cannot be told (platform.LoginHolder).
+func differentHolder(id platform.ID, before, after map[string]string) (was, is string) {
+	prov, err := platform.Get(id)
+	if err != nil {
+		return "", ""
+	}
+	h, ok := prov.(platform.LoginHolder)
+	if !ok {
+		return "", ""
+	}
+	kindWas, nameWas := h.LoginHolder(before)
+	kindIs, nameIs := h.LoginHolder(after)
+	if nameWas == "" || nameIs == "" || kindWas != kindIs || nameWas == nameIs {
+		return "", ""
+	}
+	return kindWas + " " + nameWas, kindIs + " " + nameIs
 }
 
 // forgetUncovered brings the inventory in line with a re-login that changed

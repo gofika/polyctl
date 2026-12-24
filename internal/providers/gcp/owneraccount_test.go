@@ -19,3 +19,21 @@ func TestOwnerAccount(t *testing.T) {
 		t.Errorf("a row that names no project: account = %q", got)
 	}
 }
+
+// A login is told by its service account or its user, not by the project it
+// was checked against: that is one of several.
+func TestLoginHolder(t *testing.T) {
+	p := &provider{}
+	for _, tc := range []struct {
+		meta       map[string]string
+		kind, name string
+	}{
+		{map[string]string{"client_email": "ci@acme-prod.iam.gserviceaccount.com", metaProject: "acme-prod"}, "service account", "ci@acme-prod.iam.gserviceaccount.com"},
+		{map[string]string{"email": "ops@example.com", metaProject: "acme-prod"}, "user", "ops@example.com"},
+		{map[string]string{metaProject: "acme-prod"}, "user", ""},
+	} {
+		if kind, name := p.LoginHolder(tc.meta); kind != tc.kind || name != tc.name {
+			t.Errorf("LoginHolder(%v) = %q %q, want %q %q", tc.meta, kind, name, tc.kind, tc.name)
+		}
+	}
+}

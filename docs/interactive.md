@@ -77,6 +77,7 @@ The usage error always names what is missing. The table covers accounts, the pla
 | `auth login` | the platform | `auth login <platform>` |
 | `auth login <platform> --set key=-` | the value of `key` (hidden for secrets) | the value on stdin, one line per `key=-` |
 | `auth login <platform>`, with several profiles | "Log in to <platform> in which profile?": a profile, or "New profile..." and its name | `--profile <name>` (exit code 5 without it); a new name creates that profile |
+| `auth login <platform>`, of another account than the one in the profile | whether it goes to a new profile, with its name, or takes the place of the stored one | nothing is asked: the stored one is replaced, and a note names it; `--profile <new name>` keeps both |
 | `auth rename` | the profile, then the new name | `auth rename <old> <new>` |
 | `auth logout [platform]` | the accounts to remove, "Remove N entries?" and "Keep cached inventory?" (`--yes` skips both questions); for an AWS login made with `--create-key`, "Also delete the access key ...?" (`--yes` deletes it) | `--profile <name>`; `--keep-inventory` keeps the cache; `--yes` deletes the access key an AWS `--create-key` login created |
 | `auth manage` | everything, in a menu | not available: use `auth list`, `login`, `status`, `rename`, `logout --profile` |

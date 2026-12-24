@@ -162,6 +162,13 @@ func (*provider) OwnerAccount(meta map[string]string, _ platform.ResourceType, _
 	return platform.Owner{ID: meta[metaAccountID]}
 }
 
+var _ platform.LoginHolder = (*provider)(nil)
+
+// LoginHolder is the account of a login that reaches one.
+func (p *provider) LoginHolder(meta map[string]string) (kind, name string) {
+	return "account", p.OwnerAccount(meta, "", "", "", nil).ID
+}
+
 var _ app.AccountNamer = (*provider)(nil)
 
 // AccountNames gives the profile of the AWS files used for an account id, as

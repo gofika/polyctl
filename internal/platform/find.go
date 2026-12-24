@@ -498,6 +498,17 @@ type OwnerAccounter interface {
 	OwnerAccount(meta map[string]string, kind ResourceType, id, parentID string, data []byte) Owner
 }
 
+// LoginHolder is implemented by providers whose login says whose it is: the
+// account it reaches, when that is exactly one, or the user who made it.
+// `auth login` tells by it that a login is of another account than the one
+// the profile holds, and does not replace that one without a word. Two
+// holders are compared when they are of one kind only ("account", "user").
+// A platform whose logins name no account (GoDaddy, Spaceship: a key says
+// nothing of its owner) does not implement it.
+type LoginHolder interface {
+	LoginHolder(meta map[string]string) (kind, name string)
+}
+
 // CoverageChanger is implemented by providers whose account covers a set
 // of inventory trees that its metadata decides (the projects of a Google
 // Cloud account, or the accounts of a Cloudflare login, that are not

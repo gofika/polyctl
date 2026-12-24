@@ -144,6 +144,16 @@ func (*provider) OwnerAccount(_ map[string]string, kind platform.ResourceType, i
 	return platform.Owner{ID: project}
 }
 
+var _ platform.LoginHolder = (*provider)(nil)
+
+// LoginHolder is the user or the service account of the login.
+func (*provider) LoginHolder(meta map[string]string) (kind, name string) {
+	if sa := meta["client_email"]; sa != "" {
+		return "service account", sa
+	}
+	return "user", meta["email"]
+}
+
 var _ platform.OwnerHinter = (*provider)(nil)
 
 // OwnerHint says how to choose among several managed zones of one account

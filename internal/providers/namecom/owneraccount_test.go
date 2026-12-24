@@ -19,3 +19,9 @@ func TestOwnerAccount(t *testing.T) {
 		t.Errorf("without metadata: account = %q", got)
 	}
 }
+
+func TestLoginHolder(t *testing.T) {
+	if kind, name := (&provider{}).LoginHolder(map[string]string{metaUsername: "acme"}); kind != "user" || name != "acme" {
+		t.Errorf("LoginHolder = %q %q", kind, name)
+	}
+}

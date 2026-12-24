@@ -76,3 +76,21 @@ func TestSyncZonesCarryTheAccount(t *testing.T) {
 		t.Errorf("Sync without sts = %+v, %v", res, err)
 	}
 }
+
+// A login that covers the profiles of the AWS files reaches several
+// accounts, so none of them tells whose it is.
+func TestLoginHolder(t *testing.T) {
+	p := &provider{}
+	for _, tc := range []struct {
+		meta map[string]string
+		want string
+	}{
+		{map[string]string{metaMethod: methodKeys, metaAccountID: "111122223333"}, "111122223333"},
+		{map[string]string{metaMethod: methodConsole, metaAccountID: "111122223333"}, "111122223333"},
+		{map[string]string{metaMethod: methodProfile, metaAccountID: "111122223333"}, ""},
+	} {
+		if kind, name := p.LoginHolder(tc.meta); kind != "account" || name != tc.want {
+			t.Errorf("LoginHolder(%v) = %q %q, want %q", tc.meta, kind, name, tc.want)
+		}
+	}
+}

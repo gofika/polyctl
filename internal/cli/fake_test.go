@@ -210,6 +210,11 @@ func (*fakeProvider) OwnerAccount(meta map[string]string, _ platform.ResourceTyp
 	return platform.Owner{ID: meta["account"]}
 }
 
+// LoginHolder is the account of the login.
+func (*fakeProvider) LoginHolder(meta map[string]string) (kind, name string) {
+	return "account", meta["account"]
+}
+
 func (p *fakeProvider) Open(ctx context.Context, prof platform.Profile) (platform.Client, error) {
 	if prof.Secret["token"] == "" {
 		return nil, fmt.Errorf("%w: missing token", platform.ErrUnauthorized)

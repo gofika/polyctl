@@ -262,6 +262,16 @@ func (*provider) OwnerAccount(_ map[string]string, kind platform.ResourceType, i
 	return platform.Owner{ID: rowAccount(r), Name: zoneAccountName(rowZone(r))}
 }
 
+var _ platform.LoginHolder = (*provider)(nil)
+
+// LoginHolder is the account of a login that reaches one, else the user.
+func (*provider) LoginHolder(meta map[string]string) (kind, name string) {
+	if id := meta[metaAccountID]; id != "" {
+		return "account", id
+	}
+	return "user", meta[metaEmail]
+}
+
 var _ app.AccountNamer = (*provider)(nil)
 
 // AccountNames gives the names knownNames has. The id is said with a name

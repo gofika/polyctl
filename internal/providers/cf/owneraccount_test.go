@@ -37,3 +37,20 @@ func TestOwnerAccount(t *testing.T) {
 		}
 	}
 }
+
+// A login of one account is told by that account, any other by its user.
+func TestLoginHolder(t *testing.T) {
+	p := &provider{}
+	for _, tc := range []struct {
+		meta       map[string]string
+		kind, name string
+	}{
+		{map[string]string{metaAccountID: "acc1", metaEmail: "ops@example.com"}, "account", "acc1"},
+		{map[string]string{metaEmail: "ops@example.com"}, "user", "ops@example.com"},
+		{nil, "user", ""},
+	} {
+		if kind, name := p.LoginHolder(tc.meta); kind != tc.kind || name != tc.name {
+			t.Errorf("LoginHolder(%v) = %q %q, want %q %q", tc.meta, kind, name, tc.kind, tc.name)
+		}
+	}
+}

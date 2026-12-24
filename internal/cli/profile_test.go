@@ -1237,3 +1237,47 @@ func TestStatusErrorDropsWhatTheRowSays(t *testing.T) {
 		t.Errorf("statusError of an error without the prefix = %q", got)
 	}
 }
+
+// A login that turns out to be of another account than the one its profile
+// holds: a terminal asks whether to keep both, a script replaces the account
+// as it was told and says so. A login of the same account says nothing.
+func TestAuthLoginOfAnotherAccount(t *testing.T) {
+	dir, cfgPath := setup(t, false)
+	login := func(p *scriptedPicker, args ...string) flowResult {
+		t.Helper()
+		return runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), append([]string{"auth", "login", p1}, args...)...)
+	}
+	if r := login(nil, "--set", "account=acct-1", "--set", "token=one"); r.err != nil || !strings.Contains(r.stderr, "next: `polyctl sync`") {
+		t.Fatalf("first login: %v, stderr %q", r.err, r.stderr)
+	}
+	const note = `note: profile "default" held account acct-1 of ` + string(fakePlatform) + ` until now, this login is account acct-2`
+	const title = "Profile default is logged in to account acct-1 of " + string(fakePlatform) + ". Where does account acct-2 go?"
+
+	// The same account: no question, no note.
+	if r := login(&scriptedPicker{T: t}, "--set", "account=acct-1", "--set", "token=two"); r.err != nil || strings.Contains(r.stderr, "until now") {
+		t.Fatalf("the same account: %v, stderr %q", r.err, r.stderr)
+	}
+	// Both are kept.
+	pk := &scriptedPicker{T: t, Answers: []any{newProfileValue, "second"}}
+	r := login(pk, "--set", "account=acct-2", "--set", "token=three")
+	if r.err != nil || accountNames(loadConfig(t, cfgPath)) != "default/"+p1+" second/"+p1 || !strings.Contains(r.stderr, `in profile "second"`) {
+		t.Fatalf("keep both: %v, accounts %q, stderr %q", r.err, accountNames(loadConfig(t, cfgPath)), r.stderr)
+	}
+	if a := pk.Find(title); a.Default != newProfileValue || len(a.Options) != 2 {
+		t.Errorf("choice = %+v, asked %v", a, pk.Titles())
+	}
+	if one, two := token(t, dir, creds.Key("default", p1)), token(t, dir, creds.Key("second", p1)); one != "two" || two != "three" {
+		t.Errorf("secrets %q, %q", one, two)
+	}
+	// Replaced after the question.
+	if r := login(&scriptedPicker{T: t, Answers: []any{"default"}}, "--profile", "default", "--set", "account=acct-2"); r.err != nil || loadConfig(t, cfgPath).Profiles["default"].Platforms[fakePlatform].Metadata["account"] != "acct-2" {
+		t.Fatalf("replace: %v", r.err)
+	}
+	// A script replaces, and says so.
+	if r := login(nil, "--profile", "default", "--set", "account=acct-1"); r.err != nil {
+		t.Fatal(r.err)
+	}
+	if r := login(nil, "--profile", "default", "--set", "account=acct-2"); r.err != nil || !strings.Contains(r.stderr, note) {
+		t.Errorf("script: %v, stderr %q lacks %q", r.err, r.stderr, note)
+	}
+}
