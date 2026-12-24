@@ -1670,8 +1670,8 @@ func TestOAuthVerify(t *testing.T) {
 	if n := e.cf.count("GET /user/tokens/verify"); n != 0 {
 		t.Errorf("verify asked the API-token endpoint %d time(s)", n)
 	}
-	if n := e.cf.count("GET /zones?"); n != 1 || len(e.cf.requests) != 1 {
-		t.Errorf("verify made %v, want one cheap zone request", e.cf.requests)
+	if n := e.cf.count("GET /zones?"); n != 1 || len(e.cf.requests) != 2 || !strings.HasPrefix(e.cf.requests[1], "GET /accounts?") {
+		t.Errorf("verify made %v, want one cheap zone request, then the accounts it works on", e.cf.requests)
 	}
 	if !strings.Contains(e.cf.requests[0], "per_page=1") || !strings.Contains(e.cf.requests[0], "account.id=acc1") {
 		t.Errorf("the check is %q", e.cf.requests[0])

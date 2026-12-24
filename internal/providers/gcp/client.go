@@ -142,15 +142,27 @@ func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 		if p.LifecycleState != "" {
 			id.Extra["state"] = p.LifecycleState
 		}
-		return id, nil
+		return c.sayEnabled(ctx, id), nil
 	}
 	first := err
 	// Resource Manager access is optional; Cloud DNS visibility is enough.
 	if _, err := c.dns.ManagedZones.List(c.project).Context(ctx).Do(); err == nil {
 		id.Extra["note"] = "resourcemanager.projects.get not permitted; verified via Cloud DNS"
-		return id, nil
+		return c.sayEnabled(ctx, id), nil
 	}
 	return nil, mapErr(first)
+}
+
+// sayEnabled adds to id how many projects the login works on. That they
+// cannot be listed says nothing about the credentials: the number is left
+// out then.
+func (c *client) sayEnabled(ctx context.Context, id *platform.Identity) *platform.Identity {
+	if !c.pinned {
+		if ids, err := c.enabledProjects(ctx); err == nil {
+			id.SayEnabled(len(ids), "projects", "polyctl gcp project list")
+		}
+	}
+	return id
 }
 
 // Sync fetches every resource of a type, of every enabled project (see

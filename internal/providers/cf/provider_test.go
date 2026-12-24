@@ -826,8 +826,7 @@ func TestLoginAccountOwnedToken(t *testing.T) {
 		t.Fatalf("label: %q", res.Label)
 	}
 
-	// A client with the account pinned verifies without listing accounts.
-	f.requests = nil
+	// Its one account is all it works on: no number of accounts.
 	id, err := openClient(t, srv, "good-token", "acc2").Verify(context.Background())
 	if err != nil {
 		t.Fatalf("verify: %v", err)
@@ -835,8 +834,8 @@ func TestLoginAccountOwnedToken(t *testing.T) {
 	if id.Extra["token_id"] != "acctok1" || id.Extra["token_status"] != "active" {
 		t.Fatalf("identity: %+v", *id)
 	}
-	if n := f.count("GET /accounts?"); n != 0 {
-		t.Fatalf("pinned account must not list accounts, got %d requests", n)
+	if id.Enabled() != "" {
+		t.Fatalf("enabled: %q", id.Enabled())
 	}
 
 	// A wrong token still fails with ErrUnauthorized.

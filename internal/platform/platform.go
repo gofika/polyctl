@@ -377,7 +377,27 @@ type Identity struct {
 	Account string            `json:"account,omitempty" yaml:"account,omitempty"`
 	User    string            `json:"user,omitempty" yaml:"user,omitempty"`
 	Extra   map[string]string `json:"extra,omitempty" yaml:"extra,omitempty"`
+
+	enabled string
 }
+
+// SayEnabled adds that the login works on n accounts or projects (what, in
+// the plural) and the command that lists them; nothing for one or none,
+// which Account stands for.
+func (id *Identity) SayEnabled(n int, what, command string) {
+	if n < 2 {
+		return
+	}
+	if id.Extra == nil {
+		id.Extra = map[string]string{}
+	}
+	id.Extra[what] = fmt.Sprintf("%d enabled (%s)", n, command)
+	id.enabled = fmt.Sprintf("%d %s enabled", n, what)
+}
+
+// Enabled is "3 accounts enabled" for a login that works on several, ""
+// otherwise.
+func (id *Identity) Enabled() string { return id.enabled }
 
 // Provider is implemented once per platform and registered via Register.
 type Provider interface {

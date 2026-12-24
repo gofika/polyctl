@@ -408,9 +408,7 @@ func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 		if len(failed) > 0 {
 			id.Extra["failed_accounts"] = strings.Join(failed, ",")
 		}
-		if len(accounts) > 1 {
-			id.Extra["accounts"] = fmt.Sprintf("%d enabled (polyctl aliyun account list)", len(accounts))
-		}
+		id.SayEnabled(len(accounts), "accounts", "polyctl aliyun account list")
 		if len(c.cov.disabled) > 0 {
 			id.Extra[app.MetaDisabledAccounts] = strings.Join(c.cov.disabled, ",")
 		}

@@ -536,7 +536,7 @@ func TestEnabledAccounts(t *testing.T) {
 // whoami reports the stored account, and the disabled accounts when the
 // login has any.
 func TestVerifyReportsTheDisabledAccounts(t *testing.T) {
-	_, srv := newFake(t)
+	f, srv := newFake(t)
 	ctx := context.Background()
 	id, err := openSelection(t, srv, map[string]string{metaAccountID: "acc2", metaAccountName: "Beta", metaDisabledAccounts: "acc3,acc1", legacyAccounts: "acc1,acc2"}).Verify(ctx)
 	if err != nil {
@@ -555,6 +555,16 @@ func TestVerifyReportsTheDisabledAccounts(t *testing.T) {
 	if _, has := id.Extra["disabled_accounts"]; has || id.Account != "acc1" {
 		t.Fatalf("nothing disabled: %+v", id)
 	}
+	// How many accounts the login works on is told when it is several, and
+	// left out when the credentials may not list them.
+	if id.Enabled() != "2 accounts enabled" || id.Extra["accounts"] != "2 enabled (polyctl cf account list)" {
+		t.Fatalf("enabled: %q, %v", id.Enabled(), id.Extra)
+	}
+	f.forbidAccounts = true
+	if id, err = openClient(t, srv, "good-token", "acc1").Verify(ctx); err != nil || id.Enabled() != "" {
+		t.Fatalf("the accounts cannot be listed: %+v %v", id, err)
+	}
+	f.forbidAccounts = false
 	if id, err = openClient(t, srv, "good-token", "").Verify(ctx); err != nil || id.Account != "" {
 		t.Fatalf("no account: %+v %v", id, err)
 	}

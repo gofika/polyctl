@@ -754,11 +754,23 @@ func metaFact(m map[string]string, k string) string {
 
 // disabledNote is " (N disabled)" for the N distinct projects or accounts
 // of a comma-separated list of disabled ones; "" for none.
-func disabledNote(list string) string {
-	if n := countDistinct(list); n > 0 {
-		return fmt.Sprintf(" (%d disabled)", n)
+func disabledNote(list string) string { return coverageNote("", countDistinct(list)) }
+
+// coverageNote says which accounts (or projects) a login works on beside
+// the one it is named after: " (3 projects enabled, 1 disabled)". enabled
+// is that part in words, "" when it is one or not known; "" for neither.
+func coverageNote(enabled string, disabled int) string {
+	var said []string
+	if enabled != "" {
+		said = append(said, enabled)
 	}
-	return ""
+	if disabled > 0 {
+		said = append(said, fmt.Sprintf("%d disabled", disabled))
+	}
+	if len(said) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(said, ", ") + ")"
 }
 
 // disabledAccountsNote is "N disabled accounts" for the N disabled accounts
@@ -1006,11 +1018,13 @@ func identitySummary(id *platform.Identity) string {
 		// Extra["disabled_accounts"] the disabled accounts of a Cloudflare
 		// login, or of an AWS login made with an AWS profile, whose Account
 		// is the account of the credentials.
-		note := disabledNote(id.Extra["disabled_projects"])
-		if note == "" {
-			note = disabledNote(id.Extra["disabled_accounts"])
+		off := countDistinct(id.Extra["disabled_projects"])
+		if off == 0 {
+			off = countDistinct(id.Extra["disabled_accounts"])
 		}
-		parts = append(parts, id.Account+note)
+		parts = append(parts, id.Account+coverageNote(id.Enabled(), off))
+	} else if id.Enabled() != "" {
+		parts = append(parts, strings.Trim(coverageNote(id.Enabled(), countDistinct(id.Extra["disabled_accounts"])), " ()"))
 	} else if note := disabledAccountsNote(id.Extra["disabled_accounts"]); note != "" {
 		parts = append(parts, note)
 	}

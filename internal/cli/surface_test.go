@@ -959,6 +959,20 @@ func TestMetaSummaryCountsProjects(t *testing.T) {
 	if got := identitySummary(id); got != "p1 (2 disabled) a@b" {
 		t.Errorf("identitySummary = %q", got)
 	}
+	// How many the login works on is said when it is several.
+	id.SayEnabled(1, "projects", "polyctl gcp project list")
+	if got := identitySummary(id); got != "p1 (2 disabled) a@b" {
+		t.Errorf("identitySummary of one enabled project = %q", got)
+	}
+	id.SayEnabled(3, "projects", "polyctl gcp project list")
+	if got := identitySummary(id); got != "p1 (3 projects enabled, 2 disabled) a@b" || id.Extra["projects"] != "3 enabled (polyctl gcp project list)" {
+		t.Errorf("identitySummary of several enabled projects = %q, %v", got, id.Extra)
+	}
+	id = &platform.Identity{User: "a@b"}
+	id.SayEnabled(2, "accounts", "polyctl cf account list")
+	if got := identitySummary(id); got != "2 accounts enabled a@b" {
+		t.Errorf("identitySummary of a login without a stored account = %q", got)
+	}
 	for _, extra := range []map[string]string{nil, {"projects": "p1,p2"}} {
 		if got := identitySummary(&platform.Identity{Account: "p1", User: "a@b", Extra: extra}); got != "p1 a@b" {
 			t.Errorf("identitySummary of %v = %q", extra, got)

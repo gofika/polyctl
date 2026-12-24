@@ -180,8 +180,8 @@ func (c *client) Verify(ctx context.Context) (*platform.Identity, error) {
 		if id.Extra == nil {
 			id.Extra = map[string]string{}
 		}
-		if accounts, err := c.enabledAccounts(ctx); err == nil && len(accounts) > 1 {
-			id.Extra["accounts"] = fmt.Sprintf("%d enabled (polyctl aws account list)", len(accounts))
+		if accounts, err := c.enabledAccounts(ctx); err == nil {
+			id.SayEnabled(len(accounts), "accounts", "polyctl aws account list")
 		}
 		var off []string
 		for _, a := range c.cov.disabled {

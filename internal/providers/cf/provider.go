@@ -965,7 +965,7 @@ func (c *Client) Verify(ctx context.Context) (*platform.Identity, error) {
 		User:    c.profile.Meta(metaEmail),
 		Extra:   map[string]string{"token_id": tok.ID, "token_status": tok.Status},
 	}
-	c.identifyAccounts(id)
+	c.identifyAccounts(ctx, id)
 	if tok.ExpiresOn != "" {
 		id.Extra["token_expires_on"] = tok.ExpiresOn
 	}
@@ -975,9 +975,14 @@ func (c *Client) Verify(ctx context.Context) (*platform.Identity, error) {
 	return id, nil
 }
 
-// identifyAccounts adds the name of the account the login stores and the
-// disabled accounts of the login, when it has any, to an identity.
-func (c *Client) identifyAccounts(id *platform.Identity) {
+// identifyAccounts adds the name of the account the login stores, how many
+// accounts the login works on, and its disabled accounts, when it has any,
+// to an identity. That the accounts cannot be listed says nothing about the
+// credentials: the number is left out then.
+func (c *Client) identifyAccounts(ctx context.Context, id *platform.Identity) {
+	if ids, err := c.enabledAccounts(ctx); err == nil {
+		id.SayEnabled(len(ids), "accounts", "polyctl cf account list")
+	}
 	if n := c.profile.Meta(metaAccountName); n != "" {
 		id.Extra["account_name"] = n
 	}
@@ -1001,7 +1006,7 @@ func (c *Client) verifyOAuth(ctx context.Context) (*platform.Identity, error) {
 		User:    c.profile.Meta(metaEmail),
 		Extra:   map[string]string{"method": methodOAuth},
 	}
-	c.identifyAccounts(id)
+	c.identifyAccounts(ctx, id)
 	if len(tok.Scopes) > 0 {
 		id.Extra["scopes"] = strings.Join(tok.Scopes, " ")
 	}

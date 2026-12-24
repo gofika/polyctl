@@ -579,6 +579,15 @@ func TestDisabledProjectsAreNotSynced(t *testing.T) {
 	}
 	if id, err := c.Verify(context.Background()); err != nil || id.Extra[metaDisabledProjects] != "p1,p3" {
 		t.Errorf("identity = %+v, %v; want the disabled projects", id, err)
+	} else if id.Enabled() != "" {
+		t.Errorf("one enabled project = %q", id.Enabled())
+	}
+	h.editMeta(func(meta map[string]string) { meta[metaDisabledProjects] = "p3" })
+	if c, err = openAccount(context.Background(), h.rt, "lab"); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := c.Verify(context.Background()); err != nil || id.Enabled() != "2 projects enabled" {
+		t.Errorf("identity = %+v, %v; want the number of enabled projects", id, err)
 	}
 }
 
