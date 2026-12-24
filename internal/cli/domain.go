@@ -170,14 +170,18 @@ Details: docs/commands.md#domains`,
 				}
 				return fmt.Errorf("%w: %q is neither a registered domain nor a DNS zone in any profile; run `polyctl domain index` or retry with --refresh%s", app.ErrDomainUnknown, info.Domain, rt.MissHint(cmd.Context(), info.Domain))
 			}
+			accounts := "your accounts"
+			if rt.Flags.Profile != "" || rt.Flags.Platform != "" {
+				accounts = "the selected accounts"
+			}
 			for _, e := range errs {
 				switch {
-				case !app.IsNone(e):
+				case !app.IsNone(e) && !errors.Is(e, app.ErrNoAccount):
 					rt.Infof("note: %s", e.Error())
 				case info.Registrar == nil:
-					rt.Infof("note: none of your accounts holds the registration of %s", info.Domain)
+					rt.Infof("note: none of %s holds the registration of %s", accounts, info.Domain)
 				default:
-					rt.Infof("note: none of your accounts hosts a DNS zone of %s", info.Domain)
+					rt.Infof("note: none of %s hosts a DNS zone of %s", accounts, info.Domain)
 				}
 			}
 			rt.NoteUnserved(cmd.Context(), info.Zone)

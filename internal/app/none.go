@@ -30,7 +30,8 @@ func (e *None) Unwrap() error { return e.Err }
 // there, after every place it can be in was looked at. An error that names a
 // profile, an account or a project that is not there, or an account that
 // could not be read (platform.Unanswered), an inventory that was never
-// synced, or that there was no account to look into, does not say that.
+// synced, or that --profile / --platform select no account to look into,
+// does not say that.
 func IsNone(err error) bool {
 	if !errors.Is(err, platform.ErrNotFound) && !errors.Is(err, ErrDomainUnknown) {
 		return false

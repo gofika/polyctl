@@ -34,6 +34,10 @@ func TestDomainInfoNamesTheMissingPart(t *testing.T) {
 			t.Errorf("domain info %s = %v, stderr %q, want %q", domain, err, stderr, want)
 		}
 	}
+	// With flags that select accounts, those are the ones that were asked.
+	if _, stderr, err := run(t, cfgPath, "domain", "info", "example.org", "--profile", "b"); err != nil || !strings.HasSuffix(stderr, "note: none of the selected accounts holds the registration of example.org\n") {
+		t.Errorf("domain info --profile b = %v, stderr %q", err, stderr)
+	}
 	// The expiry is written for a person, and the source says its age.
 	stdout, _, err := run(t, cfgPath, "domain", "info", "example.net")
 	if err != nil || !strings.Contains(stdout, "2090-01-02 03:04 UTC (in ") || !strings.Contains(stdout, "local inventory, synced just now (use --refresh to re-fetch)") {

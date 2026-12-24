@@ -387,7 +387,7 @@ func TestResolveDomainNoCapableProfile(t *testing.T) {
 	// Cloudflare is not registered in this test binary, so no profile can
 	// manage zones.
 	_, err := h.rt.ResolveDomain(ctx, "example.com", platform.ResZone)
-	if !errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), "no account is able to manage zones (run `polyctl auth login`)") {
+	if !errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), "no account can hold DNS zones; if it is at ") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -830,7 +830,7 @@ func TestResolveDomainProfileFlagWrongPlatform(t *testing.T) {
 		c.Profiles["a"] = profileOn(platform.Cloudflare) // not registered here: manages nothing
 	})
 	_, err := h.rt.ResolveDomain(ctx, "example.com", platform.ResDomain)
-	if !errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), "no account selected by --profile / --platform is able to manage domains") || strings.Contains(err.Error(), "auth login") {
+	if !errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), "no account selected by --profile / --platform can hold registered domains") || strings.Contains(err.Error(), "auth login") {
 		t.Fatalf("err = %v", err)
 	}
 }

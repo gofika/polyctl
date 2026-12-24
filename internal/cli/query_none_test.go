@@ -56,8 +56,8 @@ func TestQueriesThatFail(t *testing.T) {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 	}
-	// No account to look into: find prints its table all the same.
-	if code, _, stderr := mainRun(cfgPath, "find", "192.0.2.1", "--platform", "godaddy"); code != ExitNotFound || !strings.Contains(stderr, "error: not found: no selected account") {
+	// No account is selected.
+	if code, _, stderr := mainRun(cfgPath, "find", "192.0.2.1", "--platform", "godaddy"); code != ExitNotFound || !strings.Contains(stderr, "error: not found: no account selected by --profile / --platform can hold what find searches: instances, ") {
 		t.Errorf("find without an account: exit %d, %q", code, stderr)
 	}
 	// An account that cannot be asked may hold the domain.

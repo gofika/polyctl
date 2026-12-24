@@ -978,7 +978,7 @@ func TestDNSPlatformFlagPicksAccountInsideProfile(t *testing.T) {
 	}
 	// A platform without any account says so, without a login hint.
 	code, _, stderr = mainRun(cfgPath, "dns", "list", zoneName, "--platform", "aws")
-	if code != ExitNotFound || !strings.Contains(stderr, "no account selected by --profile / --platform is able to manage zones") || strings.Contains(stderr, "auth login") {
+	if code != ExitNotFound || !strings.Contains(stderr, "no account selected by --profile / --platform can hold DNS zones") || strings.Contains(stderr, "auth login") {
 		t.Errorf("dns list --platform aws: exit %d (stderr %q)", code, stderr)
 	}
 

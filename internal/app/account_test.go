@@ -1071,7 +1071,7 @@ func TestResolveDomainPlatformFlagLimitsIndexing(t *testing.T) {
 	// A platform no selected account is on: nothing to search, no login hint.
 	h3 := newHarness(t, app.Flags{Platform: "cf"}, withProj)
 	_, err = h3.rt.ResolveDomain(ctx, "example.com", platform.ResZone)
-	if !errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), "no account selected by --profile / --platform is able to manage zones") || strings.Contains(err.Error(), "auth login") {
+	if !errors.Is(err, app.ErrDomainUnknown) || !strings.Contains(err.Error(), "no account selected by --profile / --platform can hold DNS zones") || strings.Contains(err.Error(), "auth login") {
 		t.Errorf("--platform cf = %v", err)
 	}
 	h3.rt.Flags.Profile, h3.rt.Flags.Platform = "a", "godaddy"

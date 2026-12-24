@@ -94,7 +94,7 @@ Details: docs/commands.md#finding-resources-by-ip-dns-name-or-resource-name`,
 			if err := rt.Render(res, func() output.Grid { return findGrid(res, q.Kind != platform.FindIP, detail, wide) }); err != nil {
 				return err
 			}
-			return findOutcome(cmd.Context(), rt, res)
+			return findOutcome(cmd.Context(), rt, res, len(want) > 0 || rt.Flags.Profile != "")
 		},
 	}
 	cmd.Flags().StringSliceVar(&platforms, "platform", nil, "only search these platforms (comma-separated)")
@@ -192,9 +192,9 @@ func findSyncTypes() string {
 // findOutcome writes the status line of a find to stderr and returns its
 // exit status: nil with matches, an app.None without (the empty result is
 // printed already). It is a failure when the search could not cover what it
-// should: there is no account to search, nothing was ever synced, or
-// --refresh could not sync an account.
-func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult) error {
+// should: --profile / --platform (selected) leave no account to search,
+// nothing was ever synced, or --refresh could not sync an account.
+func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult, selected bool) error {
 	now := time.Now()
 	synced := "never synced"
 	if res.SyncedAt != nil {
@@ -220,7 +220,15 @@ func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult) erro
 		if err := rt.NeedAccount(); err != nil {
 			return err
 		}
-		return platform.Unanswered(fmt.Errorf("%w: no selected account holds resources find can search (see `polyctl auth list`)", platform.ErrNotFound))
+		if selected {
+			return platform.Unanswered(fmt.Errorf("%w: no account selected by --profile / --platform can hold what find searches: %s", platform.ErrNotFound, app.FindKinds))
+		}
+		// Logins with zones or domains alone: that is an answer, too.
+		s := fmt.Sprintf("no resource found for %s: find searches %s, and these accounts hold none: %s", res.Query, app.FindKinds, searched(res.Others))
+		if res.Kind == platform.FindIP {
+			s += "\nThe DNS records that may point to it are not searched."
+		}
+		return &app.None{Err: errors.New(s + findInZone(ctx, rt, res))}
 	case res.AllFailed:
 		return fmt.Errorf("no resource found for %s: every selected account failed to sync (%d error(s) above)", res.Query, len(res.Errors))
 	case len(res.Errors) > 0:
@@ -252,7 +260,7 @@ func notSearched(res *app.FindResult) string {
 		s += "\nNever synced, and so not searched: " + searched(res.Unsynced)
 	}
 	if res.Kind == platform.FindIP {
-		s += "\nOnly instances, load balancers, public addresses and databases are searched, not the DNS records that may point to it."
+		s += "\nOnly " + app.FindKinds + " are searched, not the DNS records that may point to it."
 	}
 	return s
 }
@@ -270,7 +278,7 @@ func findInZone(ctx context.Context, rt *app.Runtime, res *app.FindResult) strin
 	}
 	list := "polyctl dns list " + zone
 	if name := platform.RelativeName(platform.NormalizeDomain(res.Query), zone); name != "@" {
-		list += " --name " + shellquote.Arg(name)
+		list += " " + shellquote.Arg(name)
 	}
 	return fmt.Sprintf("\n%s is a name in the DNS zone %s. To see its records:\n  %s", res.Query, zone, list)
 }

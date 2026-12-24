@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,6 +64,9 @@ type FindResult struct {
 	// ever synced of it: "aws/acme (db_instance)", or "gcp/lab" alone when
 	// that is all of the account.
 	Unsynced []string `json:"-" yaml:"-"`
+	// Others are the labels of the selected accounts whose platform has none
+	// of the FindTypes, such as one with DNS zones alone.
+	Others []string `json:"-" yaml:"-"`
 	// NeverSynced is true when no set searched was ever synced.
 	NeverSynced bool `json:"-" yaml:"-"`
 	// Stale names, as Unsynced does, what was searched although it is older
@@ -76,7 +80,11 @@ type FindResult struct {
 const (
 	FindHintRefresh     = "rerun with --refresh to sync the local inventory"
 	FindHintNeverSynced = "the inventory has never been synced; run: polyctl sync"
+	FindHintNoneHolds   = "the selected accounts hold none of what find searches: " + FindKinds
 )
+
+// FindKinds names the FindTypes in words.
+const FindKinds = "instances, load balancers, public addresses and databases"
 
 // findAccount is an account find searches.
 type findAccount struct {
@@ -85,13 +93,13 @@ type findAccount struct {
 }
 
 // findAccounts returns the selected accounts whose platform carries
-// addresses in its inventory rows, with the find types each syncs.
-func (rt *Runtime) findAccounts(only map[platform.ID]bool) ([]findAccount, error) {
+// addresses in its inventory rows, with the find types each syncs, and the
+// labels of the others.
+func (rt *Runtime) findAccounts(only map[platform.ID]bool) (out []findAccount, others []string, err error) {
 	refs, err := rt.Accounts()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []findAccount
 	for _, ref := range refs {
 		if len(only) > 0 && !only[ref.Platform] {
 			continue
@@ -100,23 +108,21 @@ func (rt *Runtime) findAccounts(only map[platform.ID]bool) ([]findAccount, error
 		if err != nil {
 			continue
 		}
-		src, ok := prov.(platform.IPSource)
-		if !ok {
-			continue
-		}
 		var types []platform.ResourceType
-		for _, t := range FindTypes {
-			for _, s := range src.FindTypes() {
-				if s == t && platform.Supports(prov, t) {
+		if src, ok := prov.(platform.IPSource); ok {
+			for _, t := range FindTypes {
+				if slices.Contains(src.FindTypes(), t) && platform.Supports(prov, t) {
 					types = append(types, t)
 				}
 			}
 		}
-		if len(types) > 0 {
-			out = append(out, findAccount{ref: ref, types: types})
+		if len(types) == 0 {
+			others = append(others, ref.Label())
+			continue
 		}
+		out = append(out, findAccount{ref: ref, types: types})
 	}
-	return out, nil
+	return out, others, nil
 }
 
 // Find looks the query up in the IP index of the inventory and, unless it
@@ -134,12 +140,12 @@ func (rt *Runtime) Find(ctx context.Context, req FindRequest) (*FindResult, erro
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := rt.findAccounts(req.Platforms)
+	accounts, others, err := rt.findAccounts(req.Platforms)
 	if err != nil {
 		return nil, err
 	}
 	res := &FindResult{Query: req.Query.Value, Kind: req.Query.Kind, Cached: !req.Refresh,
-		Matches: []platform.FindMatch{}, Errors: []FindError{}}
+		Matches: []platform.FindMatch{}, Errors: []FindError{}, Others: others}
 	if req.Refresh && len(accounts) > 0 {
 		rt.findSync(ctx, cfg, accounts, res)
 	}
@@ -153,9 +159,13 @@ func (rt *Runtime) Find(ctx context.Context, req FindRequest) (*FindResult, erro
 		rt.findDetail(ctx, cfg, res)
 	}
 	if len(res.Matches) == 0 {
-		res.Hint = FindHintRefresh
-		if res.NeverSynced {
+		switch {
+		case len(accounts) == 0:
+			res.Hint = FindHintNoneHolds
+		case res.NeverSynced:
 			res.Hint = FindHintNeverSynced
+		default:
+			res.Hint = FindHintRefresh
 		}
 	}
 	return res, nil

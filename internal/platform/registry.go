@@ -71,6 +71,18 @@ func order(id ID) int {
 	return len(All)
 }
 
+// Holding returns the ids of the platforms whose accounts can hold resources
+// of type rt, in the order of Providers.
+func Holding(rt ResourceType) []string {
+	var out []string
+	for _, p := range Providers() {
+		if Supports(p, rt) {
+			out = append(out, string(p.ID()))
+		}
+	}
+	return out
+}
+
 // Supports reports whether provider p can sync resource type rt.
 func Supports(p Provider, rt ResourceType) bool {
 	for _, x := range p.ResourceTypes() {

@@ -327,6 +327,25 @@ func TestFindNoMatch(t *testing.T) {
 	}
 }
 
+// Logins that hold DNS zones and domains alone have nothing find searches:
+// that is an answer, which names them and what is searched.
+func TestFindWithoutAnAccountThatHoldsResources(t *testing.T) {
+	dir, cfgPath := setup(t, true)
+	seed(t, dir, []platform.Zone{{ID: "z1", Name: "example.com"}}, nil)
+	const kinds = "find searches instances, load balancers, public addresses and databases, and these accounts hold none: "
+	code, stdout, stderr := mainRun(cfgPath, "find", "203.0.113.99", "-o", "json")
+	if code != ExitOK || !strings.HasPrefix(stderr, "no resource found for 203.0.113.99: "+kinds) || !strings.HasSuffix(stderr, "\nThe DNS records that may point to it are not searched.\n") {
+		t.Errorf("find = exit %d, stderr %q", code, stderr)
+	}
+	if r := decodeFind(t, stdout); r.Matches == nil || len(r.Matches) != 0 || r.Hint != app.FindHintNoneHolds {
+		t.Errorf("result = %+v", r)
+	}
+	// A name in a zone: the command that shows its records.
+	if code, _, stderr := mainRun(cfgPath, "find", "www.example.com"); code != ExitOK || !strings.Contains(stderr, kinds) || !strings.HasSuffix(stderr, "\n  polyctl dns list example.com www\n") {
+		t.Errorf("find of a name in a zone = exit %d, stderr %q", code, stderr)
+	}
+}
+
 func TestFindNeverSynced(t *testing.T) {
 	_, cfgPath := setupFind(t)
 	stdout, _, err := run(t, cfgPath, "find", "10.0.0.1", "-o", "json")
@@ -492,7 +511,7 @@ func TestFindPointsToTheRecords(t *testing.T) {
 	}
 	_ = db.Close()
 	for query, want := range map[string]string{
-		"www.example.com":           "polyctl dns list example.com --name www",
+		"www.example.com":           "polyctl dns list example.com www",
 		"https://example.com/login": "polyctl dns list example.com",
 	} {
 		if _, _, err := run(t, cfgPath, "find", query); ExitCodeFor(err) != ExitOK || !strings.HasSuffix(err.Error(), "\n  "+want) {

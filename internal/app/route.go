@@ -323,8 +323,8 @@ func (rt *Runtime) onePlace(ctx context.Context, owners []inventory.IndexEntry) 
 	return out
 }
 
-// ErrNoAccount is part of the error of a lookup that had no account to look
-// into.
+// ErrNoAccount is part of the error of a lookup whose --profile / --platform
+// select no account to look into.
 var ErrNoAccount = errors.New("no account")
 
 // Missed is the error of a lookup of domain in the index that found nothing
@@ -348,10 +348,15 @@ func (rt *Runtime) missed(ctx context.Context, domain string, kind platform.Reso
 		if err := rt.NeedAccount(); err != nil {
 			return err
 		}
-		if selected {
-			return fmt.Errorf("%w: %q, and %w selected by --profile / --platform is able to manage %ss", ErrDomainUnknown, domain, ErrNoAccount, kind)
+		what := "DNS zones"
+		if kind == platform.ResDomain {
+			what = "registered domains"
 		}
-		return fmt.Errorf("%w: %q, and %w is able to manage %ss (run `polyctl auth login`)", ErrDomainUnknown, domain, ErrNoAccount, kind)
+		if selected {
+			return fmt.Errorf("%w: %q, and %w selected by --profile / --platform can hold %s", ErrDomainUnknown, domain, ErrNoAccount, what)
+		}
+		return fmt.Errorf("%w: %q, and no account can hold %s; if it is at %s, log in there with `polyctl auth login`",
+			ErrDomainUnknown, domain, what, orList(platform.Holding(kind)))
 	}
 	// An account that could not be asked in this run may hold the domain.
 	var errs []error
