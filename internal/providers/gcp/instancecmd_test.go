@@ -820,6 +820,19 @@ func TestInstanceDeleteKeptAddresses(t *testing.T) {
 	if s := h.stderr.String(); !strings.Contains(s, want) {
 		t.Errorf("stderr lacks %q:\n%s", want, s)
 	}
+	// Once it is deleted, the address that is still billed is named with
+	// the command that releases it, and the report says that the deletion
+	// was requested, not that it is through.
+	if err := h.run("compute", "instance", "delete", "app-vpn", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	want = "left behind: static address app-vpn-pub-ip2, still billed; once the instance is gone, `polyctl gcp compute address delete app-vpn-pub-ip2` releases it\n"
+	if s := h.stderr.String(); !strings.Contains(s, want) || strings.Count(s, "left behind") != 1 {
+		t.Errorf("stderr lacks %q:\n%s", want, s)
+	}
+	if r := rows(h.report()); len(r) != 1 || !strings.HasSuffix(r[0], "deleted zone asia-east2-c; deletion requested") {
+		t.Errorf("rows = %v", r)
+	}
 }
 
 func TestInstanceDeleteInteractive(t *testing.T) {

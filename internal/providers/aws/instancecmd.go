@@ -1266,7 +1266,7 @@ instance is removed, with the key pair polyctl created for it.`),
 				rt.Infof("  key pair    %s, created by polyctl for this instance, will be deleted", kp)
 			}
 			rt.Infof("This cannot be undone! The instance and its root volume will be permanently deleted!")
-			change := platform.Change{Resource: l.resource(), Action: platform.Updated, ID: l.id(), Detail: "terminate"}
+			change := platform.Change{Resource: l.resource(), Action: platform.Deleted, ID: l.id(), Detail: "terminate"}
 			would := []platform.Change{change}
 			if kp != "" {
 				would = append(would, platform.Change{Resource: "key-pair/" + kp, Action: platform.Deleted, Detail: "created by polyctl for this instance"})
@@ -1289,16 +1289,20 @@ instance is removed, with the key pair polyctl created for it.`),
 				if _, err := l.c.waitInstanceState(ctx, l.region, l.id(), l.name(), stateTerminated, timeout); err != nil {
 					return fmt.Errorf("termination of %s was requested: %w", instanceLabel(l.inst), err)
 				}
-				change.Detail = "terminate; terminated"
+				change.Detail = "terminated"
 				rt.Infof("instance %s is terminated", instanceLabel(l.inst))
 			} else {
+				change.Detail = "termination requested"
 				rt.Infof("termination of %s requested; the instance is deleted within a few minutes", instanceLabel(l.inst))
 			}
 			dropInstance(ctx, rt, l.profile, l.id())
 			if len(kept) > 0 {
 				rt.Infof("left behind: data volume(s) %s, now available and still billed; delete them separately when no longer needed", strings.Join(kept, ", "))
 			}
-			rt.Infof("note: Elastic IPs and snapshots of the instance are not deleted")
+			if ips := elasticIPs(l.inst); len(ips) > 0 {
+				rt.Infof("left behind: Elastic IP(s) %s, still billed; release them in AWS when no longer needed", strings.Join(ips, ", "))
+			}
+			rt.Infof("note: snapshots of its volumes are not deleted")
 			changes := []platform.Change{change}
 			if kpChange != nil {
 				changes = append(changes, *kpChange)
@@ -1309,6 +1313,21 @@ instance is removed, with the key pair polyctl created for it.`),
 	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	app.AddWaitFlags(cmd, &wf, false, defaultInstanceTimeout)
 	return cmd
+}
+
+// elasticIPs are the Elastic IPs of an instance: the public addresses that
+// belong to the account, not to Amazon's pool, so they stay with it (and on
+// its bill) when the instance goes.
+func elasticIPs(in ec2types.Instance) []string {
+	var ips []string
+	for _, ni := range in.NetworkInterfaces {
+		if a := ni.Association; a != nil {
+			if ip, owner := awssdk.ToString(a.PublicIp), awssdk.ToString(a.IpOwnerId); ip != "" && owner != "" && owner != "amazon" {
+				ips = append(ips, ip)
+			}
+		}
+	}
+	return ips
 }
 
 // ------------------------------------------------------------- reboot

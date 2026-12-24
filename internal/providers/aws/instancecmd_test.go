@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -424,7 +425,7 @@ func TestInstanceDelete(t *testing.T) {
 	if err := h.run("ec2", "instance", "delete", "site-old"); err != nil {
 		t.Fatal(err)
 	}
-	if rep := h.report(); rep.Changes[0].Action != platform.WouldUpdate || rep.Changes[0].Detail != "terminate" || len(h.writes()) != 0 {
+	if rep := h.report(); rep.Changes[0].Action != platform.WouldDelete || rep.Changes[0].Detail != "terminate" || len(h.writes()) != 0 {
 		t.Errorf("dry run = %+v, writes %v", rep, h.writes())
 	}
 	h.rt.Flags.DryRun = false
@@ -444,7 +445,7 @@ func TestInstanceDelete(t *testing.T) {
 	if st, _ := h.instState("ap-east-1", "i-0aaaaaaaaaaaaaaa1"); st != stateTerminated {
 		t.Errorf("state = %s", st)
 	}
-	if rep := h.report(); rep.Changes[0].Action != platform.Updated || !strings.Contains(h.stderr.String(), "left behind: data volume(s) vol-0222") {
+	if rep := h.report(); rep.Changes[0].Action != platform.Deleted || rep.Changes[0].Detail != "terminated" || !strings.Contains(h.stderr.String(), "left behind: data volume(s) vol-0222") {
 		t.Errorf("report %+v / %s", rep, h.stderr.String())
 	}
 
@@ -705,5 +706,17 @@ func TestInstanceCreateRequiresAKeyPair(t *testing.T) {
 	}
 	if w := h2.writes(); len(w) != 0 {
 		t.Errorf("writes = %v", w)
+	}
+}
+
+// An Elastic IP belongs to the account; the public address AWS lends an
+// instance belongs to "amazon" and goes with it.
+func TestElasticIPs(t *testing.T) {
+	ni := func(ip, owner string) ec2types.InstanceNetworkInterface {
+		return ec2types.InstanceNetworkInterface{Association: &ec2types.InstanceNetworkInterfaceAssociation{PublicIp: awssdk.String(ip), IpOwnerId: awssdk.String(owner)}}
+	}
+	in := ec2types.Instance{NetworkInterfaces: []ec2types.InstanceNetworkInterface{ni("203.0.113.5", "amazon"), ni("203.0.113.6", "111122223333"), {}}}
+	if got := elasticIPs(in); !slices.Equal(got, []string{"203.0.113.6"}) {
+		t.Errorf("elasticIPs = %v", got)
 	}
 }

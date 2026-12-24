@@ -1919,17 +1919,18 @@ for the instance is removed.`),
 				return err
 			}
 			byName := map[string]*compute.Address{}
-			var kept []string
+			var kept, billed []string
 			for _, a := range addrs {
 				byName[a.Name] = a
 				named := a.Name == extName || a.Name == intName
 				if usedOnlyBy(a, l.inst.SelfLink) || (named && a.Status == addrReserved) {
 					if !(releaseIPs && named) {
-						billed := ""
+						note := ""
 						if addressType(a) == addrExternal && ipVersionOf(a.Address) == ipv4 {
-							billed = ", billed while reserved"
+							note = ", billed while reserved"
+							billed = append(billed, a.Name)
 						}
-						kept = append(kept, fmt.Sprintf("%s (%s%s)", a.Name, addressViewOf(l.c.addressRow(a)).Address, billed))
+						kept = append(kept, fmt.Sprintf("%s (%s%s)", a.Name, addressViewOf(l.c.addressRow(a)).Address, note))
 					}
 				}
 			}
@@ -1971,7 +1972,7 @@ for the instance is removed.`),
 						return platform.Change{Detail: "zone " + l.zone + "; deleted"}, nil
 					}
 					rt.Infof("deletion of %s requested; it completes within a few minutes", l.name())
-					return platform.Change{}, nil
+					return platform.Change{Detail: "zone " + l.zone + "; deletion requested"}, nil
 				}})
 			if release {
 				for _, n := range []string{extName, intName} {
@@ -2002,6 +2003,11 @@ for the instance is removed.`),
 			rep, err := rt.RunPlan(ctx, l.target(), &plan)
 			if rerr := rt.RenderReport(rep); rerr != nil && err == nil {
 				err = rerr
+			}
+			if err == nil && !rt.DryRun() {
+				for _, n := range billed {
+					rt.Infof("left behind: static address %s, still billed; once the instance is gone, `polyctl gcp compute address delete %s` releases it", n, n)
+				}
 			}
 			return err
 		},
