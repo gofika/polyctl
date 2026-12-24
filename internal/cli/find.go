@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -93,7 +94,7 @@ Details: docs/commands.md#finding-resources-by-ip-dns-name-or-resource-name`,
 			if err := rt.Render(res, func() output.Grid { return findGrid(res, q.Kind != platform.FindIP, detail, wide) }); err != nil {
 				return err
 			}
-			return findOutcome(rt, res)
+			return findOutcome(cmd.Context(), rt, res)
 		},
 	}
 	cmd.Flags().StringSliceVar(&platforms, "platform", nil, "only search these platforms (comma-separated)")
@@ -149,7 +150,13 @@ func findGrid(res *app.FindResult, named, detail, wide bool) output.Grid {
 		if name == "" {
 			name = m.ID
 		}
-		row := []string{string(m.Platform), m.Profile, m.Account, string(m.Type), name}
+		// The project is the account of a Google Cloud resource: two
+		// projects of one login may each have a web-1.
+		account := m.Account
+		if account == "" {
+			account = m.Project
+		}
+		row := []string{string(m.Platform), m.Profile, account, string(m.Type), name}
 		if named {
 			row = append(row, findMatchCell(m))
 		}
@@ -184,7 +191,7 @@ func findSyncTypes() string {
 // printed already). It is a failure when the search could not cover what it
 // should: there is no account to search, nothing was ever synced, or
 // --refresh could not sync an account.
-func findOutcome(rt *app.Runtime, res *app.FindResult) error {
+func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult) error {
 	now := time.Now()
 	synced := "never synced"
 	if res.SyncedAt != nil {
@@ -195,13 +202,13 @@ func findOutcome(rt *app.Runtime, res *app.FindResult) error {
 		if !res.Cached {
 			src = "after --refresh, "
 		}
-		rt.Infof("matched %d resource(s) (%s%s)", len(res.Matches), src, synced)
+		rt.Infof("matched %s (%s%s)", output.Count(len(res.Matches), "resource", "resources"), src, synced)
 		if res.Stale && res.Cached {
 			rt.Infof("the local inventory may be stale (%s); rerun with --refresh to sync it first", synced)
 		}
 		return nil
 	}
-	accounts := fmt.Sprintf("%d account(s)", res.Accounts)
+	accounts := output.Count(res.Accounts, "account", "accounts")
 	switch {
 	case res.Accounts == 0:
 		return platform.Unanswered(fmt.Errorf("%w: no selected account holds resources find can search (see `polyctl auth list`)", platform.ErrNotFound))
@@ -213,9 +220,27 @@ func findOutcome(rt *app.Runtime, res *app.FindResult) error {
 		return fmt.Errorf("%w: no resource found for %s: the inventory has never been synced (%s); run: polyctl sync (or: polyctl find %s --refresh)",
 			inventory.ErrNeverSynced, res.Query, accounts, shellquote.Arg(res.Query))
 	case !res.Cached:
-		return &app.None{Err: fmt.Errorf("no resource found for %s (%s, %s)", res.Query, accounts, synced)}
+		return &app.None{Err: fmt.Errorf("no resource found for %s (%s, %s)%s", res.Query, accounts, synced, findInZone(ctx, rt, res))}
 	}
-	return &app.None{Err: errors.New(findNotFound(res.Query, accounts, synced))}
+	return &app.None{Err: errors.New(findNotFound(res.Query, accounts, synced) + findInZone(ctx, rt, res))}
+}
+
+// findInZone points a query that is a name in a DNS zone of an account to
+// the command that reads its records: find looks through resources, and what
+// was meant may be the record. "" for any other query.
+func findInZone(ctx context.Context, rt *app.Runtime, res *app.FindResult) string {
+	if res.Kind != platform.FindDNS {
+		return ""
+	}
+	zone := rt.IndexedZone(ctx, res.Query)
+	if zone == "" {
+		return ""
+	}
+	list := "polyctl dns list " + zone
+	if name := platform.RelativeName(platform.NormalizeDomain(res.Query), zone); name != "@" {
+		list += " --name " + shellquote.Arg(name)
+	}
+	return fmt.Sprintf("\n%s is a name in the DNS zone %s. To see its records:\n  %s", res.Query, zone, list)
 }
 
 // findNotFound is the message of a find without matches in the inventory,

@@ -382,17 +382,17 @@ polyctl find <ip|dns-name|name|id> [--platform <p>[,<p>...]] [--profile <name>] 
 
 ```text
 $ polyctl find 203.0.113.10
-PLATFORM  PROFILE  TYPE      NAME   REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
-gcp       acme     instance  web-1  asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
-matched 1 resource(s) (local inventory, synced 4m ago)
+PLATFORM  PROFILE  ACCOUNT    TYPE      NAME   REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
+gcp       acme     acme-prod  instance  web-1  asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
+matched 1 resource (local inventory, synced 4m ago)
 
 $ polyctl find web-1
-PLATFORM  PROFILE  TYPE           NAME         MATCH           REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
-aws       acme     instance       Web-1        name            us-east-1a    10.0.1.20   -             running  vpc-0a1b2c3d
-gcp       acme     instance       web-1        name            asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
-aws       acme     instance       prod-web-10  name (partial)  us-east-1b    10.0.2.31   -             running  vpc-0a1b2c3d
-gcp       acme     load_balancer  fr-web-1     name (partial)  asia-east1    -           203.0.113.80  -        -
-matched 4 resource(s) (local inventory, synced 4m ago)
+PLATFORM  PROFILE  ACCOUNT       TYPE           NAME         MATCH           REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
+aws       acme     123456789012  instance       Web-1        name            us-east-1a    10.0.1.20   -             running  vpc-0a1b2c3d
+gcp       acme     acme-prod     instance       web-1        name            asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
+aws       acme     123456789012  instance       prod-web-10  name (partial)  us-east-1b    10.0.2.31   -             running  vpc-0a1b2c3d
+gcp       acme     acme-prod     load_balancer  fr-web-1     name (partial)  asia-east1    -           203.0.113.80  -        -
+matched 4 resources (local inventory, synced 4m ago)
 ```
 
 - The one argument is an IPv4 / IPv6 address, a DNS name (load balancer, instance public or private name, database endpoint), or the name or id of a resource. You do not say which: an argument that parses as an address is looked up as an address, and any other argument is compared with the DNS names and with the names and ids of the resources. Quote a name with spaces (`polyctl find "prod api"`).
@@ -404,13 +404,13 @@ matched 4 resource(s) (local inventory, synced 4m ago)
 - **Reads the local inventory only** and never syncs on its own. `--refresh` syncs those four types for the selected accounts first (`find.concurrency` accounts at a time). `--offline` cannot be combined with `--refresh` or `--detail`.
 - Several matches are normal (the same private address exists in many networks, the same name in many accounts): all are listed, exit code 0.
 - `--detail` looks up each matched instance's VPC and subnet on its platform (each within `find.detail_timeout`). The table shows console links with `-v` or `--detail`.
-- Nothing found is an empty result and exit code 0 ([Nothing found](configuration.md#nothing-found)); the note tells you to run `polyctl find <query> --refresh` or `polyctl sync --type instance,load_balancer,eip,db_instance`. Stale results are shown with a note on stderr.
+- Nothing found is an empty result and exit code 0 ([Nothing found](configuration.md#nothing-found)); the note tells you to run `polyctl find <query> --refresh` or `polyctl sync --type instance,load_balancer,eip,db_instance`, and a name in a DNS zone of an account gets the `dns list` that shows its records. Stale results are shown with a note on stderr.
 - With `--refresh`, an account that cannot be synced is listed in `errors` and the others are still searched. Exit code 1 only when every account fails and nothing matches.
 
 Platform coverage:
 
 - **AWS**: EC2 instances, ELBv2 load balancers, elastic IPs and unattached network interfaces (NAT gateways, ...), RDS instances. Every enabled region is synced, and with a login made with an AWS profile every enabled account: each match names its account id in the `ACCOUNT` column and in `account` of `-o json`, and `--detail` reads the subnet in that account.
-- **GCP**: instances, forwarding rules (regional and global), reserved addresses, of every enabled project of an account. JSON matches carry `project`, and the console link opens the resource in its own project.
+- **GCP**: instances, forwarding rules (regional and global), reserved addresses, of every enabled project of an account. The `ACCOUNT` column names the project, which `-o json` has in `project`, and the console link opens the resource in its own project.
 - **Alibaba Cloud**: ECS instances, ALB load balancers, EIPs. Every region is synced, and with a login made with the aliyun CLI every enabled account: each match names its account id in the `ACCOUNT` column and in `account` of `-o json`, and `--detail` reads the vSwitch in that account. A failing region is reported and the others are kept.
 
 `-o json` fields: `query`, `kind`, `cached`, `synced_at`, `matches`, `errors` and, when there is one, `hint`. `kind` is how the query was read: `ip`, `dns` (it can be a DNS name; names and ids are searched as well) or `name` (it cannot be a DNS name: a space, a colon, a letter outside ASCII). Each match has `platform`, `profile`, `type`, `id`, `name`, `region`, `zone`, `state`, `matched_field`, `internal_ips`, `external_ips`, `network`, `url` and, where they apply, `match`, `matched_name`, `project` (GCP), `account` (AWS, a login made with an AWS profile; Alibaba Cloud, a login made with the aliyun CLI), `dns_names`, `subnet`, `note`, `addresses` and `detail`. `matched_field` is `internal_ip`, `external_ip`, `dns_name`, `endpoint`, `name` or `id`; a match by `name` or `id` carries `match`, `exact` or `partial`, and `matched_name` when the name that matched is not `name`:

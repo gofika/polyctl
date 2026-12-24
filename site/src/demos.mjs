@@ -37,9 +37,9 @@ studio.example  domain  studio   godaddy    token 1a2b3c4d    studio.example`,
     key: "find",
     hits: ["studio/gcp"],
     command: "polyctl find 203.0.113.10",
-    output: `PLATFORM  PROFILE  TYPE      NAME   REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
-gcp       studio   instance  web-1  asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
-matched 1 resource(s) (local inventory, synced 4m ago)`,
+    output: `PLATFORM  PROFILE  ACCOUNT      TYPE      NAME   REGION/ZONE   INTERNAL    EXTERNAL      STATE    NETWORK
+gcp       studio   studio-prod  instance  web-1  asia-east1-a  10.140.0.5  203.0.113.10  RUNNING  default
+matched 1 resource (local inventory, synced 4m ago)`,
   },
   {
     key: "ensure",

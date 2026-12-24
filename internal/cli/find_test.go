@@ -231,7 +231,7 @@ func TestFindFromInventoryOnly(t *testing.T) {
 	if m := r.Matches[1]; m.Profile != "lab" || m.ID != "i-2" {
 		t.Errorf("match 1 = %+v", m)
 	}
-	if !strings.Contains(stderr, "matched 2 resource(s) (local inventory, synced") {
+	if !strings.Contains(stderr, "matched 2 resources (local inventory, synced") {
 		t.Errorf("stderr = %q", stderr)
 	}
 	if calls := ipState.callList(); len(calls) != 0 {
@@ -305,7 +305,7 @@ func TestFindNoMatch(t *testing.T) {
 	if len(r.Matches) != 0 || r.Hint != app.FindHintRefresh || r.Matches == nil {
 		t.Errorf("result = %+v", r)
 	}
-	for _, want := range []string{"no resource found for 203.0.113.99 in the local inventory (3 account(s), last synced", "polyctl find 203.0.113.99 --refresh", "polyctl sync --type instance,load_balancer,eip,db_instance"} {
+	for _, want := range []string{"no resource found for 203.0.113.99 in the local inventory (3 accounts, last synced", "polyctl find 203.0.113.99 --refresh", "polyctl sync --type instance,load_balancer,eip,db_instance"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q (stderr %q)", err, want, stderr)
 		}
@@ -456,6 +456,30 @@ func TestFindUsage(t *testing.T) {
 	}
 }
 
+// A name in a zone of an account that no resource has: the records of the
+// name are what was meant.
+func TestFindPointsToTheRecords(t *testing.T) {
+	dir, cfgPath := setupFind(t)
+	seedFind(t, dir, platform.AWS, "acme", 0)
+	db := openInventory(t, dir)
+	set := inventory.Set{Platform: platform.AWS, Profile: "acme", Type: platform.ResZone}
+	if err := db.Replace(context.Background(), set, app.ZoneResources([]platform.Zone{{ID: "Z1", Name: "example.com"}}), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	for query, want := range map[string]string{
+		"www.example.com":           "polyctl dns list example.com --name www",
+		"https://example.com/login": "polyctl dns list example.com",
+	} {
+		if _, _, err := run(t, cfgPath, "find", query); ExitCodeFor(err) != ExitOK || !strings.HasSuffix(err.Error(), "\n  "+want) {
+			t.Errorf("find %s = %v, want %q", query, err, want)
+		}
+	}
+	if _, _, err := run(t, cfgPath, "find", "web-9"); err == nil || strings.Contains(err.Error(), "dns list") {
+		t.Errorf("find web-9 = %v", err)
+	}
+}
+
 func TestFindReservedAddressAnnotates(t *testing.T) {
 	dir, cfgPath := setupFind(t)
 	inst := fakeIPRes(platform.ResInstance, "i-1", nil, []string{"203.0.113.5"})
@@ -573,7 +597,7 @@ func TestFindByName(t *testing.T) {
 		m.URL != "https://console.example/aws/instance/i-0aaa?account=111" {
 		t.Errorf("match 0 = %+v", m)
 	}
-	if !strings.Contains(stderr, "matched 6 resource(s) (local inventory, synced") {
+	if !strings.Contains(stderr, "matched 6 resources (local inventory, synced") {
 		t.Errorf("stderr = %q", stderr)
 	}
 
@@ -821,5 +845,17 @@ func TestFindByNameRefresh(t *testing.T) {
 	stdout, stderr, err := run(t, cfgPath, "find", "batch runner", "--refresh", "-o", "json")
 	if r := decodeFind(t, stdout); err != nil || r.Cached || matchIDs(r) != "i-1=name/exact" {
 		t.Errorf("refresh = %+v, %v (%s)", r, err, stderr)
+	}
+}
+
+// Two projects of a Google Cloud login may each have a web-1: the ACCOUNT
+// column tells them apart.
+func TestFindGridNamesTheProject(t *testing.T) {
+	g := findGrid(&app.FindResult{Matches: []platform.FindMatch{
+		{Platform: platform.GCP, Profile: "acme", Type: platform.ResInstance, Name: "web-1", Project: "acme-prod"},
+		{Platform: platform.GCP, Profile: "acme", Type: platform.ResInstance, Name: "web-1", Project: "acme-dev"},
+	}}, false, false, false)
+	if g.Rows[0][2] != "acme-prod" || g.Rows[1][2] != "acme-dev" {
+		t.Errorf("rows = %q", g.Rows)
 	}
 }

@@ -57,6 +57,32 @@ func (rt *Runtime) MissHint(ctx context.Context, domain string, kinds ...platfor
 	return b.String()
 }
 
+// IndexedZone is the DNS zone of the selected accounts that name is in, as
+// the local index knows it; "" for none.
+func (rt *Runtime) IndexedZone(ctx context.Context, name string) string {
+	db, err := rt.DB()
+	if err != nil {
+		return ""
+	}
+	cands := platform.Candidates(name)
+	if len(cands) == 0 {
+		return ""
+	}
+	entries, err := db.LookupDomain(ctx, cands, platform.ResZone)
+	if err == nil {
+		entries, err = rt.ConfiguredEntries(entries)
+	}
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if rt.Flags.Profile == "" || e.Profile == rt.Flags.Profile {
+			return e.Domain
+		}
+	}
+	return ""
+}
+
 // disabledNote names the accounts and projects of the selected logins that
 // are disabled, "" for none.
 func (rt *Runtime) disabledNote() string {
