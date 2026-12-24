@@ -372,7 +372,7 @@ func TestDNSEnsureUpdatesExistingRecord(t *testing.T) {
 // same.
 func TestDNSSetIsAnUnknownCommand(t *testing.T) {
 	_, cfgPath, fc := ensureZone(t, platform.Record{ID: "r1", ZoneID: "z1", Name: "www.example.com", Type: "A", Value: "203.0.113.10"})
-	const unknown = "error: usage error: unknown command \"set\" for \"polyctl dns\"; see `polyctl dns --help`\n"
+	const unknown = "error: usage error: unknown command \"set\" for \"polyctl dns\" (did you mean ensure?); see `polyctl dns --help`\n"
 	for _, c := range []struct {
 		args []string
 		want string

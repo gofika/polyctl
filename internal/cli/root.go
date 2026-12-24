@@ -268,7 +268,7 @@ func unknownSubcommand(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
-	if s := cmd.SuggestionsFor(args[0]); len(s) > 0 {
+	if s := suggestCommands(cmd, args[0]); len(s) > 0 {
 		msg += " (did you mean " + strings.Join(s, ", ") + "?)"
 	}
 	return usageErr("%s; see `%s --help`", msg, cmd.CommandPath())
@@ -402,10 +402,10 @@ Details: docs/commands.md, docs/interactive.md, docs/configuration.md`,
 			// A flag given without its value is asked for (BareFlags).
 			return rt.AskBareFlags(cmd.Context(), cmd, args)
 		},
-		// A runnable root lets cobra validate its arguments, so a stray
-		// first argument is reported through Args (a usage error) instead
-		// of cobra's bare "unknown command" error.
-		Args: cobra.NoArgs,
+		// A runnable root lets cobra validate its arguments, so a word
+		// that names no command is reported through Args, like one after a
+		// group: a usage error with the commands it may stand for.
+		Args: unknownSubcommand,
 		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 	}
 	pf := root.PersistentFlags()

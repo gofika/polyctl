@@ -369,7 +369,8 @@ func TestArgumentCountErrorsNameTheArguments(t *testing.T) {
 		for _, s := range c.Commands() {
 			walk(s)
 		}
-		if c.Args == nil || isGroup(c) {
+		if c.Args == nil || isGroup(c) || !c.HasParent() {
+			// A word after polyctl or a group names no command.
 			return
 		}
 		for _, args := range [][]string{nil, many} {
