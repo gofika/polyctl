@@ -793,7 +793,7 @@ func TestDomainInfoErrors(t *testing.T) {
 	dir, cfgPath := setup(t, true)
 	seed(t, dir, []platform.Zone{{ID: "z1", Name: "example.com"}}, nil)
 	// Both lookups miss: one message.
-	_, _, err := run(t, cfgPath, "domain", "info", "nothere.org")
+	_, _, err := run(t, cfgPath, "domain", "get", "nothere.org")
 	if !errors.Is(err, app.ErrDomainUnknown) || !foundNothing(err) {
 		t.Fatalf("double miss = %v (exit %d)", err, ExitCodeFor(err))
 	}

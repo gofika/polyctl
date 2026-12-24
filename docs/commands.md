@@ -206,7 +206,7 @@ polyctl dns delete example.com --all --type TXT --dry-run
 ## Domains
 
 ```text
-polyctl domain info  <domain>
+polyctl domain info  <domain>                 # domain get is the same
 polyctl domain ns get <domain>
 polyctl domain ns set <domain> <nameserver>...
 polyctl domain ns check <domain> [--resolver <ip>[,<ip>...]] [--timeout 5s] [--no-registrar] [--no-zone]

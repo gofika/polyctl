@@ -95,8 +95,9 @@ func loadDomain(cmd *cobra.Command, rt *app.Runtime, t *app.Target) (*platform.D
 
 func newDomainInfoCmd(rt *app.Runtime) *cobra.Command {
 	return &cobra.Command{
-		Use:   "info <domain>",
-		Short: "Show the registration and the DNS zone of a domain",
+		Use:     "info <domain>",
+		Aliases: []string{"get"}, // the verb of every platform tree
+		Short:   "Show the registration and the DNS zone of a domain",
 		Long: `Show what the registrar knows about <domain> (status, expiry,
 auto-renewal, lock, privacy, nameservers) and the DNS zone that serves
 it, with the nameservers of the zone.
