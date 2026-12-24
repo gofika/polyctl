@@ -20,7 +20,7 @@ func TestDomainInfoNamesTheMissingPart(t *testing.T) {
 		app.ZoneResources([]platform.Zone{{ID: "z1", Name: "example.org"}}), time.Hour)
 	if err == nil {
 		err = db.Replace(ctx, inventory.Set{Platform: fakePlatform2, Profile: "b", Type: platform.ResDomain},
-			app.DomainResources([]platform.Domain{{Name: "example.net"}}), time.Hour)
+			app.DomainResources([]platform.Domain{{Name: "example.net", ExpiresAt: "2090-01-02T03:04:05Z"}}), time.Hour)
 	}
 	db.Close()
 	if err != nil {
@@ -33,5 +33,10 @@ func TestDomainInfoNamesTheMissingPart(t *testing.T) {
 		if _, stderr, err := run(t, cfgPath, "domain", "info", domain); err != nil || !strings.HasSuffix(stderr, want) {
 			t.Errorf("domain info %s = %v, stderr %q, want %q", domain, err, stderr, want)
 		}
+	}
+	// The expiry is written for a person, and the source says its age.
+	stdout, _, err := run(t, cfgPath, "domain", "info", "example.net")
+	if err != nil || !strings.Contains(stdout, "2090-01-02 03:04 UTC (in ") || !strings.Contains(stdout, "local inventory, synced just now (use --refresh to re-fetch)") {
+		t.Errorf("domain info = %q, %v", stdout, err)
 	}
 }

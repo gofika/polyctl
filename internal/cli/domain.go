@@ -189,7 +189,7 @@ Details: docs/commands.md#domains`,
 				if d := info.Details; d != nil {
 					pairs = append(pairs,
 						"STATUS", d.Status,
-						"EXPIRES", d.ExpiresAt,
+						"EXPIRES", app.Expiry(d.ExpiresAt),
 						"AUTO-RENEW", output.Str(d.AutoRenew),
 						"LOCKED", output.Str(d.Locked),
 						"PRIVACY", output.Str(d.Privacy),
@@ -202,7 +202,13 @@ Details: docs/commands.md#domains`,
 					}
 				}
 				if info.Cached {
-					source := "local inventory"
+					set := inventory.Set{Type: platform.ResDomain}
+					if t := info.Registrar; t != nil {
+						set.Platform, set.Profile = t.Platform, t.Profile
+					} else {
+						set = inventory.Set{Platform: info.Zone.Platform, Profile: info.Zone.Profile, Type: platform.ResZone}
+					}
+					source := strings.Trim(rt.CacheNoteOf(cmd.Context(), set), " ()")
 					if !rt.Flags.Refresh {
 						source += " (use --refresh to re-fetch)"
 					}

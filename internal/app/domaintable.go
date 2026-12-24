@@ -29,7 +29,7 @@ func DomainKV(d *platform.Domain) output.Grid {
 	pairs := []string{
 		"DOMAIN", d.Name,
 		"STATUS", d.Status,
-		"EXPIRES", expiry(d.ExpiresAt, time.Now()),
+		"EXPIRES", Expiry(d.ExpiresAt),
 		"AUTORENEW", output.Str(d.AutoRenew),
 		"LOCKED", output.Str(d.Locked),
 		"PRIVACY", output.Str(d.Privacy),
@@ -70,10 +70,12 @@ func readableTime(s string) string {
 	return t.UTC().Format("2006-01-02 15:04") + " UTC"
 }
 
-// expiry is readableTime of the day a domain expires, with the days left:
+// Expiry is readableTime of the day a domain expires, with the days left:
 // "2030-01-02 03:04 UTC (in 15 days)". Alibaba Cloud writes the time
 // without its zone (2030-01-02 03:04:05): it is counted as UTC and shown as
 // it is.
+func Expiry(s string) string { return expiry(s, time.Now()) }
+
 func expiry(s string, now time.Time) string {
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
