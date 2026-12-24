@@ -1,7 +1,6 @@
 package aws
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -21,15 +20,7 @@ import (
 // distRows returns the inventory rows of the distributions of a profile.
 func (h *awsHarness) distRows(profile string) []inventory.Resource {
 	h.t.Helper()
-	db, err := h.rt.DB()
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	rows, err := db.List(context.Background(), inventory.Query{Platform: platform.AWS, Profile: profile, Type: platform.ResDistribution})
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return rows
+	return h.stored(profile, platform.ResDistribution)
 }
 
 func TestDistributionList(t *testing.T) {

@@ -1,7 +1,6 @@
 package aws
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -29,15 +28,7 @@ func newVolumeHarness(t *testing.T, flags app.Flags) *awsHarness {
 
 func (h *awsHarness) volumeRows(profile string) []inventory.Resource {
 	h.t.Helper()
-	db, err := h.rt.DB()
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	rows, err := db.List(context.Background(), inventory.Query{Platform: platform.AWS, Profile: profile, Type: platform.ResVolume})
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return rows
+	return h.stored(profile, platform.ResVolume)
 }
 
 func rowIDs(rows []volumeRow) string {

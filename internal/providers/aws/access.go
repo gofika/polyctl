@@ -90,10 +90,19 @@ func (a *ec2Access) CreateGroup(ctx context.Context, name string, port int, entr
 	if err != nil {
 		return "", err
 	}
-	return id, a.add(ctx, id, port, entries)
+	err = a.add(ctx, id, port, entries)
+	a.refresh(ctx, id)
+	return id, err
+}
+
+// refresh brings the inventory in line with a group this run changed, so
+// that `security-group list` and `find` know it without a sync.
+func (a *ec2Access) refresh(ctx context.Context, id string) {
+	refreshSG(ctx, a.rt, &sgScope{c: a.c, profile: a.profile, region: a.region}, id)
 }
 
 func (a *ec2Access) UpdateGroup(ctx context.Context, g app.AccessGroup, port int, add, remove []platform.AccessEntry) error {
+	defer a.refresh(ctx, g.ID)
 	if err := a.add(ctx, g.ID, port, add); err != nil {
 		return err
 	}

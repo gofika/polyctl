@@ -20,15 +20,7 @@ func isUsage(err error) bool { return errors.Is(err, app.ErrUsage) }
 // dbRows returns the inventory rows of the db_instance set of a profile.
 func (h *awsHarness) dbRows(profile string) []inventory.Resource {
 	h.t.Helper()
-	db, err := h.rt.DB()
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	rows, err := db.List(context.Background(), inventory.Query{Platform: platform.AWS, Profile: profile, Type: platform.ResDBInstance})
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return rows
+	return h.stored(profile, platform.ResDBInstance)
 }
 
 func viewIDs(rows []dbView) string {

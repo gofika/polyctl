@@ -12,6 +12,7 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -98,6 +99,12 @@ func TestCreateOpensTheLoginPort(t *testing.T) {
 	}
 	if tags[managedTag] != "true" || tags["Name"] != "polyctl-bastion-ssh" {
 		t.Errorf("tags = %v", tags)
+	}
+	// The inventory knows the new group at once, without a sync.
+	if stored := h.stored("lab", platform.ResSecurityGroup); !slices.ContainsFunc(stored, func(r inventory.Resource) bool {
+		return r.Name == "polyctl-bastion-ssh"
+	}) {
+		t.Errorf("inventory groups = %+v", stored)
 	}
 	nic := h.ec2.inst.runs[0].NetworkInterfaces[0]
 	if strings.Join(nic.Groups, ",") != "sg-0def0000,"+g.id {

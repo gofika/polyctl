@@ -27,6 +27,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/config"
 	"github.com/gofika/polyctl/internal/creds"
+	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/inventory/inventorytest"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
@@ -267,6 +268,20 @@ type awsHarness struct {
 	stdout *bytes.Buffer
 	stderr *bytes.Buffer
 	dir    string
+}
+
+// stored returns what the inventory holds of a resource type of a profile.
+func (h *awsHarness) stored(profile string, typ platform.ResourceType) []inventory.Resource {
+	h.t.Helper()
+	db, err := h.rt.DB()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	rows, err := db.List(context.Background(), inventory.Query{Platform: platform.AWS, Profile: profile, Type: typ})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return rows
 }
 
 func newAWSHarness(t *testing.T, flags app.Flags, defaults map[string]any) *awsHarness {

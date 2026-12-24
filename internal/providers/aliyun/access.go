@@ -260,6 +260,7 @@ func (a *ecsAccess) CreateGroup(ctx context.Context, name string, port int, entr
 }
 
 func (a *ecsAccess) UpdateGroup(ctx context.Context, g app.AccessGroup, port int, add, remove []platform.AccessEntry) error {
+	defer refreshSG(ctx, a.rt, a.s, g.ID)
 	if err := a.add(ctx, g.ID, port, add, false); err != nil {
 		return err
 	}
