@@ -519,7 +519,7 @@ func newDomainCheckCmd(rt *app.Runtime) *cobra.Command {
 		Short: "Check whether domain names can be registered, and their price",
 		Long: help("commands", `Check whether domain names can be registered at name.com. For each
 name the table says whether it can be bought, whether it is a premium
-name, and what the purchase and the renewal cost.`,
+name, and what the purchase and the renewal cost in US dollars.`,
 			`On a terminal, leave the names out to type them.`),
 		Example: `  polyctl namecom domain check example.com example.net`,
 		Args:    app.MinArgsOrInteractive(rt, 1),
@@ -544,8 +544,8 @@ name, and what the purchase and the renewal cost.`,
 				return err
 			}
 			return rt.Render(availabilityResult{Profile: profile, Results: results}, func() output.Grid {
-				g := output.Grid{Headers: []string{"DOMAIN", "PURCHASABLE", "PREMIUM", "PRICE", "RENEWAL", "TYPE"}, Empty: "no results",
-					Optional: []string{"PRICE", "RENEWAL", "TYPE"}}
+				g := output.Grid{Headers: []string{"DOMAIN", "PURCHASABLE", "PREMIUM", "PRICE (USD)", "RENEWAL (USD)", "TYPE"}, Empty: "no results",
+					Optional: []string{"PRICE (USD)", "RENEWAL (USD)", "TYPE"}}
 				for _, r := range results {
 					price, renewal := "", ""
 					if r.Purchasable {
