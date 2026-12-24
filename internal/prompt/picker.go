@@ -878,34 +878,32 @@ const emptyCell = "-"
 // more spaces) so that each column starts at the same position in every
 // row. A label of one cell (a special option such as "Another file...")
 // takes no part: it does not widen the first column of the other rows. A
-// column that is "-" in every row says nothing and is left out. The labels
-// are returned as they are when none has a second column, and without the
-// padding when the widest aligned row would not fit width: padding must not
-// push what tells two rows apart out of sight.
+// column that is "-" in every row says nothing and is left out. While the
+// rows do not fit width, so are the columns that are the same in every row
+// (the state of two running instances), the last one first: what tells two
+// rows apart, such as their projects, must not be what the edge cuts off.
+// The labels are returned as they are when none has a second column, and
+// without the padding when the widest aligned row still would not fit.
 func alignColumns(labels []string, width int) []string {
 	rows := make([][]string, len(labels))
-	columns := 0
+	columns, several := 0, 0
 	for i, l := range labels {
 		rows[i] = columnGap.Split(strings.TrimSpace(l), -1)
 		if len(rows[i]) > 1 {
 			columns = max(columns, len(rows[i]))
+			several++
 		}
 	}
 	if columns < 2 {
 		return labels
 	}
-	// Columns that are empty in every row go, last one first.
+	// drop leaves column c out when same holds for its cells.
 	dropped := false
-	for c := columns - 1; c >= 0; c-- {
-		empty := true
+	drop := func(c int, same func(cells []string) bool) bool {
 		for _, cells := range rows {
-			if len(cells) > 1 && c < len(cells) && cells[c] != emptyCell {
-				empty = false
-				break
+			if len(cells) > 1 && !same(cells) {
+				return false
 			}
-		}
-		if !empty {
-			continue
 		}
 		dropped = true
 		for i, cells := range rows {
@@ -913,14 +911,41 @@ func alignColumns(labels []string, width int) []string {
 				rows[i] = slices.Delete(slices.Clone(cells), c, c+1)
 			}
 		}
+		return true
 	}
-	plain := labels
-	if dropped {
-		plain = make([]string, len(rows))
-		for i, cells := range rows {
-			plain[i] = strings.Join(cells, "  ")
+	for c := columns - 1; c >= 0; c-- {
+		drop(c, func(cells []string) bool { return c >= len(cells) || cells[c] == emptyCell })
+	}
+	out, fits := padColumns(rows, width)
+	for c := columns - 1; !fits && c > 0 && several > 1; c-- {
+		first := ""
+		if drop(c, func(cells []string) bool {
+			if c >= len(cells) {
+				return false
+			}
+			if first == "" {
+				first = cells[c]
+			}
+			return cells[c] == first
+		}) {
+			out, fits = padColumns(rows, width)
 		}
 	}
+	if fits {
+		return out
+	}
+	if !dropped {
+		return labels
+	}
+	for i, cells := range rows {
+		out[i] = strings.Join(cells, "  ")
+	}
+	return out
+}
+
+// padColumns joins the cells of rows with each column padded to its widest
+// cell, and reports whether every row fits width.
+func padColumns(rows [][]string, width int) (out []string, fits bool) {
 	var widths []int
 	for _, cells := range rows {
 		if len(cells) < 2 {
@@ -933,13 +958,10 @@ func alignColumns(labels []string, width int) []string {
 			widths[c] = max(widths[c], lipgloss.Width(cell))
 		}
 	}
-	if len(widths) < 2 {
-		return plain
-	}
-	out := make([]string, len(labels))
+	out, fits = make([]string, len(rows)), true
 	for i, cells := range rows {
 		if len(cells) < 2 {
-			out[i] = plain[i]
+			out[i] = strings.Join(cells, "  ")
 			continue
 		}
 		var b strings.Builder
@@ -950,11 +972,9 @@ func alignColumns(labels []string, width int) []string {
 			}
 		}
 		out[i] = b.String()
-		if lipgloss.Width(out[i]) > width {
-			return plain
-		}
+		fits = fits && lipgloss.Width(out[i]) <= width
 	}
-	return out
+	return out, fits
 }
 
 // defaultValue returns def when it is the value of one of opts, otherwise

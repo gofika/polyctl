@@ -504,6 +504,20 @@ func TestOptionColumnsSkipSpecialRowsAndEmptyColumns(t *testing.T) {
 	if got[0] != "a  "+strings.Repeat("x", 30) || got[1] != strings.Repeat("y", 30)+"  b" {
 		t.Errorf("too wide: %q", got)
 	}
+
+	// Rows that do not fit first lose the columns that tell none of them
+	// apart, and only as many as needed.
+	wide := []string{
+		Cells("web-1", "1001", "RUNNING", "e2-small", "us-central1-a", "10.128.0.10", "project acme-prod", "gcp/default"),
+		Cells("web-1", "1004", "RUNNING", "e2-small", "us-central1-a", "10.128.0.11", "project acme-staging", "gcp/default"),
+	}
+	got = alignColumns(wide, 76)
+	if got[0] != "web-1  1001  RUNNING  e2-small  10.128.0.10  project acme-prod" || got[1] != "web-1  1004  RUNNING  e2-small  10.128.0.11  project acme-staging" {
+		t.Errorf("constant columns of a narrow list: %q", got)
+	}
+	if got = alignColumns(wide[:1], 76); got[0] != wide[0] {
+		t.Errorf("one row: %q, want it whole", got)
+	}
 }
 
 // The title of a list, and the line below it, start in the column of the
