@@ -14,8 +14,11 @@ import (
 type NameserverPlan struct {
 	Domain string
 	// Old are the nameservers before, normalized; empty when they could not
-	// be read.
+	// be read. live is set when the registrar said them in this run: what
+	// the local inventory holds is worth telling, but it may be out of date
+	// and never a reason not to write.
 	Old, New []string
+	live     bool
 
 	command string // "polyctl domain ns set"
 	at      platform.Target
@@ -38,6 +41,7 @@ func (rt *Runtime) PlanNameservers(ctx context.Context, command string, at platf
 			}
 			rt.Verbosef("could not read the nameservers of %s: %v", p.Domain, err)
 		}
+		p.live = d != nil
 	}
 	if d == nil {
 		if db, err := rt.DB(); err == nil {
@@ -53,6 +57,9 @@ func (rt *Runtime) PlanNameservers(ctx context.Context, command string, at platf
 	if d != nil {
 		p.Old = platform.NormalizeNS(d.Nameservers)
 	}
+	if !p.live && p.sameNames() {
+		p.Old = nil // nothing to tell, and nothing to go back to
+	}
 	done, err = rt.WouldWrite(at, p.Change())
 	if err == nil && done && !p.Same() {
 		p.wayBack(rt)
@@ -64,9 +71,11 @@ func (rt *Runtime) PlanNameservers(ctx context.Context, command string, at platf
 // holds it.
 func (p *NameserverPlan) At(at platform.Target) { p.at = at }
 
-// Same reports whether the domain has these nameservers already: there is
-// nothing to write.
-func (p *NameserverPlan) Same() bool {
+// Same reports whether the registrar said that the domain has these
+// nameservers already: there is nothing to write.
+func (p *NameserverPlan) Same() bool { return p.live && p.sameNames() }
+
+func (p *NameserverPlan) sameNames() bool {
 	return len(p.Old) > 0 && platform.SameNS(p.Old, platform.NormalizeNS(p.New))
 }
 
@@ -106,5 +115,9 @@ func (p *NameserverPlan) wayBack(rt *Runtime) {
 	if p.at.Profile != "" && rt.Flags.Profile != "" {
 		profile = " --profile " + rt.Flags.Profile
 	}
-	rt.Infof("to go back: %s", fmt.Sprintf("%s %s %s%s", p.command, p.Domain, strings.Join(p.Old, " "), profile))
+	what := "to go back"
+	if !p.live {
+		what = "to go back to those read last"
+	}
+	rt.Infof("%s: %s", what, fmt.Sprintf("%s %s %s%s", p.command, p.Domain, strings.Join(p.Old, " "), profile))
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -32,6 +33,36 @@ func TestNameserversSetSaysTheOldOnes(t *testing.T) {
 		r := runFlow(t, context.Background(), cfgPath, nil, strings.NewReader(""), "domain", "ns", "set", "example.com", "ns1.example.net", bad)
 		if r.code != ExitUsage {
 			t.Errorf("nameserver %q: exit %d, %v", bad, r.code, r.err)
+		}
+	}
+}
+
+// Nameservers that only the local inventory names are told, and are never a
+// reason not to write: somebody may have changed them at the registrar.
+func TestNameserversSetWritesWithoutALiveRead(t *testing.T) {
+	_, cfgPath := setup(t, true)
+	fc := client("a")
+	fc.domains = []platform.Domain{{Name: "example.com", Nameservers: []string{"a.old.example.net", "b.old.example.net"}}}
+	if _, _, err := run(t, cfgPath, "domain", "index"); err != nil {
+		t.Fatal(err)
+	}
+	fc.domainErr = errors.New("the registrar does not answer")
+	for i, tc := range []struct {
+		ns     []string
+		wanted []string
+		not    string
+	}{
+		{[]string{"a.old.example.net", "b.old.example.net"}, []string{"nameservers of example.com set to a.old.example.net, b.old.example.net via "}, "go back"},
+		{[]string{"ns1.example.net"}, []string{"changed from a.old.example.net, b.old.example.net to ns1.example.net via ", "to go back to those read last: polyctl domain ns set example.com a.old.example.net b.old.example.net\n"}, "nothing changed"},
+	} {
+		_, stderr, err := run(t, cfgPath, append([]string{"domain", "ns", "set", "example.com"}, tc.ns...)...)
+		if err != nil || fc.count("SetNameservers") != i+1 || strings.Contains(stderr, tc.not) {
+			t.Errorf("%v: %v, %d writes, %q", tc.ns, err, fc.count("SetNameservers"), stderr)
+		}
+		for _, w := range tc.wanted {
+			if !strings.Contains(stderr, w) {
+				t.Errorf("%v: %q lacks %q", tc.ns, stderr, w)
+			}
 		}
 	}
 }
