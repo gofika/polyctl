@@ -122,6 +122,9 @@ func findMatchCell(m platform.FindMatch) string {
 // a query that is not an address (named), and the console link (and the
 // subnet details of --detail) when wide.
 func findGrid(res *app.FindResult, named, detail, wide bool) output.Grid {
+	if len(res.Matches) == 0 {
+		return output.Grid{} // findOutcome says why there is none
+	}
 	g := output.Grid{
 		Headers:  []string{"PLATFORM", "PROFILE", "ACCOUNT", "TYPE", "NAME", "REGION/ZONE", "INTERNAL", "EXTERNAL", "STATE", "NETWORK"},
 		Optional: []string{"ACCOUNT", "INTERNAL", "EXTERNAL", "STATE", "NETWORK", "SUBNET", "CIDR", "GATEWAY", "URL"},

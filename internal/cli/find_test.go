@@ -313,9 +313,9 @@ func TestFindNoMatch(t *testing.T) {
 	if calls := ipState.callList(); len(calls) != 0 {
 		t.Errorf("find used the network: %v", calls)
 	}
-	// An empty table still prints its header.
+	// Without a match there is no table: stderr says so.
 	stdout, _, _ = run(t, cfgPath, "find", "203.0.113.99")
-	if !strings.HasPrefix(stdout, "PLATFORM") {
+	if stdout != "" {
 		t.Errorf("table = %q", stdout)
 	}
 }
@@ -824,7 +824,7 @@ func TestFindByNameNoMatch(t *testing.T) {
 		}
 	}
 	stdout, _, err = run(t, cfgPath, "find", "no such box")
-	if !foundNothing(err) || !strings.HasPrefix(stdout, "PLATFORM") || !strings.Contains(stdout, "MATCH") {
+	if !foundNothing(err) || stdout != "" {
 		t.Errorf("empty table = %q, %v", stdout, err)
 	}
 	// A name of an account that is not selected is not found.
