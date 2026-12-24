@@ -106,9 +106,10 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 		Long: `List the DNS records of the zone that serves <domain>, sorted by name
 and type. <domain> is the zone itself or any name in it.
 
-The records come from the local inventory while it is fresh; --refresh
-reads them from the platform again. A line on stderr names the account
-that was used.
+` + app.InventoryHelp("records", "the platform") + `
+
+A line on stderr names the account that was used, and tells how old an
+answer of the inventory is.
 
 Details: docs/commands.md#dns`,
 		Example: `  polyctl dns list example.com

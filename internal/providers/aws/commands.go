@@ -39,8 +39,7 @@ balancers, ACM certificates, RDS databases and CloudFront distributions.`,
   --region names another one. A command that takes the name or id of
   an instance, volume, load balancer, certificate or database finds
   its account and region itself.`,
-			`Most lists come from the local inventory while it is fresh; --refresh
-reads them from AWS again.`),
+			app.InventoryListsHelp("AWS")),
 	}
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.AWS, "On AWS it shows the account id, the ARN and the user id of the login, and\nits default region."),

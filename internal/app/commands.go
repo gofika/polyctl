@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -178,11 +179,51 @@ func HelpFill(text string) string {
 	return b.String()
 }
 
+// inventoryTypes is the inventory type that holds what the help calls so.
+// "details" and "nameservers" are of a domain or of a zone, which are kept
+// equally long.
+var inventoryTypes = map[string]platform.ResourceType{
+	"domains": platform.ResDomain, "details": platform.ResDomain, "nameservers": platform.ResDomain,
+	"zones": platform.ResZone, "records": platform.ResDNSRecord,
+	"instances": platform.ResInstance, "load balancers": platform.ResLoadBalancer, "groups": platform.ResSecurityGroup,
+	"static addresses": platform.ResEIP, "EIPs": platform.ResEIP, "key pairs": platform.ResKeyPair,
+	"certificates": platform.ResCertificate, "buckets": platform.ResR2Bucket, "distributions": platform.ResDistribution,
+}
+
 // InventoryHelp is the paragraph of a command that shows what the local
-// inventory holds, until that is stale: what are the things it shows
-// ("zones", "details"), from the platform as the help names it.
+// inventory holds, until that is stale: what are the things it shows (a key
+// of inventoryTypes), from the platform as the help names it. It says how
+// long they are kept unless config.yaml sets another time.
 func InventoryHelp(what, from string) string {
-	return HelpFill("The " + what + " come from the local inventory while it is fresh; --refresh reads them from " + from + " again.")
+	return HelpFill("The " + what + " come from the local inventory for " + freshFor(inventoryTypes[what]) + " after they were read; --refresh reads them from " + from + " again.")
+}
+
+// InventoryListsHelp is the paragraph of the command group of a platform
+// about the lists the local inventory answers.
+func InventoryListsHelp(from string) string {
+	return HelpFill("Most lists come from the local inventory (instances for " + freshFor(platform.ResInstance) +
+		", DNS records for " + freshFor(platform.ResDNSRecord) + ", domains and zones for " + freshFor(platform.ResZone) +
+		"); --refresh reads them from " + from + " again.")
+}
+
+// freshFor is the default time a set of typ stays fresh, in words.
+func freshFor(typ platform.ResourceType) string {
+	for _, t := range platform.ResourceTypes() {
+		if t.Type != typ {
+			continue
+		}
+		switch d := t.DefaultTTL; {
+		case d == 24*time.Hour:
+			return "a day"
+		case d == time.Hour:
+			return "an hour"
+		case d%time.Hour == 0:
+			return fmt.Sprintf("%d hours", d/time.Hour)
+		default:
+			return fmt.Sprintf("%d minutes", d/time.Minute)
+		}
+	}
+	panic("InventoryHelp: no inventory type")
 }
 
 // PlatformAccountHelp is the paragraph of the command group of a platform

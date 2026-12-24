@@ -64,7 +64,7 @@ func confirmHelp(shown string) string {
 // inventory for the default region: what are the things it lists, and
 // asks names what reads from AWS instead ("--region always asks").
 func regionListHelp(what, asks string) string {
-	return app.HelpFill("The " + what + " come from the local inventory while it is fresh; --refresh reads them from AWS again. " + asks + " AWS.")
+	return app.HelpFill(app.InventoryHelp(what, "AWS") + " " + asks + " AWS.")
 }
 
 // The descriptions of the --region flag the EC2 commands share.

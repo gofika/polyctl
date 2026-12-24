@@ -36,11 +36,9 @@ Balancers and the certificates uploaded to CAS.`,
   CLI profile with the aliyun CLI); --region names another one. An
   instance or a load balancer named finds its account and region.`,
 			`Names:
-  Alibaba Cloud does not keep names unique. A name that several
-  resources have is asked about on a terminal. In scripts it is exit
-  code 5: pass the id.`,
-			`Most lists come from the local inventory while it is fresh; --refresh
-reads them from Alibaba Cloud again.`),
+  Several resources can have one name. A terminal asks which one you
+  mean; in scripts it is exit code 5: pass the id.`,
+			app.InventoryListsHelp("Alibaba Cloud")),
 	}
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.Aliyun, "On Alibaba Cloud it shows the account id, the ARN and the identity type of\nthe login, and how many accounts a login made with the aliyun CLI works\non."),

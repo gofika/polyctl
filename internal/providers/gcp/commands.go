@@ -402,8 +402,7 @@ func newZoneGetCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docDNS,
 			`Show one managed zone: its DNS name, visibility, nameservers, DNSSEC
 state and creation time.`,
-			`The zone comes from the local inventory while it is fresh; --refresh
-reads it from Google Cloud again.`,
+			inventoryHelp("details"),
 			zonePickHelp),
 		Example: `  polyctl gcp dns zone get example-zone
 
