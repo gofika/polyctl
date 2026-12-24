@@ -193,7 +193,11 @@ Details: docs/commands.md#domains`,
 					}
 				}
 				if info.Cached {
-					pairs = append(pairs, "SOURCE", "local inventory (use --refresh to re-fetch)")
+					source := "local inventory"
+					if !rt.Flags.Refresh {
+						source += " (use --refresh to re-fetch)"
+					}
+					pairs = append(pairs, "SOURCE", source)
 				}
 				return output.KV(pairs...)
 			})
