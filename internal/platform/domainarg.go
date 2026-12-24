@@ -65,6 +65,11 @@ func (e *domainError) Error() string {
 	return "invalid domain \"" + e.in + "\": " + e.why
 }
 
+// CanonicalDomain is the one form a name is compared in: lower case, without
+// a trailing dot, an internationalized name in punycode. The platforms, and
+// so the domain index, use both forms (domainForms).
+func CanonicalDomain(d string) string { return domainASCII(NormalizeDomain(d)) }
+
 // domainASCII is an internationalized name in punycode, any other name as it
 // is.
 func domainASCII(d string) string {

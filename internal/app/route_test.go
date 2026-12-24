@@ -1067,3 +1067,21 @@ func TestPickDomainLabelsKeepTheirCells(t *testing.T) {
 	}
 	p.Done()
 }
+
+// An internationalized zone is one name in both the forms the platforms use:
+// two accounts that hold it are ambiguous, whichever form was typed.
+func TestResolveDomainInternationalized(t *testing.T) {
+	h := newHarness(t, app.Flags{Offline: true}, nil)
+	h.seedZones("a", zone("z-u", "bücher.example"))
+	h.seedZones("b", zone("z-p", "xn--bcher-kva.example"), zone("z-sub", "a.xn--bcher-kva.example"))
+	h.seedZones("c")
+	for _, in := range []string{"www.bücher.example", "www.xn--bcher-kva.example"} {
+		var amb *app.AmbiguousError
+		if _, err := h.rt.ResolveDomain(ctx, in, platform.ResZone); !errors.As(err, &amb) || len(amb.Candidates) != 2 {
+			t.Errorf("ResolveDomain(%q) = %v, want two owners", in, err)
+		}
+	}
+	if got, err := h.rt.ResolveDomain(ctx, "x.a.bücher.example", platform.ResZone); err != nil || got.ResourceID != "z-sub" {
+		t.Errorf("sub-zone = %+v, %v", got, err)
+	}
+}

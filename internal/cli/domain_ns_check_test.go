@@ -276,7 +276,7 @@ func TestDomainNSCheckUsage(t *testing.T) {
 		}
 	}
 	for _, d := range []string{"https://example.com/a", "example.com:443"} {
-		if _, stderr, err := run(t, cfgPath, "domain", "ns", "check", d, "--resolver", srv.Addr); err != nil || !strings.Contains(stderr, "is read as example.com") {
+		if _, stderr, err := run(t, cfgPath, "domain", "ns", "check", d, "--resolver", srv.Addr); err != nil || !strings.Contains(stderr, "read as example.com") {
 			t.Errorf("%s: %q, %v", d, stderr, err)
 		}
 	}

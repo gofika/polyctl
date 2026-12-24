@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -842,7 +843,8 @@ type IndexEntry struct {
 
 // LookupDomain returns index entries for any of the given domains (exact
 // matches), optionally filtered by resource type. Results are ordered with
-// the longest domain first, so callers can take the most specific match.
+// the longest domain first, so callers can take the most specific match: the
+// entries that are the same name as the first one (platform.CanonicalDomain).
 func (d *DB) LookupDomain(ctx context.Context, domains []string, rt platform.ResourceType) ([]IndexEntry, error) {
 	if len(domains) == 0 {
 		return nil, nil
@@ -876,6 +878,11 @@ func (d *DB) LookupDomain(ctx context.Context, domains []string, rt platform.Res
 		e.UpdatedAt = time.Unix(upd, 0)
 		out = append(out, e)
 	}
+	// By the number of labels: a name in punycode is longer than the same
+	// name in its own letters (platform.CanonicalDomain).
+	slices.SortStableFunc(out, func(a, b IndexEntry) int {
+		return strings.Count(b.Domain, ".") - strings.Count(a.Domain, ".")
+	})
 	return out, rows.Err()
 }
 

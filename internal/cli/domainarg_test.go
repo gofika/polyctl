@@ -15,8 +15,8 @@ func TestDomainArgumentFromAnAddress(t *testing.T) {
 	dir, cfgPath := setup(t, true)
 	seed(t, dir, []platform.Zone{{ID: "z1", Name: "example.com"}}, map[string][]platform.Record{
 		"z1": {{ID: "r1", ZoneID: "z1", Name: "www.example.com", Type: "A", Value: "203.0.113.10"}}})
-	stdout, stderr, err := run(t, cfgPath, "dns", "list", "https://example.com/pricing", "--offline")
-	if err != nil || !strings.Contains(stdout, "203.0.113.10") || !strings.Contains(stderr, `note: "https://example.com/pricing" is read as example.com`) {
+	stdout, stderr, err := run(t, cfgPath, "dns", "list", "https://alice:pw@example.com/pricing?token=abc", "--offline")
+	if err != nil || !strings.Contains(stdout, "203.0.113.10") || !strings.Contains(stderr, "note: the domain is read as example.com\n") || strings.Contains(stderr, "token") {
 		t.Errorf("dns list = %q, %q, %v", stdout, stderr, err)
 	}
 	if _, stderr, err = run(t, cfgPath, "domain", "which", "example.com", "--offline"); err != nil || strings.Contains(stderr, "is read as") {

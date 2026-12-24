@@ -107,7 +107,7 @@ func unknownAliasDNS(ctx context.Context, rt *app.Runtime, aliases []string, rec
 			return false, err
 		}
 		for _, z := range zones {
-			if z.Domain != zones[0].Domain {
+			if platform.CanonicalDomain(z.Domain) != platform.CanonicalDomain(zones[0].Domain) {
 				break // a parent zone, which does not serve the alias
 			}
 			fresh := false

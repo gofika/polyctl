@@ -138,11 +138,13 @@ func (rt *Runtime) ResolveDomain(ctx context.Context, domain string, kind platfo
 		if len(entries) == 0 {
 			return nil, nil
 		}
-		best := entries[0].Domain
+		// Compared in one form: a name the index holds in punycode for one
+		// account and in its own letters for another is the same name.
+		best := platform.CanonicalDomain(entries[0].Domain)
 		var owners []inventory.IndexEntry
 		seen := map[string]bool{}
 		for _, e := range entries {
-			if e.Domain != best {
+			if platform.CanonicalDomain(e.Domain) != best {
 				break
 			}
 			// Two resources of the same profile (e.g. two Route 53 hosted

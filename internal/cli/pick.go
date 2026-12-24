@@ -44,7 +44,9 @@ func readDomainArgs(rt *app.Runtime, cmd *cobra.Command, args []string) {
 			continue
 		}
 		if d := platform.DomainArg(args[i]); d != args[i] {
-			rt.Infof("note: %q is read as %s", args[i], d)
+			// The text itself is not repeated: an address may hold a
+			// password or a token.
+			rt.Infof("note: the domain is read as %s", d)
 			args[i] = d
 		}
 	}
