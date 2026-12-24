@@ -57,10 +57,14 @@ func recordCommand(verb string, at platform.Target, zone string, r platform.Reco
 	return shellquote.Join(args...)
 }
 
+// restoreMost is how many commands NoteRestore prints.
+const restoreMost = 50
+
 // NoteRestore prints the commands that write recs, the records of zone a
 // command has deleted, again: a deletion that turns out to be a mistake is
 // taken back without having to know what the record said. A record dns add
-// cannot write (platform.RestoreValue) is left out.
+// cannot write (platform.RestoreValue) is left out, and of many only the
+// first ones are printed: the report of the command has the others.
 func (rt *Runtime) NoteRestore(at platform.Target, zone string, recs []platform.Record) {
 	var cmds []string
 	for _, r := range recs {
@@ -68,7 +72,11 @@ func (rt *Runtime) NoteRestore(at platform.Target, zone string, recs []platform.
 			cmds = append(cmds, RestoreCommand(at, zone, r))
 		}
 	}
-	rt.noteCommands("to write it again", "to write them again", cmds)
+	more := len(cmds) - restoreMost
+	rt.noteCommands("to write it again", "to write them again", cmds[:min(len(cmds), restoreMost)])
+	if more > 0 {
+		rt.Infof("  and %d more, whose values are in the report above", more)
+	}
 }
 
 // UpdatedRecord is a record a command has updated: what it was, and what it

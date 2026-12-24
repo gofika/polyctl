@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -509,7 +510,9 @@ func runDNSDeleteAll(ctx context.Context, rt *app.Runtime, domain string, rawTyp
 	if err != nil {
 		return err
 	}
-	plan := platform.PlanDNSDeleteAll(platform.DNSDeleteAll{
+	var plan *platform.DeleteAllPlan
+	var gone []platform.Record
+	plan = platform.PlanDNSDeleteAll(platform.DNSDeleteAll{
 		Platform:  t.Platform,
 		Zone:      platform.Zone{ID: t.ResourceID, Name: t.Domain},
 		Records:   recs,
@@ -518,6 +521,13 @@ func runDNSDeleteAll(ctx context.Context, rt *app.Runtime, domain string, rawTyp
 		DNS:       dns,
 		Removed: func(ctx context.Context, id string) {
 			forgetRecord(ctx, rt, t, id)
+			// A record that was unbound from another service comes back by
+			// binding it there again, not by writing it.
+			if i := slices.IndexFunc(plan.Items, func(it platform.DeleteAllItem) bool {
+				return it.Record.ID == id && it.Disposition == platform.DispNormal
+			}); i >= 0 {
+				gone = append(gone, plan.Items[i].Record)
+			}
 		},
 	})
 	rt.Infof("zone %s %s", t.Domain, t.Via())
@@ -551,6 +561,7 @@ func runDNSDeleteAll(ctx context.Context, rt *app.Runtime, domain string, rawTyp
 	if n > 0 || sum.Failed > 0 {
 		rt.Infof("%sdeleted %d, kept %d, failed %d", prefix, sum.Deleted, sum.Skipped, sum.Failed)
 	}
+	rt.NoteRestore(t.ReportTarget(), t.Domain, gone)
 	var partial *platform.PartialError
 	if runErr != nil && !errors.As(runErr, &partial) {
 		return runErr
@@ -587,7 +598,7 @@ func printDeleteAllSummary(rt *app.Runtime, zone string, items []platform.Delete
 		return out
 	}
 	deleting := pick(platform.DispNormal, platform.DispBound)
-	rt.Infof("about to delete %d DNS records of %s; this cannot be undone:", n, zone)
+	rt.Infof("about to delete %d DNS records of %s:", n, zone)
 	rt.Infof("  %s", platform.TypeCounts(deleting, func(typ string) string {
 		bound := 0
 		for _, it := range deleting {

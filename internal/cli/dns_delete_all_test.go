@@ -31,6 +31,10 @@ func TestDNSDeleteAllDeletesEveryRecord(t *testing.T) {
 	if c := rep.Changes[0]; c.Resource != "dns-record/h1/A" || c.Action != platform.Deleted || c.ID != "r1" || c.Attrs["value"] != "192.0.2.1" {
 		t.Errorf("change = %+v", c)
 	}
+	// The way back: one command per record.
+	if n := strings.Count(stderr, "polyctl dns add example.com "); !strings.Contains(stderr, "to write them again:") || n != 5 {
+		t.Errorf("%d commands that write the records again: %q", n, stderr)
+	}
 	if fc.count("DeleteRecord") != 5 || len(fc.records["z1"]) != 0 || !strings.Contains(stderr, "deleted 5, kept 0, failed 0") {
 		t.Errorf("calls %v, stderr %q", fc.calls, stderr)
 	}
@@ -92,7 +96,7 @@ func TestDNSDeleteAllInteractive(t *testing.T) {
 		if r.code != ExitOK || writes(fc) != 0 || fmt.Sprint(r.err) != "cancelled; no record was deleted" {
 			t.Errorf("answer %q: exit %d, %v, stderr %q, calls %v", typed, r.code, r.err, r.stderr, fc.calls)
 		}
-		for _, want := range []string{"about to delete 3 DNS records of example.com", "cannot be undone", "A 2, TXT 1", "kept (system records): NS 1", "delete 3 records in zone example.com (y/N)"} {
+		for _, want := range []string{"about to delete 3 DNS records of example.com", "A 2, TXT 1", "kept (system records): NS 1", "delete 3 records in zone example.com (y/N)"} {
 			if !strings.Contains(r.stderr, want) {
 				t.Errorf("answer %q: stderr lacks %q: %q", typed, want, r.stderr)
 			}
