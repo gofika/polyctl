@@ -55,3 +55,19 @@ func TestMessagesNameTheAccount(t *testing.T) {
 		t.Errorf("a domain not stored: exit %d, %s", code, stderr)
 	}
 }
+
+// A domain whose nameservers were pointed elsewhere has no zone to route to
+// any more: dns list says so, and which command still reads its records.
+func TestDNSListOfADomainServedElsewhere(t *testing.T) {
+	e := newRecordEnv(t)
+	if code, _, stderr := e.run(nil, "domain", "ns", "set", "example.com", "ns1.example.net", "ns2.example.net"); code != cli.ExitOK {
+		t.Fatalf("ns set: exit %d, %s", code, stderr)
+	}
+	_, _, stderr := e.run(nil, "dns", "list", "example.com")
+	for _, want := range []string{"example.com is registered at namecom/nc", "`polyctl domain ns get example.com` shows who serves it",
+		"`polyctl namecom dns list example.com` shows the records namecom keeps of it, which are not in use"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q lacks %q", stderr, want)
+		}
+	}
+}

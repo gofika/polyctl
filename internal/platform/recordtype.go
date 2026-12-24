@@ -800,6 +800,14 @@ func proxySkipped(p ID, typ string, proxied *bool) bool {
 	return proxied != nil && *proxied && p != Cloudflare && slices.Contains(proxiableTypes, typ)
 }
 
+// RegistrarDNS reports whether the DNS of platform p comes with a domain
+// registered there: there is no zone to create or delete, and once the
+// nameservers of the domain are others than its own, the platform still has
+// records of it that nobody asks for.
+func RegistrarDNS(p ID) bool {
+	return p == NameCom || p == GoDaddy || p == Spaceship
+}
+
 // apexCNAME reports whether platform p takes a CNAME at the zone apex:
 // Cloudflare flattens one, Alibaba Cloud takes one beside its records there,
 // and so does Spaceship. Route 53, Cloud DNS, GoDaddy and name.com refuse

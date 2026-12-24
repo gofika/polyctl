@@ -42,8 +42,12 @@ func (rt *Runtime) MissHint(ctx context.Context, domain string, kinds ...platfor
 	var b strings.Builder
 	switch {
 	case len(held) > 0 && held[0].Type == platform.ResDomain:
-		fmt.Fprintf(&b, "; %s is registered at %s, and its DNS zone is in none of these accounts (`polyctl domain ns get %s` shows who serves it)",
-			held[0].Domain, rt.LocateEntry(ctx, held[0]), held[0].Domain)
+		kept := ""
+		if platform.RegistrarDNS(held[0].Platform) {
+			kept = fmt.Sprintf("; `polyctl %s dns list %s` shows the records %s keeps of it, which are not in use", held[0].Platform, held[0].Domain, held[0].Platform)
+		}
+		fmt.Fprintf(&b, "; %s is registered at %s, and its DNS zone is in none of these accounts (`polyctl domain ns get %s` shows who serves it%s)",
+			held[0].Domain, rt.LocateEntry(ctx, held[0]), held[0].Domain, kept)
 	case len(held) > 0:
 		fmt.Fprintf(&b, "; %s is a DNS zone of %s, and registered in none of these accounts", held[0].Domain, rt.LocateEntry(ctx, held[0]))
 	default:
