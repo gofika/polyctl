@@ -833,7 +833,7 @@ func accountsTitle(rows []profileRow) string {
 // profileGrid is the table of `auth list`.
 func profileGrid(rows []profileRow) output.Grid {
 	// PROFILE and PLATFORM name the account of a row: they always show.
-	g := output.Grid{Headers: []string{"PROFILE", "PLATFORM", "STORE", "DETAILS"}, Empty: "no accounts configured; run `polyctl auth login <platform> [--profile <name>]`",
+	g := output.Grid{Headers: []string{"PROFILE", "PLATFORM", "STORE", "DETAILS"}, Empty: app.NoAccounts,
 		Context: []string{"STORE"}, Optional: []string{"DETAILS"}}
 	for _, r := range rows {
 		if r.Platform == "" {
@@ -984,7 +984,7 @@ func verifyAccounts(ctx context.Context, rt *app.Runtime, refs []config.AccountR
 
 // statusGrid is the table of `auth status`.
 func statusGrid(rows []statusRow) output.Grid {
-	g := output.Grid{Headers: []string{"PROFILE", "PLATFORM", "STATUS", "IDENTITY"}, Empty: "no accounts configured",
+	g := output.Grid{Headers: []string{"PROFILE", "PLATFORM", "STATUS", "IDENTITY"}, Empty: app.NoAccounts,
 		Optional: []string{"IDENTITY"}}
 	for _, r := range rows {
 		st, id := "ok", ""

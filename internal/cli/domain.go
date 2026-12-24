@@ -127,6 +127,9 @@ Details: docs/commands.md#domains`,
 					return platform.Unanswered(fmt.Errorf("%w: no domain-capable account matches --profile / --platform", platform.ErrNotFound))
 				}
 			}
+			if err := rt.NeedAccount(); err != nil {
+				return err
+			}
 			var errs []error
 			if t, err := rt.ResolveDomain(cmd.Context(), args[0], platform.ResDomain); err == nil {
 				info.Registrar = t
@@ -437,6 +440,11 @@ Details: docs/commands.md#domains`,
 			if err != nil {
 				return err
 			}
+			if len(entries) == 0 {
+				if err := rt.NeedAccount(); err != nil {
+					return err
+				}
+			}
 			if len(entries) == 0 && !rt.Flags.Offline {
 				// Index as routing would (never built, or --refresh), then
 				// re-read. Resolving an owner is not needed, so nothing is
@@ -544,7 +552,7 @@ Details: docs/commands.md#domains`,
 				if rt.Flags.Profile != "" || rt.Flags.Platform != "" {
 					return nothingToDo("no domain-capable account matches --profile / --platform")
 				}
-				return nothingToDo("no domain-capable accounts configured (run `polyctl auth login <platform>`)")
+				return nothingToDo("%s", app.NoAccounts)
 			}
 			var reports []app.SyncReport
 			var firstErr error
@@ -633,7 +641,9 @@ Details: docs/commands.md#domains`,
 				return err
 			}
 			empty := "index is empty; run `polyctl domain index`"
-			if filtered {
+			if !rt.HasAccount() {
+				empty = app.NoAccounts
+			} else if filtered {
 				empty = "no indexed domain or zone matches --profile / --platform; run `polyctl domain index`"
 				var f []inventory.IndexEntry
 				for _, e := range entries {

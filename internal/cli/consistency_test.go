@@ -606,13 +606,9 @@ func wantEmptyJSONList(t *testing.T, what, stdout string) {
 // exit code 0.
 func TestBulkCommandsWithoutAccounts(t *testing.T) {
 	_, cfgPath := setup(t, false)
-	notes := map[string]string{
-		"sync":  "no accounts configured (run `polyctl auth login <platform>`)",
-		"index": "no domain-capable accounts configured (run `polyctl auth login <platform>`)",
-	}
 	for _, args := range [][]string{{"sync"}, {"domain", "index"}} {
 		what := strings.Join(args, " ") + " without accounts"
-		note := notes[args[len(args)-1]]
+		const note = app.NoAccounts
 		code, stdout, stderr := mainRun(cfgPath, args...)
 		wantNothingToDo(t, what, code, stderr, note)
 		if stdout != syncHeader {
@@ -621,6 +617,27 @@ func TestBulkCommandsWithoutAccounts(t *testing.T) {
 		code, stdout, stderr = mainRun(cfgPath, append(args, "-o", "json")...)
 		wantNothingToDo(t, what+" -o json", code, stderr, note)
 		wantEmptyJSONList(t, what+" -o json", stdout)
+	}
+}
+
+// Before the first login every command says so, and how to log in: a list
+// of what polyctl keeps is empty (exit code 0), a lookup could not be made
+// (exit code 3).
+func TestCommandsBeforeTheFirstLogin(t *testing.T) {
+	_, cfgPath := setup(t, false)
+	for _, line := range []string{"auth list", "auth status", "domain list", "domain list --platform cf", "inventory list", "inventory stats"} {
+		code, stdout, stderr := mainRun(cfgPath, strings.Fields(line)...)
+		if code != ExitOK || strings.TrimSpace(stdout) != app.NoAccounts || stderr != "" {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", line, code, stdout, stderr)
+		}
+	}
+	const want = "error: unauthorized: no account configured (run `polyctl auth login <platform>`)\n"
+	for _, line := range []string{"find web-1", "domain which example.com", "domain info example.com", "domain ns get example.com", "dns list example.com",
+		"dns ensure example.com www A 203.0.113.1", "find web-1 --offline"} {
+		code, _, stderr := mainRun(cfgPath, strings.Fields(line)...)
+		if code != ExitAuth || stderr != want {
+			t.Errorf("%s: exit %d, stderr %q", line, code, stderr)
+		}
 	}
 }
 

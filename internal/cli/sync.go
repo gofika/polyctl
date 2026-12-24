@@ -123,7 +123,7 @@ func noSyncAccount(profile string, platforms []string) error {
 	case on != "":
 		return nothingToDo("no account%s is configured (see `polyctl auth list`)", on)
 	}
-	return nothingToDo("no accounts configured (run `polyctl auth login <platform>`)")
+	return nothingToDo("%s", app.NoAccounts)
 }
 
 // renderSyncReports prints the reports and returns firstErr, or an error
@@ -171,6 +171,15 @@ func setsTitle(n int, what string) string {
 	return output.Count(n, "resource set", "resource sets") + " " + what
 }
 
+// emptyInventory is what a table of the inventory without rows says: why,
+// or that no account is configured that could fill it.
+func emptyInventory(rt *app.Runtime, why string) string {
+	if !rt.HasAccount() {
+		return app.NoAccounts
+	}
+	return why
+}
+
 func newInventoryCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "inventory",
@@ -202,7 +211,7 @@ Details: docs/configuration.md#caching`,
 			}
 			return rt.RenderTitled(setsTitle(len(stats), "in the inventory"), stats, func() output.Grid {
 				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "COUNT", "SYNCED", "EXPIRES"}, Context: accountContext,
-					Empty: "inventory is empty; run `polyctl sync`"}
+					Empty: emptyInventory(rt, "inventory is empty; run `polyctl sync`")}
 				for _, s := range stats {
 					g.Rows = append(g.Rows, []string{string(s.Platform), s.Profile, string(s.Type), fmt.Sprint(s.Count), s.SyncedAt.Format("2006-01-02 15:04"), s.ExpiresAt.Format("2006-01-02 15:04")})
 				}
@@ -267,7 +276,7 @@ Details: docs/configuration.md#caching`,
 				title = output.Count(len(rows), "resource", "resources") + " in the inventory"
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "ID", "UPDATED"}, Empty: "no cached resources",
+				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "ID", "UPDATED"}, Empty: emptyInventory(rt, "no cached resources"),
 					Context: append([]string{"TYPE"}, accountContext...), Optional: []string{"NAME"}}
 				for _, r := range rows {
 					g.Rows = append(g.Rows, []string{string(r.Platform), r.Profile, string(r.Type), r.Name, r.ID, r.UpdatedAt.Format("2006-01-02 15:04")})

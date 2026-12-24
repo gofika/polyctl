@@ -212,6 +212,9 @@ func findOutcome(ctx context.Context, rt *app.Runtime, res *app.FindResult) erro
 	accounts := output.Count(res.Accounts, "account", "accounts")
 	switch {
 	case res.Accounts == 0:
+		if err := rt.NeedAccount(); err != nil {
+			return err
+		}
 		return platform.Unanswered(fmt.Errorf("%w: no selected account holds resources find can search (see `polyctl auth list`)", platform.ErrNotFound))
 	case res.AllFailed:
 		return fmt.Errorf("no resource found for %s: every selected account failed to sync (%d error(s) above)", res.Query, len(res.Errors))

@@ -345,6 +345,9 @@ func (rt *Runtime) missed(ctx context.Context, domain string, kind platform.Reso
 	// --platform pair that names no account is not something indexing can
 	// fix.
 	if len(profiles) == 0 {
+		if err := rt.NeedAccount(); err != nil {
+			return err
+		}
 		if selected {
 			return fmt.Errorf("%w: %q, and %w selected by --profile / --platform is able to manage %ss", ErrDomainUnknown, domain, ErrNoAccount, kind)
 		}

@@ -1389,6 +1389,25 @@ func (rt *Runtime) Accounts() ([]config.AccountRef, error) {
 	return out, nil
 }
 
+// NoAccounts is what a command that reads what polyctl keeps says when
+// nothing is there because nobody logged in to anything yet.
+const NoAccounts = "no accounts configured; run `polyctl auth login <platform>`"
+
+// HasAccount reports whether config.yaml holds an account of any platform.
+func (rt *Runtime) HasAccount() bool {
+	cfg, err := rt.Config()
+	return err != nil || len(cfg.Accounts("")) > 0
+}
+
+// NeedAccount is the error of a command that has to ask a platform when no
+// account is configured at all, of any platform; nil when there is one.
+func (rt *Runtime) NeedAccount() error {
+	if rt.HasAccount() {
+		return nil
+	}
+	return fmt.Errorf("%w: no account configured (run `polyctl auth login <platform>`)", platform.ErrUnauthorized)
+}
+
 // AccountsFor returns the accounts from Accounts whose provider supports at
 // least one of the given resource types.
 func (rt *Runtime) AccountsFor(kinds ...platform.ResourceType) ([]config.AccountRef, error) {
