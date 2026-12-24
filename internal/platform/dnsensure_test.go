@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -405,6 +406,43 @@ func ensureDecided(t *testing.T, dns DNSService, p ID, dryRun, replace bool, err
 	}
 	ch, rerr := plan.Run(context.Background(), dryRun)
 	return ensureRun{ch, rerr}, asked
+}
+
+// A record that takes the place of a proxied one stays proxied, as an update
+// in place does, unless the run says otherwise: the address behind the proxy
+// is not published by a change of type.
+func TestDNSEnsureReplaceKeepsTheProxy(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		p       ID
+		old     Record
+		desired string
+		want    string
+	}{
+		{"proxied", Cloudflare, Record{Type: "A", Value: "203.0.113.1", Proxied: bp(true)}, "www:CNAME:target.example.net", "true"},
+		{"DNS only", Cloudflare, Record{Type: "A", Value: "203.0.113.1", Proxied: bp(false)}, "www:CNAME:target.example.net", "nil"},
+		{"said", Cloudflare, Record{Type: "A", Value: "203.0.113.1", Proxied: bp(true)}, "www:CNAME:target.example.net::false", "false"},
+		{"type without a proxy", Cloudflare, Record{Type: "A", Value: "203.0.113.1", Proxied: bp(true)}, "www:TXT:hello", "nil"},
+		{"elsewhere", AWS, Record{Type: "A", Value: "203.0.113.1"}, "www:CNAME:target.example.net", "nil"},
+	} {
+		tc.old.ID, tc.old.Name = "a1", "www.example.com"
+		m := &memDNS{recs: []Record{tc.old}}
+		r, _ := ensureDecided(t, m, tc.p, false, true, nil, tc.desired)
+		if r.err != nil || len(m.recs) != 1 {
+			t.Errorf("%s: %v, %v", tc.name, r.err, m.calls)
+			continue
+		}
+		got := "nil"
+		if p := m.recs[0].Proxied; p != nil {
+			got = strconv.FormatBool(*p)
+		}
+		if got != tc.want {
+			t.Errorf("%s: proxied %s, want %s", tc.name, got, tc.want)
+		}
+		if tc.want == "true" && !strings.Contains(r.changes[1].Detail, "proxied=true") {
+			t.Errorf("%s: the report does not say it: %+v", tc.name, r.changes[1])
+		}
+	}
 }
 
 // The records of other types on a name: the rules of what ensure changes.

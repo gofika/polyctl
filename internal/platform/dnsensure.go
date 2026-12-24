@@ -1113,12 +1113,30 @@ func PlanDNSEnsure(in DNSEnsure) (*Plan, error) {
 					plan.Add(in.restorable(o.Others[:i], replacedLead(o, i), in.replaceStep(o, r)))
 				}
 			}
+			if in.keepsProxy(s.d, o) && s.step.Action == Created {
+				on := true
+				s.d.Proxied = &on
+				step, err := in.createStep(s.d)
+				if err != nil {
+					return nil, err
+				}
+				s.step = step
+			}
 			s.step = in.restorable(o.Others, replacesLead(len(o.Others)), s.step)
 		}
 		plan.Add(s.step)
 	}
 	plan.Add(deletes...)
 	return plan, nil
+}
+
+// keepsProxy reports whether d, which replaces the records of o, is proxied
+// because one of them was and d does not say: as an update in place keeps
+// the proxied setting. A record that went to DNS only by changing its type
+// would publish the address behind the proxy.
+func (in DNSEnsure) keepsProxy(d DesiredRecord, o OccupiedName) bool {
+	return in.Platform == Cloudflare && d.Proxied == nil && slices.Contains(proxiableTypes, d.Type) &&
+		slices.ContainsFunc(o.Others, func(r Record) bool { return r.Proxied != nil && *r.Proxied })
 }
 
 // replaceStep deletes r, a record of o that the desired records of o
