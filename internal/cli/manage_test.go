@@ -117,7 +117,7 @@ func TestNonInteractiveNeverPrompts(t *testing.T) {
 		{[]string{"auth", "manage"}, "auth manage is interactive only"},
 		{[]string{"auth", "login"}, "auth login: <platform> is required (one of: "},
 		{[]string{"auth", "logout"}, "--profile <name> is required"},
-		{[]string{"auth", "logout", p1}, "--profile <name> is required"},
+		{[]string{"auth", "logout", p2}, "--profile <name> is required"},
 		{[]string{"auth", "logout", "--yes"}, "--profile <name> is required"},
 		{[]string{"auth", "login", p1, p2}, `unexpected argument "` + p2 + `": usage: polyctl auth login <platform>`},
 		{[]string{"auth", "rename", "a"}, "<new> is required: usage: polyctl auth rename <old> <new>"},

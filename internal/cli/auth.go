@@ -1152,7 +1152,8 @@ On a terminal:
   removed after a confirmation that lists them. --yes skips the confirmations.
 
 In scripts:
-  --profile is required. Naming the profile is the confirmation.
+  Naming the profile is the confirmation. --profile may be left out with a
+  platform that has one login only.
 
 Details: docs/accounts.md#auth-logout`,
 		Example: `  # remove the whole profile acme
@@ -1174,10 +1175,13 @@ Details: docs/accounts.md#auth-logout`,
 				}
 			}
 			name := rt.Flags.Profile
-			if name == "" {
-				if !rt.Interactive() {
-					return usageErr("--profile <name> is required")
+			if name == "" && !rt.Interactive() {
+				var err error
+				if name, err = onlyProfileOf(rt, only); err != nil {
+					return err
 				}
+			}
+			if name == "" {
 				keep := keepUnset
 				if cmd.Flags().Changed("keep-inventory") {
 					keep = keepNo
@@ -1266,6 +1270,31 @@ Details: docs/accounts.md#auth-logout`,
 	}
 	cmd.Flags().BoolVar(&keepInventory, "keep-inventory", false, "keep what the local inventory holds of the removed accounts")
 	return cmd
+}
+
+// onlyProfileOf is the profile auth logout removes the account of platform
+// only from in a script that names none: the one that has a login there.
+func onlyProfileOf(rt *app.Runtime, only platform.ID) (string, error) {
+	if only == "" {
+		return "", usageErr("--profile <name> is required")
+	}
+	cfg, err := rt.Config()
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, ref := range cfg.Accounts("") {
+		if ref.Platform == only {
+			names = append(names, ref.Profile)
+		}
+	}
+	switch len(names) {
+	case 0:
+		return "", fmt.Errorf("%w: no %s account configured", platform.ErrNotFound, only)
+	case 1:
+		return names[0], nil
+	}
+	return "", usageErr("--profile <name> is required: %s has the logins %s", only, strings.Join(names, ", "))
 }
 
 // logoutPlatform is the platform the argument of auth logout names. The

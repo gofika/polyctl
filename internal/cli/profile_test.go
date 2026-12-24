@@ -451,7 +451,7 @@ func TestAuthLogoutPlatformRemovesOnlyThatAccount(t *testing.T) {
 	if _, _, err := run(t, cfgPath, "auth", "logout", "nosuchplatform", "--profile", "a"); ExitCodeFor(err) != ExitUsage {
 		t.Errorf("logout nosuchplatform = %v (exit %d)", err, ExitCodeFor(err))
 	}
-	if _, _, err := run(t, cfgPath, "auth", "logout", string(fakePlatform)); ExitCodeFor(err) != ExitUsage {
+	if _, _, err := run(t, cfgPath, "auth", "logout", string(fakePlatform2)); ExitCodeFor(err) != ExitUsage || !strings.Contains(err.Error(), "--profile <name> is required: "+string(fakePlatform2)+" has the logins a, b") {
 		t.Errorf("logout <platform> without --profile = %v (exit %d)", err, ExitCodeFor(err))
 	}
 	if _, _, err := run(t, cfgPath, "auth", "logout", string(fakePlatform), "--profile", "nope"); ExitCodeFor(err) != ExitNotFound {
@@ -1412,5 +1412,22 @@ func TestAuthLoginThatSeesFewerAccounts(t *testing.T) {
 	fill()
 	if r := login(nil, "--profile", "default", "--set", "account=acct-2"); r.err != nil || domains() != "" {
 		t.Errorf("another account: %v, domains %q", r.err, domains())
+	}
+}
+
+// A script that names a platform with one login names that login; one
+// without a login is not found.
+func TestAuthLogoutOfTheOnlyLogin(t *testing.T) {
+	dir, cfgPath := setupMulti(t)
+	seedZone(t, dir, config.AccountRef{Profile: "a", Platform: fakePlatform}, "one.example")
+	_, stderr, err := run(t, cfgPath, "auth", "logout", string(fakePlatform))
+	if err != nil || !strings.Contains(stderr, string(fakePlatform)+` account removed from profile "a"`) {
+		t.Fatalf("logout: %v (%s)", err, stderr)
+	}
+	if got, want := accountNames(loadConfig(t, cfgPath)), "a/"+string(fakePlatform2)+" b/"+string(fakePlatform2); got != want {
+		t.Errorf("accounts = %q, want %q", got, want)
+	}
+	if _, _, err := run(t, cfgPath, "auth", "logout", string(fakePlatform)); ExitCodeFor(err) != ExitNotFound || !strings.Contains(err.Error(), "no "+string(fakePlatform)+" account configured") {
+		t.Errorf("again: %v", err)
 	}
 }
