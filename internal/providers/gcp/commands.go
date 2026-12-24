@@ -385,7 +385,7 @@ DNS name, visibility and nameservers.`,
 			if err != nil {
 				return err
 			}
-			title := fmt.Sprintf("%s via gcp/%s%s", output.CountOrNo(len(zones), "managed zone", "managed zones", "managed zones"), profile, rt.CacheNote(cached))
+			title := fmt.Sprintf("%s via gcp/%s%s", output.CountOrNo(len(zones), "managed zone", "managed zones", "managed zones"), profile, rt.CacheNote(cached)) + emptyProject(rt, len(zones))
 			res := zoneResult{Profile: profile, Cached: cached, Zones: zones}
 			for _, z := range zones {
 				res.held = append(res.held, zoneRefOf(z).at(profile).Held())
@@ -1121,7 +1121,7 @@ zone and status, with their machine type and addresses.`,
 				}
 				return list[i].Name < list[j].Name
 			})
-			title := fmt.Sprintf("%s via gcp/%s%s", output.CountOrNo(len(list), "instance", "instances", "instances"), profile, rt.CacheNote(cached))
+			title := fmt.Sprintf("%s via gcp/%s%s", output.CountOrNo(len(list), "instance", "instances", "instances"), profile, rt.CacheNote(cached)) + emptyProject(rt, len(list))
 			return rt.RenderTitled(title, instanceResult{Profile: profile, Cached: cached, Instances: list}, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAME", headerProject, headerZone, "MACHINE_TYPE", "STATUS", "INTERNAL_IP", "EXTERNAL_IP", "ID"}, Empty: "no instances",
 					Context: []string{headerProject, headerZone}, Optional: []string{"INTERNAL_IP", "EXTERNAL_IP"}, Wide: []string{"ID"}}

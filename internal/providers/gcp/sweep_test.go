@@ -191,8 +191,8 @@ func TestPinnedProjectWithoutTheAPIKeepsTheErrorOnCachedReaders(t *testing.T) {
 		}
 		// A project that has the API and holds nothing is an empty list.
 		g.disabled["p2"] = false
-		if err := h.run("dns", "zone", "list", "--project", "p2"); err != nil {
-			t.Errorf("zone list of an empty project = %v, want no error", err)
+		if err := h.run("dns", "zone", "list", "--project", "p2"); err != nil || !strings.Contains(h.stderr.String(), "no managed zones via gcp/lab, project p2\n") {
+			t.Errorf("zone list of an empty project = %v, %q; want no error, and the project in the title", err, h.stderr.String())
 		}
 		g.disabled["p2"] = true
 		h.rt.Flags.Offline = true

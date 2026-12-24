@@ -353,7 +353,7 @@ reserved keeps the ones nothing uses.`,
 				}
 				return a.Name < b.Name
 			})
-			title := output.CountOrNo(len(rows), "static address", "static addresses", "static addresses") + " via gcp/" + profile + rt.CacheNote(cached)
+			title := output.CountOrNo(len(rows), "static address", "static addresses", "static addresses") + " via gcp/" + profile + rt.CacheNote(cached) + emptyProject(rt, len(rows))
 			if len(rows) == 0 && !all {
 				// The heading of the rows says their region; without rows
 				// the title names the scope of --region / --global.

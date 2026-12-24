@@ -53,6 +53,16 @@ func addProjectFlag(rt *app.Runtime, cmd *cobra.Command) {
 // given.
 func pinnedProject(rt *app.Runtime) string { return strings.TrimSpace(rt.Flags.Project) }
 
+// emptyProject ends the title of a list read from the inventory that has
+// no rows: it names the project of --project, which the rows would say
+// (listTitle does so for the lists read live).
+func emptyProject(rt *app.Runtime, rows int) string {
+	if pin := pinnedProject(rt); pin != "" && rows == 0 {
+		return ", project " + pin
+	}
+	return ""
+}
+
 // accountMeta returns the home project and the disabled projects of a
 // profile's gcp account, from the config.
 func accountMeta(rt *app.Runtime, profile string) (home string, disabled []string, err error) {

@@ -155,6 +155,9 @@ func TestAddressList(t *testing.T) {
 	if got := list("--region", "europe-west1"); len(got) != 0 || !strings.Contains(h.stderr.String(), "no static addresses via gcp/lab (local inventory, synced just now), region europe-west1") {
 		t.Errorf("empty = %v, %s", got, h.stderr.String())
 	}
+	if got := list("--region", "europe-west1", "--project", "proj"); len(got) != 0 || !strings.Contains(h.stderr.String(), "no static addresses via gcp/lab (local inventory, synced just now), project proj, region europe-west1") {
+		t.Errorf("empty with --project = %v, %s", got, h.stderr.String())
+	}
 	for _, args := range [][]string{{"--status", "unused"}, {"--type", "ipv6"}, {"--ip-version", "6"}, {"--global", "--region", "asia-east2"}} {
 		err := h.run(append([]string{"compute", "address", "list"}, args...)...)
 		if exitClass(err) != "usage" {
