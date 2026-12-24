@@ -497,7 +497,7 @@ func (rt *Runtime) CompleteRecord(in *RecordInput, p RecordPrompt) error {
 		}
 		in.Values = append(in.Values, v)
 	}
-	for in.form.MaxValues < 0 || len(in.Values) < in.form.MaxValues {
+	for !platform.OnePerName(in.Type) && (in.form.MaxValues < 0 || len(in.Values) < in.form.MaxValues) {
 		v, err := rt.askAnotherRecordValue(fqdn, in.Type, func(s string) error {
 			if err := recordValueError(check, s); err != nil {
 				return err

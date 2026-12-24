@@ -136,6 +136,8 @@ func TestCompleteRecordAsksWhatIsMissing(t *testing.T) {
 			answers: []any{prompttest.KeepDefault{}, "not-an-ip", "203.0.113.9", ""},
 			titles:  "input:Value of the A record of www.example.com,input:Another value of the A record of www.example.com (empty to finish),input:Another value of the A record of www.example.com (empty to finish),input:Another value of the A record of www.example.com (empty to finish)",
 			want:    "www A 203.0.113.1,203.0.113.9"},
+		{name: "whole set of a CNAME: a name has one", args: []string{"example.com", "api", "CNAME"}, prompt: app.RecordPrompt{WholeSet: true}, many: true,
+			answers: []any{"other.example.net"}, titles: "input:Value of the CNAME record of api.example.com", want: "api CNAME other.example.net"},
 		{name: "a name typed in", args: []string{"example.com"}, answers: []any{prompttest.Label("Another name"), "", "a.b.example.org.", "new.example.com", "TXT", "x"},
 			titles: "select:Record name in example.com,input:Record name (relative to example.com, or a full name inside it),input:Record name (relative to example.com, or a full name inside it),input:Record name (relative to example.com, or a full name inside it),select:Record type of new.example.com,input:Value of the TXT record of new.example.com",
 			want:   "new.example.com TXT x"},

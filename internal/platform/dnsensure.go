@@ -134,7 +134,7 @@ func NormalizeRecordSpecs(zone string, p ID, specs []RecordSpec, types []string,
 		for _, o := range names[d.FQDN] {
 			switch {
 			case o.Index <= d.Index:
-			case o.Type == "CNAME" && d.Type == "CNAME":
+			case OnePerName(d.Type) && o.Type == d.Type:
 				return nil, invalid("records %d and %d are both a CNAME of %s; a name has at most one CNAME", d.Index, o.Index, d.Name)
 			case RecordTypesConflict(p, d.FQDN == zone, d.Type, o.Type):
 				return nil, invalid("record %d is %s %s record of %s and record %d %s %s record of it; %s", d.Index, TypeArticle(d.Type), d.Type, d.Name, o.Index, TypeArticle(o.Type), o.Type, conflictReason(p, d.Type, o.Type))
@@ -1297,6 +1297,10 @@ func desiredValue(typ, value string, priority *int) (DesiredRecord, error) {
 	}
 	return DesiredRecord{Type: typ, Value: rv.Value, Priority: rv.Priority}, nil
 }
+
+// OnePerName reports whether a name has at most one record of type typ, on
+// every platform: a CNAME stands for the whole name.
+func OnePerName(typ string) bool { return strings.EqualFold(typ, "CNAME") }
 
 // valueKey is what two desired records of one name and type are the same
 // record by.

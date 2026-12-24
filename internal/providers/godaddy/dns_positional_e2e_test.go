@@ -305,7 +305,8 @@ func TestDNSWritesApexTarget(t *testing.T) {
 	if code, _, stderr := e.run(nil, "", "godaddy", "dns", "upsert", "example.com", "shop", "CNAME", "@"); code != cli.ExitOK || e.records() != before {
 		t.Fatalf("upsert shop CNAME @: exit %d, records %q, %s", code, e.records(), stderr)
 	}
-	p := prompttest.New(t, prompttest.KeepDefault{}, "")
+	// A name has one CNAME: no other value is asked for.
+	p := prompttest.New(t, prompttest.KeepDefault{})
 	if code, _, stderr := e.run(p, "", "godaddy", "dns", "upsert", "example.com", "shop", "CNAME"); code != cli.ExitOK || e.records() != before {
 		t.Fatalf("interactive upsert: exit %d, records %q, %s", code, e.records(), stderr)
 	}
