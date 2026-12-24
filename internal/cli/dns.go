@@ -637,8 +637,9 @@ What it changes, for each name you give:
   - Several records of other types: on a terminal you choose to replace
     them, to add yours beside them, or to cancel.
   - Several records of the type: fine when one of them has the value.
-    Otherwise exit code 5, unless --prune-duplicates is given: it
-    keeps one and deletes the others.
+    Otherwise on a terminal you choose to add yours beside them, to
+    keep yours alone, or to cancel. --prune-duplicates keeps yours
+    alone without asking.
   Records of other names are never touched, nor are the SOA and NS
   records of the zone apex.
 
@@ -651,8 +652,8 @@ In scripts:
   - Nothing is asked: pass a whole record, --record or --file.
   - Replacing a record of another type needs --yes (exit code 2
     without it).
-  - Exit code 5: the name has several records of other types. Use
-    dns add to put yours beside them, or dns delete first.
+  - Exit code 5: the name has several records and none is the one you
+    give. Use dns add to put yours beside them, or dns delete first.
 
 Details: docs/commands.md#dns-ensure`,
 		Example: `  # the record of a name: created, or updated when it differs
@@ -788,6 +789,7 @@ Details: docs/commands.md#dns-ensure`,
 				Desired:         desired,
 				PruneDuplicates: prune,
 				Decide:          repl.decide,
+				DecideSeveral:   repl.several,
 				Restore:         func(r platform.Record) string { return restoreCommand(t, r) },
 				DNS:             dns,
 				Written: func(ctx context.Context, oldID string, r platform.Record) {

@@ -207,6 +207,47 @@ func TestDNSEnsureSeveralRecordsOfOtherTypes(t *testing.T) {
 	}
 }
 
+// Several records of the type, none of them with the value: a script is told
+// the two ways, a terminal chooses between them.
+func TestDNSEnsureSeveralRecordsOfTheType(t *testing.T) {
+	txt := func(id, v string) platform.Record {
+		return platform.Record{ID: id, ZoneID: "z1", Name: "example.com", Type: "TXT", Value: v, TTL: 300}
+	}
+	zone := []platform.Record{txt("t1", "v=spf1 -all"), txt("t2", "site-verification=abc")}
+	args := []string{"dns", "ensure", "example.com", "@", "TXT", "hello"}
+	_, cfgPath, fc := ensureZone(t, zone...)
+	r := runFlow(t, context.Background(), cfgPath, nil, strings.NewReader(""), args...)
+	if r.code != ExitAmbiguous || writes(fc) != 0 {
+		t.Fatalf("script: exit %d, %v, calls %v", r.code, r.err, fc.calls)
+	}
+	for _, want := range []string{"example.com has 2 TXT records and none of them is hello", "`polyctl dns add`", "--prune-duplicates"} {
+		if !strings.Contains(r.err.Error(), want) {
+			t.Errorf("script: error %q lacks %q", r.err, want)
+		}
+	}
+	if strings.Contains(r.err.Error(), "record 1") {
+		t.Errorf("script: the only record is numbered: %q", r.err)
+	}
+
+	p := &scriptedPicker{T: t, Answers: []any{cancelRun}}
+	r = runFlow(t, context.Background(), cfgPath, p, strings.NewReader(""), args...)
+	if r.code != ExitOK || writes(fc) != 0 || !strings.Contains(r.stderr, "example.com has 2 TXT records, none of them hello") || !strings.Contains(r.stderr, "v=spf1 -all") {
+		t.Fatalf("cancel: exit %d, %v, stderr %q, calls %v", r.code, r.err, r.stderr, fc.calls)
+	}
+	if a := p.Find("What should dns ensure do with hello?"); a.Kind != "select" || a.Default != keepThem || len(a.Options) != 3 {
+		t.Errorf("choice = %+v", a)
+	}
+	r = runFlow(t, context.Background(), cfgPath, &scriptedPicker{T: t, Answers: []any{keepThem}}, strings.NewReader(""), args...)
+	if r.err != nil || ensureCalls(fc) != "CreateRecord:example.com:TXT" {
+		t.Fatalf("add beside: %v, calls %v", r.err, fc.calls)
+	}
+	_, cfgPath, fc = ensureZone(t, zone...)
+	r = runFlow(t, context.Background(), cfgPath, &scriptedPicker{T: t, Answers: []any{replaceThem}}, strings.NewReader(""), args...)
+	if r.err != nil || !strings.HasPrefix(ensureCalls(fc), "UpdateRecord") || !strings.Contains(ensureCalls(fc), "DeleteRecord:t") || strings.Contains(ensureCalls(fc), "CreateRecord") {
+		t.Fatalf("keep alone: %v, calls %v", r.err, fc.calls)
+	}
+}
+
 // f and g: several records of the type are duplicates as before, and a set
 // of one name and type replaces the one record of another type.
 func TestDNSEnsureSetReplacesARecordOfAnotherType(t *testing.T) {

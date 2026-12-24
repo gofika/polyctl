@@ -70,6 +70,29 @@ func (e *ensureReplace) decide(o platform.OccupiedName) (bool, error) {
 	return false, app.NothingToDof("nothing was written")
 }
 
+// several is the platform.DNSEnsure.DecideSeveral of the run: a name with
+// several records of the type, none with the value. On a terminal it is a
+// choice; without one the error names the two ways (exit code 5).
+func (e *ensureReplace) several(d platform.DesiredRecord, recs []platform.Record) (bool, error) {
+	if !e.rt.Interactive() {
+		return false, platform.SeveralError(d, recs)
+	}
+	e.rt.Infof("%s has %d %s records, none of them %s:", d.FQDN, len(recs), d.Type, d.Value)
+	_ = output.RenderGrid(e.rt.Stderr, "", recordGrid(recs, e.t.Platform))
+	v, err := e.rt.Choose(app.Choice{Title: fmt.Sprintf("What should dns ensure do with %s?", d.Value), Default: keepThem, Arg: "<value>", Options: []prompt.Option{
+		{Label: fmt.Sprintf("Add it beside the %d records, as dns add does", len(recs)), Value: keepThem},
+		{Label: fmt.Sprintf("Keep it alone: the %d records are replaced by it", len(recs)), Value: replaceThem},
+		{Label: "Cancel: write nothing", Value: cancelRun},
+	}})
+	if err != nil {
+		return false, err
+	}
+	if v == cancelRun {
+		return false, app.NothingToDof("nothing was written")
+	}
+	return v == replaceThem, nil
+}
+
 // action names the replacement of names for a confirmation: "replace the
 // TXT record of www.example.com with the A record in zone example.com".
 func (e *ensureReplace) action(names []platform.OccupiedName) string {

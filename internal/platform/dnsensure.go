@@ -54,7 +54,8 @@ type RecordPatcher interface {
 // DesiredRecord is a RecordSpec checked and normalized against a zone and a
 // platform: what `dns ensure` converges the zone to.
 type DesiredRecord struct {
-	// Index is the 1-based position of the record in the input.
+	// Index is the 1-based position of the record in the input, 0 for the
+	// only one.
 	Index int
 	// Name is relative to the zone ("@" for the apex); FQDN is the full name.
 	Name string
@@ -80,7 +81,19 @@ func (d DesiredRecord) key() string { return d.FQDN + "\x00" + d.Type }
 func (d DesiredRecord) Resource() string { return "dns-record/" + d.Name + "/" + d.Type }
 
 func (d DesiredRecord) label() string {
+	if d.Index == 0 {
+		return d.Name + " " + d.Type
+	}
 	return fmt.Sprintf("record %d (%s %s)", d.Index, d.Name, d.Type)
+}
+
+// recordError is an error of the record idx of several, or of the only one
+// (0).
+func recordError(idx int, err error) error {
+	if idx == 0 {
+		return invalid("%v", err)
+	}
+	return invalid("record %d: %v", idx, err)
 }
 
 // NormalizeRecordSpecs checks desired records against zone and platform p
@@ -95,7 +108,12 @@ func NormalizeRecordSpecs(zone string, p ID, specs []RecordSpec, types []string,
 	zone = NormalizeDomain(zone)
 	out := make([]DesiredRecord, 0, len(specs))
 	for i, s := range specs {
-		d, err := normalizeSpec(zone, p, i+1, s, types, warn)
+		// The only record of a run needs no number to be told by.
+		idx := i + 1
+		if len(specs) == 1 {
+			idx = 0
+		}
+		d, err := normalizeSpec(zone, p, idx, s, types, warn)
 		if err != nil {
 			return nil, err
 		}
@@ -130,15 +148,19 @@ func normalizeSpec(zone string, p ID, idx int, s RecordSpec, types []string, war
 	s.Type = strings.ToUpper(strings.TrimSpace(s.Type))
 	s.Value = strings.TrimSpace(s.Value)
 	if err := s.validate(); err != nil {
-		return DesiredRecord{}, invalid("record %d: %v", idx, err)
+		return DesiredRecord{}, recordError(idx, err)
 	}
 	fqdn, err := zoneName(zone, s.Name)
 	if err != nil {
-		return DesiredRecord{}, invalid("record %d: %v", idx, err)
+		return DesiredRecord{}, recordError(idx, err)
 	}
 	d := DesiredRecord{Index: idx, FQDN: fqdn, Name: RelativeName(fqdn, zone), Type: s.Type, TTL: s.TTL, Proxied: s.Proxied, Priority: s.Priority}
 	if types != nil && !slices.Contains(types, d.Type) {
-		return DesiredRecord{}, fmt.Errorf("%w (record %d)", notWritable(p, d.Type, types), idx)
+		if err := notWritable(p, d.Type, types); idx == 0 {
+			return DesiredRecord{}, err
+		} else {
+			return DesiredRecord{}, fmt.Errorf("%w (record %d)", err, idx)
+		}
 	}
 	switch {
 	case s.TTLAuto && d.TTL == nil && p == Cloudflare:
@@ -164,7 +186,7 @@ func normalizeSpec(zone string, p ID, idx int, s RecordSpec, types []string, war
 		return DesiredRecord{}, invalid("%s: %v", d.label(), err)
 	}
 	if err := CheckSelfTarget(fqdn, d.Type, d.Value); err != nil {
-		return DesiredRecord{}, invalid("record %d: %s", idx, strings.TrimPrefix(err.Error(), ErrInvalidInput.Error()+": "))
+		return DesiredRecord{}, recordError(idx, errors.New(strings.TrimPrefix(err.Error(), ErrInvalidInput.Error()+": ")))
 	}
 	d.ProxiedUnsupported = proxySkipped(p, d.Type, d.Proxied)
 	if d.Proxied != nil && p != Cloudflare {
@@ -679,6 +701,12 @@ type DNSEnsure struct {
 	// Decide is asked (OccupiedName.BoundRefusal, OccupiedName.ManagedRefusal,
 	// OccupiedName.RestoreRefusal).
 	Decide func(OccupiedName) (replace bool, err error)
+	// DecideSeveral settles a desired record whose name has several records
+	// of its type, recs, none of them with the desired value: add it beside
+	// them, or let it take the place of them all, as PruneDuplicates does.
+	// It is called before any step runs; an error stops the plan. nil refuses
+	// every such record (ErrAmbiguous).
+	DecideSeveral func(d DesiredRecord, recs []Record) (replaceAll bool, err error)
 	// Restore is the command that writes a deleted record again: the error
 	// of a write that fails after the records it replaces were deleted
 	// names it. nil names none.
@@ -916,6 +944,17 @@ func occupiedNames(in DNSEnsure) []OccupiedName {
 	return out
 }
 
+// SeveralError says that d, one desired record, cannot be told which of recs
+// to update.
+func SeveralError(d DesiredRecord, recs []Record) error {
+	lead := ""
+	if d.Index > 0 {
+		lead = d.label() + ": "
+	}
+	return fmt.Errorf("%w: %s%s has %d %s records and none of them is %s: add it beside them with `polyctl dns add`, or pass --prune-duplicates to keep it alone (the oldest record is updated, the others are deleted)",
+		ErrAmbiguous, lead, d.FQDN, len(recs), d.Type, d.Value)
+}
+
 // PlanDNSEnsure computes the steps that bring the zone to the desired
 // records. Each desired record gets one step, in input order: create when
 // no record of its name and type exists, update when one exists and
@@ -997,17 +1036,32 @@ func PlanDNSEnsure(in DNSEnsure) (*Plan, error) {
 				// is the choice ambiguous.
 				keep = findValueIndex(recs, d)
 			}
-			if keep < 0 && !in.PruneDuplicates {
-				return nil, fmt.Errorf("%w: %s: %d records of %s %s exist and none has the desired value, so which one to update cannot be told; pass --prune-duplicates to update the oldest and delete the others, or remove them first with `polyctl dns delete`",
-					ErrAmbiguous, d.label(), len(recs), d.Name, d.Type)
+			prune := in.PruneDuplicates
+			if keep < 0 && !prune {
+				if in.DecideSeveral == nil {
+					return nil, SeveralError(d, recs)
+				}
+				all, err := in.DecideSeveral(d, recs)
+				if err != nil {
+					return nil, err
+				}
+				if !all {
+					step, err := in.createStep(d)
+					if err != nil {
+						return nil, err
+					}
+					add(d, step)
+					continue
+				}
+				prune = true
 			}
 			if keep < 0 {
 				keep = 0
 			}
 			others := len(recs) - 1
 			note := fmt.Sprintf("%d other record(s) of %s %s left alone", others, d.Name, d.Type)
-			if in.PruneDuplicates {
-				note = fmt.Sprintf("%d duplicate(s) deleted", others)
+			if prune {
+				note = fmt.Sprintf("the one of %d that stays", len(recs))
 				for i, r := range recs {
 					if i == keep {
 						continue
