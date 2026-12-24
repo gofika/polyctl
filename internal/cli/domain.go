@@ -168,6 +168,7 @@ Details: docs/commands.md#domains`,
 			for _, e := range errs {
 				rt.Infof("note: %s", e.Error())
 			}
+			rt.NoteUnserved(cmd.Context(), info.Zone)
 			return rt.Render(info, func() output.Grid {
 				pairs := []string{"DOMAIN", info.Domain}
 				if info.Registrar != nil {

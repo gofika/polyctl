@@ -154,6 +154,7 @@ Details: docs/commands.md#dns`,
 				return recs[i].Type < recs[j].Type
 			})
 			rt.Infof("zone %s %s%s", t.Domain, t.Via(), output.CacheNote(cached))
+			rt.NoteUnserved(cmd.Context(), t)
 			return rt.Render(dnsResult{Target: t, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs, t.Platform)
 			})
@@ -298,6 +299,7 @@ Details: docs/commands.md#dns-add`,
 			}
 			rememberRecord(cmd.Context(), rt, t, "", *out)
 			rt.Infof("created %s %s -> %s %s", out.Name, out.Type, out.Shown(), t.Via())
+			rt.NoteUnserved(cmd.Context(), t)
 			return rt.Render(dnsResult{Target: t, Records: []platform.Record{*out}}, func() output.Grid {
 				return recordGrid([]platform.Record{*out}, t.Platform)
 			})
@@ -768,6 +770,7 @@ Details: docs/commands.md#dns-ensure`,
 			}
 			// Before the questions, so that they are about a named place.
 			rt.Infof("zone %s %s", t.Domain, t.Via())
+			rt.NoteUnserved(ctx, t)
 			// The names that hold records of other types are settled, and
 			// the replacements confirmed, before anything is written.
 			repl := &ensureReplace{rt: rt, t: t}
