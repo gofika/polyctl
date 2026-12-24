@@ -988,8 +988,8 @@ type instanceList struct {
 func (r instanceList) ListRows() any { return r.Instances }
 
 func instanceGrid(list []Instance) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "TYPE", "ZONE", "PRIVATE IP", "PUBLIC IP"}, Empty: "no instances",
-		Context: []string{"ZONE"}, Optional: []string{"NAME", "PRIVATE IP", "PUBLIC IP"}}
+	g := output.Grid{Headers: []string{"ID", "NAME", "STATUS", "TYPE", "ZONE", "PRIVATE_IP", "PUBLIC_IP"}, Empty: "no instances",
+		Context: []string{"ZONE"}, Optional: []string{"NAME", "PRIVATE_IP", "PUBLIC_IP"}}
 	for _, in := range list {
 		g.Rows = append(g.Rows, []string{in.ID, in.Name, in.Status, in.Type, in.Zone, in.PrivateIP, in.PublicIP})
 	}

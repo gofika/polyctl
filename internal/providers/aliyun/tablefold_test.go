@@ -37,12 +37,12 @@ func TestTablesFold(t *testing.T) {
 		{ID: "i-1", Name: "web-01", Status: "Running", Type: "ecs.g7.large", Zone: "cn-hangzhou-h", PrivateIP: "10.0.0.1"},
 		{ID: "i-2", Name: "web-02", Status: "Running", Type: "ecs.g7.large", Zone: "cn-hangzhou-h", PrivateIP: "10.0.0.2"},
 	}).Fold()
-	check(t, "instances of one zone without a public address", g.Headers, folded, []string{"ID", "NAME", "STATUS", "TYPE", "PRIVATE IP"}, "zone cn-hangzhou-h")
+	check(t, "instances of one zone without a public address", g.Headers, folded, []string{"ID", "NAME", "STATUS", "TYPE", "PRIVATE_IP"}, "zone cn-hangzhou-h")
 	g, folded = instanceGrid([]Instance{
 		{ID: "i-1", Name: "web-01", Status: "Running", Type: "ecs.g7.large", Zone: "cn-hangzhou-h", PrivateIP: "10.0.0.1", PublicIP: "203.0.113.1"},
 		{ID: "i-2", Name: "web-02", Status: "Stopped", Type: "ecs.g7.large", Zone: "cn-hangzhou-i", PrivateIP: "10.0.0.2"},
 	}).Fold()
-	check(t, "instances of two zones", g.Headers, folded, []string{"ID", "NAME", "STATUS", "TYPE", "ZONE", "PRIVATE IP", "PUBLIC IP"}, "")
+	check(t, "instances of two zones", g.Headers, folded, []string{"ID", "NAME", "STATUS", "TYPE", "ZONE", "PRIVATE_IP", "PUBLIC_IP"}, "")
 
 	lbs := []albLoadBalancer{
 		{ID: "alb-1", Name: "site-a", Status: "Active", VpcID: "vpc-1", Region: "cn-hangzhou", DNSName: "a.alb.example"},
