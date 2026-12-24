@@ -66,7 +66,12 @@ func recordValueError(c platform.RecordCheck, s string) error {
 // cell follows. more are the cells after them (a note, the record id).
 func RecordLabel(r platform.Record, more ...string) string {
 	ttl, proxied := "", ""
-	if r.TTL > 0 {
+	switch {
+	case r.TTL == 1 && r.Proxied != nil:
+		// Only a record on Cloudflare has a proxied setting, and 1 is how
+		// Cloudflare writes "automatic" (platform.TTLLabel).
+		ttl = "ttl auto"
+	case r.TTL > 0:
 		ttl = fmt.Sprintf("ttl %d", r.TTL)
 	}
 	if r.Proxied != nil && *r.Proxied {

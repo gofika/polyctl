@@ -39,6 +39,8 @@ func TestOptionLabelsKeepTheirCells(t *testing.T) {
 
 		{"record", RecordLabel(platform.Record{Name: "www", Type: "A", Value: "203.0.113.10", TTL: 300, Proxied: &on}, "[R2 bucket b]", "r1"),
 			"www  A  203.0.113.10  ttl 300  proxied  [R2 bucket b]  r1"},
+		{"record with an automatic TTL", RecordLabel(platform.Record{Name: "www", Type: "A", Value: "203.0.113.10", TTL: 1, Proxied: &off}, "", "r1"),
+			"www  A  203.0.113.10  ttl auto  -  -  r1"},
 		{"record without TTL", RecordLabel(platform.Record{Name: "www", Type: "TXT", Value: "v=spf1  -all", Proxied: &off}, "", "r1"),
 			"www  TXT  v=spf1 -all  -  -  -  r1"},
 		{"record alone", RecordLabel(platform.Record{Name: "www", Type: "A", Value: "203.0.113.10"}, ""), "www  A  203.0.113.10"},
