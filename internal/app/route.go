@@ -657,6 +657,39 @@ func (rt *Runtime) neverIndexed(ctx context.Context, kind platform.ResourceType,
 	return out, nil
 }
 
+// NoteUnindexed says which of the selected accounts a list read from the
+// index as it stands may lack domains of: nothing of them was indexed yet,
+// or a set was marked due (ForcedDue), as after a login that covers other
+// accounts than the one before. command is the one that reads them.
+func (rt *Runtime) NoteUnindexed(ctx context.Context, command string) error {
+	db, err := rt.DB()
+	if err != nil {
+		return err
+	}
+	refs, err := rt.DomainAccounts()
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, ref := range refs {
+		indexed, due := false, false
+		for _, kind := range []platform.ResourceType{platform.ResZone, platform.ResDomain} {
+			st, err := db.GetState(ctx, inventory.Set{Platform: ref.Platform, Profile: ref.Profile, Type: kind})
+			if err != nil {
+				return err
+			}
+			indexed, due = indexed || st != nil, due || ForcedDue(st)
+		}
+		if !indexed || due {
+			missing = append(missing, ref.Label())
+		}
+	}
+	if len(missing) > 0 {
+		rt.Infof("note: domains may be missing, as these logins are not indexed yet or have changed since: %s\n  to read them: %s", strings.Join(missing, ", "), command)
+	}
+	return nil
+}
+
 // ConfiguredEntries keeps the index entries of accounts that are still in
 // the config. Rows of an account that was logged out with --keep-inventory,
 // or removed from the config by hand, stay in the index but take no part in

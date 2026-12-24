@@ -957,7 +957,9 @@ func TestDomainListSaysWhereADomainIs(t *testing.T) {
 		"example.io   b        godaddy   acct-b\n" +
 		"example.net  a        cf        Beta\n" +
 		"example.org  a        cf        -\n"
-	if err != nil || stdout != want || stderr != "4 entries in the domain index\n" {
+	// The login nothing was indexed of is named, as its domains are missing.
+	if err != nil || stdout != want || stderr != "4 entries in the domain index\n"+
+		"note: domains may be missing, as these logins are not indexed yet or have changed since: godaddy/a\n  to read them: polyctl domain list --refresh\n" {
 		t.Errorf("domain list = %v\n%s%s", err, stdout, stderr)
 	}
 	// Narrowed to one account, the columns stay: the list is read for them.
@@ -965,6 +967,16 @@ func TestDomainListSaysWhereADomainIs(t *testing.T) {
 	if err != nil || stdout != "DOMAIN      PROFILE  PLATFORM  ACCOUNT\nexample.io  b        godaddy   acct-b\n" ||
 		stderr != "1 entry in the domain index\n" {
 		t.Errorf("domain list --profile b = %q, %q, %v", stdout, stderr, err)
+	}
+	// So is one whose accounts changed after it was indexed.
+	db = openInventory(t, dir)
+	err = db.ExpireSet(ctx, inventory.Set{Platform: fakePlatform2, Profile: "b", Type: platform.ResZone})
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err = run(t, cfgPath, "domain", "list", "--profile", "b"); err != nil || !strings.Contains(stderr, "have changed since: godaddy/b\n") {
+		t.Errorf("domain list of a set marked due = %q, %v", stderr, err)
 	}
 	// json and yaml carry the account, "" when it is not known.
 	stdout, _, err = run(t, cfgPath, "domain", "list", "-o", "json")
@@ -1008,7 +1020,7 @@ func TestDomainListShowsKindWhenBothKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stdout, stderr, err := run(t, cfgPath, "domain", "list")
+	stdout, stderr, err := run(t, cfgPath, "domain", "list", "--profile", "b")
 	want := "" +
 		"DOMAIN       KIND    PROFILE  PLATFORM  ACCOUNT  EXPIRES\n" +
 		"example.org  domain  b        godaddy   acct-b   2027-03-09\n" +

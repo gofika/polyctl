@@ -622,8 +622,9 @@ DNS zone. KIND (domain or zone) is a column when the list holds both
 kinds, and RESOURCE ID when one account has two zones of the same name.
 -o json has them always.
 
-The list is the index as it stands; --refresh fetches it from the
-platforms first. --profile and --platform narrow the list.
+The list is the index as it stands, and a note names the logins that are
+not in it yet; --refresh fetches it from the platforms first. --profile
+and --platform narrow the list.
 
 Details: docs/commands.md#domains`,
 		Example: `  polyctl domain list
@@ -701,6 +702,9 @@ Details: docs/commands.md#domains`,
 				return g
 			}); err != nil {
 				return err
+			}
+			if len(entries) > 0 && !rt.Flags.Refresh {
+				return rt.NoteUnindexed(cmd.Context(), "polyctl domain list --refresh")
 			}
 			return refreshErr
 		},
