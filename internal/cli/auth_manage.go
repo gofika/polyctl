@@ -93,15 +93,15 @@ func pickProfile(rt *app.Runtime, title string) (string, error) {
 	return rt.Pick().Select(title, opts, "")
 }
 
-// accountCells renders "profile  platform  account  user  scope  method
-// site" for selection lists: every kind of fact of an account has its own
-// cell, so that a fact one account lacks ("-") does not move the others.
+// accountCells renders "profile  platform  details" for selection lists,
+// with the details of `auth list`: a cell for each kind of fact would be
+// mostly empty, and too wide for a terminal of 80 columns.
 func accountCells(cfg *config.Config, ref config.AccountRef) string {
-	cells := []string{ref.Profile, string(ref.Platform)}
+	details := ""
 	if a := cfg.Profiles[ref.Profile].Platforms[ref.Platform]; a != nil {
-		cells = append(cells, metaCells(a.Metadata)...)
+		details = metaSummary(a.Metadata)
 	}
-	return prompt.Cells(cells...)
+	return prompt.Cells(ref.Profile, string(ref.Platform), details)
 }
 
 // accountLabel renders "profile / platform  details" for the lines of a

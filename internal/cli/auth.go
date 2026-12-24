@@ -731,30 +731,6 @@ func metaFact(m map[string]string, k string) string {
 	return k + "=" + v
 }
 
-// metaCells is the summary of the metadata of an account as the cells of a
-// selection list, one per kind of fact whatever the platform calls it: the
-// account, the user, the project or region, the method and the site. A
-// kind the account does not have is an empty cell.
-func metaCells(m map[string]string) []string {
-	var cells []string
-	for _, kind := range [][]string{
-		{"account", "account_id", "key_prefix"},
-		{"email", "user", "username"},
-		{"project", "region"},
-		{"method"},
-		{"site"},
-	} {
-		var facts []string
-		for _, k := range kind {
-			if v := metaFact(m, k); v != "" {
-				facts = append(facts, v)
-			}
-		}
-		cells = append(cells, strings.Join(facts, " "))
-	}
-	return cells
-}
-
 // disabledNote is " (N disabled)" for the N distinct projects or accounts
 // of a comma-separated list of disabled ones; "" for none.
 func disabledNote(list string) string {
