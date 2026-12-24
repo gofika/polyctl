@@ -308,6 +308,9 @@ to, for "polyctl dns ensure".`),
 	cmd.Flags().StringArrayVar(&listeners, "listener", []string{"http:80", "https:443"}, "listener to have, <protocol>:<port> with protocol http|https (repeatable)")
 	app.FlagValue(cmd.Flags(), "listener", "protocol:port")
 	cmd.Flags().IntVar(&eips, "eips", albEIPCount, "number of EIPs of the load balancer; only 2 is supported")
+	// It takes one value: scripts that pass it keep working, nobody else
+	// has to read about it.
+	_ = cmd.Flags().MarkHidden("eips")
 	cmd.Flags().BoolVar(&httpsBackend, "https-backend", false, "forward HTTPS to a server group of its own, <service>-https on port 443")
 	cmd.Flags().StringVar(&cert, "cert", "", "id of the CAS certificate for HTTPS (default: the latest valid one of the domain)")
 	cmd.Flags().StringVar(&groupFlag, "server-group", "", "name of the HTTP server group (default: <service>-http)")
