@@ -364,9 +364,9 @@ func TestZoneListSeveralAccounts(t *testing.T) {
 	fields := map[string]string{}
 	for _, l := range strings.Split(strings.TrimSpace(stdout), "\n") {
 		f := strings.Fields(l)
-		fields[f[0]] = strings.Join(f[1:len(f)-1], "|")
+		fields[f[0]] = strings.Join(f[1:], "|")
 	}
-	if fields["DOMAIN"] != "PROFILE|PLATFORM|ACCOUNT|RESOURCE" || fields["example.com"] != "both|cf|Acme" || fields["example.net"] != "both|cf|Beta" {
+	if fields["DOMAIN"] != "PROFILE|PLATFORM|ACCOUNT" || fields["example.com"] != "both|cf|Acme" || fields["example.net"] != "both|cf|Beta" {
 		t.Errorf("domain list:\n%s%s", stdout, stderr)
 	}
 	// "beta" is a name the cached zones of the login carry: no request.
