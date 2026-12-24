@@ -526,3 +526,31 @@ func TestWhoami(t *testing.T) {
 		t.Errorf("auth list does not tell the login apart:\n%s", stdout)
 	}
 }
+
+// A secret that Spaceship refuses can be typed again on a terminal, without
+// choosing the platform anew; a No ends with the refusal (exit code 3). One
+// from --set is refused at once.
+func TestLoginAsksAgainWhenRefused(t *testing.T) {
+	e := newEnv(t)
+	login := []string{"auth", "login", "spaceship", "--profile", "second", "--no-browser", "--set", "base_url=" + e.f.URL}
+	typed := "wrong-key\nwrong-secret\n"
+	p := prompttest.New(t, true)
+	code, _, stderr := e.run(p, typed+spaceship.TestKey+"\n"+spaceship.TestSecret+"\n", login...)
+	p.Done()
+	if code != cli.ExitOK || !strings.Contains(stderr, `logged in to Spaceship in profile "second"`) || strings.Count(stderr, "HTTP 401: Unauthorized") != 1 {
+		t.Errorf("second try: exit %d, %s", code, stderr)
+	}
+	if a := p.Asked[0]; a.Title != "The login was refused. Enter the credentials again?" || a.Default != "true" {
+		t.Errorf("asked %+v", a)
+	}
+	login[4] = "third"
+	p = prompttest.New(t, false)
+	if code, _, stderr := e.run(p, typed, login...); code != cli.ExitAuth || !strings.Contains(stderr, "error: ") || strings.Contains(stderr, "logged in") {
+		t.Errorf("no: exit %d, %s", code, stderr)
+	}
+	p.Done()
+	given := append(login, "--set", "api_key="+spaceship.TestKey, "--set", "api_secret=wrong-secret")
+	if code, _, stderr := e.run(prompttest.New(t), "", given...); code != cli.ExitAuth {
+		t.Errorf("from --set: exit %d, %s", code, stderr)
+	}
+}

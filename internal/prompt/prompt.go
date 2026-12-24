@@ -48,6 +48,8 @@ type IO struct {
 	typed *lineInput
 	// editor reads the visible lines of typed.
 	editor *term.Terminal
+	// secrets counts the secrets that were entered (SecretsRead).
+	secrets int
 }
 
 // New returns an IO using the given streams (nil means os.Std*). It is in
@@ -346,8 +348,13 @@ func (p *IO) Secret(label string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	p.secrets++
 	return strings.TrimSpace(s), nil
 }
+
+// SecretsRead is how many secrets were entered so far: a login that a
+// platform refuses can be tried again when one of them was typed for it.
+func (p *IO) SecretsRead() int { return p.secrets }
 
 // RequiredSecret prompts until a non-empty secret is given.
 func (p *IO) RequiredSecret(label string) (string, error) {

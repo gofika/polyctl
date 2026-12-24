@@ -451,7 +451,7 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 			opts[key] = chosen
 		}
 	}
-	res, err := prov.Login(ctx, rt.LoginInput(name, opts, existing))
+	res, err := runLogin(ctx, rt, prov, rt.LoginInput(name, opts, existing))
 	if err != nil {
 		return err
 	}
@@ -553,6 +553,27 @@ func loginAccount(ctx context.Context, rt *app.Runtime, prov platform.Provider, 
 	}
 	rt.Infof("logged in to %s in profile %q%s; credentials stored in %s", prov.DisplayName(), name, label, store.Name())
 	return nil
+}
+
+// runLogin runs the login flow of prov. When the platform refuses what was
+// typed in, a terminal offers to type it again: the platform, the profile
+// and the way to log in stay as they were chosen, and the page a token
+// comes from is not opened a second time. A credential from --set, the
+// environment or a file would be refused again, and so ends the login.
+func runLogin(ctx context.Context, rt *app.Runtime, prov platform.Provider, in platform.LoginInput) (*platform.LoginResult, error) {
+	for {
+		typed := in.Prompt.SecretsRead()
+		res, err := prov.Login(ctx, in)
+		refused := errors.Is(err, platform.ErrUnauthorized) || errors.Is(err, platform.ErrForbidden)
+		if !refused || !in.Interactive || in.Prompt.SecretsRead() == typed || ctx.Err() != nil {
+			return res, err
+		}
+		rt.Infof("%v", err)
+		if again, aerr := in.Picker.Confirm("The login was refused. Enter the credentials again?", true); aerr != nil || !again {
+			return nil, err
+		}
+		in.NoBrowser = true
+	}
 }
 
 // profileForHolder is the profile a login goes to that turned out to be of
