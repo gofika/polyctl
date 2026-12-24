@@ -51,7 +51,7 @@ This happens after a move, when the old account still has the zone. On a termina
 
 ![polyctl cert ensure example.org renews the certificate for example.org and its wildcard, valid until March 2027](docs/images/cert.png)
 
-It proves the domain is yours with a DNS record in the account that hosts it. Run it every night: it does nothing until the certificate is due.
+It proves the domain is yours with a DNS record in the account that hosts it. Run it every night: it does nothing until the certificate is due. For certificates on cloud load balancers, run `polyctl cert deploy --all` instead: it renews them and puts the new ones in place.
 
 ## Before you point it at production
 

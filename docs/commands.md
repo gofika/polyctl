@@ -290,7 +290,7 @@ polyctl cert deploy (<domain> | --all) [--days 30] [--force] [--region <r>]... [
                              [--profile <name>] [--platform <platform>]
 ```
 
-`cert ensure` keeps a Let's Encrypt certificate for a domain and its wildcard in the local store; `cert get` shows it; `cert deploy` puts it on cloud load balancers and certificate stores. Run it daily from cron:
+`cert ensure` keeps a Let's Encrypt certificate for a domain and its wildcard in the local store; `cert get` shows it; `cert deploy` puts it on cloud load balancers and certificate stores. Run one of them daily from cron: `cert ensure` for certificates read from this machine, `cert deploy --all` for those on cloud load balancers, which it renews too.
 
 ```sh
 polyctl cert ensure example.com            # issues when missing, renews at 30 days left or fewer, else does nothing
