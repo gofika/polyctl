@@ -56,7 +56,7 @@
  "197ab67a00ee": "5. 或者直接使用單一平台：清單會涵蓋所有包含該平台帳號的\n   profile，合併成同一張清單，每一列會標明所屬的 profile",
  "af0b533e5cbe": "狀態訊息會輸出到 stderr，結果則輸出到 stdout，因此可以執行 `polyctl dns list example.com -o json | jq`。終端機上顯示的文字（表格、狀態訊息、提問、錯誤）會跳脫控制字元（`\\x1b`、`\\u009b`），避免名稱、標籤、金鑰註解或遠端訊息改寫畫面內容；`-o json` 與 `-o yaml` 則會保留原始值。",
  "46404f67c3bf": "用到正式環境之前",
- "dd9b39c1972f": "所有會修改 DNS 或雲端資源的指令都支援 `--dry-run`。刪除伺服器或一次刪除多筆記錄需要確認；在腳本中，除非加上 `--yes`，否則指令會失敗。[確認提示](docs/interactive.md#confirmations)",
+ "653741eeb128": "所有會修改 DNS 或雲端資源的指令都支援 `--dry-run`。覆寫或刪除 DNS 記錄時，會印出把舊記錄放回去的指令。刪除伺服器或一次刪除多筆記錄需要確認；在腳本中，除非加上 `--yes`，否則指令會失敗。[確認提示](docs/interactive.md#confirmations)",
  "0af63111470e": "當兩個帳號都持有同一個網域時，polyctl 會把兩個都列出來讓你選擇。在腳本中則會傳回結束代碼 5。[路由規則](docs/commands.md#routing-rules)",
  "fc22079fe9c7": "金鑰與權杖會存放在系統的金鑰圈裡；如果系統沒有金鑰圈，則改存在權限為 `0600` 的檔案中。所有請求都從你的電腦直接送往各平台。",
  "9e1481d3dbe8": "一個 profile 會存放單一專案或客戶的帳號。一次登入就能涵蓋多個帳號：包括它看得到的所有 Google Cloud 專案、所有 Cloudflare 帳號，以及你 `~/.aws/config` 或 `~/.aliyun/config.json` 裡的所有 profile。[帳號與 profile](docs/accounts.md)",

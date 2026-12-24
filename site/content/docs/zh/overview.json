@@ -56,7 +56,7 @@
  "197ab67a00ee": "5. 或者直接指定某个平台：列表会汇总所有在该平台有账号的\n   profile，并在每一行标明所属的 profile",
  "af0b533e5cbe": "状态行输出到 stderr，结果输出到 stdout，因此可以直接运行 `polyctl dns list example.com -o json | jq`。终端上显示的文本（表格、状态行、提问、错误信息）会转义其中的控制字符（`\\x1b`、`\\u009b`），防止名称、标签、密钥注释或远端消息改写你看到的内容；`-o json` 和 `-o yaml` 则保留原始值。",
  "46404f67c3bf": "用于生产环境前",
- "dd9b39c1972f": "所有会修改 DNS 或云资源的命令都支持 `--dry-run`。删除服务器或一次删除多条记录需要确认；在脚本中，除非传入 `--yes`，否则会直接失败。[所有需要确认的操作](docs/interactive.md#confirmations)",
+ "653741eeb128": "所有会修改 DNS 或云资源的命令都支持 `--dry-run`。覆盖或删除 DNS 记录时，会打印出将原记录恢复回去的命令。删除服务器或一次删除多条记录需要确认；在脚本中，除非传入 `--yes`，否则会直接失败。[所有需要确认的操作](docs/interactive.md#confirmations)",
  "0af63111470e": "当两个账号同时持有同一个域名时，polyctl 会把两个都列出来让你选择。脚本则会收到退出码 5。[路由规则](docs/commands.md#routing-rules)",
  "fc22079fe9c7": "密钥和令牌保存在系统密钥环中；系统没有密钥环时，保存在权限为 `0600` 的文件中。请求会从你的电脑直接发往各平台。",
  "9e1481d3dbe8": "一个 profile 存放同一个项目或客户的账号。一次登录可以覆盖多个账号：包括它能看到的每个 Google Cloud 项目、每个 Cloudflare 账号，以及 `~/.aws/config` 或 `~/.aliyun/config.json` 中的每个 profile。[账号与 profile](docs/accounts.md)",
