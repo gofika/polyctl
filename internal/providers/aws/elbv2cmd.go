@@ -532,9 +532,10 @@ func lbListGridOf(v accountView, rows []lbRow) output.Grid {
 }
 
 func lbListGrid(rows []lbRow) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "TYPE", "SCHEME", "STATE", "VPC", "DNS"}, Empty: "no load balancers", Context: []string{"VPC"}, Optional: []string{"DNS"}}
+	g := output.Grid{Headers: []string{"NAME", "TYPE", "SCHEME", "STATE", "REGION", "VPC", "DNS"}, Empty: "no load balancers",
+		Context: []string{"REGION", "VPC"}, Optional: []string{"DNS"}}
 	for _, r := range rows {
-		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Scheme, r.State, r.VPC, r.DNSName})
+		g.Rows = append(g.Rows, []string{r.Name, r.Type, r.Scheme, r.State, r.Region, r.VPC, r.DNSName})
 	}
 	return g
 }
@@ -546,7 +547,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 		Short: "List the load balancers of a region",
 		Long: help(docLoadBalancers,
 			`List the Network and Application Load Balancers of your default region.`,
-			regionListHelp("load balancers", "--region always asks"),
+			regionListHelp("load balancers", "A region named with --region always asks"),
 			`Filters:
   --type  network or application
   --name  an exact name, or a pattern with * and ?`),
@@ -555,11 +556,16 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
   # the Network Load Balancers whose name starts with site-, as JSON
   polyctl aws elbv2 load-balancer list --type network --name 'site-*' -o json
 
-  # another region
-  polyctl aws elbv2 load-balancer list --region ap-east-1`,
+  # another region, and every region
+  polyctl aws elbv2 load-balancer list --region ap-east-1
+  polyctl aws elbv2 load-balancer list --region all`,
 		Args: cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
+			if err := checkListRegion(region); err != nil {
+				return err
+			}
+			all := region == app.EveryRegion
 			if typ != "" {
 				var err error
 				if typ, err = oneOf("type", typ, lbTypes); err != nil {
@@ -571,12 +577,20 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					return app.UsageErrf("--name %q: %v", name, err)
 				}
 			}
+			wanted := func(r lbRow) bool {
+				if name != "" {
+					if ok, _ := path.Match(name, r.Name); !ok {
+						return false
+					}
+				}
+				return typ == "" || r.Type == typ
+			}
 			var rows []lbRow
 			var view accountView
 			var c *client
 			profile, home := "", ""
 			cached := false
-			if region != "" {
+			if region != "" && !all {
 				if rt.Flags.Offline {
 					return app.ErrOffline
 				}
@@ -591,8 +605,11 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					lbs, err := ac.ListLoadBalancers(ctx, s.region)
 					var out []lbRow
 					for _, l := range lbs {
-						out = append(out, lbRow{Name: l.Name, ARN: l.ID, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VPC, DNSName: l.DNSName,
-							Region: l.Region, Account: ac.ownerAccount(ctx)})
+						r := lbRow{Name: l.Name, ARN: l.ID, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VPC, DNSName: l.DNSName,
+							Region: l.Region, Account: ac.ownerAccount(ctx)}
+						if wanted(r) {
+							out = append(out, r)
+						}
 					}
 					return out, err
 				}); err != nil {
@@ -619,6 +636,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					home = profileRegion(rt, profile)
 				}
 				view = viewOf(ctx, rt, profile, home)
+				var elsewhere []string
 				for _, r := range invRows {
 					var l loadBalancer
 					if err := r.Decode(&l); err != nil {
@@ -627,40 +645,40 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 					if l.Account == "" {
 						l.Account = rowAccount(r)
 					}
-					if !view.keep(l.Account) {
+					row := lbRow{Name: l.Name, ARN: l.ARN, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VpcID, DNSName: l.DNSName, Region: l.Region, Account: l.Account}
+					if !view.keep(l.Account) || !wanted(row) {
 						continue
 					}
-					if want := view.regionOf(l.Account, false); want != "" && l.Region != "" && l.Region != want {
+					if want := view.regionOf(l.Account, false); !all && want != "" && l.Region != "" && l.Region != want {
+						elsewhere = append(elsewhere, l.Region)
 						continue
 					}
-					rows = append(rows, lbRow{Name: l.Name, ARN: l.ARN, Type: l.Type, Scheme: l.Scheme, State: l.State, VPC: l.VpcID, DNSName: l.DNSName, Region: l.Region, Account: l.Account})
+					rows = append(rows, row)
 				}
+				rt.NoteOtherRegions(platform.AWS, profile, "load balancer", "load balancers", elsewhere)
 				cached = fromInventory
 			}
-			kept := rows[:0]
-			for _, r := range rows {
-				if typ != "" && r.Type != typ {
-					continue
-				}
-				if name != "" {
-					if ok, _ := path.Match(name, r.Name); !ok {
-						continue
-					}
-				}
-				kept = append(kept, r)
-			}
-			rows = kept
 			slices.SortFunc(rows, func(a, b lbRow) int { return strings.Compare(a.Name+"|"+a.ARN, b.Name+"|"+b.ARN) })
-			title := app.ListTitle(output.CountOrNo(len(rows), "load balancer", "load balancers", "load balancers"), listPlace(ctx, rt, c, profile, region, home, len(rows)), cached)
+			at := listPlace(ctx, rt, c, profile, region, home, len(rows))
+			if all {
+				at.Region = ""
+			}
+			title := app.ListTitle(output.CountOrNo(len(rows), "load balancer", "load balancers", "load balancers"), at, cached)
 			if len(rows) == 0 {
 				rows = []lbRow{}
 			}
-			return rt.RenderTitled(title, rows, func() output.Grid { return lbListGridOf(view, rows) })
+			return rt.RenderTitled(title, rows, func() output.Grid {
+				g := lbListGridOf(view, rows)
+				if at.Region != "" {
+					g.Said = append(g.Said, "REGION")
+				}
+				return g
+			})
 		}),
 	}
 	cmd.Flags().StringVar(&typ, "type", "", "only load balancers of this type: network|application")
 	cmd.Flags().StringVar(&name, "name", "", "only load balancers of this name; * and ? make it a pattern")
-	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
+	cmd.Flags().StringVar(&region, "region", "", listRegionsFlag)
 	return cmd
 }
 

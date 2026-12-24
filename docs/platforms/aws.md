@@ -105,7 +105,7 @@ aws route53 record upsert <zone> <name> <type> <value>... [--ttl 300] [--priorit
 aws route53 record delete <zone> [<name> [<type>]] [--set-identifier <id>] [--yes]   # deletes the whole record set
 aws route53domains list | get <domain> | ns get <domain> | ns set <domain> <nameserver>...
 
-aws ec2 instance list [--state <s>,...] [--type <t>,...] [--name <substring|pattern>] [--region <r>]
+aws ec2 instance list [--state <s>,...] [--type <t>,...] [--name <substring|pattern>] [--region <r>|all]
 aws ec2 instance get <name|id> [--field <name>] [--include-terminated]
 aws ec2 instance create <name> [--region <r>] [--type <type|size>] [--ami <id> | --os al2023|windows] [--arch x86_64|arm64]
                         [--subnet <id>] [--sg <id>]... [--key-pair <name>] [--ssh-key <key> | --ssh-key-file <path>]
@@ -169,7 +169,7 @@ Instances are named by their Name tag or id. `get`, `start`, `stop`, `reboot`, `
 
 The lookup covers the AWS account of every profile (`--profile` limits it to one): the inventory tells which account and region hold an instance of that name or id (the stale accounts are synced once when it does not know), and that account is then asked live, because an inventory row may be stale and a terminated instance stays visible for a while. When no account holds a live one, the remaining accounts are asked in their default region. `--region` asks every account of every profile (or of `--profile`) in that region only.
 
-**list** shows the profile's region from the inventory; `--region` and any filter ask AWS. `--state` (`running`, `stopped`, `stopping`, `pending`, `terminated`, `shutting-down`) and `--type` take comma-separated values; `--name` matches Name tags containing the value (`*` / `?` make it an EC2 wildcard pattern). All filters must match.
+**list** shows the profile's region from the inventory, and a note says how many instances the inventory holds in other regions; `--region all` lists every region. `--region <r>`, and a filter without `--region all`, ask AWS. `--state` (`running`, `stopped`, `stopping`, `pending`, `terminated`, `shutting-down`) and `--type` take comma-separated values; `--name` matches Name tags containing the value (`*` / `?` make it an EC2 wildcard pattern). All filters must match.
 
 **get** shows the instance with addresses, network, key pair and volumes. `--field <name>` prints one raw value for scripts (field names in `--help`); an empty value (no public IP on a stopped instance) is exit code 1. `--include-terminated` also finds a terminated instance.
 
@@ -318,7 +318,7 @@ polyctl aws elbv2 load-balancer ensure site-w01 --instance site-w01 --listener t
 
 ### Load balancers
 
-- `list` reads the inventory (`--region` asks AWS); `--type`, `--name` (`*` / `?`) filter.
+- `list` reads the inventory of the profile's region, with a note of what it holds in other regions; `--region all` lists every region, `--region <r>` asks AWS. `--type`, `--name` (`*` / `?`) filter.
 - `get` shows zones, security groups, attributes, listeners, target groups and the health of every target (`healthy`, `unhealthy`, `initial`, `draining`, `unused`, `unavailable`).
 - `create <name> --type network|application --subnet <id>...` — `--scheme` (default `internet-facing`), `--ip-address-type` (default `ipv4`), `--sg`. An existing name is exit code 1. New resources are tagged `polyctl:managed=true`. `--wait` waits until active (about 2-3 minutes). On a terminal a missing name, type and subnets are asked for (the VPC is `defaults.aws.vpc_id`, or chosen; one subnet per availability zone), and with the subnets the security groups of that VPC.
 - `update` changes only what its flags name: `--sg` and `--subnet` replace the lists, `--ip-address-type`, `--deletion-protection[=false]`, `--cross-zone[=false]`. No flag is exit code 2; on a terminal you then choose what to change and its new value. A Network Load Balancer created without security groups can never get any (exit code 1), the security groups cannot all be removed, and `dualstack` needs subnets with an IPv6 block.

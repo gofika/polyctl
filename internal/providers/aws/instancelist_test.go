@@ -2,6 +2,7 @@ package aws
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,6 +61,54 @@ func TestInstanceListFilters(t *testing.T) {
 
 	if err := h.run("ec2", "instance", "list", "--state", "sleeping"); !errors.Is(err, app.ErrUsage) {
 		t.Errorf("--state sleeping = %v", err)
+	}
+}
+
+// The list is of the default region and says when the account has more;
+// --region all lists every region, and the filters work there too.
+func TestInstanceListOfEveryRegion(t *testing.T) {
+	h := newInstanceHarness(t, app.Flags{})
+	h.ec2.find.regions = []string{"ap-east-1", "eu-west-1", "us-east-1"}
+	h.addInstance("ap-east-1", running("i-0aaaaaaaaaaaaaaa1", "web-1"))
+	h.addInstance("eu-west-1", running("i-0aaaaaaaaaaaaaaa2", "web-2"))
+	h.addInstance("us-east-1", &fakeInstance{id: "i-0aaaaaaaaaaaaaaa3", name: "db", typ: "c6a.large", state: stateStopped})
+	list := func(args ...string) string {
+		t.Helper()
+		if err := h.run(append([]string{"ec2", "instance", "list"}, args...)...); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		var res []listedInstance
+		h.jsonOut(&res)
+		var names []string
+		for _, i := range res {
+			names = append(names, i.Name+"/"+i.Region)
+		}
+		slices.Sort(names)
+		return strings.Join(names, " ")
+	}
+	if got := list(); got != "web-1/ap-east-1" ||
+		!strings.Contains(h.stderr.String(), "note: the inventory of aws/lab holds 2 more instances in eu-west-1, us-east-1; --region all lists every region\n") {
+		t.Errorf("default region = %s / %s", got, h.stderr.String())
+	}
+	if got := list("--region", "all"); got != "db/us-east-1 web-1/ap-east-1 web-2/eu-west-1" ||
+		!strings.Contains(h.stderr.String(), "3 instances via aws/lab") || strings.Contains(h.stderr.String(), "note:") || strings.Contains(h.stderr.String(), "region") {
+		t.Errorf("every region = %s / %s", got, h.stderr.String())
+	}
+	for _, c := range []struct{ args, want string }{
+		{"--name web", "web-1/ap-east-1 web-2/eu-west-1"},
+		{"--name w*-2", "web-2/eu-west-1"},
+		{"--name w?b", ""},
+		{"--state stopped --type c6a.large", "db/us-east-1"},
+	} {
+		if got := list(append([]string{"--region", "all"}, strings.Fields(c.args)...)...); got != c.want {
+			t.Errorf("--region all %s = %q, want %q", c.args, got, c.want)
+		}
+	}
+	if !strings.Contains(h.stderr.String(), "1 instance via") {
+		t.Errorf("heading = %s", h.stderr.String())
+	}
+	if err := h.run("ec2", "instance", "list", "--region", "everywhere"); !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "or all") {
+		t.Errorf("--region everywhere = %v", err)
 	}
 }
 

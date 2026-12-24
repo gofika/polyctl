@@ -22,6 +22,14 @@ type accountView struct {
 	region string
 }
 
+// checkListRegion checks the --region of a list that takes all.
+func checkListRegion(region string) error {
+	if region != "" && region != app.EveryRegion && !validRegionName(region) {
+		return app.UsageErrf("--region %q: expected a region name such as us-east-1, or all", region)
+	}
+	return nil
+}
+
 // viewOf returns the account view of a profile's login. region is the
 // region the list shows of the account of the home profile (the --region of
 // the call, or the profile's).

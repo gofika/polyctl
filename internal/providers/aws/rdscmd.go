@@ -560,8 +560,8 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 					return app.UsageErrf("--name %q: malformed pattern", name)
 				}
 			}
-			if region != "" && region != "all" && !validRegionName(region) {
-				return app.UsageErrf("--region %q: expected a region name such as us-east-1, or all", region)
+			if err := checkListRegion(region); err != nil {
+				return err
 			}
 			profile, err := rt.ProfileFor(platform.AWS)
 			if err != nil {
@@ -589,7 +589,7 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			home := listRegion
 			switch region {
 			case "":
-			case "all":
+			case app.EveryRegion:
 				listRegion = ""
 			default:
 				listRegion = region
@@ -633,7 +633,7 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			// every instance shares it: the title names the login only,
 			// and the region asked when there is none.
 			at := listPlace(ctx, rt, nil, profile, region, home, len(out))
-			if len(out) > 0 || region == "all" {
+			if len(out) > 0 || region == app.EveryRegion {
 				at.Region = ""
 			}
 			title := app.ListTitle(output.CountOrNo(len(out), "RDS instance", "RDS instances", "RDS instances"), at, cached)
@@ -649,7 +649,7 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 	cmd.Flags().StringVar(&state, "state", "", "only instances in this RDS status, such as available or stopped")
 	cmd.Flags().StringVar(&class, "class", "", "only instances of this class, such as db.t3.micro")
 	cmd.Flags().StringVar(&name, "name", "", "only instances of this identifier; * and ? make it a pattern")
-	cmd.Flags().StringVar(&region, "region", "", "region to list instead of your default region, or all for every region")
+	cmd.Flags().StringVar(&region, "region", "", listRegionsFlag)
 	return cmd
 }
 

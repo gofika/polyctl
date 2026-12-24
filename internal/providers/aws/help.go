@@ -73,6 +73,7 @@ const (
 	volumeRegionFlag   = "region of the volume; needed for a name outside your default region"
 	sgRegionFlag       = "region of the group, instead of your default region"
 	listRegionFlag     = "region to list, instead of your default region"
+	listRegionsFlag    = "region to list instead of your default region, or all for every region"
 )
 
 // The sections of docs/platforms/aws.md the help of the other commands

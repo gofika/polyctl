@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -755,6 +756,22 @@ func namePattern(name string) string {
 		return name
 	}
 	return "*" + strings.ReplaceAll(name, `\`, `\\`) + "*"
+}
+
+// match reports whether an instance of the inventory is one the filters ask
+// EC2 for.
+func (f instanceFilters) match(i instanceInfo) bool {
+	if len(f.States) > 0 && !slices.Contains(f.States, i.State) || len(f.Types) > 0 && !slices.Contains(f.Types, i.Type) {
+		return false
+	}
+	if f.Name == "" {
+		return true
+	}
+	if !strings.ContainsAny(f.Name, "*?") {
+		return strings.Contains(i.Name, f.Name)
+	}
+	p := strings.NewReplacer(`\*`, `.*`, `\?`, `.`).Replace(regexp.QuoteMeta(f.Name))
+	return regexp.MustCompile("^(?s:" + p + ")$").MatchString(i.Name)
 }
 
 func (f instanceFilters) ec2() []ec2types.Filter {

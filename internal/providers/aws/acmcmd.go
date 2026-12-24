@@ -661,9 +661,9 @@ Give several key algorithms or states separated by commas.`),
 					return err
 				}
 			}
-			all := region == "all"
-			if region != "" && !all && !validRegionName(region) {
-				return app.UsageErrf("--region %q: expected a region name such as us-east-1, or all", region)
+			all := region == app.EveryRegion
+			if err := checkListRegion(region); err != nil {
+				return err
 			}
 			// The inventory holds the key types of the SDK only; others
 			// are asked live.
@@ -779,7 +779,7 @@ Give several key algorithms or states separated by commas.`),
 	cmd.Flags().StringSliceVar(&statuses, "status", nil, "only certificates in these states, comma-separated, such as ISSUED,EXPIRED")
 	app.FlagValue(cmd.Flags(), "status", "statuses")
 	cmd.Flags().StringVar(&domain, "domain", "", "only certificates whose main name is this domain or its wildcard")
-	cmd.Flags().StringVar(&region, "region", "", "region to list instead of your default region, or all for every region")
+	cmd.Flags().StringVar(&region, "region", "", listRegionsFlag)
 	return cmd
 }
 

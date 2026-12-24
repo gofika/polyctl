@@ -583,6 +583,53 @@ func TestLBGetListAndRouting(t *testing.T) {
 	}
 }
 
+func TestLBListOfEveryRegion(t *testing.T) {
+	h, _ := newELBHarness(t, app.Flags{Output: "table"}, nil)
+	h.ec2.find.regions = []string{"ap-east-1", "eu-west-1"}
+	e := h.elb()
+	for _, l := range [][3]string{{"ap-east-1", "web", "network"}, {"eu-west-1", "api", "application"}, {"eu-west-1", "mail", "network"}} {
+		e.lbs[l[0]] = append(e.lbs[l[0]], &fakeLB{attrs: map[string]string{}, lb: elbtypes.LoadBalancer{
+			LoadBalancerArn:  awssdk.String("arn:aws:elasticloadbalancing:" + l[0] + ":123456789012:loadbalancer/" + l[1]),
+			LoadBalancerName: awssdk.String(l[1]), Type: elbtypes.LoadBalancerTypeEnum(l[2]), Scheme: "internet-facing", VpcId: awssdk.String("vpc-0abc"),
+			DNSName: awssdk.String(l[1] + "-1." + l[0] + ".elb.amazonaws.com"), State: &elbtypes.LoadBalancerState{Code: "active"}}})
+	}
+	for _, c := range []struct{ args, rows, note string }{
+		{"", "web", "note: the inventory of aws/lab holds 2 more load balancers in eu-west-1; --region all lists every region\n"},
+		// The filters decide what the note counts.
+		{"--type application", "", "note: the inventory of aws/lab holds 1 more load balancer in eu-west-1; --region all lists every region\n"},
+		{"--region all", "api mail web", ""},
+		{"--region all --type network", "mail web", ""},
+		{"--region eu-west-1", "api mail", ""},
+	} {
+		if err := h.run(append([]string{"elbv2", "load-balancer", "list"}, strings.Fields(c.args)...)...); err != nil {
+			t.Fatalf("%s: %v", c.args, err)
+		}
+		var names []string
+		for i, l := range strings.Split(strings.TrimSpace(h.stdout.String()), "\n") {
+			if i > 0 {
+				names = append(names, strings.Fields(l)[0])
+			}
+		}
+		if got := strings.Join(names, " "); got != c.rows {
+			t.Errorf("list %s = %q\n%s", c.args, got, h.stdout.String())
+		}
+		note := ""
+		if i := strings.Index(h.stderr.String(), "note:"); i >= 0 {
+			note = h.stderr.String()[i : i+strings.Index(h.stderr.String()[i:], "\n")+1]
+		}
+		if note != c.note {
+			t.Errorf("list %s says %q, want %q", c.args, note, c.note)
+		}
+		// Only a list of several regions has a column for them.
+		if several := c.args == "--region all" || c.args == "--region all --type network"; strings.Contains(h.stdout.String(), "REGION") != several {
+			t.Errorf("list %s:\n%s", c.args, h.stdout.String())
+		}
+		if strings.Count(h.stderr.String(), "region eu-west-1") > 1 {
+			t.Errorf("list %s says its region twice: %s", c.args, h.stderr.String())
+		}
+	}
+}
+
 func TestLBCreateUpdate(t *testing.T) {
 	h, clk := newELBHarness(t, app.Flags{}, nil)
 	if err := h.run("elbv2", "load-balancer", "create", "web-lb", "--type", "network", "--subnet", "subnet-0def", "--sg", "sg-0eee0000", "--wait"); err != nil {

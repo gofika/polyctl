@@ -1236,7 +1236,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 		Short: "List the EC2 instances of a region",
 		Long: help(docInstances,
 			`List the EC2 instances of your default region, in every state.`,
-			regionListHelp("instances", "--region and the filters always ask"),
+			regionListHelp("instances", "A region named with --region, and the filters without --region all, always ask"),
 			`Filters:
   --state  one or more states, comma-separated: running, stopped,
            stopping, pending, terminated, shutting-down
@@ -1248,10 +1248,15 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
   # the running instances whose name contains web, as JSON
   polyctl aws ec2 instance list --state running --name web -o json
 
-  # another region
-  polyctl aws ec2 instance list --region eu-west-1`,
+  # another region, and every region
+  polyctl aws ec2 instance list --region eu-west-1
+  polyctl aws ec2 instance list --region all`,
 		Args: cobra.NoArgs,
 		RunE: app.ListRunE(rt, platform.AWS, func(cmd *cobra.Command, args []string) error {
+			if err := checkListRegion(region); err != nil {
+				return err
+			}
+			all := region == app.EveryRegion
 			for _, s := range filters.States {
 				if !slices.Contains(instanceStates, s) {
 					return app.UsageErrf("--state %q: expected one of %s", s, strings.Join(instanceStates, ", "))
@@ -1262,7 +1267,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			res := instanceResult{Profile: profName, Region: region}
-			if region != "" || !filters.empty() {
+			if !all && (region != "" || !filters.empty()) {
 				if rt.Flags.Offline {
 					return app.ErrOffline
 				}
@@ -1307,6 +1312,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 			// every enabled account; the list shows those of the region of
 			// the profile of each account.
 			v := viewOf(cmd.Context(), rt, profName, res.Region)
+			var elsewhere []string
 			for _, r := range rows {
 				var i instanceInfo
 				if err := r.Decode(&i); err != nil {
@@ -1318,21 +1324,33 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				if !v.keep(i.Account) {
 					continue
 				}
+				if all {
+					if filters.match(i) {
+						res.Instances = append(res.Instances, i)
+					}
+					continue
+				}
 				if res.Region == "" {
 					res.Region, v.region = i.Region, i.Region
 				}
 				if want := v.regionOf(i.Account, false); i.Region != "" && i.Region != want {
+					elsewhere = append(elsewhere, i.Region)
 					continue
 				}
 				res.Instances = append(res.Instances, i)
 			}
 			where := listPlace(cmd.Context(), rt, nil, profName, "", res.Region, len(res.Instances))
+			none := "instances"
+			if all {
+				res.Region, where.Region, none = "", "", noneOf("instances", !filters.empty())
+			}
+			rt.NoteOtherRegions(platform.AWS, profName, "instance", "instances", elsewhere)
 			// The same title whether the inventory or the platform answered.
-			title := app.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", "instances"), where, cached)
+			title := app.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", none), where, cached)
 			return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 		}),
 	}
-	cmd.Flags().StringVar(&region, "region", "", listRegionFlag)
+	cmd.Flags().StringVar(&region, "region", "", listRegionsFlag)
 	cmd.Flags().StringSliceVar(&filters.States, "state", nil, "only instances in these states, comma-separated, such as running,stopped")
 	app.FlagValue(cmd.Flags(), "state", "states")
 	cmd.Flags().StringSliceVar(&filters.Types, "type", nil, "only instances of these types (comma-separated)")
