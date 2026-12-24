@@ -162,7 +162,7 @@ func TestNICUpdateKeepsAddresses(t *testing.T) {
 	}
 	var reserved []addressView
 	h.jsonOut(&reserved)
-	if got := addressNames(reserved); !slices.Equal(got, []string{"app-vpn-pub-ip2", "app-vpn-pub-ipv6-2", "spare"}) || !strings.Contains(h.stderr.String(), "(local inventory)") {
+	if got := addressNames(reserved); !slices.Equal(got, []string{"app-vpn-pub-ip2", "app-vpn-pub-ipv6-2", "spare"}) || !strings.Contains(h.stderr.String(), "(local inventory") {
 		t.Errorf("reserved = %v\n%s", got, h.stderr.String())
 	}
 	h.gce.mu.Lock()
@@ -253,7 +253,7 @@ func TestNICUpdateReleaseTaken(t *testing.T) {
 	var all []addressView
 	h.jsonOut(&all)
 	i := slices.IndexFunc(all, func(v addressView) bool { return v.Name == "app-vpn-pub-ip2" })
-	if i < 0 || all[i].Status != addrInUse || len(all[i].UsedBy) != 1 || !strings.Contains(all[i].UsedBy[0], "web-9") || !strings.Contains(h.stderr.String(), "(local inventory)") {
+	if i < 0 || all[i].Status != addrInUse || len(all[i].UsedBy) != 1 || !strings.Contains(all[i].UsedBy[0], "web-9") || !strings.Contains(h.stderr.String(), "(local inventory") {
 		t.Errorf("inventory = %+v\n%s", all, h.stderr.String())
 	}
 }

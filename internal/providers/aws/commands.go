@@ -219,6 +219,7 @@ func resolveZone(ctx context.Context, rt *app.Runtime, arg string) (*platform.Zo
 	}
 	if !rt.Flags.Refresh {
 		if z, found, err := pickZone(rt, cached, arg); found {
+			rt.NoteServed(ctx, set)
 			return z, err
 		}
 	}
@@ -387,7 +388,7 @@ records and nameservers.`,
 				res.held = append(res.held, rowAt(cmd.Context(), rt, profName, account, "").Held())
 				accounts = append(accounts, account)
 			}
-			title := app.ListTitle(output.CountOrNo(len(res.Zones), "hosted zone", "hosted zones", "hosted zones"), globalPlace(cmd.Context(), rt, nil, profName, len(res.Zones)), cached)
+			title := rt.ListTitle(output.CountOrNo(len(res.Zones), "hosted zone", "hosted zones", "hosted zones"), globalPlace(cmd.Context(), rt, nil, profName, len(res.Zones)), cached)
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(zoneGrid(res.Zones), accounts) })
 		}),
 	}
@@ -436,7 +437,7 @@ nameservers.`,
 				}
 			}
 			at := zoneAt(cmd.Context(), rt, c, profName, z)
-			rt.Infof("zone %s %s%s", z.Name, at.Via(), output.CacheNote(c == nil))
+			rt.Infof("zone %s %s%s", z.Name, at.Via(), rt.CacheNote(c == nil))
 			return rt.Render(platform.HeldZone{Zone: z, Held: at.Held()}, func() output.Grid { return zoneKV(z) })
 		},
 	}
@@ -513,7 +514,7 @@ type. The SET column is the set identifier of a routing-policy set.`,
 			}
 			sortRecords(recs)
 			at := zoneAt(cmd.Context(), rt, live, profName, z)
-			rt.Infof("zone %s %s%s", orID(z), at.Via(), output.CacheNote(cached))
+			rt.Infof("zone %s %s%s", orID(z), at.Via(), rt.CacheNote(cached))
 			return rt.Render(recordResult{Held: at.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
@@ -953,7 +954,7 @@ func nsGetCmd(rt *app.Runtime) *cobra.Command {
 				storeDomain(cmd.Context(), rt, profName, d)
 			}
 			at := domainAt(cmd.Context(), rt, c, profName, d)
-			rt.Infof("nameservers of %s %s%s", d.Name, at.Via(), output.CacheNote(cached))
+			rt.Infof("nameservers of %s %s%s", d.Name, at.Via(), rt.CacheNote(cached))
 			res := nameserversResult{Held: at.Held(), Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
@@ -1014,7 +1015,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				res.held = append(res.held, rowAt(cmd.Context(), rt, profName, account, "").Held())
 				accounts = append(accounts, account)
 			}
-			title := app.ListTitle(output.CountOrNo(len(res.Domains), "registered domain", "registered domains", "registered domains"), globalPlace(cmd.Context(), rt, nil, profName, len(res.Domains)), cached)
+			title := rt.ListTitle(output.CountOrNo(len(res.Domains), "registered domain", "registered domains", "registered domains"), globalPlace(cmd.Context(), rt, nil, profName, len(res.Domains)), cached)
 			return rt.RenderTitled(title, res, func() output.Grid { return view.withAccounts(app.DomainGrid(res.Domains), accounts) })
 		}),
 	}
@@ -1025,10 +1026,12 @@ func cachedDomain(ctx context.Context, rt *app.Runtime, profName, name string) (
 	if err != nil {
 		return nil, err
 	}
-	r, err := db.Get(ctx, inventory.Set{Platform: platform.AWS, Profile: profName}, platform.ResDomain, platform.NormalizeDomain(name))
+	set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResDomain}
+	r, err := db.Get(ctx, set, platform.ResDomain, platform.NormalizeDomain(name))
 	if err != nil {
 		return nil, fmt.Errorf("%w: domain %q is not in the local inventory", platform.ErrNotFound, name)
 	}
+	rt.NoteServed(ctx, set)
 	var d platform.Domain
 	if err := r.Decode(&d); err != nil {
 		return nil, err
@@ -1092,7 +1095,7 @@ registrar.`,
 				storeDomain(cmd.Context(), rt, profName, d)
 			}
 			at := domainAt(cmd.Context(), rt, c, profName, d)
-			rt.Infof("domain %s %s%s", d.Name, at.Via(), output.CacheNote(c == nil))
+			rt.Infof("domain %s %s%s", d.Name, at.Via(), rt.CacheNote(c == nil))
 			return rt.Render(platform.HeldDomain{Domain: d, Held: at.Held()}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
@@ -1301,7 +1304,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 				}
 				v := viewOf(cmd.Context(), rt, profName, res.Region)
 				where := listPlace(cmd.Context(), rt, c, profName, region, "", len(res.Instances))
-				title := app.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", noneOf("instances", len(filters.States)+len(filters.Types) > 0 || filters.Name != "")), where, false)
+				title := rt.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", noneOf("instances", len(filters.States)+len(filters.Types) > 0 || filters.Name != "")), where, false)
 				return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 			}
 			set := inventory.Set{Platform: platform.AWS, Profile: profName, Type: platform.ResInstance}
@@ -1358,7 +1361,7 @@ func ec2ListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			rt.NoteOtherRegions(platform.AWS, profName, "instance", "instances", elsewhere)
 			// The same title whether the inventory or the platform answered.
-			title := app.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", none), where, cached)
+			title := rt.ListTitle(output.CountOrNo(len(res.Instances), "instance", "instances", none), where, cached)
 			return rt.RenderTitled(title, res, func() output.Grid { return instanceGridOf(v, res.Instances) })
 		}),
 	}

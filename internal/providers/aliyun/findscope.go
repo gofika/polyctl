@@ -461,7 +461,7 @@ func (w swept) title(ctx context.Context, counted string, n int) string {
 	if at.Account == "" && w.view.rt != nil {
 		at = listAt(ctx, w.view.rt, at.Profile, n)
 	}
-	return listTitle(counted, at, w.regions, false)
+	return listTitle(w.view.rt, counted, at, w.regions, false)
 }
 
 // sweepScopes is a list read live in the selected profile (the one of the

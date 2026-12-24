@@ -22,8 +22,8 @@ func TestMessagesNameTheAccount(t *testing.T) {
 		args []string
 	}{
 		{"1 domain " + where, []string{"domain", "list"}},
-		{"domain example.com " + where + " (local inventory)", []string{"domain", "get", "example.com"}},
-		{"domain example.com " + where + " (local inventory)", []string{"domain", "ns", "get", "example.com"}},
+		{"domain example.com " + where + " (local inventory, synced just now)", []string{"domain", "get", "example.com"}},
+		{"domain example.com " + where + " (local inventory, synced just now)", []string{"domain", "ns", "get", "example.com"}},
 		{"nameservers of example.com set to ns1.example.net " + where, []string{"domain", "ns", "set", "example.com", "ns1.example.net"}},
 		{"transfer lock of example.com set to false " + where, []string{"domain", "unlock", "example.com"}},
 		{"automatic renewal of example.com is off " + where + ": it expires on 2030-01-02 unless you renew it", []string{"domain", "autorenew", "example.com", "off"}},

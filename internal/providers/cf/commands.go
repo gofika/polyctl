@@ -355,7 +355,7 @@ account, or of the one --account names, with the account of each.`,
 					place.Account = sc.pin
 					place = rt.Locate(cmd.Context(), place)
 				}
-				title := app.ListTitle(output.CountOrNo(len(zones), "zone", "zones", "zones"), place, cached)
+				title := rt.ListTitle(output.CountOrNo(len(zones), "zone", "zones", "zones"), place, cached)
 				res := zoneListResult{Profile: profile, Cached: cached, Zones: zones}
 				for _, z := range zones {
 					res.held = append(res.held, at[zoneAccount(z)].Held())
@@ -490,7 +490,7 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 			}
 			sortRecords(recs)
 			target := zoneTarget(cmd.Context(), rt, profile, *z)
-			rt.Infof("zone %s %s%s", z.Name, target.Via(), output.CacheNote(cached))
+			rt.Infof("zone %s %s%s", z.Name, target.Via(), rt.CacheNote(cached))
 			return rt.Render(recordsResult{Held: target.Held(), Zone: z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}

@@ -99,14 +99,6 @@ func CountOrNo(n int, one, many, none string) string {
 	return Count(n, one, many)
 }
 
-// CacheNote marks the status line of an answer of the local inventory.
-func CacheNote(cached bool) string {
-	if cached {
-		return " (local inventory)"
-	}
-	return ""
-}
-
 // blank reports whether a cell says nothing.
 func blank(s string) bool { return s == "" || s == "-" }
 

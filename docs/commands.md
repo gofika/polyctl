@@ -23,7 +23,7 @@ A `<domain>` may be pasted as it is at hand: `https://www.example.com/a` is read
 
 `cert deploy` uses the same two flags to select the accounts it deploys to. `find` searches every account; its `--platform` takes a comma-separated list, as on `sync`.
 
-The status line on stderr always names the login and the account of it that holds the domain, for example `zone example.com via cf/acme, account Acme (local inventory)`: one login can cover several accounts. What a command changed names them the same way (`deleted www.example.com A 203.0.113.7 via cf/acme, account Acme`). In JSON and YAML the target has the fields `account`, `account_name` and, for Google Cloud, `project`. An account polyctl does not know is left out.
+The status line on stderr always names the login and the account of it that holds the domain, for example `zone example.com via cf/acme, account Acme (local inventory, synced 4m ago)`: one login can cover several accounts. What a command changed names them the same way (`deleted www.example.com A 203.0.113.7 via cf/acme, account Acme`). In JSON and YAML the target has the fields `account`, `account_name` and, for Google Cloud, `project`. An account polyctl does not know is left out.
 
 ## DNS
 

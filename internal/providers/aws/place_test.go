@@ -164,7 +164,7 @@ func TestListTitlesOfSeveralAccounts(t *testing.T) {
 		if err := h.run(append([]string{"--account", "prod"}, l.args...)...); err != nil {
 			t.Errorf("%v --account prod: %v", l.args, err)
 		}
-		got := strings.Replace(h.stderr.String(), " (local inventory)", "", 1)
+		got := strings.Replace(h.stderr.String(), " (local inventory, synced just now)", "", 1)
 		if want := "no " + l.what + prod + in("eu-west-1") + "\n"; got != want {
 			t.Errorf("%v --account prod: %q, want %q", l.args, got, want)
 		}

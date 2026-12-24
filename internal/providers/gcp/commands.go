@@ -385,7 +385,7 @@ DNS name, visibility and nameservers.`,
 			if err != nil {
 				return err
 			}
-			title := fmt.Sprintf("%s via gcp/%s%s", output.Count(len(zones), "managed zone", "managed zones"), profile, output.CacheNote(cached))
+			title := fmt.Sprintf("%s via gcp/%s%s", output.Count(len(zones), "managed zone", "managed zones"), profile, rt.CacheNote(cached))
 			res := zoneResult{Profile: profile, Cached: cached, Zones: zones}
 			for _, z := range zones {
 				res.held = append(res.held, zoneRefOf(z).at(profile).Held())
@@ -449,7 +449,7 @@ reads it from Google Cloud again.`,
 					return err
 				}
 			}
-			rt.Infof("zone %s %s%s", ref.Zone, place.Via(), output.CacheNote(cached))
+			rt.Infof("zone %s %s%s", ref.Zone, place.Via(), rt.CacheNote(cached))
 			return rt.Render(platform.HeldZone{Zone: z, Held: place.Held()}, func() output.Grid {
 				return output.KV(
 					"zone", ref.Zone,
@@ -648,7 +648,7 @@ what "record delete --id" takes.`,
 			}
 			sortRecords(recs)
 			place := z.at(profile)
-			rt.Infof("zone %s (%s) %s%s", z.Zone, z.Name, place.Via(), output.CacheNote(cached))
+			rt.Infof("zone %s (%s) %s%s", z.Zone, z.Name, place.Via(), rt.CacheNote(cached))
 			return rt.Render(recordResult{Held: place.Held(), Zone: *z, Cached: cached, Records: recs}, func() output.Grid { return recordGrid(recs) })
 		},
 	}
@@ -1128,7 +1128,7 @@ zone and status, with their machine type and addresses.`,
 				}
 				return list[i].Name < list[j].Name
 			})
-			title := fmt.Sprintf("%s via gcp/%s%s", output.Count(len(list), "instance", "instances"), profile, output.CacheNote(cached))
+			title := fmt.Sprintf("%s via gcp/%s%s", output.Count(len(list), "instance", "instances"), profile, rt.CacheNote(cached))
 			return rt.RenderTitled(title, instanceResult{Profile: profile, Cached: cached, Instances: list}, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAME", headerProject, headerZone, "MACHINE_TYPE", "STATUS", "INTERNAL_IP", "EXTERNAL_IP", "ID"}, Empty: "no instances",
 					Context: []string{headerProject, headerZone}, Optional: []string{"INTERNAL_IP", "EXTERNAL_IP"}, Wide: []string{"ID"}}

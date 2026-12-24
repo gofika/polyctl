@@ -35,7 +35,7 @@ func TestDNSMessagesNameTheAccountOfTheZone(t *testing.T) {
 		args []string
 		line string
 	}{
-		{[]string{"dns", "list", "example.com", "--offline"}, "zone example.com " + where + " (local inventory)"},
+		{[]string{"dns", "list", "example.com", "--offline"}, "zone example.com " + where + " (local inventory, synced just now)"},
 		{[]string{"dns", "add", "example.com", "new", "A", "1.1.1.1"}, "created new.example.com A -> 1.1.1.1 " + where},
 		{[]string{"dns", "add", "example.com", "new", "A", "1.1.1.1", "--dry-run"}, "dry run: would create 1 " + where},
 		{[]string{"dns", "delete", "example.com", "one"}, "deleted one.example.com CNAME target.example.net " + where},

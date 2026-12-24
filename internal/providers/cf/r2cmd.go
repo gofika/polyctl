@@ -233,7 +233,7 @@ func findBucket(ctx context.Context, rt *app.Runtime, bucket, jurisdiction strin
 				return nil, err
 			}
 			a := newR2Acct(ctx, rt, c, sc, account, jurisdiction)
-			rt.Infof("bucket %s %s (local inventory)", bucket, a.at.Via())
+			rt.Infof("bucket %s %s%s", bucket, a.at.Via(), rt.CacheNoteOf(ctx, inventory.Set{Platform: platform.Cloudflare, Profile: sc.profile, Type: platform.ResR2Bucket}))
 			return a, nil
 		}
 	}
@@ -653,10 +653,7 @@ jurisdiction. An account without R2 is skipped.`),
 				rows[i].AccountName = t.AccountName
 				labels[r.Profile+"/"+r.AccountID] = t.AccountLabel()
 			}
-			note := ""
-			if cachedSets > 0 {
-				note = " (local inventory)"
-			}
+			note := rt.CacheNote(cachedSets > 0)
 			title := output.Count(len(rows), "bucket", "buckets") + note
 			if counted {
 				title = fmt.Sprintf("%s in %s%s", output.Count(len(rows), "bucket", "buckets"), output.Count(read, "account", "accounts"), note)

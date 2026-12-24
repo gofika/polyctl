@@ -691,7 +691,7 @@ func TestR2DomainRouting(t *testing.T) {
 	for _, r := range e.f.requests {
 		listed = listed || strings.Contains(r, "/r2/buckets?")
 	}
-	if code != cli.ExitOK || !strings.Contains(stderr, "bucket assets via cf/beta, account Beta (local inventory)") || listed {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bucket assets via cf/beta, account Beta (local inventory, synced just now)") || listed {
 		t.Errorf("routed by the inventory: exit %d, %s, requests %v", code, stderr, e.f.requests)
 	}
 	// Table: MIN_TLS, never set, is no column, and the zone the domains

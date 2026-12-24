@@ -131,6 +131,8 @@ type Runtime struct {
 	// staleSince is when the oldest expired data an --offline run read was
 	// synced (see StaleNote).
 	staleSince time.Time
+	// served is the age of what the local inventory answered with last.
+	served *servedAge
 	// prompt is the one line reader on Stdin. It is shared because it reads
 	// ahead: a second reader on the same pipe would miss what the first
 	// one buffered.
@@ -180,7 +182,7 @@ type Runtime struct {
 
 // New creates a Runtime; nothing is loaded until first use.
 func New(flags Flags, stdin io.Reader, stdout, stderr io.Writer) *Runtime {
-	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr, said: &saidLines{}, names: &accountNames{}, logins: &usedLogins{}, refused: &usedLogins{}}
+	return &Runtime{Flags: flags, Stdin: stdin, Stdout: stdout, Stderr: stderr, said: &saidLines{}, served: &servedAge{}, names: &accountNames{}, logins: &usedLogins{}, refused: &usedLogins{}}
 }
 
 // Init validates flags and loads config. Call once before running a command.
@@ -1299,9 +1301,12 @@ func failedRegions(err error) (keep, trees []string) {
 	return keep, trees
 }
 
-// NeedsRefresh decides whether a set must be re-fetched given the flags and TTL.
+// NeedsRefresh decides whether a set must be re-fetched given the flags and
+// TTL. When it need not, the local inventory answers, and CacheNote tells
+// the age of the set.
 func (rt *Runtime) NeedsRefresh(ctx context.Context, s inventory.Set) (bool, error) {
 	if rt.Flags.Offline {
+		rt.NoteServed(ctx, s)
 		return false, nil
 	}
 	if rt.Flags.Refresh {
@@ -1315,7 +1320,11 @@ func (rt *Runtime) NeedsRefresh(ctx context.Context, s inventory.Set) (bool, err
 	if err != nil {
 		return false, err
 	}
-	return !st.Fresh(time.Now()), nil
+	if !st.Fresh(time.Now()) {
+		return true, nil
+	}
+	rt.served.note(s, st)
+	return false, nil
 }
 
 // EnsureSet makes a set available locally: it refreshes when required and

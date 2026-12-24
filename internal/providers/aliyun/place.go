@@ -5,7 +5,6 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/inventory"
-	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 )
 
@@ -69,11 +68,11 @@ func heldAt(ctx context.Context, rt *app.Runtime, profile string, kind platform.
 	return t
 }
 
-// listTitle is app.ListTitle for a list read in regions.
-func listTitle(counted string, at platform.Target, regions []string, cached bool) string {
+// listTitle is rt.ListTitle for a list read in regions.
+func listTitle(rt *app.Runtime, counted string, at platform.Target, regions []string, cached bool) string {
 	if len(regions) > 1 {
-		return counted + " " + at.Via() + ", regions " + regionsLabel(regions) + output.CacheNote(cached)
+		return counted + " " + at.Via() + ", regions " + regionsLabel(regions) + rt.CacheNote(cached)
 	}
 	at.Region = regionsLabel(regions)
-	return app.ListTitle(counted, at, cached)
+	return rt.ListTitle(counted, at, cached)
 }

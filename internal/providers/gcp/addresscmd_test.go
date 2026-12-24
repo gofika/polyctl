@@ -148,11 +148,11 @@ func TestAddressList(t *testing.T) {
 		if got := addressNames(list(c.args...)); !slices.Equal(got, c.want) {
 			t.Errorf("list %v = %v, want %v", c.args, got, c.want)
 		}
-		if !strings.Contains(h.stderr.String(), "(local inventory)") {
+		if !strings.Contains(h.stderr.String(), "(local inventory") {
 			t.Errorf("list %v is not read from the inventory: %s", c.args, h.stderr.String())
 		}
 	}
-	if got := list("--region", "europe-west1"); len(got) != 0 || !strings.Contains(h.stderr.String(), "no static addresses via gcp/lab (local inventory), region europe-west1") {
+	if got := list("--region", "europe-west1"); len(got) != 0 || !strings.Contains(h.stderr.String(), "no static addresses via gcp/lab (local inventory, synced just now), region europe-west1") {
 		t.Errorf("empty = %v, %s", got, h.stderr.String())
 	}
 	for _, args := range [][]string{{"--status", "unused"}, {"--type", "ipv6"}, {"--ip-version", "6"}, {"--global", "--region", "asia-east2"}} {
@@ -332,7 +332,7 @@ func TestAddressDelete(t *testing.T) {
 	}
 	var left []addressView
 	h.jsonOut(&left)
-	if got := addressNames(left); slices.Contains(got, "spare") || slices.Contains(got, "lb-ip") || !slices.Contains(got, "old-ip") || !strings.Contains(h.stderr.String(), "(local inventory)") {
+	if got := addressNames(left); slices.Contains(got, "spare") || slices.Contains(got, "lb-ip") || !slices.Contains(got, "old-ip") || !strings.Contains(h.stderr.String(), "(local inventory") {
 		t.Errorf("after delete = %v\n%s", got, h.stderr.String())
 	}
 
@@ -370,7 +370,7 @@ func TestAddressListAfterWrites(t *testing.T) {
 		}
 		var out []addressView
 		h.jsonOut(&out)
-		return out, strings.Contains(h.stderr.String(), "(local inventory)")
+		return out, strings.Contains(h.stderr.String(), "(local inventory")
 	}
 	if got, _ := list(); len(got) != 0 {
 		t.Fatalf("before = %v", addressNames(got))

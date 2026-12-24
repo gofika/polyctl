@@ -589,7 +589,7 @@ the text.`),
 				at.Region = region
 				said = []string{"REGION"}
 			}
-			title := app.ListTitle(output.CountOrNo(len(out), "load balancer", "load balancers", "load balancers"), at, cached)
+			title := rt.ListTitle(output.CountOrNo(len(out), "load balancer", "load balancers", "load balancers"), at, cached)
 			view := viewOf(ctx, rt, prof)
 			return rt.RenderTitled(title, out, func() output.Grid {
 				accounts := make([]string, len(out))
@@ -1164,7 +1164,7 @@ it out to choose the load balancer from a list.`),
 			if ls == nil {
 				ls = []albListener{}
 			}
-			title := app.ListTitle(output.CountOrNo(len(ls), "listener", "listeners", "listeners")+" on "+lb.ID, sc.target(), false)
+			title := rt.ListTitle(output.CountOrNo(len(ls), "listener", "listeners", "listeners")+" on "+lb.ID, sc.target(), false)
 			return rt.RenderTitled(title, ls, func() output.Grid { return albListenerGrid(ls) })
 		},
 	}

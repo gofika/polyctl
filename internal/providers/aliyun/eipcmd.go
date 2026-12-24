@@ -268,7 +268,7 @@ same; --bound keeps the others.`),
 			}); err != nil {
 				return err
 			}
-			title := listTitle(output.CountOrNo(len(eips), "EIP", "EIPs", "EIPs"), listAt(ctx, rt, prof, len(eips)), regions, cached)
+			title := listTitle(rt, output.CountOrNo(len(eips), "EIP", "EIPs", "EIPs"), listAt(ctx, rt, prof, len(eips)), regions, cached)
 			view := viewOf(ctx, rt, prof)
 			return rt.RenderTitled(title, eips, func() output.Grid {
 				accounts := make([]string, len(eips))

@@ -1289,7 +1289,7 @@ func TestZoneListCoversEveryProfile(t *testing.T) {
 		t.Errorf("json: exit %d, %v\n%s\n%s", code, err, stdout, stderr)
 	}
 	code, stdout, stderr = e.run("cf", "zone", "list")
-	if code != cli.ExitOK || !strings.Contains(stdout, "example.net") || !strings.Contains(stderr, "no zones via cf/acme (local inventory); 1 zone via cf/beta, account Account acc2 (local inventory)\n") {
+	if code != cli.ExitOK || !strings.Contains(stdout, "example.net") || !strings.Contains(stderr, "no zones via cf/acme (local inventory, synced just now); 1 zone via cf/beta, account Account acc2 (local inventory, synced just now)\n") {
 		t.Errorf("table: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }

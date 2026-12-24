@@ -663,7 +663,7 @@ func lbListCmd(rt *app.Runtime) *cobra.Command {
 			if all {
 				at.Region = ""
 			}
-			title := app.ListTitle(output.CountOrNo(len(rows), "load balancer", "load balancers", "load balancers"), at, cached)
+			title := rt.ListTitle(output.CountOrNo(len(rows), "load balancer", "load balancers", "load balancers"), at, cached)
 			if len(rows) == 0 {
 				rows = []lbRow{}
 			}

@@ -198,7 +198,7 @@ func TestDNSListOfflineFromInventory(t *testing.T) {
 	if !strings.Contains(stdout, "www.example.com") || !strings.Contains(stdout, "1.2.3.4") || !strings.Contains(stdout, "10 mx.example.com") {
 		t.Errorf("table = %q", stdout)
 	}
-	if !strings.Contains(stderr, "zone example.com via cf/a, account acct-a (local inventory)") {
+	if !strings.Contains(stderr, "zone example.com via cf/a, account acct-a (local inventory, synced just now)") {
 		t.Errorf("stderr = %q", stderr)
 	}
 	if client("a").count("Open") != 0 {

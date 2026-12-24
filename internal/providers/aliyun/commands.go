@@ -232,7 +232,7 @@ record count and nameservers.`,
 				accounts = append(accounts, account)
 			}
 			view := viewOf(cmd.Context(), rt, name)
-			rt.Infof("%s", app.ListTitle(output.Count(len(res.Zones), "domain", "domains"), at, cached))
+			rt.Infof("%s", rt.ListTitle(output.Count(len(res.Zones), "domain", "domains"), at, cached))
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "VERSION", "RECORDS", "NAMESERVERS"}, Empty: "no domains",
 					Optional: []string{"VERSION", "RECORDS", "NAMESERVERS"}}
@@ -327,7 +327,7 @@ status and id of each.`,
 				return recs[i].Type < recs[j].Type
 			})
 			at := heldAt(cmd.Context(), rt, prof, platform.ResZone, zone)
-			title := app.ListTitle(output.Count(len(recs), "record", "records")+" in "+zone, at, cached)
+			title := rt.ListTitle(output.Count(len(recs), "record", "records")+" in "+zone, at, cached)
 			return rt.RenderTitled(title, recordList{Held: at.Held(), Zone: zone, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs)
 			})
@@ -747,7 +747,7 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			at := heldAt(cmd.Context(), rt, prof, platform.ResDomain, d.Name)
-			rt.Infof("nameservers of %s %s%s", d.Name, at.Via(), output.CacheNote(cached))
+			rt.Infof("nameservers of %s %s%s", d.Name, at.Via(), rt.CacheNote(cached))
 			res := nameserversResult{Held: at.Held(), Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
@@ -802,7 +802,7 @@ their status, expiry date and nameservers.`,
 				accounts = append(accounts, account)
 			}
 			view := viewOf(cmd.Context(), rt, prof)
-			rt.Infof("%s", app.ListTitle(output.Count(len(res.Domains), "domain", "domains"), at, cached))
+			rt.Infof("%s", rt.ListTitle(output.Count(len(res.Domains), "domain", "domains"), at, cached))
 			return rt.Render(res, func() output.Grid {
 				return view.withAccounts(app.DomainGrid(res.Domains), accounts)
 			})
@@ -904,7 +904,7 @@ transfer lock and WHOIS privacy.`,
 				return err
 			}
 			at := heldAt(cmd.Context(), rt, prof, platform.ResDomain, d.Name)
-			rt.Infof("domain %s %s%s", d.Name, at.Via(), output.CacheNote(cached))
+			rt.Infof("domain %s %s%s", d.Name, at.Via(), rt.CacheNote(cached))
 			return rt.Render(domainDetail{HeldDomain: platform.HeldDomain{Domain: d, Held: at.Held()}, Cached: cached}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
@@ -1071,7 +1071,7 @@ every state.`,
 				return err
 			}
 			at := listAt(cmd.Context(), rt, prof, len(rows))
-			title := listTitle(output.CountOrNo(len(list), "instance", "instances", "instances"), at, regions, cached)
+			title := listTitle(rt, output.CountOrNo(len(list), "instance", "instances", "instances"), at, regions, cached)
 			view := viewOf(cmd.Context(), rt, prof)
 			return rt.RenderTitled(title, instanceList{Held: at.Held(), Region: regionsLabel(regions), Cached: cached, Instances: list}, func() output.Grid {
 				return view.withAccounts(instanceGrid(list), accounts)

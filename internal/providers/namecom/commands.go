@@ -281,7 +281,7 @@ date, automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			}
 			sort.Slice(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
 			place := at(cmd.Context(), rt, profile, "")
-			rt.Infof("%s", app.ListTitle(output.Count(len(domains), "domain", "domains"), place, cached))
+			rt.Infof("%s", rt.ListTitle(output.Count(len(domains), "domain", "domains"), place, cached))
 			return rt.Render(domainListResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid {
 				return app.DomainGrid(domains)
 			})
@@ -316,7 +316,7 @@ automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 				return err
 			}
 			place := at(cmd.Context(), rt, profile, d.Name)
-			rt.Infof("domain %s %s%s", d.Name, place.Via(), output.CacheNote(cached))
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), rt.CacheNote(cached))
 			return rt.Render(domainResult{Held: place.Held(), Cached: cached, Domain: d}, func() output.Grid { return app.DomainKV(d) })
 		},
 	}
@@ -345,7 +345,7 @@ func newDomainNSGetCmd(rt *app.Runtime) *cobra.Command {
 				return err
 			}
 			place := at(cmd.Context(), rt, profile, d.Name)
-			rt.Infof("domain %s %s%s", d.Name, place.Via(), output.CacheNote(cached))
+			rt.Infof("domain %s %s%s", d.Name, place.Via(), rt.CacheNote(cached))
 			res := nameserversResult{Held: place.Held(), Cached: cached, Domain: d.Name, Nameservers: d.Nameservers}
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"NAMESERVER"}, Empty: "no nameservers"}
@@ -643,7 +643,7 @@ type.`,
 				return recs[i].Type < recs[j].Type
 			})
 			place := at(cmd.Context(), rt, profile, domain)
-			rt.Infof("zone %s %s%s", domain, place.Via(), output.CacheNote(cached))
+			rt.Infof("zone %s %s%s", domain, place.Via(), rt.CacheNote(cached))
 			return rt.Render(recordsResult{Held: place.Held(), Cached: cached, Domain: domain, Records: recs}, func() output.Grid {
 				return recordGrid(recs)
 			})

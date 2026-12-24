@@ -128,7 +128,7 @@ fingerprint and the creation time of each.`,
 				fromInventory = cached
 			}
 			at := listPlace(cmd.Context(), rt, nil, profName, region, home, len(kps))
-			title := app.ListTitle(output.CountOrNo(len(kps), "key pair", "key pairs", "key pairs"), at, fromInventory)
+			title := rt.ListTitle(output.CountOrNo(len(kps), "key pair", "key pairs", "key pairs"), at, fromInventory)
 			return rt.RenderTitled(title, kps, func() output.Grid {
 				accounts := make([]string, len(kps))
 				for i, k := range kps {

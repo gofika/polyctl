@@ -25,7 +25,7 @@ func TestMessagesNameTheProject(t *testing.T) {
 		{"firewall rule web " + where, []string{"compute", "firewall", "delete", "web", "--yes"}},
 		{"instance vm " + where + ", zone us-central1-a", []string{"compute", "instance", "reboot", "vm", "--yes"}},
 		{"ip forwarding of instance vm set: false -> true " + where + ", zone us-central1-a (status RUNNING)", []string{"compute", "instance", "update", "vm", "--ip-forward"}},
-		{"zone example-zone " + where + " (local inventory)", []string{"dns", "zone", "get", "example-zone"}},
+		{"zone example-zone " + where + " (local inventory, synced just now)", []string{"dns", "zone", "get", "example-zone"}},
 		{"set new.example.com A to 192.0.2.7, 192.0.2.8 in zone example-zone " + where, []string{"dns", "record", "upsert", "example-zone", "new", "A", "192.0.2.7", "192.0.2.8"}},
 		{"deleted record set www.example.com A in zone example-zone " + where, []string{"dns", "record", "delete", "example-zone", "www", "A", "--yes"}},
 	} {

@@ -292,7 +292,7 @@ change to its edge locations, then Deployed.`,
 			}
 			slices.SortFunc(ds, func(a, b distribution) int { return strings.Compare(a.name()+"|"+a.ID, b.name()+"|"+b.ID) })
 			where := globalPlace(ctx, rt, nil, profile, len(ds))
-			title := app.ListTitle(output.CountOrNo(len(ds), distWhat, distWhat+"s", distWhat+"s"), where, cached)
+			title := rt.ListTitle(output.CountOrNo(len(ds), distWhat, distWhat+"s", distWhat+"s"), where, cached)
 			out := make([]distView, len(ds))
 			accounts := make([]string, len(ds))
 			for i, d := range ds {
@@ -379,7 +379,7 @@ WAF and logging.`,
 				if err != nil {
 					return err
 				}
-				rt.Infof("%s %s %s (local inventory)", distWhat, h.d.ID, rowAt(ctx, rt, h.profile, h.d.Account, "").Via())
+				rt.Infof("%s %s %s%s", distWhat, h.d.ID, rowAt(ctx, rt, h.profile, h.d.Account, "").Via(), rt.CacheNoteOf(ctx, inventory.Set{Platform: platform.AWS, Profile: h.profile, Type: platform.ResDistribution}))
 				d, profile = h.d, h.profile
 			} else {
 				l, err := resolveDist(ctx, rt, name, profile)

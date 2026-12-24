@@ -891,7 +891,7 @@ func TestR2BucketListCountsAccountsWithoutABucket(t *testing.T) {
 		t.Errorf("first listing: %s, requests %v", got, e.f.requests)
 	}
 	e.f.reset()
-	if got := list(); !strings.Contains(got, "1 bucket (local inventory)") || strings.Contains(got, " in ") || len(e.f.requests) != 0 {
+	if got := list(); !strings.Contains(got, "1 bucket (local inventory, synced just now)") || strings.Contains(got, " in ") || len(e.f.requests) != 0 {
 		t.Errorf("cached listing: %s, requests %v", got, e.f.requests)
 	}
 	if got := list("--account", "acc2"); !strings.Contains(got, "0 buckets in 1 account") {
@@ -950,7 +950,7 @@ func TestR2BucketListSeveralAccounts(t *testing.T) {
 	// A profile of one account says nothing of accounts; an account one
 	// profile listed is not listed again by another.
 	code, stdout, stderr = e.run("cf", "r2", "bucket", "list")
-	if code != cli.ExitOK || !strings.HasPrefix(stdout, "PROFILE  BUCKET  CREATED\n") || strings.Contains(stdout, "both") || !strings.Contains(stderr, "4 buckets (local inventory)\n") {
+	if code != cli.ExitOK || !strings.HasPrefix(stdout, "PROFILE  BUCKET  CREATED\n") || strings.Contains(stdout, "both") || !strings.Contains(stderr, "4 buckets (local inventory, synced just now)\n") {
 		t.Errorf("every profile: exit %d, %s%s", code, stdout, stderr)
 	}
 	// Another jurisdiction is read live in every enabled account.
@@ -1070,7 +1070,7 @@ func TestR2DomainInTheSecondAccount(t *testing.T) {
 	}
 	e.f.reset()
 	code, _, stderr = e.run("cf", "r2", "domain", "list", "media", "--profile", "both")
-	if code != cli.ExitOK || !strings.Contains(stderr, "bucket media via cf/both, account Beta (local inventory)") || e.f.count("GET /accounts/acc1/r2/buckets?")+e.f.count("GET /accounts/acc2/r2/buckets?") != 0 {
+	if code != cli.ExitOK || !strings.Contains(stderr, "bucket media via cf/both, account Beta (local inventory, synced just now)") || e.f.count("GET /accounts/acc1/r2/buckets?")+e.f.count("GET /accounts/acc2/r2/buckets?") != 0 {
 		t.Errorf("inventory: exit %d, %s, requests %v", code, stderr, e.f.requests)
 	}
 	// A bucket of neither account: the accounts searched are named.

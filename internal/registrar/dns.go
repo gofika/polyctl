@@ -126,7 +126,7 @@ func (c *commands) dnsListCmd() *cobra.Command {
 				return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Type, b.Type), strings.Compare(a.Value, b.Value))
 			})
 			place := c.at(cmd.Context(), profile, zone)
-			c.rt.Infof("zone %s %s%s", zone, place.Via(), output.CacheNote(cached))
+			c.rt.Infof("zone %s %s%s", zone, place.Via(), c.rt.CacheNote(cached))
 			return c.rt.Render(dnsResult{Held: place.Held(), Zone: zone, Cached: cached, Records: recs}, func() output.Grid { return c.recordGrid(recs) })
 		},
 	}

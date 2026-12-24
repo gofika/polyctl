@@ -352,7 +352,7 @@ func TestDomainGetUsesInventory(t *testing.T) {
 	if !out.Cached || out.Name != "d1.example" || calls != 1 {
 		t.Errorf("fresh set should be served from the inventory: %+v (calls %d)", out, calls)
 	}
-	if !strings.Contains(h.stderr.String(), "(local inventory)") {
+	if !strings.Contains(h.stderr.String(), "(local inventory") {
 		t.Errorf("status line should say the record is cached: %s", h.stderr.String())
 	}
 

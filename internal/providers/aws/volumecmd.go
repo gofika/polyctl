@@ -654,7 +654,7 @@ inventory.`,
 			rows := append([]volumeRow{}, found...)
 			v := viewOf(ctx, rt, profile, region)
 			where := listPlace(ctx, rt, c, profile, region, "", len(rows))
-			title := app.ListTitle(output.CountOrNo(len(rows), "volume", "volumes", noneOf("volumes", instance != "" || filters != volumeFilters{})), where, false)
+			title := rt.ListTitle(output.CountOrNo(len(rows), "volume", "volumes", noneOf("volumes", instance != "" || filters != volumeFilters{})), where, false)
 			return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(v, rows) })
 		}),
 	}
@@ -698,7 +698,7 @@ func volumeListOffline(ctx context.Context, rt *app.Runtime, region string, f vo
 	}
 	slices.SortFunc(rows, func(a, b volumeRow) int { return strings.Compare(a.ID, b.ID) })
 	where := listPlace(ctx, rt, nil, profile, region, home, len(rows))
-	title := app.ListTitle(output.CountOrNo(len(rows), "volume", "volumes", noneOf("volumes", f != volumeFilters{})), where, true)
+	title := rt.ListTitle(output.CountOrNo(len(rows), "volume", "volumes", noneOf("volumes", f != volumeFilters{})), where, true)
 	return rt.RenderTitled(title, rows, func() output.Grid { return volumeListGridOf(view, rows) })
 }
 
@@ -758,7 +758,7 @@ while AWS still keeps it: that is how you follow a resize.`,
 				if err != nil {
 					return err
 				}
-				rt.Infof("volume %s %s (local inventory)", h.v.ID, rowAt(ctx, rt, h.profile, h.v.Account, h.v.Region).Via())
+				rt.Infof("volume %s %s%s", h.v.ID, rowAt(ctx, rt, h.profile, h.v.Account, h.v.Region).Via(), rt.CacheNoteOf(ctx, inventory.Set{Platform: platform.AWS, Profile: h.profile, Type: platform.ResVolume}))
 				d := volumeDetailOf(h.profile, h.v, nil, nil)
 				return rt.Render(d, func() output.Grid { return volumeDetailGrid(d) })
 			}

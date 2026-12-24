@@ -636,7 +636,7 @@ func rdsListCmd(rt *app.Runtime) *cobra.Command {
 			if len(out) > 0 || region == app.EveryRegion {
 				at.Region = ""
 			}
-			title := app.ListTitle(output.CountOrNo(len(out), "RDS instance", "RDS instances", "RDS instances"), at, cached)
+			title := rt.ListTitle(output.CountOrNo(len(out), "RDS instance", "RDS instances", "RDS instances"), at, cached)
 			return rt.RenderTitled(title, out, func() output.Grid {
 				accounts := make([]string, len(out))
 				for i, d := range out {
@@ -694,7 +694,7 @@ its network and backup settings, and its tags.`,
 				if err != nil {
 					return err
 				}
-				rt.Infof("RDS instance %s %s (local inventory)", h.d.ID, rowAt(ctx, rt, h.profile, h.d.Account, h.d.Region).Via())
+				rt.Infof("RDS instance %s %s%s", h.d.ID, rowAt(ctx, rt, h.profile, h.d.Account, h.d.Region).Via(), rt.CacheNoteOf(ctx, inventory.Set{Platform: platform.AWS, Profile: h.profile, Type: platform.ResDBInstance}))
 				d := dbDetailOf(h.profile, h.d)
 				return rt.Render(d, func() output.Grid { return dbDetailGrid(d) })
 			}

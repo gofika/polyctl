@@ -551,7 +551,7 @@ number of ingress rules of each.`,
 			if sgs == nil {
 				sgs = []platform.SecurityGroup{}
 			}
-			title := app.ListTitle(output.CountOrNo(len(sgs), "security group"+of, "security groups"+of, "security groups"+of), where, cached)
+			title := rt.ListTitle(output.CountOrNo(len(sgs), "security group"+of, "security groups"+of, "security groups"+of), where, cached)
 			rows := make([]sgRow, len(sgs))
 			accounts := make([]string, len(sgs))
 			for i, sg := range sgs {

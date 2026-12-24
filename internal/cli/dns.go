@@ -154,7 +154,7 @@ Details: docs/commands.md#dns`,
 				}
 				return recs[i].Type < recs[j].Type
 			})
-			rt.Infof("zone %s %s%s", t.Domain, t.Via(), output.CacheNote(cached))
+			rt.Infof("zone %s %s%s", t.Domain, t.Via(), rt.CacheNote(cached))
 			rt.NoteUnserved(cmd.Context(), t)
 			return rt.Render(dnsResult{Target: t, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs, t.Platform)

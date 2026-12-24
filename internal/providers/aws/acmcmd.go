@@ -769,7 +769,7 @@ Give several key algorithms or states separated by commas.`),
 			if len(rows) > 0 || all {
 				at.Region = ""
 			}
-			title := app.ListTitle(output.CountOrNo(len(rows), "certificate", "certificates", "certificates"), at, cached)
+			title := rt.ListTitle(output.CountOrNo(len(rows), "certificate", "certificates", "certificates"), at, cached)
 			v := viewOf(ctx, rt, profile, "")
 			return rt.RenderTitled(title, rows, func() output.Grid { return acmListGridOf(v, rows) })
 		}),

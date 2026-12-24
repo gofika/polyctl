@@ -197,7 +197,7 @@ every time.`,
 				where = listPlace(ctx, rt, s.c, s.profile, region, "", len(kept))
 				view = viewOf(ctx, rt, s.profile, s.region)
 			}
-			title := app.ListTitle(output.CountOrNo(len(kept), "target group", "target groups", "target groups"), where, false)
+			title := rt.ListTitle(output.CountOrNo(len(kept), "target group", "target groups", "target groups"), where, false)
 			rows := make([]tgRow, len(kept))
 			accounts := make([]string, len(kept))
 			for i, tg := range kept {

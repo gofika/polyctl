@@ -96,7 +96,7 @@ func TestMessagesNameTheAccount(t *testing.T) {
 		args string
 	}{
 		{"1 domain via %", "domain list"},
-		{"domain example.com via % (local inventory)", "domain get example.com"},
+		{"domain example.com via % (local inventory, synced just now)", "domain get example.com"},
 		{"nameservers of example.com changed from launch1.spaceship.net, launch2.spaceship.net to ns1.example.net, ns2.example.net via %", "domain ns set example.com ns1.example.net ns2.example.net"},
 		{"transfer lock of example.com set to false via %", "domain unlock example.com"},
 		{"automatic renewal of example.com is on via %: it is renewed before it expires on 2030-01-02, and the account is charged", "domain autorenew example.com on"},
