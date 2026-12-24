@@ -681,3 +681,17 @@ func TestPickerConfirmCtrlCBeforeItIsDrawn(t *testing.T) {
 		t.Fatal("the prompt did not finish")
 	}
 }
+
+// A field says why it does not take a value, without the class the error has
+// as an argument.
+func TestFieldError(t *testing.T) {
+	if err := fieldError(errors.New("usage error: invalid name \"1\"")); err == nil || err.Error() != "invalid name \"1\"" {
+		t.Errorf("fieldError = %v", err)
+	}
+	if err := fieldError(errors.New("taken")); err == nil || err.Error() != "taken" {
+		t.Errorf("fieldError = %v", err)
+	}
+	if err := fieldError(nil); err != nil {
+		t.Errorf("fieldError(nil) = %v", err)
+	}
+}

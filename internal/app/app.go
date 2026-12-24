@@ -274,7 +274,18 @@ func (rt *Runtime) CanConfirm(action string) error {
 	if rt.Flags.Yes || rt.Interactive() {
 		return nil
 	}
-	return UsageErrf("confirmation required: pass --yes to proceed (would %s)", action)
+	return UsageErrf("confirmation required: pass --yes to proceed (would %s)", deed(action))
+}
+
+// deed turns the question of a confirmation into what it asks about: "Delete
+// instance web-1?" is "delete instance web-1". An action written as a deed
+// already stays as it is.
+func deed(action string) string {
+	s, asked := strings.CutSuffix(action, "?")
+	if !asked || s == "" {
+		return action
+	}
+	return strings.ToLower(s[:1]) + s[1:]
 }
 
 // Confirm is the one gate for confirmations. With --yes the answer is yes

@@ -1014,12 +1014,25 @@ func (p *terminalPicker) Confirm(title string, def bool) (bool, error) {
 	return value, nil
 }
 
+// fieldError is what a field says of a value it does not take. The checks
+// are those of the arguments, whose errors begin with their class; a person
+// who is typing the value needs the reason only.
+func fieldError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if s, ok := strings.CutPrefix(err.Error(), "usage error: "); ok {
+		return errors.New(s)
+	}
+	return err
+}
+
 func (p *terminalPicker) Input(title, def string, validate func(string) error) (string, error) {
 	title = output.Clean(title)
 	value := def
 	field := huh.NewInput().Title(title).Value(&value)
 	if validate != nil {
-		field.Validate(validate)
+		field.Validate(func(s string) error { return fieldError(validate(s)) })
 	}
 	if _, err := p.run(field, nil, nil, false, nil); err != nil {
 		return "", err
