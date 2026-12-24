@@ -654,9 +654,9 @@ jurisdiction. An account without R2 is skipped.`),
 				labels[r.Profile+"/"+r.AccountID] = t.AccountLabel()
 			}
 			note := rt.CacheNote(cachedSets > 0)
-			title := output.Count(len(rows), "bucket", "buckets") + note
+			title := output.CountOrNo(len(rows), "bucket", "buckets", "buckets") + note
 			if counted {
-				title = fmt.Sprintf("%s in %s%s", output.Count(len(rows), "bucket", "buckets"), output.Count(read, "account", "accounts"), note)
+				title = fmt.Sprintf("%s in %s%s", output.CountOrNo(len(rows), "bucket", "buckets", "buckets"), output.Count(read, "account", "accounts"), note)
 			}
 			// The profile and the account of a bucket are columns when
 			// the buckets are of several, and in the heading otherwise;

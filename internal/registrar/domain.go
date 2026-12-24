@@ -111,7 +111,7 @@ func (c *commands) domainListCmd() *cobra.Command {
 			}
 			slices.SortFunc(domains, func(a, b platform.Domain) int { return strings.Compare(a.Name, b.Name) })
 			place := c.at(cmd.Context(), name, "")
-			c.rt.Infof("%s", c.rt.ListTitle(output.Count(len(domains), "domain", "domains"), place, cached))
+			c.rt.Infof("%s", c.rt.ListTitle(output.CountOrNo(len(domains), "domain", "domains", "domains"), place, cached))
 			return c.rt.Render(domainResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid { return app.DomainGrid(domains) })
 		}),
 	}

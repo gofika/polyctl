@@ -230,7 +230,7 @@ record count and nameservers.`,
 				accounts = append(accounts, account)
 			}
 			view := viewOf(cmd.Context(), rt, name)
-			rt.Infof("%s", rt.ListTitle(output.Count(len(res.Zones), "domain", "domains"), at, cached))
+			rt.Infof("%s", rt.ListTitle(output.CountOrNo(len(res.Zones), "domain", "domains", "domains"), at, cached))
 			return rt.Render(res, func() output.Grid {
 				g := output.Grid{Headers: []string{"DOMAIN", "VERSION", "RECORDS", "NAMESERVERS"}, Empty: "no domains",
 					Optional: []string{"VERSION", "RECORDS", "NAMESERVERS"}}
@@ -317,7 +317,7 @@ status and id of each.`,
 				return recs[i].Type < recs[j].Type
 			})
 			at := heldAt(cmd.Context(), rt, prof, platform.ResZone, zone)
-			title := rt.ListTitle(output.Count(len(recs), "record", "records")+" in "+zone, at, cached)
+			title := rt.ListTitle(output.CountOrNo(len(recs), "record", "records", "records")+" in "+zone, at, cached)
 			return rt.RenderTitled(title, recordList{Held: at.Held(), Zone: zone, Cached: cached, Records: recs}, func() output.Grid {
 				return app.Searched(recordGrid(recs), zone, name, typ)
 			})
@@ -792,7 +792,7 @@ their status, expiry date and nameservers.`,
 				accounts = append(accounts, account)
 			}
 			view := viewOf(cmd.Context(), rt, prof)
-			rt.Infof("%s", rt.ListTitle(output.Count(len(res.Domains), "domain", "domains"), at, cached))
+			rt.Infof("%s", rt.ListTitle(output.CountOrNo(len(res.Domains), "domain", "domains", "domains"), at, cached))
 			return rt.Render(res, func() output.Grid {
 				return view.withAccounts(app.DomainGrid(res.Domains), accounts)
 			})

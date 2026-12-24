@@ -281,7 +281,7 @@ date, automatic renewal, transfer lock, WHOIS privacy and nameservers.`,
 			}
 			sort.Slice(domains, func(i, j int) bool { return domains[i].Name < domains[j].Name })
 			place := at(cmd.Context(), rt, profile, "")
-			rt.Infof("%s", rt.ListTitle(output.Count(len(domains), "domain", "domains"), place, cached))
+			rt.Infof("%s", rt.ListTitle(output.CountOrNo(len(domains), "domain", "domains", "domains"), place, cached))
 			return rt.Render(domainListResult{Held: place.Held(), Cached: cached, Domains: domains}, func() output.Grid {
 				return app.DomainGrid(domains)
 			})

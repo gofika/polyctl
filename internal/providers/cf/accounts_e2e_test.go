@@ -894,7 +894,7 @@ func TestR2BucketListCountsAccountsWithoutABucket(t *testing.T) {
 	if got := list(); !strings.Contains(got, "1 bucket (local inventory, synced just now)") || strings.Contains(got, " in ") || len(e.f.requests) != 0 {
 		t.Errorf("cached listing: %s, requests %v", got, e.f.requests)
 	}
-	if got := list("--account", "acc2"); !strings.Contains(got, "0 buckets in 1 account") {
+	if got := list("--account", "acc2"); !strings.Contains(got, "no buckets in 1 account") {
 		t.Errorf("--account: %s", got)
 	}
 	if got := list("--jurisdiction", "eu"); !strings.Contains(got, "in 2 accounts") {
@@ -903,7 +903,7 @@ func TestR2BucketListCountsAccountsWithoutABucket(t *testing.T) {
 	// A login without a default account and without a bucket.
 	e.f.accounts["acc1"].buckets = nil
 	e.unbind("both")
-	if got := list("--refresh"); !strings.Contains(got, "0 buckets in 2 accounts") {
+	if got := list("--refresh"); !strings.Contains(got, "no buckets in 2 accounts") {
 		t.Errorf("no default account, no bucket: %s", got)
 	}
 }
