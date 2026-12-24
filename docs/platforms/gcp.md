@@ -483,6 +483,7 @@ polyctl gcp compute instance delete tmp-1 --release-ips --yes
 - Shows the instance, its disks and kept static addresses, then asks for confirmation.
 - An instance with deletion protection is exit code 1; polyctl never switches it off.
 - Disks created with the instance (auto-delete) go with it; disks attached later and static addresses are kept. The disks keep costing money, and so does a static external IPv4 address while it is reserved ([network pricing](https://cloud.google.com/vpc/network-pricing)); the summary marks those addresses.
+- On a terminal, once you confirmed the deletion, polyctl asks whether to delete `{name}-external-ip` and `{name}-internal-ip` too, when the instance has them; a yes is `--release-ips`.
 - `--release-ips` also deletes `{name}-external-ip` and `{name}-internal-ip` once the instance is gone, when they are `RESERVED` (an address another resource uses is skipped), and implies `--wait`. `--wait` waits until the instance is deleted (`--timeout`, default `10m`).
 - The stored Windows login of the instance is removed.
 

@@ -854,6 +854,38 @@ func TestInstanceDeleteInteractive(t *testing.T) {
 	}
 }
 
+// On a terminal, a second question offers to delete the address polyctl
+// reserved for the instance: a yes does what --release-ips does, a no
+// leaves it and says what releases it.
+func TestInstanceDeleteOffersItsAddresses(t *testing.T) {
+	for _, c := range []struct {
+		typed  string
+		writes []string
+		left   bool
+	}{
+		{"y\ny\n", []string{"DELETE instances/web-1", "DELETE addresses/web-1-external-ip"}, false},
+		{"y\nn\n", []string{"DELETE instances/web-1"}, true},
+		{"n\n", nil, false},
+	} {
+		h := newGCPHarness(t, app.Flags{NonInteractiveSet: true}, nil)
+		h.rt.Flags.NonInteractive = false
+		h.rt.Picker = &scriptedPicker{t: t}
+		h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "198.51.100.5")
+		h.gce.addAddress("us-central1", &compute.Address{Name: "web-1-external-ip", Address: "198.51.100.5", AddressType: "EXTERNAL"})
+		h.gce.addAddress("us-central1", &compute.Address{Name: "spare", Address: "198.51.100.9", AddressType: "EXTERNAL"})
+		h.rt.Stdin = strings.NewReader(c.typed)
+		err := h.run("compute", "instance", "delete", "web-1")
+		if (err != nil) != (c.writes == nil) || !slices.Equal(h.gce.writes(), c.writes) {
+			t.Errorf("%q: %v, writes %v, want %v", c.typed, err, h.gce.writes(), c.writes)
+		}
+		stderr := h.stderr.String()
+		asked := strings.Contains(stderr, "Also delete web-1-external-ip (198.51.100.5, billed while reserved)?")
+		if asked != (c.writes != nil) || strings.Contains(stderr, "left behind: static address web-1-external-ip") != c.left {
+			t.Errorf("%q: stderr = %s", c.typed, stderr)
+		}
+	}
+}
+
 // An instance made outside polyctl with a STANDARD tier ephemeral IP: the
 // IP is promoted to a static address of that tier.
 func TestInstanceResizeKeepsStandardTier(t *testing.T) {

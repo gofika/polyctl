@@ -1884,7 +1884,8 @@ the disks created with it are deleted for good.`,
     --release-ips deletes the two polyctl named after the instance.`,
 			instanceArgHelp,
 			confirmHelp(`  The instance is shown with its disks and the static addresses it
-  keeps, and you confirm the deletion.`),
+  keeps, and you confirm the deletion. A second question offers to
+  delete the addresses --release-ips deletes.`),
 			`An instance with deletion protection is not deleted: switch the
 protection off in Google Cloud first. The Windows login polyctl stored
 for the instance is removed.`),
@@ -1922,22 +1923,39 @@ for the instance is removed.`),
 				return err
 			}
 			byName := map[string]*compute.Address{}
-			var kept, billed, free []string
+			// left are the static addresses nothing uses once the instance
+			// is gone, own those of them that --release-ips deletes.
+			var left, own []*compute.Address
 			for _, a := range addrs {
 				byName[a.Name] = a
 				named := a.Name == extName || a.Name == intName
 				if usedOnlyBy(a, l.inst.SelfLink) || (named && a.Status == addrReserved) {
-					if !(releaseIPs && named) {
-						note := ""
-						if addressType(a) == addrExternal && ipVersionOf(a.Address) == ipv4 {
-							note = ", billed while reserved"
-							billed = append(billed, a.Name)
-						} else {
-							free = append(free, a.Name)
-						}
-						kept = append(kept, fmt.Sprintf("%s (%s%s)", a.Name, addressViewOf(l.c.addressRow(a)).Address, note))
+					if named {
+						own = append(own, a)
 					}
+					left = append(left, a)
 				}
+			}
+			isBilled := func(a *compute.Address) bool {
+				return addressType(a) == addrExternal && ipVersionOf(a.Address) == ipv4
+			}
+			describe := func(as []*compute.Address) string {
+				var out []string
+				for _, a := range as {
+					note := ""
+					if isBilled(a) {
+						note = ", billed while reserved"
+					}
+					out = append(out, fmt.Sprintf("%s (%s%s)", a.Name, addressViewOf(l.c.addressRow(a)).Address, note))
+				}
+				return strings.Join(out, ", ")
+			}
+			release := releaseIPs
+			kept := func() []*compute.Address {
+				if !release {
+					return left
+				}
+				return slices.DeleteFunc(slices.Clone(left), func(a *compute.Address) bool { return slices.Contains(own, a) })
 			}
 			internal, external := ips(l.inst)
 			rt.Infof("instance %s %s", l.name(), l.target().Via())
@@ -1952,11 +1970,28 @@ for the instance is removed.`),
 				}
 				rt.Infof("  disk          %s %dGB %s", lastSegment(d.Source), d.DiskSizeGb, fate)
 			}
-			if len(kept) > 0 {
-				rt.Infof("  kept          static address(es) %s", strings.Join(kept, ", "))
+			if k := kept(); len(k) > 0 {
+				rt.Infof("  kept          static address(es) %s", describe(k))
+			}
+			if !rt.DryRun() {
+				rt.Infof("This cannot be undone! The instance and its auto-delete disks will be permanently deleted!")
+				ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete instance %s?", l.name()), false)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return platform.Declinedf("instance %s was not deleted", l.name())
+				}
+				// The addresses polyctl reserved for the instance go with it
+				// only when asked for: --release-ips, or this question. With
+				// --yes nothing is asked, and they stay.
+				if !release && !rt.Flags.Yes && len(own) > 0 {
+					if release, err = rt.Confirm(ctx, fmt.Sprintf("Also delete %s?", describe(own)), false); err != nil {
+						return err
+					}
+				}
 			}
 			var plan platform.Plan
-			release := releaseIPs
 			plan.Add(platform.Step{Resource: l.resource(), Action: platform.Deleted, ID: strconv.FormatUint(l.inst.Id, 10), Desc: "zone " + l.zone,
 				Apply: func(ctx context.Context) (platform.Change, error) {
 					wctx, cancel, conv := deadline(ctx, timeout, l.resource(), "deleted")
@@ -1995,23 +2030,18 @@ for the instance is removed.`),
 					plan.Add(s)
 				}
 			}
-			if !rt.DryRun() {
-				rt.Infof("This cannot be undone! The instance and its auto-delete disks will be permanently deleted!")
-				ok, err := rt.Confirm(ctx, fmt.Sprintf("Delete instance %s?", l.name()), false)
-				if err != nil {
-					return err
-				}
-				if !ok {
-					return platform.Declinedf("instance %s was not deleted", l.name())
-				}
-			}
 			rep, err := rt.RunPlan(ctx, l.target(), &plan)
 			if rerr := rt.RenderReport(rep); rerr != nil && err == nil {
 				err = rerr
 			}
 			if err == nil && !rt.DryRun() {
-				for _, n := range billed {
-					rt.Infof("left behind: static address %s, still billed; once the instance is gone, `polyctl gcp compute address delete %s` releases it", n, n)
+				var free []string
+				for _, a := range kept() {
+					if !isBilled(a) {
+						free = append(free, a.Name)
+						continue
+					}
+					rt.Infof("left behind: static address %s, still billed; once the instance is gone, `polyctl gcp compute address delete %s` releases it", a.Name, a.Name)
 				}
 				if len(free) > 0 {
 					rt.Infof("left behind, not billed: static address(es) %s; `polyctl gcp compute address delete <name>` releases one", strings.Join(free, ", "))
