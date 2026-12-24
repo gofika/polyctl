@@ -154,11 +154,17 @@ func normalizeSpec(zone string, p ID, idx int, s RecordSpec, types []string, war
 			return DesiredRecord{}, invalid("%s: %v", d.label(), err)
 		}
 	}
-	if d.Value, err = normalizeValue(&d, s.Value, warn); err != nil {
+	if d.Value, err = normalizeValue(&d, s.Value); err != nil {
 		return DesiredRecord{}, invalid("%s: %v", d.label(), err)
+	}
+	if note := SingleLabelNote(zone, d.Type, d.Value); note != "" {
+		warn("warning: %s: %s", d.label(), note)
 	}
 	if err := checkPlatformValue(p, d.Type, d.Value); err != nil {
 		return DesiredRecord{}, invalid("%s: %v", d.label(), err)
+	}
+	if err := CheckSelfTarget(fqdn, d.Type, d.Value); err != nil {
+		return DesiredRecord{}, invalid("record %d: %s", idx, strings.TrimPrefix(err.Error(), ErrInvalidInput.Error()+": "))
 	}
 	d.ProxiedUnsupported = proxySkipped(p, d.Type, d.Proxied)
 	if d.Proxied != nil && p != Cloudflare {
@@ -217,7 +223,7 @@ func zoneName(zone, name string) (string, error) {
 		if i := strings.LastIndexByte(n, '.'); i >= 0 {
 			if tld := n[i+1:]; tld != "" {
 				if ps, icann := publicsuffix.PublicSuffix(tld); icann && ps == tld {
-					return "", fmt.Errorf("name %q ends in the top-level domain .%s and is not in zone %s; write it relative to the zone (e.g. www) or as a name in the zone (www.%s)", raw, tld, zone, zone)
+					return "", fmt.Errorf("name %q ends in the top-level domain .%s: is it a name outside zone %s, or one in it? For the one in it write the whole name, %s.%s", raw, tld, zone, n, zone)
 				}
 			}
 		}
@@ -261,19 +267,12 @@ func checkHostName(name string, recordName bool) error {
 
 // normalizeValue checks the value of d with CheckRecord and returns the
 // form sent to the platform; it also takes the priority out of an MX value.
-// A host name of a single label is accepted with a warning.
-func normalizeValue(d *DesiredRecord, v string, warn func(string, ...any)) (string, error) {
+func normalizeValue(d *DesiredRecord, v string) (string, error) {
 	rv, err := checkValue(d.Type, v, d.Priority)
 	if err != nil {
 		return "", err
 	}
 	d.Priority = rv.Priority
-	switch d.Type {
-	case "CNAME", "NS", "MX", "ALIAS", "ANAME":
-		if h := rv.Value; h != "." && h != apexHost && !strings.Contains(h, ".") {
-			warn("warning: %s: value %q is a single label; it is not completed with the zone name (write the full host name)", d.label(), h)
-		}
-	}
 	return rv.Value, nil
 }
 

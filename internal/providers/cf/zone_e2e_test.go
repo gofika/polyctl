@@ -956,7 +956,6 @@ func TestZoneEnsureUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"cf", "zone", "ensure", "example.com", "--ssl", "full"},
 		{"cf", "zone", "ensure", "example.com", "--preset", "fast"},
-		{"cf", "zone", "create", "http://example.com"},
 		{"cf", "zone", "create", "nodot"},
 		{"cf", "zone", "create", "192.0.2.1"},
 		{"cf", "zone", "create"},

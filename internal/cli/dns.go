@@ -281,6 +281,12 @@ Details: docs/commands.md#dns-add`,
 				return err
 			}
 			v := checked[0]
+			if err := platform.CheckSelfTarget(fqdn, v.Type, v.Value); err != nil {
+				return err
+			}
+			if note := platform.SingleLabelNote(t.Domain, v.Type, v.Value); note != "" {
+				rt.Infof("warning: %s", note)
+			}
 			if err := addConflict(t, existing, fqdn, v.Type); err != nil {
 				return err
 			}

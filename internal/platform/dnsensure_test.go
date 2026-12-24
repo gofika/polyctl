@@ -921,3 +921,32 @@ func TestCompareValueKeepsCaseSensitiveFields(t *testing.T) {
 		}
 	}
 }
+
+// Records that cannot work are refused before the zone is read, and a name
+// that may be outside the zone is asked for in full.
+func TestDNSEnsureRefusesTargets(t *testing.T) {
+	for in, want := range map[string]string{
+		"www:CNAME:www.example.com":  "the CNAME record of www.example.com points to itself",
+		"@:ALIAS:example.com":        "points to itself",
+		"www:CNAME:203.0.113.10":     "an address goes into an A or AAAA record",
+		"@:MX:10 203.0.113.10":       "an address goes into an A or AAAA record",
+		"api.dev:A:203.0.113.10":     "write the whole name, api.dev.example.com",
+		"_sip._tcp:SRV:1 1 5060 web": "",
+	} {
+		var notes []string
+		warn := func(f string, a ...any) { notes = append(notes, fmt.Sprintf(f, a...)) }
+		s, err := ParseRecordSpec(in)
+		if err == nil {
+			_, err = NormalizeRecordSpecs("example.com", "", []RecordSpec{s}, nil, warn)
+		}
+		if want == "" {
+			if err != nil || len(notes) != 1 || !strings.Contains(notes[0], "if web.example.com is meant") {
+				t.Errorf("%s: %v, notes %q", in, err, notes)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", in, err, want)
+		}
+	}
+}

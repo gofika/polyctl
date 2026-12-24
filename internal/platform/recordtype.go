@@ -487,7 +487,41 @@ func targetHost(name, h string, root bool) (string, error) {
 	if h == apexHost {
 		return h, nil
 	}
+	if _, err := netip.ParseAddr(h); err == nil {
+		return "", fmt.Errorf("the %s %q is an IP address, and this type points to a name: an address goes into an A or AAAA record", name, h)
+	}
 	return normalHost(name, h, root)
+}
+
+// SingleLabelNote warns of a value that is a name without a domain, "" for
+// any other: "web" as the target of a CNAME is the name web itself, not
+// web.example.com.
+func SingleLabelNote(zone, typ, value string) string {
+	h := NormalizeDomain(value)
+	switch typ {
+	case "CNAME", "ALIAS", "ANAME", "NS", "PTR", "MX":
+	case "SRV":
+		f := strings.Fields(h)
+		h = f[len(f)-1]
+	default:
+		return ""
+	}
+	if h == "" || h == apexHost || strings.Contains(h, ".") {
+		return ""
+	}
+	return fmt.Sprintf("value %q is a single label; it is not completed with the zone name (if %s.%s is meant, write that)", h, h, zone)
+}
+
+// CheckSelfTarget refuses (exit code 2) a record of fqdn that points to
+// itself: a name nobody can resolve.
+func CheckSelfTarget(fqdn, typ, value string) error {
+	switch typ {
+	case "CNAME", "ALIAS", "ANAME":
+		if CanonicalDomain(value) == CanonicalDomain(fqdn) {
+			return invalid("the %s record of %s points to itself", typ, NormalizeDomain(fqdn))
+		}
+	}
+	return nil
 }
 
 // apexTarget reports whether v, the normal form of a value of type typ,
