@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -228,9 +229,10 @@ Details: docs/configuration.md#caching`,
 fetched: nothing is read from the platforms. --profile, --platform,
 --type and --name narrow the list.
 
-DETAIL is what is known of a resource besides its name: the type and
-value of a DNS record, the state and addresses of an instance, the day a
-domain or certificate expires. -o json has the whole stored data.
+ACCOUNT and REGION/ZONE say where a resource is, and DETAIL is what else
+is known of it: the type and value of a DNS record, the state and
+addresses of an instance, the day a domain or certificate expires. -o
+json has the whole stored data.
 
 ` + resourceTypesHelp + `
 
@@ -283,11 +285,11 @@ Details: docs/configuration.md#caching`,
 				title = output.Count(len(rows), "resource", "resources") + " in the inventory"
 			}
 			return rt.RenderTitled(title, rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "TYPE", "NAME", "DETAIL", "ID", "UPDATED"}, Empty: emptyInventory(rt, "no cached resources"),
-					Context: append([]string{"TYPE"}, accountContext...), Optional: []string{"NAME", "DETAIL"}, Wide: []string{"UPDATED"}}
-				details := rt.ResourceDetails(rows)
+				g := output.Grid{Headers: []string{"PLATFORM", "PROFILE", "ACCOUNT", "TYPE", "NAME", "REGION/ZONE", "DETAIL", "ID", "UPDATED"}, Empty: emptyInventory(rt, "no cached resources"),
+					Context: append([]string{"TYPE", "ACCOUNT"}, accountContext...), Optional: []string{"ACCOUNT", "NAME", "REGION/ZONE", "DETAIL"}, Wide: []string{"UPDATED"}}
+				facts := rt.ResourceFacts(rows)
 				for i, r := range rows {
-					g.Rows = append(g.Rows, []string{string(r.Platform), r.Profile, string(r.Type), r.Name, details[i], r.ID, r.UpdatedAt.Format("2006-01-02 15:04")})
+					g.Rows = append(g.Rows, []string{string(r.Platform), r.Profile, cmp.Or(facts[i].Account, "-"), string(r.Type), r.Name, cmp.Or(facts[i].Where, "-"), facts[i].Detail, r.ID, r.UpdatedAt.Format("2006-01-02 15:04")})
 				}
 				return g
 			})

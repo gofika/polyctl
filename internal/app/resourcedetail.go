@@ -15,29 +15,38 @@ import (
 // record or the name of a load balancer would make the table unreadable.
 const resourceDetailWidth = 60
 
-// ResourceDetails says, in one cell for each row of the inventory, what the
-// name and the id do not: the type and value of a DNS record, the state and
-// the addresses of an instance, the day a domain or a certificate expires.
-// It reads the stored data alone; "" for a row that says none of it.
-func (rt *Runtime) ResourceDetails(rows []inventory.Resource) []string {
+// ResourceFacts is what the inventory knows of a resource besides its name
+// and its id, for a table; "" for what a row does not say.
+type ResourceFacts struct {
+	// Detail is the type and value of a DNS record, the state and the
+	// addresses of an instance, the day a domain or a certificate expires.
+	Detail string
+	// Account is the account or the project of the platform that holds it,
+	// Where its zone or region: they tell apart two instances of one name.
+	Account, Where string
+}
+
+// ResourceFacts reads the facts of each row from the stored data alone.
+func (rt *Runtime) ResourceFacts(rows []inventory.Resource) []ResourceFacts {
 	cfg, err := rt.Config()
 	if err != nil {
 		cfg = &config.Config{}
 	}
-	out := make([]string, len(rows))
+	out := make([]ResourceFacts, len(rows))
 	for i, r := range rows {
-		out[i] = ansi.Truncate(rt.resourceDetail(cfg, r), resourceDetailWidth, "…")
+		out[i] = rt.resourceFacts(cfg, r)
+		out[i].Detail = ansi.Truncate(out[i].Detail, resourceDetailWidth, "…")
 	}
 	return out
 }
 
-func (rt *Runtime) resourceDetail(cfg *config.Config, r inventory.Resource) string {
+func (rt *Runtime) resourceFacts(cfg *config.Config, r inventory.Resource) ResourceFacts {
 	if r.Type == platform.ResDNSRecord {
 		var rec platform.Record
 		if r.Decode(&rec) != nil {
-			return ""
+			return ResourceFacts{}
 		}
-		return strings.TrimSpace(rec.Type + " " + platform.RecordAddValue(rec))
+		return ResourceFacts{Detail: strings.TrimSpace(rec.Type + " " + platform.RecordAddValue(rec)), Account: rt.resourceAccount(cfg, r)}
 	}
 	// What the rows of every platform call the state and the last day.
 	var d struct {
@@ -46,6 +55,8 @@ func (rt *Runtime) resourceDetail(cfg *config.Config, r inventory.Resource) stri
 		ExpiresAt  string `json:"expires_at"`
 		NotAfter   string `json:"not_after"`
 		ExpireTime string `json:"expire_time"`
+		Zone       string `json:"zone"`
+		Region     string `json:"region"`
 	}
 	_ = r.Decode(&d)
 	parts := []string{strings.ToLower(cmp.Or(d.State, d.Status))}
@@ -67,5 +78,27 @@ func (rt *Runtime) resourceDetail(cfg *config.Config, r inventory.Resource) stri
 			said = append(said, p)
 		}
 	}
-	return strings.Join(said, ", ")
+	facts := ResourceFacts{Detail: strings.Join(said, ", "), Account: cmp.Or(m.Account, m.Project), Where: cmp.Or(m.Zone, m.Region, d.Zone, d.Region)}
+	if facts.Account == "" {
+		facts.Account = rt.resourceAccount(cfg, r)
+	}
+	return facts
+}
+
+// resourceAccount is the account of the platform that holds a row, as its
+// provider reads it (platform.OwnerAccounter).
+func (rt *Runtime) resourceAccount(cfg *config.Config, r inventory.Resource) string {
+	prov, err := platform.Get(r.Platform)
+	if err != nil {
+		return ""
+	}
+	namer, ok := prov.(platform.OwnerAccounter)
+	if !ok {
+		return ""
+	}
+	var meta map[string]string
+	if a, err := cfg.Account(r.Profile, r.Platform); err == nil {
+		meta = a.Metadata
+	}
+	return strings.TrimSpace(namer.OwnerAccount(meta, r.Type, r.ID, r.ParentID, r.Data).String())
 }
