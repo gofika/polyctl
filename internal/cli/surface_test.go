@@ -1008,6 +1008,10 @@ func TestMetaSummaryCountsProjects(t *testing.T) {
 	if got := metaSummary(map[string]string{"method": "api_token"}); got != "method=api_token" {
 		t.Errorf("metaSummary without accounts = %q", got)
 	}
+	// The account of name.com is the username: said once.
+	if got := identitySummary(&platform.Identity{Account: "alice", User: "alice"}); got != "alice" {
+		t.Errorf("an account that is its user: %q", got)
+	}
 	if got := identitySummary(&platform.Identity{User: "a@b"}); got != "a@b" {
 		t.Errorf("identitySummary without accounts = %q", got)
 	}

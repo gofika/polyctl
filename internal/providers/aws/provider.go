@@ -109,7 +109,7 @@ On a terminal:
   and asks for the authorization code the browser shows (over SSH).
 
 In scripts:
-  - A first login needs --set method=<method> or --create-key.
+  - A first login needs --set method=<method>, --create-key or a key.
   - console and --create-key print the URL and wait up to 10 minutes
     for the sign-in in a browser on this machine.
   - keys needs access_key_id and secret_access_key.
@@ -222,14 +222,15 @@ const (
 // the --set key.
 //
 // On a terminal the method is asked for before Login (LoginMethods). When
-// nothing was asked, the interactive flow takes the method the options
-// leave, else the stored one, else the console sign-in with a key
-// (--create-key), the answer the question preselects. The non-interactive flow takes --set method, else the stored
-// method. A stored IAM Identity Center login (sso, removed) is no method.
+// nothing was asked, both flows take the method the options leave, else the
+// stored one. Without either, the interactive flow takes the console sign-in
+// with a key (--create-key), the answer the question preselects, and a
+// script has to name a method. A stored IAM Identity Center login (sso,
+// removed) is no method.
 func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
 	io := in.IO(ctx)
 	method := in.Opt("method", "")
-	if method == "" && in.Interactive {
+	if method == "" {
 		method = impliedMethod(in.Options)
 	}
 	if method == "" && in.Existing != nil && !strings.EqualFold(in.Existing[metaMethod], methodSSO) {
@@ -249,9 +250,9 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 		return loginConsoleKey(ctx, in, io, region)
 	case methodSSO:
 		return nil, app.UsageErrf("the IAM Identity Center login (method=sso) was replaced by the AWS console login: pass --set method=console, or method=profile for a profile of ~/.aws/config made with `aws configure sso`")
-	case methodKeys:
+	case methodKeys, "access_key": // what the Alibaba Cloud login calls it
 		return loginKeys(ctx, in, io, region)
-	case methodProfile:
+	case methodProfile, metaAWSProfile:
 		return loginProfile(ctx, in, io, region)
 	}
 	return nil, app.UsageErrf("unknown login method %q (expected console, keys or profile, or --create-key)", method)

@@ -105,9 +105,9 @@ func TestLoginMethodsNothingToAsk(t *testing.T) {
 	}
 }
 
-// On a terminal the options decide the method the login takes, over the
-// stored one; in scripts they do not: the stored method, else Application
-// Default Credentials, as before.
+// The options decide the method the login takes, over the stored one, on a
+// terminal and in scripts alike. A script without such an option takes the
+// stored method, else Application Default Credentials.
 func TestLoginMethodFromOptions(t *testing.T) {
 	f := newFake(t)
 	withFakeEndpoints(t, f)
@@ -123,14 +123,16 @@ func TestLoginMethodFromOptions(t *testing.T) {
 		t.Fatalf("terminal, key_file: %v (stderr %q)", err, errBuf.String())
 	}
 
-	in, _ = loginInput("", map[string]string{"key_file": keyPath})
-	if _, err := p.Login(ctx, in); !errors.Is(err, platform.ErrUnauthorized) || !strings.Contains(err.Error(), "application default credentials not found") {
-		t.Errorf("script, first login with key_file and no method = %v, want the ADC failure", err)
+	for _, existing := range []map[string]string{nil, {"method": "adc"}, {"method": "service_account"}} {
+		in, _ = loginInput("", map[string]string{"key_file": keyPath})
+		in.Existing = existing
+		if res, err := p.Login(ctx, in); err != nil || res.Metadata["method"] != methodServiceAccount {
+			t.Errorf("script, key_file, stored login %v: %v", existing, err)
+		}
 	}
-	in, _ = loginInput("", map[string]string{"key_file": keyPath})
-	in.Existing = map[string]string{"method": "service_account"}
-	if res, err := p.Login(ctx, in); err != nil || res.Metadata["method"] != methodServiceAccount {
-		t.Errorf("script, re-login of a service account: %v", err)
+	in, _ = loginInput("", map[string]string{"project": "proj"})
+	if _, err := p.Login(ctx, in); !errors.Is(err, platform.ErrUnauthorized) || !strings.Contains(err.Error(), "application default credentials not found") {
+		t.Errorf("script, first login without an option of one method = %v, want the ADC failure", err)
 	}
 }
 

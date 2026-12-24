@@ -99,7 +99,8 @@ On a terminal:
   client_id or client_secret answers the question.
 
 In scripts:
-  - service_account needs key_file.
+  - The method is adc, or the one an option belongs to: key_file is of
+    service_account, client_id and client_secret are of oauth.
   - oauth prints the URL and waits up to 5 minutes for you to sign in.
   - project is needed only when the credentials list no project.`
 }

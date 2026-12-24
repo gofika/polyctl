@@ -134,7 +134,7 @@ func TestLoginChecksTheSite(t *testing.T) {
 		calls          int
 	}{
 		{"confirmed", "Account", 200, map[string]any{"Success": true, "Code": "Success", "Data": map[string]any{"Currency": "USD"}}, "", 1},
-		{"other site", "Account", 400, apiErr("AuthSiteFail", "site"), "warning: the billing API of the International site (alibabacloud.com) refused this account (AuthSiteFail)", 1},
+		{"other site", "Account", 400, apiErr("AuthSiteFail", "site"), "warning: the billing API of the International site (alibabacloud.com) refused this account (AuthSiteFail): the AccessKey may belong to the China site (aliyun.com); if so, run `polyctl auth logout aliyun --profile acme`, then `polyctl auth login aliyun --profile acme --set site=cn`", 1},
 		{"no permission", "Account", 400, apiErr("NotAuthorized", "no"), "note: the key has no billing permission", 1},
 		{"unknown failure", "Account", 400, apiErr("InvalidParameter", "oops"), "note: could not confirm the site", 1},
 		{"RAM user", "RAMUser", 200, nil, "note: the key belongs to a RAM identity", 0},
@@ -142,7 +142,7 @@ func TestLoginChecksTheSite(t *testing.T) {
 		identity = tc.identity
 		before := len(f.callsFor("QueryAccountBalance"))
 		f.on("QueryAccountBalance", func(q url.Values) (int, any) { return tc.status, tc.body })
-		res, stderr, err := siteLogin(t, platform.LoginInput{Options: opts})
+		res, stderr, err := siteLogin(t, platform.LoginInput{ProfileName: "acme", Options: opts})
 		if err != nil || res.Metadata[metaSite] != siteIntl {
 			t.Errorf("%s: login = %+v, %v", tc.name, res, err)
 			continue

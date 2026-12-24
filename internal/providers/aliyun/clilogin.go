@@ -64,7 +64,7 @@ func loginCLIConfig(ctx context.Context, in platform.LoginInput, io *prompt.IO, 
 		}
 		if c, err := cov.open(ctx, a); err == nil {
 			if id, err := c.Verify(ctx); err == nil {
-				c.checkSite(ctx, id.Extra["identity_type"], site, io.Err)
+				c.checkSite(ctx, id.Extra["identity_type"], site, in.ProfileName, io.Err)
 			}
 		}
 		break

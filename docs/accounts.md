@@ -306,17 +306,17 @@ Keys: `method`, `region`, `aws_profile`, `disabled_accounts`, `access_key_id`, `
 
 `region` is the default region for EC2 and other regional services; Route 53 and Route 53 Domains are global.
 
-Which method a login takes without `--set method`, on a terminal:
+Which method a login takes without `--set method`:
 
 - An option only one method takes, given a value, selects that method: `access_key_id`, `secret_access_key` or `session_token` selects `keys`; `aws_profile` or `disabled_accounts` selects `profile`. It wins over the stored method. Options of two methods select none.
 - `--create-key` selects the console sign-in that creates a key; with another `--set method` it is a usage error. It is a flag of the AWS login only: another platform refuses it (exit code 2).
-- Else polyctl asks `How do you want to log in?` with `Sign in to the AWS console, then create an access key` (one account, no expiry), `Sign in to the AWS console in the browser` (one account, ends with the sign-in session), `Enter an access key` (one account) and `Use a profile of ~/.aws/config` (every account the ~/.aws profiles reach). The profile method is listed also when the shared files hold no profile: choosing it then is exit code 4 naming the files, with `aws login`, `aws configure` and `aws configure sso` to create one. The first option is preselected at a first login, the stored way at a re-login (a key polyctl created preselects the first option), so Enter keeps the way of an account.
+- Else, on a terminal, polyctl asks `How do you want to log in?` with `Sign in to the AWS console, then create an access key` (one account, no expiry), `Sign in to the AWS console in the browser` (one account, ends with the sign-in session), `Enter an access key` (one account) and `Use a profile of ~/.aws/config` (every account the ~/.aws profiles reach). The profile method is listed also when the shared files hold no profile: choosing it then is exit code 4 naming the files, with `aws login`, `aws configure` and `aws configure sso` to create one. The first option is preselected at a first login, the stored way at a re-login (a key polyctl created preselects the first option), so Enter keeps the way of an account.
 
 **Keys from the environment:** on a terminal `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are never used without asking, at a first login and a re-login alike. Once `method=keys` is chosen (how the method is chosen does not change) and neither key is given with `--set`, polyctl verifies the key and asks `AWS_ACCESS_KEY_ID is set (AKIA..., account 123456789012). How do you want to log in?` (the access key id is not a secret; a key AWS refuses reads `..., but the access key is not valid: <error code>`, see [auth login](#auth-login)), with the options `Use the access key from AWS_ACCESS_KEY_ID` and `Enter another access key`, which is preselected. `AWS_SESSION_TOKEN` goes with the key of the environment only; another key is asked for with its own optional session token. `--set session_token` alone does not decide which key is used.
 
 **IAM Identity Center:** the `sso` method of earlier releases is gone. An account logged in with it is exit code 3 asking to log in again; `--set method=sso` is exit code 2. An Identity Center profile of `~/.aws/config` (`aws configure sso`) still works with `method=profile`.
 
-**Non-interactive:** `--set method=` or `--create-key` is required (a re-login keeps its way: a key polyctl created signs in again with `--create-key`); the options above do not select one.
+**Non-interactive:** a first login needs `--set method=`, `--create-key` or an option that selects the method; a re-login without one keeps its way (a key polyctl created signs in again with `--create-key`).
 
 - `console` and `--create-key`: the URL is printed and polyctl waits up to 10 minutes for the sign-in in a browser on this machine.
 - `keys`: `--set` keys or the environment variables; the session token is never asked.
@@ -347,7 +347,7 @@ Keys: `method`, `project`, `disabled_projects`, `key_file`, `client_id`, `client
 Which method a login uses:
 
 - `--set method=` when given.
-- On a terminal, an option only one method takes, given a value, selects that method, over the stored one: `key_file` selects `service_account`, `client_id` or `client_secret` selects `oauth`. Options of two methods select none.
+- An option only one method takes, given a value, selects that method, over the stored one: `key_file` selects `service_account`, `client_id` or `client_secret` selects `oauth`. Options of two methods select none.
 - Else, on a terminal, polyctl asks `How do you want to log in?` with `Sign in with your Google account in the browser` (every project your Google account sees), `Use the key file of a service account` (every project the service account sees) and `Use the Application Default Credentials of gcloud` (every project the credentials see). The browser login with the built-in client is preselected at a first login, the stored method at a re-login, so Enter keeps the method of an account (an account without a stored method is an `adc` account). Application Default Credentials are listed also on a machine without them: choosing them there prints how to create them with gcloud and exits with code 3, as `--set method=adc` does.
 - Non-interactively, the method of the account when it is logged in again, else `adc`.
 
@@ -369,7 +369,7 @@ Projects. One account works on every project its credentials see ([Enabled and d
 - When the credentials list more than one enabled project the login says how many and names `polyctl gcp project enable`, which chooses the ones that stay enabled. `polyctl gcp project enable` and `disable` change the disabled projects without a new login.
 - A login that disables more projects drops what the inventory cached of them (stored instance passwords stay); one that changes the home project or enables projects again makes the cached inventory of the account due: the next online command that reads a set syncs it, and the commands that route by domain sync the zone set before their lookup ([routing rule 5](commands.md#routing-rules)).
 
-**Non-interactive:** nothing is asked, no browser is opened, and the default method is `adc`. `service_account` needs `key_file` (and `project` if the key names none). `oauth` needs `client_id` and `client_secret=-` for your own client, or in a build without a built-in one; it prints the consent URL and waits up to 5 minutes for the browser to return. The disabled projects of the previous login are kept.
+**Non-interactive:** nothing is asked, no browser is opened, and the method is `adc` when nothing selects another. `service_account` needs `key_file` (and `project` if the key names none). `oauth` needs `client_id` and `client_secret=-` for your own client, or in a build without a built-in one; it prints the consent URL and waits up to 5 minutes for the browser to return. The disabled projects of the previous login are kept.
 
 `--no-browser` prints the consent URL instead of opening a browser; open it in a browser on the same machine, as the code returns to `127.0.0.1`.
 

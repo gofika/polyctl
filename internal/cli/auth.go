@@ -1017,7 +1017,8 @@ func identitySummary(id *platform.Identity) string {
 	} else if note := disabledAccountsNote(id.Extra["disabled_accounts"]); note != "" {
 		parts = append(parts, note)
 	}
-	if id.User != "" {
+	// The account of a name.com login is its username.
+	if id.User != "" && id.User != id.Account {
 		parts = append(parts, id.User)
 	}
 	for _, k := range []string{"email", "name", "arn", "project"} {

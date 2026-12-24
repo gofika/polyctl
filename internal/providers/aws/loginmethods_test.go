@@ -146,18 +146,37 @@ func TestLoginMethodsDefaultIsTheLogin(t *testing.T) {
 	}
 }
 
-// The non-interactive flow does not take the method from the options: a
-// first login without --set method stays a usage error, and a re-login
-// keeps the stored method.
-func TestLoginNonInteractiveMethodUnchanged(t *testing.T) {
+// A script needs no method either when an option leaves one: the values of
+// an access key are of keys, over the stored method. A first login that
+// leaves the choice open is a usage error. The Alibaba Cloud name of the
+// method is taken too.
+func TestLoginNonInteractiveMethod(t *testing.T) {
 	clearKeyEnv(t)
 	seen := stubVerify(t)
-	_, _, _, err := login(t, false, refusingReader{t}, map[string]string{secretAccessKeyID: "AKIA", secretSecretAccessKey: "s"}, nil)
-	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set method=keys") || !strings.Contains(err.Error(), "--create-key (recommended)") {
-		t.Errorf("first login with keys and no method = %v, want the usage error", err)
+	key := func(more ...string) map[string]string {
+		m := map[string]string{secretAccessKeyID: "AKIA", secretSecretAccessKey: "s"}
+		for i := 0; i < len(more); i += 2 {
+			m[more[i]] = more[i+1]
+		}
+		return m
 	}
-	res, _, _, err := login(t, false, refusingReader{t}, map[string]string{secretAccessKeyID: "AKIA", secretSecretAccessKey: "s"}, map[string]string{metaMethod: methodKeys})
-	if err != nil || res.Metadata[metaMethod] != methodKeys || seen.AccessKeyID != "AKIA" {
-		t.Errorf("re-login of a keys account: %v %+v", err, res)
+	for _, c := range []struct {
+		name            string
+		given, existing map[string]string
+	}{
+		{"first login", key(), nil},
+		{"re-login of a console account", key(), map[string]string{metaMethod: methodConsole}},
+		{"re-login of a keys account", key(), map[string]string{metaMethod: methodKeys}},
+		{"the name of the other platform", key(metaMethod, "access_key"), nil},
+	} {
+		seen.AccessKeyID = ""
+		res, _, opened, err := login(t, false, refusingReader{t}, c.given, c.existing)
+		if err != nil || res.Metadata[metaMethod] != methodKeys || seen.AccessKeyID != "AKIA" || opened != 0 {
+			t.Errorf("%s: %v %+v", c.name, err, res)
+		}
+	}
+	_, _, _, err := login(t, false, refusingReader{t}, map[string]string{metaRegion: "eu-west-1"}, nil)
+	if !errors.Is(err, app.ErrUsage) || !strings.Contains(err.Error(), "--set method=keys") || !strings.Contains(err.Error(), "--create-key (recommended)") {
+		t.Errorf("first login without a method = %v, want the usage error", err)
 	}
 }

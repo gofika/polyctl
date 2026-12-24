@@ -303,7 +303,7 @@ func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform
 			return nil, fmt.Errorf("verify AccessKey: %w", err)
 		}
 	}
-	c.checkSite(ctx, id.Extra["identity_type"], site, io.Err)
+	c.checkSite(ctx, id.Extra["identity_type"], site, in.ProfileName, io.Err)
 	if pickRegion {
 		if region, err = c.chooseRegion(ctx, in, io, regionDef); err != nil {
 			return nil, err
@@ -340,16 +340,16 @@ func loginMethod(in platform.LoginInput) (string, error) {
 	}
 	switch m := strings.ToLower(strings.TrimSpace(in.Opt(metaMethod, ""))); m {
 	case "":
-	case methodAccessKey:
+	case methodAccessKey, "keys": // what the AWS login calls it
 		if fromCLI {
 			return "", app.UsageErrf("--set method=%s takes no aliyun_profile or %s: drop one of them", methodAccessKey, app.MetaDisabledAccounts)
 		}
-		return m, nil
-	case methodCLIProfile:
+		return methodAccessKey, nil
+	case methodCLIProfile, "profile":
 		if key {
 			return "", app.UsageErrf("--set method=%s takes no access_key_id or access_key_secret: drop one of them", methodCLIProfile)
 		}
-		return m, nil
+		return methodCLIProfile, nil
 	default:
 		return "", app.UsageErrf("unknown login method %q (expected %s or %s)", m, methodAccessKey, methodCLIProfile)
 	}

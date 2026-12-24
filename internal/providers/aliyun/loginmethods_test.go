@@ -75,3 +75,13 @@ func TestLoginMethodOfDisabledAccounts(t *testing.T) {
 		}
 	}
 }
+
+// The names the AWS login gives its methods are taken for the ones they
+// stand for, and stored under the names of this platform.
+func TestLoginMethodNamesOfAWS(t *testing.T) {
+	for given, want := range map[string]string{"keys": methodAccessKey, "profile": methodCLIProfile, methodAccessKey: methodAccessKey, methodCLIProfile: methodCLIProfile} {
+		if m, err := loginMethod(platform.LoginInput{Options: map[string]string{metaMethod: given}}); err != nil || m != want {
+			t.Errorf("--set method=%s: %q, %v; want %q", given, m, err, want)
+		}
+	}
+}

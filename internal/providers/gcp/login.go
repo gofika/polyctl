@@ -58,7 +58,7 @@ var oauthWait = 5 * time.Minute
 func (p *provider) Login(ctx context.Context, in platform.LoginInput) (*platform.LoginResult, error) {
 	pio := in.IO(ctx)
 	method := strings.ToLower(strings.TrimSpace(in.Opt("method", "")))
-	if method == "" && in.Interactive {
+	if method == "" {
 		method = impliedMethod(in.Options)
 	}
 	if method == "" && in.Existing != nil {

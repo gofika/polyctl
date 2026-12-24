@@ -116,7 +116,7 @@ func (c *client) queryBalance(ctx context.Context, site string) (string, error) 
 // RAM user normally lacks the billing permission (NotAuthorized), and the
 // permission check comes before the site check, so its answer says nothing
 // about the site.
-func (c *client) checkSite(ctx context.Context, identityType, site string, w io.Writer) {
+func (c *client) checkSite(ctx context.Context, identityType, site, profile string, w io.Writer) {
 	if identityType != "Account" {
 		fmt.Fprintf(w, "note: the key belongs to a RAM identity, which usually has no billing permission, so the site cannot be confirmed with the balance API; continuing with site=%s\n", site)
 		return
@@ -130,8 +130,8 @@ func (c *client) checkSite(ctx context.Context, identityType, site string, w io.
 		if site == siteCN {
 			other = siteIntl
 		}
-		fmt.Fprintf(w, "warning: the billing API of the %s refused this account (AuthSiteFail): the AccessKey may belong to the %s; if so, log out and add the account again with --set site=%s (saved with site=%s)\n",
-			siteLabels[site], siteLabels[other], other, site)
+		fmt.Fprintf(w, "warning: the billing API of the %s refused this account (AuthSiteFail): the AccessKey may belong to the %s; if so, run `polyctl auth logout aliyun --profile %s`, then `polyctl auth login aliyun --profile %s --set site=%s` (saved with site=%s)\n",
+			siteLabels[site], siteLabels[other], profile, profile, other, site)
 	case platform.HasErrorCode(err, "NotAuthorized") || errors.Is(err, platform.ErrForbidden):
 		fmt.Fprintf(w, "note: the key has no billing permission, so the site cannot be confirmed with the balance API; continuing with site=%s\n", site)
 	case errors.Is(err, context.Canceled):
