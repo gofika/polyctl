@@ -167,7 +167,7 @@ func pickMachineType(ctx context.Context, rt *app.Runtime, c *client, zone, curr
 		if !slices.ContainsFunc(opts, func(o prompt.Option) bool { return o.Value == def }) {
 			def = ""
 		}
-		opts = append(opts, prompt.Option{Label: "Size <cores>H<memory>G (an E2 type of that shape)...", Value: otherValue})
+		opts = append(opts, prompt.Option{Label: "Size <cores>H<memory>G (an E2 type of that shape)...", Value: otherValue, Open: true})
 		if v, err = rt.Pick().Select(title, opts, def); err != nil {
 			return "", err
 		}

@@ -324,7 +324,7 @@ func pickInstanceSG(ctx context.Context, rt *app.Runtime, s *ecsScope, vpc strin
 	}
 	newName := ""
 	v, err := rt.Choose(app.Choice{Title: "Security group (VPC " + vpc + ")", Options: opts, Default: pre, Arg: "--security-group", Required: true,
-		CreateLabel: "Create a new security group...", Create: func() (string, error) {
+		CreateLabel: "Create a new security group...", CreateAsks: true, Create: func() (string, error) {
 			taken := map[string]bool{}
 			for _, g := range groups {
 				taken[g.Name] = true
@@ -403,7 +403,7 @@ func pickVSwitchOf(ctx context.Context, rt *app.Runtime, s *ecsScope, vpc, zone,
 func pickEnsureName(ctx context.Context, rt *app.Runtime, region string) (*ecsScope, string, error) {
 	return pickAcross(ctx, rt, region, argPick{
 		ch: app.Choice{Title: "Instance to ensure", Arg: "<name>", Required: true,
-			CreateLabel: "Create a new instance...", Create: func() (string, error) { return askInstanceName(rt) }},
+			CreateLabel: "Create a new instance...", CreateAsks: true, Create: func() (string, error) { return askInstanceName(rt) }},
 		read: func(ctx context.Context, s *ecsScope) ([]prompt.Option, error) {
 			rows, err := s.c.instanceResources(ctx, s.region)
 			if err != nil {

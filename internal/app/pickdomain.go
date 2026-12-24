@@ -145,7 +145,7 @@ func (rt *Runtime) PickDomain(ctx context.Context, p DomainPick) (string, error)
 	}
 	c := Choice{Title: title, Options: opts, Arg: p.Arg, Required: p.Required, What: what}
 	if p.Another != nil {
-		c.CreateLabel, c.Create = "Another domain...", p.Another
+		c.CreateLabel, c.Create, c.CreateAsks = "Another domain...", p.Another, true
 	}
 	if len(opts) == 0 {
 		hint := " (run `polyctl sync`)"
@@ -203,7 +203,7 @@ func (rt *Runtime) PickNameservers(ctx context.Context, domain string) ([]string
 			opts = append(opts, prompt.Option{Label: prompt.Cells("zone "+z.Name, string(e.Platform)+"/"+e.Profile, strings.Join(z.Nameservers, ", ")), Value: v})
 		}
 	}
-	opts = append(opts, prompt.Option{Label: "Enter nameservers...", Value: enterNameservers})
+	opts = append(opts, prompt.Option{Label: "Enter nameservers...", Value: enterNameservers, Open: true})
 	v, err := rt.Pick().Select("Nameservers for "+domain, opts, "")
 	if err != nil {
 		return nil, err

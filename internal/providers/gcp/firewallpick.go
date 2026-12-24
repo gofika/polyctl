@@ -437,7 +437,7 @@ func pickEnsureRule(ctx context.Context, rt *app.Runtime) (preset, name string, 
 	const createdValue = "\x00new/"
 	opts = append([]prompt.Option{{Label: "Health check rule for load balancers (--preset " + lbHealthCheckPreset + ")", Value: presetValue}}, opts...)
 	v, err := rt.Choose(app.Choice{Title: "Firewall rule to ensure", Options: opts, Arg: "<name>",
-		CreateLabel: "Create a new rule...", Create: func() (string, error) {
+		CreateLabel: "Create a new rule...", CreateAsks: true, Create: func() (string, error) {
 			name, err := askFirewallName(ctx, rt, clients...)
 			return createdValue + name, err
 		}})

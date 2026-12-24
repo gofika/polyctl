@@ -551,7 +551,7 @@ func (rt *Runtime) PickRecordName(zone string, existing []platform.Record) (stri
 	}
 	return rt.Choose(Choice{
 		Title: "Record name in " + zone, Options: opts, Arg: "<name>", Required: true, What: "record name",
-		CreateLabel: "Another name...",
+		CreateLabel: "Another name...", CreateAsks: true,
 		Create: func() (string, error) {
 			return rt.AskInput("<name>", "Record name (relative to "+zone+", or a full name inside it)", "", func(s string) error {
 				if strings.TrimSpace(s) == "" {

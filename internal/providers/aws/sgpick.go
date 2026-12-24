@@ -203,5 +203,5 @@ func sgEnsureName(ctx context.Context, rt *app.Runtime, s *sgScope, vpc string) 
 		opts = append(opts, prompt.Option{Label: sgOptionLabel(g), Value: g.Name})
 	}
 	return rt.Choose(app.Choice{Title: "Security group", Options: opts, Arg: "<name>", Required: true,
-		CreateLabel: "Create a new security group...", Create: func() (string, error) { return askSGName(ctx, rt, s, vpc) }})
+		CreateLabel: "Create a new security group...", CreateAsks: true, Create: func() (string, error) { return askSGName(ctx, rt, s, vpc) }})
 }

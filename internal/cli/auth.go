@@ -383,7 +383,7 @@ func loginProfile(rt *app.Runtime, cfg *config.Config, id platform.ID, ask bool)
 	}
 	name := newProfileValue
 	if opts := profileOptions(cfg); len(opts) > 0 {
-		opts = append(opts, prompt.Option{Label: "New profile...", Value: newProfileValue})
+		opts = append(opts, prompt.Option{Label: "New profile...", Value: newProfileValue, Open: true})
 		v, err := rt.Pick().Select(fmt.Sprintf("Log in to %s in which profile?", id), opts, "")
 		if err != nil {
 			return "", err

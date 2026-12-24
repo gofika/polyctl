@@ -56,7 +56,7 @@ func sgEnsureArg(ctx context.Context, rt *app.Runtime, region string) (*ecsScope
 	// The region of the first scope read names the proposed group.
 	first := ""
 	pick := argPick{ch: app.Choice{Title: "Security group to ensure", Arg: "<name>", Required: true,
-		CreateLabel: "Create a new security group...", Create: func() (string, error) {
+		CreateLabel: "Create a new security group...", CreateAsks: true, Create: func() (string, error) {
 			def, err := rt.ResourceName("aliyun_ecs_security_group", "", map[string]string{"region": cmp.Or(first, region, "<region>")})
 			if err != nil || checkSGName(def) != nil {
 				def = ""

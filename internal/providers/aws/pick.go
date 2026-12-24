@@ -154,7 +154,7 @@ func pickInstanceType(ctx context.Context, rt *app.Runtime, c *client, region, a
 	}
 	v := otherValue
 	if len(opts) > 0 {
-		opts = append(opts, prompt.Option{Label: "Other size or exact instance type...", Value: otherValue})
+		opts = append(opts, prompt.Option{Label: "Other size or exact instance type...", Value: otherValue, Open: true})
 		var err error
 		if v, err = rt.Pick().Select(title, opts, defaultPickSize); err != nil {
 			return "", err

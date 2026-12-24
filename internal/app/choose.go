@@ -62,6 +62,10 @@ type Choice struct {
 	// value to use. Without candidates Create runs straight away.
 	CreateLabel string
 	Create      func() (string, error)
+	// CreateAsks says that Create first asks for a text (a name, a size):
+	// what was typed in the list is then proposed there
+	// (prompt.Option.Open).
+	CreateAsks bool
 }
 
 // NothingToDof returns a note error wrapping platform.ErrNothingToDo: the
@@ -106,7 +110,7 @@ func (rt *Runtime) Choose(c Choice) (string, error) {
 	}
 	opts := c.Options
 	if c.Create != nil {
-		opts = append(append([]prompt.Option(nil), opts...), prompt.Option{Label: c.CreateLabel, Value: createValue})
+		opts = append(append([]prompt.Option(nil), opts...), prompt.Option{Label: c.CreateLabel, Value: createValue, Open: c.CreateAsks})
 	}
 	v, err := rt.Pick().Select(c.Title, opts, c.Default)
 	if err != nil {

@@ -464,7 +464,7 @@ func pickDiskSource(ctx context.Context, rt *app.Runtime, c *client, zone, arch 
 	}
 	const sizeValue = "size:"
 	v, err := rt.Choose(app.Choice{Title: "Content of the disk", Options: opts, Arg: "--os, --image, --from-snapshot or --size",
-		CreateLabel: "Empty disk (enter its size)...", Create: func() (string, error) {
+		CreateLabel: "Empty disk (enter its size)...", CreateAsks: true, Create: func() (string, error) {
 			v, err := rt.AskInput("--size", "Size of the empty disk in GB", "", func(s string) error {
 				n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 				if err != nil || n <= 0 || n > 65536 {

@@ -759,3 +759,86 @@ func TestPickerTypedTextFilters(t *testing.T) {
 		}
 	}
 }
+
+// A default is a proposal: what is typed or pasted replaces it, and the keys
+// that move or delete edit it.
+func TestPickerInputReplacesTheProposal(t *testing.T) {
+	const keyLeft, keyEnd = "\x1b[D", "\x1b[F"
+	noSpaces := func(s string) error {
+		if strings.Contains(s, " ") {
+			return errors.New("invalid")
+		}
+		return nil
+	}
+	for _, tc := range []struct {
+		keys []string
+		def  string
+		want string
+	}{
+		{[]string{keyEnter}, "example.net", "example.net"},
+		{[]string{"web.example.net", keyEnter}, "example.net", "web.example.net"},
+		{[]string{"\x1b[200~web.example.net\x1b[201~", keyEnter}, "example.net", "web.example.net"},
+		{[]string{keyEnd, ".", keyEnter}, "example.net", "example.net."},
+		{[]string{keyLeft, keyLeft, keyLeft, "x", keyEnter}, "example.net", "example.xnet"},
+		{[]string{"\x7f", "w", keyEnter}, "example.net", "example.new"},
+		// A refused proposal is still one.
+		{[]string{keyEnter, "b", keyEnter}, "a a", "b"},
+	} {
+		got, err := drive(t, tc.keys, func(p Picker) (string, error) { return p.Input("Value", tc.def, noSpaces) })
+		if err != nil || got != tc.want {
+			t.Errorf("input %q over %q = %q, %v; want %q", tc.keys, tc.def, got, err, tc.want)
+		}
+	}
+}
+
+// The entry for a value the list does not have stays in the list whatever
+// is typed, and the question it leads to proposes the text.
+func TestPickerOpenOption(t *testing.T) {
+	const keyEsc = "\x1b"
+	names := []Option{{Label: "@ (apex)  A MX", Value: "@"}, {Label: "api-v2  A", Value: "api-v2"}, {Label: "www  CNAME", Value: "www"}, {Label: "Another name...", Value: "other", Open: true}}
+	for _, tc := range []struct {
+		keys        []string
+		want, typed string
+	}{
+		{[]string{"blog", keyEnter}, "other", "blog"},
+		{[]string{"\x1b[200~blog\x1b[201~", keyEnter}, "other", "blog"},
+		// The best match is still a row of the list; the entry comes last.
+		{[]string{"api", keyEnter}, "api-v2", ""},
+		{[]string{"api", keyDown, keyEnter}, "other", "api"},
+		// Corrected, applied with Esc, cleared with the next one.
+		{[]string{"blox", "\x7f", "g", keyEsc, keyEnter}, "other", "blog"},
+		{[]string{"blog", keyEsc, keyEsc, keyDown, keyDown, keyDown, keyEnter}, "other", ""},
+		{[]string{"www", keyEsc, keyEsc, "another", keyEnter}, "other", "another"},
+	} {
+		typed := ""
+		got, err := drive(t, tc.keys, func(p Picker) (string, error) {
+			v, err := p.Select("Record name", names, "")
+			typed = p.(*terminalPicker).proposed
+			return v, err
+		})
+		if err != nil || got != tc.want || typed != tc.typed {
+			t.Errorf("%q = %q, %v with the text %q; want %q with %q", tc.keys, got, err, typed, tc.want, tc.typed)
+		}
+	}
+	if names[3].Label != "Another name..." {
+		t.Errorf("the options of the caller changed: %q", names[3].Label)
+	}
+	// The text is continued, not replaced, and wins over a default.
+	for _, def := range []string{"", "proposed"} {
+		got, err := drive(t, []string{"-2", keyEnter}, func(p Picker) (string, error) {
+			p.(*terminalPicker).proposed = "blog"
+			return p.Input("Name", def, nil)
+		})
+		if err != nil || got != "blog-2" {
+			t.Errorf("input after the list, default %q = %q, %v; want blog-2", def, got, err)
+		}
+	}
+	// Only the question right after the list gets it.
+	p := &terminalPicker{proposed: "blog"}
+	if _, _ = drive(t, []string{keyEnter}, func(q Picker) (bool, error) {
+		p.in, p.out = q.(*terminalPicker).in, q.(*terminalPicker).out
+		return p.Confirm("Go on?", false)
+	}); p.proposed != "" {
+		t.Errorf("a question in between left the text %q", p.proposed)
+	}
+}

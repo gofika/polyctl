@@ -99,6 +99,8 @@ type Runtime struct {
 	// Picker answers the arrow-key prompts. Nil means the terminal one;
 	// tests inject a scripted implementation.
 	Picker prompt.Picker
+	// terminal is the picker Pick made.
+	terminal terminal
 	// SkipNonInteractiveEnvCheck keeps Init from rejecting an invalid EnvNonInteractive
 	// value. Help and shell completion set it: they ask nothing, and a
 	// mistyped variable must not take them down.
@@ -348,10 +350,23 @@ func (rt *Runtime) Pick() prompt.Picker {
 	if rt.Picker != nil {
 		return rt.Picker
 	}
-	if rt.Context != nil {
-		return prompt.NewPickerContext(rt.Context, rt.Stdin, rt.Stderr)
+	// One picker for the questions of a command: it carries a text typed in
+	// a list over to the question that asks for it.
+	if t := rt.terminal; t.picker == nil || t.in != rt.Stdin || t.out != rt.Stderr || t.ctx != rt.Context {
+		rt.terminal = terminal{in: rt.Stdin, out: rt.Stderr, ctx: rt.Context, picker: prompt.NewPicker(rt.Stdin, rt.Stderr)}
+		if rt.Context != nil {
+			rt.terminal.picker = prompt.NewPickerContext(rt.Context, rt.Stdin, rt.Stderr)
+		}
 	}
-	return prompt.NewPicker(rt.Stdin, rt.Stderr)
+	return rt.terminal.picker
+}
+
+// terminal is the picker of a terminal and what it was made for.
+type terminal struct {
+	in     io.Reader
+	out    io.Writer
+	ctx    context.Context
+	picker prompt.Picker
 }
 
 // refusingPicker is the Picker of the non-interactive flow.

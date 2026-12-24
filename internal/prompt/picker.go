@@ -30,7 +30,14 @@ var ErrAborted = errors.New("prompt aborted")
 // Option is one entry of a selection prompt: Label is shown, Value is
 // returned. Key, when set, is a shortcut: in a Select, pressing that key
 // picks the option at once.
-type Option struct{ Label, Value, Key string }
+type Option struct {
+	Label, Value, Key string
+	// Open marks the entry of a Select that stands for a value the list
+	// does not have ("Another name..."), asked for after it. It stays in
+	// the list whatever is typed to find a row, showing the text ("Another
+	// name: blog"), and the Input that follows it proposes the text.
+	Open bool
+}
 
 // Picker asks questions on an interactive terminal. Commands depend on this
 // interface rather than on a terminal library, so tests can script the
@@ -104,6 +111,16 @@ type terminalPicker struct {
 	dropTypeAhead bool
 	// done is closed when the command was interrupted (nil: never).
 	done <-chan struct{}
+	// proposed is what was typed in the list an open option was chosen
+	// from, for the next question.
+	proposed string
+}
+
+// takeProposed returns the text the question before left for this one.
+func (p *terminalPicker) takeProposed() string {
+	s := p.proposed
+	p.proposed = ""
+	return s
 }
 
 // runForm runs the form of a prompt. In raw mode the form ends by itself when
@@ -941,9 +958,10 @@ func (p *terminalPicker) Select(title string, opts []Option, def string) (string
 	if len(opts) == 0 {
 		return "", errors.New("nothing to choose from")
 	}
+	p.takeProposed()
 	value := defaultValue(opts, def)
 	cols, termRows := p.termSize()
-	field := selectField(title, huhOptions(opts, p.labelWidth(selectPrefix)), &value, cols, termRows)
+	field := newOpenSelect(title, opts, huhOptions(opts, p.labelWidth(selectPrefix)), &value, cols, termRows)
 	shortcuts := map[string]string{}
 	for _, o := range opts {
 		if o.Key != "" {
@@ -956,6 +974,9 @@ func (p *terminalPicker) Select(title string, opts []Option, def string) (string
 	}
 	if picked != "" {
 		return picked, nil
+	}
+	if field.isOpen(value) {
+		p.proposed = field.text()
 	}
 	return value, nil
 }
@@ -980,6 +1001,7 @@ func selectField(title string, opts []huh.Option[string], value *string, cols, t
 // MultiSelectPreset is MultiSelect with the options of preset ticked.
 func (p *terminalPicker) MultiSelectPreset(title string, opts []Option, preset []string) ([]string, error) {
 	title = output.Clean(title)
+	p.takeProposed()
 	if len(opts) == 0 {
 		return nil, errors.New("nothing to choose from")
 	}
@@ -1063,6 +1085,7 @@ func multiSelectField(title string, opts []huh.Option[string], values *[]string,
 
 func (p *terminalPicker) Confirm(title string, def bool) (bool, error) {
 	title = output.Clean(title)
+	p.takeProposed()
 	value := def
 	// What was typed before the question appeared is not an answer to it: a
 	// "y" and Enter typed ahead would confirm it unseen. The keys are dropped
@@ -1095,10 +1118,17 @@ func fieldError(err error) error {
 func (p *terminalPicker) Input(title, def string, validate func(string) error) (string, error) {
 	title = output.Clean(title)
 	value := def
-	field := huh.NewInput().Title(title).Value(&value)
-	if validate != nil {
-		field.Validate(func(s string) error { return fieldError(validate(s)) })
+	// A default is replaced by what is typed. The text typed in the list
+	// before wins over it, and is continued.
+	untouched := def != ""
+	if s := p.takeProposed(); s != "" {
+		value, untouched = s, false
 	}
+	input := huh.NewInput().Title(title).Value(&value)
+	if validate != nil {
+		input.Validate(func(s string) error { return fieldError(validate(s)) })
+	}
+	field := &proposedInput{Input: input, value: &value, untouched: untouched}
 	if _, err := p.run(field, nil, nil, false, nil); err != nil {
 		return "", err
 	}

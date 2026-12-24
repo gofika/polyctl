@@ -189,7 +189,7 @@ func pickCertDomain(ctx context.Context, rt *app.Runtime, lb *lbRef) (string, er
 	}
 	return rt.Choose(app.Choice{Title: "Domain of the certificate", Options: opts, Arg: "--domain",
 		Missing:     func() error { return app.UsageErrf("--domain is required (example.com or *.example.com)") },
-		CreateLabel: "Another domain...",
+		CreateLabel: "Another domain...", CreateAsks: true,
 		Create: func() (string, error) {
 			return rt.AskInput("--domain", "Domain (example.com or *.example.com)", "", func(s string) error {
 				d := platform.NormalizeDomain(strings.TrimPrefix(strings.TrimSpace(s), "*."))

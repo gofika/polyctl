@@ -1118,7 +1118,7 @@ func pickVolumeSource(ctx context.Context, rt *app.Runtime, c *client, region st
 	}
 	const sizeValue = "\x00size:"
 	v, err := rt.Choose(app.Choice{Title: "Source of the volume", Options: opts, Arg: "--size or --from-snapshot",
-		CreateLabel: "Empty volume (enter its size)...", Create: func() (string, error) {
+		CreateLabel: "Empty volume (enter its size)...", CreateAsks: true, Create: func() (string, error) {
 			v, err := rt.AskInput("--size", "Size of the empty volume in GB", "", func(s string) error {
 				n, err := strconv.Atoi(strings.TrimSpace(s))
 				if err != nil || n <= 0 || n > 65536 {

@@ -344,7 +344,7 @@ func askListenerSpec(ctx context.Context, rt *app.Runtime, sc *albScope, lbID st
 			opts = append(opts, prompt.Option{Label: o.spec, Value: o.spec})
 		}
 	}
-	opts = append(opts, prompt.Option{Label: "Other port...", Value: otherPortValue})
+	opts = append(opts, prompt.Option{Label: "Other port...", Value: otherPortValue, Open: true})
 	v, err := rt.Choose(app.Choice{Title: "Listener of " + lbID, Options: opts, Arg: "--listener"})
 	if err != nil {
 		return "", 0, err

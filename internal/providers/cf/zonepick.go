@@ -348,7 +348,7 @@ func newZoneDomain(ctx context.Context, rt *app.Runtime, args []string) (string,
 			}
 		}
 	}
-	opts = append(opts, prompt.Option{Label: "Another domain...", Value: anotherDomain})
+	opts = append(opts, prompt.Option{Label: "Another domain...", Value: anotherDomain, Open: true})
 	v, err := rt.Choose(app.Choice{Title: "Domain of the new zone", Options: opts, Arg: "<domain>"})
 	if err != nil || v != anotherDomain {
 		return v, err
