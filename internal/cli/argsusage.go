@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // argsSpec is what the usage line of a command says of its positional
@@ -69,7 +71,7 @@ func argsError(c *cobra.Command, args []string, err error) error {
 	case len(args) < len(spec.required):
 		return usageErr("%s: %s", requiredText(spec.required[len(args):]), usage)
 	case counted && !spec.variadic && len(args) > most:
-		return usageErr("unexpected argument %q: %s", args[most], usage)
+		return usageErr("unexpected argument %q%s: %s", args[most], nameFilterHint(c, args[most]), usage)
 	case counted && spec.variadic && len(args) > len(spec.required):
 		limit := ""
 		if m := mostArgs.FindStringSubmatch(err.Error()); m != nil {
@@ -82,6 +84,17 @@ func argsError(c *cobra.Command, args []string, err error) error {
 		return usageErr("%s: %s", requiredText(spec.optional[len(args)-len(spec.required):][:1]), usage)
 	}
 	return usageErr("%v: %s", err, usage)
+}
+
+// nameFilterHint says that a list takes a name with --name, when c is one
+// that does: `dns list example.com www` is how the other dns commands take
+// it. "" for any other command.
+func nameFilterHint(c *cobra.Command, arg string) string {
+	f := c.Flags().Lookup("name")
+	if c.Name() != "list" || f == nil || f.Hidden {
+		return ""
+	}
+	return " (for a name, pass --name " + shellquote.Arg(arg) + ")"
 }
 
 // mostArgs finds the upper limit in cobra's message of a range of
