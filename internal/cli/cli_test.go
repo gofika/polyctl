@@ -763,7 +763,7 @@ func TestSyncFailureExitsNonZero(t *testing.T) {
 	fc.syncErrs = map[platform.ResourceType]error{platform.ResDomain: errors.New("registrar unavailable")}
 
 	stdout, _, err := run(t, cfgPath, "sync", "-o", "json")
-	if err == nil || !strings.Contains(err.Error(), "1 resource set(s) failed") {
+	if err == nil || !strings.Contains(err.Error(), "1 resource set of 3 failed to sync: cf/a domain") {
 		t.Fatalf("sync with a failing set = %v, want an error", err)
 	}
 	var reports []app.SyncReport

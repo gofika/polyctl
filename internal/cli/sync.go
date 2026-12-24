@@ -145,14 +145,14 @@ func renderSyncReports(rt *app.Runtime, reports []app.SyncReport, firstErr error
 	if err != nil {
 		return err
 	}
-	failed := 0
+	var failed []string
 	for _, r := range reports {
 		if r.Error != "" {
-			failed++
+			failed = append(failed, fmt.Sprintf("%s/%s %s", r.Platform, r.Profile, r.Type))
 		}
 	}
-	if firstErr == nil && failed > 0 {
-		firstErr = fmt.Errorf("%d resource set(s) failed to sync", failed)
+	if firstErr == nil && len(failed) > 0 {
+		firstErr = fmt.Errorf("%s of %d failed to sync: %s", output.Count(len(failed), "resource set", "resource sets"), len(reports), strings.Join(failed, ", "))
 	}
 	return firstErr
 }
