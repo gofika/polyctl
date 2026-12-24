@@ -587,7 +587,7 @@ type.`,
 		Example: `  polyctl namecom dns list example.com
 
   # only the A records of www
-  polyctl namecom dns list example.com --name www --type A
+  polyctl namecom dns list example.com www --type A
 
   # read from name.com again, as JSON
   polyctl namecom dns list example.com --refresh -o json`,
@@ -625,16 +625,8 @@ type.`,
 				}
 				recs = append(recs, rec)
 			}
-			if name != "" {
-				recs = app.MatchRecords(recs, platform.FQDN(name, domain), typ, "")
-			} else if typ != "" {
-				var f []platform.Record
-				for _, r := range recs {
-					if strings.EqualFold(r.Type, typ) {
-						f = append(f, r)
-					}
-				}
-				recs = f
+			if recs, err = app.FilterRecords(recs, domain, name, typ); err != nil {
+				return err
 			}
 			sort.SliceStable(recs, func(i, j int) bool {
 				if recs[i].Name != recs[j].Name {
@@ -652,7 +644,7 @@ type.`,
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
 	rt.EmptyAnswer(cmd, func(args []string) any { return recordsResult{Domain: app.Arg(args, 0)} })
-	return cmd
+	return app.RecordListName(cmd, &name)
 }
 
 func newDNSCreateCmd(rt *app.Runtime) *cobra.Command {

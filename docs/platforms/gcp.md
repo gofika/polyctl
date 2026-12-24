@@ -132,7 +132,7 @@ gcp project disable <project-id>... [--dry-run]
 
 # every gcp dns and gcp compute command also takes --project <id>
 gcp dns zone list | get <zone>
-gcp dns record list <zone> [--type] [--name]
+gcp dns record list <zone> [<name>] [--type]
 gcp dns record upsert <zone> <name> <type> <value>... [--ttl 300] [--priority <n>]
 gcp dns record delete <zone> (<name> [<type> [<value>]] [--priority <n>] | --id <project/zone|TYPE|name|value>) [--yes]   # <type> only for a name with record sets of several types
 

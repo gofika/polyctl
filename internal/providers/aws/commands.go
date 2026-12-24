@@ -456,7 +456,7 @@ type. The SET column is the set identifier of a routing-policy set.`,
 		Example: `  polyctl aws route53 record list example.com
 
   # only the A records of www
-  polyctl aws route53 record list example.com --name www --type A
+  polyctl aws route53 record list example.com www --type A
 
   # read from AWS again, as JSON
   polyctl aws route53 record list example.com --refresh -o json`,
@@ -499,17 +499,8 @@ type. The SET column is the set identifier of a routing-policy set.`,
 				}
 				recs = append(recs, rec)
 			}
-			if name != "" {
-				fqdn := platform.FQDN(name, z.Name)
-				recs = app.MatchRecords(recs, fqdn, typ, "")
-			} else if typ != "" {
-				var f []platform.Record
-				for _, r := range recs {
-					if strings.EqualFold(r.Type, typ) {
-						f = append(f, r)
-					}
-				}
-				recs = f
+			if recs, err = app.FilterRecords(recs, z.Name, name, typ); err != nil {
+				return err
 			}
 			sortRecords(recs)
 			at := zoneAt(cmd.Context(), rt, live, profName, z)
@@ -520,7 +511,7 @@ type. The SET column is the set identifier of a routing-policy set.`,
 	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only records of this name: relative (www), @ for the apex, or a full name")
 	rt.EmptyAnswer(cmd, func([]string) any { return recordResult{} })
-	return cmd
+	return app.RecordListName(cmd, &name)
 }
 
 // zoneWithName makes sure the zone name is known (ids given with --offline

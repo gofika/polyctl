@@ -465,7 +465,6 @@ func TestDNSNameOutsideZoneIsUsageError(t *testing.T) {
 		{"dns", "add", "example.com", "--type", "A", "--name", "www.other.org", "--value", "1.1.1.1"},
 		{"dns", "add", "example.com", "--type", "A", "--name", "www.other.org.", "--value", "1.1.1.1"},
 		{"dns", "delete", "example.com", "--type", "A", "--name", "www.other.org."},
-		{"dns", "list", "example.com", "--name", "www.other.org"},
 	} {
 		_, _, err := run(t, cfgPath, args...)
 		if ExitCodeFor(err) != ExitUsage || !strings.Contains(fmt.Sprint(err), "--name") {
@@ -685,7 +684,7 @@ func TestCobraErrorsAreUsageErrors(t *testing.T) {
 	_, cfgPath := setup(t, true)
 	cases := [][]string{
 		{"dns", "list"},                        // missing argument
-		{"dns", "list", "a.com", "b.com"},      // too many arguments
+		{"dns", "list", "a.com", "b", "c"},     // too many arguments
 		{"auth", "rename"},                     // missing argument
 		{"auth", "list", "--bogus"},            // unknown flag
 		{"nosuchcmd"},                          // unknown command

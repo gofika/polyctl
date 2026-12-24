@@ -462,7 +462,7 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 		Example: `  polyctl cf dns list example.com
 
   # only the A records of www
-  polyctl cf dns list example.com --name www --type A
+  polyctl cf dns list example.com www --type A
 
   # read from Cloudflare again, as JSON
   polyctl cf dns list example.com --refresh -o json`,
@@ -477,16 +477,8 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if name != "" {
-				recs = app.MatchRecords(recs, platform.FQDN(name, z.Name), typ, "")
-			} else if typ != "" {
-				var f []platform.Record
-				for _, r := range recs {
-					if strings.EqualFold(r.Type, typ) {
-						f = append(f, r)
-					}
-				}
-				recs = f
+			if recs, err = app.FilterRecords(recs, z.Name, name, typ); err != nil {
+				return err
 			}
 			sortRecords(recs)
 			target := zoneTarget(cmd.Context(), rt, profile, *z)
@@ -497,7 +489,7 @@ func newDNSListCmd(rt *app.Runtime) *cobra.Command {
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
 	rt.EmptyAnswer(cmd, func([]string) any { return recordsResult{} })
-	return cmd
+	return app.RecordListName(cmd, &name)
 }
 
 // storeRecord mirrors a mutation into the inventory, unless the zone is in

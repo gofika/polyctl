@@ -87,8 +87,7 @@ func argsError(c *cobra.Command, args []string, err error) error {
 }
 
 // nameFilterHint says that a list takes a name with --name, when c is one
-// that does: `dns list example.com www` is how the other dns commands take
-// it. "" for any other command.
+// that does. "" for any other command.
 func nameFilterHint(c *cobra.Command, arg string) string {
 	f := c.Flags().Lookup("name")
 	if c.Name() != "list" || f == nil || f.Hidden {

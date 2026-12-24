@@ -255,7 +255,7 @@ func TestBareGroupOnlyPrintsHelp(t *testing.T) {
 	if strings.Contains(stdout, "polyctl dns [flags]") || !strings.Contains(stdout, "polyctl dns [command]") {
 		t.Errorf("usage of a group:\n%s", stdout)
 	}
-	if _, stdout, _ = mainExit(fresh, "dns", "list", "--help"); !strings.Contains(stdout, "polyctl dns list <domain> [flags]") {
+	if _, stdout, _ = mainExit(fresh, "dns", "list", "--help"); !strings.Contains(stdout, "polyctl dns list <domain> [<name>] [flags]") {
 		t.Errorf("usage of a command lost its own line:\n%s", stdout)
 	}
 }

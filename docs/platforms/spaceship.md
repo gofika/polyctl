@@ -13,7 +13,7 @@ spaceship domain ns get <domain>  spaceship domain ns set <domain> <nameserver>.
 spaceship domain lock <domain>    spaceship domain unlock <domain>
 spaceship domain autorenew <domain> on|off
 spaceship domain check <name>...  # availability, price of the registration and of a renewal
-spaceship dns list <domain> [--type] [--name]
+spaceship dns list <domain> [<name>] [--type]
 spaceship dns add <domain> <name> <type> <value> [--ttl 3600] [--priority <n>]        # one more record; the others stay
 spaceship dns upsert <domain> <name> <type> <value>... [--ttl 3600] [--priority <n>]   # sets the whole name+type set
 spaceship dns delete <domain> (<name> [<type> [<value>]] | --id <zone|TYPE|name|value>) [--yes]

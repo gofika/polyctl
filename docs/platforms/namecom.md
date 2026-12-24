@@ -13,7 +13,7 @@ namecom domain ns get <domain>    namecom domain ns set <domain> <nameserver>...
 namecom domain lock <domain>      namecom domain unlock <domain>
 namecom domain autorenew <domain> on|off
 namecom domain check <name>...    # availability and price
-namecom dns list <domain> [--type] [--name]
+namecom dns list <domain> [<name>] [--type]
 namecom dns create <domain> <name> <type> <value> [--ttl 300] [--priority]
 namecom dns update <domain> (<name> [<type> [<value>]] | --id <record-id>) [--type] [--name] [--value] [--ttl] [--priority]
 namecom dns delete <domain> (<name> [<type> [<value>]] | --id <record-id>) [-y]

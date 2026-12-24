@@ -47,15 +47,10 @@ type dnsResult struct {
 	Records []platform.Record `json:"records" yaml:"records"`
 }
 
-// dnsName reads the --name flag in the zone of t as dns ensure does: "@"
-// is the apex, a name ending with a dot is absolute, other names are
-// relative to the zone. A name outside the zone is a usage error.
-func dnsName(t *app.Target, name string) (string, error) {
-	return dnsNameOf(t, name, "--name")
-}
-
-// dnsNameOf is dnsName for a name given as arg: the --name flag, or the
-// <name> of a positional record.
+// dnsNameOf reads the name given as arg (the --name flag, or the <name> of a
+// positional record) in the zone of t as dns ensure does: "@" is the apex, a
+// name ending with a dot is absolute, other names are relative to the zone.
+// A name outside the zone is a usage error.
 func dnsNameOf(t *app.Target, name, arg string) (string, error) {
 	fqdn, err := platform.ZoneName(t.Domain, name)
 	if err != nil {
@@ -115,7 +110,7 @@ Details: docs/commands.md#dns`,
 		Example: `  polyctl dns list example.com
 
   # only the A records of www
-  polyctl dns list example.com --name www --type A
+  polyctl dns list example.com www --type A
 
   # read from the platform again, as JSON
   polyctl dns list example.com --refresh -o json`,
@@ -134,20 +129,8 @@ Details: docs/commands.md#dns`,
 			if err != nil {
 				return err
 			}
-			if name != "" {
-				fqdn, err := dnsName(t, name)
-				if err != nil {
-					return err
-				}
-				recs = app.MatchRecords(recs, fqdn, typ, "")
-			} else if typ != "" {
-				var f []platform.Record
-				for _, r := range recs {
-					if strings.EqualFold(r.Type, typ) {
-						f = append(f, r)
-					}
-				}
-				recs = f
+			if recs, err = app.FilterRecords(recs, t.Domain, name, typ); err != nil {
+				return err
 			}
 			sort.SliceStable(recs, func(i, j int) bool {
 				if recs[i].Name != recs[j].Name {
@@ -156,6 +139,9 @@ Details: docs/commands.md#dns`,
 				return recs[i].Type < recs[j].Type
 			})
 			rt.Infof("zone %s %s%s", t.Domain, t.Via(), rt.CacheNote(cached))
+			if host := platform.NormalizeDomain(args[0]); name == "" && strings.HasSuffix(host, "."+t.Domain) {
+				rt.Infof("note: these are all the records of the zone; those of %s alone: polyctl dns list %s %s", host, t.Domain, platform.InputName(t.Domain, host))
+			}
 			rt.NoteUnserved(cmd.Context(), t)
 			return rt.Render(dnsResult{Target: t, Cached: cached, Records: recs}, func() output.Grid {
 				return recordGrid(recs, t.Platform)
@@ -165,7 +151,7 @@ Details: docs/commands.md#dns`,
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
 	rt.EmptyAnswer(cmd, func([]string) any { return dnsResult{} })
-	return cmd
+	return app.RecordListName(cmd, &name)
 }
 
 // newDNSAddCmd is `dns add`: always create one more record.

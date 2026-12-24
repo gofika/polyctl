@@ -613,7 +613,7 @@ what "record delete --id" takes.`,
 		Example: `  polyctl gcp dns record list example-zone
 
   # only the A records of www
-  polyctl gcp dns record list example-zone --name www --type A
+  polyctl gcp dns record list example-zone www --type A
 
   # read from Google Cloud again, as JSON
   polyctl gcp dns record list example-zone --refresh -o json`,
@@ -634,16 +634,8 @@ what "record delete --id" takes.`,
 			if err != nil {
 				return err
 			}
-			if name != "" {
-				recs = app.MatchRecords(recs, platform.FQDN(name, z.Name), typ, "")
-			} else if typ != "" {
-				var f []platform.Record
-				for _, r := range recs {
-					if strings.EqualFold(r.Type, typ) {
-						f = append(f, r)
-					}
-				}
-				recs = f
+			if recs, err = app.FilterRecords(recs, z.Name, name, typ); err != nil {
+				return err
 			}
 			sortRecords(recs)
 			place := z.at(profile)
@@ -654,7 +646,7 @@ what "record delete --id" takes.`,
 	cmd.Flags().StringVar(&typ, "type", "", "only records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only records of this name: relative (www), @ for the apex, or a full name")
 	rt.EmptyAnswer(cmd, func(args []string) any { return recordResult{Zone: zoneRef{Name: app.Arg(args, 0)}} })
-	return cmd
+	return app.RecordListName(cmd, &name)
 }
 
 func newRecordUpsertCmd(rt *app.Runtime) *cobra.Command {

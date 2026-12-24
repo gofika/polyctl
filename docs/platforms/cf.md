@@ -30,7 +30,7 @@ cf zone delete <zone|id> [-y] [--downgrade-enterprise]
 cf zone setting list <zone|id>
 cf zone setting get <zone|id> <setting>
 cf zone setting set <zone|id> <setting> <value> [--timeout 1m]
-cf dns list <zone> [--type] [--name]
+cf dns list <zone> [<name>] [--type]
 cf dns create <zone> <name> <type> <value> [--ttl 1] [--proxied[=false]] [--priority] [--comment]
 cf dns update <zone> (<name> [<type> [<value>]] | --id <record-id>) [--type] [--name] [--value] [--ttl] [--priority] [--proxied[=false]] [--comment]
 cf dns delete <zone> (<name> [<type> [<value>]] | --id <record-id>) [-y]

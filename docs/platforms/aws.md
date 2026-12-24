@@ -100,7 +100,7 @@ aws whoami                                        # account, ARN, user id
 aws account list [--refresh] | current            # the accounts of the login
 aws account enable [<aws-profile|account-id>...] | disable <aws-profile|account-id>...
 aws route53 zone list | zone get <zone-id|name>
-aws route53 record list <zone> [--type] [--name]
+aws route53 record list <zone> [<name>] [--type]
 aws route53 record upsert <zone> <name> <type> <value>... [--ttl 300] [--priority <n>] [--set-identifier <id>]
 aws route53 record delete <zone> [<name> [<type>]] [--set-identifier <id>] [--yes]   # deletes the whole record set
 aws route53domains list | get <domain> | ns get <domain> | ns set <domain> <nameserver>...

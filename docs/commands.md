@@ -28,7 +28,7 @@ The status line on stderr always names the login and the account of it that hold
 ## DNS
 
 ```text
-polyctl dns list   <domain> [--type A] [--name www]
+polyctl dns list   <domain> [<name>] [--type A]
 polyctl dns add    <domain> <name> <type> <value> [--ttl 300] [--priority 10] [--proxied[=false]]
 polyctl dns ensure <domain> <name> <type> <value>... [--ttl 300|auto] [--priority 10] [--proxied[=false]]
 polyctl dns ensure <domain> (-r <name:type:value[:ttl[:proxied]]>... | -f records.yaml) [--prune-duplicates]
@@ -51,7 +51,8 @@ polyctl dns delete example.com www A
 **Names and values**
 
 - `<domain>` may be the zone apex or any name under it: `www.example.com` resolves to the `example.com` zone.
-- `<name>` (and `--name` of `dns list`) is relative to the zone (`www`, `a.b`, `@` for the apex), a full name in the zone (`www.example.com`), or an absolute name ending with a dot (`www.example.com.`). A name outside the zone (`www.other.org`, `www.other.org.`) is exit code 2, never put inside the zone.
+- `dns list` shows the whole zone, or with a `<name>` the records of that name (`--name` is the same). `dns list www.example.com` shows the whole zone too, and a note names the command for that name alone.
+- `<name>` is relative to the zone (`www`, `a.b`, `@` for the apex), a full name in the zone (`www.example.com`), or an absolute name ending with a dot (`www.example.com.`). A name outside the zone (`www.other.org`, `www.other.org.`) is exit code 2, never put inside the zone.
 - `<type>` is case-insensitive.
 - Each `<value>` is one argument: quote one that contains spaces (`"v=spf1 -all"`, `"10 mail.example.com"`). A value that starts with `-` goes after `--`: `polyctl dns ensure example.com note TXT -- -text`.
 - A record's data is its **value** everywhere: the `<value>` argument, the `VALUE` column and the `value` field of `-o json` / `-o yaml`. What one command prints can be passed to another.

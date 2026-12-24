@@ -210,7 +210,7 @@ func TestCommandTree(t *testing.T) {
 		"domain unlock":    "unlock <domain>",
 		"domain autorenew": "autorenew <domain> on|off",
 		"domain check":     "check <name>...",
-		"dns list":         "list <domain>",
+		"dns list":         "list <domain> [<name>]",
 		"dns add":          "add <domain> <name> <type> <value>",
 		"dns upsert":       "upsert <domain> <name> <type> <value>...",
 		"dns delete":       "delete <domain> [<name> [<type> [<value>]]]",

@@ -90,7 +90,7 @@ A login made with the aliyun CLI (`--set method=aliyun_profile`) works on **ever
 ```text
 aliyun whoami                                     # account, ARN, identity type
 aliyun dns domain list
-aliyun dns record list <domain> [--type] [--name]
+aliyun dns record list <domain> [<name>] [--type]
 aliyun dns record create <domain> <name> <type> <value> [--ttl 600] [--priority] [--line default|telecom|unicom|mobile|oversea]
 aliyun dns record update <domain> (<name> [<type> [<value>]] [--current-line <line>] | --id <record-id>) [--name] [--type] [--value] [--ttl] [--priority] [--line]
 aliyun dns record delete <domain> (<name> [<type> [<value>]] [--line <line>] | --id <record-id>) [-y]

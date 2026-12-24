@@ -266,7 +266,7 @@ status and id of each.`,
 		Example: `  polyctl aliyun dns record list example.com
 
   # only the A records of www
-  polyctl aliyun dns record list example.com --name www --type A
+  polyctl aliyun dns record list example.com www --type A
 
   # read from Alibaba Cloud again, as JSON
   polyctl aliyun dns record list example.com --refresh -o json`,
@@ -307,16 +307,8 @@ status and id of each.`,
 				}
 				recs = append(recs, rec)
 			}
-			if name != "" {
-				recs = app.MatchRecords(recs, platform.FQDN(name, zone), typ, "")
-			} else if typ != "" {
-				var f []platform.Record
-				for _, r := range recs {
-					if strings.EqualFold(r.Type, typ) {
-						f = append(f, r)
-					}
-				}
-				recs = f
+			if recs, err = app.FilterRecords(recs, zone, name, typ); err != nil {
+				return err
 			}
 			sort.SliceStable(recs, func(i, j int) bool {
 				if recs[i].Name != recs[j].Name {
@@ -334,7 +326,7 @@ status and id of each.`,
 	cmd.Flags().StringVar(&typ, "type", "", "only the records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only the records of this name: relative (www), @ or a full name")
 	rt.EmptyAnswer(cmd, func(args []string) any { return recordList{Zone: app.Arg(args, 0)} })
-	return cmd
+	return app.RecordListName(cmd, &name)
 }
 
 // upsertRecord mirrors a mutated record into the inventory.

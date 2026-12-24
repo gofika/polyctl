@@ -79,7 +79,7 @@ func (c *commands) dnsListCmd() *cobra.Command {
 		Example: c.text(`  polyctl {id} dns list example.com
 
   # only the A records of www
-  polyctl {id} dns list example.com --name www --type A
+  polyctl {id} dns list example.com www --type A
 
   # read from {name} again, as JSON
   polyctl {id} dns list example.com --refresh -o json`),
@@ -117,10 +117,8 @@ func (c *commands) dnsListCmd() *cobra.Command {
 				}
 				recs = append(recs, rec)
 			}
-			if name != "" {
-				recs = app.MatchRecords(recs, platform.FQDN(name, zone), typ, "")
-			} else if typ != "" {
-				recs = slices.DeleteFunc(recs, func(r platform.Record) bool { return !strings.EqualFold(r.Type, typ) })
+			if recs, err = app.FilterRecords(recs, zone, name, typ); err != nil {
+				return err
 			}
 			slices.SortStableFunc(recs, func(a, b platform.Record) int {
 				return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Type, b.Type), strings.Compare(a.Value, b.Value))
@@ -133,7 +131,7 @@ func (c *commands) dnsListCmd() *cobra.Command {
 	cmd.Flags().StringVar(&typ, "type", "", "only list records of this type")
 	cmd.Flags().StringVar(&name, "name", "", "only list records of this name: www, @ for the apex, or a full name")
 	c.rt.EmptyAnswer(cmd, func(args []string) any { return dnsResult{Zone: app.Arg(args, 0)} })
-	return cmd
+	return app.RecordListName(cmd, &name)
 }
 
 // buildRecord is the record of name in zone with the checked value v.

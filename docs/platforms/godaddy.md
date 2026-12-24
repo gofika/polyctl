@@ -13,7 +13,7 @@ godaddy domain ns get <domain>    godaddy domain ns set <domain> <nameserver>...
 godaddy domain lock <domain>      godaddy domain unlock <domain>
 godaddy domain autorenew <domain> on|off
 godaddy domain check <name>...    # availability and price
-godaddy dns list <domain> [--type] [--name]
+godaddy dns list <domain> [<name>] [--type]
 godaddy dns add <domain> <name> <type> <value> [--ttl 600] [--priority <n>]        # one more record; the others stay
 godaddy dns upsert <domain> <name> <type> <value>... [--ttl 600] [--priority <n>]   # sets the whole name+type set
 godaddy dns delete <domain> (<name> [<type> [<value>]] | --id <zone|TYPE|name|value>) [--yes]
