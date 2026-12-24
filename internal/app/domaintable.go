@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/gofika/polyctl/internal/output"
@@ -28,7 +29,7 @@ func DomainKV(d *platform.Domain) output.Grid {
 	pairs := []string{
 		"DOMAIN", d.Name,
 		"STATUS", d.Status,
-		"EXPIRES", d.ExpiresAt,
+		"EXPIRES", expiry(d.ExpiresAt, time.Now()),
 		"AUTORENEW", output.Str(d.AutoRenew),
 		"LOCKED", output.Str(d.Locked),
 		"PRIVACY", output.Str(d.Privacy),
@@ -36,7 +37,7 @@ func DomainKV(d *platform.Domain) output.Grid {
 	}
 	for _, k := range slices.Sorted(maps.Keys(d.Extra)) {
 		if v := output.Str(d.Extra[k]); v != "" {
-			pairs = append(pairs, extraLabel(k), v)
+			pairs = append(pairs, extraLabel(k), readableTime(v))
 		}
 	}
 	return output.KV(pairs...)
@@ -56,6 +57,41 @@ func extraLabel(key string) string {
 		b.WriteRune(unicode.ToUpper(r))
 	}
 	return b.String()
+}
+
+// readableTime is a time written as a registrar writes one
+// (2030-01-02T03:04:05Z) as a person reads it, "2030-01-02 03:04 UTC". Any
+// other text stays as it is.
+func readableTime(s string) string {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return s
+	}
+	return t.UTC().Format("2006-01-02 15:04") + " UTC"
+}
+
+// expiry is readableTime of the day a domain expires, with the days left:
+// "2030-01-02 03:04 UTC (in 15 days)". Alibaba Cloud writes the time
+// without its zone (2030-01-02 03:04:05): it is counted as UTC and shown as
+// it is.
+func expiry(s string, now time.Time) string {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		if t, err = time.Parse(time.DateTime, s); err != nil {
+			return s
+		}
+	}
+	const day = 24 * time.Hour
+	left := ""
+	switch d := t.Sub(now); {
+	case d < 0:
+		left = "expired"
+	case d < day:
+		left = "in less than a day"
+	default:
+		left = "in " + output.Count(int(d/day), "day", "days")
+	}
+	return readableTime(s) + " (" + left + ")"
 }
 
 // DateOf is the date of a time written as a registrar writes one, "" for
