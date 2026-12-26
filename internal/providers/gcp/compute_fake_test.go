@@ -49,13 +49,20 @@ type fakeCompute struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu           sync.Mutex
-	instances    map[string]*compute.Instance // project/zone/name
-	addresses    map[string]*compute.Address  // project/region/name
-	disks        map[string]*compute.Disk     // project/zone/name
-	snapshots    map[string]*compute.Snapshot // project/name
-	images       map[string][]*compute.Image  // image project
-	machineTypes map[string]bool              // zone/type
+	mu        sync.Mutex
+	instances map[string]*compute.Instance // project/zone/name
+	addresses map[string]*compute.Address  // project/region/name
+	disks     map[string]*compute.Disk     // project/zone/name
+	snapshots map[string]*compute.Snapshot // project/name
+	// schedules are the resource policies, project/region/name; patches
+	// the bodies of the PATCH requests that changed one; storagePolicy is
+	// the storage location policy of the snapshot settings ("" when they
+	// cannot be read).
+	schedules     map[string]*compute.ResourcePolicy
+	patches       []map[string]any
+	storagePolicy string
+	images        map[string][]*compute.Image // image project
+	machineTypes  map[string]bool             // zone/type
 	// machineArch is the Architecture the fake reports for a machine type
 	// name (none by default, as the API leaves it out for some types).
 	machineArch map[string]string
@@ -151,7 +158,7 @@ type fakeCompute struct {
 func newFakeCompute(t *testing.T) *fakeCompute {
 	f := &fakeCompute{t: t,
 		instances: map[string]*compute.Instance{}, addresses: map[string]*compute.Address{}, disks: map[string]*compute.Disk{},
-		snapshots: map[string]*compute.Snapshot{}, images: map[string][]*compute.Image{}, machineTypes: map[string]bool{}, machineArch: map[string]string{}, machineDeprecated: map[string]string{}, networks: map[string]*compute.Network{},
+		snapshots: map[string]*compute.Snapshot{}, schedules: map[string]*compute.ResourcePolicy{}, storagePolicy: "NEAREST_MULTI_REGION", images: map[string][]*compute.Image{}, machineTypes: map[string]bool{}, machineArch: map[string]string{}, machineDeprecated: map[string]string{}, networks: map[string]*compute.Network{},
 		subnets: map[string][]*compute.Subnetwork{}, projectMeta: map[string]*compute.Metadata{}, ops: map[string]*compute.Operation{},
 		firewalls: map[string]*compute.Firewall{}, busy: map[string]string{},
 		fail: map[string]fakeErr{}, opFail: map[string]compute.OperationErrorErrors{}, opFailOnce: map[string]compute.OperationErrorErrors{}, stuck: map[string]string{}, late: map[string]func(){},
@@ -209,14 +216,14 @@ func (f *fakeCompute) writes() []string {
 	defer f.mu.Unlock()
 	var out []string
 	for _, c := range f.calls {
-		patch := strings.HasPrefix(c, "PATCH ") && strings.Contains(c, "/instances/")
+		patch := strings.HasPrefix(c, "PATCH ") && (strings.Contains(c, "/instances/") || strings.Contains(c, "/resourcePolicies/"))
 		if (strings.HasPrefix(c, "POST ") || strings.HasPrefix(c, "DELETE ") || strings.HasPrefix(c, "PUT ") || patch) && !strings.Contains(c, "/wait") && !strings.Contains(c, "/token") {
 			method, path, _ := strings.Cut(c, " ")
 			path, _, _ = strings.Cut(path, "?")
 			parts := strings.Split(strings.Trim(path, "/"), "/")
 			tail := path
 			for i, p := range parts {
-				if p == "instances" || p == "addresses" || p == "disks" || p == "snapshots" {
+				if p == "instances" || p == "addresses" || p == "disks" || p == "snapshots" || p == "resourcePolicies" {
 					tail = strings.Join(parts[i:], "/")
 					break
 				}
@@ -652,6 +659,16 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 		f.handleAggregatedDisks(w, project)
 	case len(rest) >= 2 && rest[0] == "global" && rest[1] == "snapshots":
 		f.handleSnapshots(w, r, project, rest[2:])
+	case len(rest) >= 3 && rest[0] == "regions" && rest[2] == "resourcePolicies":
+		f.handlePolicies(w, r, project, rest[1], rest[3:])
+	case len(rest) == 2 && rest[0] == "aggregated" && rest[1] == "resourcePolicies":
+		f.handleAggregatedPolicies(w, project)
+	case len(rest) == 2 && rest[0] == "global" && rest[1] == "snapshotSettings":
+		if f.storagePolicy == "" {
+			apiError(w, fakeErr{403, "forbidden", "Required 'compute.snapshotSettings.get' permission"})
+			return
+		}
+		writeJSONStatus(w, 200, &compute.SnapshotSettings{StorageLocation: &compute.SnapshotSettingsStorageLocationSettings{Policy: f.storagePolicy}})
 	case len(rest) >= 3 && rest[0] == "zones" && rest[2] == "instances":
 		f.handleInstances(w, r, project, rest[1], rest[3:])
 	case len(rest) >= 3 && rest[0] == "regions" && rest[2] == "addresses":

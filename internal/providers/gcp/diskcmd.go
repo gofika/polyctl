@@ -121,7 +121,7 @@ attached to.`,
 
 // diskGrid is the table of disk list.
 func diskGrid(rows []diskView, said []string) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", headerProject, headerZone, "SIZE", "TYPE", "STATUS", "SYSTEM", "IMAGE", "USED-BY", "BOOT", "AUTO-DELETE"},
+	g := output.Grid{Headers: []string{"NAME", headerProject, headerZone, "SIZE", "TYPE", "STATUS", "SCHEDULE", "SYSTEM", "IMAGE", "USED-BY", "BOOT", "AUTO-DELETE"},
 		Empty: "no disks", Context: []string{headerProject, headerZone}, Said: said,
 		Optional: []string{"SYSTEM", "IMAGE", "USED-BY", "BOOT", "AUTO-DELETE"}}
 	for _, v := range rows {
@@ -132,7 +132,7 @@ func diskGrid(rows []diskView, said []string) output.Grid {
 			auto = append(auto, yesNo(a.AutoDelete))
 		}
 		g.Rows = append(g.Rows, []string{v.Name, v.Project, v.Zone, strconv.FormatInt(v.SizeGB, 10) + "GB", v.Type, v.Status,
-			dash(v.System), dash(lastSegment(v.SourceImage)), dash(strings.Join(users, ",")), dash(strings.Join(boot, ",")), dash(strings.Join(auto, ","))})
+			orNone(strings.Join(v.SnapshotSchedules, ",")), dash(v.System), dash(lastSegment(v.SourceImage)), dash(strings.Join(users, ",")), dash(strings.Join(boot, ",")), dash(strings.Join(auto, ","))})
 	}
 	return g
 }
@@ -181,7 +181,8 @@ func diskDetailGrid(v diskView) output.Grid {
 	g := output.KV("name", v.Name, "id", v.ID, "project", v.Project, "zone", v.Zone, "size", strconv.FormatInt(v.SizeGB, 10)+"GB",
 		"type", v.Type, "status", v.Status, "system", v.System, "source image", v.SourceImage, "source snapshot", v.SourceSnapshot,
 		"licenses", strings.Join(v.Licenses, ", "), "architecture", v.Architecture, "guest os features", strings.Join(v.GuestOSFeatures, ", "),
-		"created", v.CreationTimestamp, "last attached", v.LastAttachTimestamp, "last detached", v.LastDetachTimestamp)
+		"created", v.CreationTimestamp, "last attached", v.LastAttachTimestamp, "last detached", v.LastDetachTimestamp,
+		"snapshot schedules", orNone(strings.Join(v.SnapshotSchedules, ", ")))
 	if len(v.Labels) > 0 {
 		keys := make([]string, 0, len(v.Labels))
 		for k := range v.Labels {

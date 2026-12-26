@@ -181,6 +181,8 @@ func (f *fakeCompute) handleDisks(w http.ResponseWriter, r *http.Request, projec
 		return
 	}
 	switch rest[1] {
+	case "addResourcePolicies", "removeResourcePolicies":
+		f.handleDiskPolicies(w, r, project, zone, d, rest[1])
 	case "setLabels":
 		var body compute.ZoneSetLabelsRequest
 		_ = json.NewDecoder(r.Body).Decode(&body)

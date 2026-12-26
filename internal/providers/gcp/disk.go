@@ -51,11 +51,14 @@ type diskView struct {
 	Labels          map[string]string `json:"labels,omitempty" yaml:"labels,omitempty"`
 	// Users are the instances the disk is attached to; Attachments say how,
 	// once their instances are read.
-	Users               []string         `json:"users" yaml:"users"`
-	Attachments         []diskAttachment `json:"attachments" yaml:"attachments"`
-	CreationTimestamp   string           `json:"creation_timestamp,omitempty" yaml:"creation_timestamp,omitempty"`
-	LastAttachTimestamp string           `json:"last_attach_timestamp,omitempty" yaml:"last_attach_timestamp,omitempty"`
-	LastDetachTimestamp string           `json:"last_detach_timestamp,omitempty" yaml:"last_detach_timestamp,omitempty"`
+	Users       []string         `json:"users" yaml:"users"`
+	Attachments []diskAttachment `json:"attachments" yaml:"attachments"`
+	// SnapshotSchedules are the names of the snapshot schedules the disk
+	// has: none means no snapshots of it are taken on a schedule.
+	SnapshotSchedules   []string `json:"snapshot_schedules" yaml:"snapshot_schedules"`
+	CreationTimestamp   string   `json:"creation_timestamp,omitempty" yaml:"creation_timestamp,omitempty"`
+	LastAttachTimestamp string   `json:"last_attach_timestamp,omitempty" yaml:"last_attach_timestamp,omitempty"`
+	LastDetachTimestamp string   `json:"last_detach_timestamp,omitempty" yaml:"last_detach_timestamp,omitempty"`
 }
 
 // diskFromAPI flattens a disk; Profile, Project and Attachments are the
@@ -64,7 +67,7 @@ func diskFromAPI(d *compute.Disk) diskView {
 	v := diskView{Name: d.Name, ID: strconv.FormatUint(d.Id, 10), Zone: lastSegment(d.Zone), SizeGB: d.SizeGb, Type: lastSegment(d.Type),
 		Status: d.Status, System: diskSystem(d.Licenses, d.GuestOsFeatures, d.SourceImage), SourceImage: imagePath(d.SourceImage),
 		SourceSnapshot: lastSegment(d.SourceSnapshot), Licenses: []string{}, Architecture: d.Architecture, GuestOSFeatures: []string{},
-		Labels: d.Labels, Users: []string{}, Attachments: []diskAttachment{}, CreationTimestamp: d.CreationTimestamp,
+		Labels: d.Labels, Users: []string{}, Attachments: []diskAttachment{}, SnapshotSchedules: schedulesOf(d), CreationTimestamp: d.CreationTimestamp,
 		LastAttachTimestamp: d.LastAttachTimestamp, LastDetachTimestamp: d.LastDetachTimestamp}
 	for _, l := range d.Licenses {
 		v.Licenses = append(v.Licenses, lastSegment(l))

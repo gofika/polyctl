@@ -487,7 +487,7 @@ An empty cell: polyctl has no commands for that resource there.
 | Firewalls | security groups | firewall rules | security groups | | |
 | Load balancers | ELB v2 | Cloud Load Balancing | ALB | | |
 | Certificates in the cloud | ACM | load balancer certificates | CAS | | |
-| Disks and snapshots | EBS | Persistent Disk | | | |
+| Disks and snapshots | EBS | Persistent Disk, snapshot schedules | | | |
 | Fixed IP addresses | | static addresses | EIP | | |
 | Databases | RDS | Cloud SQL (view, backups, protection, restore drill) | | | |
 | CDN | CloudFront | | | cache, redirects, SSL mode, R2 domains | |

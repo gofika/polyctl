@@ -62,9 +62,9 @@ func TestDiskList(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := h.stdout.String()
-	if !strings.Contains(out, "NAME           SIZE   TYPE         STATUS  SYSTEM   IMAGE                             USED-BY   BOOT  AUTO-DELETE") ||
-		!strings.Contains(out, "app-prod-boot  120GB  pd-balanced  READY   windows  windows-server-2022-dc-v20240101  app-prod  yes   yes") ||
-		!strings.Contains(out, "app-prod-disk  200GB  pd-ssd       READY   -        -                                 app-prod  no    no") || strings.Contains(out, "spare") {
+	if !strings.Contains(out, "NAME           SIZE   TYPE         STATUS  SCHEDULE  SYSTEM   IMAGE                             USED-BY   BOOT  AUTO-DELETE") ||
+		!strings.Contains(out, "app-prod-boot  120GB  pd-balanced  READY   none      windows  windows-server-2022-dc-v20240101  app-prod  yes   yes") ||
+		!strings.Contains(out, "app-prod-disk  200GB  pd-ssd       READY   none      -        -                                 app-prod  no    no") || strings.Contains(out, "spare") {
 		t.Errorf("table:\n%s", out)
 	}
 	if !strings.Contains(h.stderr.String(), "2 disks via gcp/lab, project proj, zone us-central1-a") {
@@ -279,7 +279,7 @@ func TestDiskViewJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{`"licenses":[]`, `"users":[]`, `"attachments":[]`, `"guest_os_features":[]`, `"system":""`} {
+	for _, f := range []string{`"licenses":[]`, `"users":[]`, `"attachments":[]`, `"snapshot_schedules":[]`, `"guest_os_features":[]`, `"system":""`} {
 		if !strings.Contains(string(b), f) {
 			t.Errorf("%s lacks %s", b, f)
 		}

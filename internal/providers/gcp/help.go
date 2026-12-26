@@ -33,6 +33,7 @@ const (
 	docComponents       = "components"
 	docDisks            = "disks-and-snapshots"
 	docSnapshots        = "snapshots"
+	docSchedules        = "snapshot-schedules"
 	docAttach           = "attach-disk-detach-disk"
 	docMetadata         = "metadata"
 	docSerial           = "serial-output"

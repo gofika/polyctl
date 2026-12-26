@@ -1,6 +1,6 @@
 # GCP
 
-Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks and snapshots, firewall rules, networks, SSL certificates and load balancers, and Cloud SQL instances with their backups.
+Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks, snapshots and snapshot schedules, firewall rules, networks, SSL certificates and load balancers, and Cloud SQL instances with their backups.
 
 - [Login and permissions](#login-and-permissions)
 - [Projects](#projects)
@@ -170,6 +170,11 @@ gcp compute disk delete <disk> [--zone <z>] [--yes]
 gcp compute snapshot list [--disk <disk>] [--zone <z>]
 gcp compute snapshot create [<snapshot>] --disk <disk> [--zone <z>] [--description <text>] [--wait] [--timeout 30m]
 gcp compute snapshot delete <snapshot> [--yes]
+gcp compute snapshot-schedule list [--region <r>] | get <schedule> [--region <r>]
+gcp compute snapshot-schedule create <name> (--region <r> | --disk <disk>... [--zone <z>]) --start-time <HH:00> --retention-days <n> [--every day|<n>h|<days>] [--on-disk-delete keep|apply-retention] [--storage-location <location>] [--description <text>] [--yes]
+gcp compute snapshot-schedule update <schedule> [--region <r>] [--retention-days <n>] [--on-disk-delete keep|apply-retention] [--every day|<n>h|<days>] [--start-time <HH:00>] [--yes]
+gcp compute snapshot-schedule delete <schedule> [--region <r>] [--yes]
+gcp compute snapshot-schedule attach|detach <schedule> <disk>... [--region <r>] [--zone <z>] [--yes]
 
 gcp compute firewall list [--network <n>] | get <name>
 gcp compute firewall create <name> --allow <proto[:ports]>... (--source-range <cidr>... | --direction egress --destination-range <cidr>...) [...]
@@ -537,10 +542,10 @@ polyctl gcp compute disk create data-2 --zone asia-east2-b --size 200 --type pd-
 polyctl gcp compute disk delete app-prod-disk --yes
 ```
 
-- `list` shows the disks of every enabled project, in every zone or in the zone of `--zone`: `SIZE`, `TYPE`, `STATUS`, `SYSTEM`, `IMAGE` (the source image), `USED-BY` (the instances the disk is attached to) and, for each of them, `BOOT` (it is the boot disk) and `AUTO-DELETE` (it is deleted with the instance). A zone the API cannot reach is a warning that names it; the other zones are listed.
+- `list` shows the disks of every enabled project, in every zone or in the zone of `--zone`: `SIZE`, `TYPE`, `STATUS`, `SCHEDULE` (the [snapshot schedules](#snapshot-schedules) of the disk, `none` for a disk without one), `SYSTEM`, `IMAGE` (the source image), `USED-BY` (the instances the disk is attached to) and, for each of them, `BOOT` (it is the boot disk) and `AUTO-DELETE` (it is deleted with the instance). A zone the API cannot reach is a warning that names it; the other zones are listed.
 - `SYSTEM` is `windows` for a disk with a Windows license, else the `--os` name of the image project of its licenses or of its source image (`debian`, `ubuntu`, ...), else empty.
-- JSON and YAML: a list of `{"profile", "project", "zone", "name", "id", "size_gb", "type", "status", "system", "source_image", "source_snapshot", "licenses", "architecture", "guest_os_features", "labels", "users", "attachments", "creation_timestamp", "last_attach_timestamp", "last_detach_timestamp"}`; each attachment is `{"instance", "boot", "auto_delete", "device_name", "mode"}`. `get` prints one such object.
-- `get <disk>` adds the licenses, the guest OS features (`UEFI_COMPATIBLE`, ...), the labels and how each instance holds the disk (boot or not, auto-delete, device name, read-write or read-only).
+- JSON and YAML: a list of `{"profile", "project", "zone", "name", "id", "size_gb", "type", "status", "system", "source_image", "source_snapshot", "licenses", "architecture", "guest_os_features", "labels", "users", "attachments", "snapshot_schedules", "creation_timestamp", "last_attach_timestamp", "last_detach_timestamp"}`; each attachment is `{"instance", "boot", "auto_delete", "device_name", "mode"}`. `get` prints one such object.
+- `get <disk>` adds the licenses, the guest OS features (`UEFI_COMPATIBLE`, ...), the labels, the snapshot schedules and how each instance holds the disk (boot or not, auto-delete, device name, read-write or read-only).
 - **Finding a disk.** `get` and `delete` take the name and find the disk in every zone of every enabled project of every selected account. `--zone` pins the zone and `--project` the project. One name in several places is a pick on a terminal and exit code 5 otherwise, the error naming `--zone`, `--project` or `--profile`; none is exit code 4 (0 for `get`), naming where it was searched. Without `<disk>` a terminal lists the disks.
 - `create <name>` makes a disk in `--zone`, in the project of `--project`, else in the only enabled project (several: a list on a terminal, exit code 5 in scripts). The disk holds one of:
   - `--os` (and `--os-version`): the latest public image of that system, picked as [instance create](#create) picks it, for `--arch` (`x86_64` unless given; `arm64` for an Arm instance);
@@ -564,6 +569,29 @@ polyctl gcp compute snapshot delete app-prod-boot-20261218-030405 --yes
 - `list` shows the snapshots of every enabled project, newest first: `DISK` (the disk it is of), `SIZE` (the size of that disk), `STORED` (what the snapshot stores, and is billed for), `STATUS`, `SYSTEM` (as for disks), `CREATED` and `LOCATION`. `--disk` keeps the snapshots of the disks of that name, a disk deleted since included, and `--zone` those of the disks of that zone. JSON and YAML: a list of `{"profile", "project", "name", "id", "disk", "disk_zone", "disk_size_gb", "storage_bytes", "status", "storage_locations", "system", "licenses", "labels", "creation_timestamp"}`.
 - `delete <snapshot>` finds the snapshot by name in every enabled project (several: a pick on a terminal, exit code 5 otherwise, naming `--project` or `--profile`; none: exit code 4). It shows the disk the snapshot is of, with a warning when that disk no longer exists (the snapshot may be the last copy of its data), and asks for confirmation (`--yes` in scripts). Disks made from the snapshot are kept. A snapshot that is being deleted already is `unchanged`.
 - IAM: `compute.snapshots.list`, `compute.snapshots.get`, `compute.snapshots.create`, `compute.snapshots.delete` and `compute.disks.createSnapshot`, in `roles/compute.storageAdmin` and `roles/compute.instanceAdmin.v1`.
+
+### Snapshot schedules
+
+```sh
+polyctl gcp compute snapshot-schedule list
+polyctl gcp compute snapshot-schedule create daily-30d --disk data-1 --disk data-2 --start-time 18:00 --retention-days 30
+polyctl gcp compute snapshot-schedule update daily-30d --retention-days 60
+polyctl gcp compute snapshot-schedule attach daily-30d data-3
+polyctl gcp compute snapshot-schedule detach daily-14d data-1 data-2
+polyctl gcp compute snapshot-schedule delete daily-14d
+```
+
+- A snapshot schedule takes a snapshot of each disk it is on, every hour, day or week, and deletes it after a number of days. It belongs to a region and goes on the disks of that region, in its own project; a disk can have ten schedules, and a schedule can be on 1000 disks. Schedules are read live, like disks. [`disk list`](#disks-and-snapshots) shows the schedules of each disk, and `none` for a disk without one.
+- `list` shows the schedules of every enabled project, in every region or in that of `--region`: `EVERY` (`day`, a number of hours such as `6h`, or days of the week such as `mon,thu`), `START-UTC` (the hour of the day, in UTC, the snapshots start in; one hour for each day of a weekly schedule whose days differ), `KEEP` (the days a snapshot is kept, `no limit` without a retention), `ON-DISK-DELETE` (`keep`: the snapshots of a deleted disk stay until you delete them; `apply-retention`: they are still deleted after the retention), `LOCATION` (the storage location the schedule names, else `default` with what the snapshot settings of the project say: `nearest multi-region`, `region of the disk` or a location) and `DISKS` (the disks it is on, `none` for a schedule on no disk). The other kinds of resource policy of a region are not listed.
+- JSON and YAML: a list of `{"profile", "project", "region", "name", "status", "frequency", "every_hours", "start_time", "days", "retention_days", "on_disk_delete", "storage_locations", "storage_default", "guest_flush", "snapshot_labels", "disks", "description", "creation_timestamp"}`. `frequency` is `hourly`, `daily` or `weekly`; `every_hours` is there for an hourly schedule; `days` are the `{"day", "start_time"}` of a weekly one, and `start_time` is then the hour they share, or empty. `retention_days` 0 means no limit. `storage_default` is `nearest-multi-region`, `local-region` or a location: it is there when the schedule names no location and the snapshot settings could be read. Each of `disks` is `{"name", "zone"}`. `get` prints one such object.
+- **Finding a schedule.** `get`, `update`, `delete`, `attach` and `detach` take the name and find the schedule in every region of every enabled project of every selected account; `--region` pins the region and `--project` the project. One name in several places is a pick on a terminal and exit code 5 otherwise; none is exit code 4. Without `<schedule>` a terminal lists the schedules.
+- `create <name>` needs `--start-time` (an hour of the day in UTC, on the hour, such as `18:00`; the snapshots start within that hour) and `--retention-days`. `--every` is `day` unless given: `<n>h` for every 1 to 23 hours, or days of the week (`mon,thu`), all at `--start-time`. With `--on-disk-delete apply-retention` the snapshots of a deleted disk are still deleted after the retention; without it they stay until you delete them. `--storage-location` names a region or a multi-region; without it the snapshot settings of the project say. A resource policy of that name in the region is exit code 1.
+- **Where it goes.** `--disk <disk>`, which may be repeated, puts the new schedule on those disks, found as `disk get` finds them (`--zone` pins their zone), and takes their project and region; disks of two projects or regions are exit code 2. The schedule and the disks are shown, with a note for a disk that keeps another schedule, and you confirm (`--yes` in scripts). Without `--disk` the schedule goes to `--region`, in the project of `--project`, else in the only enabled project, and nothing is asked: it takes snapshots once `attach` puts it on a disk. On a terminal a missing region, name, start time or retention is asked for.
+- `update <schedule>` changes `--retention-days`, `--on-disk-delete`, `--every` and `--start-time`; what is left out stays. The change holds for every disk the schedule is on, which are shown before the question, and for the snapshots taken from then on: the ones taken before keep the retention they were taken with. To keep the snapshots of some disks longer, create another schedule and put it on them. What is that way already is `unchanged` and asks nothing. Without a flag, a terminal lists what can be changed. A weekly schedule whose days start at different hours needs `--start-time` with `--every`, and `--on-disk-delete apply-retention` needs a retention.
+- `attach <schedule> <disk>...` puts the schedule on disks of its project and region, and `detach` takes it off; `--zone` tells two disks of one name in the region apart. A disk of another region is exit code 1, naming `create --disk`. A disk that has the schedule already (`attach`) or does not have it (`detach`) is `unchanged`. `attach` notes the other schedules a disk keeps; `detach` warns of a disk that is left without any. After a `detach` the snapshots the schedule took are kept and deleted after its retention as before, but for the newest one, which stays until the disk has a newer snapshot. Both ask for confirmation (`--yes` in scripts). On a terminal, without `<disk>`, `attach` offers the disks of the region without the schedule and `detach` the disks it is on.
+- `delete <schedule>` refuses a schedule that is on a disk (exit code 1, naming the `detach` that takes it off), and asks for confirmation (`--yes` in scripts). The snapshots it took are kept, and are no longer deleted after its retention.
+- `create`, `update`, `delete`, `attach` and `detach` take `--dry-run`, which shows what would change and asks nothing.
+- IAM: `compute.resourcePolicies.list`, `.get`, `.create`, `.update`, `.delete` and `.use`, `compute.disks.addResourcePolicies`, `compute.disks.removeResourcePolicies` and `compute.disks.list`, all in `roles/compute.instanceAdmin.v1`; `compute.snapshotSettings.get` shows what the default storage location is, and without it `LOCATION` says `default` alone.
 
 ## Firewall rules
 
