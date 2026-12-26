@@ -601,6 +601,12 @@ func TestSQLFlagMemory(t *testing.T) {
 	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=8GB"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "Google documents about 20% to 52% of the memory, 1.5GB to 3.9GB") {
 		t.Errorf("more than the memory = %v", err)
 	}
+	// An amount too little for the unit the range is written in is as the
+	// flag has it anywhere: no "(0GB)".
+	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=5MB"); err != nil ||
+		!strings.Contains(h.stderr.String(), "warning: innodb_buffer_pool_size=5242880B (5MB) is below the 1.5GB that Google documents as the least for it with the 7.5GB of memory of the instance (about 20%)") {
+		t.Errorf("far below its share = %v\n%s", err, h.stderr.String())
+	}
 	h.sqlOf("db-1").Settings.Tier = "db-g1-small"
 	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=512MB"); exitClass(err) != "usage" ||
 		!strings.Contains(err.Error(), "<name>=<value>: Cloud SQL takes innodb_buffer_pool_size on instances with 3.75GB of memory or more only, and Cloud SQL instance db-1 has 1.7GB") {

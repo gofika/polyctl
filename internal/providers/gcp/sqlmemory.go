@@ -283,7 +283,8 @@ func (a sqlMemoryAsk) outside(memory string) string {
 // isBeside writes the flag with its value for a sentence that has the end
 // n of a range in it: the amount is in the unit that end is written in,
 // with as many decimals as tell the two apart, "(1.46GB)" beside "1.5GB"
-// and "(2355MB)" beside "2300MB".
+// and "(2355MB)" beside "2300MB". An amount that is too little for that
+// unit is as the flag has it anywhere: "(5MB)".
 func (a sqlMemoryAsk) isBeside(b sqlBounds, n int64) string {
 	per, word, decimals, end := 1.0, "GB", 1, b.gb(n)
 	if !b.wholeGB() {
@@ -292,7 +293,11 @@ func (a sqlMemoryAsk) isBeside(b sqlBounds, n int64) string {
 	amount := ""
 	for ; amount == ""; decimals++ {
 		scale := math.Pow(10, float64(decimals))
-		if v := math.Round(a.gb*per*scale) / scale; v != end || decimals >= 4 {
+		switch v := math.Round(a.gb*per*scale) / scale; {
+		case v == 0:
+			// Too little to be written in that unit.
+			return a.is()
+		case v != end || decimals >= 4:
 			amount = strconv.FormatFloat(v, 'f', -1, 64) + word
 		}
 	}
