@@ -854,12 +854,12 @@ func TestSQLFlagDecimalTime(t *testing.T) {
 		t.Errorf("list = %+v", list)
 	}
 	err := h.run("sql", "flag", "set", "db-1", "long_query_time=soon", "--yes")
-	if exitClass(err) != "usage" || !strings.Contains(err.Error(), "long_query_time=soon: the flag takes a number of seconds, or a time such as 30s or 10m") {
+	if exitClass(err) != "usage" || !strings.Contains(err.Error(), "long_query_time=soon: the flag takes a number of seconds (Cloud SQL lists no range), or a time such as 30s or 10m") {
 		t.Errorf("no number = %v", err)
 	}
 	// One without a unit takes no time.
 	h.sqlOf("db-2").Settings.DatabaseFlags = nil
-	if d := newSQLFlagDefs("POSTGRES_17", []*sqladmin.Flag{{Name: "checkpoint_completion_target", Type: sqlFlagFloat}}); d.takes("checkpoint_completion_target") != "a number" {
+	if d := newSQLFlagDefs("POSTGRES_17", []*sqladmin.Flag{{Name: "checkpoint_completion_target", Type: sqlFlagFloat}}); d.takes("checkpoint_completion_target") != "a number (Cloud SQL lists no range)" {
 		t.Errorf("takes = %q", d.takes("checkpoint_completion_target"))
 	} else if _, err := d.setting("x", "checkpoint_completion_target", "500ms", true); err == nil {
 		t.Error("a time for a flag that holds none")

@@ -34,6 +34,10 @@ const (
 	sqlFlagZone  = "MYSQL_TIMEZONE_OFFSET"
 )
 
+// sqlNoRange goes with what a flag takes that is a number with a fraction:
+// which numbers those are, Cloud SQL says when the flag is changed.
+const sqlNoRange = " (Cloud SQL lists no range)"
+
 // sqlDefault stands for the value of a flag that is not set: the API does
 // not say which one that is.
 const sqlDefault = "default"
@@ -587,10 +591,11 @@ func (d *sqlFlagDefs) takes(name string) string {
 		}
 		return s
 	case sqlFlagFloat:
+		// Cloud SQL lists the least and the most of whole numbers only.
 		if noun := sqlUnitNouns[sqlFlagUnit(d.version, f.Name).word]; noun != "" {
-			return "a number of " + noun
+			return "a number of " + noun + sqlNoRange
 		}
-		return "a number"
+		return "a number" + sqlNoRange
 	case sqlFlagNone:
 		return "no value"
 	case sqlFlagZone:
