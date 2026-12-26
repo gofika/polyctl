@@ -361,6 +361,21 @@ func TestSQLFlagReplica(t *testing.T) {
 	}
 }
 
+// The statement that shows a default is that of the flag that was asked
+// for, when it is one of those listed.
+func TestSQLUnsetFlag(t *testing.T) {
+	set := "1"
+	rows := []sqlFlagView{{Name: "innodb_lock_wait_timeout", Value: &set}, {Name: "lock_wait_timeout"}, {Name: "wait_timeout"}}
+	for text, want := range map[string]int{"wait_timeout": 2, "timeout": 1, "lock_wait_timeout": 1, "innodb_lock_wait_timeout": 1} {
+		if got := unsetFlag(rows, text); got != want {
+			t.Errorf("%s = %d, want %d", text, got, want)
+		}
+	}
+	if got := unsetFlag(rows[:1], "timeout"); got != -1 {
+		t.Errorf("all set = %d", got)
+	}
+}
+
 func TestSQLFlagSetRefusals(t *testing.T) {
 	h := flagHarness(t, app.Flags{})
 	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-ms", DatabaseVersion: "SQLSERVER_2022_WEB"})

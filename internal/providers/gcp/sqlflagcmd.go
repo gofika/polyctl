@@ -151,7 +151,7 @@ instance, and TAKES what the flag can be set to.`,
 				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
 			}
 			// What "default" stands for is in the database, not in Cloud SQL.
-			if i := slices.IndexFunc(rows, func(v sqlFlagView) bool { return v.Value == nil }); i >= 0 {
+			if i := unsetFlag(rows, text); i >= 0 {
 				rt.Infof("note: \"default\" is the value the server has by itself, which Cloud SQL does not tell; in a SQL client, %s shows it", sqlShowFlag(defs.version, rows[i].Name))
 			}
 			if text != "" {
@@ -166,6 +166,22 @@ instance, and TAKES what the flag can be set to.`,
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "list every flag the version of the instance has, set or not")
 	return cmd
+}
+
+// unsetFlag is the row of a flag that is not set to show the statement
+// of: the one text names, else the first; -1 when every row is set.
+func unsetFlag(rows []sqlFlagView, text string) int {
+	first := -1
+	for i, v := range rows {
+		switch {
+		case v.Value != nil:
+		case sqlFlagKey(v.Name) == text:
+			return i
+		case first < 0:
+			first = i
+		}
+	}
+	return first
 }
 
 // sqlShowFlag is the statement that shows the value a flag has in the
