@@ -372,6 +372,14 @@ type locatedSQL struct {
 // when the name alone may not find it.
 func (l *locatedSQL) ref() string { return l.refOf(l.inst.Name) }
 
+// replicaNames are the names of the read replicas of the instance.
+func (l *locatedSQL) replicaNames() (names []string) {
+	for _, r := range l.view().Replicas {
+		names = append(names, sqlNameOf(r))
+	}
+	return names
+}
+
 // refOf is ref for another instance of the project: a read replica, a
 // primary, a new instance.
 func (l *locatedSQL) refOf(name string) string {

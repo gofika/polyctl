@@ -197,7 +197,9 @@ func TestSQLFlagRestart(t *testing.T) {
 		got[1] != "sql-instance/db-2/flag/idle_in_transaction_session_timeout would_update default -> 300000ms (5m)" {
 		t.Errorf("rows = %q", got)
 	}
-	if c := h.report().Changes; c[0].Attrs["restart"] != "true" || c[1].Attrs["restart"] != "false" {
+	// A script reads which replicas restart with which flag.
+	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "300", "restart": "true", "replicas": "db-2-replica", "replicas_restart": "true"}) ||
+		!maps.Equal(c[1].Attrs, map[string]string{"to": "300000", "restart": "false", "replicas": "db-2-replica", "replicas_restart": "false"}) {
 		t.Errorf("attrs = %v, %v", c[0].Attrs, c[1].Attrs)
 	}
 	if err := h.runDry("sql", "flag", "set", "db-2", "idle_in_transaction_session_timeout=5m"); err != nil || strings.Contains(h.stderr.String(), "restarts") {

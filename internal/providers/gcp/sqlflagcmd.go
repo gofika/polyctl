@@ -520,6 +520,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		changed = append(changed, [3]string{c.name, from, to})
 		restarts := defs.restarts(c.name) && !v.Stopped
 		attrs["restart"] = strconv.FormatBool(restarts)
+		if len(v.Replicas) > 0 {
+			attrs["replicas"], attrs["replicas_restart"] = strings.Join(l.replicaNames(), ","), strconv.FormatBool(restarts)
+		}
 		if restarts {
 			restarting = append(restarting, c.name)
 			desc += "; restarts the instance"
@@ -597,11 +600,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		rt.Infof("note: connections that are open keep the old value of %s until they connect again", strings.Join(sessions, ", "))
 	}
 	if len(v.Replicas) > 0 {
-		var names []string
-		for _, r := range v.Replicas {
-			names = append(names, sqlNameOf(r))
-		}
-		rt.Infof("note: its read replicas have database flags of their own: %s", strings.Join(names, ", "))
+		rt.Infof("note: its read replicas have database flags of their own: %s", strings.Join(l.replicaNames(), ", "))
 		if len(taken) > 0 {
 			rt.Infof("note: a read replica takes %s over from its primary when its own value is lower or not set", strings.Join(taken, ", "))
 		}

@@ -261,6 +261,16 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		desc += "; restarts the instance"
 		attrs["downtime"] = l.resizeDowntime()
 	}
+	set := l.memoryFlags()
+	// The read replicas of PostgreSQL take max_connections over, and that
+	// follows the memory when it is not set.
+	follow := sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && !slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" })
+	if len(v.Replicas) > 0 {
+		attrs["replicas"], attrs["replicas_restart"] = strings.Join(l.replicaNames(), ","), "false"
+		if follow {
+			attrs["replicas_restart"] = "possible"
+		}
+	}
 	plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: name, Desc: desc, Attrs: attrs, Apply: func(ctx context.Context) (platform.Change, error) {
 		in, err := l.unchanged(ctx)
 		if err != nil {
@@ -279,14 +289,13 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		question = fmt.Sprintf("Restart Cloud SQL instance %s to change it from %s to %s?", l.label(), from.words(), to.words())
 		back += ", with a restart like this one"
 	}
-	set := l.memoryFlags()
 	if len(set) > 0 {
 		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())
 	}
-	for _, r := range v.Replicas {
-		rt.Infof("note: its read replica %s keeps the size it has; to change that one too: polyctl gcp sql instance resize %s %s", sqlNameOf(r), l.refOf(sqlNameOf(r)), tier)
+	for _, r := range l.replicaNames() {
+		rt.Infof("note: its read replica %s keeps the size it has; to change that one too: polyctl gcp sql instance resize %s %s", r, l.refOf(r), tier)
 	}
-	if sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && !slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" }) {
+	if follow {
 		rt.Infof("note: its read replicas may restart too: max_connections follows the memory of the primary, and they take it over")
 	}
 	if err := askAndEnsure(ctx, rt, event, l.target(), &plan, question, "Cloud SQL instance "+name+" keeps its size"); err != nil || rt.DryRun() {

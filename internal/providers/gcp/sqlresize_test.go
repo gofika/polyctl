@@ -90,7 +90,8 @@ func TestSQLInstanceResize(t *testing.T) {
 		t.Errorf("dry run = %q, sent %q", got, h.sqlSent())
 	}
 	// A script reads the same from the report.
-	want := map[string]string{"from": "db-custom-2-7680", "to": "db-custom-4-16384", "restart": "true", "downtime": "several minutes"}
+	want := map[string]string{"from": "db-custom-2-7680", "to": "db-custom-4-16384", "restart": "true", "downtime": "several minutes",
+		"replicas": "db-3-replica", "replicas_restart": "false"}
 	if a := h.report().Changes[0].Attrs; !maps.Equal(a, want) {
 		t.Errorf("attrs of the dry run = %v", a)
 	}
@@ -257,6 +258,10 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 	}
 	if out := h.stderr.String(); !strings.Contains(out, "note: its read replicas may restart too") || !strings.Contains(out, "away for less than a minute") {
 		t.Errorf("stderr: %s", out)
+	}
+	// A script reads which replicas, and that they may restart.
+	if a := h.report().Changes[0].Attrs; a["replicas"] != "db-2-replica" || a["replicas_restart"] != "possible" {
+		t.Errorf("attrs = %v", a)
 	}
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "200"}}
 	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil || strings.Contains(h.stderr.String(), "may restart too") {
