@@ -197,7 +197,7 @@ func TestSQLBackupList(t *testing.T) {
 func TestSQLAPINotEnabled(t *testing.T) {
 	h := sqlHarness(t, app.Flags{})
 	h.gce.visible = []string{"other", "proj"}
-	h.gce.fail["GET /v1/projects/other/instances"] = fakeErr{403, "accessNotConfigured", "Cloud SQL Admin API has not been used in project 12 before or it is disabled."}
+	h.gce.fail["GET /v1/projects/other/instances"] = fakeErr{403, "accessNotConfigured", "Cloud SQL Admin API has not been used in project 100 before or it is disabled."} // the number of other
 	if err := h.run("sql", "instance", "list"); err != nil {
 		t.Fatal(err)
 	}
@@ -214,8 +214,16 @@ func TestSQLAPINotEnabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := h.run("sql", "instance", "list", "--project", "other")
-	if exitClass(err) != "auth" || !strings.Contains(err.Error(), "Cloud SQL Admin API (sqladmin.googleapis.com) is not enabled in project other, or in the project of the service account") {
+	if exitClass(err) != "auth" || !strings.Contains(err.Error(), "Cloud SQL Admin API (sqladmin.googleapis.com) is not enabled in project ") {
 		t.Errorf("pinned project = %v", err)
+	}
+	// The requests of a service account are counted against its own project:
+	// the API off there says nothing about the project asked, so that a list
+	// fails and does not take it for one that holds nothing.
+	h.gce.fail["GET /v1/projects/other/instances"] = fakeErr{403, "accessNotConfigured", "Cloud SQL Admin API has not been used in project 12 before or it is disabled."}
+	if err := h.run("sql", "instance", "list"); exitClass(err) != "auth" ||
+		!strings.Contains(err.Error(), "is not enabled in project 12, which the requests of the service account are counted against") {
+		t.Errorf("API off in the project of the service account = %v", err)
 	}
 	// A missing permission names the permissions.
 	h.gce.fail["GET /v1/projects/other/instances"] = fakeErr{403, "forbidden", "The client is not authorized to make this request."}

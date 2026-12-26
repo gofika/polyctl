@@ -267,6 +267,10 @@ func isAPIDisabled(err error) bool {
 	if !errors.As(err, &ge) || ge.Code != http.StatusForbidden {
 		return false
 	}
+	var elsewhere *callerAPIOff
+	if errors.As(err, &elsewhere) {
+		return false
+	}
 	reasons := append([]string{googleReason(err)}, detailReasons(ge)...)
 	for _, r := range reasons {
 		if isCapacity(r) {

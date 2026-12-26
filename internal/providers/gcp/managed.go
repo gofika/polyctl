@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 
+	"google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/googleapi"
 
 	"github.com/gofika/polyctl/internal/platform"
@@ -62,6 +66,63 @@ func userCredentials(file []byte) bool {
 	return json.Unmarshal(file, &f) == nil && f.Type == "authorized_user"
 }
 
+// callerAPIOff is the answer that an API is not enabled in the project a
+// service account counts its requests against, which says nothing about the
+// project that was asked: isAPIDisabled is false for it, so that no list
+// takes that project for one that holds nothing.
+type callerAPIOff struct{ error }
+
+func (e *callerAPIOff) Unwrap() error { return e.error }
+
+// offHere reports whether ge, the answer that an API is not enabled, is
+// about the project of c: always with the credentials of a person, whose
+// requests are counted against that project (asProject), and with a
+// service account only when the answer names it.
+func (c *client) offHere(ge *googleapi.Error) bool {
+	if c.userCreds {
+		return true
+	}
+	of := consumerOf(ge)
+	if of == c.project || c.cov == nil {
+		return of == c.project
+	}
+	c.cov.listMu.Lock()
+	defer c.cov.listMu.Unlock()
+	return slices.ContainsFunc(c.cov.visible, func(p *cloudresourcemanager.Project) bool {
+		return p.ProjectId == c.project && p.ProjectNumber != 0 && strconv.FormatInt(p.ProjectNumber, 10) == of
+	})
+}
+
+// offIn names the project ge says an API is not enabled in.
+func offIn(ge *googleapi.Error) string {
+	if of := consumerOf(ge); of != "" {
+		return "project " + of
+	}
+	return "the project"
+}
+
+// consumerRE finds the project in the message of an API that is not
+// enabled, "... has not been used in project 123456789012 before ...", or
+// of one without billing, "... enable billing on project #123456789012 ...".
+var consumerRE = regexp.MustCompile(`\bproject (?:#(\d+)|(\S+) before)\b`)
+
+// consumerOf is the project, by id or number, that ge says the request is
+// counted against: the consumer of its google.rpc.ErrorInfo, else the
+// project its message names; "" when it names none.
+func consumerOf(ge *googleapi.Error) string {
+	for _, d := range ge.Details {
+		m, _ := d.(map[string]any)
+		meta, _ := m["metadata"].(map[string]any)
+		if s, _ := meta["consumer"].(string); s != "" {
+			return strings.TrimPrefix(s, "projects/")
+		}
+	}
+	if m := consumerRE.FindStringSubmatch(ge.Message); m != nil {
+		return m[1] + m[2]
+	}
+	return ""
+}
+
 // managedErr maps an error of a managed service to the platform sentinels:
 // 401 and 403 are authentication errors, with what the project lacks (the
 // API, the right to count requests against it, a permission), except quota
@@ -80,15 +141,12 @@ func (c *client) managedErr(api managedAPI, err error) error {
 	switch ge.Code {
 	case http.StatusForbidden:
 		switch {
+		case isAPIDisabled(err) && !c.offHere(ge):
+			return &callerAPIOff{fmt.Errorf("%w: the %s (%s) is not enabled in %s, which the requests of the service account are counted against, or its billing is off: what project %s holds cannot be told. Enable it in Google Cloud under APIs & Services, then run this again: %w",
+				platform.ErrUnauthorized, api.name, api.service, offIn(ge), c.project, err)}
 		case isAPIDisabled(err):
-			// A service account's requests are counted against its own
-			// project, which needs the API as well.
-			where := "project " + c.project
-			if !c.userCreds {
-				where += ", or in the project of the service account"
-			}
-			return fmt.Errorf("%w: the %s (%s) is not enabled in %s, or its billing is off: enable it in Google Cloud under APIs & Services, then run this again: %w",
-				platform.ErrUnauthorized, api.name, api.service, where, err)
+			return fmt.Errorf("%w: the %s (%s) is not enabled in project %s, or its billing is off: enable it in Google Cloud under APIs & Services, then run this again: %w",
+				platform.ErrUnauthorized, api.name, api.service, c.project, err)
 		case slices.Contains(append(detailReasons(ge), googleReason(err)), "USER_PROJECT_DENIED"):
 			return fmt.Errorf("%w: the login may not count its requests against project %s: it needs the role Service Usage Consumer (serviceusage.services.use) there: %w",
 				platform.ErrUnauthorized, c.project, err)

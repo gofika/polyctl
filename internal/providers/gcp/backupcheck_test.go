@@ -238,6 +238,9 @@ func TestBackupCheckPartly(t *testing.T) {
 		{"disks", func(h *gcpHarness) { h.gce.fail["aggregated/disks"] = denied }, "could not be read: disks (", 1},
 		{"databases", func(h *gcpHarness) { h.gce.fail["GET /v1/projects/proj/instances"] = denied }, "could not be read: Cloud SQL instances (", 2},
 		{"backups", func(h *gcpHarness) { h.gce.fail["/db-1/backupRuns"] = denied }, "could not be read: the backups of db-1 (", 3},
+		{"the API of the service account's project", func(h *gcpHarness) {
+			h.gce.fail["GET /v1/projects/proj/instances"] = fakeErr{403, "accessNotConfigured", "Cloud SQL Admin API has not been used in project 12 before or it is disabled."}
+		}, "could not be read: Cloud SQL instances (", 2},
 		{"a region of the databases", func(h *gcpHarness) { h.gce.state().sqlUnreachable = []string{"us-central1"} }, "could not be read: the databases of us-central1", 2},
 		{"a zone", func(h *gcpHarness) { h.gce.unreachable = "zones/europe-west1-b" }, "could not be read: the disks of zones/europe-west1-b", 3},
 	} {

@@ -5,10 +5,46 @@ import (
 	"fmt"
 	"testing"
 
+	"google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/googleapi"
 
 	"github.com/gofika/polyctl/internal/platform"
 )
+
+// With a service account only an answer that names the project asked, by id
+// or number, is about it; the requests of a person are counted against that
+// project.
+func TestAPIOffHere(t *testing.T) {
+	consumer := func(s string) []any {
+		return []any{map[string]any{"reason": "SERVICE_DISABLED", "metadata": map[string]any{"service": "sqladmin.googleapis.com", "consumer": s}}}
+	}
+	robot := &client{project: "acme-prod", cov: &coverage{visible: []*cloudresourcemanager.Project{{ProjectId: "acme-prod", ProjectNumber: 123456}, {ProjectId: "acme-ci", ProjectNumber: 654321}}}}
+	for _, tc := range []struct {
+		name string
+		err  *googleapi.Error
+		of   string
+		here bool
+	}{
+		{"consumer by number", &googleapi.Error{Code: 403, Details: consumer("projects/123456")}, "123456", true},
+		{"consumer by id", &googleapi.Error{Code: 403, Details: consumer("projects/acme-prod")}, "acme-prod", true},
+		{"another consumer", &googleapi.Error{Code: 403, Details: consumer("projects/654321"), Message: "in project 123456 before"}, "654321", false},
+		{"the message", &googleapi.Error{Code: 403, Message: "Cloud SQL Admin API has not been used in project 123456 before or it is disabled."}, "123456", true},
+		{"another project in the message", &googleapi.Error{Code: 403, Message: "Cloud SQL Admin API has not been used in project 654321 before or it is disabled."}, "654321", false},
+		{"billing", &googleapi.Error{Code: 403, Message: "This API method requires billing to be enabled. Please enable billing on project #123456 by visiting"}, "123456", true},
+		{"no project named", &googleapi.Error{Code: 403, Message: "The API is disabled"}, "", false},
+	} {
+		tc.err.Errors = []googleapi.ErrorItem{{Reason: "accessNotConfigured"}}
+		if of := consumerOf(tc.err); of != tc.of {
+			t.Errorf("%s: consumer = %q, want %q", tc.name, of, tc.of)
+		}
+		if got := isAPIDisabled(robot.sqlErr(tc.err)); got != tc.here {
+			t.Errorf("%s: off here = %v, want %v", tc.name, got, tc.here)
+		}
+		if person := (&client{project: "acme-prod", userCreds: true}); !isAPIDisabled(person.sqlErr(tc.err)) {
+			t.Errorf("%s: a person's request is counted against the project asked", tc.name)
+		}
+	}
+}
 
 // A project whose API is off or whose billing is off is told apart from
 // every other failure: only a 403 that names one of those causes, and
