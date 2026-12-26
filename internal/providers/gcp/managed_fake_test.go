@@ -50,6 +50,8 @@ type managedFake struct {
 	// instances a restore was sent to that existed.
 	restores    []string
 	overwritten []string
+	// refuse, when set, answers a request with an error (nil: it is served).
+	refuse func(sqlRequest) *fakeErr
 	// sent are the writes, in order.
 	sent         []sqlRequest
 	sqlDatabases map[string][]*sqladmin.Database // project/instance
@@ -126,10 +128,17 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 	m := f.state()
 	m.quota = append(m.quota, r.Header.Get(quotaProjectHeader))
 	project, rest := parts[0], parts[1:]
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	req := sqlRequest{r.Method, strings.Join(rest, "/"), strings.TrimSpace(string(body))}
 	if r.Method != http.MethodGet {
-		body, _ := io.ReadAll(r.Body)
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		m.sent = append(m.sent, sqlRequest{r.Method, strings.Join(rest, "/"), strings.TrimSpace(string(body))})
+		m.sent = append(m.sent, req)
+	}
+	if m.refuse != nil {
+		if e := m.refuse(req); e != nil {
+			apiError(w, *e)
+			return
+		}
 	}
 	switch {
 	case r.Method == http.MethodGet && len(rest) == 3 && rest[0] == "locations":

@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,5 +95,27 @@ func TestPasswordIsTypedTwice(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "horse") {
 		t.Errorf("the password shows: %s", out.String())
+	}
+}
+
+// An error that quotes the password loses it, in the ways a request writes
+// it too, and stays the error it is.
+func TestHidePassword(t *testing.T) {
+	const pw = `a"b c&d`
+	base := errors.New("refused")
+	for _, quoted := range []string{pw, `a\"b c&d`, `a\"b c\u0026d`, "a%22b+c%26d", "a%22b%20c&d"} {
+		err := app.HidePassword(fmt.Errorf("%w: password=%s!", base, quoted), pw)
+		if err.Error() != "refused: password=********!" || !errors.Is(err, base) {
+			t.Errorf("%s: %v", quoted, err)
+		}
+	}
+	if err := app.HidePassword(base, pw); err != base {
+		t.Errorf("without the password: %v", err)
+	}
+	if err := app.HidePassword(base, ""); err != base {
+		t.Errorf("no password: %v", err)
+	}
+	if err := app.HidePassword(nil, pw); err != nil {
+		t.Errorf("no error: %v", err)
 	}
 }

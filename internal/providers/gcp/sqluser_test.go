@@ -140,6 +140,51 @@ func TestSQLUserSetPassword(t *testing.T) {
 	}
 }
 
+// The password stays out of the messages when Google Cloud quotes the
+// request it refuses or the operation it failed, and out of the log of its
+// client library, which an environment variable switches on.
+func TestSQLPasswordStaysOut(t *testing.T) {
+	t.Setenv("GOOGLE_SDK_GO_LOGGING_LEVEL", "debug")
+	log, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	old := os.Stderr
+	os.Stderr = log
+	defer func() { os.Stderr = old }()
+
+	h, file := createHarness(t, app.Flags{})
+	m := h.gce.state()
+	m.sqlUsers["proj/db-1"] = []*sqladmin.User{{Name: "root", Host: "%"}}
+	commands := [][]string{
+		{"sql", "user", "create", "db-1", "shop", "--password-file", file, "--yes"},
+		{"sql", "user", "set-password", "db-1", "root", "--password-file", file, "--yes"},
+		{"sql", "instance", "create", "db-3", "--database-version", "MYSQL_8_4", "--tier", "2H8G", "--region", "us-central1", "--root-password-file", file, "--yes"},
+	}
+	for _, args := range commands {
+		m.refuse = func(r sqlRequest) *fakeErr {
+			if r.method == "GET" {
+				return nil
+			}
+			return &fakeErr{403, "forbidden", "refused: " + r.body}
+		}
+		err := h.run(args...)
+		if exitClass(err) != "auth" || !strings.Contains(err.Error(), `assword":"********"`) || strings.Contains(err.Error(), "horse") {
+			t.Errorf("%q refused = %s %v", args[1:3], exitClass(err), err)
+		}
+		h.quiet(args[2] + " refused")
+		m.refuse, m.opError = nil, "the password "+newPassword+" is too weak"
+		if err := h.run(args...); err == nil || !strings.Contains(err.Error(), "the password ******** is too weak") {
+			t.Errorf("%q failed = %v", args[1:3], err)
+		}
+		h.quiet(args[2] + " failed")
+	}
+	if data, err := os.ReadFile(log.Name()); err != nil || len(data) != 0 {
+		t.Errorf("the client library logs: %.300s (%v)", data, err)
+	}
+}
+
 // On a terminal the name is asked for (users are not listed), the password
 // is typed twice, and the change confirmed.
 func TestSQLUserAsks(t *testing.T) {

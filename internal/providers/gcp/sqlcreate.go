@@ -735,7 +735,7 @@ func (o *sqlCreateOptions) create(ctx context.Context, rt *app.Runtime, c *clien
 			call := c.sql.Instances.Insert(c.project, o.body(name, to, password))
 			c.asProject(call)
 			op, err := call.Context(ctx).Do()
-			return platform.Change{}, sqlCreateErr(c.finishSQLOp(ctx, op, err, "sql-instance/"+name, "created", wait, timeout), o.network)
+			return platform.Change{}, app.HidePassword(sqlCreateErr(c.finishSQLOp(ctx, op, err, "sql-instance/"+name, "created", wait, timeout), o.network), password)
 		}})
 	target := c.at("")
 	rt.Infof("new Cloud SQL instance %s %s", name, target.Via())

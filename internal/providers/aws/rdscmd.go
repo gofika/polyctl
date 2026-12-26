@@ -992,7 +992,7 @@ the wait runs out of time, the instance is kept.`),
 			}
 			db, err := c.createDB(ctx, region, spec, rt.Verbosef)
 			if err != nil {
-				return err
+				return app.HidePassword(err, password)
 			}
 			storeDB(ctx, rt, profile, c, region, db)
 			res := createResult{ID: id, EngineVersion: version, Status: awssdk.ToString(db.DBInstanceStatus)}

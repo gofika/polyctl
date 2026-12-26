@@ -184,7 +184,7 @@ in a SQL client change that.`,
 				call := l.c.sql.Users.Insert(l.c.project, l.name(), &sqladmin.User{Name: name, Host: host, Password: password})
 				l.c.asProject(call)
 				op, err := call.Context(ctx).Do()
-				return platform.Change{}, l.startFirst(l.c.finishSQLOp(ctx, op, err, "sql-user/"+label, "created", true, sqlWaitTimeout))
+				return platform.Change{}, app.HidePassword(l.startFirst(l.c.finishSQLOp(ctx, op, err, "sql-user/"+label, "created", true, sqlWaitTimeout)), password)
 			}})
 			return askAndEnsure(ctx, rt, "gcp.sql.user.create", l.target(), &plan,
 				fmt.Sprintf("Create user %s in Cloud SQL instance %s?", label, l.label()), "no user was created")
@@ -259,7 +259,7 @@ has <user> for one host, that one is taken; for several, --host names it.`,
 				}
 				l.c.asProject(call)
 				op, err := call.Context(ctx).Do()
-				return platform.Change{}, l.startFirst(l.c.finishSQLOp(ctx, op, err, "sql-user/"+label, "updated", true, sqlWaitTimeout))
+				return platform.Change{}, app.HidePassword(l.startFirst(l.c.finishSQLOp(ctx, op, err, "sql-user/"+label, "updated", true, sqlWaitTimeout)), password)
 			}})
 			return askAndEnsure(ctx, rt, "gcp.sql.user.set-password", l.target(), &plan,
 				fmt.Sprintf("Give user %s of Cloud SQL instance %s a new password?", label, l.label()), "the password was not changed")

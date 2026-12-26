@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"slices"
@@ -32,8 +33,12 @@ const adcDocsURL = "https://cloud.google.com/docs/authentication/provide-credent
 var extraOptions []option.ClientOption
 
 // clientOptions combines credentials with the shared options.
+//
+// The logger is there to keep the client library quiet: without one it
+// follows GOOGLE_SDK_GO_LOGGING_LEVEL, and would write whole requests and
+// answers to stderr, the password of a new database user among them.
 func clientOptions(ts oauth2.TokenSource) []option.ClientOption {
-	opts := []option.ClientOption{option.WithUserAgent(httpx.UserAgent)}
+	opts := []option.ClientOption{option.WithUserAgent(httpx.UserAgent), option.WithLogger(slog.New(slog.DiscardHandler))}
 	if ts != nil {
 		opts = append(opts, option.WithTokenSource(ts))
 	}

@@ -2,9 +2,13 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -141,3 +145,34 @@ func (p *PasswordFlags) Ask(ctx context.Context, rt *Runtime) (string, error) {
 		return pw, nil
 	}
 }
+
+// HidePassword takes the password pw out of the text of an error, as the
+// API of a platform may quote the request it refuses. What the error is
+// (errors.Is, errors.As) stays.
+func HidePassword(err error, pw string) error {
+	if err == nil || pw == "" {
+		return err
+	}
+	text := err.Error()
+	quoted, _ := json.Marshal(pw)
+	// Longest first: each form may hold a shorter one.
+	forms := []string{url.QueryEscape(pw), url.PathEscape(pw), strings.Trim(strconv.Quote(pw), `"`), string(quoted[1 : len(quoted)-1]), pw}
+	slices.SortStableFunc(forms, func(a, b string) int { return len(b) - len(a) })
+	hidden := text
+	for _, f := range forms {
+		hidden = strings.ReplaceAll(hidden, f, "********")
+	}
+	if hidden == text {
+		return err
+	}
+	return &hiddenError{text: hidden, err: err}
+}
+
+// hiddenError is an error with another text.
+type hiddenError struct {
+	text string
+	err  error
+}
+
+func (e *hiddenError) Error() string { return e.text }
+func (e *hiddenError) Unwrap() error { return e.err }
