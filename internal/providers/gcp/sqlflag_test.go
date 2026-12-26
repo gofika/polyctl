@@ -151,9 +151,10 @@ func TestSQLFlagSet(t *testing.T) {
 		t.Errorf("dry run = %q, sent %q\n%s", got, h.sqlSent(), h.stderr.String())
 	}
 	// A script reads the values and the restart from the report: a flag
-	// that is not set has no value.
+	// that is not set has no value, and one that holds a time or a size
+	// has its unit.
 	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "500", "restart": "false"}) ||
-		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false"}) || !maps.Equal(c[2].Attrs, map[string]string{"from": "ON", "to": "ON"}) {
+		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false", "unit": "s"}) || !maps.Equal(c[2].Attrs, map[string]string{"from": "ON", "to": "ON"}) {
 		t.Errorf("attrs = %v, %v, %v", c[0].Attrs, c[1].Attrs, c[2].Attrs)
 	}
 	if err := h.run(args...); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlSent()) != 0 {
@@ -306,7 +307,7 @@ func TestSQLFlagRestart(t *testing.T) {
 	}
 	// A script reads which replicas restart with which flag.
 	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "300", "restart": "true", "replicas": "db-2-replica", "replicas_restart": "true"}) ||
-		!maps.Equal(c[1].Attrs, map[string]string{"to": "300000", "restart": "false", "replicas": "db-2-replica", "replicas_restart": "false"}) {
+		!maps.Equal(c[1].Attrs, map[string]string{"to": "300000", "restart": "false", "replicas": "db-2-replica", "replicas_restart": "false", "unit": "ms"}) {
 		t.Errorf("attrs = %v, %v", c[0].Attrs, c[1].Attrs)
 	}
 	if err := h.runDry("sql", "flag", "set", "db-2", "idle_in_transaction_session_timeout=5m"); err != nil || strings.Contains(h.stderr.String(), "restarts") {

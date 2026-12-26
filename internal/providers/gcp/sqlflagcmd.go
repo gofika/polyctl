@@ -743,6 +743,11 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		// The report has the values as Cloud SQL has them; one that is not
 		// set, the default, has none.
 		attrs := map[string]string{}
+		// from and to are numbers of the unit of the flag.
+		unit := sqlFlagUnit(defs.version, c.name).word
+		if unit != "" {
+			attrs["unit"] = unit
+		}
 		if isSet {
 			from = defs.words(c.name, value)
 			attrs["from"] = openFlag(c.name, value)
@@ -757,6 +762,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			var same map[string]string
 			if isSet {
 				same = map[string]string{"from": attrs["from"], "to": attrs["from"]}
+				if unit != "" {
+					same["unit"] = unit
+				}
 			}
 			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from, Attrs: same})
 			continue
