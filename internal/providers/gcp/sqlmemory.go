@@ -376,14 +376,26 @@ func sqlTooSmall(arg, name string, gb float64, owner string) error {
 
 // sqlMemoryTakes is what a flag that is allowed a share of the memory takes
 // on an instance with gb of it, to go with what the flag takes anywhere:
-// "Google documents 1.5GB to 9GB for the 15GB of memory here". "" for
-// another flag, and for a memory polyctl does not know.
+// what Cloud SQL refuses, and what Google documents, "less than the 15GB of
+// memory here; Google documents 1.5GB to 9GB for it". "" for another flag,
+// and for a memory polyctl does not know.
 func sqlMemoryTakes(name string, gb float64) string {
 	if sqlTooSmall("", name, gb, "") != nil {
 		return "not on an instance with less than " + memoryGB(sqlBufferPoolGB) + " of memory, as this one"
 	}
 	if r := sqlMemoryRange(name, gb); r != "" {
-		return "Google documents " + r + " for the " + memoryGB(gb) + " of memory here"
+		return "less than the " + memoryGB(gb) + " of memory here; Google documents " + r + " for it"
 	}
 	return ""
+}
+
+// sqlMemoryBelow is what a value of a flag that is allowed a share of the
+// memory has to be less than on an instance with gb of it: all of it, as a
+// number of the unit of the flag. ok is false for another flag.
+func sqlMemoryBelow(version, name string, gb float64) (n int64, ok bool) {
+	unit := sqlFlagUnit(version, name)
+	if _, _, _, shared := sqlMemoryShare(name, gb); !shared || gb <= 0 || unit.size == 0 {
+		return 0, false
+	}
+	return int64(math.Round(gb * (1 << 30) / float64(unit.size))), true
 }

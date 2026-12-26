@@ -685,7 +685,7 @@ func TestSQLFlagMemory(t *testing.T) {
 	}
 	// The question has what the flag takes with the memory there is, not
 	// the range of the version alone; so has the list.
-	if want := "shared_buffers of db-2 (now default): 16 to 1073741823 x 8KB, or a size such as 2GB or 5GB; Google documents 1.5GB to 9GB for the 15GB of memory here"; p.Asked[0].Title != want {
+	if want := "shared_buffers of db-2 (now default): 16 to 1073741823 x 8KB, or a size such as 2GB or 5GB; less than the 15GB of memory here; Google documents 1.5GB to 9GB for it"; p.Asked[0].Title != want {
 		t.Errorf("asked %q", p.Asked[0].Title)
 	}
 	// A flag an instance with so little memory cannot have says so before
@@ -734,13 +734,14 @@ func TestSQLFlagMemory(t *testing.T) {
 func TestSQLFlagListTakesWithMemory(t *testing.T) {
 	h := flagHarness(t, app.Flags{Output: "table"})
 	for _, c := range []struct{ instance, tier, flag, want string }{
-		{"db-2", "", "shared_buffers", "16 to 1073741823 x 8KB; Google documents 1.5GB to 9GB for the 15GB of memory here"},
-		{"db-1", "db-custom-2-7680", "innodb_buffer_pool_size", "; Google documents about 1.5GB to 3.9GB for the 7.5GB of memory here"},
+		// What Cloud SQL refuses comes before what Google documents.
+		{"db-2", "", "shared_buffers", "16 to 1073741823 x 8KB; less than the 15GB of memory here; Google documents 1.5GB to 9GB for it"},
+		{"db-1", "db-custom-2-7680", "innodb_buffer_pool_size", "; less than the 7.5GB of memory here; Google documents about 1.5GB to 3.9GB for it"},
 		{"db-1", "db-g1-small", "innodb_buffer_pool_size", "; not on an instance with less than 3.75GB of memory, as this one"},
 		// Both ends are amounts that can be typed as the value: 2.3GB is
 		// no whole number of blocks of 8KB.
-		{"db-2", "db-custom-1-3840", "shared_buffers", "; Google documents 384MB to 2304MB for the 3.75GB of memory here"},
-		{"db-2", "db-custom-2-8192", "effective_cache_size", "; Google documents 820MB to 5734MB for the 8GB of memory here"},
+		{"db-2", "db-custom-1-3840", "shared_buffers", "; less than the 3.75GB of memory here; Google documents 384MB to 2304MB for it"},
+		{"db-2", "db-custom-2-8192", "effective_cache_size", "; less than the 8GB of memory here; Google documents 820MB to 5734MB for it"},
 	} {
 		if c.tier != "" {
 			h.sqlOf(c.instance).Settings.Tier = c.tier
@@ -770,18 +771,27 @@ func TestSQLFlagListMemoryJSON(t *testing.T) {
 		}
 		return rows[0]
 	}
-	if v := row("db-2", "shared_buffers"); v.MemoryMinimum == nil || *v.MemoryMinimum != 196608 || *v.MemoryMaximum != 1179648 || v.MemoryAbout || v.MemoryTooSmall || v.Unit != "8KB" {
+	// memory_below is all of the memory, which Cloud SQL refuses: 15GB in
+	// blocks of 8KB.
+	if v := row("db-2", "shared_buffers"); v.MemoryMinimum == nil || *v.MemoryMinimum != 196608 || *v.MemoryMaximum != 1179648 || v.MemoryAbout || v.MemoryTooSmall || v.Unit != "8KB" ||
+		v.MemoryBelow == nil || *v.MemoryBelow != 1966080 {
 		t.Errorf("shared_buffers = %+v", v)
 	}
+	for _, spec := range []string{"shared_buffers=1966080", "shared_buffers=1966079"} {
+		if err := h.runDry("sql", "flag", "set", "db-2", spec); (exitClass(err) == "usage") != (spec == "shared_buffers=1966080") {
+			t.Errorf("%s = %v", spec, err)
+		}
+	}
 	// 1.5GB and 3.9GB in bytes, which Google gives as about.
-	if v := row("db-1", "innodb_buffer_pool_size"); v.MemoryMinimum == nil || *v.MemoryMinimum != 1610612736 || *v.MemoryMaximum != 4187593113 || !v.MemoryAbout {
+	if v := row("db-1", "innodb_buffer_pool_size"); v.MemoryMinimum == nil || *v.MemoryMinimum != 1610612736 || *v.MemoryMaximum != 4187593113 || !v.MemoryAbout ||
+		v.MemoryBelow == nil || *v.MemoryBelow != 8053063680 {
 		t.Errorf("innodb_buffer_pool_size = %+v", v)
 	}
-	if v := row("db-2", "work_mem"); v.MemoryMinimum != nil || v.MemoryMaximum != nil || v.MemoryAbout || strings.Contains(h.stdout.String(), "memory_") {
+	if v := row("db-2", "work_mem"); v.MemoryMinimum != nil || v.MemoryMaximum != nil || v.MemoryBelow != nil || v.MemoryAbout || strings.Contains(h.stdout.String(), "memory_") {
 		t.Errorf("work_mem = %+v", v)
 	}
 	h.sqlOf("db-1").Settings.Tier = "db-g1-small"
-	if v := row("db-1", "innodb_buffer_pool_size"); !v.MemoryTooSmall || v.MemoryMinimum != nil || !strings.Contains(h.stdout.String(), `"memory_too_small": true`) {
+	if v := row("db-1", "innodb_buffer_pool_size"); !v.MemoryTooSmall || v.MemoryMinimum != nil || v.MemoryBelow != nil || !strings.Contains(h.stdout.String(), `"memory_too_small": true`) {
 		t.Errorf("a small instance = %+v", v)
 	}
 }

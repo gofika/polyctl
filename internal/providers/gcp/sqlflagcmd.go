@@ -62,6 +62,9 @@ type sqlFlagView struct {
 	MemoryMinimum *int64 `json:"memory_minimum,omitempty" yaml:"memory_minimum,omitempty"`
 	MemoryMaximum *int64 `json:"memory_maximum,omitempty" yaml:"memory_maximum,omitempty"`
 	MemoryAbout   bool   `json:"memory_about,omitempty" yaml:"memory_about,omitempty"`
+	// MemoryBelow is what Cloud SQL takes less than of such a flag on this
+	// instance: all of its memory, as a number of the unit of the flag.
+	MemoryBelow *int64 `json:"memory_below,omitempty" yaml:"memory_below,omitempty"`
 	// MemoryTooSmall says that Cloud SQL does not take the flag on an
 	// instance with as little memory as this one.
 	MemoryTooSmall  bool     `json:"memory_too_small,omitempty" yaml:"memory_too_small,omitempty"`
@@ -94,6 +97,9 @@ func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]str
 		v.MemoryTooSmall = true
 	} else if ok {
 		v.MemoryMinimum, v.MemoryMaximum, v.MemoryAbout = &lo, &hi, about
+		if below, ok := sqlMemoryBelow(defs.version, name, gb); ok {
+			v.MemoryBelow = &below
+		}
 	}
 	return v
 }
