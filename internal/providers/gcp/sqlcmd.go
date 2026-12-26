@@ -79,8 +79,11 @@ func sqlInstanceListCmd(rt *app.Runtime) *cobra.Command {
 		Short: "List the Cloud SQL instances of the enabled projects",
 		Long: help(docSQL,
 			`List the Cloud SQL instances of every enabled project, with their
-private address and how each one is protected: the daily backup, point-
-in-time recovery, high availability and deletion protection.`,
+private address, their disk and how each one is protected: the daily
+backup, point-in-time recovery, high availability and deletion
+protection.`,
+			`GROWS says how large the disk may grow by itself: "no limit" is the
+default of Cloud SQL.`,
 			sqlSecretsHelp,
 			readLiveHelp),
 		Example: `  polyctl gcp sql instance list
@@ -135,11 +138,11 @@ in-time recovery, high availability and deletion protection.`,
 
 // sqlInstanceGrid is the table of sql instance list.
 func sqlInstanceGrid(rows []sqlInstanceView, said []string) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, "VERSION", "STATE", "PRIVATE_IP", "BACKUP", "STORED", "PITR", "HA", "PROTECTED", "ON-DELETE", "PUBLIC_IP", "TIER"},
+	g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, "VERSION", "STATE", "PRIVATE_IP", "DISK", "GROWS", "BACKUP", "STORED", "PITR", "HA", "PROTECTED", "ON-DELETE", "PUBLIC_IP", "TIER"},
 		Empty: "no Cloud SQL instances", Context: []string{headerProject, headerRegion}, Said: said, Optional: []string{"VERSION", "PUBLIC_IP", "TIER"}}
 	for _, v := range rows {
-		g.Rows = append(g.Rows, []string{v.Name, v.Project, v.Region, v.DatabaseVersion, v.State, dash(strings.Join(v.PrivateIPs, ",")),
-			v.Backup.daily(), v.Backup.stored(), v.Backup.pitr(), yesNo(v.HighAvailability), yesNo(v.DeletionProtection), v.Backup.onDelete(), dash(strings.Join(v.PublicIPs, ",")), v.Tier})
+		g.Rows = append(g.Rows, []string{v.Name, v.Project, v.Region, v.DatabaseVersion, v.status(), dash(strings.Join(v.PrivateIPs, ",")),
+			fmt.Sprintf("%dGB", v.DiskSizeGB), v.grows(), v.Backup.daily(), v.Backup.stored(), v.Backup.pitr(), yesNo(v.HighAvailability), yesNo(v.DeletionProtection), v.Backup.onDelete(), dash(strings.Join(v.PublicIPs, ",")), v.Tier})
 	}
 	return g
 }
@@ -278,14 +281,25 @@ func sqlInstanceDetailGrid(v sqlInstanceView) output.Grid {
 			final += ", kept " + output.Count(int(b.FinalBackupRetentionDays), "day", "days")
 		}
 	}
+	state := v.State
+	if v.Stopped {
+		state = v.status() + ": its owner stopped it"
+	}
+	resize := "off: the disk keeps its size"
+	if v.DiskAutoResize {
+		resize = "on: the disk grows as it fills up, without a limit"
+		if v.DiskAutoResizeLimitGB > 0 {
+			resize = fmt.Sprintf("on: the disk grows as it fills up, to %dGB at most", v.DiskAutoResizeLimitGB)
+		}
+	}
 	kind := "primary"
 	if v.Replica {
 		kind = "read replica of " + orNone(v.Primary)
 	}
-	g := output.KV("name", v.Name, "project", v.Project, "region", v.Region, "zone", zone, "version", v.DatabaseVersion, "tier", v.Tier,
-		"state", v.State, "kind", kind, "replicas", orNone(strings.Join(v.Replicas, ", ")),
+	g := output.KV("name", v.Name, "project", v.Project, "region", v.Region, "zone", zone, "version", v.DatabaseVersion, "edition", dash(v.Edition), "tier", v.Tier,
+		"state", state, "kind", kind, "replicas", orNone(strings.Join(v.Replicas, ", ")),
 		"private ip", orNone(strings.Join(v.PrivateIPs, ", ")), "public ip", orNone(strings.Join(v.PublicIPs, ", ")),
-		"disk", fmt.Sprintf("%dGB %s", v.DiskSizeGB, v.DiskType), "high availability", ha, "deletion protection", switchWord(v.DeletionProtection),
+		"disk", fmt.Sprintf("%dGB %s", v.DiskSizeGB, v.DiskType), "disk auto-resize", resize, "high availability", ha, "deletion protection", switchWord(v.DeletionProtection),
 		"automated backups", backup, "backups kept", kept, "backup location", location, "point-in-time recovery", pitr,
 		"backups after deletion", after, "final backup", final, "created", v.CreateTime)
 	return g

@@ -33,6 +33,11 @@ const (
 	sqlPrivateIP        = "PRIVATE"
 	sqlPrimaryIP        = "PRIMARY"
 
+	// The activation policies of an instance: it runs, or its owner
+	// stopped it.
+	sqlRunning = "ALWAYS"
+	sqlStopped = "NEVER"
+
 	// The warning of a list that leaves out the instances of a region.
 	sqlRegionUnreachable = "REGION_UNREACHABLE"
 )
@@ -75,7 +80,11 @@ type sqlInstanceView struct {
 	SecondaryZone   string `json:"secondary_zone,omitempty" yaml:"secondary_zone,omitempty"`
 	DatabaseVersion string `json:"database_version" yaml:"database_version"`
 	Tier            string `json:"tier" yaml:"tier"`
-	State           string `json:"state" yaml:"state"`
+	Edition         string `json:"edition" yaml:"edition"`
+	// State is RUNNABLE for an instance that runs and for one its owner
+	// stopped: Stopped tells them apart.
+	State   string `json:"state" yaml:"state"`
+	Stopped bool   `json:"stopped" yaml:"stopped"`
 	// Replica marks a read replica, Primary names the instance it follows.
 	Replica  bool     `json:"replica" yaml:"replica"`
 	Primary  string   `json:"primary,omitempty" yaml:"primary,omitempty"`
@@ -86,9 +95,14 @@ type sqlInstanceView struct {
 	PublicIPs  []string `json:"public_ips" yaml:"public_ips"`
 	// HighAvailability says a standby in another zone takes over when the
 	// zone of the instance fails.
-	HighAvailability   bool              `json:"high_availability" yaml:"high_availability"`
-	DiskSizeGB         int64             `json:"disk_size_gb" yaml:"disk_size_gb"`
-	DiskType           string            `json:"disk_type" yaml:"disk_type"`
+	HighAvailability bool   `json:"high_availability" yaml:"high_availability"`
+	DiskSizeGB       int64  `json:"disk_size_gb" yaml:"disk_size_gb"`
+	DiskType         string `json:"disk_type" yaml:"disk_type"`
+	// DiskAutoResize says the disk grows as it fills up, to
+	// DiskAutoResizeLimitGB at most: 0 is no limit.
+	DiskAutoResize        bool  `json:"disk_auto_resize" yaml:"disk_auto_resize"`
+	DiskAutoResizeLimitGB int64 `json:"disk_auto_resize_limit_gb" yaml:"disk_auto_resize_limit_gb"`
+
 	DeletionProtection bool              `json:"deletion_protection" yaml:"deletion_protection"`
 	Backup             sqlBackupSettings `json:"backup" yaml:"backup"`
 	Labels             map[string]string `json:"labels,omitempty" yaml:"labels,omitempty"`
@@ -118,6 +132,9 @@ func sqlInstanceFromAPI(in *sqladmin.DatabaseInstance) sqlInstanceView {
 		return v
 	}
 	v.Tier, v.HighAvailability, v.DiskSizeGB, v.DiskType = s.Tier, s.AvailabilityType == sqlRegional, s.DataDiskSizeGb, s.DataDiskType
+	v.Edition, v.Stopped = s.Edition, s.ActivationPolicy == sqlStopped
+	// Cloud SQL lets a disk grow unless it is told not to.
+	v.DiskAutoResize, v.DiskAutoResizeLimitGB = s.StorageAutoResize == nil || *s.StorageAutoResize, s.StorageAutoResizeLimit
 	v.DeletionProtection, v.Labels = s.DeletionProtectionEnabled, s.UserLabels
 	v.Backup.RetainedAfterDelete = s.RetainBackupsOnDelete
 	if f := s.FinalBackupConfig; f != nil {
@@ -135,6 +152,27 @@ func sqlInstanceFromAPI(in *sqladmin.DatabaseInstance) sqlInstanceView {
 		}
 	}
 	return v
+}
+
+// status is the state of an instance for people: STOPPED for one its owner
+// stopped, which the API calls RUNNABLE.
+func (v sqlInstanceView) status() string {
+	if v.Stopped && v.State == sqlRunnable {
+		return "STOPPED"
+	}
+	return v.State
+}
+
+// grows says in a cell how large the disk may grow by itself: "no limit",
+// "to 500GB", "no".
+func (v sqlInstanceView) grows() string {
+	switch {
+	case !v.DiskAutoResize:
+		return "no"
+	case v.DiskAutoResizeLimitGB == 0:
+		return "no limit"
+	}
+	return fmt.Sprintf("to %dGB", v.DiskAutoResizeLimitGB)
 }
 
 // sqlNameOf is the name of an instance the API names with its project
@@ -340,7 +378,7 @@ func (l *locatedSQL) reread(ctx context.Context) {
 // "db-1  MYSQL_8_4  RUNNABLE  us-central1  10.0.0.5  project p1  gcp/lab".
 func sqlLabel(l locatedSQL) string {
 	v := sqlInstanceFromAPI(l.inst)
-	return prompt.Cells(v.Name, v.DatabaseVersion, v.State, v.Region, dash(strings.Join(v.PrivateIPs, ",")), "project "+l.c.project, "gcp/"+l.profile)
+	return prompt.Cells(v.Name, v.DatabaseVersion, v.status(), v.Region, dash(strings.Join(v.PrivateIPs, ",")), "project "+l.c.project, "gcp/"+l.profile)
 }
 
 // sqlInstancesNamed finds the Cloud SQL instances called name (every one

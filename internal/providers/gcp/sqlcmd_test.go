@@ -79,6 +79,33 @@ func TestSQLInstanceListPartly(t *testing.T) {
 	}
 }
 
+// The disk of an instance grows without a limit unless the instance says
+// otherwise, and an instance its owner stopped is RUNNABLE for the API.
+func TestSQLInstanceDiskGrowthAndStop(t *testing.T) {
+	off := false
+	settings := func(resize *bool, limit int64, policy string) *sqladmin.Settings {
+		return &sqladmin.Settings{Edition: "ENTERPRISE", DataDiskSizeGb: 100, StorageAutoResize: resize, StorageAutoResizeLimit: limit, ActivationPolicy: policy}
+	}
+	for _, tc := range []struct {
+		settings      *sqladmin.Settings
+		grows, status string
+	}{
+		{settings(nil, 0, sqlRunning), "no limit", "RUNNABLE"},
+		{settings(nil, 500, sqlRunning), "to 500GB", "RUNNABLE"},
+		{settings(&off, 500, sqlStopped), "no", "STOPPED"},
+	} {
+		v := sqlInstanceFromAPI(&sqladmin.DatabaseInstance{Name: "db-1", State: sqlRunnable, Settings: tc.settings})
+		if v.grows() != tc.grows || v.status() != tc.status || v.State != sqlRunnable || v.Edition != "ENTERPRISE" {
+			t.Errorf("%+v: grows %q, status %q", v, v.grows(), v.status())
+		}
+	}
+	// An instance that failed is not one that was stopped.
+	v := sqlInstanceFromAPI(&sqladmin.DatabaseInstance{Name: "db-1", State: "FAILED", Settings: settings(nil, 0, sqlStopped)})
+	if v.status() != "FAILED" {
+		t.Errorf("status = %q", v.status())
+	}
+}
+
 // The API names the primary of a replica with its project.
 func TestSQLInstanceOfAReplica(t *testing.T) {
 	v := sqlInstanceFromAPI(&sqladmin.DatabaseInstance{Name: "db-1-replica", InstanceType: sqlReplica, MasterInstanceName: "acme-prod:db-1"})
@@ -93,7 +120,7 @@ func TestSQLInstanceListTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := h.stdout.String()
-	for _, want := range []string{"PRIVATE_IP", "10.0.0.5", "18:00 UTC, keeps 7", "7 days", "off"} {
+	for _, want := range []string{"PRIVATE_IP", "10.0.0.5", "18:00 UTC, keeps 7", "7 days", "off", "GROWS", "100GB", "no limit"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("table lacks %q:\n%s", want, out)
 		}
@@ -115,7 +142,7 @@ func TestSQLInstanceGet(t *testing.T) {
 	}
 	out := h.stdout.String()
 	for _, want := range []string{"POSTGRES_17", "yes: standby in us-central1-b", "automated backups", "kept", "taken when the instance is deleted, kept 30 days",
-		"10.0.0.6", "203.0.113.20", "200GB PD_SSD"} {
+		"10.0.0.6", "203.0.113.20", "200GB PD_SSD", "on: the disk grows as it fills up, without a limit"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("get lacks %q:\n%s", want, out)
 		}
