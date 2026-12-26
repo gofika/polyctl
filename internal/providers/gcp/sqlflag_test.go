@@ -738,6 +738,8 @@ func TestSQLFlagListTakesWithMemory(t *testing.T) {
 		{"db-2", "", "shared_buffers", "16 to 1073741823 x 8KB; less than the 15GB of memory here; Google documents 1.5GB to 9GB for it"},
 		{"db-1", "db-custom-2-7680", "innodb_buffer_pool_size", "; less than the 7.5GB of memory here; Google documents about 1.5GB to 3.9GB for it"},
 		{"db-1", "db-g1-small", "innodb_buffer_pool_size", "; not on an instance with less than 3.75GB of memory, as this one"},
+		// A least of -1 is a word of its own, not a number of the unit.
+		{"db-2", "", "log_min_duration_statement", "-1, or 0 to 2147483647ms"},
 		// Both ends are amounts that can be typed as the value: 2.3GB is
 		// no whole number of blocks of 8KB.
 		{"db-2", "db-custom-1-3840", "shared_buffers", "; less than the 3.75GB of memory here; Google documents 384MB to 2304MB for it"},

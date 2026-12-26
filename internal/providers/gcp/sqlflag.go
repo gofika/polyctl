@@ -624,9 +624,15 @@ func (d *sqlFlagDefs) takes(name string) string {
 		return "on or off"
 	case sqlFlagInt:
 		unit := sqlFlagUnit(d.version, f.Name)
-		s := fmt.Sprintf("%d to %s", f.MinValue, unit.of(strconv.FormatInt(f.MaxValue, 10)))
+		// A -1 is a word of its own, as a rule for "no limit" or "off",
+		// and no number of the unit: "-1, or 0 to 262143 x 8KB".
+		least, off := f.MinValue, ""
+		if least == -1 && unit.word != "" {
+			least, off = 0, "-1, or "
+		}
+		s := fmt.Sprintf("%s%d to %s", off, least, unit.of(strconv.FormatInt(f.MaxValue, 10)))
 		if f.MaxValue == 0 || f.MaxValue == math.MaxInt64 {
-			s = unit.of(strconv.FormatInt(f.MinValue, 10)) + " or more"
+			s = off + unit.of(strconv.FormatInt(least, 10)) + " or more"
 		}
 		if len(f.AllowedIntValues) > 0 {
 			var also []string
