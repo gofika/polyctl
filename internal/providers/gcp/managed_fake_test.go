@@ -30,6 +30,11 @@ type managedFake struct {
 	noBackupContext bool
 	ops             map[string]*sqladmin.Operation
 	nextID          int64
+	// restores are the bodies of the restore and clone requests, each
+	// after the name of the instance in its path; overwritten are the
+	// instances a restore was sent to that existed.
+	restores    []string
+	overwritten []string
 }
 
 // state returns the managed resources of the fake; the caller holds the
@@ -184,6 +189,51 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 			}
 		}
 		apiError(w, fakeErr{404, "notFound", "The backup run does not exist."})
+	case r.Method == http.MethodPost && len(rest) == 3 && rest[0] == "instances" && rest[2] == "restoreBackup":
+		body, _ := io.ReadAll(r.Body)
+		m.restores = append(m.restores, rest[1]+" "+string(body))
+		var req sqladmin.InstancesRestoreBackupRequest
+		_ = json.Unmarshal(body, &req)
+		if m.sqlInstances[project+"/"+rest[1]] != nil {
+			m.overwritten = append(m.overwritten, rest[1])
+		} else if req.RestoreInstanceSettings == nil {
+			apiError(w, fakeErr{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."})
+			return
+		}
+		var source string
+		for _, b := range m.sqlBackups[project] {
+			if b.Name == req.Backup {
+				source = b.Instance
+			}
+		}
+		if source == "" {
+			apiError(w, fakeErr{404, "notFound", "The backup does not exist."})
+			return
+		}
+		m.copySQL(project, source, rest[1])
+		writeJSONStatus(w, 200, m.newOp(project))
+	case r.Method == http.MethodPost && len(rest) == 3 && rest[0] == "instances" && rest[2] == "clone":
+		body, _ := io.ReadAll(r.Body)
+		m.restores = append(m.restores, rest[1]+" "+string(body))
+		var req sqladmin.InstancesCloneRequest
+		_ = json.Unmarshal(body, &req)
+		switch {
+		case m.sqlInstances[project+"/"+rest[1]] == nil:
+			apiError(w, fakeErr{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."})
+			return
+		case req.CloneContext == nil || m.sqlInstances[project+"/"+req.CloneContext.DestinationInstanceName] != nil:
+			apiError(w, fakeErr{409, "instanceAlreadyExists", "The Cloud SQL instance already exists."})
+			return
+		}
+		m.copySQL(project, rest[1], req.CloneContext.DestinationInstanceName)
+		writeJSONStatus(w, 200, m.newOp(project))
+	case r.Method == http.MethodDelete && len(rest) == 2 && rest[0] == "instances":
+		if m.sqlInstances[project+"/"+rest[1]] == nil {
+			apiError(w, fakeErr{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."})
+			return
+		}
+		delete(m.sqlInstances, project+"/"+rest[1])
+		writeJSONStatus(w, 200, m.newOp(project))
 	case r.Method == http.MethodGet && len(rest) == 2 && rest[0] == "operations":
 		op := m.ops[project+"/"+rest[1]]
 		if op == nil {
@@ -196,6 +246,17 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// copySQL makes the instance to of project a copy of from, with an
+// address of its own.
+func (m *managedFake) copySQL(project, from, to string) {
+	data, _ := json.Marshal(m.sqlInstances[project+"/"+from])
+	in := &sqladmin.DatabaseInstance{}
+	_ = json.Unmarshal(data, in)
+	in.Name = to
+	in.IpAddresses = []*sqladmin.IpMapping{{Type: "PRIVATE", IpAddress: "10.0.0.50"}}
+	m.sqlInstances[project+"/"+to] = in
 }
 
 // newOp records an operation of project that is PENDING when it is

@@ -36,26 +36,29 @@ func newSQLCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docSQL,
 			`See how the Cloud SQL instances of your projects are protected, and
 change it: the backup settings of each instance, every backup with its
-status, and a backup taken now.`,
+status, a backup taken now, and a restore into a new instance.`,
 			`Start here:
-  polyctl gcp sql instance list              list the instances
-  polyctl gcp sql instance get <instance>    show one instance
-  polyctl gcp sql backup list <instance>     list its backups
-  polyctl gcp sql backup create <instance>   take a backup now
-  polyctl gcp sql instance update <instance> change its protection`,
+  polyctl gcp sql instance list               list the instances
+  polyctl gcp sql instance get <instance>     show one instance
+  polyctl gcp sql backup list <instance>      list its backups
+  polyctl gcp sql backup create <instance>    take a backup now
+  polyctl gcp sql instance update <instance>  change its protection
+  polyctl gcp sql instance restore <instance> restore into a new one`,
 			`Lists and lookups cover every enabled project of your account in which
 the Cloud SQL Admin API is enabled.`),
 	}
 	instance := &cobra.Command{
 		Use:   "instance",
-		Short: "List, show and protect Cloud SQL instances",
+		Short: "List, show, protect and restore Cloud SQL instances",
 		Long: help(docSQL,
 			`List and show Cloud SQL instances: where each one is, its addresses, and
 how it is protected (backups, point-in-time recovery, high availability,
 deletion protection). update changes the protection.`,
+			`restore makes a new instance of a backup or of one moment, for a
+restore drill, and delete removes it again.`,
 			sqlSecretsHelp),
 	}
-	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt), sqlInstanceUpdateCmd(rt))
+	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt), sqlInstanceUpdateCmd(rt), sqlInstanceRestoreCmd(rt), sqlInstanceDeleteCmd(rt))
 	backup := &cobra.Command{
 		Use:   "backup",
 		Short: "List the backups of a Cloud SQL instance, and take one",

@@ -45,6 +45,8 @@ const (
 	docSQL              = "cloud-sql"
 	docSQLBackups       = "backups"
 	docSQLUpdate        = "sql-instance-update"
+	docSQLRestore       = "sql-instance-restore"
+	docSQLDelete        = "sql-instance-delete"
 )
 
 // help joins the paragraphs of the help of a command and ends it with the

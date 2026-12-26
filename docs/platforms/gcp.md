@@ -193,6 +193,8 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 gcp sql instance list | get <instance>
 gcp sql instance update <instance> [--backup[=false]] [--backup-start-time <HH:MM>] [--retained-backups <n>] [--point-in-time-recovery[=false]] [--log-retention-days <n>] [--deletion-protection[=false]] [--yes] [--no-wait] [--timeout 30m]
+gcp sql instance restore <instance> [<new-instance>] (--backup <id|latest> | --point-in-time <time>) [--yes] [--no-wait] [--timeout 1h]   # always into a new instance
+gcp sql instance delete <instance> [--yes] [--no-wait] [--timeout 1h]
 gcp sql backup list <instance>
 gcp sql backup create <instance> [--description <text>] [--no-wait] [--timeout 30m]
 ```
@@ -717,7 +719,7 @@ polyctl gcp sql instance list --project acme-prod -o json
 - JSON and YAML: `list` prints a list of `{"name", "profile", "project", "region", "zone", "secondary_zone", "database_version", "tier", "state", "replica", "primary", "replicas", "private_ips", "public_ips", "high_availability", "disk_size_gb", "disk_type", "deletion_protection", "backup", "labels", "create_time"}`; `backup` is `{"enabled", "start_time", "retained_backups", "location", "point_in_time_recovery", "log_retention_days", "retained_after_delete", "final_backup", "final_backup_retention_days"}`. `get` prints one such object.
 - **Finding an instance.** `<instance>` is the name. polyctl finds it in every enabled project of every selected account; `--project` pins the project. One name in several projects is a pick on a terminal and exit code 5 otherwise; none is exit code 4, naming where it was searched. Without `<instance>` a terminal lists the instances.
 - **The project requests are counted against.** The Cloud SQL Admin API counts every request against a project. With the login of a person (`oauth`, or `adc` of a user account) polyctl names the project the request is about, which takes the role Service Usage Consumer (`serviceusage.services.use`) there; Owner and Editor hold it. A service account's requests are counted against the project of the service account, which needs the API enabled as well.
-- IAM: `cloudsql.instances.list`, `cloudsql.instances.get` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`) and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`.
+- IAM: `cloudsql.instances.list`, `cloudsql.instances.get` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`) and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`; `cloudsql.instances.restoreBackup`, `cloudsql.instances.clone`, `cloudsql.instances.create` (`instance restore`) and `cloudsql.instances.delete` (`instance delete`), in `roles/cloudsql.admin`.
 
 ### sql instance update
 
@@ -740,6 +742,29 @@ polyctl gcp sql instance update db-1 --point-in-time-recovery=false --dry-run
 - The command shows what changes (`<setting> <old> -> <new>`) and asks for confirmation; scripts pass `--yes` (exit code 2 without it). `--dry-run` prints the same rows as `would_update` and asks and writes nothing. A setting that is as asked already is `unchanged`; when nothing differs nothing is asked or sent.
 - The changes are sent as one request and the command waits until Cloud SQL has applied it (`--timeout`, default `30m`; `--no-wait` returns once it is requested). An operation that fails is exit code 1 with the reason Cloud SQL gives.
 - On a terminal, without a flag, the settings are listed with their current values; the one chosen is then switched or typed in.
+
+### sql instance restore
+
+A restore drill: a backup, or the instance as it was at one moment, becomes a new instance, which is deleted when the drill is done.
+
+```sh
+polyctl gcp sql instance restore db-1 --backup latest --yes
+polyctl gcp sql instance restore db-1 db-1-drill --backup 1767290700000
+polyctl gcp sql instance restore db-1 --point-in-time 2026-01-02T03:04:05Z
+polyctl gcp sql instance delete db-1-drill
+```
+
+- `instance restore <instance> [<new-instance>]` always makes a new instance. The instance the data comes from is not touched, and no instance is ever overwritten: a `<new-instance>` that exists in the project, the source included, is exit code 2 before anything is sent.
+- **What to restore.** `--backup <id>` takes a backup of [`backup list`](#backups); `--backup latest` the newest `SUCCESSFUL` one, for a drill that runs on a schedule. `--point-in-time <time>` takes a moment within the logs kept, as RFC 3339 (`2026-01-02T03:04:05Z`, or with an offset such as `+09:00`); the instance needs point-in-time recovery (exit code 2 without it). A backup that did not succeed is exit code 1, one that does not exist exit code 4. One of the two flags is required in scripts; a terminal lists the successful backups, newest first, and offers a moment when the instance can recover to one.
+- **The new instance** gets the settings the instance had (tier, region, network, deletion protection included), a private address of its own, and the databases and users of the backup. Without `<new-instance>` it is named `<instance>-restore-<yyyymmdd>-<hhmm>` (UTC). It is billed like the instance until it is deleted.
+- The command says what it makes and from what, asks for confirmation (`--yes` in scripts), and waits until the instance is there (`--timeout`, default `1h`; `--no-wait` returns once the restore is requested). It then prints the state and the private address of the new instance, and the command that deletes it. `--dry-run` prints the row as `would_create` and creates nothing.
+- A backup is restored with `instances.restoreBackup` into a new instance (the backup by its name in the project and empty instance settings); a moment with `instances.clone`.
+
+### sql instance delete
+
+- `instance delete <instance>` deletes an instance with its data: the instance of a restore drill, once it is done. It refuses an instance with deletion protection (exit code 1, naming `sql instance update <instance> --deletion-protection=false`; a restored instance has the protection of its source) and one that has read replicas.
+- It shows the instance (version, tier, disk, state, private address, creation time) and what becomes of its backups: kept or deleted with it, and whether a final backup is taken, with a warning when nothing of its data is left. Then it asks for confirmation (`--yes` in scripts; `--dry-run` prints `would_delete`). On a terminal, without `<instance>`, the instances without deletion protection are offered.
+- The command waits until the instance is gone (`--timeout`, default `1h`; `--no-wait`).
 
 ### Backups
 

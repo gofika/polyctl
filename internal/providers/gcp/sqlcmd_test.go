@@ -488,3 +488,165 @@ func TestSQLBackupCreate(t *testing.T) {
 		t.Errorf("report = %+v", ch)
 	}
 }
+
+// sqlRestores returns the restore and clone requests sent so far, and the
+// instances a restore was sent to that existed.
+func (h *gcpHarness) sqlRestores() (requests, overwritten []string) {
+	h.gce.mu.Lock()
+	defer h.gce.mu.Unlock()
+	m := h.gce.state()
+	return append([]string(nil), m.restores...), append([]string(nil), m.overwritten...)
+}
+
+// restore makes a new instance of a backup, never touching one that
+// exists: the newest successful backup for "latest", one by its id.
+func TestSQLInstanceRestoreBackup(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.gce.addSQLRun("db-1", 1700000000001, sqlBackupAutomated, sqlBackupSuccessful, "2025-12-30T18:05:00.000Z")
+	h.gce.addSQLRun("db-1", 1700000000002, sqlBackupAutomated, sqlBackupSuccessful, "2025-12-31T18:05:00.000Z")
+	h.gce.addSQLRun("db-1", 1700000000003, sqlBackupAutomated, sqlBackupFailed, "2026-01-01T18:05:00.000Z")
+	// In scripts: what to restore, and --yes.
+	if err := h.run("sql", "instance", "restore", "db-1"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--backup <id|latest> or --point-in-time") {
+		t.Errorf("nothing named = %v", err)
+	}
+	if err := h.run("sql", "instance", "restore", "db-1", "--backup", "latest"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("without --yes = %v", err)
+	}
+	// A dry run names the new instance and creates none.
+	if err := h.runDry("sql", "instance", "restore", "db-1", "db-1-drill", "--backup", "latest"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1-drill would_create from backup 1700000000002 of db-1 (AUTOMATED, 2025-12-31T18:05:00.000Z)"}) {
+		t.Errorf("dry run = %q", got)
+	}
+	if req, _ := h.sqlRestores(); len(req) != 0 {
+		t.Errorf("a dry run sent %q", req)
+	}
+	// The newest successful backup, into a new instance.
+	if err := h.run("sql", "instance", "restore", "db-1", "db-1-drill", "--backup", "latest", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	req, over := h.sqlRestores()
+	if len(req) != 1 || !strings.HasPrefix(req[0], "db-1-drill ") || !strings.Contains(req[0], `"backup":"projects/proj/backups/b1700000000002"`) ||
+		!strings.Contains(req[0], `"restoreInstanceSettings":{}`) || strings.Contains(req[0], "restoreBackupContext") || len(over) != 0 {
+		t.Fatalf("requests = %q, overwritten %q", req, over)
+	}
+	for _, want := range []string{"Cloud SQL instance db-1 is not touched", "billed like it until it is deleted", "private ip 10.0.0.50",
+		"polyctl gcp sql instance delete db-1-drill"} {
+		if !strings.Contains(h.stderr.String(), want) {
+			t.Errorf("stderr lacks %q:\n%s", want, h.stderr.String())
+		}
+	}
+	// The name is taken now: a restore never goes into an instance that
+	// exists, the one the backup is of included.
+	for _, target := range []string{"db-1-drill", "db-1", "db-2"} {
+		err := h.run("sql", "instance", "restore", "db-1", target, "--backup", "1700000000001", "--yes")
+		if exitClass(err) != "usage" || !strings.Contains(err.Error(), "never overwrites one") {
+			t.Errorf("into %s = %v", target, err)
+		}
+	}
+	if req, over := h.sqlRestores(); len(req) != 1 || len(over) != 0 {
+		t.Errorf("requests = %q, overwritten %q", req, over)
+	}
+	// Without a name the instance is named after the source and the time.
+	if err := h.run("sql", "instance", "restore", "db-1", "--backup", "1700000000001", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if ch := h.report().Changes; len(ch) != 1 || ch[0].ID != "db-1-restore-20260101-0000" || ch[0].Action != platform.Created {
+		t.Errorf("report = %+v", ch)
+	}
+	// A backup that failed, one that does not exist, an instance with none.
+	if err := h.run("sql", "instance", "restore", "db-1", "--backup", "1700000000003", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "only a SUCCESSFUL backup") {
+		t.Errorf("failed backup = %v", err)
+	}
+	if err := h.run("sql", "instance", "restore", "db-1", "--backup", "42", "--yes"); exitClass(err) != "notfound" {
+		t.Errorf("unknown backup = %v", err)
+	}
+	if err := h.run("sql", "instance", "restore", "db-2", "--backup", "latest", "--yes"); exitClass(err) != "notfound" {
+		t.Errorf("no backup = %v", err)
+	}
+	if err := h.run("sql", "instance", "restore", "db-1", "--backup", "latest", "--point-in-time", "2025-12-31T00:00:00Z"); exitClass(err) != "usage" {
+		t.Errorf("both = %v", err)
+	}
+}
+
+// restore --point-in-time makes a new instance of the instance as it was
+// at that moment; it needs point-in-time recovery.
+func TestSQLInstanceRestoreMoment(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	if err := h.run("sql", "instance", "restore", "db-1", "db-1-noon", "--point-in-time", "2025-12-31T12:00:00+09:00", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	req, over := h.sqlRestores()
+	if len(req) != 1 || !strings.HasPrefix(req[0], "db-1 ") || !strings.Contains(req[0], `"destinationInstanceName":"db-1-noon"`) ||
+		!strings.Contains(req[0], `"pointInTime":"2025-12-31T03:00:00Z"`) || len(over) != 0 {
+		t.Fatalf("requests = %q", req)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1-noon created from db-1 as it was at 2025-12-31T03:00:00Z"}) {
+		t.Errorf("report = %q", got)
+	}
+	for _, c := range []struct{ instance, moment, want string }{
+		{"db-1", "yesterday", "not a moment"},
+		{"db-1", "2999-01-01T00:00:00Z", "not in the past"},
+		{"db-2", "2025-12-31T03:00:00Z", "has point-in-time recovery off"},
+	} {
+		if err := h.run("sql", "instance", "restore", c.instance, "--point-in-time", c.moment, "--yes"); exitClass(err) != "usage" || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s %s = %v", c.instance, c.moment, err)
+		}
+	}
+	// On a terminal the backups are offered, and a moment when the
+	// instance can recover to one.
+	h.gce.addSQLRun("db-1", 1700000000001, sqlBackupAutomated, sqlBackupSuccessful, "2025-12-30T18:05:00.000Z")
+	p := h.interactive("1700000000001")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "instance", "restore", "db-1", "db-1-picked"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "2025-12-30T18:05:00.000Z") || !strings.Contains(l, "A moment within the logs kept") {
+		t.Errorf("offered: %s", l)
+	}
+	if h.sqlOf("db-1-picked") == nil {
+		t.Error("the picked backup was not restored")
+	}
+}
+
+// delete removes an instance after showing what becomes of its backups;
+// one with deletion protection or with replicas is refused.
+func TestSQLInstanceDelete(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-1-drill"})
+	err := h.run("sql", "instance", "delete", "db-2", "--yes")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "has deletion protection") ||
+		!strings.Contains(err.Error(), "polyctl gcp sql instance update db-2 --deletion-protection=false") {
+		t.Errorf("protected = %v", err)
+	}
+	h.sqlOf("db-1").ReplicaNames = []string{"db-1-replica"}
+	if err := h.run("sql", "instance", "delete", "db-1", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "read replicas (db-1-replica)") {
+		t.Errorf("with replicas = %v", err)
+	}
+	if err := h.run("sql", "instance", "delete", "db-1-drill"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("without --yes = %v", err)
+	}
+	if err := h.runDry("sql", "instance", "delete", "db-1-drill"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1-drill would_delete MYSQL_8_4, db-custom-2-7680"}) || h.sqlOf("db-1-drill") == nil {
+		t.Errorf("dry run = %q", got)
+	}
+	if err := h.run("sql", "instance", "delete", "db-1-drill", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1-drill deleted MYSQL_8_4, db-custom-2-7680"}) || h.sqlOf("db-1-drill") != nil {
+		t.Errorf("delete = %q", got)
+	}
+	if !strings.Contains(h.stderr.String(), "its backups are deleted with it and no final backup is taken") {
+		t.Errorf("stderr: %s", h.stderr.String())
+	}
+	if h.sqlOf("db-1") == nil || h.sqlOf("db-2") == nil {
+		t.Error("another instance was deleted")
+	}
+	if err := h.run("sql", "instance", "delete", "db-1-drill", "--yes"); exitClass(err) != "notfound" {
+		t.Errorf("gone already = %v", err)
+	}
+}

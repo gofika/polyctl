@@ -417,7 +417,8 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"gcp compute forwarding-rule list", "gcp compute forwarding-rule get", "gcp compute forwarding-rule delete",
 		"gcp compute health-check list", "gcp compute health-check get", "gcp compute health-check delete",
 		"gcp compute instance-group list", "gcp compute instance-group get", "gcp compute instance-group delete",
-		"gcp sql instance list", "gcp sql instance get", "gcp sql instance update", "gcp sql backup list", "gcp sql backup create",
+		"gcp sql instance list", "gcp sql instance get", "gcp sql instance update", "gcp sql instance restore", "gcp sql instance delete",
+		"gcp sql backup list", "gcp sql backup create",
 		"aliyun ecs instance list", "aliyun ecs instance start", "aliyun ecs instance stop",
 		"aliyun ecs instance get", "aliyun ecs instance create", "aliyun ecs instance delete", "aliyun ecs instance reboot",
 		"aliyun ecs instance resize", "aliyun ecs instance ensure", "aliyun ecs instance terminate",
@@ -791,6 +792,8 @@ func TestDocsListConfirmingCommands(t *testing.T) {
 		{"aws route53 record delete", "AWS", "`route53 record delete`"},
 		{"gcp dns record delete", "GCP", "`dns record delete`"},
 		{"gcp sql instance update", "GCP", "`sql instance update`"},
+		{"gcp sql instance restore", "GCP", "`sql instance restore`"},
+		{"gcp sql instance delete", "GCP", "`sql instance delete`"},
 	} {
 		if find(root, c.path) == nil {
 			t.Errorf("confirming command %q does not exist", c.path)
