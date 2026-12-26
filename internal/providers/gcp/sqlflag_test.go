@@ -477,7 +477,7 @@ func TestSQLFlagListReplica(t *testing.T) {
 	views := []sqlFlagView{{Name: "max_connections", Value: value("400")}, {Name: "max_locks_per_transaction"}, {Name: "max_parallel_workers", Value: value("16")}, {Name: "log_statement"}}
 	theirs["max_locks_per_transaction"] = "128"
 	primaryValues(views, theirs)
-	g, _ := sqlFlagGrid(defs, views, "")
+	g, _ := sqlFlagGrid(defs, views, "", 0)
 	for i, want := range []string{"400 (its primary has 500)", "default (its primary has 128)", "16", "default"} {
 		if g.Rows[i][1] != want {
 			t.Errorf("VALUE of %s = %q, want %q", views[i].Name, g.Rows[i][1], want)
@@ -587,6 +587,58 @@ func TestSQLFlagMemory(t *testing.T) {
 	p.Done()
 	if got := h.sqlSent(); len(p.Asked) != 2 || !strings.Contains(got[len(got)-1], `{"name":"shared_buffers","value":"524288"}`) {
 		t.Errorf("asked %d times, sent %q", len(p.Asked), got[sent:])
+	}
+	// The question has what the flag takes with the memory there is, not
+	// the range of the version alone; so has the list.
+	if want := "shared_buffers of db-2 (now default): 16 to 1073741823 x 8KB, or a size such as 512MB or 5GB; Google documents 1.5GB to 9GB for the 15GB of memory here"; p.Asked[0].Title != want {
+		t.Errorf("asked %q", p.Asked[0].Title)
+	}
+	// A flag an instance with so little memory cannot have says so before
+	// a value is asked for.
+	h.sqlOf("db-1").Settings.Tier = "db-g1-small"
+	p = h.interactive()
+	if err := h.run("sql", "flag", "set", "db-1", "innodb_buffer_pool_size"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "Cloud SQL instance db-1 has 1.7GB") {
+		t.Errorf("a small instance asked = %v", err)
+	}
+	p.Done()
+	// Every flag that holds memory is held against it, and a value that
+	// reads like its limit when both are rounded is told from it.
+	if err := h.runDry("sql", "flag", "set", "db-2", "temp_buffers=16GB", "autovacuum_work_mem=16GB", "logical_decoding_work_mem=16GB", "shared_buffers=1500MB"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"warning: temp_buffers=2097152 x 8KB (16GB) is more than the 15GB of memory of the instance", "warning: autovacuum_work_mem=16777216KB (16GB) is more than",
+		"warning: logical_decoding_work_mem=16777216KB (16GB) is more than",
+		"warning: shared_buffers=192000 x 8KB (1.46GB) is below the 1.5GB that Google documents as the least for it"} {
+		if !strings.Contains(h.stderr.String(), want) {
+			t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
+		}
+	}
+	for _, c := range h.report().Changes[:3] {
+		if c.Attrs["over_memory"] != "true" {
+			t.Errorf("%s: attrs %v", c.ID, c.Attrs)
+		}
+	}
+}
+
+// TAKES has what a flag that is allowed a share of the memory takes on this
+// instance, beside the range of the version.
+func TestSQLFlagListTakesWithMemory(t *testing.T) {
+	h := flagHarness(t, app.Flags{Output: "table"})
+	for _, c := range []struct{ instance, tier, flag, want string }{
+		{"db-2", "", "shared_buffers", "16 to 1073741823 x 8KB; Google documents 1.5GB to 9GB for the 15GB of memory here"},
+		{"db-1", "db-custom-2-7680", "innodb_buffer_pool_size", "; Google documents about 1.5GB to 3.9GB for the 7.5GB of memory here"},
+		{"db-1", "db-g1-small", "innodb_buffer_pool_size", "; not on an instance with less than 3.75GB of memory, as this one"},
+	} {
+		if c.tier != "" {
+			h.sqlOf(c.instance).Settings.Tier = c.tier
+		}
+		if err := h.run("sql", "flag", "list", c.instance, c.flag); err != nil || !strings.Contains(h.stdout.String(), c.want) {
+			t.Errorf("%s of %s = %v\n%s", c.flag, c.instance, err, h.stdout.String())
+		}
+	}
+	// Another flag has the range of the version alone.
+	if err := h.run("sql", "flag", "list", "db-2", "work_mem"); err != nil || strings.Contains(h.stdout.String(), "Google documents") {
+		t.Errorf("work_mem = %v\n%s", err, h.stdout.String())
 	}
 }
 

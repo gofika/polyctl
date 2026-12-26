@@ -365,9 +365,9 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		kept = append(kept, f.Name)
 	}
 	for _, a := range sqlMemoryAsks(v.DatabaseVersion, set, to.gb) {
-		switch where := a.outside("the " + memoryGB(to.gb) + " of memory the instance gets"); {
-		case where != "":
-			doubts = append(doubts, a.is()+" is "+where)
+		switch outside := a.outside("the " + memoryGB(to.gb) + " of memory the instance gets"); {
+		case outside != "":
+			doubts = append(doubts, outside)
 		case a.over():
 			plain = append(plain, a.is())
 		}

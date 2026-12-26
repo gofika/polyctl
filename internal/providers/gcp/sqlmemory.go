@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"google.golang.org/api/sqladmin/v1"
 
@@ -15,10 +16,17 @@ import (
 // with the memory of the instance.
 
 // sqlMemoryFlags are the flags of a database server whose value goes with
-// the memory: one that is set stays as it is when the size changes.
+// the memory: one that is set stays as it is when the size changes. Those
+// that hold an amount of memory are held against that of the instance; the
+// ones that hold room on the disk (the logs, the temporary files) are none.
 var sqlMemoryFlags = []string{
-	"max_connections", "innodb_buffer_pool_size", "tmp_table_size", "max_heap_table_size",
-	"shared_buffers", "effective_cache_size", "work_mem", "maintenance_work_mem",
+	// MySQL
+	"max_connections", "innodb_buffer_pool_size", "innodb_log_buffer_size", "tmp_table_size", "max_heap_table_size", "temptable_max_ram",
+	"join_buffer_size", "sort_buffer_size", "read_buffer_size", "read_rnd_buffer_size", "key_buffer_size",
+	// PostgreSQL
+	"shared_buffers", "effective_cache_size", "work_mem", "maintenance_work_mem", "autovacuum_work_mem", "logical_decoding_work_mem",
+	"temp_buffers", "wal_buffers",
+	// SQL Server
 	"max server memory (mb)", "user connections",
 }
 
@@ -155,10 +163,26 @@ func (a sqlMemoryAsk) shares() string {
 	return fmt.Sprintf("%s%s to %s of the memory, %s to %s", about, percent(a.least), percent(a.most), gbWords(a.least*a.of), gbWords(a.most*a.of))
 }
 
-// outside says where the value is against the range Google documents for
-// the flag: "above the 9GB that Google documents as the most for it with
-// <memory> (60%)". memory says which memory that is. "" for a value within
-// the range and for a flag without one.
+// sqlMemoryRange is the range Google documents for a flag on an instance
+// with gb of memory, in words: "1.5GB to 9GB", "about 1.5GB to 3.9GB". ""
+// for a flag without one, and for a memory polyctl does not know.
+func sqlMemoryRange(name string, gb float64) string {
+	least, most, about, ok := sqlMemoryShare(name, gb)
+	if !ok || gb <= 0 {
+		return ""
+	}
+	words := gbWords(least*gb) + " to " + gbWords(most*gb)
+	if about {
+		return "about " + words
+	}
+	return words
+}
+
+// outside says that the value is outside the range Google documents for
+// the flag: "shared_buffers=1310720 x 8KB (10GB) is above the 9GB that
+// Google documents as the most for it with <memory> (60%)". memory says
+// which memory that is. "" for a value within the range and for a flag
+// without one.
 func (a sqlMemoryAsk) outside(memory string) string {
 	side, end, share := "above", "most", a.most
 	switch {
@@ -173,7 +197,24 @@ func (a sqlMemoryAsk) outside(memory string) string {
 	if a.about {
 		about = "about "
 	}
-	return fmt.Sprintf("%s the %s that Google documents as the %s for it with %s (%s%s)", side, gbWords(share*a.of), end, memory, about, percent(share))
+	limit := gbWords(share * a.of)
+	return fmt.Sprintf("%s is %s the %s that Google documents as the %s for it with %s (%s%s)", a.isBeside(limit), side, limit, end, memory, about, percent(share))
+}
+
+// isBeside writes the flag with its value for a sentence that has limit in
+// it: a value that reads like the limit when both are rounded has as many
+// decimals as tell them apart, "(1.46GB)" beside "1.5GB".
+func (a sqlMemoryAsk) isBeside(limit string) string {
+	if !strings.HasSuffix(a.shown, "("+limit+")") {
+		return a.is()
+	}
+	for decimals := 2.0; decimals <= 4; decimals++ {
+		scale := math.Pow(10, decimals)
+		if exact := memoryGB(math.Round(a.gb*scale) / scale); exact != limit {
+			return a.name + "=" + strings.TrimSuffix(a.shown, "("+limit+")") + "(" + exact + ")"
+		}
+	}
+	return a.is()
 }
 
 // is writes the flag with its value: "work_mem=4194304KB (4GB)".
@@ -184,9 +225,9 @@ func (a sqlMemoryAsk) is() string { return a.name + "=" + a.shown }
 // with what, or one of more than the memory. "" for a value without one.
 func (a sqlMemoryAsk) doubt(what string) string {
 	memory := "the " + memoryGB(a.of) + " of memory of the instance"
-	switch where := a.outside(memory); {
-	case where != "":
-		return a.is() + " is " + where + ": Cloud SQL may refuse " + what
+	switch outside := a.outside(memory); {
+	case outside != "":
+		return outside + ": Cloud SQL may refuse " + what
 	case a.over():
 		return a.is() + " is more than " + memory
 	}
@@ -203,9 +244,32 @@ func sqlFlagMemory(arg, version string, to *sqladmin.DatabaseFlags, gb float64, 
 	}
 	switch {
 	case a.tooSmall():
-		return a, true, app.UsageErrf("%s: Cloud SQL takes %s on instances with %s of memory or more only, and %s has %s", arg, a.name, memoryGB(sqlBufferPoolGB), owner, memoryGB(a.of))
+		return a, true, sqlTooSmall(arg, a.name, gb, owner)
 	case a.refused():
 		return a, true, app.UsageErrf("%s: %s is %s the %s of memory of %s, and Cloud SQL allows this flag a share of the memory only: Google documents %s", arg, a.is(), a.whole(), memoryGB(a.of), owner, a.shares())
 	}
 	return a, true, nil
+}
+
+// sqlTooSmall is the error about a flag that Cloud SQL does not take on an
+// instance with as little memory as gb; nil for another flag or memory.
+func sqlTooSmall(arg, name string, gb float64, owner string) error {
+	if name != sqlBufferPool || gb <= 0 || gb >= sqlBufferPoolGB {
+		return nil
+	}
+	return app.UsageErrf("%s: Cloud SQL takes %s on instances with %s of memory or more only, and %s has %s", arg, name, memoryGB(sqlBufferPoolGB), owner, memoryGB(gb))
+}
+
+// sqlMemoryTakes is what a flag that is allowed a share of the memory takes
+// on an instance with gb of it, to go with what the flag takes anywhere:
+// "Google documents 1.5GB to 9GB for the 15GB of memory here". "" for
+// another flag, and for a memory polyctl does not know.
+func sqlMemoryTakes(name string, gb float64) string {
+	if sqlTooSmall("", name, gb, "") != nil {
+		return "not on an instance with less than " + memoryGB(sqlBufferPoolGB) + " of memory, as this one"
+	}
+	if r := sqlMemoryRange(name, gb); r != "" {
+		return "Google documents " + r + " for the " + memoryGB(gb) + " of memory here"
+	}
+	return ""
 }

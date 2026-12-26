@@ -274,6 +274,13 @@ func TestSQLInstanceResizeOverMemory(t *testing.T) {
 	if a["flags_over_memory"] != "effective_cache_size,work_mem" {
 		t.Errorf("attrs = %v", a)
 	}
+	// Every flag that holds memory is held against it, the buffers of a
+	// session and of the autovacuum among them.
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "temp_buffers", Value: "1179648"}, {Name: "autovacuum_work_mem", Value: "9437184"},
+		{Name: "logical_decoding_work_mem", Value: "9437184"}, {Name: "maintenance_work_mem", Value: "9437184"}}
+	if a = attrs("db-2", "2H8G"); a["flags_over_memory"] != "temp_buffers,autovacuum_work_mem,logical_decoding_work_mem,maintenance_work_mem" || a["flags_kept"] != a["flags_over_memory"] {
+		t.Errorf("attrs = %v", a)
+	}
 	// The buffer pool of MySQL has a share that Google gives about, and one
 	// that grows with the memory: 2GB are too much of 5GB and too little of
 	// 16GB.

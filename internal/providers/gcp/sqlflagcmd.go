@@ -151,6 +151,7 @@ instance, and TAKES what the flag can be set to.`,
 				return 0
 			})
 			over := primaryValues(rows, theirs)
+			has, _ := sqlTierOf(l.view().Tier)
 			what := output.CountOrNo(len(rows), "database flag", "database flags", "database flags")
 			switch {
 			case text != "":
@@ -165,7 +166,7 @@ instance, and TAKES what the flag can be set to.`,
 			title := fmt.Sprintf("%s, Cloud SQL instance %s %s", what, l.name(), l.target().Via())
 			cut := false
 			if err := rt.RenderTitled(title, rows, func() (g output.Grid) {
-				g, cut = sqlFlagGrid(defs, rows, text)
+				g, cut = sqlFlagGrid(defs, rows, text, has.gb)
 				return g
 			}); err != nil {
 				return err
@@ -312,8 +313,9 @@ func flagNames(defs *sqlFlagDefs, set map[string]string) []string {
 // sqlFlagGrid is the table of sql flag list. TAKES comes last: a long list
 // of values then wraps by itself on a narrow terminal. It is whole for a
 // flag that is the only one, or that text names; elsewhere a long one is
-// cut short, which cut reports.
-func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string) (g output.Grid, cut bool) {
+// cut short, which cut reports. A flag that is allowed a share of the
+// memory has what that is with the gb of memory of the instance.
+func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string, gb float64) (g output.Grid, cut bool) {
 	g = output.Grid{Headers: []string{"NAME", "VALUE", "RESTART", "TAKES"}, Empty: "no database flags"}
 	for _, v := range rows {
 		value := sqlDefault
@@ -327,6 +329,9 @@ func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string) (g output.G
 		takes := defs.takes(v.Name)
 		if short := valuePreview(takes); short != takes && len(rows) > 1 && sqlFlagKey(v.Name) != text {
 			takes, cut = short, true
+		}
+		if here := sqlMemoryTakes(v.Name, gb); here != "" {
+			takes += "; " + here
 		}
 		g.Rows = append(g.Rows, []string{v.Name, value, yesNo(v.RequiresRestart), takes})
 	}
@@ -585,6 +590,12 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 	if err != nil {
 		return "", err
 	}
+	// A flag Cloud SQL does not take with the memory there is says so
+	// before a value is asked for.
+	has, _ := sqlTierOf(l.view().Tier)
+	if err := sqlTooSmall("<name>=<value>", f.Name, has.gb, "Cloud SQL instance "+l.name()); err != nil {
+		return "", err
+	}
 	now, isSet := sqlFlagsSet(l.inst)[f.Name]
 	shown := sqlDefault
 	if isSet {
@@ -606,6 +617,9 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 		return rt.Choose(app.Choice{Title: title, Arg: "<value>", Options: opts, Default: now, What: "value"})
 	}
 	takes := defs.takes(f.Name) + sqlFlagUnit(defs.version, f.Name).also()
+	if here := sqlMemoryTakes(f.Name, has.gb); here != "" {
+		takes += "; " + here
+	}
 	if primary != "" {
 		takes += fmt.Sprintf("; %d or more on this read replica, as its primary %s has %d", floor, primary, floor)
 	}
