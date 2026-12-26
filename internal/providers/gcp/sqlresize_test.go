@@ -627,11 +627,12 @@ func TestSQLInstanceResizeMeanwhile(t *testing.T) {
 		return func(s *sqladmin.Settings) { s.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: name, Value: value}} }
 	}
 	for want, change := range map[string]func(*sqladmin.Settings){
-		"was started meanwhile":      func(s *sqladmin.Settings) { s.ActivationPolicy = "ALWAYS" },
-		"got another size meanwhile": func(s *sqladmin.Settings) { s.Tier = "db-custom-8-32768" },
+		"was started meanwhile: nothing was changed": func(s *sqladmin.Settings) { s.ActivationPolicy = "ALWAYS" },
+		// The error has what there is by now.
+		"got another size meanwhile, which is db-custom-8-32768 (8 vCPUs, 32GB) now": func(s *sqladmin.Settings) { s.Tier = "db-custom-8-32768" },
 		// What was said about the flags that go with the memory was said
 		// of the ones that were shown: one set since may not go with it.
-		"got another value of the database flag innodb_buffer_pool_size meanwhile": flag("innodb_buffer_pool_size", "17179869184"),
+		"got another value of the database flag innodb_buffer_pool_size meanwhile, which is 17179869184B (16GB) now": flag("innodb_buffer_pool_size", "17179869184"),
 	} {
 		h.sqlOf("db-1").Settings.ActivationPolicy, h.sqlOf("db-1").Settings.Tier, h.sqlOf("db-1").Settings.DatabaseFlags = sqlStopped, "db-custom-2-7680", nil
 		second(change)

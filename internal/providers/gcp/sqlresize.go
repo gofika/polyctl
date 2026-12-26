@@ -550,12 +550,12 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			return platform.Change{}, err
 		}
 		if in.Settings == nil || in.Settings.Tier != v.Tier {
-			return platform.Change{}, l.meanwhile("got another size")
+			return platform.Change{}, l.meanwhile("got another size", sizeNow(in))
 		}
 		// What was said about the flags that go with the memory was said
 		// of the values that were shown.
 		if name := l.flagMoved(in, sqlMemoryFlags); name != "" {
-			return platform.Change{}, l.meanwhile("got another value of the database flag " + name)
+			return platform.Change{}, l.meanwhile("got another value of the database flag "+name, flagNow(v.DatabaseVersion, name, sqlFlagsSet(in)))
 		}
 		ch, err := l.c.patchSQLInstance(ctx, name, settings, wait, timeout)
 		return withAttrs(ch, attrs), l.startFirst(err)

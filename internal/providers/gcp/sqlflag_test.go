@@ -1134,8 +1134,19 @@ func TestSQLFlagSetMeanwhile(t *testing.T) {
 		t.Errorf("sent %q", got)
 	}
 	set(&sqladmin.DatabaseFlags{Name: "max_connections", Value: "900"})
-	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "got another value of the database flag max_connections meanwhile") || len(h.sqlSent()) != 1 {
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "Cloud SQL instance db-1 got another value of the database flag max_connections meanwhile, which is 900 now: nothing was changed; run the command again") || len(h.sqlSent()) != 1 {
 		t.Errorf("meanwhile = %v, sent %q", err, h.sqlSent())
+	}
+	// One that was taken off meanwhile says so, and a time is in words.
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "wait_timeout", Value: "28800"}}
+	set()
+	if err := h.run("sql", "flag", "set", "db-1", "wait_timeout=10m", "--yes"); err == nil || !strings.Contains(err.Error(), "got another value of the database flag wait_timeout meanwhile, which is not set now") {
+		t.Errorf("taken off meanwhile = %v", err)
+	}
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "wait_timeout", Value: "28800"}}
+	set(&sqladmin.DatabaseFlags{Name: "wait_timeout", Value: "300"})
+	if err := h.run("sql", "flag", "set", "db-1", "wait_timeout=10m", "--yes"); err == nil || !strings.Contains(err.Error(), "got another value of the database flag wait_timeout meanwhile, which is 300s (5m) now") {
+		t.Errorf("another time meanwhile = %v", err)
 	}
 	// A value that was held against the memory is not sent to an instance
 	// that got another size since; one that holds none is.
@@ -1152,7 +1163,7 @@ func TestSQLFlagSetMeanwhile(t *testing.T) {
 		}
 	}
 	resized()
-	if err := h.run("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=3GB", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "Cloud SQL instance db-1 got another size meanwhile: nothing was changed") || len(h.sqlSent()) != 1 {
+	if err := h.run("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=3GB", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "Cloud SQL instance db-1 got another size meanwhile, which is db-custom-1-3840 (1 vCPU, 3.75GB) now: nothing was changed") || len(h.sqlSent()) != 1 {
 		t.Errorf("another size = %v, sent %q", err, h.sqlSent())
 	}
 	resized()
@@ -1520,7 +1531,7 @@ func TestSQLFlagReplicaMeanwhile(t *testing.T) {
 	sent := len(h.sqlSent())
 	primary("600")
 	if err := set("max_connections=550"); exitClass(err) != "general" || len(h.sqlSent()) != sent ||
-		!strings.Contains(err.Error(), "db-2, the primary of the read replica db-2-replica, got another value of the database flag max_connections meanwhile: nothing was changed; run the command again") {
+		!strings.Contains(err.Error(), "db-2, the primary of the read replica db-2-replica, got another value of the database flag max_connections meanwhile, which is 600 now: nothing was changed; run the command again") {
 		t.Errorf("the primary got another value = %v, sent %q", err, h.sqlSent()[sent:])
 	}
 	// Run again, the value is held against what the primary has by now.

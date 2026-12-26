@@ -1145,17 +1145,19 @@ func flagDiffers(shown, now map[string]string, names []string) string {
 // of a read replica has not as it had them when the replica was shown:
 // theirs are the flags it had, which the values of the replica were held
 // against. "" when it has them all so, for flags a replica does not get
-// from it, and without a primary that could be read ("").
-func (l *locatedSQL) primaryMoved(ctx context.Context, primary string, theirs map[string]string, names []string) (string, error) {
+// from it, and without a primary that could be read (""). now are the flags
+// it has by then.
+func (l *locatedSQL) primaryMoved(ctx context.Context, primary string, theirs map[string]string, names []string) (name string, now map[string]string, err error) {
 	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !slices.Contains(sqlReplicaFlags, name) })
 	if primary == "" || len(names) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
 	p, err := l.c.sqlInstance(ctx, primary)
 	if err != nil {
-		return "", fmt.Errorf("%s, the primary of the read replica %s, could not be read again, and nothing was changed: %w", primary, l.name(), err)
+		return "", nil, fmt.Errorf("%s, the primary of the read replica %s, could not be read again, and nothing was changed: %w", primary, l.name(), err)
 	}
-	return flagDiffers(theirs, sqlFlagsSet(p), names), nil
+	now = sqlFlagsSet(p)
+	return flagDiffers(theirs, now, names), now, nil
 }
 
 // sqlKept is a read replica with the value it has of a flag.
@@ -1213,18 +1215,18 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 			continue
 		}
 		if _, held, _ := l.flagMemory("", defs, c.to); held {
-			return platform.Change{}, l.meanwhile("got another size")
+			return platform.Change{}, l.meanwhile("got another size", sizeNow(in))
 		}
 	}
 	if name := l.flagMoved(in, names); name != "" {
-		return platform.Change{}, l.meanwhile("got another value of the database flag " + name)
+		return platform.Change{}, l.meanwhile("got another value of the database flag "+name, flagNow(defs.version, name, sqlFlagsSet(in)))
 	}
 	// What a read replica takes was held against the flags of its primary.
-	switch name, err := l.primaryMoved(ctx, primary, theirs, names); {
+	switch name, now, err := l.primaryMoved(ctx, primary, theirs, names); {
 	case err != nil:
 		return platform.Change{}, err
 	case name != "":
-		return platform.Change{}, fmt.Errorf("%s, the primary of the read replica %s, got another value of the database flag %s meanwhile: nothing was changed; run the command again", primary, l.name(), name)
+		return platform.Change{}, fmt.Errorf("%s, the primary of the read replica %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", primary, l.name(), name, flagNow(defs.version, name, now))
 	}
 	var list []*sqladmin.DatabaseFlags
 	settings := &sqladmin.Settings{ForceSendFields: []string{"DatabaseFlags"}}
@@ -1252,7 +1254,7 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 	ch, err := l.c.patchSQLInstance(ctx, l.name(), settings, wait, timeout)
 	var ge *googleapi.Error
 	if errors.As(err, &ge) && ge.Code == http.StatusPreconditionFailed {
-		return platform.Change{}, l.meanwhile("got other settings")
+		return platform.Change{}, l.meanwhile("got other settings", "")
 	}
 	return ch, err
 }

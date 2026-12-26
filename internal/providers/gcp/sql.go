@@ -425,7 +425,7 @@ func (l *locatedSQL) unchanged(ctx context.Context) (*sqladmin.DatabaseInstance,
 		return nil, err
 	}
 	if is := sqlInstanceFromAPI(in).Stopped; is != l.view().Stopped {
-		return nil, l.meanwhile(map[bool]string{true: "was stopped", false: "was started"}[is])
+		return nil, l.meanwhile(map[bool]string{true: "was stopped", false: "was started"}[is], "")
 	}
 	return in, nil
 }
@@ -436,9 +436,32 @@ func (l *locatedSQL) noteStaysStopped(rt *app.Runtime) {
 }
 
 // meanwhile is the error about an instance someone else has changed since
-// it was shown.
-func (l *locatedSQL) meanwhile(what string) error {
-	return fmt.Errorf("Cloud SQL instance %s %s meanwhile: nothing was changed; run the command again", l.name(), what)
+// it was shown; now says what there is by then, ", which is 600 now", when
+// that is a value.
+func (l *locatedSQL) meanwhile(what, now string) error {
+	return fmt.Errorf("Cloud SQL instance %s %s meanwhile%s: nothing was changed; run the command again", l.name(), what, now)
+}
+
+// sizeNow says which size an instance read again has, for meanwhile.
+func sizeNow(in *sqladmin.DatabaseInstance) string {
+	if in.Settings == nil || in.Settings.Tier == "" {
+		return ""
+	}
+	t, _ := sqlTierOf(in.Settings.Tier)
+	return ", which is " + t.String() + " now"
+}
+
+// flagNow says what a flag is set to among the flags now of an instance
+// read again, for meanwhile: the value as the lists have it.
+func flagNow(version, name string, now map[string]string) string {
+	switch value, set := now[name]; {
+	case !set:
+		return ", which is not set now"
+	case value == "":
+		return ", which is set now"
+	default:
+		return ", which is " + shownFlag(version, name, value) + " now"
+	}
 }
 
 // sqlLabel is the label of a Cloud SQL instance in a list to choose from:
