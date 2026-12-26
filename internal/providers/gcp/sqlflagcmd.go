@@ -555,7 +555,7 @@ off; the command says so before it asks.`,
 				_, theirs, _ := l.primaryFlags(ctx, rt)
 				var opts []prompt.Option
 				for _, name := range flagNames(&sqlFlagDefs{}, set) {
-					opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set, theirs), Value: name})
+					opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set, theirs, ""), Value: name})
 				}
 				if names, err = rt.ChooseMany(app.Choice{Title: "Database flags of " + l.titled() + " to give their defaults again", Options: opts, Arg: "<name>",
 					What: "database flag set on " + l.name()}); err != nil {
@@ -575,24 +575,51 @@ off; the command says so before it asks.`,
 
 // flagLabel is a flag in a list to choose from. theirs are the flags set on
 // the primary of a read replica: a value the replica gets is beside its own.
-func (l *locatedSQL) flagLabel(defs *sqlFlagDefs, name string, set, theirs map[string]string) string {
+// mark, when there is one, says why the flag cannot be set, where another
+// flag says whether it restarts the instance.
+func (l *locatedSQL) flagLabel(defs *sqlFlagDefs, name string, set, theirs map[string]string, mark string) string {
 	value, own := sqlDefault, (*string)(nil)
 	if v, ok := set[name]; ok {
 		value, own = defs.words(name, v), &v
 	}
 	value = withPrimary(defs, name, value, own, theirs)
-	restart := ""
-	if defs.restarts(name) {
-		restart = "restarts the instance"
+	if mark == "" && defs.restarts(name) {
+		mark = "restarts the instance"
 	}
-	return prompt.Cells(name, value, restart)
+	return prompt.Cells(name, value, mark)
+}
+
+// What the list of flags says beside one the instance takes no value of:
+// short, as the rows are wide.
+const (
+	sqlNeedsMemory  = "needs more memory"
+	sqlPrimaryFirst = "set on its primary first"
+)
+
+// flagBar says why the instance takes no value of a flag, whatever that
+// is: one Cloud SQL takes with more memory only, and on a read replica one
+// that its primary, whose flags are theirs, has to have a value of first
+// ("": no primary that could be read). mark is that in a word or two for a
+// list; nil when the flag can be set. arg names the input in the message.
+func (l *locatedSQL) flagBar(arg, name, primary string, theirs map[string]string) (mark string, err error) {
+	has, _ := sqlTierOf(l.view().Tier)
+	if err := sqlTooSmall(arg, name, has.gb, "Cloud SQL instance "+l.name()); err != nil {
+		return sqlNeedsMemory, err
+	}
+	if _, set := theirs[name]; primary != "" && !set && slices.Contains(sqlParallelFlags, name) {
+		return sqlPrimaryFirst, l.primaryFirst(name, primary)
+	}
+	return "", nil
 }
 
 // askFlag chooses the flag to set on a terminal: those that are set first,
-// then the ones people change most, then the rest.
+// then the ones people change most, then the rest. One the instance takes
+// no value of is marked; chosen all the same, it says why, and the list
+// comes again.
 func (l *locatedSQL) askFlag(ctx context.Context, rt *app.Runtime, defs *sqlFlagDefs) (string, error) {
+	const arg = "<name>=<value>"
 	set := sqlFlagsSet(l.inst)
-	_, theirs, _ := l.primaryFlags(ctx, rt)
+	primary, theirs, _ := l.primaryFlags(ctx, rt)
 	rank := func(name string) int {
 		if _, ok := set[name]; ok {
 			return -1
@@ -614,15 +641,24 @@ func (l *locatedSQL) askFlag(ctx context.Context, rt *app.Runtime, defs *sqlFlag
 				opts = append(opts, prompt.Option{Label: prompt.Cells(n, "no flag", "a user or a database has it"), Value: n})
 			}
 		}
-		opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set, theirs), Value: name})
+		mark, _ := l.flagBar(arg, name, primary, theirs)
+		opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set, theirs, mark), Value: name})
 	}
 	// One that is no flag says where it is set, and the list comes again.
 	for {
-		name, err := rt.Choose(app.Choice{Title: "Database flag of " + l.titled() + " to set", Arg: "<name>=<value>", Options: opts, What: "database flag"})
-		if err != nil || !slices.Contains(none, name) {
+		name, err := rt.Choose(app.Choice{Title: "Database flag of " + l.titled() + " to set", Arg: arg, Options: opts, What: "database flag"})
+		if err != nil {
 			return name, err
 		}
-		rt.Infof("Cloud SQL has no flag %s: %s", name, sqlNoFlagWords(name))
+		_, bar := l.flagBar(arg, name, primary, theirs)
+		switch {
+		case slices.Contains(none, name):
+			rt.Infof("Cloud SQL has no flag %s: %s", name, sqlNoFlagWords(name))
+		case bar != nil:
+			rt.Infof("%s", strings.TrimPrefix(plainUsage(bar).Error(), arg+": "))
+		default:
+			return name, nil
+		}
 	}
 }
 

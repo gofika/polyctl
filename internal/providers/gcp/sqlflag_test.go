@@ -451,10 +451,21 @@ func TestSQLFlagReplica(t *testing.T) {
 		t.Errorf("stderr: %s", out)
 	}
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "600"}}
-	// One the primary must have first says so before a value is asked for.
+	// One the primary must have first is marked in the list; chosen all
+	// the same, it says why, and the list comes again.
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}}
-	p = h.interactive("max_parallel_workers")
-	if err := h.run("sql", "flag", "set", "db-2-replica"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "max_parallel_workers is not set on db-2, the primary of the read replica db-2-replica") {
+	p = h.interactive("max_parallel_workers", "max_connections", "600")
+	if err := h.run("sql", "flag", "set", "db-2-replica"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); len(p.Asked) != 3 || !strings.Contains(l, "max_parallel_workers  default  set on its primary first") ||
+		!strings.Contains(h.stderr.String(), "max_parallel_workers is not set on db-2, the primary of the read replica db-2-replica, and Cloud SQL then leaves the one of the replica as it is: set it on the primary first, with `polyctl gcp sql flag set db-2 max_parallel_workers=<value>`") {
+		t.Errorf("a flag the primary must have first: asked %d times, %s\n%s", len(p.Asked), l, h.stderr.String())
+	}
+	// Named on the command line, it says so before a value is asked for.
+	p = h.interactive()
+	if err := h.run("sql", "flag", "set", "db-2-replica", "max_parallel_workers"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "max_parallel_workers is not set on db-2, the primary of the read replica db-2-replica") {
 		t.Errorf("a flag the primary must have first = %v", err)
 	}
 	p.Done()
@@ -679,6 +690,18 @@ func TestSQLFlagMemory(t *testing.T) {
 		t.Errorf("a small instance asked = %v", err)
 	}
 	p.Done()
+	// The list of flags marks it; chosen all the same, it says why, and
+	// the list comes again.
+	p = h.interactive("innodb_buffer_pool_size", "max_connections", "500")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "flag", "set", "db-1"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); len(p.Asked) != 3 || !strings.Contains(l, "innodb_buffer_pool_size  536870912B (512MB)  needs more memory") ||
+		!strings.Contains("\n"+h.stderr.String(), "\nCloud SQL takes innodb_buffer_pool_size on instances with 3.75GB of memory or more only, and Cloud SQL instance db-1 has 1.7GB") {
+		t.Errorf("a small instance in the list: asked %d times, %s\n%s", len(p.Asked), l, h.stderr.String())
+	}
 	// Every flag that holds memory is held against it, and a value that
 	// reads like its limit when both are rounded is told from it.
 	if err := h.runDry("sql", "flag", "set", "db-2", "temp_buffers=16GB", "autovacuum_work_mem=16GB", "logical_decoding_work_mem=16GB", "shared_buffers=1500MB"); err != nil {
