@@ -223,11 +223,18 @@ var sizeUnits = []string{"B", "KB", "MB", "GB", "TB"}
 
 var sqlSizeWordsRE = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?)(?:I?B)?$`)
 
+// sqlBlocksRE is a number of blocks as polyctl writes it: "2 x 8KB".
+var sqlBlocksRE = regexp.MustCompile(`^([0-9]+)\s*X\s*8\s*KB$`)
+
 // amount reads a time (10m) or a size (5GB) as a number of the unit: n of
 // it, and more that is no whole one when rest is true. A size is whole
-// bytes: what 1.7GB has beyond them is no rest.
+// bytes: what 1.7GB has beyond them is no rest. A number of blocks is read
+// as polyctl writes it, too: "2 x 8KB".
 func (u sqlUnit) amount(s string) (n int64, rest, ok bool) {
 	switch {
+	case u == unitPage && sqlBlocksRE.MatchString(strings.ToUpper(s)):
+		n, err := strconv.ParseInt(sqlBlocksRE.FindStringSubmatch(strings.ToUpper(s))[1], 10, 64)
+		return n, false, err == nil
 	case u.time != 0:
 		d, err := time.ParseDuration(s)
 		return int64(d / u.time), d%u.time != 0, err == nil
@@ -254,17 +261,26 @@ func (u sqlUnit) parse(s string) (n int64, ok bool) {
 var sqlUnitNouns = map[string]string{"s": "seconds", "ms": "milliseconds", "B": "bytes", "KB": "KB", "8KB": "blocks of 8KB", "MB": "MB"}
 
 // between names the whole numbers of the unit around a time or a size that
-// is none, "1s or 2s" for 1500ms: "" for a value that is one, or neither.
+// is none, "1s or 2s" for 1500ms, as values that can be typed: "" for a
+// value that is one, or neither.
 func (u sqlUnit) between(s string) string {
 	n, rest, ok := u.amount(s)
 	if !ok || !rest || n < 0 || strings.HasPrefix(strings.TrimSpace(s), "-") {
 		return ""
 	}
-	above := u.of(strconv.FormatInt(n+1, 10))
 	if n == 0 {
-		return above
+		return u.typed(1)
 	}
-	return u.of(strconv.FormatInt(n, 10)) + " or " + above
+	return u.typed(n) + " or " + u.typed(n+1)
+}
+
+// typed writes n of the unit as a value to type: "600s", and for blocks
+// the number alone, which needs no quotes on a command line.
+func (u sqlUnit) typed(n int64) string {
+	if u == unitPage {
+		return strconv.FormatInt(n, 10)
+	}
+	return u.of(strconv.FormatInt(n, 10))
 }
 
 // The times and the sizes that show how a value can be written. A flag

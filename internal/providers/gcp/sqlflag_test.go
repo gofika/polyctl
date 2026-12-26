@@ -1188,6 +1188,10 @@ func TestSQLUnitParse(t *testing.T) {
 		{unitKB, "100B", 0, false},
 		{unitPage, "8GB", 1 << 20, true},
 		{unitPage, "4KB", 0, false},
+		// A number of blocks as polyctl writes it.
+		{unitPage, "301465 x 8KB", 301465, true},
+		{unitPage, "2x8kb", 2, true},
+		{unitKB, "2 x 8KB", 0, false},
 		{unitMB, "1T", 1 << 20, true},
 		{unitByte, "9999999999TB", 0, false},
 		{unitByte, "GB", 0, false},
@@ -1199,6 +1203,50 @@ func TestSQLUnitParse(t *testing.T) {
 	} {
 		if n, ok := c.unit.parse(c.in); ok != c.ok || ok && n != c.want {
 			t.Errorf("%s %q = %d %v", c.unit.word, c.in, n, ok)
+		}
+	}
+}
+
+// What a message names as the whole numbers around a value can be typed as
+// the value, and so can a number of a unit as polyctl writes it.
+func TestSQLUnitWordsCanBeTyped(t *testing.T) {
+	for _, c := range []struct {
+		unit     sqlUnit
+		in, want string
+	}{
+		{unitSecond, "1500ms", "1s or 2s"},
+		{unitSecond, "500ms", "1s"},
+		{unitMilli, "1500us", "1ms or 2ms"},
+		{unitPage, "2.3GB", "301465 or 301466"},
+		{unitPage, "4KB", "1"},
+		{unitKB, "100B", "1KB"},
+		{unitKB, "1.7GB", "1782579KB or 1782580KB"},
+		{unitMB, "1.5MB", "1MB or 2MB"},
+		{unitMB, "5GB", ""},
+	} {
+		got := c.unit.between(c.in)
+		if got != c.want {
+			t.Errorf("%s around %s = %q, want %q", c.unit.word, c.in, got, c.want)
+		}
+		for i, w := range strings.Split(got, " or ") {
+			if got == "" {
+				break
+			}
+			n, err := strconv.ParseInt(w, 10, 64)
+			if err != nil {
+				var ok bool
+				if n, ok = c.unit.parse(w); !ok {
+					t.Errorf("%s around %s: %q cannot be typed", c.unit.word, c.in, w)
+				}
+			}
+			if below, _, _ := c.unit.amount(c.in); n != below+int64(i)+int64(2-len(strings.Split(got, " or "))) {
+				t.Errorf("%s around %s: %q is %d", c.unit.word, c.in, w, n)
+			}
+		}
+	}
+	for _, u := range []sqlUnit{unitSecond, unitMilli, unitByte, unitKB, unitPage, unitMB} {
+		if n, ok := u.parse(u.of("600")); !ok || n != 600 {
+			t.Errorf("%q = %d %v", u.of("600"), n, ok)
 		}
 	}
 }
