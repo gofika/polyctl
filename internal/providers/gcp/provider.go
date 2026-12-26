@@ -213,6 +213,9 @@ func (*provider) Open(ctx context.Context, p platform.Profile) (platform.Client,
 	var (
 		ts    oauth2.TokenSource
 		email string
+		// user: the credentials are those of a person, not of a service
+		// account.
+		user bool
 	)
 	switch method {
 	case methodADC:
@@ -222,6 +225,7 @@ func (*provider) Open(ctx context.Context, p platform.Profile) (platform.Client,
 		}
 		ts = creds.TokenSource
 		email = p.Meta("email")
+		user = userCredentials(creds.JSON)
 	case methodServiceAccount:
 		raw := p.Secret["service_account_json"]
 		if raw == "" {
@@ -240,6 +244,7 @@ func (*provider) Open(ctx context.Context, p platform.Profile) (platform.Client,
 		}
 		ts = cfg.TokenSource(ctx, tok)
 		email = p.Meta("email")
+		user = true
 	default:
 		return nil, fmt.Errorf("unknown gcp login method %q in profile %q", method, p.Name)
 	}
@@ -247,7 +252,7 @@ func (*provider) Open(ctx context.Context, p platform.Profile) (platform.Client,
 	if err != nil {
 		return nil, err
 	}
-	c.ts = ts
+	c.ts, c.userCreds = ts, user
 	c.cov.profile, c.cov.disabled = p.Name, disabledProjects(p.Metadata)
 	return c, nil
 }

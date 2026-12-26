@@ -1,0 +1,126 @@
+package gcp
+
+import (
+	"net/http"
+	"sort"
+	"strings"
+
+	"google.golang.org/api/sqladmin/v1"
+)
+
+// managedFake emulates the slice of the Cloud SQL Admin API the sql
+// commands use, in memory.
+type managedFake struct {
+	sqlInstances map[string]*sqladmin.DatabaseInstance // project/name
+	sqlRuns      map[string][]*sqladmin.BackupRun      // project/instance
+	sqlBackups   map[string][]*sqladmin.Backup         // project
+	// quota records the X-Goog-User-Project header of each request ("" for
+	// none).
+	quota []string
+}
+
+// state returns the managed resources of the fake; the caller holds the
+// lock, or the fake is not serving yet.
+func (f *fakeCompute) state() *managedFake {
+	if f.managed == nil {
+		f.managed = &managedFake{sqlInstances: map[string]*sqladmin.DatabaseInstance{}, sqlRuns: map[string][]*sqladmin.BackupRun{},
+			sqlBackups: map[string][]*sqladmin.Backup{}}
+	}
+	return f.managed
+}
+
+// addSQL puts a Cloud SQL instance into the fake: a MySQL primary in
+// us-central1 with a private address, backed up daily, unless in says
+// otherwise.
+func (f *fakeCompute) addSQL(project string, in *sqladmin.DatabaseInstance) *sqladmin.DatabaseInstance {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	in.Project = project
+	if in.Region == "" {
+		in.Region, in.GceZone = "us-central1", "us-central1-a"
+	}
+	if in.DatabaseVersion == "" {
+		in.DatabaseVersion = "MYSQL_8_4"
+	}
+	if in.State == "" {
+		in.State = sqlRunnable
+	}
+	if in.InstanceType == "" {
+		in.InstanceType = "CLOUD_SQL_INSTANCE"
+	}
+	if in.Settings == nil {
+		in.Settings = &sqladmin.Settings{Tier: "db-custom-2-7680", AvailabilityType: "ZONAL", DataDiskSizeGb: 100, DataDiskType: "PD_SSD",
+			BackupConfiguration: &sqladmin.BackupConfiguration{Enabled: true, StartTime: "18:00", BinaryLogEnabled: true, TransactionLogRetentionDays: 7,
+				BackupRetentionSettings: &sqladmin.BackupRetentionSettings{RetainedBackups: 7, RetentionUnit: "COUNT"}}}
+	}
+	f.state().sqlInstances[project+"/"+in.Name] = in
+	return in
+}
+
+// addSQLRun records a backup run of an instance of project proj, and the
+// backup of the project that goes with it.
+func (f *fakeCompute) addSQLRun(instance string, id int64, typ, status, started string) *sqladmin.BackupRun {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	run := &sqladmin.BackupRun{Id: id, Instance: instance, Type: typ, Status: status, StartTime: started, EndTime: started, Location: "us",
+		MaxChargeableBytes: 3 << 30}
+	m := f.state()
+	m.sqlRuns["proj/"+instance] = append(m.sqlRuns["proj/"+instance], run)
+	m.sqlBackups["proj"] = append(m.sqlBackups["proj"], &sqladmin.Backup{Name: "projects/proj/backups/b" + itoa(id), Instance: instance,
+		BackupRun: "projects/proj/instances/" + instance + "/backupRuns/" + itoa(id), Type: typ, State: status})
+	return run
+}
+
+func itoa(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for ; n > 0; n /= 10 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+	}
+	return string(b)
+}
+
+// handleManaged serves /v1/projects/<project>/...: parts are the path
+// elements from the project on. serve holds the lock.
+func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, parts []string) {
+	m := f.state()
+	m.quota = append(m.quota, r.Header.Get(quotaProjectHeader))
+	project, rest := parts[0], parts[1:]
+	switch {
+	case r.Method == http.MethodGet && len(rest) == 1 && rest[0] == "instances":
+		out := []*sqladmin.DatabaseInstance{}
+		for key, in := range m.sqlInstances {
+			if strings.HasPrefix(key, project+"/") {
+				out = append(out, in)
+			}
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+		writeJSONStatus(w, 200, &sqladmin.InstancesListResponse{Items: out})
+	case r.Method == http.MethodGet && len(rest) == 2 && rest[0] == "instances":
+		in := m.sqlInstances[project+"/"+rest[1]]
+		if in == nil {
+			apiError(w, fakeErr{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."})
+			return
+		}
+		writeJSONStatus(w, 200, in)
+	case r.Method == http.MethodGet && len(rest) == 3 && rest[0] == "instances" && rest[2] == "backupRuns":
+		if m.sqlInstances[project+"/"+rest[1]] == nil {
+			apiError(w, fakeErr{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."})
+			return
+		}
+		writeJSONStatus(w, 200, &sqladmin.BackupRunsListResponse{Items: m.sqlRuns[project+"/"+rest[1]]})
+	case r.Method == http.MethodGet && len(rest) == 1 && rest[0] == "backups":
+		instance := strings.TrimPrefix(r.URL.Query().Get("filter"), "instance:")
+		out := []*sqladmin.Backup{}
+		for _, b := range m.sqlBackups[project] {
+			if instance == "" || b.Instance == instance {
+				out = append(out, b)
+			}
+		}
+		writeJSONStatus(w, 200, &sqladmin.ListBackupsResponse{Backups: out})
+	default:
+		http.NotFound(w, r)
+	}
+}

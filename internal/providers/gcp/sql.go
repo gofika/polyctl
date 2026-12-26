@@ -1,0 +1,419 @@
+package gcp
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"google.golang.org/api/sqladmin/v1"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
+)
+
+// Cloud SQL instances and their backups. What polyctl prints of an
+// instance is its configuration and its state: never a password, a user
+// of the database or a connection string.
+
+// The states of a Cloud SQL instance and of a backup, and the kinds of an
+// instance and of an address, as the Cloud SQL Admin API writes them.
+const (
+	sqlRunnable         = "RUNNABLE"
+	sqlBackupSuccessful = "SUCCESSFUL"
+	sqlBackupFailed     = "FAILED"
+	sqlBackupAutomated  = "AUTOMATED"
+	sqlBackupOnDemand   = "ON_DEMAND"
+	sqlRegional         = "REGIONAL"
+	sqlReplica          = "READ_REPLICA_INSTANCE"
+	sqlPrivateIP        = "PRIVATE"
+	sqlPrimaryIP        = "PRIMARY"
+)
+
+// sqlBackupSettings are the backup settings of a Cloud SQL instance.
+type sqlBackupSettings struct {
+	// Enabled says the instance is backed up every day, at StartTime
+	// (UTC, HH:MM, the start of a four-hour window); RetainedBackups is
+	// how many automated backups are kept.
+	Enabled         bool   `json:"enabled" yaml:"enabled"`
+	StartTime       string `json:"start_time" yaml:"start_time"`
+	RetainedBackups int64  `json:"retained_backups" yaml:"retained_backups"`
+	// Location is where the backups are stored, "" for the default (the
+	// multi-region closest to the instance).
+	Location string `json:"location" yaml:"location"`
+	// PointInTimeRecovery says the instance can be restored to any moment
+	// of the last LogRetentionDays days.
+	PointInTimeRecovery bool  `json:"point_in_time_recovery" yaml:"point_in_time_recovery"`
+	LogRetentionDays    int64 `json:"log_retention_days" yaml:"log_retention_days"`
+	// RetainedAfterDelete says the backups outlive the instance;
+	// FinalBackup that a last backup is taken when it is deleted, kept
+	// FinalBackupRetentionDays days.
+	RetainedAfterDelete      bool  `json:"retained_after_delete" yaml:"retained_after_delete"`
+	FinalBackup              bool  `json:"final_backup" yaml:"final_backup"`
+	FinalBackupRetentionDays int64 `json:"final_backup_retention_days" yaml:"final_backup_retention_days"`
+}
+
+// sqlInstanceView is the output shape of a Cloud SQL instance.
+type sqlInstanceView struct {
+	Name            string `json:"name" yaml:"name"`
+	Profile         string `json:"profile" yaml:"profile"`
+	Project         string `json:"project" yaml:"project"`
+	Region          string `json:"region" yaml:"region"`
+	Zone            string `json:"zone" yaml:"zone"`
+	SecondaryZone   string `json:"secondary_zone,omitempty" yaml:"secondary_zone,omitempty"`
+	DatabaseVersion string `json:"database_version" yaml:"database_version"`
+	Tier            string `json:"tier" yaml:"tier"`
+	State           string `json:"state" yaml:"state"`
+	// Replica marks a read replica, Primary names the instance it follows.
+	Replica  bool     `json:"replica" yaml:"replica"`
+	Primary  string   `json:"primary,omitempty" yaml:"primary,omitempty"`
+	Replicas []string `json:"replicas" yaml:"replicas"`
+	// PrivateIPs are its addresses in the networks of the project,
+	// PublicIPs the ones on the internet.
+	PrivateIPs []string `json:"private_ips" yaml:"private_ips"`
+	PublicIPs  []string `json:"public_ips" yaml:"public_ips"`
+	// HighAvailability says a standby in another zone takes over when the
+	// zone of the instance fails.
+	HighAvailability   bool              `json:"high_availability" yaml:"high_availability"`
+	DiskSizeGB         int64             `json:"disk_size_gb" yaml:"disk_size_gb"`
+	DiskType           string            `json:"disk_type" yaml:"disk_type"`
+	DeletionProtection bool              `json:"deletion_protection" yaml:"deletion_protection"`
+	Backup             sqlBackupSettings `json:"backup" yaml:"backup"`
+	Labels             map[string]string `json:"labels,omitempty" yaml:"labels,omitempty"`
+	CreateTime         string            `json:"create_time,omitempty" yaml:"create_time,omitempty"`
+}
+
+// sqlInstanceFromAPI flattens a Cloud SQL instance; Profile is the
+// caller's.
+func sqlInstanceFromAPI(in *sqladmin.DatabaseInstance) sqlInstanceView {
+	v := sqlInstanceView{Name: in.Name, Project: in.Project, Region: in.Region, Zone: in.GceZone, SecondaryZone: in.SecondaryGceZone,
+		DatabaseVersion: in.DatabaseVersion, State: in.State, Replica: in.InstanceType == sqlReplica, Primary: lastSegment(in.MasterInstanceName),
+		Replicas: []string{}, PrivateIPs: []string{}, PublicIPs: []string{}, CreateTime: in.CreateTime}
+	v.Replicas = append(v.Replicas, in.ReplicaNames...)
+	for _, ip := range in.IpAddresses {
+		if ip == nil || ip.IpAddress == "" {
+			continue
+		}
+		switch ip.Type {
+		case sqlPrivateIP:
+			v.PrivateIPs = append(v.PrivateIPs, ip.IpAddress)
+		case sqlPrimaryIP:
+			v.PublicIPs = append(v.PublicIPs, ip.IpAddress)
+		}
+	}
+	s := in.Settings
+	if s == nil {
+		return v
+	}
+	v.Tier, v.HighAvailability, v.DiskSizeGB, v.DiskType = s.Tier, s.AvailabilityType == sqlRegional, s.DataDiskSizeGb, s.DataDiskType
+	v.DeletionProtection, v.Labels = s.DeletionProtectionEnabled, s.UserLabels
+	v.Backup.RetainedAfterDelete = s.RetainBackupsOnDelete
+	if f := s.FinalBackupConfig; f != nil {
+		v.Backup.FinalBackup, v.Backup.FinalBackupRetentionDays = f.Enabled, f.RetentionDays
+	}
+	if b := s.BackupConfiguration; b != nil {
+		v.Backup.Enabled, v.Backup.StartTime, v.Backup.Location = b.Enabled, b.StartTime, b.Location
+		// MySQL recovers to a point in time from its binary log; the other
+		// engines say it by name.
+		v.Backup.PointInTimeRecovery = b.PointInTimeRecoveryEnabled || b.BinaryLogEnabled
+		v.Backup.LogRetentionDays = b.TransactionLogRetentionDays
+		if r := b.BackupRetentionSettings; r != nil {
+			v.Backup.RetainedBackups = r.RetainedBackups
+		}
+	}
+	return v
+}
+
+// sqlBackupView is the output shape of a backup of a Cloud SQL instance.
+type sqlBackupView struct {
+	// ID is the id of the backup run, which the commands take.
+	ID       string `json:"id" yaml:"id"`
+	Instance string `json:"instance" yaml:"instance"`
+	Profile  string `json:"profile" yaml:"profile"`
+	Project  string `json:"project" yaml:"project"`
+	// Type is AUTOMATED or ON_DEMAND; Status ends as SUCCESSFUL or FAILED,
+	// with Error saying why.
+	Type      string `json:"type" yaml:"type"`
+	Status    string `json:"status" yaml:"status"`
+	Error     string `json:"error,omitempty" yaml:"error,omitempty"`
+	StartTime string `json:"start_time,omitempty" yaml:"start_time,omitempty"`
+	EndTime   string `json:"end_time,omitempty" yaml:"end_time,omitempty"`
+	// SizeBytes is the most the backup is billed for.
+	SizeBytes int64  `json:"size_bytes" yaml:"size_bytes"`
+	Location  string `json:"location" yaml:"location"`
+	// ExpiryTime is when Cloud SQL deletes the backup, "" when no day is
+	// set: an automated backup goes when newer ones take its place, an
+	// on-demand one stays until it is deleted.
+	ExpiryTime  string `json:"expiry_time,omitempty" yaml:"expiry_time,omitempty"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+	// Name is the backup as a resource of the project,
+	// projects/<p>/backups/<id>: what a restore into a new instance takes.
+	Name string `json:"name,omitempty" yaml:"name,omitempty"`
+}
+
+// sqlBackupFromRun flattens a backup run; Profile and Project are the
+// caller's.
+func sqlBackupFromRun(r *sqladmin.BackupRun) sqlBackupView {
+	v := sqlBackupView{ID: strconv.FormatInt(r.Id, 10), Instance: r.Instance, Type: r.Type, Status: r.Status, StartTime: r.StartTime,
+		EndTime: r.EndTime, SizeBytes: r.MaxChargeableBytes, Location: r.Location, Description: r.Description}
+	if v.StartTime == "" {
+		v.StartTime = r.EnqueuedTime
+	}
+	if r.Error != nil {
+		v.Error = strings.TrimSpace(r.Error.Code + " " + r.Error.Message)
+	}
+	return v
+}
+
+// sqlNameRE is the name of a Cloud SQL instance.
+var sqlNameRE = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,96}[a-z0-9])?$`)
+
+// checkSQLName validates the name of a Cloud SQL instance (arg names it
+// in the message).
+func checkSQLName(name, arg string) error {
+	if sqlNameRE.MatchString(name) {
+		return nil
+	}
+	return app.UsageErrf("%s %q is not the name of a Cloud SQL instance: a lower-case letter first, then lower-case letters, digits and hyphens, not ending with a hyphen", arg, name)
+}
+
+// sqlErr maps an error of the Cloud SQL Admin API.
+func (c *client) sqlErr(err error) error { return c.managedErr(apiCloudSQL, err) }
+
+// listSQLInstances lists the Cloud SQL instances of the project.
+func (c *client) listSQLInstances(ctx context.Context) ([]*sqladmin.DatabaseInstance, error) {
+	var out []*sqladmin.DatabaseInstance
+	call := c.sql.Instances.List(c.project)
+	c.asProject(call)
+	err := call.Pages(ctx, func(l *sqladmin.InstancesListResponse) error {
+		out = append(out, l.Items...)
+		return nil
+	})
+	if err != nil {
+		return nil, c.sqlErr(err)
+	}
+	return out, nil
+}
+
+// sqlInstance reads a Cloud SQL instance of the project.
+func (c *client) sqlInstance(ctx context.Context, name string) (*sqladmin.DatabaseInstance, error) {
+	call := c.sql.Instances.Get(c.project, name)
+	c.asProject(call)
+	in, err := call.Context(ctx).Do()
+	if err != nil {
+		return nil, c.sqlErr(err)
+	}
+	return in, nil
+}
+
+// listSQLBackupRuns lists the backup runs of an instance of the project,
+// newest first as the API gives them.
+func (c *client) listSQLBackupRuns(ctx context.Context, instance string) ([]*sqladmin.BackupRun, error) {
+	var out []*sqladmin.BackupRun
+	call := c.sql.BackupRuns.List(c.project, instance)
+	c.asProject(call)
+	err := call.Pages(ctx, func(l *sqladmin.BackupRunsListResponse) error {
+		out = append(out, l.Items...)
+		return nil
+	})
+	if err != nil {
+		return nil, c.sqlErr(err)
+	}
+	return out, nil
+}
+
+// listSQLBackups lists the backups of an instance as resources of the
+// project, keyed by the id of their backup run: they carry the name a
+// restore into a new instance takes, and the day a backup expires.
+func (c *client) listSQLBackups(ctx context.Context, instance string) (map[string]*sqladmin.Backup, error) {
+	out := map[string]*sqladmin.Backup{}
+	call := c.sql.Backups.ListBackups("projects/" + c.project).Filter("instance:" + instance)
+	c.asProject(call)
+	err := call.Pages(ctx, func(l *sqladmin.ListBackupsResponse) error {
+		for _, b := range l.Backups {
+			if b != nil && b.Instance == instance {
+				out[lastSegment(b.BackupRun)] = b
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, c.sqlErr(err)
+	}
+	return out, nil
+}
+
+// sqlBackups reads the backups of an instance of the project, newest
+// first. The names and expiry days come from the project's list of
+// backups: when it cannot be read they are left out, with a note.
+func (c *client) sqlBackups(ctx context.Context, rt *app.Runtime, profile, instance string) ([]sqlBackupView, error) {
+	runs, err := c.listSQLBackupRuns(ctx, instance)
+	if err != nil {
+		return nil, err
+	}
+	named, err := c.listSQLBackups(ctx, instance)
+	if err != nil {
+		rt.Verbosef("note: the names and expiry days of the backups of %s could not be read: %v", instance, err)
+	}
+	out := make([]sqlBackupView, 0, len(runs))
+	for _, r := range runs {
+		v := sqlBackupFromRun(r)
+		v.Profile, v.Project = profile, c.project
+		if b := named[v.ID]; b != nil {
+			v.Name, v.ExpiryTime = b.Name, b.ExpiryTime
+		}
+		out = append(out, v)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return parseAPITime(out[i].StartTime).After(parseAPITime(out[j].StartTime))
+	})
+	return out, nil
+}
+
+// newestBackup is the newest backup of that status ("" for any), nil when
+// there is none. backups are newest first.
+func newestBackup(backups []sqlBackupView, status string) *sqlBackupView {
+	for i := range backups {
+		if status == "" || backups[i].Status == status {
+			return &backups[i]
+		}
+	}
+	return nil
+}
+
+// ------------------------------------------------------------ lookup
+
+// locatedSQL is a Cloud SQL instance found for a command, with the client
+// of the project that holds it. inst is read live.
+type locatedSQL struct {
+	c       *client
+	profile string
+	inst    *sqladmin.DatabaseInstance
+}
+
+func (l *locatedSQL) name() string            { return l.inst.Name }
+func (l *locatedSQL) resource() string        { return "sql-instance/" + l.inst.Name }
+func (l *locatedSQL) target() platform.Target { return l.c.at(l.inst.Region) }
+func (l *locatedSQL) label() string           { return fmt.Sprintf("%s (%s)", l.inst.Name, l.target()) }
+func (l *locatedSQL) view() sqlInstanceView {
+	v := sqlInstanceFromAPI(l.inst)
+	v.Profile, v.Project = l.profile, l.c.project
+	return v
+}
+func (l *locatedSQL) reread(ctx context.Context) {
+	if in, err := l.c.sqlInstance(ctx, l.inst.Name); err == nil {
+		l.inst = in
+	}
+}
+
+// sqlLabel is the label of a Cloud SQL instance in a list to choose from:
+// "db-1  MYSQL_8_4  RUNNABLE  us-central1  10.0.0.5  project p1  gcp/lab".
+func sqlLabel(l locatedSQL) string {
+	v := sqlInstanceFromAPI(l.inst)
+	return prompt.Cells(v.Name, v.DatabaseVersion, v.State, v.Region, dash(strings.Join(v.PrivateIPs, ",")), "project "+l.c.project, "gcp/"+l.profile)
+}
+
+// sqlInstancesNamed finds the Cloud SQL instances called name (every one
+// for "") in every enabled project of every selected GCP account, that
+// keep accepts (nil: all). searched names the scopes read. With several
+// scopes, one that cannot be read is a warning; when none of the others
+// holds the instance, the lookup cannot tell where it is (misses).
+func sqlInstancesNamed(ctx context.Context, rt *app.Runtime, name string, keep func(*sqladmin.DatabaseInstance) bool) ([]locatedSQL, []string, error) {
+	hits, searched, missed, err := walkScopes(ctx, rt, "Cloud SQL instances", func(ctx context.Context, c *client, sc scope) ([]locatedSQL, error) {
+		var found []*sqladmin.DatabaseInstance
+		if name != "" {
+			in, err := c.sqlInstance(ctx, name)
+			if absent(err) {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			found = []*sqladmin.DatabaseInstance{in}
+		} else {
+			var err error
+			if found, err = c.listSQLInstances(ctx); err != nil {
+				return nil, err
+			}
+		}
+		var out []locatedSQL
+		for _, in := range found {
+			if keep == nil || keep(in) {
+				out = append(out, locatedSQL{c: c, profile: sc.profile, inst: in})
+			}
+		}
+		return out, nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	sort.SliceStable(hits, func(i, j int) bool {
+		a, b := hits[i], hits[j]
+		if a.profile != b.profile {
+			return a.profile < b.profile
+		}
+		if a.c.project != b.c.project {
+			return a.c.project < b.c.project
+		}
+		return a.inst.Name < b.inst.Name
+	})
+	if len(hits) == 0 && missed != nil {
+		if name == "" {
+			return nil, nil, fmt.Errorf("cannot list every Cloud SQL instance: %w", missed)
+		}
+		return nil, nil, platform.Unanswered(fmt.Errorf("cannot tell where Cloud SQL instance %q is: %w", name, missed))
+	}
+	return hits, searched, nil
+}
+
+// locateSQL finds the Cloud SQL instance called name: one is the answer,
+// several are a pick on a terminal and exit code 5 in scripts, none is
+// exit code 4.
+func locateSQL(ctx context.Context, rt *app.Runtime, name string) (*locatedSQL, error) {
+	if err := checkSQLName(name, "<instance>"); err != nil {
+		return nil, err
+	}
+	hits, searched, err := sqlInstancesNamed(ctx, rt, name, nil)
+	if err != nil {
+		return nil, err
+	}
+	switch len(hits) {
+	case 0:
+		return nil, fmt.Errorf("%w: Cloud SQL instance %q in %s", platform.ErrNotFound, name, strings.Join(searched, "; "))
+	case 1:
+		return &hits[0], nil
+	}
+	cands := make([]cand, 0, len(hits))
+	for _, h := range hits {
+		cands = append(cands, cand{profile: h.profile, project: h.c.project, detail: h.inst.DatabaseVersion + ", " + h.inst.Region})
+	}
+	h, err := app.OneOf(rt, ambiguous("Cloud SQL instance", name, cands, "", ""), hits, sqlLabel)
+	if err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
+
+// sqlArg finds the Cloud SQL instance of a command: <instance> through
+// locateSQL, or, without it on a terminal, a pick of the instances keep
+// accepts (what names them when there is none).
+func sqlArg(ctx context.Context, rt *app.Runtime, args []string, what string, keep func(*sqladmin.DatabaseInstance) bool) (*locatedSQL, error) {
+	if len(args) > 0 {
+		return locateSQL(ctx, rt, strings.TrimSpace(args[0]))
+	}
+	if !rt.Interactive() {
+		return nil, app.UsageErrf("<instance> is required")
+	}
+	hits, _, err := sqlInstancesNamed(ctx, rt, "", keep)
+	if err != nil {
+		return nil, err
+	}
+	h, err := app.PickOf(rt, app.Choice{Title: "Cloud SQL instance", Arg: "<instance>", What: what}, hits, sqlLabel)
+	if err != nil {
+		return nil, err
+	}
+	return &h, nil
+}

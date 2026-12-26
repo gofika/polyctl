@@ -143,6 +143,9 @@ type fakeCompute struct {
 	// with that status instead.
 	visible  []string
 	listFail int
+	// managed holds the Cloud SQL and Memorystore resources
+	// (managed_fake_test.go).
+	managed *managedFake
 }
 
 func newFakeCompute(t *testing.T) *fakeCompute {
@@ -494,6 +497,10 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 			out = append(out, map[string]any{"projectId": p, "name": "Project " + p, "projectNumber": fmt.Sprint(100 + i), "lifecycleState": "ACTIVE"})
 		}
 		writeJSONStatus(w, 200, map[string]any{"projects": out})
+		return
+	}
+	if rest, ok := strings.CutPrefix(path, "/v1/projects/"); ok {
+		f.handleManaged(w, r, strings.Split(strings.Trim(rest, "/"), "/"))
 		return
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")

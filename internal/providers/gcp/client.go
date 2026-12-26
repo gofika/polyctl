@@ -16,6 +16,8 @@ import (
 	"google.golang.org/api/dns/v1"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+	"google.golang.org/api/redis/v1"
+	"google.golang.org/api/sqladmin/v1"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
@@ -32,6 +34,11 @@ type client struct {
 	pinned bool
 	email  string
 	method string
+	// userCreds marks the credentials of a person (a browser login, or
+	// Application Default Credentials of a user): their requests to the
+	// APIs that bill a client project name the project they are about
+	// (managed.go).
+	userCreds bool
 	// cov is shared by every copy of the client (inProject, pin): the
 	// projects of the account and what the run learned about them.
 	cov *coverage
@@ -39,6 +46,8 @@ type client struct {
 	dns     *dns.Service
 	compute *compute.Service
 	crm     *cloudresourcemanager.Service
+	sql     *sqladmin.Service
+	redis   *redis.Service
 	// ts gives the access tokens of the account, for the requests that
 	// are not API calls (an IAP tunnel); nil when the client was built
 	// with other options.
@@ -61,6 +70,12 @@ func newClient(ctx context.Context, project, email, method string, opts ...optio
 	}
 	if c.crm, err = cloudresourcemanager.NewService(ctx, opts...); err != nil {
 		return nil, fmt.Errorf("init Resource Manager client: %w", err)
+	}
+	if c.sql, err = sqladmin.NewService(ctx, opts...); err != nil {
+		return nil, fmt.Errorf("init Cloud SQL client: %w", err)
+	}
+	if c.redis, err = redis.NewService(ctx, opts...); err != nil {
+		return nil, fmt.Errorf("init Memorystore client: %w", err)
 	}
 	return c, nil
 }

@@ -23,15 +23,16 @@ import (
 func Command(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gcp",
-		Short: "Manage Google Cloud: Cloud DNS, Compute Engine and load balancers",
+		Short: "Manage Google Cloud: DNS, Compute Engine, load balancers, Cloud SQL",
 		Long: help("",
 			`Manage Google Cloud resources: Cloud DNS managed zones and record
 sets, Compute Engine instances, firewall rules, SSL certificates and
-load balancers.`,
+load balancers, and Cloud SQL instances with their backups.`,
 			`Start here:
   polyctl gcp whoami                 check the login and show the account
   polyctl gcp compute instance list  list the instances
-  polyctl gcp dns zone list          list the managed zones`,
+  polyctl gcp dns zone list          list the managed zones
+  polyctl gcp sql instance list      list the Cloud SQL instances`,
 			app.PlatformAccountHelp("GCP account"),
 			`Projects:
   One account works on every project its credentials see, unless you
@@ -41,19 +42,20 @@ load balancers.`,
   several, a terminal lists them and scripts pass --project (exit code
   5 without it).`),
 	}
-	dns, compute := newDNSCmd(rt), newComputeCmd(rt)
+	dns, compute, sql := newDNSCmd(rt), newComputeCmd(rt), newSQLCmd(rt)
 	noteSameName(dns, sameZoneHelp)
 	noteSameName(compute, sameNameHelp)
+	noteSameName(sql, sameSQLHelp)
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.GCP, "On Google Cloud it shows the project the login checks the credentials\nagainst, the disabled projects, the signed-in account and the login method."),
-		newProjectCmd(rt), dns, compute)
+		newProjectCmd(rt), dns, compute, sql)
 	// A flag of create given without its value is asked for
 	// (app.BareFlags), its default of config.yaml skipped.
 	app.AskFlags(cmd, "compute instance create", "zone=zone", "machine-type=machine_type", "network=network", "subnet=subnet")
 	return cmd
 }
 
-// looksUpByName reports whether a command of the dns or compute tree finds
+// looksUpByName reports whether a command of the dns, compute or sql tree finds
 // an existing resource by the name it is given: every command with a
 // positional argument, but the ones that create what the argument names.
 func looksUpByName(c *cobra.Command) bool {

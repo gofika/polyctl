@@ -1,6 +1,6 @@
 # GCP
 
-Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks and snapshots, firewall rules, networks, SSL certificates and load balancers.
+Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks and snapshots, firewall rules, networks, SSL certificates and load balancers, and Cloud SQL instances with their backups.
 
 - [Login and permissions](#login-and-permissions)
 - [Projects](#projects)
@@ -14,6 +14,7 @@ Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks and sna
 - [Static addresses](#static-addresses)
 - [SSL certificates](#ssl-certificates)
 - [Load balancers](#load-balancers)
+- [Cloud SQL](#cloud-sql)
 
 ## Login and permissions
 
@@ -30,6 +31,7 @@ polyctl auth login gcp --profile me --set method=oauth --set client_id=<id> --se
 - `polyctl gcp whoami` checks the credentials and shows the home project, how many projects are enabled, the disabled projects, the account and the login method. It checks them by reading the home project or, when the credentials may not do that, its Cloud DNS zones. `gcp project list` / `gcp project current` show the projects.
 - The Compute Engine API must be enabled in a project whose Compute Engine resources are used. A command that works on one project (a change, or a list or lookup of the project named with `--project`) and meets a disabled API is exit code 3 and names what is missing. A list, lookup or sync over the enabled projects does not fail for it: the project holds nothing there and is skipped with exit code 0 and a note ([Projects in which an API is not enabled](#projects)).
 - A missing permission (`compute.instances.*`, `compute.addresses.*`, `compute.firewalls.*`, `compute.sslCertificates.*`, `compute.targetHttpsProxies.setSslCertificates`, ...) is a real failure, exit code 3, and names what is missing; in a sync over several projects it fails that project alone, as [Projects](#projects) says.
+- The Cloud SQL commands need the Cloud SQL Admin API (`sqladmin.googleapis.com`) enabled in the project of the instances. Every login already covers it (the scope `cloud-platform`): none has to be repeated. A project without the API is treated as the Compute Engine API is: skipped with a note in a list over the projects, exit code 3 for a command on that project alone. See [Cloud SQL](#cloud-sql) for the permissions and for the project the requests are counted against.
 
 See [Accounts](../accounts.md) for profiles and all login options.
 
@@ -120,7 +122,7 @@ note: gcp/acme: skipped 2 projects in which an API is not enabled or billing is 
 - Failures of `firewall ensure` and `load-balancer ensure` are also sent to `hooks.on_failure` (`gcp.compute.firewall.ensure.failed`, `gcp.compute.load-balancer.ensure.failed`).
 - Lists across every zone and region (instances, addresses, forwarding rules, certificates, load balancer components) ask the API for partial results. A zone or region the API cannot reach is reported as a failure of `<project>/<zone or region>`: a sync keeps that scope's inventory rows from the previous sync instead of dropping them (when the global scope of a project cannot be reached, the sync of that type fails for the project and keeps all its rows), list commands print a warning naming the scopes, and lookups that must see every scope (subnetworks, URL maps, the proxies using a certificate, `cert deploy` targets) fail with exit code 1.
 - Every command works on the enabled projects of the account, or on the project of `--project`; see [Projects](#projects). Rows and change reports name the project (`project` in JSON, a PROJECT column in tables, `target.project` in reports).
-- Inventory types: `zone`, `dns_record`, `instance`, `load_balancer`, `eip` (static addresses), `certificate`. Firewall rules, networks, subnetworks, disks and snapshots are always read live.
+- Inventory types: `zone`, `dns_record`, `instance`, `load_balancer`, `eip` (static addresses), `certificate`. Firewall rules, networks, subnetworks, disks, snapshots and Cloud SQL instances are always read live.
 
 ## Command summary
 
@@ -130,7 +132,7 @@ gcp project list | current
 gcp project enable [<project-id>...] [--dry-run]   # without <project-id>, on a terminal: the list of enabled projects
 gcp project disable <project-id>... [--dry-run]
 
-# every gcp dns and gcp compute command also takes --project <id>
+# every gcp dns, gcp compute and gcp sql command also takes --project <id>
 gcp dns zone list | get <zone>
 gcp dns record list <zone> [<name>] [--type]
 gcp dns record upsert <zone> <name> <type> <value>... [--ttl 300] [--priority <n>]
@@ -188,6 +190,9 @@ gcp compute load-balancer cert set <lb> --domain <d> [--cert-file <pem> --key-fi
 gcp compute load-balancer list | get <name> | delete <name> [--global | --region <r>]
 gcp compute backend-service | forwarding-rule | health-check  list | get <name> | delete <name>  [--global | --region <r>]
 gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
+
+gcp sql instance list | get <instance>
+gcp sql backup list <instance>
 ```
 
 ## Cloud DNS
@@ -687,3 +692,38 @@ Names and details of the components:
 ### Components
 
 `backend-service`, `forwarding-rule`, `health-check` (`--region` / `--global`) and `instance-group` (`--zone`) each have `list`, `get` and `delete`, for troubleshooting and clean-up. They cover every enabled project; a name several projects or scopes hold is a pick on a terminal and exit code 5 otherwise (`--project`, `--region` / `--global` or `--zone` choose). A region or zone that cannot be read is a warning; when the others hold no component of that name, polyctl cannot tell where it is: exit code 1, not 4. A regional and a global object of one name are two such candidates, for `load-balancer get` / `delete` too: until this version the regional one was used without asking. `delete` asks for confirmation and waits for the operation (`--timeout`, default `10m`); a component still used by another is exit code 1 naming the user (a backend service by a URL map, a target proxy or a forwarding rule; a health check or an instance group by a backend service). An ephemeral IP goes with its forwarding rule, a static address stays reserved. A `list` without a match is exit code 0 with an empty list and a note.
+
+## Cloud SQL
+
+The Cloud SQL instances (MySQL, PostgreSQL, SQL Server) of the enabled projects and their backups, always read live: they are not in the inventory.
+
+```sh
+polyctl gcp sql instance list
+polyctl gcp sql instance get db-1
+polyctl gcp sql instance list --project acme-prod -o json
+```
+
+- Only the configuration and the state are shown: never a password, a user of the database or a connection string.
+- `instance list` shows the instances of every enabled project: `VERSION`, `STATE`, `PRIVATE_IP`, `BACKUP` (the start of the daily backup window in UTC and how many automated backups are kept, or `off`), `PITR` (point-in-time recovery: the days of logs kept, or `off`), `HA` (a standby in a second zone), `PROTECTED` (deletion protection), `PUBLIC_IP` and `TIER`. A project in which the Cloud SQL Admin API is not enabled holds no instance and is skipped with a note.
+- `instance get <instance>` shows one instance as a list of fields: its place, version, tier, disk and addresses, whether it is a read replica and of which primary, and how it is protected:
+  - `automated backups`: on or off, and the 4-hour window the daily backup starts in (UTC);
+  - `backups kept`: how many automated backups are kept; `backup location`: the multi-region or region they are stored in;
+  - `point-in-time recovery`: on or off, and the days of logs kept: the instance can be restored to any moment within them;
+  - `high availability`: a standby in a second zone, or one zone;
+  - `deletion protection`: on or off;
+  - `backups after deletion`: whether the backups are kept or deleted once the instance is deleted, and `final backup`: whether one is taken as the instance is deleted, and for how long it is kept.
+- JSON and YAML: `list` prints a list of `{"name", "profile", "project", "region", "zone", "secondary_zone", "database_version", "tier", "state", "replica", "primary", "replicas", "private_ips", "public_ips", "high_availability", "disk_size_gb", "disk_type", "deletion_protection", "backup", "labels", "create_time"}`; `backup` is `{"enabled", "start_time", "retained_backups", "location", "point_in_time_recovery", "log_retention_days", "retained_after_delete", "final_backup", "final_backup_retention_days"}`. `get` prints one such object.
+- **Finding an instance.** `<instance>` is the name. polyctl finds it in every enabled project of every selected account; `--project` pins the project. One name in several projects is a pick on a terminal and exit code 5 otherwise; none is exit code 4, naming where it was searched. Without `<instance>` a terminal lists the instances.
+- **The project requests are counted against.** The Cloud SQL Admin API counts every request against a project. With the login of a person (`oauth`, or `adc` of a user account) polyctl names the project the request is about, which takes the role Service Usage Consumer (`serviceusage.services.use`) there; Owner and Editor hold it. A service account's requests are counted against the project of the service account, which needs the API enabled as well.
+- IAM: `cloudsql.instances.list`, `cloudsql.instances.get` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`.
+
+### Backups
+
+```sh
+polyctl gcp sql backup list db-1
+polyctl gcp sql backup list db-1 -o json
+```
+
+- `backup list <instance>` shows the backups of an instance, newest first: `ID`, `TYPE` (`AUTOMATED` or `ON_DEMAND`), `STATUS` (`SUCCESSFUL`, `FAILED`, `RUNNING`, ...), `STARTED`, `SIZE`, `EXPIRES`, `LOCATION` and `NOTE` (the description of an on-demand backup, or why a backup failed).
+- `EXPIRES` is the day Cloud SQL deletes the backup. Without one, an automated backup goes when newer ones take its place (`backups kept`), and an on-demand backup stays until it is deleted.
+- JSON and YAML: a list of `{"id", "instance", "profile", "project", "type", "status", "error", "start_time", "end_time", "size_bytes", "location", "expiry_time", "description", "name"}`. `name` is the backup as the project lists it (`projects/<project>/backups/<id>`); it and `expiry_time` are left out when the project's backups cannot be read.

@@ -417,6 +417,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"gcp compute forwarding-rule list", "gcp compute forwarding-rule get", "gcp compute forwarding-rule delete",
 		"gcp compute health-check list", "gcp compute health-check get", "gcp compute health-check delete",
 		"gcp compute instance-group list", "gcp compute instance-group get", "gcp compute instance-group delete",
+		"gcp sql instance list", "gcp sql instance get", "gcp sql backup list",
 		"aliyun ecs instance list", "aliyun ecs instance start", "aliyun ecs instance stop",
 		"aliyun ecs instance get", "aliyun ecs instance create", "aliyun ecs instance delete", "aliyun ecs instance reboot",
 		"aliyun ecs instance resize", "aliyun ecs instance ensure", "aliyun ecs instance terminate",
@@ -847,8 +848,8 @@ func TestDomainNSSetReindexesTheRegistrarZones(t *testing.T) {
 	}
 }
 
-// --project names the Google Cloud project of one call: on the gcp dns and
-// gcp compute commands, which act on resources of a project, and not on
+// --project names the Google Cloud project of one call: on the gcp dns,
+// gcp compute and gcp sql commands, which act on resources of a project, and not on
 // gcp project, which manages the selection, nor outside the gcp tree.
 func TestGCPProjectFlag(t *testing.T) {
 	rt := app.New(app.Flags{}, strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
@@ -856,6 +857,7 @@ func TestGCPProjectFlag(t *testing.T) {
 	for path, want := range map[string]bool{
 		"gcp dns zone list": true, "gcp dns record upsert": true, "gcp compute instance get": true, "gcp compute firewall list": true,
 		"gcp compute load-balancer get": true, "gcp compute ssl-certificate create": true,
+		"gcp sql instance list": true, "gcp sql backup list": true,
 		"gcp project list": false, "gcp project use": false, "aws ec2 instance list": false, "dns list": false,
 	} {
 		c, _, err := root.Find(strings.Fields(path))

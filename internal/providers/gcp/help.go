@@ -42,6 +42,8 @@ const (
 	docSSH              = "ssh"
 	docInstanceFirewall = "firewall"
 	docNIC              = "nic-update"
+	docSQL              = "cloud-sql"
+	docSQLBackups       = "backups"
 )
 
 // help joins the paragraphs of the help of a command and ends it with the
