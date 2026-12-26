@@ -484,6 +484,34 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			attrs[key] = strings.Join(names, ",")
 		}
 	}
+	// A read replica of PostgreSQL gets max_connections from its primary
+	// when its own is lower or not set, and the default of it goes by the
+	// most memory among the replica and its primaries: neither goes by the
+	// memory the replica gets.
+	var fromPrimary, primaryNotes []string
+	if primary, theirs, ok := l.primaryFlags(ctx, rt); ok && (to.gb != from.gb || to.gb == 0) {
+		own := sqlFlagsSet(l.inst)
+		for _, f := range sqlMemoryFlags {
+			if !slices.Contains(sqlReplicaFlags, f) {
+				continue
+			}
+			var mine *string
+			if value, isSet := own[f]; isSet {
+				mine = &value
+			}
+			switch value, has, gets := primaryValue(f, mine, theirs); {
+			case gets:
+				fromPrimary = append(fromPrimary, f+"="+value)
+				primaryNotes = append(primaryNotes, fmt.Sprintf("%s gets %s=%s from its primary %s, and keeps that with the new memory", name, f, value, primary))
+			case !has && mine == nil:
+				fromPrimary = append(fromPrimary, f)
+				primaryNotes = append(primaryNotes, fmt.Sprintf("%s is set neither on %s nor on its primary %s, and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone", f, name, primary))
+			}
+		}
+	}
+	if len(fromPrimary) > 0 {
+		attrs["flags_from_primary"] = strings.Join(fromPrimary, ",")
+	}
 	// The read replicas of PostgreSQL take max_connections over, and that
 	// follows the memory when it is not set: with the same memory it stays.
 	follow := sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && (to.gb != from.gb || to.gb == 0) &&
@@ -562,7 +590,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	if len(set) > 0 {
 		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())
 	}
-	for _, note := range replicaNotes {
+	for _, note := range append(primaryNotes, replicaNotes...) {
 		rt.Infof("note: %s", note)
 	}
 	if follow {
