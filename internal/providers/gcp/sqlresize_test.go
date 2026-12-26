@@ -243,24 +243,56 @@ func TestSQLResizeDowntime(t *testing.T) {
 // warned of, and a script reads it from the report.
 func TestSQLInstanceResizeOverMemory(t *testing.T) {
 	h := sqlHarness(t, app.Flags{})
-	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "innodb_buffer_pool_size", Value: "5368709120"}, {Name: "tmp_table_size", Value: "16777216"}, {Name: "max_connections", Value: "500"}}
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "tmp_table_size", Value: "5368709120"}, {Name: "innodb_buffer_pool_size", Value: "2147483648"}, {Name: "max_connections", Value: "500"}}
 	if err := h.runDry("sql", "instance", "resize", "db-1", "2H4G"); err != nil {
 		t.Fatal(err)
 	}
-	const warned = "warning: this database flag asks for more than the 4GB of memory the instance gets: innodb_buffer_pool_size=5368709120B (5GB); `polyctl gcp sql flag set db-1 <name>=<value>` changes a flag, `polyctl gcp sql flag remove db-1 <name>` gives it the default of Cloud SQL again"
-	if a := h.report().Changes[0].Attrs; !strings.Contains(h.stderr.String(), warned) || a["flags_over_memory"] != "innodb_buffer_pool_size" {
+	const warned = "warning: this database flag asks for more than the 4GB of memory the instance gets: tmp_table_size=5368709120B (5GB); `polyctl gcp sql flag set db-1 <name>=<value>` changes a flag, `polyctl gcp sql flag remove db-1 <name>` gives it the default of Cloud SQL again"
+	if a := h.report().Changes[0].Attrs; !strings.Contains(h.stderr.String(), warned) || a["flags_over_memory"] != "tmp_table_size" {
 		t.Errorf("attrs = %v\n%s", a, h.stderr.String())
 	}
 	// The same flag fits a larger size, and PostgreSQL counts in pages.
 	if err := h.runDry("sql", "instance", "resize", "db-1", "4H16G"); err != nil || strings.Contains(h.stderr.String(), "asks for more") || h.report().Changes[0].Attrs["flags_over_memory"] != "" {
 		t.Errorf("a larger size = %v\n%s", err, h.stderr.String())
 	}
-	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1310720"}, {Name: "work_mem", Value: "9437184"}}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "effective_cache_size", Value: "1310720"}, {Name: "work_mem", Value: "9437184"}}
 	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil {
 		t.Fatal(err)
 	}
-	if a := h.report().Changes[0].Attrs; a["flags_over_memory"] != "shared_buffers,work_mem" || !strings.Contains(h.stderr.String(), "warning: these database flags ask for more than the 8GB of memory the instance gets: shared_buffers=1310720 x 8KB (10GB), work_mem=9437184KB (9GB)") {
+	if a := h.report().Changes[0].Attrs; a["flags_over_memory"] != "effective_cache_size,work_mem" || !strings.Contains(h.stderr.String(), "warning: these database flags ask for more than the 8GB of memory the instance gets: effective_cache_size=1310720 x 8KB (10GB), work_mem=9437184KB (9GB)") {
 		t.Errorf("attrs = %v\n%s", a, h.stderr.String())
+	}
+	// The buffer pool of MySQL and the shared buffers of PostgreSQL get a
+	// share of the memory from Cloud SQL, and no more: the size is refused
+	// until the flag is changed, in a dry run and with --yes alike.
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "innodb_buffer_pool_size", Value: "5368709120"}}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1310720"}}
+	sent := len(h.sqlSent())
+	for _, c := range []struct {
+		args, want []string
+		dry        bool
+	}{
+		{args: []string{"db-1", "2H4G", "--yes"}, want: []string{"<size>: innodb_buffer_pool_size is set to 5368709120B (5GB) on Cloud SQL instance db-1, more than the 4GB of memory it would get",
+			"`polyctl gcp sql flag set db-1 innodb_buffer_pool_size=<value>`", "`polyctl gcp sql flag remove db-1 innodb_buffer_pool_size`"}},
+		{args: []string{"db-2", "2H8G"}, want: []string{"shared_buffers is set to 1310720 x 8KB (10GB) on Cloud SQL instance db-2, more than the 8GB of memory it would get"}, dry: true},
+	} {
+		run := h.run
+		if c.dry {
+			run = h.runDry
+		}
+		err := run(append([]string{"sql", "instance", "resize"}, c.args...)...)
+		if exitClass(err) != "usage" || len(h.sqlSent()) != sent {
+			t.Fatalf("%q = %v, sent %q", c.args, err, h.sqlSent()[sent:])
+		}
+		for _, want := range c.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%q lacks %q: %v", c.args, want, err)
+			}
+		}
+	}
+	// As large as the memory, or with a larger size, the flag is no obstacle.
+	if err := h.runDry("sql", "instance", "resize", "db-1", "4H16G"); err != nil {
+		t.Errorf("a larger size = %v", err)
 	}
 }
 

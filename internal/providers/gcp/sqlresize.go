@@ -172,6 +172,11 @@ var sqlMemoryFlags = []string{
 	"max server memory (mb)", "user connections",
 }
 
+// sqlMemoryShareFlags are the flags Cloud SQL allows a share of the memory
+// of the instance, and no more: the buffer pool of MySQL, the shared buffers
+// of PostgreSQL.
+var sqlMemoryShareFlags = []string{"innodb_buffer_pool_size", "shared_buffers"}
+
 // memoryFlags are the flags set on the instance that go with its memory.
 func (l *locatedSQL) memoryFlags() (set []*sqladmin.DatabaseFlags) {
 	for _, f := range l.setFlags() {
@@ -282,9 +287,17 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	var over []*sqladmin.DatabaseFlags
 	for _, f := range set {
 		unit := sqlFlagUnit(v.DatabaseVersion, f.Name)
-		if n, err := strconv.ParseInt(f.Value, 10, 64); err == nil && unit.size > 0 && to.gb > 0 && float64(n)*float64(unit.size) > to.gb*(1<<30) {
-			over = append(over, f)
+		n, err := strconv.ParseInt(f.Value, 10, 64)
+		if err != nil || unit.size == 0 || to.gb == 0 || float64(n)*float64(unit.size) <= to.gb*(1<<30) {
+			continue
 		}
+		// One that Cloud SQL allows a share of the memory only cannot stay
+		// as it is: the flag comes first.
+		if slices.Contains(sqlMemoryShareFlags, f.Name) {
+			return app.UsageErrf("<size>: %s is set to %s on Cloud SQL instance %s, more than the %s of memory it would get, and Cloud SQL allows this flag a share of the memory only: change the flag first, with `polyctl gcp sql flag set %s %s=<value>`, or give it its default again, with `polyctl gcp sql flag remove %s %s`",
+				f.Name, shownFlag(v.DatabaseVersion, f.Name, f.Value), name, memoryGB(to.gb), l.ref(), f.Name, l.ref(), f.Name)
+		}
+		over = append(over, f)
 	}
 	if len(over) > 0 {
 		var names []string
