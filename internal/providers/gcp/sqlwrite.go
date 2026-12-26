@@ -3,6 +3,7 @@ package gcp
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -84,15 +85,34 @@ func (c *client) waitSQLOp(ctx context.Context, op *sqladmin.Operation, resource
 
 // finishSQLOp ends a write of the Cloud SQL Admin API: op and err are what
 // its request returned. With wait it waits until the operation is done.
-func (c *client) finishSQLOp(ctx context.Context, op *sqladmin.Operation, err error, resource, want string, wait bool, timeout time.Duration) error {
+// Without, the change it returns says so in its attrs, for the json / yaml
+// output: the write is only requested, and its operation goes on.
+func (c *client) finishSQLOp(ctx context.Context, op *sqladmin.Operation, err error, resource, want string, wait bool, timeout time.Duration) (platform.Change, error) {
 	if err != nil {
-		return c.sqlErr(err)
+		return platform.Change{}, c.sqlErr(err)
 	}
 	if !wait {
-		return nil
+		attrs := map[string]string{"state": "requested"}
+		if op != nil && op.Name != "" {
+			attrs["operation"] = op.Name
+		}
+		return platform.Change{Attrs: attrs}, nil
 	}
 	_, err = c.waitSQLOp(ctx, op, resource, want, timeout)
-	return err
+	return platform.Change{}, err
+}
+
+// withAttrs adds attrs to those of a change that has some: the ones of a
+// write that was not waited for. A change without any gets those of its
+// step.
+func withAttrs(ch platform.Change, attrs map[string]string) platform.Change {
+	if ch.Attrs == nil || len(attrs) == 0 {
+		return ch
+	}
+	all := maps.Clone(attrs)
+	maps.Copy(all, ch.Attrs)
+	ch.Attrs = all
+	return ch
 }
 
 // askAndEnsure asks question, runs plan and prints its report. A no is
@@ -112,7 +132,7 @@ func askAndEnsure(ctx context.Context, rt *app.Runtime, event string, target pla
 
 // patchSQLInstance changes the settings of an instance: what settings holds
 // and nothing else. With wait it waits until the change is applied.
-func (c *client) patchSQLInstance(ctx context.Context, name string, settings *sqladmin.Settings, wait bool, timeout time.Duration) error {
+func (c *client) patchSQLInstance(ctx context.Context, name string, settings *sqladmin.Settings, wait bool, timeout time.Duration) (platform.Change, error) {
 	call := c.sql.Instances.Patch(c.project, name, &sqladmin.DatabaseInstance{Settings: settings})
 	c.asProject(call)
 	op, err := call.Context(ctx).Do()
@@ -701,17 +721,19 @@ func runSQLUpdate(ctx context.Context, rt *app.Runtime, l *locatedSQL, o *sqlSet
 	}
 	// One request changes them all: the first step that changes sends it.
 	patch := sqlSettingsPatch(l.inst.DatabaseVersion, from, to)
-	sent := false
+	sent, as := false, platform.Change{}
 	for i := range plan.Steps {
 		if plan.Steps[i].Action != platform.Updated {
 			continue
 		}
 		plan.Steps[i].Apply = func(ctx context.Context) (platform.Change, error) {
 			if sent {
-				return platform.Change{}, nil
+				return as, nil
 			}
 			sent = true
-			return platform.Change{}, l.startFirst(l.c.patchSQLInstance(ctx, name, patch, wait, timeout))
+			var err error
+			as, err = l.c.patchSQLInstance(ctx, name, patch, wait, timeout)
+			return as, l.startFirst(err)
 		}
 	}
 	restart := from.restarts(to)

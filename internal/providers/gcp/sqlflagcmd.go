@@ -446,17 +446,19 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
 	// One request changes them all: the first step that changes sends it.
-	sent := false
+	sent, as := false, platform.Change{}
 	for i := range plan.Steps {
 		if plan.Steps[i].Action != platform.Updated {
 			continue
 		}
 		plan.Steps[i].Apply = func(ctx context.Context) (platform.Change, error) {
 			if sent {
-				return platform.Change{}, nil
+				return as, nil
 			}
 			sent = true
-			return platform.Change{}, l.startFirst(l.patchFlags(ctx, defs, differ, wait, timeout))
+			var err error
+			as, err = l.patchFlags(ctx, defs, differ, wait, timeout)
+			return as, l.startFirst(err)
 		}
 	}
 	question := fmt.Sprintf("Change the database flags of Cloud SQL instance %s (%s)?", l.label(), strings.Join(changed, "; "))
@@ -494,16 +496,16 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 // list of them: it is read again first, and what is set by then and is not
 // changed here is sent as it is. A flag that was changed since it was shown
 // is left alone.
-func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, wait bool, timeout time.Duration) error {
+func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, wait bool, timeout time.Duration) (platform.Change, error) {
 	in, err := l.unchanged(ctx)
 	if err != nil {
-		return err
+		return platform.Change{}, err
 	}
 	shown, now := sqlFlagsSet(l.inst), sqlFlagsSet(in)
 	for _, c := range changes {
 		a, was := shown[c.name]
 		if b, is := now[c.name]; was != is || a != b {
-			return l.meanwhile("got another value of the database flag " + c.name)
+			return platform.Change{}, l.meanwhile("got another value of the database flag " + c.name)
 		}
 	}
 	var list []*sqladmin.DatabaseFlags
@@ -529,10 +531,10 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 		}
 	}
 	settings.DatabaseFlags = list
-	err = l.c.patchSQLInstance(ctx, l.name(), settings, wait, timeout)
+	ch, err := l.c.patchSQLInstance(ctx, l.name(), settings, wait, timeout)
 	var ge *googleapi.Error
 	if errors.As(err, &ge) && ge.Code == http.StatusPreconditionFailed {
-		return l.meanwhile("got other settings")
+		return platform.Change{}, l.meanwhile("got other settings")
 	}
-	return err
+	return ch, err
 }

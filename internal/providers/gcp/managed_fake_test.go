@@ -210,7 +210,11 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 			return
 		}
 		m.sqlInstances[key] = next
-		writeJSONStatus(w, 200, m.newOp(project))
+		op := m.newOp(project)
+		op.OperationType, op.TargetId = "UPDATE", rest[1]
+		m.ops[project+"/"+op.Name].OperationType, m.ops[project+"/"+op.Name].TargetId = "UPDATE", rest[1]
+		m.sqlOps = append(m.sqlOps, m.ops[project+"/"+op.Name])
+		writeJSONStatus(w, 200, op)
 	case r.Method == http.MethodPost && len(rest) == 3 && rest[0] == "instances" && rest[2] == "backupRuns":
 		if m.sqlInstances[project+"/"+rest[1]] == nil {
 			apiError(w, fakeErr{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."})

@@ -212,7 +212,8 @@ has already is refused.`,
 				call := l.c.sql.Databases.Insert(l.c.project, l.name(), &sqladmin.Database{Name: name, Instance: l.name(), Project: l.c.project, Charset: charset, Collation: collation})
 				l.c.asProject(call)
 				op, err := call.Context(ctx).Do()
-				return platform.Change{}, l.startFirst(l.c.finishSQLOp(ctx, op, err, "sql-database/"+name, "created", true, sqlWaitTimeout))
+				_, err = l.c.finishSQLOp(ctx, op, err, "sql-database/"+name, "created", true, sqlWaitTimeout)
+				return platform.Change{}, l.startFirst(err)
 			}})
 			return askAndEnsure(ctx, rt, "gcp.sql.database.create", l.target(), &plan,
 				fmt.Sprintf("Create database %s in Cloud SQL instance %s (%s)?", name, l.label(), detail), "no database was created")
@@ -324,7 +325,8 @@ func runSQLDatabaseDelete(ctx context.Context, rt *app.Runtime, l *locatedSQL, d
 				call := l.c.sql.Databases.Delete(l.c.project, l.name(), d.Name)
 				l.c.asProject(call)
 				op, err := call.Context(ctx).Do()
-				return platform.Change{}, l.startFirst(l.c.finishSQLOp(ctx, op, err, "sql-database/"+d.Name, "deleted", true, sqlWaitTimeout))
+				_, err = l.c.finishSQLOp(ctx, op, err, "sql-database/"+d.Name, "deleted", true, sqlWaitTimeout)
+				return platform.Change{}, l.startFirst(err)
 			}})
 	}
 	l.sayNewestBackup(ctx, rt)

@@ -334,7 +334,7 @@ func runSQLDiskShrink(ctx context.Context, rt *app.Runtime, l *locatedSQL, d sql
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
 	plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: name, Desc: gb(d.SizeGB) + " -> " + gb(size), Apply: func(ctx context.Context) (platform.Change, error) {
-		return platform.Change{}, l.shrinkDisk(ctx, size, wait, timeout)
+		return l.shrinkDisk(ctx, size, wait, timeout)
 	}})
 	down := "warning: Cloud SQL instance " + name + " is down while its disk is shrunk, and restarts at the end"
 	if d.EstimatedTime != "" {
@@ -365,17 +365,17 @@ func runSQLDiskShrink(ctx context.Context, rt *app.Runtime, l *locatedSQL, d sql
 
 // shrinkDisk shrinks the disk of the instance to size; a read replica
 // takes the size of its primary and is sent none.
-func (l *locatedSQL) shrinkDisk(ctx context.Context, size int64, wait bool, timeout time.Duration) error {
+func (l *locatedSQL) shrinkDisk(ctx context.Context, size int64, wait bool, timeout time.Duration) (platform.Change, error) {
 	req := &sqladmin.PerformDiskShrinkContext{TargetSizeGb: size}
 	if v := l.view(); v.Replica {
 		// The request names no size: the one that was confirmed must still
 		// be the size of the primary.
 		p, err := l.c.sqlInstance(ctx, v.Primary)
 		if err != nil {
-			return err
+			return platform.Change{}, err
 		}
 		if now := sqlInstanceFromAPI(p).DiskSizeGB; now != size {
-			return fmt.Errorf("the disk of %s, the primary of Cloud SQL instance %s, has %s by now, not %s: the replica was not shrunk; run the command again", v.Primary, v.Name, gb(now), gb(size))
+			return platform.Change{}, fmt.Errorf("the disk of %s, the primary of Cloud SQL instance %s, has %s by now, not %s: the replica was not shrunk; run the command again", v.Primary, v.Name, gb(now), gb(size))
 		}
 		req.TargetSizeGb = 0
 	}

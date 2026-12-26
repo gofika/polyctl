@@ -232,14 +232,14 @@ func TestSQLWaitShowsProgress(t *testing.T) {
 	m.opPolls = 2
 	op := &sqladmin.Operation{OperationType: "UPDATE"}
 	h.gce.addSQLOp("db-3", op)
-	if err := c.finishSQLOp(t.Context(), op, nil, "sql-instance/db-3", "shrunk", true, sqlShrinkTimeout); err != nil {
+	if _, err := c.finishSQLOp(t.Context(), op, nil, "sql-instance/db-3", "shrunk", true, sqlShrinkTimeout); err != nil {
 		t.Fatal(err)
 	}
 	if out := line.String(); !strings.Contains(out, "sql-instance/db-3: UPDATE RUNNING, 0s so far") || !strings.HasSuffix(out, "\r\x1b[K") {
 		t.Errorf("line = %q", out)
 	}
 	m.opPolls = 1 << 20
-	err = c.finishSQLOp(t.Context(), op, nil, "sql-instance/db-3", "shrunk", true, 3*instancePollInterval)
+	_, err = c.finishSQLOp(t.Context(), op, nil, "sql-instance/db-3", "shrunk", true, 3*instancePollInterval)
 	if err == nil || !strings.Contains(err.Error(), "timed out") || !strings.Contains(err.Error(), "goes on in Google Cloud: `polyctl gcp sql operation list db-3` shows how it ends") {
 		t.Errorf("timeout = %v", err)
 	}

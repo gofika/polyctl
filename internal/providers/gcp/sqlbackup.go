@@ -547,7 +547,8 @@ func (s *sqlBackupSet) deleteBackup(ctx context.Context, b sqlBackupView) error 
 		call := s.c.sql.Backups.DeleteBackup(b.Name)
 		s.c.asProject(call)
 		op, err := call.Context(ctx).Do()
-		return s.c.finishSQLOp(ctx, op, err, res, "deleted", true, sqlWaitTimeout)
+		_, err = s.c.finishSQLOp(ctx, op, err, res, "deleted", true, sqlWaitTimeout)
+		return err
 	}
 	id, err := strconv.ParseInt(b.ID, 10, 64)
 	if err != nil {
@@ -556,5 +557,6 @@ func (s *sqlBackupSet) deleteBackup(ctx context.Context, b sqlBackupView) error 
 	call := s.c.sql.BackupRuns.Delete(s.c.project, s.name(), id)
 	s.c.asProject(call)
 	op, err := call.Context(ctx).Do()
-	return s.c.finishSQLOp(ctx, op, err, res, "deleted", true, sqlWaitTimeout)
+	_, err = s.c.finishSQLOp(ctx, op, err, res, "deleted", true, sqlWaitTimeout)
+	return err
 }

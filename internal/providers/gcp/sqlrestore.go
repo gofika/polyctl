@@ -41,7 +41,7 @@ func (c *client) sqlInstanceFree(ctx context.Context, name, arg string) error {
 // projects/<p>/backups/<id>) into a new instance called target, which
 // takes the settings of the instance the backup is of, but for its database
 // flags and its backup settings: Cloud SQL sets those to its defaults.
-func (c *client) restoreSQLBackup(ctx context.Context, backup, target string, wait bool, timeout time.Duration) error {
+func (c *client) restoreSQLBackup(ctx context.Context, backup, target string, wait bool, timeout time.Duration) (platform.Change, error) {
 	// The empty settings are what makes Cloud SQL create the instance.
 	req := &sqladmin.InstancesRestoreBackupRequest{Backup: backup, RestoreInstanceSettings: &sqladmin.DatabaseInstance{}}
 	call := c.sql.Instances.RestoreBackup(c.project, target, req)
@@ -52,7 +52,7 @@ func (c *client) restoreSQLBackup(ctx context.Context, backup, target string, wa
 
 // cloneSQLInstance makes a new instance called target of source as it was
 // at moment (RFC 3339).
-func (c *client) cloneSQLInstance(ctx context.Context, source, target, moment string, wait bool, timeout time.Duration) error {
+func (c *client) cloneSQLInstance(ctx context.Context, source, target, moment string, wait bool, timeout time.Duration) (platform.Change, error) {
 	req := &sqladmin.InstancesCloneRequest{CloneContext: &sqladmin.CloneContext{DestinationInstanceName: target, PointInTime: moment}}
 	call := c.sql.Instances.Clone(c.project, source, req)
 	c.asProject(call)
@@ -61,7 +61,7 @@ func (c *client) cloneSQLInstance(ctx context.Context, source, target, moment st
 }
 
 // deleteSQLInstance deletes an instance of the project.
-func (c *client) deleteSQLInstance(ctx context.Context, name string, wait bool, timeout time.Duration) error {
+func (c *client) deleteSQLInstance(ctx context.Context, name string, wait bool, timeout time.Duration) (platform.Change, error) {
 	call := c.sql.Instances.Delete(c.project, name)
 	c.asProject(call)
 	op, err := call.Context(ctx).Do()
@@ -289,11 +289,9 @@ func runSQLRestore(ctx context.Context, rt *app.Runtime, s *sqlBackupSet, src sq
 			return platform.Change{}, err
 		}
 		if src.backup != nil {
-			err = s.c.restoreSQLBackup(ctx, src.backup.Name, target, wait, timeout)
-		} else {
-			err = s.c.cloneSQLInstance(ctx, name, target, src.moment, wait, timeout)
+			return s.c.restoreSQLBackup(ctx, src.backup.Name, target, wait, timeout)
 		}
-		return platform.Change{}, err
+		return s.c.cloneSQLInstance(ctx, name, target, src.moment, wait, timeout)
 	}})
 	rt.Infof("new Cloud SQL instance %s %s, %s", target, s.target().Via(), detail)
 	switch {
@@ -429,11 +427,13 @@ restore drill once the drill is done. This cannot be undone.`,
 			if err := l.asShown(ctx); err != nil {
 				return err
 			}
-			if err := l.c.deleteSQLInstance(ctx, name, wait, timeout); err != nil {
+			sent, err := l.c.deleteSQLInstance(ctx, name, wait, timeout)
+			if err != nil {
 				return err
 			}
 			if !wait {
 				ch.Detail += "; requested"
+				ch.Attrs = sent.Attrs
 			}
 			if b := v.Backup; !b.Enhanced && (b.RetainedAfterDelete || b.FinalBackup) {
 				rt.Infof("the backups it left: polyctl gcp sql backup list %s --%s", name, sqlDeletedFlag)

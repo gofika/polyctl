@@ -248,7 +248,8 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		if in.Settings == nil || in.Settings.Tier != v.Tier {
 			return platform.Change{}, l.meanwhile("got another size")
 		}
-		return platform.Change{}, l.startFirst(l.c.patchSQLInstance(ctx, name, settings, wait, timeout))
+		ch, err := l.c.patchSQLInstance(ctx, name, settings, wait, timeout)
+		return ch, l.startFirst(err)
 	}})
 	question := fmt.Sprintf("Change Cloud SQL instance %s from %s to %s?", l.label(), from.words(), to.words())
 	if !v.Stopped {

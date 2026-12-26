@@ -125,8 +125,14 @@ func TestSQLFlagSet(t *testing.T) {
 	if err := h.run(args...); err != nil || len(h.sqlSent()) != 1 {
 		t.Errorf("again = %v, sent %q", err, h.sqlSent())
 	}
-	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes", "--no-wait"); err != nil || !strings.Contains(h.stderr.String(), "`polyctl gcp sql operation list db-1` shows how it goes") {
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "wait_timeout=700", "--yes", "--no-wait"); err != nil || !strings.Contains(h.stderr.String(), "`polyctl gcp sql operation list db-1` shows how it goes") {
 		t.Errorf("--no-wait = %v\n%s", err, h.stderr.String())
+	}
+	// Every flag of the request says that it is only requested.
+	for _, c := range h.report().Changes {
+		if c.Attrs["state"] != "requested" || !strings.HasPrefix(c.Attrs["operation"], "op-") {
+			t.Errorf("attrs of %s, not waited for = %v", c.Resource, c.Attrs)
+		}
 	}
 	h.gce.state().opError = "INVALID_FLAG"
 	if err := h.run("sql", "flag", "set", "db-1", "max_connections=700", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "INVALID_FLAG") {

@@ -121,6 +121,13 @@ func TestSQLInstanceResize(t *testing.T) {
 	if out := h.stderr.String(); !strings.Contains(out, "`polyctl gcp sql operation list db-3` shows how it goes") {
 		t.Errorf("stderr: %s", out)
 	}
+	// The report says that it is only requested, and names the operation.
+	if a := h.report().Changes[0].Attrs; a["state"] != "requested" || !strings.HasPrefix(a["operation"], "op-") {
+		t.Errorf("attrs of a change that was not waited for = %v", a)
+	}
+	if err := h.run("sql", "operation", "list", "db-3", "--limit", "1"); err != nil || !strings.Contains(h.stdout.String(), `"type": "UPDATE"`) {
+		t.Errorf("operation list = %v\n%s", err, h.stdout.String())
+	}
 	h.gce.state().opError = "no capacity"
 	if err := h.run("sql", "instance", "resize", "db-3", "8H32G", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "no capacity") {
 		t.Errorf("a failed change = %v", err)

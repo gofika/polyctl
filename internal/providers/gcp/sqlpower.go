@@ -94,7 +94,7 @@ func sqlPowerCmd(rt *app.Runtime, p sqlPower) *cobra.Command {
 				return fmt.Errorf("Cloud SQL instance %s is a read replica of %s: Cloud SQL stops primaries only", l.label(), orNone(v.Primary))
 			}
 			plan.Add(platform.Step{Resource: l.resource(), Action: platform.Updated, ID: name, Desc: p.done, Apply: func(ctx context.Context) (platform.Change, error) {
-				return platform.Change{}, l.c.patchSQLInstance(ctx, name, &sqladmin.Settings{ActivationPolicy: p.policy}, wait, timeout)
+				return l.c.patchSQLInstance(ctx, name, &sqladmin.Settings{ActivationPolicy: p.policy}, wait, timeout)
 			}})
 			if stop {
 				rt.Infof("Cloud SQL instance %s: %s, %s, %dGB, private ip %s", l.label(), v.DatabaseVersion, v.Tier, v.DiskSizeGB, orNone(strings.Join(v.PrivateIPs, ", ")))
