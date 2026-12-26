@@ -43,6 +43,9 @@ type sqlFlagView struct {
 	// the flag set to, for one the replica gets from it when its own value
 	// is lower or not set.
 	PrimaryValue *string `json:"primary_value,omitempty" yaml:"primary_value,omitempty"`
+	// fromPrimary says that the replica gets that value: its own is lower,
+	// or not set.
+	fromPrimary bool
 	// Minimum and Maximum bound an INTEGER.
 	Minimum         *int64   `json:"minimum,omitempty" yaml:"minimum,omitempty"`
 	Maximum         *int64   `json:"maximum,omitempty" yaml:"maximum,omitempty"`
@@ -195,20 +198,41 @@ instance, and TAKES what the flag can be set to.`,
 // lower, or not set.
 func primaryValues(rows []sqlFlagView, theirs map[string]string) (over []string) {
 	for i, v := range rows {
-		value, isSet := theirs[v.Name]
-		if !isSet || !slices.Contains(sqlReplicaFlags, v.Name) {
+		value, set, gets := primaryValue(v.Name, v.Value, theirs)
+		if !set {
 			continue
 		}
-		rows[i].PrimaryValue = &value
-		theirs, err := strconv.ParseInt(value, 10, 64)
-		if v.Value != nil {
-			if own, ownErr := strconv.ParseInt(*v.Value, 10, 64); err != nil || ownErr != nil || own >= theirs {
-				continue
-			}
+		rows[i].PrimaryValue, rows[i].fromPrimary = &value, gets
+		if gets {
+			over = append(over, v.Name+"="+value)
 		}
-		over = append(over, v.Name+"="+value)
 	}
 	return over
+}
+
+// primaryValue is the value the primary of a read replica of PostgreSQL has
+// of a flag a replica gets from it: theirs are the flags set on the primary,
+// own is the value of the replica, nil when it has none. gets reports
+// whether the replica gets it: its own value is lower, or not set.
+func primaryValue(name string, own *string, theirs map[string]string) (value string, set, gets bool) {
+	if value, set = theirs[name]; !set || !slices.Contains(sqlReplicaFlags, name) {
+		return "", false, false
+	}
+	if own == nil {
+		return value, true, true
+	}
+	a, errA := strconv.ParseInt(*own, 10, 64)
+	b, errB := strconv.ParseInt(value, 10, 64)
+	return value, true, errA == nil && errB == nil && a < b
+}
+
+// withPrimary writes the value of a flag of a read replica with the one its
+// primary has, when the replica gets that one: "450 (its primary has 500)".
+func withPrimary(defs *sqlFlagDefs, name, shown string, own *string, theirs map[string]string) string {
+	if value, _, gets := primaryValue(name, own, theirs); gets {
+		return shown + " (its primary has " + defs.words(name, value) + ")"
+	}
+	return shown
 }
 
 // primaryFlags reads the flags set on the primary of a read replica of
@@ -285,6 +309,10 @@ func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string) (g output.G
 		if v.Value != nil {
 			value = defs.words(v.Name, *v.Value)
 		}
+		// What a read replica gets from its primary is beside its own.
+		if v.fromPrimary && v.PrimaryValue != nil {
+			value += " (its primary has " + defs.words(v.Name, *v.PrimaryValue) + ")"
+		}
 		takes := defs.takes(v.Name)
 		if short := valuePreview(takes); short != takes && len(rows) > 1 && sqlFlagKey(v.Name) != text {
 			takes, cut = short, true
@@ -357,7 +385,7 @@ takes flags off with the same request, and so with one restart at most.`,
 				return err
 			}
 			if len(specs) == 0 && len(remove) == 0 {
-				name, err := l.askFlag(rt, defs)
+				name, err := l.askFlag(ctx, rt, defs)
 				if err != nil {
 					return err
 				}
@@ -464,9 +492,10 @@ off; the command says so before it asks.`,
 			}
 			set := sqlFlagsSet(l.inst)
 			if len(names) == 0 {
+				_, theirs, _ := l.primaryFlags(ctx, rt)
 				var opts []prompt.Option
 				for _, name := range flagNames(&sqlFlagDefs{}, set) {
-					opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set), Value: name})
+					opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set, theirs), Value: name})
 				}
 				if names, err = rt.ChooseMany(app.Choice{Title: "Database flags of " + l.titled() + " to give their defaults again", Options: opts, Arg: "<name>",
 					What: "database flag set on " + l.name()}); err != nil {
@@ -484,12 +513,14 @@ off; the command says so before it asks.`,
 	return cmd
 }
 
-// flagLabel is a flag in a list to choose from.
-func (l *locatedSQL) flagLabel(defs *sqlFlagDefs, name string, set map[string]string) string {
-	value := sqlDefault
+// flagLabel is a flag in a list to choose from. theirs are the flags set on
+// the primary of a read replica: a value the replica gets is beside its own.
+func (l *locatedSQL) flagLabel(defs *sqlFlagDefs, name string, set, theirs map[string]string) string {
+	value, own := sqlDefault, (*string)(nil)
 	if v, ok := set[name]; ok {
-		value = defs.words(name, v)
+		value, own = defs.words(name, v), &v
 	}
+	value = withPrimary(defs, name, value, own, theirs)
 	restart := ""
 	if defs.restarts(name) {
 		restart = "restarts the instance"
@@ -499,8 +530,9 @@ func (l *locatedSQL) flagLabel(defs *sqlFlagDefs, name string, set map[string]st
 
 // askFlag chooses the flag to set on a terminal: those that are set first,
 // then the ones people change most, then the rest.
-func (l *locatedSQL) askFlag(rt *app.Runtime, defs *sqlFlagDefs) (string, error) {
+func (l *locatedSQL) askFlag(ctx context.Context, rt *app.Runtime, defs *sqlFlagDefs) (string, error) {
 	set := sqlFlagsSet(l.inst)
+	_, theirs, _ := l.primaryFlags(ctx, rt)
 	rank := func(name string) int {
 		if _, ok := set[name]; ok {
 			return -1
@@ -522,7 +554,7 @@ func (l *locatedSQL) askFlag(rt *app.Runtime, defs *sqlFlagDefs) (string, error)
 				opts = append(opts, prompt.Option{Label: prompt.Cells(n, "no flag", "a user or a database has it"), Value: n})
 			}
 		}
-		opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set), Value: name})
+		opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set, theirs), Value: name})
 	}
 	// One that is no flag says where it is set, and the list comes again.
 	for {
@@ -571,6 +603,10 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 		if err != nil {
 			return plainUsage(err)
 		}
+		// The value there is changes nothing, whatever it is.
+		if isSet && sameFlag(defs, now, to) {
+			return nil
+		}
 		if n, err := strconv.ParseInt(to.Value, 10, 64); primary != "" && err == nil && n < floor {
 			return fmt.Errorf("%d or more: its primary %s has %d", floor, primary, floor)
 		}
@@ -600,26 +636,26 @@ func sameFlag(defs *sqlFlagDefs, value string, to *sqladmin.DatabaseFlags) bool 
 
 // checkReplicaFlags refuses a value of a flag of a read replica of PostgreSQL
 // that Cloud SQL does not take: one below that of its primary. A primary
-// that cannot be read leaves it to Cloud SQL. fallback has, for the flags
-// that are taken off, the value of the primary the replica then gets.
-func (l *locatedSQL) checkReplicaFlags(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) (fallback map[string]string, err error) {
+// that cannot be read leaves it to Cloud SQL. theirs has the values of the
+// primary of the flags that change and that a replica gets from it.
+func (l *locatedSQL) checkReplicaFlags(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) (theirs map[string]string, err error) {
 	if !slices.ContainsFunc(changes, func(c sqlFlagChange) bool { return slices.Contains(sqlReplicaFlags, c.name) }) {
 		return nil, nil
 	}
-	primary, theirs, ok := l.primaryFlags(ctx, rt)
+	primary, all, ok := l.primaryFlags(ctx, rt)
 	if !ok {
 		return nil, nil
 	}
-	fallback = map[string]string{}
+	theirs = map[string]string{}
 	for _, c := range changes {
 		if !slices.Contains(sqlReplicaFlags, c.name) {
 			continue
 		}
-		value, set := theirs[c.name]
+		value, set := all[c.name]
+		if set {
+			theirs[c.name] = value
+		}
 		if c.to == nil {
-			if set {
-				fallback[c.name] = value
-			}
 			continue
 		}
 		n, err := strconv.ParseInt(c.to.Value, 10, 64)
@@ -635,7 +671,7 @@ func (l *locatedSQL) checkReplicaFlags(ctx context.Context, rt *app.Runtime, cha
 			rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", c.name, primary, c.name)
 		}
 	}
-	return fallback, nil
+	return theirs, nil
 }
 
 // primaryFirst is the error about a flag of a read replica that its primary
@@ -740,20 +776,30 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if len(differ) == 0 {
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
-	fallback, err := l.checkReplicaFlags(ctx, rt, differ)
+	theirs, err := l.checkReplicaFlags(ctx, rt, differ)
 	if err != nil {
 		return err
 	}
+	// A value of a read replica below that of its primary cannot be set
+	// again: what takes the change back leaves it out, and says so.
+	var gone []string
+	before = slices.DeleteFunc(before, func(f *sqladmin.DatabaseFlags) bool {
+		_, _, lower := primaryValue(f.Name, &f.Value, theirs)
+		if lower {
+			gone = append(gone, f.Name+"="+f.Value)
+		}
+		return lower
+	})
 	// One request changes them all: the first step that changes sends it.
 	sent, as, n := false, platform.Change{}, 0
 	for i := range plan.Steps {
 		if plan.Steps[i].Action != platform.Updated {
 			continue
 		}
-		attrs := allAttrs[n]
+		attrs, off := allAttrs[n], differ[n].to == nil
 		n++
 		// Taken off a read replica, the flag is that of its primary again.
-		if value, ok := fallback[plan.Steps[i].ID]; ok {
+		if value, ok := theirs[plan.Steps[i].ID]; ok && off {
 			attrs["primary_value"] = value
 			plan.Steps[i].Desc += "; its primary has " + defs.words(plan.Steps[i].ID, value)
 			rt.Infof("note: without a value of its own, %s gets %s=%s from its primary %s", name, plan.Steps[i].ID, value, v.Primary)
@@ -807,6 +853,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	}
 	if !wait {
 		rt.Infof("the change of the database flags of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
+	}
+	if len(gone) > 0 {
+		rt.Infof("note: %s cannot be set on %s again while its primary %s has more: Cloud SQL takes a value on a read replica that is that of its primary or higher", strings.Join(gone, ", "), name, v.Primary)
 	}
 	// One command takes the change back, and so with one restart at most.
 	switch {

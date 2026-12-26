@@ -382,6 +382,44 @@ func TestSQLFlagReplica(t *testing.T) {
 	if sent := h.sqlSent(); !strings.Contains(sent[len(sent)-1], `{"name":"max_connections","value":"600"}`) {
 		t.Errorf("sent %q", sent)
 	}
+	// A replica whose value is below that of its primary: the lists to
+	// choose from have both, the value there is can be typed again and
+	// changes nothing, and what takes a change back leaves out a value
+	// Cloud SQL would not take again.
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "450"}, {Name: "log_statement", Value: "ddl"}}
+	p = h.interactive("max_connections", "450")
+	if err := h.run("sql", "flag", "set", "db-2-replica"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "max_connections  450 (its primary has 500)  restarts the instance") || !strings.Contains(l, "max_parallel_workers  default (its primary has 8)") ||
+		!strings.Contains(l, "log_statement  ddl\n") {
+		t.Errorf("flags offered: %s", l)
+	}
+	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.Unchanged {
+		t.Errorf("the value there is = %+v", c)
+	}
+	p = h.interactive([]string{"max_connections"})
+	if err := h.run("sql", "flag", "remove", "db-2-replica", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "max_connections  450 (its primary has 500)") {
+		t.Errorf("flags to take off: %s", l)
+	}
+	if out := h.stderr.String(); strings.Contains(out, "to go back") ||
+		!strings.Contains(out, "note: max_connections=450 cannot be set on db-2-replica again while its primary db-2 has more: Cloud SQL takes a value on a read replica that is that of its primary or higher") {
+		t.Errorf("stderr: %s", out)
+	}
+	// The other flags of the same change go back as ever.
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "450"}, {Name: "log_statement", Value: "ddl"}}
+	if err := h.run("sql", "flag", "set", "db-2-replica", "max_connections=600", "log_statement=all", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.stderr.String(); !strings.Contains(out, "to go back: polyctl gcp sql flag set db-2-replica log_statement=ddl\n") || !strings.Contains(out, "note: max_connections=450 cannot be set on db-2-replica again") {
+		t.Errorf("stderr: %s", out)
+	}
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "600"}}
 	// One the primary must have first says so before a value is asked for.
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}}
 	p = h.interactive("max_parallel_workers")
@@ -425,6 +463,20 @@ func TestSQLFlagListReplica(t *testing.T) {
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "400"}, {Name: "max_parallel_workers", Value: "4"}}
 	if list("db-2-replica"); !strings.Contains(h.stderr.String(), note+"max_connections=500, max_parallel_workers=8:") {
 		t.Errorf("lower: %s", h.stderr.String())
+	}
+	// The table has the value the replica gets beside its own, in the row
+	// of the flag: the one that counts is not in a note alone.
+	defs := newSQLFlagDefs("POSTGRES_17", nil)
+	theirs := map[string]string{"max_connections": "500", "max_parallel_workers": "8", "log_statement": "ddl"}
+	value := func(s string) *string { return &s }
+	views := []sqlFlagView{{Name: "max_connections", Value: value("400")}, {Name: "max_locks_per_transaction"}, {Name: "max_parallel_workers", Value: value("16")}, {Name: "log_statement"}}
+	theirs["max_locks_per_transaction"] = "128"
+	primaryValues(views, theirs)
+	g, _ := sqlFlagGrid(defs, views, "")
+	for i, want := range []string{"400 (its primary has 500)", "default (its primary has 128)", "16", "default"} {
+		if g.Rows[i][1] != want {
+			t.Errorf("VALUE of %s = %q, want %q", views[i].Name, g.Rows[i][1], want)
+		}
 	}
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "max_parallel_workers", Value: "8"}}
 	if got = list("db-2-replica"); strings.Contains(h.stderr.String(), note) || *got[0].PrimaryValue != "500" || !strings.Contains(h.stderr.String(), "2 database flags set, Cloud SQL instance db-2-replica") {
