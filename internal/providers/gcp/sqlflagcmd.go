@@ -43,9 +43,9 @@ type sqlFlagView struct {
 	// the flag set to, for one the replica gets from it when its own value
 	// is lower or not set.
 	PrimaryValue *string `json:"primary_value,omitempty" yaml:"primary_value,omitempty"`
-	// fromPrimary says that the replica gets that value: its own is lower,
+	// FromPrimary says that the replica gets that value: its own is lower,
 	// or not set.
-	fromPrimary bool
+	FromPrimary bool `json:"from_primary,omitempty" yaml:"from_primary,omitempty"`
 	// Minimum and Maximum bound an INTEGER.
 	Minimum         *int64   `json:"minimum,omitempty" yaml:"minimum,omitempty"`
 	Maximum         *int64   `json:"maximum,omitempty" yaml:"maximum,omitempty"`
@@ -139,6 +139,17 @@ instance, and TAKES what the flag can be set to.`,
 					rows = append(rows, l.flagView(defs, name, set))
 				}
 			}
+			// The flag the text names comes before those that have it in
+			// their names.
+			slices.SortStableFunc(rows, func(a, b sqlFlagView) int {
+				switch named := func(v sqlFlagView) bool { return sqlFlagKey(v.Name) == text }; {
+				case named(a) && !named(b):
+					return -1
+				case named(b) && !named(a):
+					return 1
+				}
+				return 0
+			})
 			over := primaryValues(rows, theirs)
 			what := output.CountOrNo(len(rows), "database flag", "database flags", "database flags")
 			switch {
@@ -202,7 +213,7 @@ func primaryValues(rows []sqlFlagView, theirs map[string]string) (over []string)
 		if !set {
 			continue
 		}
-		rows[i].PrimaryValue, rows[i].fromPrimary = &value, gets
+		rows[i].PrimaryValue, rows[i].FromPrimary = &value, gets
 		if gets {
 			over = append(over, v.Name+"="+value)
 		}
@@ -310,7 +321,7 @@ func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string) (g output.G
 			value = defs.words(v.Name, *v.Value)
 		}
 		// What a read replica gets from its primary is beside its own.
-		if v.fromPrimary && v.PrimaryValue != nil {
+		if v.FromPrimary && v.PrimaryValue != nil {
 			value += " (its primary has " + defs.words(v.Name, *v.PrimaryValue) + ")"
 		}
 		takes := defs.takes(v.Name)

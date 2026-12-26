@@ -456,6 +456,10 @@ func TestSQLFlagListReplica(t *testing.T) {
 		*got[1].Value != "16" || *got[1].PrimaryValue != "8" {
 		t.Errorf("replica = %+v", got)
 	}
+	// A script reads which value counts without comparing the two itself.
+	if !got[0].FromPrimary || got[1].FromPrimary || strings.Count(h.stdout.String(), `"from_primary": true`) != 1 {
+		t.Errorf("from_primary: %s", h.stdout.String())
+	}
 	if want := note + "max_connections=500: Cloud SQL gives a read replica the value of its primary when its own is lower or not set"; !strings.Contains(h.stderr.String(), want) {
 		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 	}
@@ -582,6 +586,25 @@ func TestSQLFlagMemory(t *testing.T) {
 	p.Done()
 	if got := h.sqlSent(); len(p.Asked) != 2 || !strings.Contains(got[len(got)-1], `{"name":"shared_buffers","value":"524288"}`) {
 		t.Errorf("asked %d times, sent %q", len(p.Asked), got[sent:])
+	}
+}
+
+// The flag whose name is the text comes before those that have the text in
+// their names: a script takes the first row.
+func TestSQLFlagListNamedFirst(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	var rows []sqlFlagView
+	if err := h.run("sql", "flag", "list", "db-1", "wait_timeout"); err != nil {
+		t.Fatal(err)
+	}
+	if h.jsonOut(&rows); len(rows) < 1 || rows[0].Name != "wait_timeout" {
+		t.Errorf("rows = %+v", rows)
+	}
+	if err := h.run("sql", "flag", "list", "db-1", "timeout"); err != nil {
+		t.Fatal(err)
+	}
+	if h.jsonOut(&rows); len(rows) != 2 || rows[0].Name != "interactive_timeout" || rows[1].Name != "wait_timeout" {
+		t.Errorf("rows = %+v", rows)
 	}
 }
 
