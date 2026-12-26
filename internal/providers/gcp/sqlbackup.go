@@ -213,11 +213,14 @@ type sqlBackupSet struct {
 
 // title names the instance in sentences: "Cloud SQL instance db-1",
 // "deleted Cloud SQL instance db-1".
-func (s *sqlBackupSet) title() string {
+func (s *sqlBackupSet) title() string { return s.kind() + s.name() }
+
+// kind is what title has before the name.
+func (s *sqlBackupSet) kind() string {
 	if s.deleted {
-		return "deleted Cloud SQL instance " + s.name()
+		return "deleted Cloud SQL instance "
 	}
-	return "Cloud SQL instance " + s.name()
+	return "Cloud SQL instance "
 }
 
 // find is the backup id names, or ErrNotFound with the command that lists
@@ -485,7 +488,7 @@ func sqlBackupDeleteCmd(rt *app.Runtime) *cobra.Command {
 					}
 				}
 				what := "on-demand backup of " + s.title()
-				if ids, err = rt.ChooseMany(app.Choice{Title: "Backups to delete of " + s.title(), Arg: "<backup-id>", What: what, Options: opts}); err != nil {
+				if ids, err = rt.ChooseMany(app.Choice{Title: "Backups to delete of " + s.kind() + s.titled(), Arg: "<backup-id>", What: what, Options: opts}); err != nil {
 					return err
 				}
 			}

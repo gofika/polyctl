@@ -386,7 +386,7 @@ off; the command says so before it asks.`,
 				for _, name := range flagNames(&sqlFlagDefs{}, set) {
 					opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set), Value: name})
 				}
-				if names, err = rt.ChooseMany(app.Choice{Title: "Database flags of " + l.name() + " to give their defaults again", Options: opts, Arg: "<name>",
+				if names, err = rt.ChooseMany(app.Choice{Title: "Database flags of " + l.titled() + " to give their defaults again", Options: opts, Arg: "<name>",
 					What: "database flag set on " + l.name()}); err != nil {
 					return err
 				}
@@ -444,7 +444,7 @@ func (l *locatedSQL) askFlag(rt *app.Runtime, defs *sqlFlagDefs) (string, error)
 	}
 	// One that is no flag says where it is set, and the list comes again.
 	for {
-		name, err := rt.Choose(app.Choice{Title: "Database flag of " + l.name() + " to set", Arg: "<name>=<value>", Options: opts, What: "database flag"})
+		name, err := rt.Choose(app.Choice{Title: "Database flag of " + l.titled() + " to set", Arg: "<name>=<value>", Options: opts, What: "database flag"})
 		if err != nil || !slices.Contains(none, name) {
 			return name, err
 		}
@@ -459,7 +459,7 @@ func (l *locatedSQL) askFlagValue(rt *app.Runtime, defs *sqlFlagDefs, f *sqladmi
 	if isSet {
 		shown = defs.words(f.Name, now)
 	}
-	title := fmt.Sprintf("%s of %s (now %s)", f.Name, l.name(), shown)
+	title := fmt.Sprintf("%s of %s (now %s)", f.Name, l.titled(), shown)
 	switch {
 	case f.Type == sqlFlagBool:
 		if v, ok := sqlFlagValue(f, now, sqlUnit{}); isSet && ok {

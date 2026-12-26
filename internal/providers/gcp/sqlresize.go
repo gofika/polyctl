@@ -233,7 +233,7 @@ the one it gets.`,
 			if size == "" {
 				now, _ := sqlTierOf(l.view().Tier)
 				offered := l.resizeTiersOffered()
-				if size, err = askSQLTier(rt, fmt.Sprintf("New size of %s (now %s)", l.name(), now.words()), "<size>", offered, sqlTierNextTo(now, offered), func(s string) error {
+				if size, err = askSQLTier(rt, fmt.Sprintf("New size of %s (now %s)", l.titled(), now.words()), "<size>", offered, sqlTierNextTo(now, offered), func(s string) error {
 					_, err := l.tierFor(ctx, rt, s)
 					return err
 				}); err != nil {

@@ -290,7 +290,7 @@ smaller: "sql disk shrink" does.`,
 						opts = append(opts, prompt.Option{Label: prompt.Cells(d.Name, d.Charset, d.Collation), Value: d.Name})
 					}
 				}
-				if names, err = rt.ChooseMany(app.Choice{Title: "Databases to delete from " + l.name(), Arg: "<database>", What: "database of its own in Cloud SQL instance " + l.name(), Options: opts}); err != nil {
+				if names, err = rt.ChooseMany(app.Choice{Title: "Databases to delete from " + l.titled(), Arg: "<database>", What: "database of its own in Cloud SQL instance " + l.name(), Options: opts}); err != nil {
 					return err
 				}
 			}

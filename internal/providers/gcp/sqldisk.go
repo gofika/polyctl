@@ -305,7 +305,7 @@ func (l *locatedSQL) shrinkSize(ctx context.Context, rt *app.Runtime, d sqlDiskV
 		if n := d.roomy(); n > 0 {
 			def = strconv.FormatInt(n, 10)
 		}
-		in, err := rt.AskInput("<GB>", fmt.Sprintf("New size of the disk of %s in GB, %d or more (now %d)", v.Name, smallest, d.SizeGB), def, func(s string) error {
+		in, err := rt.AskInput("<GB>", fmt.Sprintf("New size of the disk of %s in GB, %d or more (now %d)", l.titled(), smallest, d.SizeGB), def, func(s string) error {
 			n, err := parseSQLSize(s, "<GB>")
 			if err != nil || n < smallest || n >= d.SizeGB {
 				return fmt.Errorf("a number of GB from %d to %d", smallest, d.SizeGB-1)

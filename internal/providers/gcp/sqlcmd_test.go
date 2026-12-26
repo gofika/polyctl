@@ -264,7 +264,7 @@ func TestSQLAPINotEnabled(t *testing.T) {
 func TestSQLInstanceInTwoProjects(t *testing.T) {
 	h := sqlHarness(t, app.Flags{})
 	h.gce.visible = []string{"other", "proj"}
-	h.gce.addSQL("other", &sqladmin.DatabaseInstance{Name: "db-1", Region: "europe-west1", GceZone: "europe-west1-b"})
+	h.gce.addSQL("other", &sqladmin.DatabaseInstance{Name: "db-1", DatabaseVersion: "MYSQL_8_4", Region: "europe-west1", GceZone: "europe-west1-b"})
 	err := h.run("sql", "instance", "get", "db-1")
 	if exitClass(err) != "ambiguous" || !strings.Contains(err.Error(), "--project <id>") {
 		t.Fatalf("two projects = %v", err)
@@ -288,6 +288,19 @@ func TestSQLInstanceInTwoProjects(t *testing.T) {
 	// A script reads from the action that the stop is requested, not done.
 	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.UpdateRequested || !strings.HasPrefix(c[0].Attrs["operation"], "op-") {
 		t.Errorf("stop, not waited for = %+v", c)
+	}
+	// The lists that follow the choice of one of the two say which one it
+	// was; an instance whose name finds it has the name alone.
+	h.sqlOf("db-1").Settings.DatabaseFlags = nil
+	for label, want := range map[string]string{"project other": "db-1 in project other", "project proj": "db-1 in project proj", "db-2": "db-2"} {
+		p := h.interactive(prompttest.Label(label), "max_connections", "500")
+		if err := h.runDry("sql", "flag", "set"); err != nil {
+			t.Fatalf("%s = %v", label, err)
+		}
+		p.Done()
+		if got := p.Titles(); len(got) != 3 || got[1] != "select:Database flag of "+want+" to set" || !strings.HasPrefix(got[2], "input:max_connections of "+want+" (now default)") {
+			t.Errorf("%s: titles = %q", label, got)
+		}
 	}
 }
 

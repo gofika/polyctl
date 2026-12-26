@@ -389,6 +389,15 @@ func (l *locatedSQL) refOf(name string) string {
 	return name
 }
 
+// titled is the instance in the title of a list to choose from: its name,
+// with its project when the name alone may not find it.
+func (l *locatedSQL) titled() string {
+	if l.byProject {
+		return l.inst.Name + " in project " + l.c.project
+	}
+	return l.inst.Name
+}
+
 func (l *locatedSQL) name() string            { return l.inst.Name }
 func (l *locatedSQL) resource() string        { return "sql-instance/" + l.inst.Name }
 func (l *locatedSQL) target() platform.Target { return l.c.at(l.inst.Region) }

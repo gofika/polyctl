@@ -164,7 +164,7 @@ func sqlRestoreSource(rt *app.Runtime, s *sqlBackupSet, backup, moment string) (
 	if len(opts) == 0 {
 		return sqlSource{}, fmt.Errorf("%w: %s has no successful backup and point-in-time recovery off: there is nothing to restore", platform.ErrNotFound, s.title())
 	}
-	v, err := rt.Choose(app.Choice{Title: "What to restore of " + name, Arg: "--backup or --point-in-time", Options: opts})
+	v, err := rt.Choose(app.Choice{Title: "What to restore of " + s.titled(), Arg: "--backup or --point-in-time", Options: opts})
 	if err != nil {
 		return sqlSource{}, err
 	}

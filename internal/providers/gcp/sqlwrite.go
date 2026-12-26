@@ -500,7 +500,7 @@ func (o *sqlSettingOptions) ask(rt *app.Runtime, l *locatedSQL, cur sqlConfig) e
 		}
 		opts = append(opts, prompt.Option{Label: label, Value: opt})
 	}
-	opt, err := rt.Choose(app.Choice{Title: "What to change on " + l.name(), Arg: "an option flag", Options: opts})
+	opt, err := rt.Choose(app.Choice{Title: "What to change on " + l.titled(), Arg: "an option flag", Options: opts})
 	if err != nil {
 		return err
 	}
