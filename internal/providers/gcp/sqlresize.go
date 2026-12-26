@@ -406,15 +406,16 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: name, Desc: from.String(), Attrs: map[string]string{"from": tier, "to": tier}})
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
+	// The report says what the table, the warning and the notes say: both
+	// sizes, and what the change costs.
+	desc := from.String() + " -> " + to.String()
+	attrs := map[string]string{"from": v.Tier, "to": tier, "restart": strconv.FormatBool(!v.Stopped)}
 	settings := &sqladmin.Settings{Tier: tier}
 	if d := l.inst.Settings.DataCacheConfig; d != nil && d.DataCacheEnabled && strings.HasPrefix(tier, sqlC4DTier) {
 		settings.DataCacheConfig = &sqladmin.DataCacheConfig{ForceSendFields: []string{"DataCacheEnabled"}}
+		attrs["data_cache_off"] = "true"
 		rt.Infof("note: the data cache of Cloud SQL instance %s goes off: the C4D machines have none", name)
 	}
-	// The report says what the table and the warning say: both sizes, and
-	// what the change costs.
-	desc := from.String() + " -> " + to.String()
-	attrs := map[string]string{"from": v.Tier, "to": tier, "restart": strconv.FormatBool(!v.Stopped)}
 	if !v.Stopped {
 		desc += "; restarts the instance"
 		attrs["downtime"] = l.resizeDowntime()

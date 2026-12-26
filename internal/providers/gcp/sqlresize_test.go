@@ -506,6 +506,10 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 	if got := sent[len(sent)-1]; got != `PATCH instances/db-c4 {"settings":{"dataCacheConfig":{"dataCacheEnabled":false},"tier":"db-perf-optimized-C4D-16"}}` {
 		t.Errorf("sent %s", got)
 	}
+	// The report has what the note says.
+	if a := h.report().Changes[0].Attrs; a["data_cache_off"] != "true" || !strings.Contains(h.stderr.String(), "note: the data cache of Cloud SQL instance db-c4 goes off") {
+		t.Errorf("attrs %v\n%s", a, h.stderr.String())
+	}
 }
 
 // A terminal lists the sizes the instance can get, without the one it has.

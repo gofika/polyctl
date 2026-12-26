@@ -919,8 +919,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if engine == sqlMySQL && slices.Contains(sqlSessionFlags, c.name) {
 			sessions = append(sessions, c.name)
 		}
-		if engine == sqlPostgres && c.to != nil && slices.Contains(sqlReplicaFlags, c.name) {
+		if engine == sqlPostgres && c.to != nil && slices.Contains(sqlReplicaFlags, c.name) && len(v.Replicas) > 0 {
 			taken = append(taken, c.name)
+			attrs["replicas_follow"] = "true"
 		}
 		// What takes the change back: the value it had, or none.
 		switch {
@@ -1025,9 +1026,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	}
 	if len(v.Replicas) > 0 {
 		rt.Infof("note: its read replicas have database flags of their own: %s", strings.Join(l.replicaNames(), ", "))
-		if len(taken) > 0 {
-			rt.Infof("note: a read replica takes %s over from its primary when its own value is lower or not set", strings.Join(taken, ", "))
-		}
+	}
+	if len(taken) > 0 {
+		rt.Infof("note: a read replica takes %s over from its primary when its own value is lower or not set", strings.Join(taken, ", "))
 	}
 	if err := askAndEnsure(ctx, rt, event, l.target(), &plan, question, declined); err != nil || rt.DryRun() {
 		return err
