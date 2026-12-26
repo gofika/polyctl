@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -20,7 +19,6 @@ import (
 	"github.com/gofika/polyctl/internal/inventory"
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
-	"github.com/gofika/polyctl/internal/prompt"
 )
 
 // Built-in defaults of `rds instance create`; defaults.aws.rds.* and the
@@ -779,48 +777,6 @@ func rdsDefaults(rt *app.Runtime, profile string) (rdsSettings, error) {
 	return s, nil
 }
 
-// readPassword reads the master password from stdin (--password-stdin:
-// one line of a pipe, or a hidden question on a terminal) or from an
-// environment variable (--password-env). It is never an argument, so it
-// stays out of the shell history and the process list.
-func readPassword(ctx context.Context, rt *app.Runtime, fromStdin bool, env string) (string, error) {
-	switch {
-	case fromStdin && env != "":
-		return "", app.UsageErrf("--password-stdin and --password-env contradict each other")
-	case !fromStdin && env == "":
-		return "", app.UsageErrf("create needs the master password: pass --password-stdin (the password on stdin) or --password-env <VAR>")
-	}
-	var pw string
-	if env != "" {
-		pw = os.Getenv(env)
-		if pw == "" {
-			return "", app.UsageErrf("--password-env %s: the variable is not set or empty", env)
-		}
-	} else {
-		p := rt.Prompt().WithContext(ctx)
-		var err error
-		if rt.Interactive() {
-			pw, err = p.RequiredSecret("Master password")
-		} else {
-			pw, err = p.ReadValue()
-			switch {
-			case errors.Is(err, prompt.ErrStdinTerminal):
-				return "", app.UsageErrf("--password-stdin needs the password piped on stdin (stdin is a terminal)")
-			case errors.Is(err, prompt.ErrNoValue):
-				return "", app.UsageErrf("--password-stdin found no password on stdin")
-			}
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	pw = strings.TrimRight(pw, "\r\n")
-	if len(pw) < 8 {
-		return "", app.UsageErrf("the master password must be at least 8 characters")
-	}
-	return pw, nil
-}
-
 // parseRDSTags reads --tag k=v; a key repeats a default to override it.
 func parseRDSTags(args []string) (map[string]string, error) {
 	out := map[string]string{}
@@ -840,11 +796,11 @@ func rdsCreateCmd(rt *app.Runtime) *cobra.Command {
 		size, maxSize, retention                                       int32
 		az, engine, version, major, class, user, storageType           string
 		subnetGroup, parameterGroup, backupWindow, maintWindow, region string
-		passwordEnv                                                    string
-		passwordStdin, public                                          bool
+		public                                                         bool
 		securityGroups, tags                                           []string
 		wf                                                             app.WaitFlags
 	)
+	master := app.PasswordFlags{Name: "password", What: "master password", Min: 8}
 	cmd := &cobra.Command{
 		Use:   "create <id>",
 		Short: "Create a MySQL RDS instance and wait for its endpoint",
@@ -856,8 +812,9 @@ print its endpoint.`,
   --az        the availability zone, which also names the region. Take
               the zone of the instances that use the database: traffic
               between zones costs money.
-  a password  for the master user, from --password-stdin or from
-              --password-env <VAR>; it is never an argument`,
+  a password  for the master user, from --password-file <path>,
+              --password-stdin or --password-env <VAR>; it is never an
+              argument`,
 			`What you get without other flags:
   the newest MySQL 8.4 on a db.m5.large, gp3 storage that grows up to
   1000 GB, 7 days of backups, the master user admin, no public address.
@@ -978,8 +935,8 @@ the wait runs out of time, the instance is kept.`),
 			// The interactive flow asks a missing password after the
 			// identifier, size and zone; a script's password is read first.
 			var password string
-			if passwordStdin || passwordEnv != "" || !interactive {
-				if password, err = readPassword(ctx, rt, passwordStdin, passwordEnv); err != nil {
+			if master.Given() || !interactive {
+				if password, err = master.Read(ctx, rt); err != nil {
 					return err
 				}
 			}
@@ -997,7 +954,7 @@ the wait runs out of time, the instance is kept.`),
 				return err
 			}
 			if password == "" {
-				if password, err = askPassword(ctx, rt); err != nil {
+				if password, err = master.Ask(ctx, rt); err != nil {
 					return err
 				}
 			}
@@ -1069,8 +1026,7 @@ the wait runs out of time, the instance is kept.`),
 	f.Int32Var(&size, "size", 0, "storage to allocate, in GB")
 	app.FlagValue(f, "size", "GB")
 	f.StringVar(&az, "az", "", "availability zone; take the zone of the instances that use the database")
-	f.BoolVar(&passwordStdin, "password-stdin", false, "read the master password from stdin")
-	f.StringVar(&passwordEnv, "password-env", "", "read the master password from this environment variable, <VAR>")
+	master.AddFlags(f)
 	f.StringVar(&engine, "engine", rdsEngineMySQL, "database engine; only mysql can be created")
 	f.StringVar(&version, "engine-version", "latest", "engine version such as 8.4.13, or latest: the newest of --major")
 	f.StringVar(&major, "major", rdsDefaultMajor, "major version that latest picks from, X.Y")
@@ -1522,30 +1478,4 @@ instance is gone.`),
 	cmd.Flags().StringVar(&region, "region", "", instanceRegionFlag)
 	app.AddWaitFlags(cmd, &wf, false, rdsDeleteTimeout)
 	return cmd
-}
-
-// askPassword asks for the master password of a new instance in the
-// interactive flow: typed twice, hidden, at least 8 characters.
-func askPassword(ctx context.Context, rt *app.Runtime) (string, error) {
-	p := rt.Prompt().WithContext(ctx)
-	for {
-		pw, err := p.RequiredSecret("Master password (at least 8 characters)")
-		if err != nil {
-			return "", err
-		}
-		pw = strings.TrimRight(pw, "\r\n")
-		if len(pw) < 8 {
-			rt.Infof("the master password must be at least 8 characters")
-			continue
-		}
-		again, err := p.RequiredSecret("Master password again")
-		if err != nil {
-			return "", err
-		}
-		if strings.TrimRight(again, "\r\n") != pw {
-			rt.Infof("the passwords differ; type them again")
-			continue
-		}
-		return pw, nil
-	}
 }

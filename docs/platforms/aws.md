@@ -407,7 +407,7 @@ printf '%s\n' "$PW" | polyctl aws rds instance create db-test-01 --size 20 --az 
 RDS_PW=... polyctl aws rds instance create db-test-01 --size 50 --az eu-west-1a --password-env RDS_PW --class db.t3.medium
 ```
 
-- Required: `--size <GB>`, `--az` (use the zone of the instances that use the database: cross-zone traffic costs money), and the master password from `--password-stdin` or `--password-env <VAR>` (at least 8 characters; never taken as an argument, never printed or stored).
+- Required: `--size <GB>`, `--az` (use the zone of the instances that use the database: cross-zone traffic costs money), and the master password from `--password-file <path>` (a file with one line), `--password-stdin` or `--password-env <VAR>` (at least 8 characters; never taken as an argument, never printed or stored).
 - Identifier: starts with a letter, ASCII letters, digits and hyphens, at most 63 characters.
 - Version: `--engine-version`, or `latest` (default) = newest of `--major` (default `8.4` or `defaults.aws.rds.default_major`), compared number by number; a plain version wins over an `-rds.<date>` build of the same version. MySQL 5.7 and 8.0 are past the standard support of RDS: a note says so, as AWS bills Extended Support for them by the vCPU-hour.
 - Region: `--region`, else `defaults.aws.region`, else the region of `--az` (`eu-west-1a` is of `eu-west-1`); the login's region is not used. Without any, a terminal asks for it among the enabled regions (the region most of the profile's databases are in preselected), and the non-interactive flow is exit code 2.

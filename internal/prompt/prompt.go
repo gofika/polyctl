@@ -98,6 +98,19 @@ func refuse(label string) error {
 // successive lines. A stdin that is a terminal is not read (ErrStdinTerminal)
 // and one without a value is ErrNoValue.
 func (p *IO) ReadValue() (string, error) {
+	s, err := p.ReadLine()
+	if err != nil {
+		return "", err
+	}
+	if s = strings.TrimSpace(s); s == "" {
+		return "", ErrNoValue
+	}
+	return s, nil
+}
+
+// ReadLine is ReadValue with the spaces of the line kept, for a value that
+// may start or end with one.
+func (p *IO) ReadLine() (string, error) {
 	if p.ctx != nil && p.ctx.Err() != nil {
 		return "", p.ctx.Err()
 	}
@@ -112,7 +125,7 @@ func (p *IO) ReadValue() (string, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
-	if s = strings.TrimSpace(s); s == "" {
+	if s = strings.TrimRight(s, "\r\n"); s == "" {
 		return "", ErrNoValue
 	}
 	return s, nil
