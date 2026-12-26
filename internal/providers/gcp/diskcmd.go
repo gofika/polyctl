@@ -49,9 +49,10 @@ func diskListCmd(rt *app.Runtime) *cobra.Command {
 		Short: "List the persistent disks of the enabled projects",
 		Long: help(docDisks,
 			`List the persistent disks of every enabled project, in every zone,
-with their size, type, status, system and the instances they are
-attached to.`,
-			`--zone lists one zone instead of all of them.`,
+with their size, type, status, snapshot schedules ("none" without one),
+system and the instances they are attached to.`,
+			`--zone lists one zone instead of all of them. "gcp backup check" shows
+when each disk was last backed up.`,
 			readLiveHelp),
 		Example: `  polyctl gcp compute disk list
 
@@ -79,6 +80,7 @@ attached to.`,
 						instances = map[string]*compute.Instance{}
 					}
 				}
+				pc.keepSchedules(ctx, disks...)
 				for _, d := range disks {
 					v := diskFromAPI(d)
 					v.Profile, v.Project = profile, pc.project
@@ -165,6 +167,7 @@ the instances it is attached to hold it.`,
 			if err != nil {
 				return err
 			}
+			l.c.keepSchedules(ctx, l.disk)
 			v := l.viewWith(l.c.attachedInstances(ctx, l.disk))
 			rt.Infof("disk %s %s", v.Name, l.target().Via())
 			return rt.Render(v, func() output.Grid { return diskDetailGrid(v) })

@@ -143,6 +143,22 @@ func attachmentsOf(d *compute.Disk, instances map[string]*compute.Instance) []di
 	return out
 }
 
+// diskPlace is the zone of a disk, or the region of a regional one.
+func diskPlace(d *compute.Disk) string {
+	if d.Zone == "" {
+		return lastSegment(d.Region)
+	}
+	return lastSegment(d.Zone)
+}
+
+// diskRegion is the region a disk is in.
+func diskRegion(d *compute.Disk) string {
+	if d.Zone == "" {
+		return lastSegment(d.Region)
+	}
+	return regionOf(lastSegment(d.Zone))
+}
+
 // listDisks lists the zonal disks of the project, of zone or of every
 // zone; unreachable names the zones that could not be read.
 func (c *client) listDisks(ctx context.Context, zone string) ([]*compute.Disk, []string, error) {

@@ -3,6 +3,7 @@ package gcp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,10 +63,12 @@ type scheduleDay struct {
 	StartTime string `json:"start_time" yaml:"start_time"`
 }
 
-// scheduleDisk is a disk a schedule is on.
+// scheduleDisk is a disk a schedule is on: Zone is empty for a regional
+// one, which has a Region.
 type scheduleDisk struct {
-	Name string `json:"name" yaml:"name"`
-	Zone string `json:"zone" yaml:"zone"`
+	Name   string `json:"name" yaml:"name"`
+	Zone   string `json:"zone" yaml:"zone"`
+	Region string `json:"region,omitempty" yaml:"region,omitempty"`
 }
 
 // scheduleSpec is when a schedule takes snapshots and how long they are
@@ -432,7 +435,11 @@ func disksOn(disks []*compute.Disk, policy string) []scheduleDisk {
 	out := []scheduleDisk{}
 	for _, d := range disks {
 		if hasSchedule(d, policy) {
-			out = append(out, scheduleDisk{Name: d.Name, Zone: lastSegment(d.Zone)})
+			on := scheduleDisk{Name: d.Name, Zone: lastSegment(d.Zone)}
+			if d.Zone == "" {
+				on.Region = lastSegment(d.Region)
+			}
+			out = append(out, on)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -532,8 +539,17 @@ func (c *client) deleteSchedule(ctx context.Context, region, name string) error 
 
 // addSchedule puts a snapshot schedule of the region of a disk on it, and
 // waits for the operation.
-func (c *client) addSchedule(ctx context.Context, zone, disk, policy string) error {
-	op, err := c.compute.Disks.AddResourcePolicies(c.project, zone, disk, &compute.DisksAddResourcePoliciesRequest{ResourcePolicies: []string{policy}}).Context(ctx).Do()
+func (c *client) addSchedule(ctx context.Context, d *compute.Disk, policy string) error {
+	policies := []string{policy}
+	if region := lastSegment(d.Region); d.Zone == "" {
+		op, err := c.compute.RegionDisks.AddResourcePolicies(c.project, region, d.Name, &compute.RegionDisksAddResourcePoliciesRequest{ResourcePolicies: policies}).Context(ctx).Do()
+		if err != nil {
+			return computeErr(err)
+		}
+		return c.waitRegionOp(ctx, region, op)
+	}
+	zone := lastSegment(d.Zone)
+	op, err := c.compute.Disks.AddResourcePolicies(c.project, zone, d.Name, &compute.DisksAddResourcePoliciesRequest{ResourcePolicies: policies}).Context(ctx).Do()
 	if err != nil {
 		return computeErr(err)
 	}
@@ -542,12 +558,40 @@ func (c *client) addSchedule(ctx context.Context, zone, disk, policy string) err
 
 // removeSchedule takes a snapshot schedule off a disk, and waits for the
 // operation.
-func (c *client) removeSchedule(ctx context.Context, zone, disk, policy string) error {
-	op, err := c.compute.Disks.RemoveResourcePolicies(c.project, zone, disk, &compute.DisksRemoveResourcePoliciesRequest{ResourcePolicies: []string{policy}}).Context(ctx).Do()
+func (c *client) removeSchedule(ctx context.Context, d *compute.Disk, policy string) error {
+	policies := []string{policy}
+	if region := lastSegment(d.Region); d.Zone == "" {
+		op, err := c.compute.RegionDisks.RemoveResourcePolicies(c.project, region, d.Name, &compute.RegionDisksRemoveResourcePoliciesRequest{ResourcePolicies: policies}).Context(ctx).Do()
+		if err != nil {
+			return computeErr(err)
+		}
+		return c.waitRegionOp(ctx, region, op)
+	}
+	zone := lastSegment(d.Zone)
+	op, err := c.compute.Disks.RemoveResourcePolicies(c.project, zone, d.Name, &compute.DisksRemoveResourcePoliciesRequest{ResourcePolicies: policies}).Context(ctx).Do()
 	if err != nil {
 		return computeErr(err)
 	}
 	return c.waitZoneOp(ctx, zone, op)
+}
+
+// keepSchedules drops from the resource policies of the disks what is not
+// a snapshot schedule (a consistency group of disks that are replicated),
+// so that no such disk passes for one with a schedule. When the policies
+// of the project cannot be read, all of them, the disks stay as they are.
+func (c *client) keepSchedules(ctx context.Context, disks ...*compute.Disk) {
+	if !slices.ContainsFunc(disks, func(d *compute.Disk) bool { return len(d.ResourcePolicies) > 0 }) {
+		return
+	}
+	policies, unreachable, err := c.listSchedules(ctx, "")
+	if err != nil || len(unreachable) > 0 {
+		return
+	}
+	for _, d := range disks {
+		d.ResourcePolicies = slices.DeleteFunc(d.ResourcePolicies, func(u string) bool {
+			return !slices.ContainsFunc(policies, func(p *compute.ResourcePolicy) bool { return resourceKey(p.SelfLink) == resourceKey(u) })
+		})
+	}
 }
 
 // storageDefault says where the snapshot settings of the project put a
@@ -595,16 +639,16 @@ func (l *locatedSchedule) label() string           { return fmt.Sprintf("%s (%s)
 func (l *locatedSchedule) spec() scheduleSpec      { return specOf(l.policy) }
 func (l *locatedSchedule) url() string             { return l.c.scheduleURL(l.region, l.policy.Name) }
 
-// regionDisks are the disks of the project of the schedule that are in a
-// zone of its region: the ones it can be on.
+// regionDisks are the disks of the project of the schedule that are in its
+// region, regional ones included: the ones it can be on.
 func (l *locatedSchedule) regionDisks(ctx context.Context) ([]*compute.Disk, error) {
-	disks, _, err := l.c.listDisks(ctx, "")
+	disks, _, err := l.c.disksOfScopes(ctx, "")
 	if err != nil {
 		return nil, err
 	}
 	var out []*compute.Disk
 	for _, d := range disks {
-		if regionOf(lastSegment(d.Zone)) == l.region {
+		if diskRegion(d) == l.region {
 			out = append(out, d)
 		}
 	}
@@ -745,10 +789,10 @@ func scheduleArg(ctx context.Context, rt *app.Runtime, args []string, region str
 // of the region needs --zone. A name the region does not hold says where
 // else the project holds it.
 func (l *locatedSchedule) scheduleDisks(ctx context.Context, names []string, zone string) ([]*compute.Disk, error) {
-	if zone != "" && regionOf(zone) != l.region {
+	if zone != "" && zone != l.region && regionOf(zone) != l.region {
 		return nil, app.UsageErrf("--zone %s is not a zone of %s, the region of snapshot schedule %s", zone, l.region, l.name())
 	}
-	all, _, err := l.c.listDisks(ctx, "")
+	all, _, err := l.c.disksOfScopes(ctx, "")
 	if err != nil {
 		return nil, err
 	}
@@ -765,14 +809,18 @@ func (l *locatedSchedule) scheduleDisks(ctx context.Context, names []string, zon
 		seen[name] = true
 		var here []*compute.Disk
 		var elsewhere []string
+		create := "--disk " + name
 		for _, d := range all {
 			if d.Name != name {
 				continue
 			}
-			z := lastSegment(d.Zone)
+			z := diskPlace(d)
 			switch {
-			case regionOf(z) != l.region:
+			case diskRegion(d) != l.region:
 				elsewhere = append(elsewhere, z)
+				if d.Zone == "" {
+					create = "--region " + z
+				}
 			case zone == "" || z == zone:
 				here = append(here, d)
 			}
@@ -783,14 +831,14 @@ func (l *locatedSchedule) scheduleDisks(ctx context.Context, names []string, zon
 		case len(here) > 1:
 			zones := make([]string, 0, len(here))
 			for _, d := range here {
-				zones = append(zones, lastSegment(d.Zone))
+				zones = append(zones, diskPlace(d))
 			}
 			sort.Strings(zones)
 			return nil, fmt.Errorf("%w: disk %q is in %s of %s: pass --zone <zone>", platform.ErrAmbiguous, name, strings.Join(zones, " and "), l.c.at(""))
 		case len(elsewhere) > 0:
 			sort.Strings(elsewhere)
-			return nil, fmt.Errorf("disk %s is in %s, and snapshot schedule %s is of region %s: a schedule is put on the disks of its own region; create one in the region of the disk with `polyctl gcp compute snapshot-schedule create <name> --disk %s`",
-				name, strings.Join(elsewhere, ", "), l.name(), l.region, name)
+			return nil, fmt.Errorf("disk %s is in %s, and snapshot schedule %s is of region %s: a schedule is put on the disks of its own region; create one in the region of the disk with `polyctl gcp compute snapshot-schedule create <name> %s`",
+				name, strings.Join(elsewhere, ", "), l.name(), l.region, create)
 		default:
 			where := "region " + l.region
 			if zone != "" {

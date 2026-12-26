@@ -663,3 +663,82 @@ func TestScheduleWords(t *testing.T) {
 		t.Errorf("plainUsage = %q", got)
 	}
 }
+
+// A regional disk, replicated in two zones, takes a schedule of its region
+// like any other disk; the lists of schedules name it with its region.
+func TestScheduleOnARegionalDisk(t *testing.T) {
+	h := scheduleHarness(t, app.Flags{})
+	h.gce.addDisk("us-central1", &compute.Disk{Name: "wide", SizeGb: 200})
+	h.gce.addDisk("europe-west1", &compute.Disk{Name: "far", SizeGb: 200})
+	if err := h.run("compute", "snapshot-schedule", "attach", "daily-14d", "wide", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.schedulesOn("us-central1", "wide"); got != "daily-14d" {
+		t.Errorf("schedules of wide = %q", got)
+	}
+	if err := h.run("compute", "snapshot-schedule", "get", "daily-14d"); err != nil {
+		t.Fatal(err)
+	}
+	var v scheduleView
+	h.jsonOut(&v)
+	if want := []scheduleDisk{{Name: "wide", Region: "us-central1"}, {Name: "data-1", Zone: "us-central1-a"}}; !slices.Equal(v.Disks, want) {
+		t.Errorf("disks = %+v, want %+v", v.Disks, want)
+	}
+	// A schedule on a regional disk alone is not free to be deleted.
+	if err := h.run("compute", "snapshot-schedule", "detach", "daily-14d", "data-1", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.run("compute", "snapshot-schedule", "delete", "daily-14d", "--yes"); err == nil || !strings.Contains(err.Error(), "is on disk wide") {
+		t.Errorf("delete = %v", err)
+	}
+	if err := h.run("compute", "snapshot-schedule", "attach", "daily-14d", "far", "--yes"); err == nil ||
+		!strings.Contains(err.Error(), "disk far is in europe-west1,") || !strings.Contains(err.Error(), "create <name> --region europe-west1`") {
+		t.Errorf("a disk of another region = %v", err)
+	}
+	// The name of a zonal disk too: --zone tells them apart, the region
+	// standing for the regional one.
+	h.gce.addDisk("us-central1-a", &compute.Disk{Name: "wide", SizeGb: 10})
+	if err := h.run("compute", "snapshot-schedule", "detach", "daily-14d", "wide", "--yes"); exitClass(err) != "ambiguous" || !strings.Contains(err.Error(), "us-central1 and us-central1-a") {
+		t.Errorf("two disks of one name = %v", err)
+	}
+	if err := h.run("compute", "snapshot-schedule", "detach", "daily-14d", "wide", "--zone", "us-central1", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.schedulesOn("us-central1", "wide"); got != "" {
+		t.Errorf("schedules of wide = %q", got)
+	}
+}
+
+// A resource policy that takes no snapshots, the consistency group of
+// replicated disks, does not pass for a schedule.
+func TestDiskWithAnotherPolicyHasNoSchedule(t *testing.T) {
+	h := scheduleHarness(t, app.Flags{})
+	h.gce.mu.Lock()
+	group := apiBase + "projects/proj/regions/us-central1/resourcePolicies/group-1"
+	for _, name := range []string{"data-1", "data-2"} {
+		d := h.gce.disks["proj/us-central1-a/"+name]
+		d.ResourcePolicies = append(d.ResourcePolicies, group)
+	}
+	h.gce.mu.Unlock()
+	if err := h.run("compute", "disk", "list"); err != nil {
+		t.Fatal(err)
+	}
+	var disks []diskView
+	h.jsonOut(&disks)
+	by := map[string]string{}
+	for _, d := range disks {
+		by[d.Name] = strings.Join(d.SnapshotSchedules, ",")
+	}
+	if by["data-1"] != "daily-14d" || by["data-2"] != "" {
+		t.Errorf("schedules = %v", by)
+	}
+	if err := h.run("compute", "disk", "get", "data-2"); err != nil || !strings.Contains(h.stdout.String(), `"snapshot_schedules": []`) {
+		t.Errorf("disk get: %v\n%s", err, h.stdout.String())
+	}
+	if err := h.run("compute", "snapshot-schedule", "detach", "daily-14d", "data-1", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.stderr.String(), "warning: disk data-1 is left without a snapshot schedule") {
+		t.Errorf("stderr = %s", h.stderr.String())
+	}
+}

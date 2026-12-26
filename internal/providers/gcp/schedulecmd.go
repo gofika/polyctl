@@ -85,7 +85,7 @@ schedules of each disk, and "none" for a disk without one.`,
 				if len(policies) == 0 {
 					return []projectSchedules{own}, nil
 				}
-				disks, _, err := pc.listDisks(ctx, "")
+				disks, _, err := pc.disksOfScopes(ctx, "")
 				if err != nil {
 					return nil, err
 				}
@@ -167,7 +167,7 @@ stored and the disks it is on.`,
 			if err != nil {
 				return err
 			}
-			disks, _, err := l.c.listDisks(ctx, "")
+			disks, _, err := l.c.disksOfScopes(ctx, "")
 			if err != nil {
 				return err
 			}
@@ -480,7 +480,7 @@ us); without it the snapshot settings of the project say.`,
 				plan.Add(platform.Step{Resource: l.resource(), Action: platform.Updated, ID: l.name(), Desc: "snapshot schedule " + name + " added", Apply: func(ctx context.Context) (platform.Change, error) {
 					wctx, cancel, conv := deadline(ctx, app.DefaultWaitTimeout, l.resource(), "updated")
 					defer cancel()
-					return platform.Change{}, conv(c.addSchedule(wctx, l.zone, l.name(), policy))
+					return platform.Change{}, conv(c.addSchedule(wctx, l.disk, policy))
 				}})
 			}
 			if len(onto) > 0 && !rt.DryRun() {
@@ -491,6 +491,7 @@ us); without it the snapshot settings of the project say.`,
 					rt.Infof("  on disk    %s (%s, %s)", l.name(), l.zone, l.sizeType())
 				}
 				for _, l := range onto {
+					l.c.keepSchedules(ctx, l.disk)
 					noteOtherSchedules(rt, l.disk, name)
 				}
 				ok, err := rt.Confirm(ctx, fmt.Sprintf("Create snapshot schedule %s and put it on %s?", name, diskWords(names)), false)
@@ -699,7 +700,7 @@ schedule and put it on them.`,
 				return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: []platform.Change{
 					{Resource: l.resource(), Action: platform.Unchanged, ID: l.name(), Detail: "is that way already: " + from.when() + ", kept " + from.keeps()}}})
 			}
-			disks, _, err := l.c.listDisks(ctx, "")
+			disks, _, err := l.c.disksOfScopes(ctx, "")
 			if err != nil {
 				return err
 			}
@@ -774,7 +775,7 @@ longer deleted after its retention: delete them yourself with
 			if err != nil {
 				return err
 			}
-			disks, _, err := l.c.listDisks(ctx, "")
+			disks, _, err := l.c.disksOfScopes(ctx, "")
 			if err != nil {
 				return err
 			}
@@ -818,7 +819,7 @@ longer deleted after its retention: delete them yourself with
 // scheduleDiskLabel is the label of a disk in the list of an attach or a
 // detach: "data-1  200GB pd-ssd  asia-east2-b  schedules daily-14d".
 func scheduleDiskLabel(d *compute.Disk) string {
-	return prompt.Cells(d.Name, fmt.Sprintf("%dGB %s", d.SizeGb, lastSegment(d.Type)), lastSegment(d.Zone),
+	return prompt.Cells(d.Name, fmt.Sprintf("%dGB %s", d.SizeGb, lastSegment(d.Type)), diskPlace(d),
 		"schedules "+orNone(strings.Join(schedulesOf(d), ",")))
 }
 
@@ -894,7 +895,7 @@ disks of one name in that region apart.`,
 			}
 			var cands []*compute.Disk
 			for _, d := range all {
-				if hasSchedule(d, policy) == detach && (zone == "" || lastSegment(d.Zone) == zone) {
+				if hasSchedule(d, policy) == detach && (zone == "" || diskPlace(d) == zone) {
 					cands = append(cands, d)
 				}
 			}
@@ -938,8 +939,9 @@ disks of one name in that region apart.`,
 		rt.Infof("  snapshots  %s", s.when())
 		rt.Infof("  kept       %s", s.keeps())
 		for _, d := range todo {
-			rt.Infof("  disk       %s (%s, %dGB %s)", d.Name, lastSegment(d.Zone), d.SizeGb, lastSegment(d.Type))
+			rt.Infof("  disk       %s (%s, %dGB %s)", d.Name, diskPlace(d), d.SizeGb, lastSegment(d.Type))
 		}
+		l.c.keepSchedules(ctx, todo...)
 		for _, d := range todo {
 			switch others := otherSchedules(d, l.name()); {
 			case !detach:
@@ -975,12 +977,11 @@ disks of one name in that region apart.`,
 			}
 			d := todo[0]
 			todo = todo[1:]
-			zoneOf := lastSegment(d.Zone)
 			wctx, cancel, conv := deadline(ctx, app.DefaultWaitTimeout, ch.Resource, "updated")
 			if detach {
-				err = l.c.removeSchedule(wctx, zoneOf, d.Name, policy)
+				err = l.c.removeSchedule(wctx, d, policy)
 			} else {
-				err = l.c.addSchedule(wctx, zoneOf, d.Name, policy)
+				err = l.c.addSchedule(wctx, d, policy)
 			}
 			cancel()
 			if err != nil {

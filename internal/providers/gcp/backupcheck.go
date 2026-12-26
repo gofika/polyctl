@@ -159,10 +159,7 @@ type diskSurroundings struct {
 
 // diskBackup judges a disk.
 func diskBackup(d *compute.Disk, by diskSurroundings, now time.Time, maxAge time.Duration) backupView {
-	v := backupView{Name: d.Name, Kind: backupOfDisk, Location: lastSegment(d.Zone), DeletedWith: []string{}, Problems: []string{}}
-	if d.Zone == "" {
-		v.Location = lastSegment(d.Region)
-	}
+	v := backupView{Name: d.Name, Kind: backupOfDisk, Location: diskPlace(d), DeletedWith: []string{}, Problems: []string{}}
 	var names, kept []string
 	for _, p := range d.ResourcePolicies {
 		s, known := by.schedules[resourceKey(p)]

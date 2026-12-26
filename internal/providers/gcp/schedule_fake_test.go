@@ -71,7 +71,7 @@ func (f *fakeCompute) putOn(zone, disk, schedule string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	d := f.disks["proj/"+zone+"/"+disk]
-	d.ResourcePolicies = append(d.ResourcePolicies, apiBase+"projects/proj/regions/"+regionOf(zone)+"/resourcePolicies/"+schedule)
+	d.ResourcePolicies = append(d.ResourcePolicies, apiBase+"projects/proj/regions/"+diskRegion(f.diskOut("proj", zone, d))+"/resourcePolicies/"+schedule)
 }
 
 // policyUsers are the disks of project that have the policy with that
@@ -179,7 +179,7 @@ func (f *fakeCompute) handleAggregatedPolicies(w http.ResponseWriter, project st
 func (f *fakeCompute) handleDiskPolicies(w http.ResponseWriter, r *http.Request, project, zone string, d *compute.Disk, action string) {
 	var body compute.DisksAddResourcePoliciesRequest
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	link := apiBase + "projects/" + project + "/zones/" + zone + "/disks/" + d.Name
+	out := f.diskOut(project, zone, d)
 	for _, u := range body.ResourcePolicies {
 		parts := strings.Split(resourceKey(u), "/")
 		// projects/<p>/regions/<r>/resourcePolicies/<name>
@@ -187,7 +187,7 @@ func (f *fakeCompute) handleDiskPolicies(w http.ResponseWriter, r *http.Request,
 			notFound(w, resourceKey(u))
 			return
 		}
-		if parts[3] != regionOf(zone) {
+		if parts[3] != diskRegion(out) {
 			apiError(w, fakeErr{400, "invalid", "The resource policy must be in the same region as the disk."})
 			return
 		}
@@ -207,5 +207,5 @@ func (f *fakeCompute) handleDiskPolicies(w http.ResponseWriter, r *http.Request,
 			return
 		}
 	}
-	writeJSONStatus(w, 200, f.op(action, link))
+	writeJSONStatus(w, 200, f.op(action, out.SelfLink))
 }

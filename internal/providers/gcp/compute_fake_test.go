@@ -653,7 +653,7 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		notFound(w, "machineTypes/"+rest[3])
-	case len(rest) >= 3 && rest[0] == "zones" && rest[2] == "disks":
+	case len(rest) >= 3 && (rest[0] == "zones" || rest[0] == "regions") && rest[2] == "disks":
 		f.handleDisks(w, r, project, rest[1], rest[3:])
 	case len(rest) == 2 && rest[0] == "aggregated" && rest[1] == "disks":
 		f.handleAggregatedDisks(w, project)
