@@ -84,8 +84,6 @@ func apiWord(flag, s string, words map[string]string) (string, error) {
 	return "", app.UsageErrf("--%s %q is not one of %s", flag, s, strings.Join(known, ", "))
 }
 
-var sqlFlagRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
-
 // parseSQLFlags reads the --database-flag values: <name>=<value>, or <name>
 // for a flag that takes none.
 func parseSQLFlags(specs []string) ([]*sqladmin.DatabaseFlags, error) {
@@ -94,9 +92,9 @@ func parseSQLFlags(specs []string) ([]*sqladmin.DatabaseFlags, error) {
 		name, value, valued := strings.Cut(s, "=")
 		name = strings.TrimSpace(name)
 		switch {
-		case !sqlFlagRE.MatchString(name):
+		case name == "":
 			return nil, app.UsageErrf("--database-flag %q is not <name>=<value>, such as max_connections=500, nor the <name> of a flag that takes no value", s)
-		case slices.ContainsFunc(out, func(f *sqladmin.DatabaseFlags) bool { return f.Name == name }):
+		case slices.ContainsFunc(out, func(f *sqladmin.DatabaseFlags) bool { return sqlFlagKey(f.Name) == sqlFlagKey(name) }):
 			return nil, app.UsageErrf("--database-flag %s is given twice", name)
 		}
 		f := &sqladmin.DatabaseFlags{Name: name, Value: value}
@@ -107,6 +105,25 @@ func parseSQLFlags(specs []string) ([]*sqladmin.DatabaseFlags, error) {
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// checkFlags checks the database flags against those the version has. When
+// Cloud SQL does not list them, it is left to say what is wrong with one.
+func (o *sqlCreateOptions) checkFlags(ctx context.Context, rt *app.Runtime, c *client) error {
+	if len(o.flags) == 0 {
+		return nil
+	}
+	defs, err := c.sqlFlags(ctx, "", o.version)
+	if err != nil {
+		rt.Verbosef("note: the database flags are not checked: %v", err)
+		return nil
+	}
+	for i, f := range o.flags {
+		if o.flags[i], err = defs.setting("--database-flag", f.Name, f.Value, len(f.ForceSendFields) > 0); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // sqlCreateOptions are the flags of sql instance create. parse turns the
@@ -485,15 +502,7 @@ func (o *sqlCreateOptions) say(rt *app.Runtime, to sqlConfig) {
 		rt.Infof("  network     private address in %s, no public one", o.network)
 	}
 	if len(o.flags) > 0 {
-		var set []string
-		for _, f := range o.flags {
-			if len(f.ForceSendFields) == 0 {
-				set = append(set, f.Name)
-				continue
-			}
-			set = append(set, f.Name+"="+f.Value)
-		}
-		rt.Infof("  flags       %s", strings.Join(set, ", "))
+		rt.Infof("  flags       %s", strings.Join(sqlFlagWords(o.flags), ", "))
 	}
 	backup := "off"
 	if to.backup {
@@ -619,6 +628,9 @@ when their flags are missing, and confirm the instance. In scripts
 				return err
 			}
 			if err := o.ask(ctx, rt, c, profile); err != nil {
+				return err
+			}
+			if err := o.checkFlags(ctx, rt, c); err != nil {
 				return err
 			}
 			if err := o.askDisk(rt, cmd.Flags().Changed("disk-size")); err != nil {

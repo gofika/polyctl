@@ -165,8 +165,10 @@ func TestSQLInstanceCreateRefusals(t *testing.T) {
 		{mysql("--tier", "4H16G", "--zone", "europe-west1-b"), "usage", "is not in --region us-central1"},
 		{mysql("--tier", "4H16G", "--high-availability", "--backup=false"), "usage", "--high-availability needs the automated backups"},
 		{mysql("--tier", "4H16G", "--database-flag", "=500"), "usage", "is not <name>=<value>"},
-		{mysql("--tier", "4H16G", "--database-flag", "max connections"), "usage", "nor the <name> of a flag that takes no value"},
-		{mysql("--tier", "4H16G", "--database-flag", "a=1", "--database-flag", "a=2"), "usage", "--database-flag a is given twice"},
+		{mysql("--tier", "4H16G", "--database-flag", "max connections"), "usage", "--database-flag: the flag max_connections needs a value, as <name>=<value>: 1 to 100000"},
+		{mysql("--tier", "4H16G", "--database-flag", "max_conections=5"), "usage", `MYSQL_8_4 has no flag called "max_conections", did you mean max_connections?`},
+		{mysql("--tier", "4H16G", "--database-flag", "max_connections=many"), "usage", "max_connections=many: the flag takes 1 to 100000"},
+		{mysql("--tier", "4H16G", "--database-flag", "general_log=on", "--database-flag", "general-log=off"), "usage", "--database-flag general-log is given twice"},
 		{mysql("--tier", "4H16G", "--log-retention-days", "14"), "usage", "must be 1 to 7"},
 		{base("db-3", "--database-version", "MYSQL_5_7", "--tier", "db-perf-optimized-N-2"), "usage", "MYSQL_5_7 has the Enterprise edition only"},
 		{[]string{"sql", "instance", "create", "db-3", "--region", "us-central1", "--database-version", "SQLSERVER_2022_WEB", "--tier", "2H8G", "--yes"}, "usage", "pass --root-password-file <path>"},
@@ -282,5 +284,17 @@ func TestSQLInstanceCreateAsks(t *testing.T) {
 	}
 	if out := h.stderr.String(); !strings.Contains(out, "db-custom-2-8192 (2 vCPUs, 8GB)") || !strings.Contains(out, "20GB ssd, keeps its size") || len(h.sqlSent()) != 0 {
 		t.Errorf("stderr: %s", out)
+	}
+}
+
+// A creation goes on when the flags of the version cannot be read.
+func TestSQLInstanceCreateFlagsUnread(t *testing.T) {
+	h, pw := createHarness(t, app.Flags{})
+	h.gce.state().noFlags = true
+	if err := h.run("sql", "instance", "create", "db-9", "--database-version", "MYSQL_8_4", "--tier", "2H8G", "--region", "us-central1", "--database-flag", "Any Flag=1", "--root-password-file", pw, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if raw := h.created(); !strings.Contains(raw, `"databaseFlags":[{"name":"Any Flag","value":"1"}]`) {
+		t.Errorf("request: %s", raw)
 	}
 }
