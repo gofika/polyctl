@@ -51,6 +51,7 @@ const (
 	docSQLPower         = "sql-instance-stop-start"
 	docSQLDatabases     = "sql-database"
 	docSQLDisk          = "sql-disk"
+	docSQLUsers         = "sql-user"
 	docSQLOperations    = "sql-operation"
 	docRedis            = "memorystore-for-redis"
 	docBackupCheck      = "backup-check"

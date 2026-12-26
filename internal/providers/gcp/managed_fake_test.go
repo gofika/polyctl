@@ -53,6 +53,7 @@ type managedFake struct {
 	// sent are the writes, in order.
 	sent         []sqlRequest
 	sqlDatabases map[string][]*sqladmin.Database // project/instance
+	sqlUsers     map[string][]*sqladmin.User     // project/instance
 }
 
 // state returns the managed resources of the fake; the caller holds the
@@ -61,7 +62,7 @@ func (f *fakeCompute) state() *managedFake {
 	if f.managed == nil {
 		f.managed = &managedFake{sqlInstances: map[string]*sqladmin.DatabaseInstance{}, sqlRuns: map[string][]*sqladmin.BackupRun{},
 			redisInstances: map[string][]*redis.Instance{}, redisClusters: map[string][]*redis.Cluster{},
-			sqlBackups: map[string][]*sqladmin.Backup{}, sqlDatabases: map[string][]*sqladmin.Database{}, ops: map[string]*sqladmin.Operation{}, nextID: 1700000000100}
+			sqlBackups: map[string][]*sqladmin.Backup{}, sqlDatabases: map[string][]*sqladmin.Database{}, sqlUsers: map[string][]*sqladmin.User{}, ops: map[string]*sqladmin.Operation{}, nextID: 1700000000100}
 	}
 	return f.managed
 }

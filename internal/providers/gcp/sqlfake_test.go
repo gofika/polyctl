@@ -77,6 +77,21 @@ func (f *fakeCompute) handleSQLParts(w http.ResponseWriter, r *http.Request, pro
 			in.Settings.DataDiskSizeGb = m.sqlInstances[project+"/"+sqlNameOf(in.MasterInstanceName)].Settings.DataDiskSizeGb
 		}
 		op("UPDATE")
+	case what == "users" && r.Method == http.MethodGet:
+		writeJSONStatus(w, 200, &sqladmin.UsersListResponse{Items: m.sqlUsers[key]})
+	case what == "users" && (r.Method == http.MethodPost || r.Method == http.MethodPut):
+		u := &sqladmin.User{}
+		_ = json.Unmarshal(body, u)
+		if r.Method == http.MethodPut {
+			u.Name, u.Host = r.URL.Query().Get("name"), r.URL.Query().Get("host")
+		}
+		// Either one creates the user or gives it the password.
+		if i := slices.IndexFunc(m.sqlUsers[key], func(o *sqladmin.User) bool { return o.Name == u.Name && o.Host == u.Host }); i >= 0 {
+			m.sqlUsers[key][i].Password = u.Password
+		} else {
+			m.sqlUsers[key] = append(m.sqlUsers[key], u)
+		}
+		op(map[string]string{http.MethodPost: "CREATE_USER", http.MethodPut: "UPDATE_USER"}[r.Method])
 	case what == "databases" && r.Method == http.MethodGet && len(rest) == 3:
 		writeJSONStatus(w, 200, &sqladmin.DatabasesListResponse{Items: m.sqlDatabases[key]})
 	case what == "databases" && r.Method == http.MethodPost && len(rest) == 3:

@@ -71,7 +71,7 @@ takes a backup now, and delete removes one you took.`,
 project: list, delete and "sql instance restore" find those too.`),
 	}
 	backup.AddCommand(sqlBackupListCmd(rt), sqlBackupCreateCmd(rt), sqlBackupDeleteCmd(rt))
-	cmd.AddCommand(instance, backup, newSQLDatabaseCmd(rt), newSQLDiskCmd(rt), newSQLOperationCmd(rt))
+	cmd.AddCommand(instance, backup, newSQLDatabaseCmd(rt), newSQLUserCmd(rt), newSQLDiskCmd(rt), newSQLOperationCmd(rt))
 	addProjectFlag(rt, cmd)
 	return cmd
 }

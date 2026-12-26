@@ -207,6 +207,8 @@ gcp sql instance delete <instance> [--yes] [--no-wait] [--timeout 1h]
 gcp sql database list <instance>
 gcp sql database create <instance> <database> [--charset <name>] [--collation <name>] [--yes]
 gcp sql database delete <instance> <database>... [--yes]
+gcp sql user create <instance> <user> [--host <host>] (--password-file <path> | --password-stdin | --password-env <VAR>) [--yes]
+gcp sql user set-password <instance> <user> [--host <host>] (--password-file <path> | --password-stdin | --password-env <VAR>) [--yes]
 gcp sql disk get <instance>
 gcp sql disk shrink <instance> [<GB>] [--yes] [--no-wait] [--timeout 6h]   # the instance is down meanwhile
 gcp sql operation list <instance> [--limit 20]
@@ -777,7 +779,7 @@ polyctl gcp sql instance list --project acme-prod -o json
 - JSON and YAML: `list` prints a list of `{"name", "profile", "project", "region", "zone", "secondary_zone", "database_version", "edition", "tier", "state", "stopped", "replica", "primary", "replicas", "private_ips", "public_ips", "high_availability", "disk_size_gb", "disk_type", "disk_auto_resize", "disk_auto_resize_limit_gb", "deletion_protection", "backup", "labels", "create_time"}`; `backup` is `{"enabled", "enhanced", "start_time", "retained_backups", "location", "point_in_time_recovery", "log_retention_days", "retained_after_delete", "final_backup", "final_backup_retention_days"}`. `state` is that of the API, `RUNNABLE` for a stopped instance too: `stopped` tells. `disk_auto_resize_limit_gb` is `0` without a limit. `get` prints one such object.
 - **Finding an instance.** `<instance>` is the name. polyctl finds it in every enabled project of every selected account; `--project` pins the project. One name in several projects is a pick on a terminal and exit code 5 otherwise; none is exit code 4 (0 for `instance get` and `backup list`), naming where it was searched. Without `<instance>` a terminal lists the instances.
 - **The project requests are counted against.** The Cloud SQL Admin API counts every request against a project. With the login of a person (`oauth`, or `adc` of a user account) polyctl names the project the request is about, which takes the role Service Usage Consumer (`serviceusage.services.use`) there; Owner and Editor hold it. A service account's requests are counted against the project of the service account, which needs the API enabled as well: with it off there, polyctl cannot tell what any project holds, and the commands fail with exit code 3 instead of skipping projects.
-- IAM: `cloudsql.instances.list`, `cloudsql.instances.get`, `cloudsql.databases.list` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`, `stop`, `start`), `cloudsql.databases.create`, `cloudsql.instances.getDiskShrinkConfig` and `cloudsql.instances.performDiskShrink` (`disk get`, `disk shrink`) and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`; `cloudsql.databases.delete`, `cloudsql.backupRuns.delete` (`backup delete`), `cloudsql.instances.restoreBackup`, `cloudsql.instances.clone`, `cloudsql.instances.create` (`instance restore`) and `cloudsql.instances.delete` (`instance delete`), in `roles/cloudsql.admin`.
+- IAM: `cloudsql.instances.list`, `cloudsql.instances.get`, `cloudsql.databases.list` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`, `stop`, `start`), `cloudsql.databases.create`, `cloudsql.instances.getDiskShrinkConfig` and `cloudsql.instances.performDiskShrink` (`disk get`, `disk shrink`) and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`; `cloudsql.databases.delete`, `cloudsql.backupRuns.delete` (`backup delete`), `cloudsql.users.list`, `cloudsql.users.create` and `cloudsql.users.update` (`user create`, `user set-password`), `cloudsql.instances.restoreBackup`, `cloudsql.instances.clone`, `cloudsql.instances.create` (`instance restore`) and `cloudsql.instances.delete` (`instance delete`), in `roles/cloudsql.admin`.
 
 ### sql instance update
 
@@ -860,6 +862,22 @@ polyctl gcp sql database delete db-1 shop_old shop_test --yes
 - `database delete <instance> <database>...` deletes one or more databases with their data, one after the other; the instance and its other databases stay. A database of the server is refused (exit code 2), and one that does not exist is exit code 4: in both cases none of them is deleted. The command names the newest successful backup of the instance first, or warns that there is none: a deleted database comes back only by a restore of the whole instance into a new one. On a terminal, without `<database>`, you tick the databases in a list.
 - `create` and `delete` ask for confirmation (`--yes` in scripts, `--dry-run` for the report alone) and wait until Cloud SQL is done.
 - Deleting databases does not make the disk of the instance smaller: [`sql disk shrink`](#sql-disk) does.
+- The instance has to run: a stopped one is exit code 1 with the command that starts it.
+
+### sql user
+
+```sh
+polyctl gcp sql user create db-1 app
+polyctl gcp sql user create db-1 app --host '10.0.0.%' --password-file app.pw --yes
+printf '%s\n' "$PW" | polyctl gcp sql user set-password db-1 app --password-stdin --yes
+polyctl gcp sql user set-password db-2 postgres
+```
+
+- **The password** comes from a file with one line (`--password-file <path>`), from stdin (`--password-stdin`) or from an environment variable (`--password-env <VAR>`), or is typed twice on a terminal, hidden. It is never an argument, never printed and never in a report. The end of its line is left out; a password that starts or ends with a space is exit code 2. Rules of the instance for passwords are checked by Cloud SQL.
+- `user create <instance> <user>` creates a user of the database server. One that exists is refused (exit code 2) and keeps its password. Cloud SQL lets the new user do nearly everything on the instance: it has the role `cloudsqlsuperuser`, on MySQL 5.7 the privileges of `root`. `GRANT` and `REVOKE` in a SQL client change that.
+- `user set-password <instance> <user>` gives a user a new password. New connections need it at once; open ones stay. A user that does not exist is exit code 4, and none is created. A user that logs in with an IAM account has no password (exit code 1).
+- **MySQL** has a user for each host it may connect from: `--host` takes an address, a pattern such as `10.0.0.%`, or `%` for anywhere, which `create` takes when it is left out. `set-password` takes the only host the user has; for several it is a pick on a terminal and exit code 5 otherwise. PostgreSQL and SQL Server take no `--host`.
+- Both ask for confirmation (`--yes` in scripts). `--dry-run` prints the row as `would_create` or `would_update` and needs no password. polyctl does not list the users of an instance: on a terminal the name is typed.
 - The instance has to run: a stopped one is exit code 1 with the command that starts it.
 
 ### sql disk
