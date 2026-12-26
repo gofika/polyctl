@@ -141,34 +141,34 @@ func (c *client) patchSQLInstance(ctx context.Context, name string, settings *sq
 
 // takeSQLBackup takes an on-demand backup of an instance. It returns the
 // backup run when Cloud SQL names it (nil otherwise): with wait as it
-// ended, a FAILED one being an error.
-func (c *client) takeSQLBackup(ctx context.Context, instance, description string, wait bool, timeout time.Duration) (*sqladmin.BackupRun, error) {
+// ended, a FAILED one being an error. operation is the one that takes it.
+func (c *client) takeSQLBackup(ctx context.Context, instance, description string, wait bool, timeout time.Duration) (run *sqladmin.BackupRun, operation string, err error) {
 	call := c.sql.BackupRuns.Insert(c.project, instance, &sqladmin.BackupRun{Description: description})
 	c.asProject(call)
 	op, err := call.Context(ctx).Do()
 	if err != nil {
-		return nil, c.sqlErr(err)
+		return nil, "", c.sqlErr(err)
 	}
+	operation = op.Name
 	if wait {
 		if op, err = c.waitSQLOp(ctx, op, "sql-backup/"+instance, "taken", timeout); err != nil {
-			return nil, err
+			return nil, operation, err
 		}
 	}
-	var run *sqladmin.BackupRun
 	if op.BackupContext != nil && op.BackupContext.BackupId != 0 {
 		get := c.sql.BackupRuns.Get(c.project, instance, op.BackupContext.BackupId)
 		c.asProject(get)
 		if run, err = get.Context(ctx).Do(); err != nil {
 			// The backup was requested; its run only cannot be read.
-			return &sqladmin.BackupRun{Id: op.BackupContext.BackupId, Instance: instance}, nil
+			return &sqladmin.BackupRun{Id: op.BackupContext.BackupId, Instance: instance}, operation, nil
 		}
 	} else if run = c.sqlBackupSince(ctx, instance, description, op.InsertTime); run == nil {
-		return nil, nil
+		return nil, operation, nil
 	}
 	if wait && run.Status == sqlBackupFailed {
-		return run, fmt.Errorf("backup %d of Cloud SQL instance %s ended FAILED: %s", run.Id, instance, sqlBackupFromRun(run).Error)
+		return run, operation, fmt.Errorf("backup %d of Cloud SQL instance %s ended FAILED: %s", run.Id, instance, sqlBackupFromRun(run).Error)
 	}
-	return run, nil
+	return run, operation, nil
 }
 
 // sqlBackupSince finds the on-demand backup of an instance requested at
@@ -796,7 +796,7 @@ FAILED (exit code 1); --no-wait returns once it is requested.`,
 			detail := "on-demand backup of Cloud SQL instance " + name
 			var plan platform.Plan
 			plan.Add(platform.Step{Resource: "sql-backup/" + name, Action: platform.Created, Desc: detail, Apply: func(ctx context.Context) (platform.Change, error) {
-				run, err := l.c.takeSQLBackup(ctx, name, description, wait, timeout)
+				run, operation, err := l.c.takeSQLBackup(ctx, name, description, wait, timeout)
 				ch := platform.Change{}
 				if run != nil {
 					ch.ID = strconv.FormatInt(run.Id, 10)
@@ -805,6 +805,8 @@ FAILED (exit code 1); --no-wait returns once it is requested.`,
 					}
 				}
 				if err == nil && !wait {
+					// Requested, not taken: the report says so.
+					ch.Action, ch.Attrs = platform.Requested, map[string]string{platform.AttrOperation: operation}
 					rt.Infof("the backup of Cloud SQL instance %s is being taken; `polyctl gcp sql backup list %s` shows its status", name, l.ref())
 				}
 				return ch, err

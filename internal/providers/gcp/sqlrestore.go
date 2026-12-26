@@ -432,8 +432,8 @@ restore drill once the drill is done. This cannot be undone.`,
 				return err
 			}
 			if !wait {
-				ch.Detail += "; requested"
-				ch.Attrs = sent.Attrs
+				// Requested, not deleted: the report says so.
+				ch.Action, ch.Attrs = platform.DeleteRequested, sent.Attrs
 			}
 			if b := v.Backup; !b.Enhanced && (b.RetainedAfterDelete || b.FinalBackup) {
 				rt.Infof("the backups it left: polyctl gcp sql backup list %s --%s", l.ref(), sqlDeletedFlag)

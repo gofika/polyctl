@@ -708,6 +708,10 @@ func TestSQLBackupCreate(t *testing.T) {
 	if err := h.run("sql", "backup", "create", "db-1", "--no-wait", "--yes"); err != nil {
 		t.Errorf("--no-wait = %v", err)
 	}
+	// A script reads from the action that it is requested, not taken.
+	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.CreateRequested || !strings.HasPrefix(c[0].Attrs["operation"], "op-") || c[0].ID == "" {
+		t.Errorf("--no-wait = %+v", c)
+	}
 	// An operation that does not name its backup: the backup requested
 	// then is the one reported.
 	h.gce.mu.Lock()
@@ -936,6 +940,14 @@ func TestSQLInstanceDelete(t *testing.T) {
 	}
 	if err := h.run("sql", "instance", "delete", "db-1-drill", "--yes"); exitClass(err) != "notfound" {
 		t.Errorf("gone already = %v", err)
+	}
+	// Not waited for, it is requested: a script reads so from the action.
+	h.sqlOf("db-2").Settings.DeletionProtectionEnabled = false
+	if err := h.run("sql", "instance", "delete", "db-2", "--yes", "--no-wait"); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.DeleteRequested || !strings.HasPrefix(c[0].Attrs["operation"], "op-") || strings.Contains(c[0].Detail, "requested") {
+		t.Errorf("--no-wait = %+v", c)
 	}
 }
 
