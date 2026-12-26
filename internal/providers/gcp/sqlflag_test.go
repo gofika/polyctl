@@ -166,6 +166,37 @@ func TestSQLFlagSet(t *testing.T) {
 	}
 }
 
+// A text that is empty, or that is the word for a flag that is not set, is
+// told from a flag that is not set: it is in quotes.
+func TestSQLFlagTextLikeDefault(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	for spec, want := range map[string]string{"log_statement=default": `default -> "default"`, "log_statement=": `default -> ""`, "bare": "default -> set", "log_statement=all": "default -> all"} {
+		if err := h.runDry("sql", "flag", "set", "db-2", spec); err != nil {
+			t.Fatal(err)
+		}
+		if got := rows(h.report()); len(got) != 1 || !strings.HasSuffix(got[0], " "+want) {
+			t.Errorf("%s = %q, want %s", spec, got, want)
+		}
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "default"}, {Name: "anon.salt"}, {Name: "bare"}}
+	if err := h.runDry("sql", "flag", "remove", "db-2", "log_statement", "anon.salt", "bare"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{`sql-instance/db-2/flag/log_statement would_update "default" -> default`,
+		`sql-instance/db-2/flag/anon.salt would_update "" -> default`, "sql-instance/db-2/flag/bare would_update set -> default"}) {
+		t.Errorf("remove = %q", got)
+	}
+	// The same value again changes nothing.
+	if err := h.runDry("sql", "flag", "set", "db-2", "log_statement=default"); err != nil || !slices.Equal(rows(h.report()), []string{`sql-instance/db-2/flag/log_statement unchanged "default"`}) {
+		t.Errorf("again = %v %q", err, rows(h.report()))
+	}
+	table := flagHarness(t, app.Flags{Output: "table"})
+	table.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "default"}}
+	if err := table.run("sql", "flag", "list", "db-2"); err != nil || !strings.Contains(table.stdout.String(), `log_statement  "default"`) {
+		t.Errorf("list = %v\n%s", err, table.stdout.String())
+	}
+}
+
 // The table of a change that was not waited for does not call it done, and
 // names the operation.
 func TestSQLFlagRequestedTable(t *testing.T) {

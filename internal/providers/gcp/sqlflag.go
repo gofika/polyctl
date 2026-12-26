@@ -175,6 +175,19 @@ func shownFlag(version, name, value string) string {
 	return s
 }
 
+// words writes the value a flag is set to for people, as shownFlag does:
+// "set" for a flag that takes none, and in quotes a text that is empty or
+// that reads like the word for a flag that is not set: "", "default".
+func (d *sqlFlagDefs) words(name, value string) string {
+	if f := d.find(name); value == "" && (f == nil || f.Type == sqlFlagNone) {
+		return "set"
+	}
+	if value == "" || value == sqlDefault {
+		return strconv.Quote(value)
+	}
+	return shownFlag(d.version, name, value)
+}
+
 // of writes a number of the unit: "600s", "2 x 8KB".
 func (u sqlUnit) of(n string) string {
 	if u == unitPage {

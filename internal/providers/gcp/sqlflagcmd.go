@@ -191,7 +191,7 @@ func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView) output.Grid {
 	for _, v := range rows {
 		value := sqlDefault
 		if v.Value != nil {
-			value = cmp.Or(shownFlag(defs.version, v.Name, *v.Value), "set")
+			value = defs.words(v.Name, *v.Value)
 		}
 		g.Rows = append(g.Rows, []string{v.Name, value, valuePreview(defs.takes(v.Name)), yesNo(v.RequiresRestart)})
 	}
@@ -362,7 +362,7 @@ off; the command says so before it asks.`,
 func (l *locatedSQL) flagLabel(defs *sqlFlagDefs, name string, set map[string]string) string {
 	value := sqlDefault
 	if v, ok := set[name]; ok {
-		value = cmp.Or(shownFlag(defs.version, name, v), "set")
+		value = defs.words(name, v)
 	}
 	restart := ""
 	if defs.restarts(name) {
@@ -410,7 +410,7 @@ func (l *locatedSQL) askFlagValue(rt *app.Runtime, defs *sqlFlagDefs, f *sqladmi
 	now, isSet := sqlFlagsSet(l.inst)[f.Name]
 	shown := sqlDefault
 	if isSet {
-		shown = shownFlag(defs.version, f.Name, now)
+		shown = defs.words(f.Name, now)
 	}
 	title := fmt.Sprintf("%s of %s (now %s)", f.Name, l.name(), shown)
 	switch {
@@ -504,11 +504,11 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		// set, the default, has none.
 		attrs := map[string]string{}
 		if isSet {
-			from = cmp.Or(shownFlag(defs.version, c.name, value), "set")
+			from = defs.words(c.name, value)
 			attrs["from"] = openFlag(c.name, value)
 		}
 		if c.to != nil {
-			to = cmp.Or(shownFlag(defs.version, c.name, c.to.Value), "set")
+			to = defs.words(c.name, c.to.Value)
 			attrs["to"] = openFlag(c.name, c.to.Value)
 		}
 		if isSet == (c.to != nil) && (!isSet || sameFlag(defs, value, c.to)) {
