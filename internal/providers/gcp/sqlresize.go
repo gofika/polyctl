@@ -14,6 +14,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // The vCPUs and the memory of a Cloud SQL instance: its tier, which a
@@ -238,22 +239,39 @@ the one it gets.`,
 	return cmd
 }
 
+// sqlRuledOut is what the list of sizes says beside one that a database
+// flag rules out: short, as the rows are wide.
+const sqlRuledOut = "needs a flag changed"
+
 // askSize chooses the new size of the instance on a terminal. A size that a
-// database flag rules out says so in the list; chosen all the same, it says
-// what to do first, and the list comes again.
+// database flag rules out is marked in the list, and a note above it names
+// the flags; chosen all the same, the size says what to do first, and the
+// list comes again.
 func (l *locatedSQL) askSize(ctx context.Context, rt *app.Runtime) (string, error) {
 	now, _ := sqlTierOf(l.view().Tier)
 	offered := l.resizeTiersOffered()
+	var flags []string
+	for _, id := range offered {
+		for _, a := range l.sizeRuledOut(id) {
+			if !slices.Contains(flags, a.is()) {
+				flags = append(flags, a.is())
+			}
+		}
+	}
 	note := func(id string) string {
-		switch a, ok := l.sizeRuledOut(id); {
-		case ok && a.tooSmall():
-			return "after " + a.name + " has its default again"
-		case ok:
-			return "after " + a.name + " is lowered"
+		if len(l.sizeRuledOut(id)) > 0 {
+			return sqlRuledOut
 		}
 		return ""
 	}
 	for {
+		if len(flags) > 0 {
+			rules := "rules"
+			if len(flags) > 1 {
+				rules = "rule"
+			}
+			rt.Infof("note: %s, set by hand on %s, %s out the sizes marked %q; choose one of them to see what to do first", strings.Join(flags, " and "), l.name(), rules, sqlRuledOut)
+		}
 		size, err := askSQLTier(rt, fmt.Sprintf("New size of %s (now %s)", l.titled(), now.words()), "<size>", offered, sqlTierNextTo(now, offered), note, func(s string) error {
 			tier, err := l.tierFor(ctx, rt, s)
 			if err != nil {
@@ -272,32 +290,41 @@ func (l *locatedSQL) askSize(ctx context.Context, rt *app.Runtime) (string, erro
 	}
 }
 
-// sizeRuledOut is the database flag set on the instance that a tier cannot
-// have as it is: one Cloud SQL allows a share of the memory only, or takes
-// on instances with more memory than that.
-func (l *locatedSQL) sizeRuledOut(tier string) (sqlMemoryAsk, bool) {
+// sizeRuledOut are the database flags set on the instance that a tier
+// cannot have as they are: those Cloud SQL allows a share of the memory
+// only, or takes on instances with more memory than that.
+func (l *locatedSQL) sizeRuledOut(tier string) (out []sqlMemoryAsk) {
 	to, _ := sqlTierOf(tier)
 	for _, a := range sqlMemoryAsks(l.inst.DatabaseVersion, l.memoryFlags(), to.gb) {
 		if a.refused() {
-			return a, true
+			out = append(out, a)
 		}
 	}
-	return sqlMemoryAsk{}, false
+	return out
 }
 
-// sizeFault refuses a tier that a database flag of the instance rules out,
-// and says what to do with the flag first.
+// sizeFault refuses a tier that database flags of the instance rule out,
+// and says what to do with them first: all of them at once.
 func (l *locatedSQL) sizeFault(tier string) error {
-	a, ok := l.sizeRuledOut(tier)
-	switch {
-	case !ok || tier == l.view().Tier:
+	out := l.sizeRuledOut(tier)
+	if len(out) == 0 || tier == l.view().Tier {
 		return nil
+	}
+	a := out[0]
+	switch {
 	case a.tooSmall():
 		return app.UsageErrf("<size>: %s is set on Cloud SQL instance %s, and Cloud SQL takes this flag on instances with %s of memory or more only, not with the %s it would get: give the flag its default again first, with `polyctl gcp sql flag remove %s %s`",
 			a.name, l.name(), memoryGB(sqlBufferPoolGB), memoryGB(a.of), l.ref(), a.name)
+	case len(out) == 1:
+		return app.UsageErrf("<size>: %s is set to %s on Cloud SQL instance %s, %s the %s of memory it would get, and Cloud SQL allows this flag a share of the memory only: change the flag first, with `polyctl gcp sql flag set %s %s=<value>`, or give it its default again, with `polyctl gcp sql flag remove %s %s`",
+			a.name, a.shown, l.name(), a.whole(), memoryGB(a.of), l.ref(), a.name, l.ref(), a.name)
 	}
-	return app.UsageErrf("<size>: %s is set to %s on Cloud SQL instance %s, %s the %s of memory it would get, and Cloud SQL allows this flag a share of the memory only: change the flag first, with `polyctl gcp sql flag set %s %s=<value>`, or give it its default again, with `polyctl gcp sql flag remove %s %s`",
-		a.name, a.shown, l.name(), a.whole(), memoryGB(a.of), l.ref(), a.name, l.ref(), a.name)
+	var set, names []string
+	for _, a := range out {
+		set, names = append(set, a.is()), append(names, a.name)
+	}
+	return app.UsageErrf("<size>: %s are set on Cloud SQL instance %s, each to as much as the %s of memory it would get or more, and Cloud SQL allows these flags a share of the memory only: change them first, with `polyctl gcp sql flag set %s <name>=<value>`, or give them their defaults again, with `polyctl gcp sql flag remove %s %s`",
+		strings.Join(set, " and "), l.name(), memoryGB(a.of), l.ref(), l.ref(), shellquote.Join(names...))
 }
 
 // runSQLResize shows the size the instance has and the one it gets, says

@@ -323,6 +323,11 @@ func TestSQLInstanceResizeRefusedForMemory(t *testing.T) {
 	refused(true, []string{"db-2", "2H8G"}, "shared_buffers is set to 1310720 x 8KB (10GB) on Cloud SQL instance db-2, more than the 8GB of memory it would get")
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "effective_cache_size", Value: "1310720"}}
 	refused(true, []string{"db-2", "2H8G"}, "effective_cache_size is set to 1310720 x 8KB (10GB) on Cloud SQL instance db-2, more than the 8GB of memory it would get")
+	// Several flags that rule a size out are named at once, with one
+	// command that takes them all off.
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1048576"}, {Name: "effective_cache_size", Value: "1179648"}, {Name: "work_mem", Value: "4096"}}
+	refused(true, []string{"db-2", "2H8G"}, "<size>: shared_buffers=1048576 x 8KB (8GB) and effective_cache_size=1179648 x 8KB (9GB) are set on Cloud SQL instance db-2, each to as much as the 8GB of memory it would get or more",
+		"`polyctl gcp sql flag remove db-2 shared_buffers effective_cache_size`")
 	// Cloud SQL takes the buffer pool on instances with 3,840MiB or more.
 	refused(true, []string{"db-1", "db-g1-small"}, "<size>: innodb_buffer_pool_size is set on Cloud SQL instance db-1, and Cloud SQL takes this flag on instances with 3.75GB of memory or more only, not with the 1.7GB it would get: give the flag its default again first, with `polyctl gcp sql flag remove db-1 innodb_buffer_pool_size`")
 	// With a larger size the flag is no obstacle.
@@ -339,9 +344,14 @@ func TestSQLInstanceResizeRefusedForMemory(t *testing.T) {
 	}
 	p.Done()
 	labels := prompttest.Labels(p.Asked[0].Options)
-	if !strings.Contains(labels, "db-custom-1-3840  after innodb_buffer_pool_size is lowered") || !strings.Contains(labels, "db-g1-small  after innodb_buffer_pool_size has its default again") ||
-		strings.Contains(labels, "db-custom-4-16384  after") || len(p.Asked) != 2 {
+	if !strings.Contains(labels, "db-custom-1-3840  needs a flag changed") || !strings.Contains(labels, "db-g1-small  needs a flag changed") ||
+		strings.Contains(labels, "db-custom-4-16384  needs") || len(p.Asked) != 2 {
 		t.Errorf("sizes offered: %s", labels)
+	}
+	// The marks are short, for a narrow terminal: a note above the list
+	// names the flag.
+	if want := `note: innodb_buffer_pool_size=5368709120B (5GB), set by hand on db-1, rules out the sizes marked "needs a flag changed"; choose one of them to see what to do first`; !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 	}
 	if want := "innodb_buffer_pool_size is set to 5368709120B (5GB) on Cloud SQL instance db-1, more than the 3.75GB of memory it would get"; !strings.Contains(h.stderr.String(), want) || strings.Contains(h.stderr.String(), "<size>: innodb") {
 		t.Errorf("stderr: %s", h.stderr.String())
