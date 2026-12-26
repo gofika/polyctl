@@ -696,7 +696,13 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			attrs["to"] = openFlag(c.name, c.to.Value)
 		}
 		if isSet == (c.to != nil) && (!isSet || sameFlag(defs, value, c.to)) {
-			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from})
+			// A script reads the value there is, as after a change: the one
+			// Cloud SQL has, however it was written here.
+			var same map[string]string
+			if isSet {
+				same = map[string]string{"from": attrs["from"], "to": attrs["from"]}
+			}
+			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from, Attrs: same})
 			continue
 		}
 		differ = append(differ, c)

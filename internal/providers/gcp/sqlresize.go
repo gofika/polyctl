@@ -266,7 +266,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	res := l.resource() + "/tier"
 	var plan platform.Plan
 	if tier == v.Tier {
-		plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: name, Desc: from.String()})
+		plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: name, Desc: from.String(), Attrs: map[string]string{"from": tier, "to": tier}})
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
 	settings := &sqladmin.Settings{Tier: tier}

@@ -153,7 +153,7 @@ func TestSQLFlagSet(t *testing.T) {
 	// A script reads the values and the restart from the report: a flag
 	// that is not set has no value.
 	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "500", "restart": "false"}) ||
-		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false"}) || c[2].Attrs != nil {
+		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false"}) || !maps.Equal(c[2].Attrs, map[string]string{"from": "ON", "to": "ON"}) {
 		t.Errorf("attrs = %v, %v, %v", c[0].Attrs, c[1].Attrs, c[2].Attrs)
 	}
 	if err := h.run(args...); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlSent()) != 0 {
