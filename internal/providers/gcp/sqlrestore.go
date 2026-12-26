@@ -119,31 +119,26 @@ func sqlMoment(s string) (string, error) {
 // sqlRestoreSource finds what to restore: the backup --backup names (its
 // id, or "latest"), the moment of --point-in-time, or, on a terminal
 // without either, a choice among the successful backups and a moment.
-func sqlRestoreSource(ctx context.Context, rt *app.Runtime, l *locatedSQL, backup, moment string) (sqlSource, error) {
-	name := l.name()
-	pitr := l.view().Backup.PointInTimeRecovery
+func sqlRestoreSource(rt *app.Runtime, s *sqlBackupSet, backup, moment string) (sqlSource, error) {
+	name := s.name()
+	pitr := !s.deleted && s.view().Backup.PointInTimeRecovery
 	if moment != "" {
 		at, err := sqlMoment(moment)
 		if err != nil {
 			return sqlSource{}, err
+		}
+		if s.deleted {
+			return sqlSource{}, app.UsageErrf("Cloud SQL instance %s is deleted: restore one of the backups it left with --backup <id|latest>", name)
 		}
 		if !pitr {
 			return sqlSource{}, app.UsageErrf("Cloud SQL instance %s has point-in-time recovery off: restore one of its backups with --backup <id|latest>", name)
 		}
 		return sqlSource{moment: at}, nil
 	}
-	if backup == "" && !rt.Interactive() {
-		return sqlSource{}, app.UsageErrf("what to restore is required: pass --backup <id|latest> or --point-in-time <time>")
-	}
-	backups, err := l.c.sqlBackups(ctx, rt, l.profile, name)
-	if err != nil {
-		return sqlSource{}, err
-	}
-	l.noteVault(rt)
 	pick := func(b *sqlBackupView) (sqlSource, error) {
 		switch {
 		case b.Status != sqlBackupSuccessful:
-			return sqlSource{}, fmt.Errorf("backup %s of Cloud SQL instance %s is %s: only a SUCCESSFUL backup is restored", b.ID, name, b.Status)
+			return sqlSource{}, fmt.Errorf("backup %s of %s is %s: only a SUCCESSFUL backup is restored", b.ID, s.title(), b.Status)
 		case b.Name == "":
 			return sqlSource{}, fmt.Errorf("backup %s of Cloud SQL instance %s is not in the project's list of backups, which names it for a restore into a new instance; run again with --verbose for why",
 				b.ID, name)
@@ -152,22 +147,21 @@ func sqlRestoreSource(ctx context.Context, rt *app.Runtime, l *locatedSQL, backu
 	}
 	switch {
 	case backup == sqlLatest:
-		b := newestBackup(backups, sqlBackupSuccessful)
+		b := newestBackup(s.backups, sqlBackupSuccessful)
 		if b == nil {
-			return sqlSource{}, fmt.Errorf("%w: a successful backup of Cloud SQL instance %s %s", platform.ErrNotFound, name, l.target().Via())
+			return sqlSource{}, fmt.Errorf("%w: a successful backup of %s %s", platform.ErrNotFound, s.title(), s.target().Via())
 		}
 		return pick(b)
 	case backup != "":
-		for i := range backups {
-			if backups[i].ID == backup {
-				return pick(&backups[i])
-			}
+		b, err := s.find(backup)
+		if err != nil {
+			return sqlSource{}, err
 		}
-		return sqlSource{}, fmt.Errorf("%w: backup %q of Cloud SQL instance %s %s; `polyctl gcp sql backup list %s` shows the ids", platform.ErrNotFound, backup, name, l.target().Via(), name)
+		return pick(b)
 	}
 	const aMoment = "moment"
 	var opts []prompt.Option
-	for _, b := range backups {
+	for _, b := range s.backups {
 		if b.Status == sqlBackupSuccessful {
 			opts = append(opts, prompt.Option{Label: prompt.Cells(b.StartTime, b.Type, dash(storedSize(b.SizeBytes)), b.Description), Value: b.ID})
 		}
@@ -176,21 +170,21 @@ func sqlRestoreSource(ctx context.Context, rt *app.Runtime, l *locatedSQL, backu
 		opts = append(opts, prompt.Option{Label: "A moment within the logs kept (point-in-time recovery)", Value: aMoment})
 	}
 	if len(opts) == 0 {
-		return sqlSource{}, fmt.Errorf("%w: Cloud SQL instance %s has no successful backup and point-in-time recovery off: there is nothing to restore", platform.ErrNotFound, name)
+		return sqlSource{}, fmt.Errorf("%w: %s has no successful backup and point-in-time recovery off: there is nothing to restore", platform.ErrNotFound, s.title())
 	}
 	v, err := rt.Choose(app.Choice{Title: "What to restore of " + name, Arg: "--backup or --point-in-time", Options: opts})
 	if err != nil {
 		return sqlSource{}, err
 	}
 	if v != aMoment {
-		for i := range backups {
-			if backups[i].ID == v {
-				return pick(&backups[i])
-			}
+		b, err := s.find(v)
+		if err != nil {
+			return sqlSource{}, err
 		}
+		return pick(b)
 	}
-	at, err := rt.AskInput("--point-in-time", "Moment to restore, as RFC 3339 (such as 2026-01-02T03:04:05Z)", "", func(s string) error {
-		_, err := sqlMoment(s)
+	at, err := rt.AskInput("--point-in-time", "Moment to restore, as RFC 3339 (such as 2026-01-02T03:04:05Z)", "", func(v string) error {
+		_, err := sqlMoment(v)
 		return err
 	})
 	if err != nil {
@@ -202,15 +196,16 @@ func sqlRestoreSource(ctx context.Context, rt *app.Runtime, l *locatedSQL, backu
 
 func sqlInstanceRestoreCmd(rt *app.Runtime) *cobra.Command {
 	var backup, moment string
+	var deleted bool
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "restore <instance> [<new-instance>]",
 		Short: "Restore a Cloud SQL backup or moment into a new instance",
 		Long: help(docSQLRestore,
 			`Restore a backup of a Cloud SQL instance, or the instance as it was at
-one moment, into a new instance: a restore drill. The instance the data
-comes from is not touched, and none is ever overwritten: a
-<new-instance> that exists is refused.`,
+one moment, into a new instance. The instance the data comes from is
+not touched, and none is ever overwritten: a <new-instance> that exists
+is refused.`,
 			`What to restore:
   --backup takes the id of a backup, or "latest" for the newest
   successful one. --point-in-time takes a moment within the logs kept,
@@ -220,12 +215,11 @@ comes from is not touched, and none is ever overwritten: a
   address of its own, and the databases and users. From a backup, its
   database flags and backup settings are the defaults of Cloud SQL.
   Without <new-instance> it is named after the instance and the UTC
-  time. It is billed like the instance until you delete it with "sql
-  instance delete".`,
-			sqlArgHelp,
-			`On a terminal you choose a backup from the list, or a moment, and
-confirm the new instance. Scripts pass --backup or --point-in-time
-(exit code 2 without one), and --yes.`),
+  time. It is billed until you delete it.`,
+			sqlDeletedHelp,
+			`On a terminal you choose what to restore, and confirm the new instance.
+Scripts pass --backup or --point-in-time (exit code 2 without one), and
+--yes.`),
 		Example: `  # a drill with the newest backup
   polyctl gcp sql instance restore db-1 --backup latest --yes
 
@@ -233,7 +227,10 @@ confirm the new instance. Scripts pass --backup or --point-in-time
   polyctl gcp sql instance restore db-1 db-1-drill --backup 1767290700000
 
   # the instance as it was at one moment
-  polyctl gcp sql instance restore db-1 --point-in-time 2026-01-02T03:04:05Z`,
+  polyctl gcp sql instance restore db-1 --point-in-time 2026-01-02T03:04:05Z
+
+  # a deleted instance, from the newest backup it left, under its old name
+  polyctl gcp sql instance restore db-0 db-0 --backup latest --deleted`,
 		Args: app.RangeArgsOrInteractive(rt, 1, 2, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -250,30 +247,31 @@ confirm the new instance. Scripts pass --backup or --point-in-time
 			if err != nil {
 				return err
 			}
-			var first []string
-			if len(args) > 0 {
-				first = args[:1]
+			backup = strings.TrimSpace(backup)
+			if backup == "" && moment == "" && !rt.Interactive() {
+				return app.UsageErrf("what to restore is required: pass --backup <id|latest> or --point-in-time <time>")
 			}
-			l, err := sqlArg(ctx, rt, first, "Cloud SQL instance", nil)
+			s, err := sqlBackupsArg(ctx, rt, args[:min(len(args), 1)], deleted)
 			if err != nil {
 				return err
 			}
-			src, err := sqlRestoreSource(ctx, rt, l, strings.TrimSpace(backup), moment)
+			src, err := sqlRestoreSource(rt, s, backup, moment)
 			if err != nil {
 				return err
 			}
 			if target == "" {
-				target = sqlRestoreName(l.name())
+				target = sqlRestoreName(s.name())
 			}
-			if err := l.c.sqlInstanceFree(ctx, target); err != nil {
+			if err := s.c.sqlInstanceFree(ctx, target); err != nil {
 				return err
 			}
-			return runSQLRestore(ctx, rt, l, src, target, wait, timeout)
+			return runSQLRestore(ctx, rt, s, src, target, wait, timeout)
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&backup, "backup", "", `backup to restore: its id, or "latest" for the newest successful one`)
 	f.StringVar(&moment, "point-in-time", "", "moment to restore the instance as it was at, such as 2026-01-02T03:04:05Z")
+	f.BoolVar(&deleted, sqlDeletedFlag, false, "restore a backup that a deleted instance called <instance> left")
 	app.FlagValue(f, "backup", "id|latest")
 	app.FlagValue(f, "point-in-time", "time")
 	app.AddWaitFlags(cmd, &wf, true, sqlRestoreTimeout)
@@ -282,45 +280,60 @@ confirm the new instance. Scripts pass --backup or --point-in-time
 
 // runSQLRestore confirms and makes the new instance, then says where it is
 // and how to delete it.
-func runSQLRestore(ctx context.Context, rt *app.Runtime, l *locatedSQL, src sqlSource, target string, wait bool, timeout time.Duration) error {
-	name, v := l.name(), l.view()
+func runSQLRestore(ctx context.Context, rt *app.Runtime, s *sqlBackupSet, src sqlSource, target string, wait bool, timeout time.Duration) error {
+	if src.backup != nil && src.backup.of != nil && s.deleted {
+		// The settings are those of the instance when this backup was taken.
+		s.inst.Region, s.inst.DatabaseVersion, s.inst.Settings = src.backup.of.Region, src.backup.of.DatabaseVersion, src.backup.of.Settings
+	}
+	name, v := s.name(), s.view()
 	detail := "from " + src.String(name)
 	res := "sql-instance/" + target
 	var plan platform.Plan
 	plan.Add(platform.Step{Resource: res, Action: platform.Created, ID: target, Desc: detail, Apply: func(ctx context.Context) (platform.Change, error) {
 		// Again, right before the request: an instance of that name made
 		// while the question was open must not be restored into.
-		err := l.c.sqlInstanceFree(ctx, target)
+		err := s.c.sqlInstanceFree(ctx, target)
 		if err != nil {
 			return platform.Change{}, err
 		}
 		if src.backup != nil {
-			err = l.c.restoreSQLBackup(ctx, src.backup.Name, target, wait, timeout)
+			err = s.c.restoreSQLBackup(ctx, src.backup.Name, target, wait, timeout)
 		} else {
-			err = l.c.cloneSQLInstance(ctx, name, target, src.moment, wait, timeout)
+			err = s.c.cloneSQLInstance(ctx, name, target, src.moment, wait, timeout)
 		}
 		return platform.Change{}, err
 	}})
-	rt.Infof("new Cloud SQL instance %s %s, %s", target, l.target().Via(), detail)
-	rt.Infof("  it gets the settings of %s (%s, %s) and is billed like it until it is deleted", name, v.Tier, v.Region)
+	rt.Infof("new Cloud SQL instance %s %s, %s", target, s.target().Via(), detail)
+	switch {
+	case !s.deleted:
+		rt.Infof("  it gets the settings of %s (%s, %s) and is billed like it until it is deleted", name, v.Tier, v.Region)
+	case v.Tier != "":
+		rt.Infof("  it gets the settings %s had (%s, %s) and is billed until it is deleted", name, v.Tier, v.Region)
+	default:
+		rt.Infof("  it gets the settings %s had and is billed until it is deleted", name)
+	}
 	if src.backup != nil {
 		// A restore of a backup, unlike a clone, leaves these out.
 		rt.Infof("  its backup settings are the defaults of Cloud SQL")
-		if flags := sqlFlagNames(l.inst); len(flags) > 0 {
+		if flags := sqlFlagNames(s.inst); len(flags) > 0 {
 			rt.Infof("  the database flags of %s are not set on it: %s", name, strings.Join(flags, ", "))
 		}
 	}
-	rt.Infof("  Cloud SQL instance %s is not touched", name)
-	if err := askAndEnsure(ctx, rt, "gcp.sql.instance.restore", l.target(), &plan, fmt.Sprintf("Create Cloud SQL instance %s %s?", target, detail), "nothing was restored"); err != nil || rt.DryRun() {
+	if !s.deleted {
+		rt.Infof("  Cloud SQL instance %s is not touched", name)
+	}
+	if err := askAndEnsure(ctx, rt, "gcp.sql.instance.restore", s.target(), &plan, fmt.Sprintf("Create Cloud SQL instance %s %s?", target, detail), "nothing was restored"); err != nil || rt.DryRun() {
 		return err
 	}
 	if !wait {
 		rt.Infof("the restore into Cloud SQL instance %s is requested; `polyctl gcp sql instance get %s` shows it once it is there", target, target)
-	} else if in, err := l.c.sqlInstance(ctx, target); err == nil {
+	} else if in, err := s.c.sqlInstance(ctx, target); err == nil {
 		nv := sqlInstanceFromAPI(in)
 		rt.Infof("Cloud SQL instance %s is %s, private ip %s", target, nv.State, orNone(strings.Join(nv.PrivateIPs, ", ")))
 	}
-	rt.Infof("when the drill is done, delete it: polyctl gcp sql instance delete %s", target)
+	if !s.deleted {
+		rt.Infof("when the drill is done, delete it: polyctl gcp sql instance delete %s", target)
+	}
 	return nil
 }
 
@@ -386,6 +399,7 @@ restore drill once the drill is done. This cannot be undone.`,
 				rt.Infof("  WARNING: its backups are deleted with it; a final backup is taken")
 			default:
 				rt.Infof("  WARNING: its backups are deleted with it and no final backup is taken: its data is gone for good")
+				rt.Infof("  to keep something of it, run this first: polyctl gcp sql instance update %s --keep-backups-on-delete --final-backup", name)
 			}
 			ch := platform.Change{Resource: l.resource(), Action: platform.Deleted, ID: name, Detail: fmt.Sprintf("%s, %s", v.DatabaseVersion, v.Tier)}
 			if done, err := rt.WouldWrite(target, ch); done || err != nil {
@@ -403,6 +417,9 @@ restore drill once the drill is done. This cannot be undone.`,
 			}
 			if !wait {
 				ch.Detail += "; requested"
+			}
+			if b := v.Backup; !b.Enhanced && (b.RetainedAfterDelete || b.FinalBackup) {
+				rt.Infof("the backups it left: polyctl gcp sql backup list %s --%s", name, sqlDeletedFlag)
 			}
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{ch}})
 		},

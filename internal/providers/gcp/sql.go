@@ -204,6 +204,14 @@ type sqlBackupView struct {
 	// Name is the backup as a resource of the project,
 	// projects/<p>/backups/<id>: what a restore into a new instance takes.
 	Name string `json:"name,omitempty" yaml:"name,omitempty"`
+	// InstanceDeletedAt is when the instance was deleted that left the
+	// backup, "" for one of an instance that exists.
+	InstanceDeletedAt string `json:"instance_deleted_at,omitempty" yaml:"instance_deleted_at,omitempty"`
+
+	// run is the id of its backup run, of the instance it was taken of as
+	// it was then, when the project's list of backups has them.
+	run string
+	of  *sqladmin.DatabaseInstance
 }
 
 // sqlBackupFromRun flattens a backup run; Profile and Project are the
@@ -281,27 +289,6 @@ func (c *client) listSQLBackupRuns(ctx context.Context, instance string) ([]*sql
 	return out, nil
 }
 
-// listSQLBackups lists the backups of an instance as resources of the
-// project, keyed by the id of their backup run: they carry the name a
-// restore into a new instance takes, and the day a backup expires.
-func (c *client) listSQLBackups(ctx context.Context, instance string) (map[string]*sqladmin.Backup, error) {
-	out := map[string]*sqladmin.Backup{}
-	call := c.sql.Backups.ListBackups("projects/" + c.project).Filter("instance:" + instance)
-	c.asProject(call)
-	err := call.Pages(ctx, func(l *sqladmin.ListBackupsResponse) error {
-		for _, b := range l.Backups {
-			if b != nil && b.Instance == instance {
-				out[lastSegment(b.BackupRun)] = b
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, c.sqlErr(err)
-	}
-	return out, nil
-}
-
 // sqlBackups reads the backups of an instance of the project, newest
 // first. The names and expiry days come from the project's list of
 // backups: when it cannot be read they are left out, with a note.
@@ -310,9 +297,16 @@ func (c *client) sqlBackups(ctx context.Context, rt *app.Runtime, profile, insta
 	if err != nil {
 		return nil, err
 	}
-	named, err := c.listSQLBackups(ctx, instance)
+	list, err := c.projectSQLBackups(ctx, instance)
 	if err != nil {
 		rt.Verbosef("note: the names and expiry days of the backups of %s could not be read: %v", instance, err)
+	}
+	named := map[string]*sqladmin.Backup{}
+	for _, b := range list {
+		// Those of a deleted instance that had the name are not its own.
+		if b.InstanceDeletionTime == "" {
+			named[lastSegment(b.BackupRun)] = b
+		}
 	}
 	out := make([]sqlBackupView, 0, len(runs))
 	for _, r := range runs {

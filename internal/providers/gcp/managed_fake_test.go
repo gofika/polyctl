@@ -235,7 +235,11 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 			apiError(w, fakeErr{404, "notFound", "The backup does not exist."})
 			return
 		}
-		m.copySQL(project, source, rest[1])
+		if m.sqlInstances[project+"/"+source] != nil {
+			m.copySQL(project, source, rest[1])
+		} else {
+			m.sqlInstances[project+"/"+rest[1]] = &sqladmin.DatabaseInstance{Name: rest[1], Project: project, State: sqlRunnable}
+		}
 		writeJSONStatus(w, 200, m.newOp(project))
 	case r.Method == http.MethodPost && len(rest) == 3 && rest[0] == "instances" && rest[2] == "clone":
 		body, _ := io.ReadAll(r.Body)
@@ -257,7 +261,11 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 			apiError(w, fakeErr{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."})
 			return
 		}
+		m.leaveBackups(project, m.sqlInstances[project+"/"+rest[1]])
 		delete(m.sqlInstances, project+"/"+rest[1])
+		writeJSONStatus(w, 200, m.newOp(project))
+	case r.Method == http.MethodDelete && len(rest) == 2 && rest[0] == "backups":
+		m.sqlBackups[project] = slices.DeleteFunc(m.sqlBackups[project], func(b *sqladmin.Backup) bool { return lastSegment(b.Name) == rest[1] })
 		writeJSONStatus(w, 200, m.newOp(project))
 	case r.Method == http.MethodGet && len(rest) == 2 && rest[0] == "operations":
 		op := m.ops[project+"/"+rest[1]]

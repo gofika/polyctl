@@ -202,13 +202,14 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 gcp sql instance list | get <instance>
 gcp sql instance update <instance> [--disk-auto-resize[=false]] [--disk-auto-resize-limit <GB>] [--backup[=false]] [--backup-start-time <HH:MM>] [--retained-backups <n>] [--point-in-time-recovery[=false]] [--log-retention-days <n>] [--keep-backups-on-delete[=false]] [--final-backup[=false]] [--final-backup-retention-days <n>] [--deletion-protection[=false]] [--yes] [--no-wait] [--timeout 30m]
 gcp sql instance stop | start <instance> [--yes] [--no-wait] [--timeout 30m]
-gcp sql instance restore <instance> [<new-instance>] (--backup <id|latest> | --point-in-time <time>) [--yes] [--no-wait] [--timeout 1h]   # always into a new instance
+gcp sql instance restore <instance> [<new-instance>] (--backup <id|latest> | --point-in-time <time>) [--deleted] [--yes] [--no-wait] [--timeout 1h]   # always into a new instance
 gcp sql instance delete <instance> [--yes] [--no-wait] [--timeout 1h]
 gcp sql database list <instance>
 gcp sql database create <instance> <database> [--charset <name>] [--collation <name>] [--yes]
 gcp sql database delete <instance> <database>... [--yes]
-gcp sql backup list <instance>
+gcp sql backup list [<instance>] [--deleted]
 gcp sql backup create <instance> [--description <text>] [--no-wait] [--timeout 30m] [--yes]
+gcp sql backup delete <instance> <backup-id>... [--deleted] [--yes]
 
 gcp backup check [--max-age 26h] [--exclude <name|pattern>]...   # exit code 1 when a disk or database has a gap
 
@@ -773,7 +774,7 @@ polyctl gcp sql instance list --project acme-prod -o json
 - JSON and YAML: `list` prints a list of `{"name", "profile", "project", "region", "zone", "secondary_zone", "database_version", "edition", "tier", "state", "stopped", "replica", "primary", "replicas", "private_ips", "public_ips", "high_availability", "disk_size_gb", "disk_type", "disk_auto_resize", "disk_auto_resize_limit_gb", "deletion_protection", "backup", "labels", "create_time"}`; `backup` is `{"enabled", "enhanced", "start_time", "retained_backups", "location", "point_in_time_recovery", "log_retention_days", "retained_after_delete", "final_backup", "final_backup_retention_days"}`. `state` is that of the API, `RUNNABLE` for a stopped instance too: `stopped` tells. `disk_auto_resize_limit_gb` is `0` without a limit. `get` prints one such object.
 - **Finding an instance.** `<instance>` is the name. polyctl finds it in every enabled project of every selected account; `--project` pins the project. One name in several projects is a pick on a terminal and exit code 5 otherwise; none is exit code 4 (0 for `instance get` and `backup list`), naming where it was searched. Without `<instance>` a terminal lists the instances.
 - **The project requests are counted against.** The Cloud SQL Admin API counts every request against a project. With the login of a person (`oauth`, or `adc` of a user account) polyctl names the project the request is about, which takes the role Service Usage Consumer (`serviceusage.services.use`) there; Owner and Editor hold it. A service account's requests are counted against the project of the service account, which needs the API enabled as well: with it off there, polyctl cannot tell what any project holds, and the commands fail with exit code 3 instead of skipping projects.
-- IAM: `cloudsql.instances.list`, `cloudsql.instances.get`, `cloudsql.databases.list` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`, `stop`, `start`), `cloudsql.databases.create` and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`; `cloudsql.databases.delete`, `cloudsql.instances.restoreBackup`, `cloudsql.instances.clone`, `cloudsql.instances.create` (`instance restore`) and `cloudsql.instances.delete` (`instance delete`), in `roles/cloudsql.admin`.
+- IAM: `cloudsql.instances.list`, `cloudsql.instances.get`, `cloudsql.databases.list` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`, `stop`, `start`), `cloudsql.databases.create` and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`; `cloudsql.databases.delete`, `cloudsql.backupRuns.delete` (`backup delete`), `cloudsql.instances.restoreBackup`, `cloudsql.instances.clone`, `cloudsql.instances.create` (`instance restore`) and `cloudsql.instances.delete` (`instance delete`), in `roles/cloudsql.admin`.
 
 ### sql instance update
 
@@ -826,11 +827,13 @@ A restore drill: a backup, or the instance as it was at one moment, becomes a ne
 polyctl gcp sql instance restore db-1 --backup latest --yes
 polyctl gcp sql instance restore db-1 db-1-drill --backup 1767290700000
 polyctl gcp sql instance restore db-1 --point-in-time 2026-01-02T03:04:05Z
+polyctl gcp sql instance restore db-0 --backup latest --deleted
 polyctl gcp sql instance delete db-1-drill
 ```
 
 - `instance restore <instance> [<new-instance>]` always makes a new instance. The instance the data comes from is not touched, and no instance is ever overwritten: a `<new-instance>` that exists in the project, the source included, is exit code 2 before anything is sent. The name is looked up again right before the request, after the question.
 - **What to restore.** `--backup <id>` takes a backup of [`backup list`](#backups); `--backup latest` the newest `SUCCESSFUL` one, for a drill that runs on a schedule. `--point-in-time <time>` takes a moment within the logs kept, as RFC 3339 (`2026-01-02T03:04:05Z`, or with an offset such as `+09:00`); the instance needs point-in-time recovery (exit code 2 without it). A backup that did not succeed is exit code 1, one that does not exist exit code 4. One of the two flags is required in scripts; a terminal lists the successful backups, newest first, and offers a moment when the instance can recover to one.
+- **A deleted instance** comes back from a [backup it left](#backups), under any free name, its old one included: `instance restore db-0 db-0 --backup latest`. Its logs went with it, so that `--point-in-time` is exit code 2. When the name has an instance again, `--deleted` means the deleted one.
 - **The new instance** gets the settings of the instance (tier, region, network), a private address of its own, and the databases and users. Made from a backup, it has neither the database flags of the instance nor its backup settings: Cloud SQL sets both to its defaults, and the command names the flags that are missing. Made from a moment it is a clone, which has the flags. Without `<new-instance>` it is named `<instance>-restore-<yyyymmdd>-<hhmm>` (UTC). It is billed like the instance until it is deleted.
 - The command says what it makes and from what, asks for confirmation (`--yes` in scripts), and waits until the instance is there (`--timeout`, default `1h`; `--no-wait` returns once the restore is requested). It then prints the state and the private address of the new instance, and the command that deletes it. `--dry-run` prints the row as `would_create` and creates nothing.
 - A backup is restored with `instances.restoreBackup` into a new instance (the backup by its name in the project and empty instance settings); a moment with `instances.clone`.
@@ -838,7 +841,7 @@ polyctl gcp sql instance delete db-1-drill
 ### sql instance delete
 
 - `instance delete <instance>` deletes an instance with its data: the instance of a restore drill, once it is done. It refuses an instance with deletion protection (exit code 1, naming `sql instance update <instance> --deletion-protection=false`; the instance of a drill may have the protection of its source) and one that has read replicas.
-- It shows the instance (version, tier, disk, state, private address, creation time) and what becomes of its backups: kept or deleted with it, and whether a final backup is taken, with a warning when nothing of its data is left. Enhanced backups stay in their vault for as long as the backup plan keeps them. Then it asks for confirmation (`--yes` in scripts; `--dry-run` prints `would_delete`). On a terminal, without `<instance>`, the instances without deletion protection are offered.
+- It shows the instance (version, tier, disk, state, private address, creation time) and what becomes of its backups: kept or deleted with it, and whether a final backup is taken, with a warning when nothing of its data is left. Enhanced backups stay in their vault for as long as the backup plan keeps them. When they would go with the instance, it names the command that keeps them. Then it asks for confirmation (`--yes` in scripts; `--dry-run` prints `would_delete`), and afterwards it says how the [backups that are left](#backups) are listed. On a terminal, without `<instance>`, the instances without deletion protection are offered.
 - The command waits until the instance is gone (`--timeout`, default `1h`; `--no-wait`).
 
 ### sql database
@@ -862,12 +865,17 @@ polyctl gcp sql database delete db-1 shop_old shop_test --yes
 polyctl gcp sql backup list db-1
 polyctl gcp sql backup list db-1 -o json
 polyctl gcp sql backup create db-1 --description "before release 2.4" --yes
+polyctl gcp sql backup delete db-1 1767290700000 --yes
+polyctl gcp sql backup list --deleted
+polyctl gcp sql backup delete db-0 1767290700000 --deleted --yes
 ```
 
-- `backup list <instance>` shows the backups of an instance, newest first: `ID`, `TYPE` (`AUTOMATED` or `ON_DEMAND`), `STATUS` (`SUCCESSFUL`, `FAILED`, `RUNNING`, ...), `STARTED`, `SIZE`, `EXPIRES`, `LOCATION` and `NOTE` (the description of an on-demand backup, or why a backup failed).
+- `backup list <instance>` shows the backups of an instance, newest first: `ID`, `TYPE` (`AUTOMATED`, `ON_DEMAND`, or `FINAL` for the one taken as the instance was deleted), `STATUS` (`SUCCESSFUL`, `FAILED`, `RUNNING`, ...), `STARTED`, `SIZE`, `EXPIRES`, `LOCATION` and `NOTE` (the description of an on-demand backup, or why a backup failed).
 - `EXPIRES` is the day Cloud SQL deletes the backup. Without one, an automated backup goes when newer ones take its place (`backups kept`), and an on-demand backup stays until you delete it. Backups of both types are deleted with the instance unless it keeps them (`backups after deletion`).
-- JSON and YAML: a list of `{"id", "instance", "profile", "project", "type", "status", "error", "start_time", "end_time", "size_bytes", "location", "expiry_time", "description", "name"}`. `name` is the backup as the project lists it (`projects/<project>/backups/<id>`); it and `expiry_time` are left out when the project's backups cannot be read.
-- `backup create <instance>` takes an on-demand backup now, for one before a release that changes the schema. An on-demand backup does not count among the automated backups kept: it stays until you delete it, in the Google Cloud console or with `gcloud sql backups delete`, or until the instance is deleted without keeping its backups. The command waits until the backup has ended (`--timeout`, default `30m`) and reports its id and status; a backup that ends `FAILED` is exit code 1 with the reason. `--no-wait` returns once the backup is requested. `--description` is shown in `backup list` (`NOTE`). It asks for confirmation (`--yes` in scripts); `--dry-run` prints the row as `would_create` and takes no backup.
+- JSON and YAML: a list of `{"id", "instance", "profile", "project", "type", "status", "error", "start_time", "end_time", "size_bytes", "location", "expiry_time", "description", "name", "instance_deleted_at"}`. `name` is the backup as the project lists it (`projects/<project>/backups/<id>`); it and `expiry_time` are left out when the project's backups cannot be read. `instance_deleted_at` is there for a backup whose instance is deleted.
+- `backup create <instance>` takes an on-demand backup now, for one before a release that changes the schema. An on-demand backup does not count among the automated backups kept: it stays until you delete it (`backup delete`), or until the instance is deleted without keeping its backups. The command waits until the backup has ended (`--timeout`, default `30m`) and reports its id and status; a backup that ends `FAILED` is exit code 1 with the reason. `--no-wait` returns once the backup is requested. `--description` is shown in `backup list` (`NOTE`). It asks for confirmation (`--yes` in scripts); `--dry-run` prints the row as `would_create` and takes no backup.
+- `backup delete <instance> <backup-id>...` deletes backups by their id; this cannot be undone. Of an instance that exists, the on-demand ones: an automated backup is refused (exit code 2), because point-in-time recovery starts from those and Cloud SQL deletes them as newer ones take their place (`sql instance update <instance> --retained-backups`). Of a deleted instance, any. An id that does not exist is exit code 4; in both cases none is deleted. The command shows the backups, warns when no successful one is left, asks for confirmation (`--yes` in scripts, `--dry-run` for the report alone) and waits until they are gone. On a terminal, without `<backup-id>`, you tick them in a list.
+- **Backups of a deleted instance** are there when the instance kept its backups (`--keep-backups-on-delete`) or took a final one (`--final-backup`). `backup list --deleted` lists them for every enabled project, with `INSTANCE` and `DELETED`, the day the instance was deleted. `backup list <instance>`, `backup delete` and [`instance restore`](#sql-instance-restore) find a deleted instance by its name as well and say so in a note. When a new instance has taken the name, they mean the new one, and `--deleted` the old one.
 
 ## Backup check
 

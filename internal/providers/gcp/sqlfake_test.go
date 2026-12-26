@@ -57,6 +57,9 @@ func (f *fakeCompute) handleSQLParts(w http.ResponseWriter, r *http.Request, pro
 		writeJSONStatus(w, 200, op)
 	}
 	switch what := rest[2]; {
+	case what == "backupRuns" && r.Method == http.MethodDelete && len(rest) == 4:
+		m.sqlRuns[key] = slices.DeleteFunc(m.sqlRuns[key], func(b *sqladmin.BackupRun) bool { return itoa(b.Id) == rest[3] })
+		op("DELETE_BACKUP")
 	case what == "databases" && r.Method == http.MethodGet && len(rest) == 3:
 		writeJSONStatus(w, 200, &sqladmin.DatabasesListResponse{Items: m.sqlDatabases[key]})
 	case what == "databases" && r.Method == http.MethodPost && len(rest) == 3:
@@ -71,4 +74,35 @@ func (f *fakeCompute) handleSQLParts(w http.ResponseWriter, r *http.Request, pro
 		return false
 	}
 	return true
+}
+
+// leaveBackups does to the backups of an instance what its deletion does:
+// they go, or stay as those of a deleted instance, and a final one is taken.
+func (m *managedFake) leaveBackups(project string, in *sqladmin.DatabaseInstance) {
+	const at = "2026-01-05T00:00:00Z"
+	settings := in.Settings
+	if settings == nil {
+		settings = &sqladmin.Settings{}
+	}
+	keep := []*sqladmin.Backup{}
+	for _, b := range m.sqlBackups[project] {
+		if b.Instance == in.Name && b.InstanceDeletionTime == "" {
+			if !settings.RetainBackupsOnDelete {
+				continue
+			}
+			b.InstanceDeletionTime, b.InstanceSettings = at, in
+			for _, run := range m.sqlRuns[project+"/"+in.Name] {
+				if itoa(run.Id) == lastSegment(b.BackupRun) {
+					b.BackupInterval = &sqladmin.Interval{StartTime: run.StartTime, EndTime: run.EndTime}
+				}
+			}
+		}
+		keep = append(keep, b)
+	}
+	if f := settings.FinalBackupConfig; f != nil && f.Enabled {
+		keep = append(keep, &sqladmin.Backup{Name: "projects/" + project + "/backups/final-1", Instance: in.Name, Type: "FINAL", State: sqlBackupSuccessful,
+			BackupInterval: &sqladmin.Interval{StartTime: at, EndTime: at}, ExpiryTime: "2026-02-04T00:00:00Z", InstanceDeletionTime: at, InstanceSettings: in})
+	}
+	m.sqlBackups[project] = keep
+	delete(m.sqlRuns, project+"/"+in.Name)
 }

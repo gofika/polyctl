@@ -62,13 +62,15 @@ restore drill, and delete removes it again.`,
 		sqlInstanceRestoreCmd(rt), sqlInstanceDeleteCmd(rt))
 	backup := &cobra.Command{
 		Use:   "backup",
-		Short: "List the backups of a Cloud SQL instance, and take one",
+		Short: "List, take and delete backups of Cloud SQL instances",
 		Long: help(docSQLBackups,
 			`List the backups of a Cloud SQL instance: when each one was taken,
 whether it was automated or on demand, and whether it succeeded. create
-takes a backup now.`),
+takes a backup now, and delete removes one you took.`,
+			`An instance that keeps its backups after its deletion leaves them in the
+project: list, delete and "sql instance restore" find those too.`),
 	}
-	backup.AddCommand(sqlBackupListCmd(rt), sqlBackupCreateCmd(rt))
+	backup.AddCommand(sqlBackupListCmd(rt), sqlBackupCreateCmd(rt), sqlBackupDeleteCmd(rt))
 	cmd.AddCommand(instance, backup, newSQLDatabaseCmd(rt))
 	addProjectFlag(rt, cmd)
 	return cmd
@@ -312,54 +314,4 @@ func switchWord(b bool) string {
 		return "on"
 	}
 	return "off"
-}
-
-func sqlBackupListCmd(rt *app.Runtime) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "list <instance>",
-		Short: "List the backups of a Cloud SQL instance, newest first",
-		Long: help(docSQLBackups,
-			`List the backups of a Cloud SQL instance, newest first: when each one
-started, whether it was automated or on demand, its status, its size and
-where it is stored. A backup that FAILED says why.`,
-			`EXPIRES is the day Cloud SQL deletes the backup. Without one, an
-automated backup goes when newer ones take its place, and an on-demand
-backup stays until you delete it.`,
-			sqlArgHelp,
-			readLiveHelp),
-		Example: `  polyctl gcp sql backup list db-1
-
-  # as JSON, for a check that the last backup succeeded
-  polyctl gcp sql backup list db-1 -o json`,
-		Args: app.ArgsOrInteractive(rt, 1, nil),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := cmd.Context()
-			l, err := sqlArg(ctx, rt, args, "Cloud SQL instance", nil)
-			if err != nil {
-				return err
-			}
-			backups, err := l.c.sqlBackups(ctx, rt, l.profile, l.name())
-			if err != nil {
-				return err
-			}
-			l.noteVault(rt)
-			title := fmt.Sprintf("%s of Cloud SQL instance %s %s", output.CountOrNo(len(backups), "backup", "backups", "backups"), l.name(), l.target().Via())
-			return rt.RenderTitled(title, backups, func() output.Grid { return sqlBackupGrid(backups) })
-		},
-	}
-	return cmd
-}
-
-// sqlBackupGrid is the table of sql backup list.
-func sqlBackupGrid(rows []sqlBackupView) output.Grid {
-	g := output.Grid{Headers: []string{"ID", "TYPE", "STATUS", "STARTED", "SIZE", "EXPIRES", "LOCATION", "NOTE"}, Empty: "no backups",
-		Optional: []string{"LOCATION", "NOTE"}}
-	for _, v := range rows {
-		note := v.Description
-		if v.Error != "" {
-			note = v.Error
-		}
-		g.Rows = append(g.Rows, []string{v.ID, v.Type, v.Status, dash(v.StartTime), dash(storedSize(v.SizeBytes)), dash(v.ExpiryTime), dash(v.Location), dash(note)})
-	}
-	return g
 }
