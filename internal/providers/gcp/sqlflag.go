@@ -311,17 +311,26 @@ func (u sqlUnit) parse(s string) (n int64, ok bool) {
 var sqlUnitNouns = map[string]string{"s": "seconds", "ms": "milliseconds", "B": "bytes", "KB": "KB", "8KB": "blocks of 8KB", "MB": "MB"}
 
 // between names the whole numbers of the unit around a time or a size that
-// is none, "1s or 2s" for 1500ms, as values that can be typed: "" for a
-// value that is one, or neither.
-func (u sqlUnit) between(s string) string {
-	n, rest, ok := u.amount(s)
-	if !ok || !rest || n < 0 || strings.HasPrefix(strings.TrimSpace(s), "-") {
+// is none, "1s or 2s" for 1500ms, as values that can be typed: those of the
+// two that takes holds, and never 0, which as a rule stands for off. "" for
+// a number alone, which is one of the unit, for a value that is a whole
+// number of it or neither a time nor a size, and when takes holds neither.
+func (u sqlUnit) between(s string, takes func(n int64) bool) string {
+	s = strings.TrimSpace(s)
+	if _, plain := sqlFloat(s); plain {
 		return ""
 	}
-	if n == 0 {
-		return u.typed(1)
+	n, rest, ok := u.amount(s)
+	if !ok || !rest || n < 0 || strings.HasPrefix(s, "-") {
+		return ""
 	}
-	return u.typed(n) + " or " + u.typed(n+1)
+	var words []string
+	for _, m := range []int64{n, n + 1} {
+		if m > 0 && takes(m) {
+			words = append(words, u.typed(m))
+		}
+	}
+	return strings.Join(words, " or ")
 }
 
 // typed writes n of the unit as a value to type: "600s", and for blocks
@@ -530,8 +539,15 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool) (*sqladmin.D
 		}
 	}
 	// A time or a size that the flag cannot hold: the rounding is not
-	// polyctl's to choose.
-	if around := unit.between(strings.TrimSpace(value)); around != "" && of[0].Type == sqlFlagInt {
+	// polyctl's to choose. The numbers around it are named when the flag
+	// takes them.
+	holds := func(n int64) bool {
+		return slices.ContainsFunc(of, func(f *sqladmin.Flag) bool {
+			_, ok := sqlFlagValue(f, strconv.FormatInt(n, 10), unit)
+			return ok
+		})
+	}
+	if around := unit.between(value, holds); around != "" && of[0].Type == sqlFlagInt {
 		return nil, app.UsageErrf("%s: %s=%s: the flag takes a whole number of %s, which %s is not: %s", arg, name, value, sqlUnitNouns[unit.word], strings.TrimSpace(value), around)
 	}
 	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takes(name)+d.also(name, 0))

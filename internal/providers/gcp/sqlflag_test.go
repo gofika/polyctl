@@ -1005,7 +1005,16 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 		// A time the flag cannot hold: the rounding is the caller's.
 		{[]string{"db-1", "wait_timeout=500ms"}, "usage", "wait_timeout=500ms: the flag takes a whole number of seconds, which 500ms is not: 1s"},
 		{[]string{"db-1", "wait_timeout=1500ms"}, "usage", "the flag takes a whole number of seconds, which 1500ms is not: 1s or 2s"},
-		{[]string{"db-ms", "max server memory (mb)=1.5MB"}, "usage", "the flag takes a whole number of MB, which 1.5MB is not: 1MB or 2MB"},
+		{[]string{"db-ms", "max server memory (mb)=1000.5MB"}, "usage", "the flag takes a whole number of MB, which 1000.5MB is not: 1000MB or 1001MB"},
+		// The numbers around a value are named when the flag takes them:
+		// one of the two, or what the flag takes.
+		{[]string{"db-ms", "max server memory (mb)=999.5MB"}, "usage", "the flag takes a whole number of MB, which 999.5MB is not: 1000MB"},
+		{[]string{"db-ms", "max server memory (mb)=1.5MB"}, "usage", "max server memory (mb)=1.5MB: the flag takes 1000 to 2147483647MB"},
+		{[]string{"db-2", "work_mem=63.5KB"}, "usage", "the flag takes a whole number of KB, which 63.5KB is not: 64KB"},
+		{[]string{"db-2", "work_mem=1B"}, "usage", "work_mem=1B: the flag takes 64 to 2147483647KB"},
+		// A number alone is one of the unit, not of bytes.
+		{[]string{"db-2", "shared_buffers=1"}, "usage", "shared_buffers=1: the flag takes 16 to 1073741823 x 8KB"},
+		{[]string{"db-2", "work_mem=1.5"}, "usage", "work_mem=1.5: the flag takes 64 to 2147483647KB"},
 		{[]string{"db-1", "innodb_buffer_pool_size=5XB"}, "usage", "the flag takes 5242880B or more, or a size such as 512MB or 5GB"},
 		{[]string{"db-1", "innodb_buffer_pool_size=1MB"}, "usage", "the flag takes 5242880B or more"},
 		{[]string{"db-1", "general_log=maybe"}, "usage", "on or off"},
@@ -1350,8 +1359,11 @@ func TestSQLUnitWordsCanBeTyped(t *testing.T) {
 		{unitKB, "1.7GB", "1782579KB or 1782580KB"},
 		{unitMB, "1.5MB", "1MB or 2MB"},
 		{unitMB, "5GB", ""},
+		// A number alone is one of the unit.
+		{unitPage, "1", ""},
+		{unitKB, "1.5", ""},
 	} {
-		got := c.unit.between(c.in)
+		got := c.unit.between(c.in, func(int64) bool { return true })
 		if got != c.want {
 			t.Errorf("%s around %s = %q, want %q", c.unit.word, c.in, got, c.want)
 		}
@@ -1369,6 +1381,13 @@ func TestSQLUnitWordsCanBeTyped(t *testing.T) {
 			if below, _, _ := c.unit.amount(c.in); n != below+int64(i)+int64(2-len(strings.Split(got, " or "))) {
 				t.Errorf("%s around %s: %q is %d", c.unit.word, c.in, w, n)
 			}
+		}
+	}
+	// Only what the flag takes is named.
+	from64 := func(n int64) bool { return n >= 64 }
+	for in, want := range map[string]string{"1B": "", "63.5KB": "64KB", "64.5KB": "64KB or 65KB", "62.5KB": ""} {
+		if got := unitKB.between(in, from64); got != want {
+			t.Errorf("KB from 64 around %s = %q, want %q", in, got, want)
 		}
 	}
 	for _, u := range []sqlUnit{unitSecond, unitMilli, unitByte, unitKB, unitPage, unitMB} {
