@@ -42,13 +42,19 @@ type layout struct {
 	widths []int
 	// long is how many rows are wider than the terminal.
 	long int
+	// columns is the width of the terminal.
+	columns int
 }
+
+// minBroken is the least room the last cell of a row is broken into: in
+// less, the terminal breaks it as it comes.
+const minBroken = 20
 
 // lay fits g to a terminal of columns: when the table is wider, its widest
 // column gets the space the others leave, so that one long value (the TXT
 // record of a DKIM key) wraps its own row and not every row.
 func (g Grid) lay(columns int) layout {
-	var l layout
+	l := layout{columns: columns}
 	for _, r := range append([][]string{g.Headers}, g.Rows...) {
 		for i, c := range r {
 			if i == len(l.widths) {
@@ -135,11 +141,15 @@ func (l layout) write(w io.Writer, g Grid) error {
 				end = i + 1
 			}
 		}
+		at := 0
 		for i, c := range cells[:end] {
-			b.WriteString(c)
-			if i < end-1 {
-				b.WriteString(strings.Repeat(" ", max(0, l.widths[i]-ansi.StringWidth(c))+gap))
+			if i == end-1 {
+				b.WriteString(l.broken(c, at))
+				break
 			}
+			pad := max(0, l.widths[i]-ansi.StringWidth(c)) + gap
+			b.WriteString(c + strings.Repeat(" ", pad))
+			at += ansi.StringWidth(c) + pad
 		}
 		b.WriteByte('\n')
 	}
@@ -151,6 +161,35 @@ func (l layout) write(w io.Writer, g Grid) error {
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// broken is the last cell of a row, which starts at the column at. One
+// that is longer than the room the terminal has left is broken between its
+// words and goes on under its column, so that a list of values is not cut
+// in the middle of one. A cell without a space, or with colours, stays as
+// it is.
+func (l layout) broken(cell string, at int) string {
+	room := l.columns - at
+	if ansi.StringWidth(cell) <= room || room < minBroken || !strings.Contains(cell, " ") || strings.Contains(cell, "\x1b") {
+		return cell
+	}
+	var b strings.Builder
+	used := 0
+	for i, word := range strings.Split(cell, " ") {
+		w := ansi.StringWidth(word)
+		switch {
+		case i == 0:
+		case used+1+w > room:
+			b.WriteString("\n" + strings.Repeat(" ", at))
+			used = 0
+		default:
+			b.WriteByte(' ')
+			used++
+		}
+		b.WriteString(word)
+		used += w
+	}
+	return b.String()
 }
 
 // leftOut is the note about the columns a narrow terminal left out.

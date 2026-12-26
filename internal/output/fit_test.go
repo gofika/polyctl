@@ -95,3 +95,45 @@ func TestFitCountsWideCharacters(t *testing.T) {
 		t.Errorf("table:\n%s", out)
 	}
 }
+
+// The last cell of a row that is longer than the terminal has room for is
+// broken between its words and goes on under its column: a list of values
+// is not cut in the middle of one.
+func TestLastCellBreaksBetweenWords(t *testing.T) {
+	g := Grid{Headers: []string{"NAME", "VALUE", "TAKES"}, Rows: [][]string{
+		{"sql_mode", "default", "one or more of ALLOW_INVALID_DATES, ANSI_QUOTES, ERROR_FOR_DIVISION_BY_ZERO, HIGH_NOT_PRECEDENCE"},
+		{"wait_timeout", "600s", "1 to 31536000s"},
+	}}
+	out, _ := screen(t, 60, g)
+	want := "NAME          VALUE    TAKES\n" +
+		"sql_mode      default  one or more of ALLOW_INVALID_DATES,\n" +
+		"                       ANSI_QUOTES,\n" +
+		"                       ERROR_FOR_DIVISION_BY_ZERO,\n" +
+		"                       HIGH_NOT_PRECEDENCE\n" +
+		"wait_timeout  600s     1 to 31536000s\n"
+	if out != want {
+		t.Errorf("broken:\n%s", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if len(line) > 60 {
+			t.Errorf("%q is %d wide", line, len(line))
+		}
+	}
+	// Wide enough, in a file, without a space, or with too little room,
+	// the cell is as it is.
+	whole := g.Rows[0][2]
+	if out, _ = screen(t, 200, g); !strings.Contains(out, whole) {
+		t.Errorf("wide:\n%s", out)
+	}
+	var b, errb strings.Builder
+	if err := Render(&b, &errb, Table, "flags", nil, func() Grid { return g }); err != nil || !strings.Contains(b.String(), whole) {
+		t.Errorf("a file: %v\n%s", err, b.String())
+	}
+	if out, _ = screen(t, 30, g); !strings.Contains(out, whole) {
+		t.Errorf("little room:\n%s", out)
+	}
+	key := strings.Repeat("k", 80)
+	if out, _ = screen(t, 60, Grid{Headers: []string{"NAME", "VALUE"}, Rows: [][]string{{"a", key}}}); !strings.Contains(out, key) {
+		t.Errorf("no space:\n%s", out)
+	}
+}
