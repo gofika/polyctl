@@ -305,7 +305,7 @@
  "f194e16a604a": "EIP",
  "61d2afe23499": "Cơ sở dữ liệu",
  "14723897eca7": "RDS",
- "8a304635dafe": "Cloud SQL (xem, bản sao lưu, bảo vệ, diễn tập khôi phục), Redis (xem)",
+ "cf54df2b825e": "Cloud SQL (instance, bản sao lưu, khôi phục, cơ sở dữ liệu, người dùng, kích thước ổ đĩa), Redis (xem)",
  "22c14c3a76fc": "Kiểm tra bản sao lưu",
  "24d692334161": "ổ đĩa và instance Cloud SQL",
  "5543b4d35c31": "CDN",

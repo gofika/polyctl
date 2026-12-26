@@ -224,7 +224,7 @@
  "257a17f27044": "`list` 读取 profile 默认地域的本地资源清单（`--region <r>` 或 `all`），`--refresh` 重新向 AWS 读取，`--offline` 仅读取清单；过滤条件包括 `--state`（RDS 原始状态：`available`、`stopped`、`creating` 等）、`--class`、`--name`（glob 模式）。",
  "49ff88f18d6f": "`get` 实时读取实例；带 `--offline` 时显示清单中的副本。",
  "ab4e597cfdc4": "**create `<id>`**",
- "d4358a39be68": "必填：`--size <GB>`、`--az`（请选择使用该数据库的实例所在的可用区：跨可用区流量会产生费用），以及通过 `--password-stdin` 或 `--password-env <VAR>` 传入的主密码（至少 8 个字符；绝不作为命令行参数传入，也绝不打印或保存）。",
+ "f41decff4b30": "必填：`--size <GB>`、`--az`（请使用访问该数据库的实例所在的可用区：跨可用区流量会计费），以及通过 `--password-file <path>`（只有一行的文件）、`--password-stdin` 或 `--password-env <VAR>` 传入的主密码（至少 8 个字符；绝不作为参数传入，也绝不打印或存储）。",
  "e437eb795ff5": "标识符：以字母开头，仅限 ASCII 字母、数字和连字符，最长 63 个字符。",
  "5cdf4673421d": "版本：取 `--engine-version`，否则取 `latest`（默认），即 `--major`（默认 `8.4` 或 `defaults.aws.rds.default_major`）下逐段数值比较后的最新版本；同一版本的普通版本号优先于 `-rds.<date>` 构建版本。MySQL 5.7 和 8.0 已超出 RDS 的标准支持期：会有提示说明这一点，因为 AWS 会按 vCPU 小时对它们收取扩展支持（Extended Support）费用。",
  "6eaba4a336fe": "地域：优先取 `--region`，其次取 `defaults.aws.region`，否则取 `--az` 所属的地域（`eu-west-1a` 属于 `eu-west-1`）；不会使用登录地域。均未指定时，在终端里会从已启用的地域中询问（已预选该 profile 大多数数据库所在的地域），非交互流程返回退出码 2。",

@@ -305,7 +305,7 @@
  "f194e16a604a": "EIP",
  "61d2afe23499": "Bases de données",
  "14723897eca7": "RDS",
- "8a304635dafe": "Cloud SQL (affichage, sauvegardes, protection, exercice de restauration), Redis (affichage)",
+ "cf54df2b825e": "Cloud SQL (instances, sauvegardes, restauration, bases de données, utilisateurs, taille du disque), Redis (affichage)",
  "22c14c3a76fc": "Vérification des sauvegardes",
  "24d692334161": "disques et instances Cloud SQL",
  "5543b4d35c31": "CDN",

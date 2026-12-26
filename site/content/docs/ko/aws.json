@@ -224,7 +224,7 @@
  "257a17f27044": "`list`는 리소스 목록에서 프로필 리전(`--region <r>` 또는 `all`)의 DB 인스턴스를 조회하며, `--refresh`는 AWS에 다시 묻고 `--offline`은 리소스 목록만 읽습니다. 필터는 `--state`(RDS 상태 그대로: `available`, `stopped`, `creating`, ...), `--class`, `--name`(glob)입니다.",
  "49ff88f18d6f": "`get`은 인스턴스를 플랫폼에서 직접 조회하며, `--offline`에서는 리소스 목록의 사본을 보여 줍니다.",
  "ab4e597cfdc4": "**create `<id>`**",
- "d4358a39be68": "필수: `--size <GB>`, `--az`(교차 영역 트래픽은 과금되므로 데이터베이스를 쓰는 인스턴스의 영역 사용), 마스터 비밀번호는 `--password-stdin` 또는 `--password-env <VAR>`(8자 이상. 인자로 받지 않으며 절대 출력하거나 저장하지 않음).",
+ "f41decff4b30": "필수 항목은 `--size <GB>`, `--az`(교차 영역 트래픽은 과금되므로 데이터베이스를 쓰는 인스턴스의 영역 사용), 그리고 다음 옵션으로 제공하는 마스터 비밀번호입니다. `--password-file <path>`(한 줄짜리 파일), `--password-stdin` 또는 `--password-env <VAR>`를 사용할 수 있습니다. 비밀번호는 최소 8 자이며 인자로 받거나 출력하거나 저장하지 않습니다.",
  "e437eb795ff5": "식별자: 문자로 시작하며 ASCII 영문자, 숫자, 하이픈으로 최대 63자.",
  "5cdf4673421d": "버전: `--engine-version`, 또는 `latest`(기본값) = `--major`(기본값 `8.4` 또는 `defaults.aws.rds.default_major`)의 숫자별 비교 최신 버전. 같은 버전이면 일반 버전이 `-rds.<date>` 빌드보다 우선합니다. MySQL 5.7과 8.0은 RDS의 표준 지원 기간이 지났습니다. AWS가 이 버전의 연장 지원(Extended Support)을 vCPU 시간 단위로 과금하므로 이를 안내 메시지로 알려 줍니다.",
  "6eaba4a336fe": "리전: `--region`, 없으면 `defaults.aws.region`, 그것도 없으면 `--az`의 리전(`eu-west-1a`는 `eu-west-1`). 로그인의 리전은 쓰지 않습니다. 아무것도 없으면 터미널에서는 활성화된 리전 중에서 묻고(프로필의 데이터베이스가 가장 많이 있는 리전이 미리 선택됨), 비대화형 모드에서는 종료 코드 2입니다.",

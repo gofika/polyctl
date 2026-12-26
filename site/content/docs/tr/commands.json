@@ -305,7 +305,7 @@
  "f194e16a604a": "EIP",
  "61d2afe23499": "Veritabanları",
  "14723897eca7": "RDS",
- "8a304635dafe": "Cloud SQL (görüntüleme, yedekler, koruma, geri yükleme tatbikatı), Redis (görüntüleme)",
+ "cf54df2b825e": "Cloud SQL (sunucular, yedekler, geri yükleme, veritabanları, kullanıcılar, disk boyutu), Redis (görüntüleme)",
  "22c14c3a76fc": "Yedek denetimi",
  "24d692334161": "diskler ve Cloud SQL sunucuları",
  "5543b4d35c31": "CDN",

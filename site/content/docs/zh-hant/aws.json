@@ -224,7 +224,7 @@
  "257a17f27044": "`list` 會讀取 profile 所在地區的本機資源清單（`--region <r>` 或 `all`），`--refresh` 會重新讀取 AWS，`--offline` 只讀取本機資源清單；篩選條件包含 `--state`（RDS 原始狀態：`available`、`stopped`、`creating` 等）、`--class`、`--name`（glob）。",
  "49ff88f18d6f": "`get` 會直接向 AWS 查詢執行個體；加上 `--offline` 時會顯示本機資源清單中的副本。",
  "ab4e597cfdc4": "**create `<id>`**",
- "d4358a39be68": "必填：`--size <GB>`、`--az`（請使用存取該資料庫的執行個體所在的可用區域：跨可用區域流量會產生費用），以及透過 `--password-stdin` 或 `--password-env <VAR>` 傳入的主密碼（至少 8 個字元；絕不以引數傳入，絕不印出或儲存）。",
+ "f41decff4b30": "必填：`--size <GB>`、`--az`（請使用存取該資料庫的執行個體所在的可用區域：跨可用區域流量會產生費用），以及透過 `--password-file <path>`（內容僅有一行的檔案）、`--password-stdin` 或 `--password-env <VAR>` 傳入的主密碼（至少 8 個字元；絕不以引數傳入，絕不印出或儲存）。",
  "e437eb795ff5": "識別碼：以字母開頭，僅含 ASCII 字母、數字與連字號，最長 63 個字元。",
  "5cdf4673421d": "版本：使用 `--engine-version`，或預設的 `latest`（即 `--major` 中最新的版本，預設為 `8.4` 或 `defaults.aws.rds.default_major`，逐段數字比較；相同版本下，純版本號優先於 `-rds.<date>` 組建）。MySQL 5.7 與 8.0 已超過 RDS 的標準支援期：會有提示說明，因為 AWS 會依 vCPU 小時收取它們的延伸支援（Extended Support）費用。",
  "6eaba4a336fe": "地區：依序取自 `--region`、`defaults.aws.region`、`--az` 所屬的地區（`eu-west-1a` 屬於 `eu-west-1`）；不會使用登入設定的地區。若都未設定，在終端機裡會從已啟用的地區中詢問（預先選取該 profile 中資料庫數量最多的地區），在非互動流程中則以結束代碼 2 結束。",

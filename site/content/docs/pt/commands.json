@@ -305,7 +305,7 @@
  "f194e16a604a": "EIP",
  "61d2afe23499": "Bancos de dados",
  "14723897eca7": "RDS",
- "8a304635dafe": "Cloud SQL (visualização, backups, proteção, teste de restauração), Redis (visualização)",
+ "cf54df2b825e": "Cloud SQL (instâncias, backups, restauração, bancos de dados, usuários, tamanho do disco), Redis (visualização)",
  "22c14c3a76fc": "Verificação de backups",
  "24d692334161": "discos e instâncias do Cloud SQL",
  "5543b4d35c31": "CDN",

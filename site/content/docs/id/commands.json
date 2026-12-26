@@ -305,7 +305,7 @@
  "f194e16a604a": "EIP",
  "61d2afe23499": "Basis data",
  "14723897eca7": "RDS",
- "8a304635dafe": "Cloud SQL (lihat, backup, proteksi, latihan pemulihan), Redis (lihat)",
+ "cf54df2b825e": "Cloud SQL (instance, backup, pemulihan, basis data, pengguna, ukuran disk), Redis (lihat)",
  "22c14c3a76fc": "Pemeriksaan backup",
  "24d692334161": "disk dan instance Cloud SQL",
  "5543b4d35c31": "CDN",
