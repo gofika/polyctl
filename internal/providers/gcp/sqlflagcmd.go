@@ -983,7 +983,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			}
 			sent = true
 			var err error
-			as, err = l.patchFlags(ctx, defs, differ, wait, timeout)
+			as, err = l.patchFlags(ctx, defs, differ, primary, theirs, wait, timeout)
 			return withAttrs(as, attrs), l.startFirst(err)
 		}
 	}
@@ -1055,7 +1055,12 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 // read again, has not as it had them when it was shown: "" when it has
 // them all so.
 func (l *locatedSQL) flagMoved(in *sqladmin.DatabaseInstance, names []string) string {
-	shown, now := sqlFlagsSet(l.inst), sqlFlagsSet(in)
+	return flagDiffers(sqlFlagsSet(l.inst), sqlFlagsSet(in), names)
+}
+
+// flagDiffers names the first of the flags called names that is not set in
+// now as it was in shown: "" when all of them are.
+func flagDiffers(shown, now map[string]string, names []string) string {
 	for _, name := range names {
 		a, was := shown[name]
 		if b, is := now[name]; was != is || a != b {
@@ -1065,12 +1070,30 @@ func (l *locatedSQL) flagMoved(in *sqladmin.DatabaseInstance, names []string) st
 	return ""
 }
 
+// primaryMoved names the first of the flags called names that the primary
+// of a read replica has not as it had them when the replica was shown:
+// theirs are the flags it had, which the values of the replica were held
+// against. "" when it has them all so, for flags a replica does not get
+// from it, and without a primary that could be read ("").
+func (l *locatedSQL) primaryMoved(ctx context.Context, primary string, theirs map[string]string, names []string) (string, error) {
+	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !slices.Contains(sqlReplicaFlags, name) })
+	if primary == "" || len(names) == 0 {
+		return "", nil
+	}
+	p, err := l.c.sqlInstance(ctx, primary)
+	if err != nil {
+		return "", fmt.Errorf("%s, the primary of the read replica %s, could not be read again, and nothing was changed: %w", primary, l.name(), err)
+	}
+	return flagDiffers(theirs, sqlFlagsSet(p), names), nil
+}
+
 // patchFlags changes flags of the instance. Cloud SQL replaces the whole
 // list of them: it is read again first, and what is set by then and is not
 // changed here is sent as it is. A flag that was changed since it was shown
 // is left alone, and so is one that holds memory when the instance got
-// another size since.
-func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, wait bool, timeout time.Duration) (platform.Change, error) {
+// another size since, and one of a read replica whose primary, which had
+// theirs when the replica was shown, has another value of it by now.
+func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, primary string, theirs map[string]string, wait bool, timeout time.Duration) (platform.Change, error) {
 	in, err := l.unchanged(ctx)
 	if err != nil {
 		return platform.Change{}, err
@@ -1089,6 +1112,13 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 	}
 	if name := l.flagMoved(in, names); name != "" {
 		return platform.Change{}, l.meanwhile("got another value of the database flag " + name)
+	}
+	// What a read replica takes was held against the flags of its primary.
+	switch name, err := l.primaryMoved(ctx, primary, theirs, names); {
+	case err != nil:
+		return platform.Change{}, err
+	case name != "":
+		return platform.Change{}, fmt.Errorf("%s, the primary of the read replica %s, got another value of the database flag %s meanwhile: nothing was changed; run the command again", primary, l.name(), name)
 	}
 	var list []*sqladmin.DatabaseFlags
 	settings := &sqladmin.Settings{ForceSendFields: []string{"DatabaseFlags"}}

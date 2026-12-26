@@ -1378,3 +1378,61 @@ func TestSQLMemoryAsk(t *testing.T) {
 		t.Error("a memory that is not known is held against")
 	}
 }
+
+// What a read replica takes is held against the flags of its primary: one
+// of them that got another value since the replica was shown is not sent.
+func TestSQLFlagReplicaMeanwhile(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-replica", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2"})
+	// The second read of the primary is the one right before the patch.
+	primary := func(then string) {
+		reads := 0
+		h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}}
+		h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+			if r.method == "GET" && r.path == "instances/db-2" {
+				if reads++; reads == 2 {
+					h.gce.state().sqlInstances["proj/db-2"].Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: then}, {Name: "log_statement", Value: "ddl"}}
+				}
+			}
+			return nil
+		}
+	}
+	set := func(spec string) error { return h.run("sql", "flag", "set", "db-2-replica", spec, "--yes") }
+	sent := len(h.sqlSent())
+	primary("600")
+	if err := set("max_connections=550"); exitClass(err) != "general" || len(h.sqlSent()) != sent ||
+		!strings.Contains(err.Error(), "db-2, the primary of the read replica db-2-replica, got another value of the database flag max_connections meanwhile: nothing was changed; run the command again") {
+		t.Errorf("the primary got another value = %v, sent %q", err, h.sqlSent()[sent:])
+	}
+	// Run again, the value is held against what the primary has by now.
+	h.gce.state().refuse = nil
+	if err := set("max_connections=550"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "max_connections=550 is below the 600 of db-2") {
+		t.Errorf("run again = %v", err)
+	}
+	// Another flag of the primary is none the value was held against.
+	primary("500")
+	if err := set("max_connections=550"); err != nil || len(h.sqlSent()) != sent+1 {
+		t.Errorf("another flag of the primary = %v, sent %q", err, h.sqlSent()[sent:])
+	}
+	// A flag the replica does not get from its primary is sent whatever
+	// that has.
+	primary("900")
+	if err := set("idle_in_transaction_session_timeout=5m"); err != nil || len(h.sqlSent()) != sent+2 {
+		t.Errorf("a flag of its own = %v, sent %q", err, h.sqlSent()[sent:])
+	}
+	// A primary that cannot be read again leaves the replica as it is.
+	reads := 0
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}}
+	h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+		if r.method == "GET" && r.path == "instances/db-2" {
+			if reads++; reads == 2 {
+				return &fakeErr{code: 503, message: "try again"}
+			}
+		}
+		return nil
+	}
+	if err := set("max_connections=700"); err == nil || len(h.sqlSent()) != sent+2 || !strings.Contains(err.Error(), "db-2, the primary of the read replica db-2-replica, could not be read again, and nothing was changed") {
+		t.Errorf("a primary that cannot be read again = %v, sent %q", err, h.sqlSent()[sent:])
+	}
+}
