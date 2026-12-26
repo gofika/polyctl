@@ -76,6 +76,21 @@ func TestSQLFlagList(t *testing.T) {
 	if err := h.run("sql", "flag", "list", "nope"); exitClass(err) != "notfound" {
 		t.Errorf("unknown = %v", err)
 	}
+	// RESTART is about an instance that runs: a stopped one says so, to
+	// people and to a script.
+	const stopped = "note: Cloud SQL instance db-2 is stopped: a change of a flag restarts nothing now, whatever RESTART says, and the instance has it from its next start"
+	if got = list("db-2", "max_connections"); got[0].Stopped || !got[0].RequiresRestart || strings.Contains(h.stderr.String(), stopped) || strings.Contains(h.stdout.String(), `"stopped"`) {
+		t.Errorf("a running instance = %+v\n%s", got, h.stderr.String())
+	}
+	h.sqlOf("db-2").Settings.ActivationPolicy = sqlStopped
+	if got = list("db-2", "max_connections"); !got[0].Stopped || !got[0].RequiresRestart || !strings.Contains(h.stderr.String(), stopped) || !strings.Contains(h.stdout.String(), `"stopped": true`) {
+		t.Errorf("a stopped instance = %+v\n%s", got, h.stderr.String())
+	}
+	// Flags that take no restart need no such note.
+	if list("db-2", "idle_in_transaction"); strings.Contains(h.stderr.String(), "is stopped") {
+		t.Errorf("a stopped instance, no flag that restarts: %s", h.stderr.String())
+	}
+	h.sqlOf("db-2").Settings.ActivationPolicy = ""
 	h.gce.state().noFlags = true
 	if err := h.run("sql", "flag", "list", "db-1"); exitClass(err) != "general" || !strings.Contains(err.Error(), "the flags of MYSQL_8_4 could not be read") {
 		t.Errorf("refused = %v", err)
@@ -1609,5 +1624,29 @@ func TestSQLFlagReplicaKeeps(t *testing.T) {
 	// Set to another value, the primary has one still.
 	if err := h.runDry("sql", "flag", "set", "db-2", "max_parallel_workers=4"); err != nil || strings.Contains(h.stderr.String(), "of its own, and") || h.report().Changes[0].Attrs["replicas_own_value"] != "" {
 		t.Errorf("another value on the primary = %v\n%s", err, h.stderr.String())
+	}
+}
+
+// A stopped instance restarts for no flag: the list to choose from does
+// not say that it does.
+func TestSQLFlagAsksStopped(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	offered := func() string {
+		t.Helper()
+		p := h.interactive("max_connections", "300")
+		h.rt.Stdin = strings.NewReader("y\n")
+		if err := h.run("sql", "flag", "set", "db-2"); err != nil {
+			t.Fatal(err)
+		}
+		p.Done()
+		h.sqlOf("db-2").Settings.DatabaseFlags = nil
+		return prompttest.Labels(p.Asked[0].Options)
+	}
+	if l := offered(); !strings.Contains(l, "max_connections  default  restarts the instance") {
+		t.Errorf("a running instance: %s", l)
+	}
+	h.sqlOf("db-2").Settings.ActivationPolicy = sqlStopped
+	if l := offered(); strings.Contains(l, "restarts the instance") || !strings.Contains(l, "max_connections  default") {
+		t.Errorf("a stopped instance: %s", l)
 	}
 }

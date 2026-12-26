@@ -70,12 +70,15 @@ type sqlFlagView struct {
 	MemoryTooSmall  bool     `json:"memory_too_small,omitempty" yaml:"memory_too_small,omitempty"`
 	AllowedValues   []string `json:"allowed_values,omitempty" yaml:"allowed_values,omitempty"`
 	RequiresRestart bool     `json:"requires_restart" yaml:"requires_restart"`
+	// Stopped says that the instance is stopped: a change of the flag then
+	// restarts nothing, whatever RequiresRestart says.
+	Stopped bool `json:"stopped,omitempty" yaml:"stopped,omitempty"`
 }
 
 // flagView is one flag of the instance; set are the flags set on it, and gb
 // is the memory it has.
 func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]string, gb float64) sqlFlagView {
-	v := sqlFlagView{Name: name, Instance: l.name(), Profile: l.profile, Project: l.c.project, RequiresRestart: defs.restarts(name)}
+	v := sqlFlagView{Name: name, Instance: l.name(), Profile: l.profile, Project: l.c.project, RequiresRestart: defs.restarts(name), Stopped: l.view().Stopped}
 	if value, ok := set[name]; ok {
 		value = openFlag(name, value)
 		v.Value = &value
@@ -215,6 +218,10 @@ instance, and TAKES what the flag can be set to.`,
 			}
 			if len(rows) == 0 && text == "" && !all {
 				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
+			}
+			// RESTART is about an instance that runs.
+			if l.view().Stopped && slices.ContainsFunc(rows, func(v sqlFlagView) bool { return v.RequiresRestart }) {
+				rt.Infof("note: Cloud SQL instance %s is stopped: a change of a flag restarts nothing now, whatever RESTART says, and the instance has it from its next start", l.name())
 			}
 			// What "default" stands for is in the database, not in Cloud SQL.
 			var unset []string
@@ -601,14 +608,14 @@ off; the command says so before it asks.`,
 // flagLabel is a flag in a list to choose from. theirs are the flags set on
 // the primary of a read replica: a value the replica gets is beside its own.
 // mark, when there is one, says why the flag cannot be set, where another
-// flag says whether it restarts the instance.
+// flag says whether it restarts the instance, which a stopped one does not.
 func (l *locatedSQL) flagLabel(defs *sqlFlagDefs, name string, set, theirs map[string]string, mark string) string {
 	value, own := sqlDefault, (*string)(nil)
 	if v, ok := set[name]; ok {
 		value, own = defs.words(name, v), &v
 	}
 	value = withPrimary(defs, name, value, own, theirs)
-	if mark == "" && defs.restarts(name) {
+	if mark == "" && defs.restarts(name) && !l.view().Stopped {
 		mark = "restarts the instance"
 	}
 	return prompt.Cells(name, value, mark)
