@@ -803,6 +803,7 @@ func TestDocsListConfirmingCommands(t *testing.T) {
 		{"gcp sql instance update", "GCP", "`sql instance update`"},
 		{"gcp sql instance restore", "GCP", "`sql instance restore`"},
 		{"gcp sql instance delete", "GCP", "`sql instance delete`"},
+		{"gcp sql backup create", "GCP", "`sql backup create`"},
 	} {
 		if find(root, c.path) == nil {
 			t.Errorf("confirming command %q does not exist", c.path)

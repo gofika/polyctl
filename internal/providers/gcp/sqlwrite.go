@@ -108,7 +108,7 @@ func (c *client) takeSQLBackup(ctx context.Context, instance, description string
 			// The backup was requested; its run only cannot be read.
 			return &sqladmin.BackupRun{Id: op.BackupContext.BackupId, Instance: instance}, nil
 		}
-	} else if run = c.sqlBackupSince(ctx, instance, op.InsertTime); run == nil {
+	} else if run = c.sqlBackupSince(ctx, instance, description, op.InsertTime); run == nil {
 		return nil, nil
 	}
 	if wait && run.Status == sqlBackupFailed {
@@ -118,9 +118,10 @@ func (c *client) takeSQLBackup(ctx context.Context, instance, description string
 }
 
 // sqlBackupSince finds the on-demand backup of an instance requested at
-// since (the time of its operation), for an operation that does not name
-// its backup: the newest one not older than that, nil when there is none.
-func (c *client) sqlBackupSince(ctx context.Context, instance, since string) *sqladmin.BackupRun {
+// since (the time of its operation) with that description, for an operation
+// that does not name its backup. nil when there is none, and when there are
+// several: someone else took one too, and nothing says which is which.
+func (c *client) sqlBackupSince(ctx context.Context, instance, description, since string) *sqladmin.BackupRun {
 	at := parseAPITime(since)
 	if at.IsZero() {
 		return nil
@@ -129,21 +130,21 @@ func (c *client) sqlBackupSince(ctx context.Context, instance, since string) *sq
 	if err != nil {
 		return nil
 	}
-	var newest *sqladmin.BackupRun
-	var newestAt time.Time
+	var found *sqladmin.BackupRun
 	for _, r := range runs {
 		t := parseAPITime(r.EnqueuedTime)
 		if t.IsZero() {
 			t = parseAPITime(r.StartTime)
 		}
-		if r.Type != sqlBackupOnDemand || t.Before(at.Add(-time.Minute)) {
+		if r.Type != sqlBackupOnDemand || r.Description != description || t.Before(at.Add(-time.Minute)) {
 			continue
 		}
-		if newest == nil || t.After(newestAt) {
-			newest, newestAt = r, t
+		if found != nil {
+			return nil
 		}
+		found = r
 	}
-	return newest
+	return found
 }
 
 // ------------------------------------------------------------ update
@@ -580,11 +581,13 @@ backups kept: it stays until you delete it, or until the instance is
 deleted, unless the instance keeps its backups after that.`,
 			`The command waits until the backup has ended and fails when it ended
 FAILED (exit code 1); --no-wait returns once it is requested.`,
-			sqlArgHelp),
+			sqlArgHelp,
+			confirmHelp(`  You confirm the backup.`)),
 		Example: `  polyctl gcp sql backup create db-1
 
-  # say what it is for
-  polyctl gcp sql backup create db-1 --description "before release 2.4"`,
+  # before a release, in a script: say what it is for
+  polyctl gcp sql backup create db-1 --description "before release 2.4" \
+    --yes`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -613,6 +616,15 @@ FAILED (exit code 1); --no-wait returns once it is requested.`,
 				}
 				return ch, err
 			}})
+			if !rt.DryRun() {
+				ok, err := rt.Confirm(ctx, fmt.Sprintf("Take a backup of Cloud SQL instance %s now?", l.label()), false)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return platform.Declinedf("no backup was taken")
+				}
+			}
 			return rt.Ensure(ctx, "gcp.sql.backup.create", l.target(), &plan)
 		},
 	}

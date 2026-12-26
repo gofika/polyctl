@@ -39,6 +39,11 @@ const (
 
 // sqlBackupSettings are the backup settings of a Cloud SQL instance.
 type sqlBackupSettings struct {
+	// Enhanced says the Backup and DR Service takes the backups, by a backup
+	// plan, and keeps them in a backup vault: the other settings of the
+	// automated backups are then those of the plan, which polyctl does not
+	// read.
+	Enhanced bool `json:"enhanced" yaml:"enhanced"`
 	// Enabled says the instance is backed up every day, at StartTime
 	// (UTC, HH:MM, the start of a four-hour window); RetainedBackups is
 	// how many automated backups are kept.
@@ -119,6 +124,7 @@ func sqlInstanceFromAPI(in *sqladmin.DatabaseInstance) sqlInstanceView {
 		v.Backup.FinalBackup, v.Backup.FinalBackupRetentionDays = f.Enabled, f.RetentionDays
 	}
 	if b := s.BackupConfiguration; b != nil {
+		v.Backup.Enhanced = byBackupDR(in)
 		v.Backup.Enabled, v.Backup.StartTime, v.Backup.Location = b.Enabled, b.StartTime, b.Location
 		// MySQL recovers to a point in time from its binary log; the other
 		// engines say it by name.
@@ -315,6 +321,15 @@ func (l *locatedSQL) view() sqlInstanceView {
 	v.Profile, v.Project = l.profile, l.c.project
 	return v
 }
+
+// noteVault says that the enhanced backups of an instance are not among the
+// ones Cloud SQL lists.
+func (l *locatedSQL) noteVault(rt *app.Runtime) {
+	if l.view().Backup.Enhanced {
+		rt.Infof("note: Cloud SQL instance %s has enhanced backups, which the Backup and DR Service keeps in a backup vault: polyctl does not read those", l.name())
+	}
+}
+
 func (l *locatedSQL) reread(ctx context.Context) {
 	if in, err := l.c.sqlInstance(ctx, l.inst.Name); err == nil {
 		l.inst = in

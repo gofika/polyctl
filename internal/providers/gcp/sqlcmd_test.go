@@ -474,7 +474,10 @@ func TestSQLInstanceUpdateAsks(t *testing.T) {
 // id; one that ends FAILED is exit code 1.
 func TestSQLBackupCreate(t *testing.T) {
 	h := sqlHarness(t, app.Flags{})
-	if err := h.run("sql", "backup", "create", "db-1", "--description", "before release 2.4"); err != nil {
+	if err := h.run("sql", "backup", "create", "db-1"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.gce.state().sqlRuns["proj/db-1"]) != 0 {
+		t.Errorf("without --yes = %v", err)
+	}
+	if err := h.run("sql", "backup", "create", "db-1", "--description", "before release 2.4", "--yes"); err != nil {
 		t.Fatal(err)
 	}
 	rep := h.report()
@@ -503,12 +506,12 @@ func TestSQLBackupCreate(t *testing.T) {
 	if runs != 1 {
 		t.Errorf("runs after the dry run = %d", runs)
 	}
-	err := h.run("sql", "backup", "create", "db-1")
+	err := h.run("sql", "backup", "create", "db-1", "--yes")
 	if exitClass(err) != "general" || !strings.Contains(err.Error(), "ended FAILED") || !strings.Contains(err.Error(), "could not be taken") {
 		t.Errorf("failed backup = %v", err)
 	}
 	// Without waiting the backup is requested, whatever becomes of it.
-	if err := h.run("sql", "backup", "create", "db-1", "--no-wait"); err != nil {
+	if err := h.run("sql", "backup", "create", "db-1", "--no-wait", "--yes"); err != nil {
 		t.Errorf("--no-wait = %v", err)
 	}
 	// An operation that does not name its backup: the backup requested
@@ -516,11 +519,18 @@ func TestSQLBackupCreate(t *testing.T) {
 	h.gce.mu.Lock()
 	h.gce.state().backupStatus, h.gce.state().noBackupContext = "", true
 	h.gce.mu.Unlock()
-	if err := h.run("sql", "backup", "create", "db-1"); err != nil {
+	if err := h.run("sql", "backup", "create", "db-1", "--description", "mine", "--yes"); err != nil {
 		t.Fatal(err)
 	}
 	if ch := h.report().Changes; len(ch) != 1 || ch[0].ID == "" || !strings.HasSuffix(ch[0].Detail, "; SUCCESSFUL") {
 		t.Errorf("report = %+v", ch)
+	}
+	// Of two that were requested then nobody can tell which one it is.
+	if err := h.run("sql", "backup", "create", "db-1", "--description", "mine", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if ch := h.report().Changes; len(ch) != 1 || ch[0].ID != "" || strings.Contains(ch[0].Detail, "SUCCESSFUL") {
+		t.Errorf("report of one of two = %+v", ch)
 	}
 }
 
@@ -651,6 +661,47 @@ func TestSQLInstanceRestoreMoment(t *testing.T) {
 	}
 	if h.sqlOf("db-1-picked") == nil {
 		t.Error("the picked backup was not restored")
+	}
+}
+
+// An instance of that name made while the question is open is not restored
+// into.
+func TestSQLInstanceRestoreTakenMeanwhile(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.gce.addSQLRun("db-1", 1700000000001, sqlBackupAutomated, sqlBackupSuccessful, "2025-12-30T18:05:00.000Z")
+	h.interactive()
+	h.rt.Stdin = &meanwhile{change: func() { h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-1-drill"}) }}
+	if err := h.run("sql", "instance", "restore", "db-1", "db-1-drill", "--backup", "latest"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "never overwrites one") {
+		t.Errorf("err = %v", err)
+	}
+	if req, over := h.sqlRestores(); len(req) != 0 || len(over) != 0 {
+		t.Errorf("requests = %q, overwritten %q", req, over)
+	}
+}
+
+// Enhanced backups are taken and kept by the Backup and DR Service: Cloud
+// SQL lists none of them, and they outlive the instance.
+func TestSQLEnhancedBackups(t *testing.T) {
+	h := sqlHarness(t, app.Flags{Output: "table"})
+	h.sqlOf("db-1").Settings.BackupConfiguration = &sqladmin.BackupConfiguration{BackupTier: "ENHANCED"}
+	if err := h.run("sql", "instance", "get", "db-1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"enhanced: taken by the Backup and DR Service", "a backup vault"} {
+		if !strings.Contains(h.stdout.String(), want) {
+			t.Errorf("get lacks %q:\n%s", want, h.stdout.String())
+		}
+	}
+	note := "note: Cloud SQL instance db-1 has enhanced backups"
+	if err := h.run("sql", "backup", "list", "db-1"); err != nil || !strings.Contains(h.stderr.String(), note) {
+		t.Errorf("backup list = %v\n%s", err, h.stderr.String())
+	}
+	if err := h.run("sql", "instance", "restore", "db-1", "--backup", "latest", "--yes"); exitClass(err) != "notfound" || !strings.Contains(h.stderr.String(), note) {
+		t.Errorf("restore = %v\n%s", err, h.stderr.String())
+	}
+	if err := h.runDry("sql", "instance", "delete", "db-1"); err != nil || !strings.Contains(h.stderr.String(), "its enhanced backups stay in their backup vault") ||
+		strings.Contains(h.stderr.String(), "gone for good") {
+		t.Errorf("delete = %v\n%s", err, h.stderr.String())
 	}
 }
 

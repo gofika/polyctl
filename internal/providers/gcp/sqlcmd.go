@@ -135,17 +135,45 @@ in-time recovery, high availability and deletion protection.`,
 
 // sqlInstanceGrid is the table of sql instance list.
 func sqlInstanceGrid(rows []sqlInstanceView, said []string) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, "VERSION", "STATE", "PRIVATE_IP", "BACKUP", "PITR", "HA", "PROTECTED", "PUBLIC_IP", "TIER"},
+	g := output.Grid{Headers: []string{"NAME", headerProject, headerRegion, "VERSION", "STATE", "PRIVATE_IP", "BACKUP", "STORED", "PITR", "HA", "PROTECTED", "ON-DELETE", "PUBLIC_IP", "TIER"},
 		Empty: "no Cloud SQL instances", Context: []string{headerProject, headerRegion}, Said: said, Optional: []string{"VERSION", "PUBLIC_IP", "TIER"}}
 	for _, v := range rows {
 		g.Rows = append(g.Rows, []string{v.Name, v.Project, v.Region, v.DatabaseVersion, v.State, dash(strings.Join(v.PrivateIPs, ",")),
-			v.Backup.daily(), v.Backup.pitr(), yesNo(v.HighAvailability), yesNo(v.DeletionProtection), dash(strings.Join(v.PublicIPs, ",")), v.Tier})
+			v.Backup.daily(), v.Backup.stored(), v.Backup.pitr(), yesNo(v.HighAvailability), yesNo(v.DeletionProtection), v.Backup.onDelete(), dash(strings.Join(v.PublicIPs, ",")), v.Tier})
 	}
 	return g
 }
 
+// stored says where the backups are in a cell: "us", "default" for the
+// multi-region closest to the instance.
+func (b sqlBackupSettings) stored() string {
+	switch {
+	case b.Enhanced:
+		return "vault"
+	case b.Location == "":
+		return "default"
+	}
+	return b.Location
+}
+
+// onDelete says in a cell what becomes of the backups once the instance is
+// deleted: "keep" or "delete", and "+final" when a last one is taken.
+func (b sqlBackupSettings) onDelete() string {
+	s := "delete"
+	if b.Enhanced || b.RetainedAfterDelete {
+		s = "keep"
+	}
+	if b.FinalBackup {
+		s += "+final"
+	}
+	return s
+}
+
 // daily says the automated backup in a cell: "18:00 UTC, keeps 7", "off".
 func (b sqlBackupSettings) daily() string {
+	if b.Enhanced {
+		return "enhanced"
+	}
 	if !b.Enabled {
 		return "off"
 	}
@@ -229,6 +257,9 @@ func sqlInstanceDetailGrid(v sqlInstanceView) output.Grid {
 	if location == "" {
 		location = "default: the multi-region closest to the instance"
 	}
+	if b.Enhanced {
+		backup, kept, location = "enhanced: taken by the Backup and DR Service, by its backup plan", "as the backup plan says", "a backup vault"
+	}
 	pitr := "off"
 	if b.PointInTimeRecovery {
 		pitr = "on"
@@ -237,7 +268,7 @@ func sqlInstanceDetailGrid(v sqlInstanceView) output.Grid {
 		}
 	}
 	after := "deleted with the instance"
-	if b.RetainedAfterDelete {
+	if b.RetainedAfterDelete || b.Enhanced {
 		after = "kept"
 	}
 	final := "none"
@@ -296,6 +327,7 @@ backup stays until you delete it.`,
 			if err != nil {
 				return err
 			}
+			l.noteVault(rt)
 			title := fmt.Sprintf("%s of Cloud SQL instance %s %s", output.CountOrNo(len(backups), "backup", "backups", "backups"), l.name(), l.target().Via())
 			return rt.RenderTitled(title, backups, func() output.Grid { return sqlBackupGrid(backups) })
 		},

@@ -160,6 +160,7 @@ func sqlRestoreSource(ctx context.Context, rt *app.Runtime, l *locatedSQL, backu
 	if err != nil {
 		return sqlSource{}, err
 	}
+	l.noteVault(rt)
 	pick := func(b *sqlBackupView) (sqlSource, error) {
 		switch {
 		case b.Status != sqlBackupSuccessful:
@@ -308,7 +309,12 @@ func runSQLRestore(ctx context.Context, rt *app.Runtime, l *locatedSQL, src sqlS
 	res := "sql-instance/" + target
 	var plan platform.Plan
 	plan.Add(platform.Step{Resource: res, Action: platform.Created, ID: target, Desc: detail, Apply: func(ctx context.Context) (platform.Change, error) {
-		var err error
+		// Again, right before the request: an instance of that name made
+		// while the question was open must not be restored into.
+		err := l.c.sqlInstanceFree(ctx, target)
+		if err != nil {
+			return platform.Change{}, err
+		}
 		if src.backup != nil {
 			err = l.c.restoreSQLBackup(ctx, src.backup.Name, target, wait, timeout)
 		} else {
@@ -400,6 +406,8 @@ restore drill once the drill is done. This cannot be undone.`,
 			rt.Infof("  private ip  %s", orNone(strings.Join(v.PrivateIPs, ", ")))
 			rt.Infof("  created     %s", dash(v.CreateTime))
 			switch b := v.Backup; {
+			case b.Enhanced:
+				rt.Infof("  its enhanced backups stay in their backup vault, for as long as the backup plan keeps them")
 			case b.RetainedAfterDelete && b.FinalBackup:
 				rt.Infof("  its backups are kept, and a final backup is taken")
 			case b.RetainedAfterDelete:
