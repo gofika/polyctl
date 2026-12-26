@@ -686,7 +686,7 @@ func runSQLUpdate(ctx context.Context, rt *app.Runtime, l *locatedSQL, o *sqlSet
 				return platform.Change{}, nil
 			}
 			sent = true
-			return platform.Change{}, l.c.patchSQLInstance(ctx, name, patch, wait, timeout)
+			return platform.Change{}, l.startFirst(l.c.patchSQLInstance(ctx, name, patch, wait, timeout))
 		}
 	}
 	restart := from.pitr != to.pitr || from.backup && !to.backup

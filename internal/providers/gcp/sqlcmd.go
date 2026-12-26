@@ -58,7 +58,8 @@ deletion protection). update changes the protection.`,
 restore drill, and delete removes it again.`,
 			sqlSecretsHelp),
 	}
-	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt), sqlInstanceUpdateCmd(rt), sqlInstanceRestoreCmd(rt), sqlInstanceDeleteCmd(rt))
+	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt), sqlInstanceUpdateCmd(rt), sqlInstanceStopCmd(rt), sqlInstanceStartCmd(rt),
+		sqlInstanceRestoreCmd(rt), sqlInstanceDeleteCmd(rt))
 	backup := &cobra.Command{
 		Use:   "backup",
 		Short: "List the backups of a Cloud SQL instance, and take one",

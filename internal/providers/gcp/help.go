@@ -48,6 +48,7 @@ const (
 	docSQLUpdate        = "sql-instance-update"
 	docSQLRestore       = "sql-instance-restore"
 	docSQLDelete        = "sql-instance-delete"
+	docSQLPower         = "sql-instance-stop-start"
 	docSQLDatabases     = "sql-database"
 	docRedis            = "memorystore-for-redis"
 	docBackupCheck      = "backup-check"

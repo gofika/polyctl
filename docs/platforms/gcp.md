@@ -201,6 +201,7 @@ gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 gcp sql instance list | get <instance>
 gcp sql instance update <instance> [--disk-auto-resize[=false]] [--disk-auto-resize-limit <GB>] [--backup[=false]] [--backup-start-time <HH:MM>] [--retained-backups <n>] [--point-in-time-recovery[=false]] [--log-retention-days <n>] [--keep-backups-on-delete[=false]] [--final-backup[=false]] [--final-backup-retention-days <n>] [--deletion-protection[=false]] [--yes] [--no-wait] [--timeout 30m]
+gcp sql instance stop | start <instance> [--yes] [--no-wait] [--timeout 30m]
 gcp sql instance restore <instance> [<new-instance>] (--backup <id|latest> | --point-in-time <time>) [--yes] [--no-wait] [--timeout 1h]   # always into a new instance
 gcp sql instance delete <instance> [--yes] [--no-wait] [--timeout 1h]
 gcp sql database list <instance>
@@ -772,7 +773,7 @@ polyctl gcp sql instance list --project acme-prod -o json
 - JSON and YAML: `list` prints a list of `{"name", "profile", "project", "region", "zone", "secondary_zone", "database_version", "edition", "tier", "state", "stopped", "replica", "primary", "replicas", "private_ips", "public_ips", "high_availability", "disk_size_gb", "disk_type", "disk_auto_resize", "disk_auto_resize_limit_gb", "deletion_protection", "backup", "labels", "create_time"}`; `backup` is `{"enabled", "enhanced", "start_time", "retained_backups", "location", "point_in_time_recovery", "log_retention_days", "retained_after_delete", "final_backup", "final_backup_retention_days"}`. `state` is that of the API, `RUNNABLE` for a stopped instance too: `stopped` tells. `disk_auto_resize_limit_gb` is `0` without a limit. `get` prints one such object.
 - **Finding an instance.** `<instance>` is the name. polyctl finds it in every enabled project of every selected account; `--project` pins the project. One name in several projects is a pick on a terminal and exit code 5 otherwise; none is exit code 4 (0 for `instance get` and `backup list`), naming where it was searched. Without `<instance>` a terminal lists the instances.
 - **The project requests are counted against.** The Cloud SQL Admin API counts every request against a project. With the login of a person (`oauth`, or `adc` of a user account) polyctl names the project the request is about, which takes the role Service Usage Consumer (`serviceusage.services.use`) there; Owner and Editor hold it. A service account's requests are counted against the project of the service account, which needs the API enabled as well: with it off there, polyctl cannot tell what any project holds, and the commands fail with exit code 3 instead of skipping projects.
-- IAM: `cloudsql.instances.list`, `cloudsql.instances.get`, `cloudsql.databases.list` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`), `cloudsql.databases.create` and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`; `cloudsql.databases.delete`, `cloudsql.instances.restoreBackup`, `cloudsql.instances.clone`, `cloudsql.instances.create` (`instance restore`) and `cloudsql.instances.delete` (`instance delete`), in `roles/cloudsql.admin`.
+- IAM: `cloudsql.instances.list`, `cloudsql.instances.get`, `cloudsql.databases.list` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`, `stop`, `start`), `cloudsql.databases.create` and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`; `cloudsql.databases.delete`, `cloudsql.instances.restoreBackup`, `cloudsql.instances.clone`, `cloudsql.instances.create` (`instance restore`) and `cloudsql.instances.delete` (`instance delete`), in `roles/cloudsql.admin`.
 
 ### sql instance update
 
@@ -803,6 +804,19 @@ polyctl gcp sql instance update db-1 --point-in-time-recovery=false --dry-run
 - The command shows what changes (`<setting> <old> -> <new>`) and asks for confirmation; scripts pass `--yes` (exit code 2 without it). `--dry-run` prints the same rows as `would_update` and asks and writes nothing. A setting that is as asked already is `unchanged`; when nothing differs nothing is asked or sent.
 - The changes are sent as one request and the command waits until Cloud SQL has applied it (`--timeout`, default `30m`; `--no-wait` returns once it is requested). An operation that fails is exit code 1 with the reason Cloud SQL gives.
 - On a terminal, without a flag, the settings are listed with their current values; the one chosen is then switched or typed in.
+
+### sql instance stop, start
+
+```sh
+polyctl gcp sql instance stop db-1
+polyctl gcp sql instance start db-1 --yes
+```
+
+- `instance stop <instance>` stops an instance (its activation policy becomes `NEVER`): the connections are closed and nothing can connect until `instance start` (`ALWAYS`). The data, the addresses, the settings and the backups stay. Google Cloud goes on charging for the disk, the backups and the addresses, not for the CPUs and the memory.
+- An instance that is in that state already is `unchanged`, and nothing is asked. A read replica cannot be stopped (exit code 1).
+- The API calls a stopped instance `RUNNABLE`: `instance list` and `get` show `STOPPED`, and the JSON has `stopped`.
+- Google says that most settings can be changed only while an instance runs. For one that is stopped now and deleted later, set what is kept of its backups first: `sql instance update <instance> --keep-backups-on-delete`; `stop` says so when they would go with the instance.
+- Both ask for confirmation (`--yes` in scripts) and wait until Cloud SQL has applied the change (`--timeout`, default `30m`; `--no-wait`).
 
 ### sql instance restore
 
