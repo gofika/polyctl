@@ -47,14 +47,25 @@ type sqlFlagView struct {
 	// or not set.
 	FromPrimary bool `json:"from_primary,omitempty" yaml:"from_primary,omitempty"`
 	// Minimum and Maximum bound an INTEGER.
-	Minimum         *int64   `json:"minimum,omitempty" yaml:"minimum,omitempty"`
-	Maximum         *int64   `json:"maximum,omitempty" yaml:"maximum,omitempty"`
+	Minimum *int64 `json:"minimum,omitempty" yaml:"minimum,omitempty"`
+	Maximum *int64 `json:"maximum,omitempty" yaml:"maximum,omitempty"`
+	// MemoryMinimum and MemoryMaximum bound a flag that Cloud SQL allows a
+	// share of the memory, on this instance: what Google documents for the
+	// memory it has, as numbers of the unit of the flag. MemoryAbout says
+	// that Google gives the two as about.
+	MemoryMinimum *int64 `json:"memory_minimum,omitempty" yaml:"memory_minimum,omitempty"`
+	MemoryMaximum *int64 `json:"memory_maximum,omitempty" yaml:"memory_maximum,omitempty"`
+	MemoryAbout   bool   `json:"memory_about,omitempty" yaml:"memory_about,omitempty"`
+	// MemoryTooSmall says that Cloud SQL does not take the flag on an
+	// instance with as little memory as this one.
+	MemoryTooSmall  bool     `json:"memory_too_small,omitempty" yaml:"memory_too_small,omitempty"`
 	AllowedValues   []string `json:"allowed_values,omitempty" yaml:"allowed_values,omitempty"`
 	RequiresRestart bool     `json:"requires_restart" yaml:"requires_restart"`
 }
 
-// flagView is one flag of the instance; set are the flags set on it.
-func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]string) sqlFlagView {
+// flagView is one flag of the instance; set are the flags set on it, and gb
+// is the memory it has.
+func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]string, gb float64) sqlFlagView {
 	v := sqlFlagView{Name: name, Instance: l.name(), Profile: l.profile, Project: l.c.project, RequiresRestart: defs.restarts(name)}
 	if value, ok := set[name]; ok {
 		value = openFlag(name, value)
@@ -72,6 +83,12 @@ func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]str
 	}
 	v.Unit = sqlFlagUnit(defs.version, name).word
 	v.AllowedValues = f.AllowedStringValues
+	// What the table has in TAKES for the memory of this instance.
+	if lo, hi, about, ok := sqlMemoryBounds(defs.version, name, gb); sqlTooSmall("", name, gb, "") != nil {
+		v.MemoryTooSmall = true
+	} else if ok {
+		v.MemoryMinimum, v.MemoryMaximum, v.MemoryAbout = &lo, &hi, about
+	}
 	return v
 }
 
@@ -130,13 +147,14 @@ instance, and TAKES what the flag can be set to.`,
 			// A read replica of PostgreSQL gets some flags from its primary:
 			// those are listed with the ones that are set on it.
 			primary, theirs, _ := l.primaryFlags(ctx, rt)
+			has, _ := sqlTierOf(l.view().Tier)
 			rows := []sqlFlagView{}
 			for _, name := range flagNames(defs, set) {
 				_, isSet := set[name]
 				_, got := theirs[name]
 				got = got && slices.Contains(sqlReplicaFlags, name)
 				if (isSet || got || all || text != "") && strings.Contains(sqlFlagKey(name), text) {
-					rows = append(rows, l.flagView(defs, name, set))
+					rows = append(rows, l.flagView(defs, name, set, has.gb))
 				}
 			}
 			// The flag the text names comes before those that have it in
@@ -151,7 +169,6 @@ instance, and TAKES what the flag can be set to.`,
 				return 0
 			})
 			over := primaryValues(rows, theirs)
-			has, _ := sqlTierOf(l.view().Tier)
 			what := output.CountOrNo(len(rows), "database flag", "database flags", "database flags")
 			switch {
 			case text != "":

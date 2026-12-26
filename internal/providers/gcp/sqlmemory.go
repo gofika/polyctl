@@ -215,6 +215,19 @@ func (b sqlBounds) units(size int64) (lo, hi int64) {
 // memory of the instance.
 func (a sqlMemoryAsk) bounds() sqlBounds { return sqlBoundsOf(a.least, a.most, a.of, a.about) }
 
+// sqlMemoryBounds are the least and the most Google documents for a flag on
+// an instance with gb of memory, as numbers of the unit of the flag. ok is
+// false for a flag without a share, and for a memory polyctl does not know.
+func sqlMemoryBounds(version, name string, gb float64) (lo, hi int64, about, ok bool) {
+	unit := sqlFlagUnit(version, name)
+	least, most, about, ok := sqlMemoryShare(name, gb)
+	if !ok || gb <= 0 || unit.size == 0 {
+		return 0, 0, false, false
+	}
+	lo, hi = sqlBoundsOf(least, most, gb, about).units(unit.size)
+	return lo, hi, about, true
+}
+
 // percent writes a share: "60%".
 func percent(share float64) string { return strconv.Itoa(int(math.Round(share*100))) + "%" }
 
