@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"google.golang.org/api/compute/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -226,6 +228,7 @@ func TestScheduleCreate(t *testing.T) {
 		{[]string{"s1", "--disk", "data-1", "--disk", "logs", "--start-time", "18:00", "--retention-days", "7", "--yes"}, "not in one project and region"},
 		{[]string{"s1", "--disk", "data-1", "--region", "europe-west1", "--start-time", "18:00", "--retention-days", "7", "--yes"}, "is not the region of disk data-1"},
 		{[]string{"s1", "--disk", "data-1", "--start-time", "18:00", "--retention-days", "7"}, "--yes"},
+		{[]string{"s1", "--region", "us-central1", "--start-time", "18:00", "--retention-days", "7"}, "--yes"},
 	} {
 		if err := create(c.args...); exitClass(err) != "usage" || !strings.Contains(err.Error(), c.text) {
 			t.Errorf("%v = %v, want a usage error with %q", c.args, err, c.text)
@@ -249,8 +252,8 @@ func TestScheduleCreate(t *testing.T) {
 	if h.gce.schedule("us-central1", "six-hourly") != nil {
 		t.Fatal("a dry run created the schedule")
 	}
-	// On no disk: created without a question, with what to do next.
-	if err := create("six-hourly", "--region", "us-central1", "--every", "6h", "--start-time", "0:00", "--retention-days", "7"); err != nil {
+	// On no disk: created, with what to do next.
+	if err := create("six-hourly", "--region", "us-central1", "--every", "6h", "--start-time", "0:00", "--retention-days", "7", "--yes"); err != nil {
 		t.Fatal(err)
 	}
 	p := h.gce.schedule("us-central1", "six-hourly")
@@ -265,7 +268,7 @@ func TestScheduleCreate(t *testing.T) {
 	// Weekly, stored in one location, the retention kept up after the
 	// disk is gone.
 	if err := create("weekly", "--region", "us-central1", "--every", "Thu,mon", "--start-time", "20:00", "--retention-days", "30",
-		"--on-disk-delete", "apply-retention", "--storage-location", "us", "--description", "the long one"); err != nil {
+		"--on-disk-delete", "apply-retention", "--storage-location", "us", "--description", "the long one", "--yes"); err != nil {
 		t.Fatal(err)
 	}
 	p = h.gce.schedule("us-central1", "weekly")
@@ -313,10 +316,11 @@ func TestScheduleCreate(t *testing.T) {
 }
 
 // On a terminal, snapshot-schedule create asks the region, the name, the
-// start time and the retention; with --disk it shows them and asks.
+// start time and the retention, then shows them and asks.
 func TestScheduleCreateAsks(t *testing.T) {
 	h := scheduleHarness(t, app.Flags{})
 	h.rt.Flags.NonInteractive = false
+	h.rt.Stdin = strings.NewReader("y\n")
 	p := h.answer("us-central1", "daily-14d", "nightly", "22:13", "22:00", "0", "30")
 	if err := h.run("compute", "snapshot-schedule", "create"); err != nil {
 		t.Fatal(err)
@@ -345,6 +349,47 @@ func TestScheduleCreateAsks(t *testing.T) {
 	}
 	if h.schedulesOn("us-central1-a", "data-1") != "daily-14d,long" {
 		t.Errorf("data-1 has %s", h.schedulesOn("us-central1-a", "data-1"))
+	}
+}
+
+// The retention and the rule for deleted disks go in one patch: when
+// someone else changes the schedule while the question is open, nothing is
+// sent that would set it back.
+func TestScheduleUpdateChangedMeanwhile(t *testing.T) {
+	h := scheduleHarness(t, app.Flags{})
+	h.interactive()
+	h.rt.Stdin = &meanwhile{change: func() {
+		h.gce.mu.Lock()
+		defer h.gce.mu.Unlock()
+		h.gce.schedules["proj/us-central1/daily-14d"].SnapshotSchedulePolicy.RetentionPolicy.OnSourceDiskDelete = schedApplyRetention
+	}}
+	err := h.run("compute", "snapshot-schedule", "update", "daily-14d", "--retention-days", "30")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "has changed since you were asked") {
+		t.Errorf("err = %v", err)
+	}
+	if len(h.gce.patches) != 0 {
+		t.Errorf("patches = %v", h.gce.patches)
+	}
+}
+
+// The disks of a zone that cannot be read may have the schedule too, which
+// a change says; a schedule that is not found may be in a region that
+// cannot be read.
+func TestScheduleUnreachable(t *testing.T) {
+	h := scheduleHarness(t, app.Flags{})
+	h.gce.unreachable = "zones/europe-west1-b"
+	if err := h.run("compute", "snapshot-schedule", "update", "daily-14d", "--retention-days", "30", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if s := "the disks of zones/europe-west1-b could not be read: snapshot schedule daily-14d may be on more disks than shown"; !strings.Contains(h.stderr.String(), s) {
+		t.Errorf("stderr lacks %q:\n%s", s, h.stderr.String())
+	}
+	if err := h.run("compute", "snapshot-schedule", "list"); err != nil || !strings.Contains(h.stderr.String(), "could not be read: zones/europe-west1-b, the disks of zones/europe-west1-b") {
+		t.Errorf("list = %v\n%s", err, h.stderr.String())
+	}
+	h.gce.unreachable = "regions/europe-west1"
+	if err := h.run("compute", "snapshot-schedule", "get", "nope"); !errors.Is(err, platform.ErrUnanswered) {
+		t.Errorf("get nope = %v", err)
 	}
 }
 

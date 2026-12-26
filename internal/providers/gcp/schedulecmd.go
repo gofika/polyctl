@@ -3,6 +3,7 @@ package gcp
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,9 +86,12 @@ schedules of each disk, and "none" for a disk without one.`,
 				if len(policies) == 0 {
 					return []projectSchedules{own}, nil
 				}
-				disks, _, err := pc.disksOfScopes(ctx, "")
+				disks, unread, err := pc.disksOfScopes(ctx, "")
 				if err != nil {
 					return nil, err
+				}
+				for _, s := range unread {
+					own.unreachable = append(own.unreachable, "the disks of "+s)
 				}
 				def, asked := "", false
 				for _, p := range policies {
@@ -167,7 +171,7 @@ stored and the disks it is on.`,
 			if err != nil {
 				return err
 			}
-			disks, _, err := l.c.disksOfScopes(ctx, "")
+			disks, err := l.disksWarned(ctx, rt)
 			if err != nil {
 				return err
 			}
@@ -327,11 +331,11 @@ deleted its snapshots stay until you delete them; with
 			`--storage-location names where the snapshots are stored (asia-east2,
 us); without it the snapshot settings of the project say.`,
 			`On a terminal:
-  A missing name, region, start time or retention is asked for. With
-  --disk, the schedule and the disks are shown and you confirm.`,
+  A missing name, region, start time or retention is asked for. The
+  schedule and its disks are shown and you confirm.`,
 			`In scripts:
-  <name>, --start-time, --retention-days and --disk or --region are
-  required, and --yes with --disk (exit code 2 without them).`),
+  <name>, --start-time, --retention-days, --disk or --region, and --yes
+  are required (exit code 2 without them).`),
 		Example: `  # every day at 18:00 UTC, kept 30 days, on two disks
   polyctl gcp compute snapshot-schedule create daily-30d --disk data-1 \
     --disk data-2 --start-time 18:00 --retention-days 30 --yes
@@ -483,7 +487,7 @@ us); without it the snapshot settings of the project say.`,
 					return platform.Change{}, conv(c.addSchedule(wctx, l.disk, policy))
 				}})
 			}
-			if len(onto) > 0 && !rt.DryRun() {
+			if !rt.DryRun() {
 				rt.Infof("snapshot schedule %s %s", name, target.Via())
 				rt.Infof("  snapshots  %s", spec.when())
 				rt.Infof("  kept       %s; once the disk is deleted its snapshots are %s", spec.keeps(), spec.afterDisk())
@@ -494,7 +498,11 @@ us); without it the snapshot settings of the project say.`,
 					l.c.keepSchedules(ctx, l.disk)
 					noteOtherSchedules(rt, l.disk, name)
 				}
-				ok, err := rt.Confirm(ctx, fmt.Sprintf("Create snapshot schedule %s and put it on %s?", name, diskWords(names)), false)
+				question := "Create snapshot schedule " + name + "?"
+				if len(onto) > 0 {
+					question = fmt.Sprintf("Create snapshot schedule %s and put it on %s?", name, diskWords(names))
+				}
+				ok, err := rt.Confirm(ctx, question, false)
 				if err != nil {
 					return err
 				}
@@ -700,7 +708,7 @@ schedule and put it on them.`,
 				return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: []platform.Change{
 					{Resource: l.resource(), Action: platform.Unchanged, ID: l.name(), Detail: "is that way already: " + from.when() + ", kept " + from.keeps()}}})
 			}
-			disks, _, err := l.c.disksOfScopes(ctx, "")
+			disks, err := l.disksWarned(ctx, rt)
 			if err != nil {
 				return err
 			}
@@ -726,6 +734,16 @@ schedule and put it on them.`,
 			}
 			if !ok {
 				return platform.Declinedf("snapshot schedule %s was not changed", l.name())
+			}
+			// The retention and the rule for deleted disks are sent together:
+			// what someone else changed since the schedule was read must not
+			// be set back.
+			now, err := l.c.schedule(ctx, l.region, l.name())
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(specOf(now), from) {
+				return fmt.Errorf("snapshot schedule %s has changed since you were asked, and nothing was sent: run the command again", l.label())
 			}
 			wctx, cancel, conv := deadline(ctx, app.DefaultWaitTimeout, l.resource(), "updated")
 			defer cancel()
@@ -775,7 +793,7 @@ longer deleted after its retention: delete them yourself with
 			if err != nil {
 				return err
 			}
-			disks, _, err := l.c.disksOfScopes(ctx, "")
+			disks, err := l.disksWarned(ctx, rt)
 			if err != nil {
 				return err
 			}

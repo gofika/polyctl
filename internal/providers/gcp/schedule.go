@@ -655,6 +655,20 @@ func (l *locatedSchedule) regionDisks(ctx context.Context) ([]*compute.Disk, err
 	return out, nil
 }
 
+// disksWarned lists the disks of the project of the schedule, with a
+// warning for the zones and regions that could not be read: the schedule
+// may be on more disks there.
+func (l *locatedSchedule) disksWarned(ctx context.Context, rt *app.Runtime) ([]*compute.Disk, error) {
+	disks, unreachable, err := l.c.disksOfScopes(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	if len(unreachable) > 0 {
+		rt.Infof("warning: %s: the disks of %s could not be read: snapshot schedule %s may be on more disks than shown", l.c.at(""), strings.Join(unreachable, ", "), l.name())
+	}
+	return disks, nil
+}
+
 // view is the view of the schedule; disks are the disks of its project.
 func (l *locatedSchedule) view(ctx context.Context, disks []*compute.Disk) scheduleView {
 	v := scheduleFromAPI(l.policy)
@@ -678,6 +692,7 @@ func scheduleLabel(l locatedSchedule) string {
 // "") in every enabled project of every selected GCP account, in region
 // or in every region. searched names the scopes read.
 func schedulesNamed(ctx context.Context, rt *app.Runtime, name, region string) ([]locatedSchedule, []string, error) {
+	var gaps unreached
 	hits, searched, missed, err := walkScopes(ctx, rt, "snapshot schedules", func(ctx context.Context, c *client, sc scope) ([]locatedSchedule, error) {
 		var policies []*compute.ResourcePolicy
 		if name != "" && region != "" {
@@ -695,9 +710,7 @@ func schedulesNamed(ctx context.Context, rt *app.Runtime, name, region string) (
 			if policies, unreachable, err = c.listSchedules(ctx, region); err != nil {
 				return nil, err
 			}
-			if len(unreachable) > 0 {
-				rt.Infof("warning: %s: unreachable regions: %s", sc, strings.Join(unreachable, ", "))
-			}
+			gaps.add(rt, sc, unreachable)
 		}
 		var out []locatedSchedule
 		for _, p := range policies {
@@ -723,6 +736,9 @@ func schedulesNamed(ctx context.Context, rt *app.Runtime, name, region string) (
 		}
 		return a.policy.Name < b.policy.Name
 	})
+	if missed == nil {
+		missed = gaps.err()
+	}
 	if len(hits) == 0 && missed != nil {
 		if name == "" {
 			return nil, nil, fmt.Errorf("cannot list every snapshot schedule: %w", missed)

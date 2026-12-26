@@ -761,7 +761,7 @@ func TestDocsListConfirmingCommands(t *testing.T) {
 		{"gcp compute disk update", "GCP", "`compute disk update`"},
 		{"gcp compute disk delete", "GCP", "`compute disk delete`"},
 		{"gcp compute snapshot delete", "GCP", "`compute snapshot delete`"},
-		{"gcp compute snapshot-schedule create", "GCP", "`create` with `--disk`"},
+		{"gcp compute snapshot-schedule create", "GCP", "`attach`, `detach` and `create`"},
 		{"gcp compute snapshot-schedule update", "GCP", "`compute snapshot-schedule update`"},
 		{"gcp compute snapshot-schedule delete", "GCP", "`delete` (a schedule on a disk"},
 		{"gcp compute snapshot-schedule attach", "GCP", "`attach`"},
