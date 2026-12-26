@@ -220,13 +220,15 @@ type sqlFlagChange struct {
 
 func sqlFlagSetCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
+	var remove []string
 	cmd := &cobra.Command{
 		Use:   "set <instance> <name>=<value>...",
 		Short: "Set database flags of an instance",
 		Long: help(docSQLFlag,
 			`Set database flags of a Cloud SQL instance. The other flags keep their
 values. A name or a value its version does not take is exit code 2, and
-nothing is changed. --dry-run shows the old and the new values.`,
+nothing is changed. --dry-run shows the old and the new values. --remove
+takes flags off with the same request, and so with one restart at most.`,
 			`A restart:
   Some flags take effect only once Cloud SQL has restarted the instance,
   which closes its connections: max_connections of PostgreSQL for one,
@@ -247,7 +249,13 @@ nothing is changed. --dry-run shows the old and the new values.`,
 
   # what would change
   polyctl gcp sql flag set db-2 max_connections=300 --dry-run`,
-		Args: app.MinArgsOrInteractive(rt, 2),
+		Args: func(cmd *cobra.Command, args []string) error {
+			// --remove alone is a change too.
+			if len(remove) > 0 {
+				return app.MinArgsOrInteractive(rt, 1)(cmd, args)
+			}
+			return app.MinArgsOrInteractive(rt, 2)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			wait, timeout, err := wf.Resolve(cmd)
@@ -266,7 +274,7 @@ nothing is changed. --dry-run shows the old and the new values.`,
 			if err != nil {
 				return err
 			}
-			if len(specs) == 0 {
+			if len(specs) == 0 && len(remove) == 0 {
 				name, err := l.askFlag(rt, defs)
 				if err != nil {
 					return err
@@ -291,11 +299,49 @@ nothing is changed. --dry-run shows the old and the new values.`,
 				}
 				changes = append(changes, sqlFlagChange{name: f.Name, to: f})
 			}
-			return runSQLFlags(ctx, rt, l, defs, "gcp.sql.flag.set", changes, wait, timeout)
+			off, err := l.flagsOff(defs, "--remove", remove)
+			if err != nil {
+				return err
+			}
+			for _, c := range off {
+				if slices.ContainsFunc(changes, func(o sqlFlagChange) bool { return o.name == c.name }) {
+					return app.UsageErrf("--remove: the flag %s is set by <name>=<value> too", c.name)
+				}
+			}
+			return runSQLFlags(ctx, rt, l, defs, "gcp.sql.flag.set", append(changes, off...), wait, timeout)
 		},
 	}
+	cmd.Flags().StringSliceVar(&remove, "remove", nil, "flags to give their defaults again with the same request, comma-separated")
+	app.FlagValue(cmd.Flags(), "remove", "names")
 	app.AddWaitFlags(cmd, &wf, true, sqlWaitTimeout)
 	return cmd
+}
+
+// flagsOff are the changes that take the flags called names off the
+// instance: each one by the name it is set with, and one that is not set by
+// the name its version has. A name of neither is a typo; arg names the
+// input in its message.
+func (l *locatedSQL) flagsOff(defs *sqlFlagDefs, arg string, names []string) (changes []sqlFlagChange, err error) {
+	set := sqlFlagsSet(l.inst)
+	for _, name := range names {
+		own := ""
+		for s := range set {
+			if sqlFlagKey(s) == sqlFlagKey(name) {
+				own = s
+			}
+		}
+		if own == "" {
+			f := defs.find(name)
+			if f == nil {
+				return nil, defs.unknown(arg, name)
+			}
+			own = f.Name
+		}
+		if !slices.ContainsFunc(changes, func(c sqlFlagChange) bool { return c.name == own }) {
+			changes = append(changes, sqlFlagChange{name: own})
+		}
+	}
+	return changes, nil
 }
 
 func sqlFlagRemoveCmd(rt *app.Runtime) *cobra.Command {
@@ -345,25 +391,9 @@ off; the command says so before it asks.`,
 					return err
 				}
 			}
-			var changes []sqlFlagChange
-			for _, name := range names {
-				own := ""
-				for s := range set {
-					if sqlFlagKey(s) == sqlFlagKey(name) {
-						own = s
-					}
-				}
-				if own == "" {
-					// Not set: a name there is no flag of is a typo.
-					f := defs.find(name)
-					if f == nil {
-						return defs.unknown("<name>", name)
-					}
-					own = f.Name
-				}
-				if !slices.ContainsFunc(changes, func(c sqlFlagChange) bool { return c.name == own }) {
-					changes = append(changes, sqlFlagChange{name: own})
-				}
+			changes, err := l.flagsOff(defs, "<name>", names)
+			if err != nil {
+				return err
 			}
 			return runSQLFlags(ctx, rt, l, defs, "gcp.sql.flag.remove", changes, wait, timeout)
 		},
@@ -628,10 +658,13 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if !wait {
 		rt.Infof("the change of the database flags of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
 	}
-	if len(before) > 0 {
+	// One command takes the change back, and so with one restart at most.
+	switch {
+	case len(before) > 0 && len(unset) > 0:
+		rt.Infof("to go back: polyctl gcp sql flag set %s %s --remove %s", l.ref(), shellquote.Join(sqlFlagWords(before)...), shellquote.Join(strings.Join(unset, ",")))
+	case len(before) > 0:
 		rt.Infof("to go back: polyctl gcp sql flag set %s %s", l.ref(), shellquote.Join(sqlFlagWords(before)...))
-	}
-	if len(unset) > 0 {
+	case len(unset) > 0:
 		rt.Infof("to go back: polyctl gcp sql flag remove %s %s", l.ref(), shellquote.Join(unset...))
 	}
 	return nil

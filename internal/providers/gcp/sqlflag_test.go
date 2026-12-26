@@ -166,7 +166,7 @@ func TestSQLFlagSet(t *testing.T) {
 		t.Errorf("sent %q", got)
 	}
 	for _, want := range []string{sessions, "note: its read replicas have database flags of their own: db-1-replica",
-		"to go back: polyctl gcp sql flag set db-1 wait_timeout=28800", "to go back: polyctl gcp sql flag remove db-1 max_connections"} {
+		"to go back: polyctl gcp sql flag set db-1 wait_timeout=28800 --remove max_connections\n"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 		}
@@ -187,6 +187,57 @@ func TestSQLFlagSet(t *testing.T) {
 	h.gce.state().opError = "INVALID_FLAG"
 	if err := h.run("sql", "flag", "set", "db-1", "max_connections=700", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "INVALID_FLAG") {
 		t.Errorf("a failed change = %v", err)
+	}
+}
+
+// --remove takes flags off with the request that sets others, and the way
+// back is one command too: one restart at most.
+func TestSQLFlagSetAndRemove(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=500", "--remove", "Wait-Timeout,interactive_timeout", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.sqlSent(); !slices.Equal(got, []string{`PATCH instances/db-1 {"settings":{"databaseFlags":[{"name":"general_log","value":"ON"},{"name":"bare"},{"name":"max_connections","value":"500"}]}}`}) {
+		t.Errorf("sent %q", got)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1/flag/max_connections updated default -> 500",
+		"sql-instance/db-1/flag/wait_timeout updated 28800s (8h) -> default", "sql-instance/db-1/flag/interactive_timeout unchanged default"}) {
+		t.Errorf("rows = %q", got)
+	}
+	if !strings.Contains(h.stderr.String(), "to go back: polyctl gcp sql flag set db-1 wait_timeout=28800 --remove max_connections\n") {
+		t.Errorf("stderr: %s", h.stderr.String())
+	}
+	// The way back is taken as it is printed.
+	if err := h.run("sql", "flag", "set", "db-1", "wait_timeout=28800", "--remove", "max_connections", "--yes"); err != nil ||
+		!strings.Contains(h.stderr.String(), "to go back: polyctl gcp sql flag set db-1 max_connections=500 --remove wait_timeout\n") {
+		t.Errorf("back = %v\n%s", err, h.stderr.String())
+	}
+	// --remove alone is the change of sql flag remove.
+	if err := h.run("sql", "flag", "set", "db-1", "--remove", "wait_timeout", "--remove", "general_log", "--yes"); err != nil ||
+		!strings.Contains(h.stderr.String(), "to go back: polyctl gcp sql flag set db-1 wait_timeout=28800 general_log=ON\n") {
+		t.Errorf("--remove alone = %v\n%s", err, h.stderr.String())
+	}
+	if got := h.sqlSent(); !strings.HasSuffix(got[len(got)-1], `{"settings":{"databaseFlags":[{"name":"bare"}]}}`) {
+		t.Errorf("sent %q", got)
+	}
+	sent := len(h.sqlSent())
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"db-1", "max_connections=5", "--remove", "nothing"}, `--remove: MYSQL_8_4 has no flag called "nothing"`},
+		{[]string{"db-1", "max_connections=5", "--remove", "Max-Connections"}, "--remove: the flag max_connections is set by <name>=<value> too"},
+	} {
+		if err := h.run(append(append([]string{"sql", "flag", "set"}, c.args...), "--yes")...); exitClass(err) != "usage" || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q = %s %v", c.args, exitClass(err), err)
+		}
+	}
+	// Without --remove a <name>=<value> is still needed.
+	if err := h.run("sql", "flag", "set", "db-1", "--yes"); err == nil || !strings.Contains(err.Error(), "requires at least 2 arg") {
+		t.Errorf("neither = %v", err)
+	}
+	if len(h.sqlSent()) != sent {
+		t.Errorf("sent %q", h.sqlSent())
 	}
 }
 
