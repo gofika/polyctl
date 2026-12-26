@@ -418,6 +418,8 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	if !v.Stopped {
 		desc += "; restarts the instance"
 		attrs["downtime"] = l.resizeDowntime()
+	} else {
+		attrs["stopped"] = "true"
 	}
 	if err := l.sizeFault(tier); err != nil {
 		return err
@@ -476,6 +478,8 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		rt.Infof("warning: this restarts Cloud SQL instance %s, to change it from %s to %s: its connections are closed, and Google says that the database is away for %s", name, from.words(), to.words(), attrs["downtime"])
 		question = fmt.Sprintf("Restart Cloud SQL instance %s to change it from %s to %s?", l.label(), from.words(), to.words())
 		back += ", with a restart like this one"
+	} else {
+		l.noteStaysStopped(rt)
 	}
 	var warnings []string
 	if len(plain) > 0 {

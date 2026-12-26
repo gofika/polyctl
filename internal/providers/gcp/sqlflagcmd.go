@@ -801,6 +801,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if has {
 			attrs["primary_value"] = their
 		}
+		if v.Stopped {
+			attrs["stopped"] = "true"
+		}
 		if isSet == (c.to != nil) && (!isSet || sameFlag(defs, value, c.to)) {
 			// A script reads the value there is, as after a change: the one
 			// Cloud SQL has, however it was written here.
@@ -941,6 +944,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	}
 	for _, doubt := range doubts {
 		rt.Infof("warning: %s", doubt)
+	}
+	if v.Stopped {
+		l.noteStaysStopped(rt)
 	}
 	if reconnect {
 		rt.Infof("note: connections that are open keep the old value of %s until they connect again", strings.Join(sessions, ", "))

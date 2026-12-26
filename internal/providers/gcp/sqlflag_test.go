@@ -319,6 +319,11 @@ func TestSQLFlagRestart(t *testing.T) {
 	if err := h.runDry("sql", "flag", "set", "db-2", "max_connections=300"); err != nil || strings.Contains(h.stderr.String(), "restarts") || strings.Contains(h.stdout.String(), "restarts") {
 		t.Errorf("stopped = %v\n%s", err, h.stderr.String())
 	}
+	// It stays stopped, which a note and the report say.
+	if a := h.report().Changes[0].Attrs; a["stopped"] != "true" || a["restart"] != "false" ||
+		!strings.Contains(h.stderr.String(), "note: Cloud SQL instance db-2 is stopped and stays so; `polyctl gcp sql instance start db-2` starts it") {
+		t.Errorf("stopped: attrs %v\n%s", a, h.stderr.String())
+	}
 	// Nor is anything said about the connections of a stopped instance.
 	h.sqlOf("db-1").Settings.ActivationPolicy = sqlStopped
 	if err := h.runDry("sql", "flag", "set", "db-1", "wait_timeout=10m"); err != nil || strings.Contains(h.stderr.String(), "connections") || h.report().Changes[0].Attrs["reconnect"] != "" {

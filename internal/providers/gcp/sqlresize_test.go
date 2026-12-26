@@ -401,6 +401,14 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 	if err := h.run("sql", "instance", "resize", "db-1", "4H16G", "--yes"); err == nil || !strings.Contains(err.Error(), "`polyctl gcp sql instance start db-1` starts it") || strings.Contains(h.stderr.String(), "restarts") {
 		t.Errorf("stopped = %v\n%s", err, h.stderr.String())
 	}
+	// It stays stopped, which a note and the report say.
+	if err := h.runDry("sql", "instance", "resize", "db-1", "4H16G"); err != nil {
+		t.Fatal(err)
+	}
+	if a := h.report().Changes[0].Attrs; a["stopped"] != "true" || a["restart"] != "false" || a["downtime"] != "" ||
+		!strings.Contains(h.stderr.String(), "note: Cloud SQL instance db-1 is stopped and stays so; `polyctl gcp sql instance start db-1` starts it") {
+		t.Errorf("stopped: attrs %v\n%s", a, h.stderr.String())
+	}
 	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
 	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil {
 		t.Fatal(err)

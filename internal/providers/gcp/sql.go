@@ -430,6 +430,11 @@ func (l *locatedSQL) unchanged(ctx context.Context) (*sqladmin.DatabaseInstance,
 	return in, nil
 }
 
+// noteStaysStopped says that a change leaves a stopped instance stopped.
+func (l *locatedSQL) noteStaysStopped(rt *app.Runtime) {
+	rt.Infof("note: Cloud SQL instance %s is stopped and stays so; `polyctl gcp sql instance start %s` starts it", l.name(), l.ref())
+}
+
 // meanwhile is the error about an instance someone else has changed since
 // it was shown.
 func (l *locatedSQL) meanwhile(what string) error {
