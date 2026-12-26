@@ -538,8 +538,9 @@ func sqlFlagRemoveCmd(rt *app.Runtime) *cobra.Command {
 		Short: "Give database flags of an instance their defaults again",
 		Long: help(docSQLFlag,
 			`Take database flags of a Cloud SQL instance off: each one has the default
-of Cloud SQL again. The other flags keep their values. A flag that is not
-set is reported unchanged.`,
+of Cloud SQL again. On a read replica, a flag it gets from its primary,
+such as max_connections, has the value of the primary. The other flags
+keep their values. A flag that is not set is reported unchanged.`,
 			`A flag that restarts the instance when it is set does so when it is taken
 off; the command says so before it asks.`,
 			sqlArgHelp,
