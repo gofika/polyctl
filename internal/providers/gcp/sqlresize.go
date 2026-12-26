@@ -48,6 +48,9 @@ func (l *locatedSQL) resizeTiersOffered() []string {
 // checkSize refuses a <size> that is neither one nor the name of a tier,
 // before anything is looked up.
 func checkSize(s string) error {
+	if fault := sqlTierNameFault(s); fault != "" {
+		return app.UsageErrf("<size> %q: %s", s, fault)
+	}
 	if _, short, err := platform.ParseTypeShorthand(s); short || strings.HasPrefix(s, "db-") {
 		return err
 	}
@@ -55,8 +58,18 @@ func checkSize(s string) error {
 }
 
 // tierFor is the tier <size> means for the instance: one of its edition,
-// for the disk it has. A size it has already is its own tier.
-func (l *locatedSQL) tierFor(s string) (string, error) {
+// for the disk it has, that Cloud SQL lists. A size it has already is its
+// own tier.
+func (l *locatedSQL) tierFor(ctx context.Context, rt *app.Runtime, s string) (string, error) {
+	tier, err := l.tierNamed(s)
+	if err != nil || tier == l.view().Tier {
+		return tier, err
+	}
+	return tier, l.c.checkSQLTierListed(ctx, rt, tier)
+}
+
+// tierNamed is tierFor by what the names of the tiers say.
+func (l *locatedSQL) tierNamed(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if err := checkSize(s); err != nil {
 		return "", err
@@ -205,13 +218,13 @@ the one it gets.`,
 			if size == "" {
 				now, _ := sqlTierOf(l.view().Tier)
 				if size, err = askSQLTier(rt, fmt.Sprintf("New size of %s (now %s)", l.name(), now.words()), "<size>", l.resizeTiersOffered(), func(s string) error {
-					_, err := l.tierFor(s)
+					_, err := l.tierFor(ctx, rt, s)
 					return err
 				}); err != nil {
 					return err
 				}
 			}
-			tier, err := l.tierFor(size)
+			tier, err := l.tierFor(ctx, rt, size)
 			if err != nil {
 				return err
 			}
@@ -240,7 +253,15 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		settings.DataCacheConfig = &sqladmin.DataCacheConfig{ForceSendFields: []string{"DataCacheEnabled"}}
 		rt.Infof("note: the data cache of Cloud SQL instance %s goes off: the C4D machines have none", name)
 	}
-	plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: name, Desc: from.String() + " -> " + to.String(), Apply: func(ctx context.Context) (platform.Change, error) {
+	// The report says what the table and the warning say: both sizes, and
+	// what the change costs.
+	desc := from.String() + " -> " + to.String()
+	attrs := map[string]string{"from": v.Tier, "to": tier, "restart": strconv.FormatBool(!v.Stopped)}
+	if !v.Stopped {
+		desc += "; restarts the instance"
+		attrs["downtime"] = l.resizeDowntime()
+	}
+	plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: name, Desc: desc, Attrs: attrs, Apply: func(ctx context.Context) (platform.Change, error) {
 		in, err := l.unchanged(ctx)
 		if err != nil {
 			return platform.Change{}, err
@@ -249,16 +270,21 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			return platform.Change{}, l.meanwhile("got another size")
 		}
 		ch, err := l.c.patchSQLInstance(ctx, name, settings, wait, timeout)
-		return ch, l.startFirst(err)
+		return withAttrs(ch, attrs), l.startFirst(err)
 	}})
 	question := fmt.Sprintf("Change Cloud SQL instance %s from %s to %s?", l.label(), from.words(), to.words())
+	back := "to go back to " + from.words()
 	if !v.Stopped {
-		rt.Infof("warning: this restarts Cloud SQL instance %s, to change it from %s to %s: its connections are closed, and Google says that the database is away for %s", name, from.words(), to.words(), l.resizeDowntime())
+		rt.Infof("warning: this restarts Cloud SQL instance %s, to change it from %s to %s: its connections are closed, and Google says that the database is away for %s", name, from.words(), to.words(), attrs["downtime"])
 		question = fmt.Sprintf("Restart Cloud SQL instance %s to change it from %s to %s?", l.label(), from.words(), to.words())
+		back += ", with a restart like this one"
 	}
 	set := l.memoryFlags()
 	if len(set) > 0 {
 		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())
+	}
+	for _, r := range v.Replicas {
+		rt.Infof("note: its read replica %s keeps the size it has; to change that one too: polyctl gcp sql instance resize %s %s", sqlNameOf(r), l.refOf(sqlNameOf(r)), tier)
 	}
 	if sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && !slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" }) {
 		rt.Infof("note: its read replicas may restart too: max_connections follows the memory of the primary, and they take it over")
@@ -269,8 +295,6 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	if !wait {
 		rt.Infof("the new size of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
 	}
-	for _, r := range v.Replicas {
-		rt.Infof("its read replica %s keeps the size it has: polyctl gcp sql instance resize %s %s", sqlNameOf(r), l.refOf(sqlNameOf(r)), tier)
-	}
+	rt.Infof("%s: polyctl gcp sql instance resize %s %s", back, l.ref(), v.Tier)
 	return nil
 }

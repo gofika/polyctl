@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -85,10 +86,17 @@ func TestSQLInstanceResize(t *testing.T) {
 	if err := h.runDry("sql", "instance", "resize", "db-3", "4H16G"); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-3/tier would_update db-custom-2-7680 (2 vCPUs, 7.5GB) -> db-custom-4-16384 (4 vCPUs, 16GB)"}) || len(h.sqlSent()) != 0 {
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-3/tier would_update db-custom-2-7680 (2 vCPUs, 7.5GB) -> db-custom-4-16384 (4 vCPUs, 16GB); restarts the instance"}) || len(h.sqlSent()) != 0 {
 		t.Errorf("dry run = %q, sent %q", got, h.sqlSent())
 	}
-	for _, want := range []string{warned, "note: these database flags were set by hand and keep their values with the new memory: max_connections=500 (`polyctl gcp sql flag set db-3 <name>=<value>`"} {
+	// A script reads the same from the report.
+	want := map[string]string{"from": "db-custom-2-7680", "to": "db-custom-4-16384", "restart": "true", "downtime": "several minutes"}
+	if a := h.report().Changes[0].Attrs; !maps.Equal(a, want) {
+		t.Errorf("attrs of the dry run = %v", a)
+	}
+	// What its read replica keeps is said before the question, not after.
+	const replica = "note: its read replica db-3-replica keeps the size it has; to change that one too: polyctl gcp sql instance resize db-3-replica db-custom-4-16384"
+	for _, want := range []string{warned, replica, "note: these database flags were set by hand and keep their values with the new memory: max_connections=500 (`polyctl gcp sql flag set db-3 <name>=<value>`"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("dry run lacks %q:\n%s", want, h.stderr.String())
 		}
@@ -103,8 +111,12 @@ func TestSQLInstanceResize(t *testing.T) {
 	if got := h.sqlSent(); !slices.Equal(got, []string{`PATCH instances/db-3 {"settings":{"tier":"db-custom-4-16384"}}`}) {
 		t.Errorf("sent %q", got)
 	}
-	if out := h.stderr.String(); !strings.Contains(out, warned) || !strings.Contains(out, "its read replica db-3-replica keeps the size it has: polyctl gcp sql instance resize db-3-replica db-custom-4-16384") {
+	if out := h.stderr.String(); !strings.Contains(out, warned) || !strings.Contains(out, replica) ||
+		!strings.Contains(out, "to go back to 2 vCPUs, 7.5GB, with a restart like this one: polyctl gcp sql instance resize db-3 db-custom-2-7680") {
 		t.Errorf("stderr: %s", out)
+	}
+	if a := h.report().Changes[0].Attrs; !maps.Equal(a, want) {
+		t.Errorf("attrs of the change = %v", a)
 	}
 	// The size it has now, by its size or its name, changes nothing.
 	for _, size := range []string{"4H16G", "db-custom-4-16384"} {
@@ -122,7 +134,7 @@ func TestSQLInstanceResize(t *testing.T) {
 		t.Errorf("stderr: %s", out)
 	}
 	// The report says that it is only requested, and names the operation.
-	if a := h.report().Changes[0].Attrs; a["state"] != "requested" || !strings.HasPrefix(a["operation"], "op-") {
+	if a := h.report().Changes[0].Attrs; a["state"] != "requested" || !strings.HasPrefix(a["operation"], "op-") || a["from"] != "db-custom-4-16384" || a["to"] != "db-custom-2-8192" {
 		t.Errorf("attrs of a change that was not waited for = %v", a)
 	}
 	if err := h.run("sql", "operation", "list", "db-3", "--limit", "1"); err != nil || !strings.Contains(h.stdout.String(), `"type": "UPDATE"`) {
@@ -155,6 +167,12 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 		{[]string{"db-ms", "48H96G"}, "usage", "tier db-custom-48-98304: SQL Server Web has up to 32 vCPUs"},
 		{[]string{"db-1", "db-custom-3-12288"}, "usage", "tier db-custom-3-12288: the Enterprise edition has 1 vCPU, or an even number"},
 		{[]string{"db-1", "db-custom-4-16000"}, "usage", "tier db-custom-4-16000: the memory is a multiple of 0.25GB"},
+		// A name that is not one of a tier: a custom one written wrongly,
+		// and one of a fixed size Cloud SQL does not list.
+		{[]string{"db-1", "db-custom-4-16384x"}, "usage", `<size> "db-custom-4-16384x": a custom tier is named db-custom-<vCPUs>-<MB of memory>`},
+		{[]string{"db-1", "db-custom-four"}, "usage", "a custom tier is named"},
+		{[]string{"db-plus", "db-perf-optimized-N-6"}, "usage", "Cloud SQL has no tier called db-perf-optimized-N-6, did you mean db-perf-optimized-N-"},
+		{[]string{"db-1", "db-nothing-like-it-12"}, "usage", "Cloud SQL has no tier called db-nothing-like-it-12; a size such as 4H16G names one"},
 	} {
 		if err := h.run(append(append([]string{"sql", "instance", "resize"}, c.args...), "--yes")...); exitClass(err) != c.class || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q = %s %v", c.args, exitClass(err), err)
@@ -163,12 +181,24 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 	if sent := h.sqlSent(); len(sent) != 0 {
 		t.Errorf("sent %q", sent)
 	}
-	// A tier polyctl does not know is left to Cloud SQL.
+	// A dry run refuses such a name too: it reads the list.
+	if err := h.runDry("sql", "instance", "resize", "db-1", "db-nothing-like-it-12"); exitClass(err) != "usage" {
+		t.Errorf("dry run of a tier there is none of = %v", err)
+	}
+	// A tier polyctl does not know, and Cloud SQL lists, is taken.
+	const taken = "sql-instance/db-1/tier updated db-custom-2-7680 (2 vCPUs, 7.5GB) -> db-new-4; restarts the instance"
 	if err := h.run("sql", "instance", "resize", "db-1", "db-new-4", "--yes"); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1/tier updated db-custom-2-7680 (2 vCPUs, 7.5GB) -> db-new-4"}) {
+	if got := rows(h.report()); !slices.Equal(got, []string{taken}) {
 		t.Errorf("report = %q", got)
+	}
+	// When the list cannot be read, Cloud SQL is left to say whether
+	// there is such a tier.
+	h.sqlOf("db-1").Settings.Tier = "db-custom-2-7680"
+	h.gce.state().noTiers = true
+	if err := h.run("sql", "instance", "resize", "db-1", "db-nothing-like-it-12", "--yes"); err != nil {
+		t.Errorf("without the list = %v", err)
 	}
 }
 

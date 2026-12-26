@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"regexp"
@@ -202,6 +203,46 @@ func sqlTierFault(id, version string) string {
 		return fmt.Sprintf("SQL Server %s has up to %d vCPUs", strings.ToUpper(edition[:1])+strings.ToLower(edition[1:]), most)
 	}
 	return ""
+}
+
+// sqlTierNameFault says why a name is not that of a tier, before anything
+// is looked up: "" when it may be one.
+func sqlTierNameFault(id string) string {
+	if strings.HasPrefix(id, "db-custom-") && !sqlCustomTierRE.MatchString(id) {
+		return "a custom tier is named db-custom-<vCPUs>-<MB of memory>, such as db-custom-4-16384"
+	}
+	return ""
+}
+
+// checkSQLTierListed refuses the name of a tier of a fixed size that Cloud
+// SQL does not list. The custom tiers are not in its list; and when the
+// list cannot be read, Cloud SQL says whether there is such a tier as the
+// instance is changed.
+func (c *client) checkSQLTierListed(ctx context.Context, rt *app.Runtime, id string) error {
+	if sqlCustomTierRE.MatchString(id) {
+		return nil
+	}
+	call := c.sql.Tiers.List(c.project)
+	c.asProject(call)
+	res, err := call.Context(ctx).Do()
+	if err != nil {
+		rt.Verbosef("note: the tier %s is not checked: the tiers of Cloud SQL could not be listed: %v", id, c.sqlErr(err))
+		return nil
+	}
+	var names []string
+	for _, t := range res.Items {
+		if t != nil && t.Tier != "" {
+			names = append(names, t.Tier)
+		}
+	}
+	if len(names) == 0 || slices.Contains(names, id) {
+		return nil
+	}
+	hint := "; a size such as 4H16G names one"
+	if n := platform.Nearest(id, names); n != "" {
+		hint = ", did you mean " + n + "?"
+	}
+	return app.UsageErrf("Cloud SQL has no tier called %s%s", id, hint)
 }
 
 // sqlFixedTierForSize is sqlTierForSize for Enterprise Plus: text is the

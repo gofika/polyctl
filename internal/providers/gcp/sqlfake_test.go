@@ -43,6 +43,14 @@ func (f *fakeCompute) handleSQLParts(w http.ResponseWriter, r *http.Request, pro
 		writeJSONStatus(w, 200, m.listOps(project, r.URL.Query()))
 		return true
 	}
+	if r.Method == http.MethodGet && len(rest) == 1 && rest[0] == "tiers" {
+		if m.noTiers {
+			apiError(w, fakeErr{403, "notAuthorized", "The client is not authorized to make this request."})
+			return true
+		}
+		writeJSONStatus(w, 200, &sqladmin.TiersListResponse{Items: sqlTierList()})
+		return true
+	}
 	if r.Method == http.MethodPost && len(rest) == 1 && rest[0] == "instances" {
 		m.createSQL(w, r, project)
 		return true
@@ -232,6 +240,20 @@ var sqlFlagLists = map[string][]*sqladmin.Flag{
 		{Name: "max server memory (mb)", Type: sqlFlagInt, MinValue: 1000, MaxValue: 2147483647},
 		{Name: "1204", Type: sqlFlagBool},
 	},
+}
+
+// sqlTierList are the tiers of a fixed size Cloud SQL lists: those polyctl
+// knows by their names, and one it does not. The custom ones are not
+// listed.
+func sqlTierList() (out []*sqladmin.Tier) {
+	ids := append(slices.Clone(sqlSharedCoreTiers), "db-n1-standard-1", "db-n1-standard-2", "db-n1-highmem-2", "db-new-4")
+	for _, f := range sqlFamilies {
+		ids = append(ids, f.tiers()...)
+	}
+	for _, id := range ids {
+		out = append(out, &sqladmin.Tier{Tier: id})
+	}
+	return out
 }
 
 // handleSQLFlags serves the flags of a version; one Cloud SQL does not know

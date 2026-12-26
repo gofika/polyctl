@@ -232,9 +232,11 @@ func (o *sqlCreateOptions) parseTier() error {
 		}
 	}
 	t, known := sqlTierOf(o.tier)
-	switch {
+	switch fault := sqlTierNameFault(o.tier); {
 	case !known && !strings.HasPrefix(o.tier, "db-"):
 		return app.UsageErrf("--tier %q is neither a size such as 4H16G nor the name of a tier, such as db-custom-4-16384", o.tier)
+	case fault != "":
+		return app.UsageErrf("--tier %q: %s", o.tier, fault)
 	case !known && o.edition == "":
 		return app.UsageErrf("polyctl does not know the tier %s: pass --edition enterprise or enterprise-plus to say which edition it is of", o.tier)
 	case !known:
@@ -634,6 +636,9 @@ when their flags are missing, and confirm the instance. In scripts
 				return err
 			}
 			if err := o.checkFlags(ctx, rt, c); err != nil {
+				return err
+			}
+			if err := c.checkSQLTierListed(ctx, rt, o.tier); err != nil {
 				return err
 			}
 			if err := o.askDisk(rt, cmd.Flags().Changed("disk-size")); err != nil {
