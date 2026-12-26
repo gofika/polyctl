@@ -313,7 +313,7 @@ func sqlInstanceDetailGrid(v sqlInstanceView, flags []*sqladmin.DatabaseFlags) o
 		"private ip", orNone(strings.Join(v.PrivateIPs, ", ")), "public ip", orNone(strings.Join(v.PublicIPs, ", ")),
 		"disk", fmt.Sprintf("%dGB %s", v.DiskSizeGB, v.DiskType), "disk auto-resize", resize, "high availability", ha, "deletion protection", switchWord(v.DeletionProtection),
 		"automated backups", backup, "backups kept", kept, "backup location", location, "point-in-time recovery", pitr,
-		"backups after deletion", after, "final backup", final, "database flags", orNone(strings.Join(sqlFlagWords(flags), ", ")), "created", v.CreateTime)
+		"backups after deletion", after, "final backup", final, "database flags", orNone(strings.Join(sqlFlagsShown(v.DatabaseVersion, flags), ", ")), "created", v.CreateTime)
 	return g
 }
 

@@ -383,10 +383,24 @@ func (l *locatedSQL) noteVault(rt *app.Runtime) {
 	}
 }
 
-func (l *locatedSQL) reread(ctx context.Context) {
-	if in, err := l.c.sqlInstance(ctx, l.inst.Name); err == nil {
-		l.inst = in
+// unchanged reads the instance again, right before it is changed: one that
+// was stopped or started since it was shown is an error, as what was said
+// about its restart no longer holds.
+func (l *locatedSQL) unchanged(ctx context.Context) (*sqladmin.DatabaseInstance, error) {
+	in, err := l.c.sqlInstance(ctx, l.name())
+	if err != nil {
+		return nil, err
 	}
+	if is := sqlInstanceFromAPI(in).Stopped; is != l.view().Stopped {
+		return nil, l.meanwhile(map[bool]string{true: "was stopped", false: "was started"}[is])
+	}
+	return in, nil
+}
+
+// meanwhile is the error about an instance someone else has changed since
+// it was shown.
+func (l *locatedSQL) meanwhile(what string) error {
+	return fmt.Errorf("Cloud SQL instance %s %s meanwhile: nothing was changed; run the command again", l.name(), what)
 }
 
 // sqlLabel is the label of a Cloud SQL instance in a list to choose from:

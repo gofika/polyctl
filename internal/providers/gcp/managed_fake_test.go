@@ -205,6 +205,10 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 		if err := json.Unmarshal(merged, next); err != nil {
 			f.t.Errorf("patch of %s: %v", key, err)
 		}
+		if next.Settings.SettingsVersion != in.Settings.SettingsVersion {
+			apiError(w, fakeErr{412, "conditionNotMet", "Precondition check failed."})
+			return
+		}
 		m.sqlInstances[key] = next
 		writeJSONStatus(w, 200, m.newOp(project))
 	case r.Method == http.MethodPost && len(rest) == 3 && rest[0] == "instances" && rest[2] == "backupRuns":

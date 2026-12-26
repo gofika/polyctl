@@ -3,13 +3,16 @@ package gcp
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/sqladmin/v1"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -31,7 +34,8 @@ type sqlFlagView struct {
 	// Type is BOOLEAN, INTEGER, FLOAT, STRING, REPEATED_STRING, ... , "" for
 	// a flag that is set and that the version does not list.
 	Type string `json:"type" yaml:"type"`
-	// Unit is "s" or "ms" for a time, when polyctl knows it.
+	// Unit is that of a time (s, ms) or a size (B, KB, 8KB, MB), when polyctl
+	// knows it.
 	Unit string `json:"unit,omitempty" yaml:"unit,omitempty"`
 	// Minimum and Maximum bound an INTEGER.
 	Minimum         *int64   `json:"minimum,omitempty" yaml:"minimum,omitempty"`
@@ -57,9 +61,7 @@ func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]str
 			v.Maximum = &f.MaxValue
 		}
 	}
-	if unit := sqlFlagUnit(defs.version, name); unit != 0 {
-		v.Unit = unitWord(unit)
-	}
+	v.Unit = sqlFlagUnit(defs.version, name).word
 	v.AllowedValues = f.AllowedStringValues
 	return v
 }
@@ -191,9 +193,9 @@ nothing is changed. --dry-run shows the old and the new values.`,
   which closes its connections: max_connections of PostgreSQL for one,
   not that of MySQL. "sql flag list" says which, and so does this command
   before it asks.`,
-			`Times:
-  A flag that holds a time takes its number, in the unit "sql flag list"
-  shows, or a duration such as 30s, 10m or 8h.`,
+			`Times and sizes:
+  A flag that holds a time or a size takes its number, in the unit "sql
+  flag list" shows, or a value such as 30s, 10m, 512MB or 5GB.`,
 			sqlArgHelp,
 			confirmHelp(`  Without <name>=<value> you choose the flag, then its value. You
   confirm the change.`)),
@@ -341,7 +343,7 @@ func (l *locatedSQL) flagLabel(defs *sqlFlagDefs, name string, set map[string]st
 	if defs.restarts(name) {
 		restart = "restarts the instance"
 	}
-	return prompt.Cells(name, value, valuePreview(defs.takes(name)), restart)
+	return prompt.Cells(name, value, restart)
 }
 
 // askFlag chooses the flag to set on a terminal: those that are set first,
@@ -376,7 +378,7 @@ func (l *locatedSQL) askFlagValue(rt *app.Runtime, defs *sqlFlagDefs, f *sqladmi
 	title := fmt.Sprintf("%s of %s (now %s)", f.Name, l.name(), shown)
 	switch {
 	case f.Type == sqlFlagBool:
-		if v, ok := sqlFlagValue(f, now, 0); isSet && ok {
+		if v, ok := sqlFlagValue(f, now, sqlUnit{}); isSet && ok {
 			on := v == "on"
 			return rt.PickOnOff(title, &on)
 		}
@@ -388,7 +390,7 @@ func (l *locatedSQL) askFlagValue(rt *app.Runtime, defs *sqlFlagDefs, f *sqladmi
 		}
 		return rt.Choose(app.Choice{Title: title, Arg: "<value>", Options: opts, Default: now, What: "value"})
 	}
-	return rt.AskInput("<value>", title+": "+defs.takes(f.Name), "", func(s string) error {
+	return rt.AskInput("<value>", title+": "+defs.takes(f.Name)+sqlFlagUnit(defs.version, f.Name).also(), "", func(s string) error {
 		_, err := defs.setting("--value", f.Name, strings.TrimSpace(s), true)
 		return plainUsage(err)
 	})
@@ -412,7 +414,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	set := sqlFlagsSet(l.inst)
 	var plan platform.Plan
 	var differ []sqlFlagChange
-	var changed, restarting, sessions []string
+	var changed, restarting, sessions, taken []string
 	for _, c := range changes {
 		res := l.resource() + "/flag/" + c.name
 		value, isSet := set[c.name]
@@ -434,6 +436,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		}
 		if sqlEngine(defs.version) == sqlMySQL && slices.Contains(sqlSessionFlags, c.name) {
 			sessions = append(sessions, c.name)
+		}
+		if sqlEngine(defs.version) == sqlPostgres && c.to != nil && slices.Contains(sqlReplicaFlags, c.name) {
+			taken = append(taken, c.name)
 		}
 		plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: c.name, Desc: from + " -> " + to})
 	}
@@ -478,6 +483,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			names = append(names, sqlNameOf(r))
 		}
 		rt.Infof("note: its read replicas have database flags of their own: %s", strings.Join(names, ", "))
+		if len(taken) > 0 {
+			rt.Infof("note: a read replica takes %s over from its primary when its own value is lower or not set", strings.Join(taken, ", "))
+		}
 	}
 	return nil
 }
@@ -487,7 +495,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 // changed here is sent as it is. A flag that was changed since it was shown
 // is left alone.
 func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, wait bool, timeout time.Duration) error {
-	in, err := l.c.sqlInstance(ctx, l.name())
+	in, err := l.unchanged(ctx)
 	if err != nil {
 		return err
 	}
@@ -495,11 +503,15 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 	for _, c := range changes {
 		a, was := shown[c.name]
 		if b, is := now[c.name]; was != is || a != b {
-			return fmt.Errorf("the database flag %s of Cloud SQL instance %s was changed by someone else meanwhile: nothing was changed; run the command again", c.name, l.name())
+			return l.meanwhile("got another value of the database flag " + c.name)
 		}
 	}
 	var list []*sqladmin.DatabaseFlags
+	settings := &sqladmin.Settings{ForceSendFields: []string{"DatabaseFlags"}}
 	if in.Settings != nil {
+		// Cloud SQL refuses the change when the settings are of a later
+		// version by then.
+		settings.SettingsVersion = in.Settings.SettingsVersion
 		for _, f := range in.Settings.DatabaseFlags {
 			if f == nil || slices.ContainsFunc(changes, func(c sqlFlagChange) bool { return c.name == f.Name }) {
 				continue
@@ -516,5 +528,11 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 			list = append(list, c.to)
 		}
 	}
-	return l.c.patchSQLInstance(ctx, l.name(), &sqladmin.Settings{DatabaseFlags: list, ForceSendFields: []string{"DatabaseFlags"}}, wait, timeout)
+	settings.DatabaseFlags = list
+	err = l.c.patchSQLInstance(ctx, l.name(), settings, wait, timeout)
+	var ge *googleapi.Error
+	if errors.As(err, &ge) && ge.Code == http.StatusPreconditionFailed {
+		return l.meanwhile("got other settings")
+	}
+	return err
 }

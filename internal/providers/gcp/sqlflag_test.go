@@ -67,8 +67,8 @@ func TestSQLFlagListTable(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{[]string{"db-1", "--all"}, []string{"RESTART", "28800s (8h)", "default", "1 to 100000", "on or off", "one of FILE, TABLE, NONE", "one or more of ANSI_QUOTES", "5242880 or more", "a time zone, such as +09:00", "a number", "no value"}},
-		{[]string{"db-2"}, []string{"600ms", "0 to 2147483647 ms", "(hidden)", "gone_flag"}},
+		{[]string{"db-1", "--all"}, []string{"RESTART", "28800s (8h)", "default", "1 to 100000", "on or off", "one of FILE, TABLE, NONE", "one or more of ANSI_QUOTES", "5242880B or more", "a time zone, such as +09:00", "a number", "no value"}},
+		{[]string{"db-2"}, []string{"600ms", "0 to 2147483647ms", "(hidden)", "gone_flag"}},
 	} {
 		if err := h.run(append([]string{"sql", "flag", "list"}, c.args...)...); err != nil {
 			t.Fatal(err)
@@ -82,7 +82,7 @@ func TestSQLFlagListTable(t *testing.T) {
 	if err := h.run("sql", "instance", "get", "db-2"); err != nil {
 		t.Fatal(err)
 	}
-	if out := h.stdout.String(); !strings.Contains(out, "idle_in_transaction_session_timeout=600, anon.salt=(hidden), gone_flag=7") || !strings.Contains(out, "db-custom-4-15360 (4 vCPUs, 15GB)") {
+	if out := h.stdout.String(); !strings.Contains(out, "idle_in_transaction_session_timeout=600ms, anon.salt=(hidden), gone_flag=7") || !strings.Contains(out, "db-custom-4-15360 (4 vCPUs, 15GB)") {
 		t.Errorf("instance get: %s", out)
 	}
 	h2 := flagHarness(t, app.Flags{})
@@ -168,7 +168,9 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 		{[]string{"db-1", "idle=5"}, "usage", "`polyctl gcp sql flag list <instance> <text>` finds one by a part of its name"},
 		{[]string{"db-1", "max_connections=0"}, "usage", "max_connections=0: the flag takes 1 to 100000"},
 		{[]string{"db-1", "max_connections=10m"}, "usage", "the flag takes 1 to 100000"},
-		{[]string{"db-1", "wait_timeout=500ms"}, "usage", "the flag takes 1 to 31536000 s"},
+		{[]string{"db-1", "wait_timeout=500ms"}, "usage", "the flag takes 1 to 31536000s, or a time such as 30s or 10m"},
+		{[]string{"db-1", "innodb_buffer_pool_size=5XB"}, "usage", "the flag takes 5242880B or more, or a size such as 512MB or 5GB"},
+		{[]string{"db-1", "innodb_buffer_pool_size=1MB"}, "usage", "the flag takes 5242880B or more"},
 		{[]string{"db-1", "general_log=maybe"}, "usage", "on or off"},
 		{[]string{"db-1", "log_output=DISK"}, "usage", "one of FILE, TABLE, NONE"},
 		{[]string{"db-1", "sql_mode=ANSI_QUOTES,NOPE"}, "usage", "one or more of ANSI_QUOTES"},
@@ -190,6 +192,8 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 	for _, c := range []struct{ instance, spec, want string }{
 		{"db-ms", "User Connections=0", `{"name":"user connections","value":"0"}`},
 		{"db-ms", "max server memory (mb)=4096", `{"name":"max server memory (mb)","value":"4096"}`},
+		{"db-ms", "max server memory (mb)=8GB", `{"name":"max server memory (mb)","value":"8192"}`},
+		{"db-1", "innodb_buffer_pool_size=5GB", `{"name":"innodb_buffer_pool_size","value":"5368709120"}`},
 		{"db-ms", "1204=1", `{"name":"1204","value":"on"}`},
 		{"db-2", "default_transaction_isolation=repeatable read", `{"name":"default_transaction_isolation","value":"'repeatable read'"}`},
 		{"db-2", "log_min_duration_statement=-1", `{"name":"log_min_duration_statement","value":"-1"}`},
@@ -262,8 +266,26 @@ func TestSQLFlagSetMeanwhile(t *testing.T) {
 		t.Errorf("sent %q", got)
 	}
 	set(&sqladmin.DatabaseFlags{Name: "max_connections", Value: "900"})
-	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "was changed by someone else meanwhile") || len(h.sqlSent()) != 1 {
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "got another value of the database flag max_connections meanwhile") || len(h.sqlSent()) != 1 {
 		t.Errorf("meanwhile = %v, sent %q", err, h.sqlSent())
+	}
+	// Settings of a later version than the ones read are refused by Cloud SQL.
+	h.gce.state().refuse = nil
+	h.sqlOf("db-1").Settings.SettingsVersion = 7
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=700", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if sent := h.sqlSent(); !strings.Contains(sent[len(sent)-1], `"settingsVersion":"7"`) {
+		t.Errorf("sent %q", sent)
+	}
+	h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+		if r.method == "PATCH" {
+			h.gce.state().sqlInstances["proj/db-1"].Settings.SettingsVersion = 8
+		}
+		return nil
+	}
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=800", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "got other settings meanwhile: nothing was changed") {
+		t.Errorf("another version = %v", err)
 	}
 }
 
@@ -284,7 +306,7 @@ func TestSQLFlagAsks(t *testing.T) {
 		return p.Asked
 	}
 	asked := ask(`{"name":"max_connections","value":"500"}`, []string{"set"}, prompttest.Label("db-1"), "max_connections", "0", "500")
-	if l := strings.Split(prompttest.Labels(asked[1].Options), "\n"); !strings.HasPrefix(l[0], "bare  set") || !strings.HasPrefix(l[2], "wait_timeout  28800s (8h)  1 to 31536000 s") ||
+	if l := strings.Split(prompttest.Labels(asked[1].Options), "\n"); !strings.HasPrefix(l[0], "bare  set") || !strings.HasPrefix(l[2], "wait_timeout  28800s (8h)") ||
 		!strings.HasPrefix(l[3], "max_connections  default") || !strings.Contains(strings.Join(l, "\n"), "restarts the instance") {
 		t.Errorf("flags offered: %q", l)
 	}
@@ -349,10 +371,51 @@ func TestShownFlag(t *testing.T) {
 		{"POSTGRES_17", "log_min_duration_statement", "-1", "-1"},
 		{"POSTGRES_17", "anon.salt", "x", "(hidden)"},
 		{"POSTGRES_17", "wait_timeout", "x", "x"},
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "5368709120", "5368709120B (5GB)"},
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "11453246464", "11453246464B (10.7GB)"},
+		{"MYSQL_8_4", "sort_buffer_size", "512", "512B"},
+		{"POSTGRES_17", "work_mem", "4096", "4096KB (4MB)"},
+		{"POSTGRES_17", "work_mem", "64", "64KB"},
+		{"POSTGRES_17", "shared_buffers", "1048576", "1048576 x 8KB (8GB)"},
+		{"POSTGRES_17", "max_wal_size", "1504", "1504MB (1.5GB)"},
+		{"POSTGRES_9_6", "max_wal_size", "94", "94"},
+		{"SQLSERVER_2022_WEB", "max server memory (mb)", "4096", "4096MB (4GB)"},
+		{"SQLSERVER_2022_WEB", "remote query timeout (s)", "600", "600s (10m)"},
+		{"SQLSERVER_2022_WEB", "user connections", "600", "600"},
 		{"MYSQL_8_4", "wait_timeout", "9223372036854775807", "9223372036854775807s"},
 	} {
 		if got := shownFlag(c.version, c.name, c.value); got != c.want {
 			t.Errorf("%s=%s: %q, want %q", c.name, c.value, got, c.want)
+		}
+	}
+}
+
+func TestSQLUnitParse(t *testing.T) {
+	for _, c := range []struct {
+		unit sqlUnit
+		in   string
+		want int64
+		ok   bool
+	}{
+		{unitByte, "5GB", 5 << 30, true},
+		{unitByte, "5368709120B", 5 << 30, true},
+		{unitByte, "0.5 GiB", 1 << 29, true},
+		{unitKB, "64m", 64 << 10, true},
+		{unitKB, "4096KB", 4096, true},
+		{unitKB, "100B", 0, false},
+		{unitPage, "8GB", 1 << 20, true},
+		{unitPage, "4KB", 0, false},
+		{unitMB, "1T", 1 << 20, true},
+		{unitByte, "9999999999TB", 0, false},
+		{unitByte, "GB", 0, false},
+		{unitSecond, "8h", 28800, true},
+		{unitSecond, "500ms", 0, false},
+		{unitMilli, "5m", 300000, true},
+		{unitMilli, "5GB", 0, false},
+		{sqlUnit{}, "5GB", 0, false},
+	} {
+		if n, ok := c.unit.parse(c.in); ok != c.ok || ok && n != c.want {
+			t.Errorf("%s %q = %d %v", c.unit.word, c.in, n, ok)
 		}
 	}
 }

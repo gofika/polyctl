@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,21 +41,52 @@ const sqlDefault = "default"
 // sqlSecretFlags hold a secret: their value is never shown.
 var sqlSecretFlags = []string{"anon.salt"}
 
-// sqlFlagUnits are the units of the flags that hold a time, which the API
-// does not say. The ones of SQL Server have theirs in the name.
-var sqlFlagUnits = map[string]map[string]time.Duration{
+// sqlUnit is the unit of a flag that holds a time or a size: one of it is
+// time long or has size bytes. The zero value is that of the other flags.
+type sqlUnit struct {
+	word string
+	time time.Duration
+	size int64
+}
+
+var (
+	unitSecond = sqlUnit{word: "s", time: time.Second}
+	unitMilli  = sqlUnit{word: "ms", time: time.Millisecond}
+	unitByte   = sqlUnit{word: "B", size: 1}
+	unitKB     = sqlUnit{word: "KB", size: 1 << 10}
+	unitPage   = sqlUnit{word: "8KB", size: 8 << 10}
+	unitMB     = sqlUnit{word: "MB", size: 1 << 20}
+)
+
+// sqlFlagUnits are the units of the flags of MySQL and PostgreSQL that hold
+// a time or a size: Google's pages about the flags have them, the API does
+// not.
+var sqlFlagUnits = map[string]map[string]sqlUnit{
 	sqlMySQL: {
-		"wait_timeout": time.Second, "interactive_timeout": time.Second, "net_read_timeout": time.Second, "net_write_timeout": time.Second,
-		"lock_wait_timeout": time.Second, "innodb_lock_wait_timeout": time.Second, "connect_timeout": time.Second,
-		"max_execution_time": time.Millisecond,
+		"wait_timeout": unitSecond, "interactive_timeout": unitSecond, "net_read_timeout": unitSecond, "net_write_timeout": unitSecond,
+		"lock_wait_timeout": unitSecond, "innodb_lock_wait_timeout": unitSecond, "connect_timeout": unitSecond,
+		"max_execution_time":      unitMilli,
+		"innodb_buffer_pool_size": unitByte, "innodb_log_buffer_size": unitByte, "innodb_log_file_size": unitByte, "innodb_redo_log_capacity": unitByte,
+		"join_buffer_size": unitByte, "sort_buffer_size": unitByte, "read_buffer_size": unitByte, "read_rnd_buffer_size": unitByte, "key_buffer_size": unitByte,
+		"tmp_table_size": unitByte, "max_heap_table_size": unitByte, "temptable_max_ram": unitByte, "temptable_max_mmap": unitByte,
+		"max_allowed_packet": unitByte, "max_binlog_size": unitByte,
 	},
 	sqlPostgres: {
-		"idle_in_transaction_session_timeout": time.Millisecond, "lock_timeout": time.Millisecond, "deadlock_timeout": time.Millisecond,
-		"log_min_duration_statement": time.Millisecond, "log_autovacuum_min_duration": time.Millisecond,
-		"max_standby_archive_delay": time.Millisecond, "max_standby_streaming_delay": time.Millisecond,
-		"wal_receiver_timeout": time.Millisecond, "wal_sender_timeout": time.Millisecond,
+		"idle_in_transaction_session_timeout": unitMilli, "lock_timeout": unitMilli, "deadlock_timeout": unitMilli,
+		"log_min_duration_statement": unitMilli, "log_autovacuum_min_duration": unitMilli,
+		"max_standby_archive_delay": unitMilli, "max_standby_streaming_delay": unitMilli,
+		"wal_receiver_timeout": unitMilli, "wal_sender_timeout": unitMilli,
+		"checkpoint_timeout": unitSecond, "autovacuum_naptime": unitSecond,
+		"work_mem": unitKB, "maintenance_work_mem": unitKB, "autovacuum_work_mem": unitKB, "logical_decoding_work_mem": unitKB,
+		"temp_file_limit": unitKB, "log_temp_files": unitKB,
+		"shared_buffers": unitPage, "effective_cache_size": unitPage, "temp_buffers": unitPage, "wal_buffers": unitPage,
+		"max_wal_size": unitMB, "min_wal_size": unitMB,
 	},
 }
+
+// sqlServerUnits are the units the flags of SQL Server have in their names:
+// "max server memory (mb)".
+var sqlServerUnits = map[string]sqlUnit{"(s)": unitSecond, "(b)": unitByte, "(kb)": unitKB, "(mb)": unitMB}
 
 // sqlCommonFlags come first when a terminal lists the flags.
 var sqlCommonFlags = []string{"max_connections", "wait_timeout", "interactive_timeout", "idle_in_transaction_session_timeout", "lock_timeout",
@@ -64,6 +96,11 @@ var sqlCommonFlags = []string{"max_connections", "wait_timeout", "interactive_ti
 // sqlSessionFlags are the flags of MySQL a connection takes over when it is
 // opened: a change does not reach the open ones.
 var sqlSessionFlags = []string{"wait_timeout", "interactive_timeout", "net_read_timeout", "net_write_timeout", "lock_wait_timeout", "innodb_lock_wait_timeout", "max_execution_time"}
+
+// sqlReplicaFlags are the flags of PostgreSQL a read replica takes over from
+// its primary when its own value is lower or not set.
+var sqlReplicaFlags = []string{"max_connections", "max_locks_per_transaction", "max_parallel_maintenance_workers", "max_parallel_workers", "max_parallel_workers_per_gather",
+	"max_prepared_transactions", "max_wal_senders", "max_worker_processes"}
 
 // sqlNoFlags are settings of PostgreSQL people look for that Cloud SQL has
 // no flag for: a user or a database has them.
@@ -75,8 +112,14 @@ func sqlFlagKey(name string) string {
 	return strings.NewReplacer("-", "_", " ", "_").Replace(strings.ToLower(strings.TrimSpace(name)))
 }
 
-// sqlFlagUnit is the unit of a flag that holds a time, 0 for the others.
-func sqlFlagUnit(version, name string) time.Duration {
+// sqlFlagUnit is the unit of a flag that holds a time or a size.
+func sqlFlagUnit(version, name string) sqlUnit {
+	if sqlEngine(version) == sqlSQLServer {
+		return sqlServerUnits[name[strings.LastIndex(name, " ")+1:]]
+	}
+	if version == "POSTGRES_9_6" && strings.HasSuffix(name, "_wal_size") {
+		return sqlUnit{} // 16MB there, not the 1MB of the later versions.
+	}
 	return sqlFlagUnits[sqlEngine(version)][name]
 }
 
@@ -88,30 +131,83 @@ func openFlag(name, value string) string {
 	return value
 }
 
-// shownFlag writes the value of a flag for people: a time has its unit and,
-// from a minute on, is there in words too: "600000ms (10m)".
+// shownFlag writes the value of a flag for people: a time and a size have
+// their unit and, when that is far from how one says it, are there in words
+// too: "600000ms (10m)", "5368709120B (5GB)".
 func shownFlag(version, name, value string) string {
 	value = openFlag(name, value)
 	unit := sqlFlagUnit(version, name)
 	n, err := strconv.ParseInt(value, 10, 64)
-	if unit == 0 || err != nil || n <= 0 {
+	if unit.word == "" || err != nil || n <= 0 {
 		return value
 	}
-	s := value + unitWord(unit)
-	if n > int64(math.MaxInt64/unit) {
-		return s
-	}
-	if d := time.Duration(n) * unit; d >= time.Minute || unit < time.Second && d >= time.Second {
-		s += " (" + shortDuration(d) + ")"
+	s, words := unit.of(value), unit.words(n)
+	if words != "" && words != s {
+		s += " (" + words + ")"
 	}
 	return s
 }
 
-func unitWord(unit time.Duration) string {
-	if unit == time.Second {
-		return "s"
+// of writes a number of the unit: "600s", "2 x 8KB".
+func (u sqlUnit) of(n string) string {
+	if u == unitPage {
+		return n + " x " + u.word
 	}
-	return "ms"
+	return n + u.word
+}
+
+// words says how long or how large n of the unit is: "10m", "5GB"; "" when
+// the number itself says it.
+func (u sqlUnit) words(n int64) string {
+	if u.time != 0 {
+		if n > int64(math.MaxInt64/u.time) {
+			return ""
+		}
+		if d := time.Duration(n) * u.time; d >= time.Minute || u.time < time.Second && d >= time.Second {
+			return shortDuration(d)
+		}
+		return ""
+	}
+	size, i := float64(n)*float64(u.size), 0
+	for size >= 1<<10 && i < len(sizeUnits)-1 {
+		size, i = size/(1<<10), i+1
+	}
+	return strconv.FormatFloat(math.Round(size*10)/10, 'f', -1, 64) + sizeUnits[i]
+}
+
+var sizeUnits = []string{"B", "KB", "MB", "GB", "TB"}
+
+var sqlSizeWordsRE = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?)(?:I?B)?$`)
+
+// parse reads a time (10m) or a size (5GB) as a number of the unit; ok is
+// false for one that is no whole number of it.
+func (u sqlUnit) parse(s string) (n int64, ok bool) {
+	switch {
+	case u.time != 0:
+		d, err := time.ParseDuration(s)
+		return int64(d / u.time), err == nil && d%u.time == 0
+	case u.size != 0:
+		m := sqlSizeWordsRE.FindStringSubmatch(strings.ToUpper(s))
+		if m == nil {
+			return 0, false
+		}
+		f, err := strconv.ParseFloat(m[1], 64)
+		f *= float64(int64(1)<<(10*strings.Index("BKMGT", cmp.Or(m[2], "B")))) / float64(u.size)
+		return int64(f), err == nil && f == math.Trunc(f) && f < math.MaxInt64
+	}
+	return 0, false
+}
+
+// also says how else than by its number a value can be written, "" when
+// there is no other way.
+func (u sqlUnit) also() string {
+	switch {
+	case u.time != 0:
+		return ", or a time such as 30s or 10m"
+	case u.size != 0:
+		return ", or a size such as 512MB or 5GB"
+	}
+	return ""
 }
 
 // shortDuration writes a duration without its zero parts: "10m", "8h".
@@ -226,26 +322,27 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool) (*sqladmin.D
 		return nil, d.unknown(arg, name)
 	}
 	name = of[0].Name
+	unit := sqlFlagUnit(d.version, name)
 	switch none := of[0].Type == sqlFlagNone; {
 	case none && valued:
 		return nil, app.UsageErrf("%s: the flag %s takes no value: give its name alone", arg, name)
 	case none:
 		return &sqladmin.DatabaseFlags{Name: name}, nil
 	case !valued:
-		return nil, app.UsageErrf("%s: the flag %s needs a value, as <name>=<value>: %s", arg, name, d.takes(name))
+		return nil, app.UsageErrf("%s: the flag %s needs a value, as <name>=<value>: %s", arg, name, d.takes(name)+unit.also())
 	}
 	for _, f := range of {
-		if v, ok := sqlFlagValue(f, value, sqlFlagUnit(d.version, name)); ok {
+		if v, ok := sqlFlagValue(f, value, unit); ok {
 			return &sqladmin.DatabaseFlags{Name: name, Value: v, ForceSendFields: []string{"Value"}}, nil
 		}
 	}
-	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takes(name))
+	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takes(name)+unit.also())
 }
 
 // sqlFlagValue reads a value of a flag and writes it as Cloud SQL does; ok
-// is false for one the flag does not take. A flag that holds a time, in
-// unit, takes a duration such as 10m too.
-func sqlFlagValue(f *sqladmin.Flag, value string, unit time.Duration) (v string, ok bool) {
+// is false for one the flag does not take. A flag that holds a time or a
+// size takes 10m or 5GB too.
+func sqlFlagValue(f *sqladmin.Flag, value string, unit sqlUnit) (v string, ok bool) {
 	v = strings.TrimSpace(value)
 	switch f.Type {
 	case sqlFlagBool:
@@ -259,11 +356,9 @@ func sqlFlagValue(f *sqladmin.Flag, value string, unit time.Duration) (v string,
 	case sqlFlagInt:
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			t, terr := time.ParseDuration(v)
-			if unit == 0 || terr != nil || t%unit != 0 {
+			if n, ok = unit.parse(v); !ok {
 				return "", false
 			}
-			n = int64(t / unit)
 		}
 		in := n >= f.MinValue && (f.MaxValue == 0 || n <= f.MaxValue)
 		return strconv.FormatInt(n, 10), in || slices.Contains(f.AllowedIntValues, n)
@@ -313,9 +408,10 @@ func (d *sqlFlagDefs) takes(name string) string {
 	case sqlFlagBool:
 		return "on or off"
 	case sqlFlagInt:
-		s := fmt.Sprintf("%d to %d", f.MinValue, f.MaxValue)
+		unit := sqlFlagUnit(d.version, f.Name)
+		s := fmt.Sprintf("%d to %s", f.MinValue, unit.of(strconv.FormatInt(f.MaxValue, 10)))
 		if f.MaxValue == 0 || f.MaxValue == math.MaxInt64 {
-			s = fmt.Sprintf("%d or more", f.MinValue)
+			s = unit.of(strconv.FormatInt(f.MinValue, 10)) + " or more"
 		}
 		if len(f.AllowedIntValues) > 0 {
 			var also []string
@@ -323,9 +419,6 @@ func (d *sqlFlagDefs) takes(name string) string {
 				also = append(also, strconv.FormatInt(n, 10))
 			}
 			s = strings.Join(also, ", ") + ", or " + s
-		}
-		if unit := sqlFlagUnit(d.version, f.Name); unit != 0 {
-			s += " " + unitWord(unit)
 		}
 		return s
 	case sqlFlagFloat:
@@ -373,6 +466,21 @@ func (l *locatedSQL) setFlags() []*sqladmin.DatabaseFlags {
 		return nil
 	}
 	return l.inst.Settings.DatabaseFlags
+}
+
+// sqlFlagsShown writes flags for people, as "name=value" with the units.
+func sqlFlagsShown(version string, flags []*sqladmin.DatabaseFlags) (out []string) {
+	for _, f := range flags {
+		if f == nil {
+			continue
+		}
+		s := f.Name
+		if v := shownFlag(version, f.Name, f.Value); v != "" {
+			s += "=" + v
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // sqlFlagWords writes flags as "name=value", one without a value by its
