@@ -244,6 +244,9 @@ func (o *sqlCreateOptions) parseTier() error {
 		return app.UsageErrf("tier %s is of the edition %s, not of --edition %s", o.tier, sqlEditionFlag[t.edition], sqlEditionFlag[o.edition])
 	}
 	o.edition = t.edition
+	if fault := sqlTierFault(o.tier, o.version); fault != "" {
+		return app.UsageErrf("tier %s: %s", o.tier, fault)
+	}
 	switch {
 	case t.hyperdisk && o.diskType != "" && o.diskType != sqlHyperdisk:
 		return app.UsageErrf("tier %s has disks of the type hyperdisk-balanced only", o.tier)
@@ -355,7 +358,7 @@ var sqlTiersOffered = []string{"db-f1-micro", "db-g1-small", "db-custom-1-3840",
 func (o *sqlCreateOptions) askTier(rt *app.Runtime) (string, error) {
 	ids := slices.DeleteFunc(slices.Clone(sqlTiersOffered), func(id string) bool {
 		t, _ := sqlTierOf(id)
-		return o.edition != "" && t.edition != o.edition || t.edition == sqlEnterprisePlus && !sqlHasPlus(o.version) || !sqlTierRuns(id, o.version)
+		return o.edition != "" && t.edition != o.edition || t.edition == sqlEnterprisePlus && !sqlHasPlus(o.version) || sqlTierFault(id, o.version) != ""
 	})
 	return askSQLTier(rt, "vCPUs and memory", "--tier", ids, func(s string) error {
 		try := *o
@@ -502,7 +505,7 @@ func (o *sqlCreateOptions) say(rt *app.Runtime, to sqlConfig) {
 		rt.Infof("  network     private address in %s, no public one", o.network)
 	}
 	if len(o.flags) > 0 {
-		rt.Infof("  flags       %s", strings.Join(sqlFlagWords(o.flags), ", "))
+		rt.Infof("  flags       %s", strings.Join(sqlFlagsShown(o.version, o.flags), ", "))
 	}
 	backup := "off"
 	if to.backup {

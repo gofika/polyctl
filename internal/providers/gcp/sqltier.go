@@ -146,25 +146,62 @@ func sqlTierForSize(arg string, size platform.TypeShorthand, edition, like strin
 	if edition == sqlEnterprisePlus {
 		return sqlFixedTierForSize(arg, size.Text, size.Cores, mib, like)
 	}
-	perCPU := float64(mib) / 1024 / float64(size.Cores)
+	prefix := "db-custom-"
 	if strings.HasPrefix(like, sqlN4Tier) {
-		switch {
-		case size.Cores > 80 || size.Cores%2 != 0:
-			return "", app.UsageErrf("%s %s: the N4 machines have an even number of vCPUs up to 80", arg, size.Text)
-		case perCPU < 2 || perCPU > 8:
-			return "", app.UsageErrf("%s %s: the N4 machines have 2 to 8GB of memory for each vCPU", arg, size.Text)
-		}
-		return fmt.Sprintf("%s%d-%d", sqlN4Tier, size.Cores, mib), nil
+		prefix = sqlN4Tier
 	}
+	if fault := sqlCustomFault(size.Cores, mib, prefix == sqlN4Tier); fault != "" {
+		return "", app.UsageErrf("%s %s: %s", arg, size.Text, fault)
+	}
+	return fmt.Sprintf("%s%d-%d", prefix, size.Cores, mib), nil
+}
+
+// sqlCustomFault says why there is no custom tier of a size, "" when there
+// is one.
+func sqlCustomFault(cores, mib int, n4 bool) string {
+	perCPU := float64(mib) / 1024 / float64(max(cores, 1))
 	switch {
-	case size.Cores > 96 || size.Cores > 1 && size.Cores%2 != 0:
-		return "", app.UsageErrf("%s %s: the Enterprise edition has 1 vCPU, or an even number of them up to 96", arg, size.Text)
+	case n4 && (cores < 2 || cores > 80 || cores%2 != 0):
+		return "the N4 machines have an even number of vCPUs up to 80"
+	case n4 && (perCPU < 2 || perCPU > 8):
+		return "the N4 machines have 2 to 8GB of memory for each vCPU"
+	case n4:
+		return ""
+	case cores < 1 || cores > 96 || cores > 1 && cores%2 != 0:
+		return "the Enterprise edition has 1 vCPU, or an even number of them up to 96"
 	case perCPU < 0.9 || perCPU > 6.5 || mib < 3840:
-		return "", app.UsageErrf("%s %s: the Enterprise edition has 0.9 to 6.5GB of memory for each vCPU, and 3.75GB or more", arg, size.Text)
+		return "the Enterprise edition has 0.9 to 6.5GB of memory for each vCPU, and 3.75GB or more"
 	case mib%256 != 0:
-		return "", app.UsageErrf("%s %s: the memory is a multiple of 0.25GB", arg, size.Text)
+		return "the memory is a multiple of 0.25GB"
 	}
-	return fmt.Sprintf("db-custom-%d-%d", size.Cores, mib), nil
+	return ""
+}
+
+// sqlServerCores are the most vCPUs the smaller editions of SQL Server have
+// on a custom tier.
+var sqlServerCores = map[string]int{"EXPRESS": 8, "WEB": 32, "STANDARD": 48}
+
+// sqlTierFault says why a tier does not run a version, "" when it does or
+// when polyctl does not know the tier.
+func sqlTierFault(id, version string) string {
+	server := sqlEngine(version) == sqlSQLServer
+	if server && slices.Contains(sqlSharedCoreTiers, id) {
+		return "it does not run SQL Server"
+	}
+	m := sqlCustomTierRE.FindStringSubmatch(id)
+	if m == nil {
+		return ""
+	}
+	cores, _ := strconv.Atoi(m[2])
+	mib, _ := strconv.Atoi(m[3])
+	if fault := sqlCustomFault(cores, mib, m[1] != ""); fault != "" {
+		return fault
+	}
+	edition := version[strings.LastIndex(version, "_")+1:]
+	if most := sqlServerCores[edition]; server && m[1] == "" && most > 0 && cores > most {
+		return fmt.Sprintf("SQL Server %s has up to %d vCPUs", strings.ToUpper(edition[:1])+strings.ToLower(edition[1:]), most)
+	}
+	return ""
 }
 
 // sqlFixedTierForSize is sqlTierForSize for Enterprise Plus: text is the
@@ -185,12 +222,6 @@ func sqlFixedTierForSize(arg, text string, cores, mib int, like string) (string,
 		}
 	}
 	return "", app.UsageErrf("%s %s is not a size of the Enterprise Plus edition: those are %s", arg, text, try[0].sizes())
-}
-
-// sqlTierRuns reports whether a tier runs a version: SQL Server has no tier
-// with a shared vCPU.
-func sqlTierRuns(id, version string) bool {
-	return !slices.Contains(sqlSharedCoreTiers, id) || sqlEngine(version) != sqlSQLServer
 }
 
 // askSQLTier chooses one of the tiers ids on a terminal, or takes another

@@ -81,7 +81,7 @@ func TestSQLTierForSize(t *testing.T) {
 func TestSQLInstanceResize(t *testing.T) {
 	h := sqlDiskHarness(t, app.Flags{})
 	h.sqlOf("db-3").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "wait_timeout", Value: "600"}}
-	const warned = "warning: this restarts Cloud SQL instance db-3: its connections are closed, and Google says that the database is away for several minutes"
+	const warned = "warning: this restarts Cloud SQL instance db-3, to change it from 2 vCPUs, 7.5GB to 4 vCPUs, 16GB: its connections are closed, and Google says that the database is away for several minutes"
 	if err := h.runDry("sql", "instance", "resize", "db-3", "4H16G"); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +143,11 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 		{[]string{"db-1", "db-perf-optimized-N-4"}, "usage", "is of the Enterprise Plus edition, and Cloud SQL instance db-1 has the Enterprise edition: a new size keeps the edition"},
 		{[]string{"db-plus", "4H16G"}, "usage", "is not a size of the Enterprise Plus edition: those are 2H16G, 4H32G"},
 		{[]string{"db-plus", "db-perf-optimized-C4-4"}, "usage", "has no disks of the type ssd, which Cloud SQL instance db-plus has"},
-		{[]string{"db-1", "db-custom-N4-4-16384"}, "usage", "Cloud SQL does not change the type of a disk"},
-		{[]string{"db-ms", "db-g1-small"}, "usage", "does not run SQL Server"},
+		{[]string{"db-1", "db-custom-N4-4-16384"}, "usage", "moves the data to another type of disk, which this command does not do"},
+		{[]string{"db-ms", "db-g1-small"}, "usage", "tier db-g1-small: it does not run SQL Server"},
+		{[]string{"db-ms", "48H96G"}, "usage", "tier db-custom-48-98304: SQL Server Web has up to 32 vCPUs"},
+		{[]string{"db-1", "db-custom-3-12288"}, "usage", "tier db-custom-3-12288: the Enterprise edition has 1 vCPU, or an even number"},
+		{[]string{"db-1", "db-custom-4-16000"}, "usage", "tier db-custom-4-16000: the memory is a multiple of 0.25GB"},
 	} {
 		if err := h.run(append(append([]string{"sql", "instance", "resize"}, c.args...), "--yes")...); exitClass(err) != c.class || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q = %s %v", c.args, exitClass(err), err)
@@ -165,9 +168,13 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 // For how long the database is away depends on the server, on the edition
 // and on what the instance is.
 func TestSQLResizeDowntime(t *testing.T) {
-	of := func(version, edition, kind string, binlog bool) string {
-		l := &locatedSQL{c: &client{}, inst: &sqladmin.DatabaseInstance{Name: "db-1", DatabaseVersion: version, InstanceType: kind,
+	of := func(version, edition, kind string, binlog bool, flags ...string) string {
+		l := &locatedSQL{c: &client{}, inst: &sqladmin.DatabaseInstance{Name: "db-1", DatabaseVersion: version, InstanceType: kind, ReplicaNames: []string{"db-1-replica"},
 			Settings: &sqladmin.Settings{Edition: edition, BackupConfiguration: &sqladmin.BackupConfiguration{BinaryLogEnabled: binlog}}}}
+		for _, f := range flags {
+			name, value, _ := strings.Cut(f, "=")
+			l.inst.Settings.DatabaseFlags = append(l.inst.Settings.DatabaseFlags, &sqladmin.DatabaseFlags{Name: name, Value: value})
+		}
 		return l.resizeDowntime()
 	}
 	const primary = "CLOUD_SQL_INSTANCE"
@@ -180,6 +187,11 @@ func TestSQLResizeDowntime(t *testing.T) {
 		{of("POSTGRES_17", sqlEnterprisePlus, primary, false), "less than a second"},
 		{of("POSTGRES_17", sqlEnterprisePlus, sqlReplica, false), "less than a minute"},
 		{of("SQLSERVER_2022_WEB", sqlEnterprisePlus, primary, false), "less than a minute"},
+		{of("MYSQL_8_4", sqlEnterprisePlus, primary, true, "sync_binlog=0"), "several minutes"},
+		{of("MYSQL_8_4", sqlEnterprisePlus, primary, true, "sync_binlog=1", "max_connections=500"), "less than a second"},
+		{of("POSTGRES_17", sqlEnterprisePlus, primary, false, "max_wal_senders=1"), "less than a minute"},
+		{of("POSTGRES_17", sqlEnterprisePlus, primary, false, "max_wal_senders=10"), "less than a second"},
+		{of("POSTGRES_17", sqlEnterprisePlus, sqlReadPool, false), "less than a second"},
 	} {
 		if !strings.HasPrefix(c.got, c.want) {
 			t.Errorf("%q, want %q", c.got, c.want)
@@ -254,6 +266,32 @@ func TestSQLInstanceResizeAsks(t *testing.T) {
 		l := &locatedSQL{c: &client{}, inst: &sqladmin.DatabaseInstance{Name: "db-1", DatabaseVersion: "MYSQL_8_4", Settings: &sqladmin.Settings{Tier: tier}}}
 		if ids := l.resizeTiersOffered(); ids[0] != want || slices.Contains(ids, tier) {
 			t.Errorf("sizes for %s: %q", tier, ids)
+		}
+	}
+}
+
+// An instance that was started, or resized, since it was shown is left alone.
+func TestSQLInstanceResizeMeanwhile(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	second := func(change func(*sqladmin.Settings)) {
+		reads := 0
+		h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+			if r.method == "GET" && r.path == "instances/db-1" {
+				if reads++; reads == 2 {
+					change(h.gce.state().sqlInstances["proj/db-1"].Settings)
+				}
+			}
+			return nil
+		}
+	}
+	for want, change := range map[string]func(*sqladmin.Settings){
+		"was started meanwhile":      func(s *sqladmin.Settings) { s.ActivationPolicy = "ALWAYS" },
+		"got another size meanwhile": func(s *sqladmin.Settings) { s.Tier = "db-custom-8-32768" },
+	} {
+		h.sqlOf("db-1").Settings.ActivationPolicy, h.sqlOf("db-1").Settings.Tier = sqlStopped, "db-custom-2-7680"
+		second(change)
+		if err := h.run("sql", "instance", "resize", "db-1", "4H16G", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), want) || len(h.sqlSent()) != 0 {
+			t.Errorf("%s: %v, sent %q", want, err, h.sqlSent())
 		}
 	}
 }

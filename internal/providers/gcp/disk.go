@@ -433,11 +433,6 @@ func (l *locatedDisk) attached() bool          { return len(l.disk.Users) > 0 }
 func (l *locatedDisk) sizeType() string {
 	return fmt.Sprintf("%dGB %s", l.disk.SizeGb, lastSegment(l.disk.Type))
 }
-func (l *locatedDisk) reread(ctx context.Context) {
-	if d, err := l.c.disk(ctx, l.zone, l.disk.Name); err == nil {
-		l.disk = d
-	}
-}
 
 // holders reads how each instance the disk is attached to holds it.
 func (l *locatedDisk) holders(ctx context.Context) ([]diskHolder, error) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,7 +35,7 @@ func (l *locatedSQL) resizeTiersOffered() []string {
 	default:
 		ids = slices.DeleteFunc(slices.Clone(sqlTiersOffered), func(id string) bool {
 			t, _ := sqlTierOf(id)
-			return t.edition != cmp.Or(v.Edition, sqlEnterprise) || !sqlTierRuns(id, v.DatabaseVersion)
+			return t.edition != cmp.Or(v.Edition, sqlEnterprise) || sqlTierFault(id, v.DatabaseVersion) != ""
 		})
 	}
 	now, _ := sqlTierOf(v.Tier)
@@ -71,29 +72,63 @@ func (l *locatedSQL) tierFor(s string) (string, error) {
 		if size.Cores == now.cores && float64(size.MemoryMiB()) == now.gb*1024 {
 			return v.Tier, nil
 		}
-		return sqlTierForSize("<size>", size, edition, v.Tier)
+		if s, err = sqlTierForSize("<size>", size, edition, v.Tier); err != nil {
+			return "", err
+		}
 	}
 	t, known := sqlTierOf(s)
+	fault := sqlTierFault(s, v.DatabaseVersion)
 	switch hyperdisk := v.DiskType == sqlHyperdisk; {
 	case !known || s == v.Tier:
 		// Cloud SQL says whether a tier polyctl does not know exists.
 	case t.edition != edition:
 		return "", app.UsageErrf("tier %s is of the %s edition, and Cloud SQL instance %s has the %s edition: a new size keeps the edition", s, sqlEditionTitle[t.edition], v.Name, sqlEditionTitle[edition])
 	case t.hyperdisk != hyperdisk:
-		return "", app.UsageErrf("tier %s has no disks of the type %s, which Cloud SQL instance %s has: Cloud SQL does not change the type of a disk", s, cmp.Or(sqlDiskFlag[v.DiskType], v.DiskType), v.Name)
-	case !sqlTierRuns(s, v.DatabaseVersion):
-		return "", app.UsageErrf("tier %s does not run SQL Server", s)
+		return "", app.UsageErrf("tier %s has no disks of the type %s, which Cloud SQL instance %s has: a move to it moves the data to another type of disk, which this command does not do", s, cmp.Or(sqlDiskFlag[v.DiskType], v.DiskType), v.Name)
+	case fault != "":
+		return "", app.UsageErrf("tier %s: %s", s, fault)
 	}
 	return s, nil
+}
+
+// sqlDurableFlags are the values of flags of MySQL that a change of the size
+// without downtime needs: they are the defaults.
+var sqlDurableFlags = map[string]string{"sync_binlog": "1", "innodb_flush_log_at_trx_commit": "1", "replica_skip_errors": "off", "slave_skip_errors": "off", "binlog_order_commits": "on"}
+
+// nearZeroDowntime reports whether the instance meets what Google asks for
+// to change its size within a second.
+func (l *locatedSQL) nearZeroDowntime() bool {
+	v := l.view()
+	switch engine := sqlEngine(v.DatabaseVersion); {
+	case v.Edition != sqlEnterprisePlus || v.Replica:
+		return false
+	case engine == sqlMySQL:
+		for name, value := range v.DatabaseFlags {
+			if want, ok := sqlDurableFlags[name]; ok && !strings.EqualFold(value, want) {
+				return false
+			}
+		}
+		return v.Backup.PointInTimeRecovery
+	case engine == sqlPostgres:
+		// A replication slot has to be free.
+		for _, name := range []string{"max_wal_senders", "max_replication_slots"} {
+			if n, err := strconv.Atoi(v.DatabaseFlags[name]); err == nil && n <= len(v.Replicas) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // resizeDowntime is for how long the database is away while the size of the
 // instance changes, as Google documents it.
 func (l *locatedSQL) resizeDowntime() string {
-	v := l.view()
-	engine := sqlEngine(v.DatabaseVersion)
+	engine := sqlEngine(l.inst.DatabaseVersion)
 	switch {
-	case v.Edition == sqlEnterprisePlus && !v.Replica && (engine == sqlPostgres || engine == sqlMySQL && v.Backup.PointInTimeRecovery):
+	case l.inst.InstanceType == sqlReadPool:
+		return "less than a second"
+	case l.nearZeroDowntime():
 		return "less than a second as a rule, longer when it is made smaller twice within three hours"
 	case engine == sqlMySQL:
 		return "several minutes"
@@ -206,16 +241,23 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		rt.Infof("note: the data cache of Cloud SQL instance %s goes off: the C4D machines have none", name)
 	}
 	plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: name, Desc: from.String() + " -> " + to.String(), Apply: func(ctx context.Context) (platform.Change, error) {
+		in, err := l.unchanged(ctx)
+		if err != nil {
+			return platform.Change{}, err
+		}
+		if in.Settings == nil || in.Settings.Tier != v.Tier {
+			return platform.Change{}, l.meanwhile("got another size")
+		}
 		return platform.Change{}, l.startFirst(l.c.patchSQLInstance(ctx, name, settings, wait, timeout))
 	}})
 	question := fmt.Sprintf("Change Cloud SQL instance %s from %s to %s?", l.label(), from.words(), to.words())
 	if !v.Stopped {
-		rt.Infof("warning: this restarts Cloud SQL instance %s: its connections are closed, and Google says that the database is away for %s", name, l.resizeDowntime())
+		rt.Infof("warning: this restarts Cloud SQL instance %s, to change it from %s to %s: its connections are closed, and Google says that the database is away for %s", name, from.words(), to.words(), l.resizeDowntime())
 		question = fmt.Sprintf("Restart Cloud SQL instance %s to change it from %s to %s?", l.label(), from.words(), to.words())
 	}
 	set := l.memoryFlags()
 	if len(set) > 0 {
-		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagWords(set), ", "), name)
+		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), name)
 	}
 	if sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && !slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" }) {
 		rt.Infof("note: its read replicas may restart too: max_connections follows the memory of the primary, and they take it over")

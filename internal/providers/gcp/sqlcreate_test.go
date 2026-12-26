@@ -116,7 +116,7 @@ func TestSQLInstanceCreateOptions(t *testing.T) {
 		}
 	}
 	out := h.stderr.String() + h.stdout.String()
-	for _, want := range []string{"us-central1-b, with a standby in a second zone", "50GB ssd, grows to 200GB at most", "max_connections=500, log_statement=, bare\n",
+	for _, want := range []string{"us-central1-b, with a standby in a second zone", "50GB ssd, grows to 200GB at most", "max_connections=500, log_statement, bare\n",
 		"daily from 18:00 UTC, the newest 30 kept; point-in-time recovery on, 14 days of logs",
 		"deletion protection off; its backups are kept after a deletion, a final one is taken and kept 90 days"} {
 		if !strings.Contains(out, want) {
