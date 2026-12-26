@@ -258,7 +258,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	}
 	set := l.memoryFlags()
 	if len(set) > 0 {
-		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), name)
+		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())
 	}
 	if sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && !slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" }) {
 		rt.Infof("note: its read replicas may restart too: max_connections follows the memory of the primary, and they take it over")
@@ -267,10 +267,10 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		return err
 	}
 	if !wait {
-		rt.Infof("the new size of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, name)
+		rt.Infof("the new size of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
 	}
 	for _, r := range v.Replicas {
-		rt.Infof("its read replica %s keeps the size it has: polyctl gcp sql instance resize %s %s", sqlNameOf(r), sqlNameOf(r), tier)
+		rt.Infof("its read replica %s keeps the size it has: polyctl gcp sql instance resize %s %s", sqlNameOf(r), l.refOf(sqlNameOf(r)), tier)
 	}
 	return nil
 }

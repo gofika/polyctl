@@ -102,7 +102,7 @@ func (l *locatedSQL) startFirst(err error) error {
 	if err == nil || !l.view().Stopped || errors.Is(err, platform.ErrUnauthorized) {
 		return err
 	}
-	return fmt.Errorf("%w (Cloud SQL instance %s is stopped: `polyctl gcp sql instance start %s` starts it)", err, l.name(), l.name())
+	return fmt.Errorf("%w (Cloud SQL instance %s is stopped: `polyctl gcp sql instance start %s` starts it)", err, l.name(), l.ref())
 }
 
 func newSQLDatabaseCmd(rt *app.Runtime) *cobra.Command {
@@ -299,7 +299,7 @@ smaller: "sql disk shrink" does.`,
 				i := slices.IndexFunc(dbs, func(d sqlDatabaseView) bool { return d.Name == name })
 				switch {
 				case i < 0:
-					return fmt.Errorf("%w: database %q in Cloud SQL instance %s; `polyctl gcp sql database list %s` shows them", platform.ErrNotFound, name, l.label(), l.name())
+					return fmt.Errorf("%w: database %q in Cloud SQL instance %s; `polyctl gcp sql database list %s` shows them", platform.ErrNotFound, name, l.label(), l.ref())
 				case dbs[i].System:
 					return fmt.Errorf("%w: database %s belongs to the server of Cloud SQL instance %s and cannot be deleted", platform.ErrInvalidInput, name, l.name())
 				case !slices.ContainsFunc(picked, func(d sqlDatabaseView) bool { return d.Name == name }):
@@ -359,5 +359,5 @@ func (l *locatedSQL) sayNewestBackup(ctx context.Context, rt *app.Runtime) {
 		l.noteVault(rt)
 		return
 	}
-	rt.Infof("warning: Cloud SQL instance %s has no successful backup; `polyctl gcp sql backup create %s` takes one", l.name(), l.name())
+	rt.Infof("warning: Cloud SQL instance %s has no successful backup; `polyctl gcp sql backup create %s` takes one", l.name(), l.ref())
 }

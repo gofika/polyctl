@@ -363,6 +363,22 @@ type locatedSQL struct {
 	c       *client
 	profile string
 	inst    *sqladmin.DatabaseInstance
+	// byProject says that the name alone may not find the instance:
+	// --project chose its project, or it is one of several of that name.
+	byProject bool
+}
+
+// ref is the instance as a command takes it: its name, with --project
+// when the name alone may not find it.
+func (l *locatedSQL) ref() string { return l.refOf(l.inst.Name) }
+
+// refOf is ref for another instance of the project: a read replica, a
+// primary, a new instance.
+func (l *locatedSQL) refOf(name string) string {
+	if l.byProject {
+		return name + " --project " + l.c.project
+	}
+	return name
 }
 
 func (l *locatedSQL) name() string            { return l.inst.Name }
@@ -480,6 +496,7 @@ func locateSQL(ctx context.Context, rt *app.Runtime, name string) (*locatedSQL, 
 	case 0:
 		return nil, fmt.Errorf("%w: Cloud SQL instance %q in %s", platform.ErrNotFound, name, strings.Join(searched, "; "))
 	case 1:
+		hits[0].byProject = pinnedProject(rt) != ""
 		return &hits[0], nil
 	}
 	cands := make([]cand, 0, len(hits))
@@ -490,6 +507,7 @@ func locateSQL(ctx context.Context, rt *app.Runtime, name string) (*locatedSQL, 
 	if err != nil {
 		return nil, err
 	}
+	h.byProject = true
 	return &h, nil
 }
 
@@ -511,5 +529,6 @@ func sqlArg(ctx context.Context, rt *app.Runtime, args []string, what string, ke
 	if err != nil {
 		return nil, err
 	}
+	h.byProject = pinnedProject(rt) != "" || slices.ContainsFunc(hits, func(o locatedSQL) bool { return o.inst.Name == h.inst.Name && o.c.project != h.c.project })
 	return &h, nil
 }

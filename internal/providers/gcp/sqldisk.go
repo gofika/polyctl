@@ -65,7 +65,7 @@ func (l *locatedSQL) noShrink() string {
 	v := l.view()
 	switch {
 	case v.Stopped:
-		return fmt.Sprintf("it is stopped, and Cloud SQL shrinks the disk of a running instance only: start it with `polyctl gcp sql instance start %s`", v.Name)
+		return fmt.Sprintf("it is stopped, and Cloud SQL shrinks the disk of a running instance only: start it with `polyctl gcp sql instance start %s`", l.ref())
 	case l.inst.InstanceType == sqlReadPool:
 		return "it is a read pool, and Cloud SQL does not shrink the disks of those"
 	case slices.Contains(sqlSharedCoreTiers, v.Tier):
@@ -282,7 +282,7 @@ func (l *locatedSQL) shrinkSize(ctx context.Context, rt *app.Runtime, d sqlDiskV
 		}
 		size = sqlInstanceFromAPI(p).DiskSizeGB
 		if size >= v.DiskSizeGB {
-			rt.Infof("the disk of its primary, %s, has %s; to make both smaller, shrink that one first: polyctl gcp sql disk shrink %s", v.Primary, gb(size), v.Primary)
+			rt.Infof("the disk of its primary, %s, has %s; to make both smaller, shrink that one first: polyctl gcp sql disk shrink %s", v.Primary, gb(size), l.refOf(v.Primary))
 			return v.DiskSizeGB, nil
 		}
 		if has, gets := sqlInstalledVersion(l.inst), sqlInstalledVersion(p); has != gets {
@@ -292,7 +292,7 @@ func (l *locatedSQL) shrinkSize(ctx context.Context, rt *app.Runtime, d sqlDiskV
 	}
 	if size == 0 {
 		if !rt.Interactive() {
-			return 0, app.UsageErrf("<GB> is required: the new size of the disk; `polyctl gcp sql disk get %s` shows the smallest one", v.Name)
+			return 0, app.UsageErrf("<GB> is required: the new size of the disk; `polyctl gcp sql disk get %s` shows the smallest one", l.ref())
 		}
 		smallest := int64(sqlMinDiskGB)
 		if d.MinimumSizeGB != nil {
@@ -352,13 +352,13 @@ func runSQLDiskShrink(ctx context.Context, rt *app.Runtime, l *locatedSQL, d sql
 		return err
 	}
 	if !wait {
-		rt.Infof("the disk of Cloud SQL instance %s is being shrunk; `polyctl gcp sql operation list %s` shows how it goes", name, name)
+		rt.Infof("the disk of Cloud SQL instance %s is being shrunk; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
 	}
 	if v.DiskAutoResize && v.DiskAutoResizeLimitGB == 0 && !v.Replica {
-		rt.Infof("note: the disk may grow again without a limit; `polyctl gcp sql instance update %s --disk-auto-resize-limit <GB>` sets one", name)
+		rt.Infof("note: the disk may grow again without a limit; `polyctl gcp sql instance update %s --disk-auto-resize-limit <GB>` sets one", l.ref())
 	}
 	for _, r := range v.Replicas {
-		rt.Infof("its read replica %s keeps the disk it has: polyctl gcp sql disk shrink %s", sqlNameOf(r), sqlNameOf(r))
+		rt.Infof("its read replica %s keeps the disk it has: polyctl gcp sql disk shrink %s", sqlNameOf(r), l.refOf(sqlNameOf(r)))
 	}
 	return nil
 }

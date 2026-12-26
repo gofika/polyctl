@@ -139,7 +139,7 @@ RESTART whether a change restarts the instance.`,
 				return err
 			}
 			if len(set) == 0 && text == "" && !all {
-				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.name())
+				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
 			}
 			return nil
 		},
@@ -474,7 +474,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		return err
 	}
 	if !wait {
-		rt.Infof("the change of the database flags of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, name)
+		rt.Infof("the change of the database flags of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
 	}
 	if len(sessions) > 0 && len(restarting) == 0 {
 		rt.Infof("note: connections that are open keep the old value of %s until they connect again", strings.Join(sessions, ", "))

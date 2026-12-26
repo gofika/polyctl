@@ -277,6 +277,23 @@ func TestSQLInstanceInTwoProjects(t *testing.T) {
 	if v.Project != "other" || v.Region != "europe-west1" {
 		t.Errorf("v = %+v", v)
 	}
+	// The command a message names takes the project too: the name alone
+	// would not find the instance again.
+	if err := h.run("sql", "flag", "list", "db-1", "--project", "other"); err != nil || !strings.Contains(h.stderr.String(), "`polyctl gcp sql flag list db-1 --project other <text>` finds one") {
+		t.Errorf("flag list = %v\n%s", err, h.stderr.String())
+	}
+	if err := h.run("sql", "instance", "stop", "db-1", "--project", "other", "--yes", "--no-wait"); err != nil || !strings.Contains(h.stderr.String(), "`polyctl gcp sql instance get db-1 --project other` shows its state") {
+		t.Errorf("stop = %v\n%s", err, h.stderr.String())
+	}
+}
+
+// A name that one project has is named alone in what a command says to
+// run next.
+func TestSQLInstanceNamedAlone(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	if err := h.run("sql", "flag", "list", "db-2"); err != nil || !strings.Contains(h.stderr.String(), "`polyctl gcp sql flag list db-2 <text>` finds one") {
+		t.Errorf("flag list = %v\n%s", err, h.stderr.String())
+	}
 }
 
 // The requests of a person's credentials are counted against the project

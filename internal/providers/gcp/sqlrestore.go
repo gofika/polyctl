@@ -307,7 +307,7 @@ func runSQLRestore(ctx context.Context, rt *app.Runtime, s *sqlBackupSet, src sq
 		rt.Infof("  its backup settings are the defaults of Cloud SQL")
 		open := slices.DeleteFunc(slices.Clone(s.setFlags()), func(f *sqladmin.DatabaseFlags) bool { return f == nil || slices.Contains(sqlSecretFlags, f.Name) })
 		if len(open) > 0 {
-			rt.Infof("  the database flags of %s are not set on it; once it is there: polyctl gcp sql flag set %s %s", name, target, shellquote.Join(sqlFlagWords(open)...))
+			rt.Infof("  the database flags of %s are not set on it; once it is there: polyctl gcp sql flag set %s %s", name, s.refOf(target), shellquote.Join(sqlFlagWords(open)...))
 		}
 		if len(open) < len(s.setFlags()) {
 			rt.Infof("  %s, whose value is not shown, is not set on it either", strings.Join(sqlSecretFlags, ", "))
@@ -320,13 +320,13 @@ func runSQLRestore(ctx context.Context, rt *app.Runtime, s *sqlBackupSet, src sq
 		return err
 	}
 	if !wait {
-		rt.Infof("the restore into Cloud SQL instance %s is requested; `polyctl gcp sql instance get %s` shows it once it is there", target, target)
+		rt.Infof("the restore into Cloud SQL instance %s is requested; `polyctl gcp sql instance get %s` shows it once it is there", target, s.refOf(target))
 	} else if in, err := s.c.sqlInstance(ctx, target); err == nil {
 		nv := sqlInstanceFromAPI(in)
 		rt.Infof("Cloud SQL instance %s is %s, private ip %s", target, nv.State, orNone(strings.Join(nv.PrivateIPs, ", ")))
 	}
 	if !s.deleted {
-		rt.Infof("when the drill is done, delete it: polyctl gcp sql instance delete %s", target)
+		rt.Infof("when the drill is done, delete it: polyctl gcp sql instance delete %s", s.refOf(target))
 	}
 	return nil
 }
@@ -390,7 +390,7 @@ restore drill once the drill is done. This cannot be undone.`,
 			name, v := l.name(), l.view()
 			switch {
 			case v.DeletionProtection:
-				return fmt.Errorf("Cloud SQL instance %s has deletion protection: switch it off first (`polyctl gcp sql instance update %s --deletion-protection=false`)", l.label(), name)
+				return fmt.Errorf("Cloud SQL instance %s has deletion protection: switch it off first (`polyctl gcp sql instance update %s --deletion-protection=false`)", l.label(), l.ref())
 			case len(v.Replicas) > 0:
 				return fmt.Errorf("Cloud SQL instance %s has read replicas (%s): delete them first", l.label(), strings.Join(v.Replicas, ", "))
 			}
@@ -411,7 +411,7 @@ restore drill once the drill is done. This cannot be undone.`,
 				rt.Infof("  WARNING: its backups are deleted with it; a final backup is taken")
 			default:
 				rt.Infof("  WARNING: its backups are deleted with it and no final backup is taken: its data is gone for good")
-				rt.Infof("  to keep something of it, run this first: polyctl gcp sql instance update %s --keep-backups-on-delete --final-backup", name)
+				rt.Infof("  to keep something of it, run this first: polyctl gcp sql instance update %s --keep-backups-on-delete --final-backup", l.ref())
 			}
 			ch := platform.Change{Resource: l.resource(), Action: platform.Deleted, ID: name, Detail: fmt.Sprintf("%s, %s", v.DatabaseVersion, v.Tier)}
 			if done, err := rt.WouldWrite(target, ch); done || err != nil {
@@ -436,7 +436,7 @@ restore drill once the drill is done. This cannot be undone.`,
 				ch.Attrs = sent.Attrs
 			}
 			if b := v.Backup; !b.Enhanced && (b.RetainedAfterDelete || b.FinalBackup) {
-				rt.Infof("the backups it left: polyctl gcp sql backup list %s --%s", name, sqlDeletedFlag)
+				rt.Infof("the backups it left: polyctl gcp sql backup list %s --%s", l.ref(), sqlDeletedFlag)
 			}
 			return rt.RenderReport(platform.Report{Target: target, Changes: []platform.Change{ch}})
 		},

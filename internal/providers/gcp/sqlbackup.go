@@ -111,7 +111,9 @@ func (d leftBackups) set(rt *app.Runtime) *sqlBackupSet {
 	if on := deletedOn(d.backups); len(on) > 1 {
 		rt.Infof("note: %d instances called %s were deleted, on %s: these are the backups of all of them", len(on), d.name, strings.Join(on, " and "))
 	}
-	return &sqlBackupSet{locatedSQL: d.located(), deleted: true, backups: d.backups, unread: d.unread}
+	l := d.located()
+	l.byProject = pinnedProject(rt) != ""
+	return &sqlBackupSet{locatedSQL: l, deleted: true, backups: d.backups, unread: d.unread}
 }
 
 // deletions are the times the instances of backups were deleted, one for
@@ -284,7 +286,9 @@ func sqlBackupsArg(ctx context.Context, rt *app.Runtime, args []string, deleted,
 	if gone != nil {
 		rt.Infof("note: Cloud SQL instance %s is deleted; these are the backups it left", name)
 	}
-	return d.set(rt), nil
+	s := d.set(rt)
+	s.byProject = s.byProject || len(left) > 1
+	return s, nil
 }
 
 func (l *locatedSQL) withBackups(ctx context.Context, rt *app.Runtime, list bool) (*sqlBackupSet, error) {
@@ -339,9 +343,21 @@ func pickSQLBackups(ctx context.Context, rt *app.Runtime, deleted, list bool) (*
 	if err != nil {
 		return nil, err
 	}
-	if e.left != nil {
-		return e.left.set(rt), nil
+	// One of several of its name is named with its project.
+	others := func(name, project string) bool {
+		return slices.ContainsFunc(all, func(o either) bool {
+			if o.left != nil {
+				return o.left.name == name && o.left.c.project != project
+			}
+			return o.live.inst.Name == name && o.live.c.project != project
+		})
 	}
+	if e.left != nil {
+		s := e.left.set(rt)
+		s.byProject = s.byProject || others(e.left.name, e.left.c.project)
+		return s, nil
+	}
+	e.live.byProject = pinnedProject(rt) != "" || others(e.live.inst.Name, e.live.c.project)
 	return e.live.withBackups(ctx, rt, list)
 }
 
@@ -481,7 +497,7 @@ func sqlBackupDeleteCmd(rt *app.Runtime) *cobra.Command {
 				}
 				if !s.deletable(*b) {
 					return fmt.Errorf("%w: backup %s of Cloud SQL instance %s is %s: Cloud SQL deletes those itself, as newer ones take their place (`polyctl gcp sql instance update %s --retained-backups <count>` says how many stay)",
-						platform.ErrInvalidInput, b.ID, s.name(), b.Type, s.name())
+						platform.ErrInvalidInput, b.ID, s.name(), b.Type, s.ref())
 				}
 				if !slices.ContainsFunc(picked, func(p sqlBackupView) bool { return p.ID == b.ID }) {
 					picked = append(picked, *b)

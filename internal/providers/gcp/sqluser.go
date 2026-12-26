@@ -233,7 +233,7 @@ has <user> for one host, that one is taken; for several, --host names it.`,
 				users = slices.DeleteFunc(users, func(u *sqladmin.User) bool { return u.Host != o.host })
 			}
 			if len(users) == 0 {
-				return fmt.Errorf("%w: user %s of Cloud SQL instance %s; `polyctl gcp sql user create %s %s` creates it", platform.ErrNotFound, sqlUserLabel(name, o.host), l.label(), l.name(), name)
+				return fmt.Errorf("%w: user %s of Cloud SQL instance %s; `polyctl gcp sql user create %s %s` creates it", platform.ErrNotFound, sqlUserLabel(name, o.host), l.label(), l.ref(), name)
 			}
 			hosts := make([]string, 0, len(users))
 			for _, u := range users {

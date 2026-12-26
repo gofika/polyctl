@@ -99,7 +99,7 @@ func sqlPowerCmd(rt *app.Runtime, p sqlPower) *cobra.Command {
 			if stop {
 				rt.Infof("Cloud SQL instance %s: %s, %s, %dGB, private ip %s", l.label(), v.DatabaseVersion, v.Tier, v.DiskSizeGB, orNone(strings.Join(v.PrivateIPs, ", ")))
 				if v.Backup.onDelete() == "delete" {
-					rt.Infof("note: its backups would be deleted with it; to keep them, run `polyctl gcp sql instance update %s --keep-backups-on-delete` before you stop it", name)
+					rt.Infof("note: its backups would be deleted with it; to keep them, run `polyctl gcp sql instance update %s --keep-backups-on-delete` before you stop it", l.ref())
 				}
 			}
 			if err := askAndEnsure(ctx, rt, p.event, l.target(), &plan, fmt.Sprintf("%s Cloud SQL instance %s?", upperFirst(p.verb), l.label()),
@@ -107,7 +107,7 @@ func sqlPowerCmd(rt *app.Runtime, p sqlPower) *cobra.Command {
 				return err
 			}
 			if !wait {
-				rt.Infof("the %s of Cloud SQL instance %s is requested; `polyctl gcp sql instance get %s` shows its state", p.verb, name, name)
+				rt.Infof("the %s of Cloud SQL instance %s is requested; `polyctl gcp sql instance get %s` shows its state", p.verb, name, l.ref())
 			}
 			return nil
 		},

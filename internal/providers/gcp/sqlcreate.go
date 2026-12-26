@@ -694,8 +694,13 @@ func (o *sqlCreateOptions) create(ctx context.Context, rt *app.Runtime, c *clien
 	if err := askAndEnsure(ctx, rt, "gcp.sql.instance.create", target, &plan, fmt.Sprintf("Create Cloud SQL instance %s %s?", name, target.Via()), "no instance was created"); err != nil || rt.DryRun() {
 		return err
 	}
+	// The commands that go on with it name the project as this one did.
+	ref := name
+	if pinnedProject(rt) != "" {
+		ref += " --project " + c.project
+	}
 	if !wait {
-		rt.Infof("Cloud SQL instance %s is being created; `polyctl gcp sql instance get %s` shows it", name, name)
+		rt.Infof("Cloud SQL instance %s is being created; `polyctl gcp sql instance get %s` shows it", name, ref)
 		return nil
 	}
 	if in, err := c.sqlInstance(ctx, name); err == nil {
@@ -703,10 +708,10 @@ func (o *sqlCreateOptions) create(ctx context.Context, rt *app.Runtime, c *clien
 		rt.Infof("Cloud SQL instance %s is %s, private ip %s", name, v.State, orNone(strings.Join(v.PrivateIPs, ", ")))
 	}
 	if password == "" {
-		rt.Infof("its user postgres logs in once it has a password: polyctl gcp sql user set-password %s postgres", name)
+		rt.Infof("its user postgres logs in once it has a password: polyctl gcp sql user set-password %s postgres", ref)
 	}
 	rt.Infof("next, a database and its user:")
-	rt.Infof("  polyctl gcp sql database create %s <database>", name)
-	rt.Infof("  polyctl gcp sql user create %s <user>", name)
+	rt.Infof("  polyctl gcp sql database create %s <database>", ref)
+	rt.Infof("  polyctl gcp sql user create %s <user>", ref)
 	return nil
 }

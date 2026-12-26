@@ -754,7 +754,7 @@ func runSQLUpdate(ctx context.Context, rt *app.Runtime, l *locatedSQL, o *sqlSet
 		return err
 	}
 	if !wait {
-		rt.Infof("the change of Cloud SQL instance %s is requested; `polyctl gcp sql instance get %s` shows it once applied", name, name)
+		rt.Infof("the change of Cloud SQL instance %s is requested; `polyctl gcp sql instance get %s` shows it once applied", name, l.ref())
 	}
 	return nil
 }
@@ -805,7 +805,7 @@ FAILED (exit code 1); --no-wait returns once it is requested.`,
 					}
 				}
 				if err == nil && !wait {
-					rt.Infof("the backup of Cloud SQL instance %s is being taken; `polyctl gcp sql backup list %s` shows its status", name, name)
+					rt.Infof("the backup of Cloud SQL instance %s is being taken; `polyctl gcp sql backup list %s` shows its status", name, l.ref())
 				}
 				return ch, err
 			}})
