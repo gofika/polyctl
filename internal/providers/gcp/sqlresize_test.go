@@ -408,6 +408,39 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 	if out := h.stderr.String(); !strings.Contains(out, "note: its read replicas may restart too") || !strings.Contains(out, "away for less than a minute") {
 		t.Errorf("stderr: %s", out)
 	}
+	// A replica that cannot be read gets the command that gives it the
+	// same size; one that can, what stands in its way.
+	const replica = "note: its read replica db-2-replica "
+	const same = "polyctl gcp sql instance resize db-2-replica db-custom-2-8192\n"
+	if want := replica + "keeps the size it has; to change that one too: " + same; !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
+	}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-replica", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2",
+		Settings: &sqladmin.Settings{Tier: "db-custom-4-15360"}})
+	for _, c := range []struct {
+		tier  string
+		flags []*sqladmin.DatabaseFlags
+		want  string
+	}{
+		{"db-custom-4-15360", nil, replica + "keeps the size it has; to change that one too: " + same},
+		{"db-custom-2-8192", nil, replica + "has that size already\n"},
+		{"db-custom-4-15360", []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1310720"}},
+			replica + "keeps the size it has; to change that one too, once its database flag shared_buffers=1310720 x 8KB (10GB) is changed or removed: " + same},
+		{"db-custom-4-15360", []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1310720"}, {Name: "effective_cache_size", Value: "1310720"}, {Name: "work_mem", Value: "4096"}},
+			replica + "keeps the size it has; to change that one too, once its database flags shared_buffers=1310720 x 8KB (10GB) and effective_cache_size=1310720 x 8KB (10GB) are changed or removed: " + same},
+	} {
+		h.sqlOf("db-2-replica").Settings.Tier, h.sqlOf("db-2-replica").Settings.DatabaseFlags = c.tier, c.flags
+		if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil || !strings.Contains(h.stderr.String(), c.want) {
+			t.Errorf("replica with %s and %d flags = %v, stderr lacks %q: %s", c.tier, len(c.flags), err, c.want, h.stderr.String())
+		}
+	}
+	// A size the replica cannot have is not offered as a command.
+	h.sqlOf("db-2-replica").Settings = &sqladmin.Settings{Tier: "db-perf-optimized-N-4", Edition: sqlEnterprisePlus}
+	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil || strings.Contains(h.stderr.String(), same) ||
+		!strings.Contains(h.stderr.String(), replica+"keeps the size it has, and cannot get this one: tier db-custom-2-8192 is of the Enterprise edition, and Cloud SQL instance db-2-replica has the Enterprise Plus edition") {
+		t.Errorf("a replica of another edition = %v\n%s", err, h.stderr.String())
+	}
+	h.sqlOf("db-2-replica").Settings = &sqladmin.Settings{Tier: "db-custom-4-15360"}
 	// A script reads which replicas, and that they may restart.
 	if a := h.report().Changes[0].Attrs; a["replicas"] != "db-2-replica" || a["replicas_restart"] != "possible" {
 		t.Errorf("attrs = %v", a)

@@ -335,6 +335,40 @@ func (l *locatedSQL) sizeRuledOut(tier string) []sqlMemoryAsk {
 	return out
 }
 
+// replicaSize says what becomes of a read replica while the instance gets
+// a tier: it keeps its size, and the command that gives it the same one is
+// named, with what the replica has to have changed first. A replica that
+// cannot be read gets the command alone.
+func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, tier string) string {
+	keeps := "its read replica " + replica + " keeps the size it has"
+	command := fmt.Sprintf(": polyctl gcp sql instance resize %s %s", l.refOf(replica), tier)
+	in, err := l.c.sqlInstance(ctx, replica)
+	if err != nil {
+		rt.Verbosef("note: the read replica %s could not be read: %v", replica, err)
+		return keeps + "; to change that one too" + command
+	}
+	r := &locatedSQL{c: l.c, profile: l.profile, inst: in, byProject: l.byProject}
+	if r.view().Tier == tier {
+		return "its read replica " + replica + " has that size already"
+	}
+	if _, err := r.tierNamed(tier); err != nil {
+		return keeps + ", and cannot get this one: " + plainUsage(err).Error()
+	}
+	out := r.sizeRuledOut(tier)
+	if len(out) == 0 {
+		return keeps + "; to change that one too" + command
+	}
+	var set []string
+	for _, a := range out {
+		set = append(set, a.is())
+	}
+	flag, is := "flag", "is"
+	if len(set) > 1 {
+		flag, is = "flags", "are"
+	}
+	return fmt.Sprintf("%s; to change that one too, once its database %s %s %s changed or removed%s", keeps, flag, strings.Join(set, " and "), is, command)
+}
+
 // sizeFault refuses a tier that database flags of the instance rule out,
 // and says what to do with them first: all of them at once.
 func (l *locatedSQL) sizeFault(tier string) error {
@@ -465,7 +499,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())
 	}
 	for _, r := range l.replicaNames() {
-		rt.Infof("note: its read replica %s keeps the size it has; to change that one too: polyctl gcp sql instance resize %s %s", r, l.refOf(r), tier)
+		rt.Infof("note: %s", l.replicaSize(ctx, rt, r, tier))
 	}
 	if follow {
 		rt.Infof("note: its read replicas may restart too: max_connections follows the memory of the primary, and they take it over")
