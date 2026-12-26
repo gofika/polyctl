@@ -504,7 +504,16 @@ func sameFlag(defs *sqlFlagDefs, value string, to *sqladmin.DatabaseFlags) bool 
 	}
 	// Written another way: ON, true.
 	now, err := defs.setting("", to.Name, value, len(to.ForceSendFields) > 0)
-	return err == nil && now.Value == to.Value
+	if err != nil {
+		return false
+	}
+	// 1.50 is 1.5.
+	if f := defs.find(to.Name); f != nil && f.Type == sqlFlagFloat {
+		a, okA := sqlFloat(now.Value)
+		b, okB := sqlFloat(to.Value)
+		return okA && okB && a == b
+	}
+	return now.Value == to.Value
 }
 
 // checkReplicaFlags refuses a value of a flag of a read replica of PostgreSQL

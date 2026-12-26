@@ -361,6 +361,52 @@ func TestSQLFlagReplica(t *testing.T) {
 	}
 }
 
+// A flag that holds a time as a number with a fraction takes a time too,
+// and the same number written another way is no change.
+func TestSQLFlagDecimalTime(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	set := func(spec string) []string {
+		t.Helper()
+		if err := h.run("sql", "flag", "set", "db-1", spec, "--yes"); err != nil {
+			t.Fatal(err)
+		}
+		return rows(h.report())
+	}
+	const res = "sql-instance/db-1/flag/long_query_time "
+	if got := set("long_query_time=1500ms"); got[0] != res+"updated default -> 1.5s" || !strings.Contains(h.sqlSent()[0], `{"name":"long_query_time","value":"1.5"}`) {
+		t.Errorf("1500ms = %q, sent %q", got, h.sqlSent())
+	}
+	for _, same := range []string{"1.50", "1.5", "15e-1", "1500ms", "1.5s"} {
+		if got := set("long_query_time=" + same); got[0] != res+"unchanged 1.5s" || len(h.sqlSent()) != 1 {
+			t.Errorf("%s = %q, sent %q", same, got, h.sqlSent())
+		}
+	}
+	if got := set("long_query_time=2m"); got[0] != res+"updated 1.5s -> 120s (2m)" {
+		t.Errorf("2m = %q", got)
+	}
+	var list []sqlFlagView
+	if err := h.run("sql", "flag", "list", "db-1", "long_query_time"); err != nil {
+		t.Fatal(err)
+	}
+	if h.jsonOut(&list); len(list) != 1 || list[0].Unit != "s" || *list[0].Value != "120" {
+		t.Errorf("list = %+v", list)
+	}
+	err := h.run("sql", "flag", "set", "db-1", "long_query_time=soon", "--yes")
+	if exitClass(err) != "usage" || !strings.Contains(err.Error(), "long_query_time=soon: the flag takes a number of seconds, or a time such as 30s or 10m") {
+		t.Errorf("no number = %v", err)
+	}
+	// One without a unit takes no time.
+	h.sqlOf("db-2").Settings.DatabaseFlags = nil
+	if d := newSQLFlagDefs("POSTGRES_17", []*sqladmin.Flag{{Name: "checkpoint_completion_target", Type: sqlFlagFloat}}); d.takes("checkpoint_completion_target") != "a number" {
+		t.Errorf("takes = %q", d.takes("checkpoint_completion_target"))
+	} else if _, err := d.setting("x", "checkpoint_completion_target", "500ms", true); err == nil {
+		t.Error("a time for a flag that holds none")
+	}
+	if got := shownFlag("MYSQL_8_4", "long_query_time", "0.25"); got != "0.25s" {
+		t.Errorf("shown = %q", got)
+	}
+}
+
 // The statement that shows a default is that of the flag that was asked
 // for, when it is one of those listed.
 func TestSQLUnsetFlag(t *testing.T) {

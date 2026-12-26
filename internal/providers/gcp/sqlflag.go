@@ -66,8 +66,8 @@ var sqlFlagUnits = map[string]map[string]sqlUnit{
 		"wait_timeout": unitSecond, "interactive_timeout": unitSecond, "net_read_timeout": unitSecond, "net_write_timeout": unitSecond,
 		"lock_wait_timeout": unitSecond, "innodb_lock_wait_timeout": unitSecond, "connect_timeout": unitSecond,
 		"replica_net_timeout": unitSecond, "slave_net_timeout": unitSecond, "slow_launch_time": unitSecond, "flush_time": unitSecond,
-		"binlog_expire_logs_seconds": unitSecond,
-		"max_execution_time":         unitMilli, "innodb_old_blocks_time": unitMilli, "innodb_replication_delay": unitMilli,
+		"binlog_expire_logs_seconds": unitSecond, "long_query_time": unitSecond,
+		"max_execution_time": unitMilli, "innodb_old_blocks_time": unitMilli, "innodb_replication_delay": unitMilli,
 		"innodb_buffer_pool_size": unitByte, "innodb_log_buffer_size": unitByte, "innodb_log_file_size": unitByte, "innodb_redo_log_capacity": unitByte,
 		"join_buffer_size": unitByte, "sort_buffer_size": unitByte, "read_buffer_size": unitByte, "read_rnd_buffer_size": unitByte, "key_buffer_size": unitByte,
 		"tmp_table_size": unitByte, "max_heap_table_size": unitByte, "temptable_max_ram": unitByte, "temptable_max_mmap": unitByte,
@@ -160,11 +160,15 @@ func openFlag(name, value string) string {
 
 // shownFlag writes the value of a flag for people: a time and a size have
 // their unit and, when that is far from how one says it, are there in words
-// too: "600000ms (10m)", "5368709120B (5GB)".
+// too: "600000ms (10m)", "5368709120B (5GB)". A number with a fraction has
+// the unit alone: "1.5s".
 func shownFlag(version, name, value string) string {
 	value = openFlag(name, value)
 	unit := sqlFlagUnit(version, name)
 	n, err := strconv.ParseInt(value, 10, 64)
+	if f, ok := sqlFloat(value); unit.word != "" && err != nil && ok && f > 0 {
+		return unit.of(value)
+	}
 	if unit.word == "" || err != nil || n <= 0 {
 		return value
 	}
@@ -412,6 +416,12 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool) (*sqladmin.D
 // Infinity, no hexadecimal.
 var sqlFloatRE = regexp.MustCompile(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
 
+// sqlFloat reads a number as sqlFloatRE has it.
+func sqlFloat(s string) (float64, bool) {
+	f, err := strconv.ParseFloat(s, 64)
+	return f, err == nil && sqlFloatRE.MatchString(s)
+}
+
 // sqlFlagValue reads a value of a flag and writes it as Cloud SQL does; ok
 // is false for one the flag does not take. A flag that holds a time or a
 // size takes 10m or 5GB too.
@@ -436,8 +446,15 @@ func sqlFlagValue(f *sqladmin.Flag, value string, unit sqlUnit) (v string, ok bo
 		in := n >= f.MinValue && (f.MaxValue == 0 || n <= f.MaxValue)
 		return strconv.FormatInt(n, 10), in || slices.Contains(f.AllowedIntValues, n)
 	case sqlFlagFloat:
-		_, err := strconv.ParseFloat(v, 64)
-		return v, err == nil && sqlFloatRE.MatchString(v)
+		if _, ok := sqlFloat(v); ok {
+			return v, true
+		}
+		// A time is a number of the unit with its fraction: 1500ms is 1.5.
+		d, err := time.ParseDuration(v)
+		if unit.time == 0 || err != nil {
+			return "", false
+		}
+		return strconv.FormatFloat(float64(d)/float64(unit.time), 'f', -1, 64), true
 	case sqlFlagList:
 		if len(f.AllowedStringValues) == 0 {
 			return v, true
@@ -495,6 +512,9 @@ func (d *sqlFlagDefs) takes(name string) string {
 		}
 		return s
 	case sqlFlagFloat:
+		if noun := sqlUnitNouns[sqlFlagUnit(d.version, f.Name).word]; noun != "" {
+			return "a number of " + noun
+		}
 		return "a number"
 	case sqlFlagNone:
 		return "no value"
