@@ -293,10 +293,14 @@ func (rt *Runtime) CanConfirm(action string) error {
 }
 
 // deed turns the question of a confirmation into what it asks about: "Delete
-// instance web-1?" is "delete instance web-1". An action written as a deed
-// already stays as it is.
+// instance web-1?" is "delete instance web-1", and so is it with a sentence
+// after the question ("... web-1? Its data is lost."). An action written as
+// a deed already stays as it is.
 func deed(action string) string {
 	s, asked := strings.CutSuffix(action, "?")
+	if !asked {
+		s, _, asked = strings.Cut(action, "? ")
+	}
 	if !asked || s == "" {
 		return action
 	}

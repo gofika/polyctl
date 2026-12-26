@@ -145,8 +145,9 @@ func TestCanConfirmNamesTheDeed(t *testing.T) {
 	var out, errb bytes.Buffer
 	rt := New(Flags{NonInteractive: true}, strings.NewReader(""), &out, &errb)
 	for action, want := range map[string]string{
-		"Delete instance web-1?":               "(would delete instance web-1)",
-		"delete 2 records in zone example.com": "(would delete 2 records in zone example.com)",
+		"Delete instance web-1?":                "(would delete instance web-1)",
+		"Stop instance web-1? It is down then.": "(would stop instance web-1)",
+		"delete 2 records in zone example.com":  "(would delete 2 records in zone example.com)",
 	} {
 		if err := rt.CanConfirm(action); err == nil || !strings.HasSuffix(err.Error(), want) {
 			t.Errorf("CanConfirm(%q) = %v, want it to end in %q", action, err, want)
