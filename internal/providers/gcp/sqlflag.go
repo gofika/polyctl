@@ -224,7 +224,8 @@ var sizeUnits = []string{"B", "KB", "MB", "GB", "TB"}
 var sqlSizeWordsRE = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?)(?:I?B)?$`)
 
 // amount reads a time (10m) or a size (5GB) as a number of the unit: n of
-// it, and more that is no whole one when rest is true.
+// it, and more that is no whole one when rest is true. A size is whole
+// bytes: what 1.7GB has beyond them is no rest.
 func (u sqlUnit) amount(s string) (n int64, rest, ok bool) {
 	switch {
 	case u.time != 0:
@@ -237,7 +238,7 @@ func (u sqlUnit) amount(s string) (n int64, rest, ok bool) {
 		}
 		f, err := strconv.ParseFloat(m[1], 64)
 		f *= float64(int64(1)<<(10*strings.Index("BKMGT", cmp.Or(m[2], "B")))) / float64(u.size)
-		return int64(f), f != math.Trunc(f), err == nil && f < math.MaxInt64
+		return int64(f), f != math.Trunc(f) && u.size > 1, err == nil && f < math.MaxInt64
 	}
 	return 0, false, false
 }

@@ -5,7 +5,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"strings"
 
 	"google.golang.org/api/sqladmin/v1"
 
@@ -68,8 +67,9 @@ func sqlMemoryShare(name string, gb float64) (least, most float64, about, ok boo
 // of an instance.
 type sqlMemoryAsk struct {
 	name string
-	// shown is the value in words: "5368709120B (5GB)".
-	shown string
+	// raw is the value with its unit, "5368709120B", and shown that in
+	// words too: "5368709120B (5GB)".
+	raw, shown string
 	// gb is how much the value holds, of the memory an instance has.
 	gb, of float64
 	// least and most are the shares of the memory Google documents for the
@@ -87,7 +87,7 @@ func sqlMemoryAskOf(version, name, value string, gb float64) (a sqlMemoryAsk, ok
 	if err != nil || unit.size == 0 || gb <= 0 || !slices.Contains(sqlMemoryFlags, name) {
 		return a, false
 	}
-	a = sqlMemoryAsk{name: name, shown: shownFlag(version, name, value), gb: float64(n) * float64(unit.size) / (1 << 30), of: gb}
+	a = sqlMemoryAsk{name: name, raw: unit.of(value), shown: shownFlag(version, name, value), gb: float64(n) * float64(unit.size) / (1 << 30), of: gb}
 	a.least, a.most, a.about, a.shared = sqlMemoryShare(name, gb)
 	return a, true
 }
@@ -139,16 +139,81 @@ func (a sqlMemoryAsk) slack() float64 {
 	return 0
 }
 
+// sqlMemoryEps is what the arithmetic of the shares may add to an amount of
+// GB or take from it: a value that is the most or the least Google documents
+// is within the range.
+const sqlMemoryEps = 1e-8
+
 // over and under report whether the value is more than the instance has or
 // than Google documents as the most for it, and less than the least.
 func (a sqlMemoryAsk) over() bool {
-	return a.gb > a.of || a.shared && a.gb > (a.most+a.slack())*a.of
+	return a.gb > a.of || a.shared && a.gb > (a.most+a.slack())*a.of+sqlMemoryEps
 }
 
-func (a sqlMemoryAsk) under() bool { return a.shared && a.gb < (a.least-a.slack())*a.of }
+func (a sqlMemoryAsk) under() bool {
+	return a.shared && a.gb < (a.least-a.slack())*a.of-sqlMemoryEps
+}
 
-// gbWords writes an amount of memory with one decimal: "1.7GB".
-func gbWords(gb float64) string { return memoryGB(math.Round(gb*10) / 10) }
+// sqlBounds are the least and the most memory Google documents for a flag
+// with the memory of an instance, as amounts that can be typed as a value
+// of the flag, which a share written with one decimal of a GB is not as a
+// rule: whole MB, rounded into the range. The shares Google gives as about
+// are tenths of a GB, which their flag, one in bytes, takes.
+type sqlBounds struct {
+	// lo and hi are MB, or tenths of a GB.
+	lo, hi int64
+	tenths bool
+}
+
+func sqlBoundsOf(least, most, gb float64, about bool) sqlBounds {
+	per := 1024.0
+	if about {
+		per = 10
+	}
+	return sqlBounds{lo: int64(math.Ceil((least*gb - sqlMemoryEps) * per)), hi: int64(math.Floor((most*gb + sqlMemoryEps) * per)), tenths: about}
+}
+
+// gb is an end of the range in GB.
+func (b sqlBounds) gb(n int64) float64 {
+	if b.tenths {
+		return float64(n) / 10
+	}
+	return float64(n) / 1024
+}
+
+// inGB reports whether an end of the range reads well in GB: one of whole
+// MB does when it is a whole quarter of a GB, "2.25GB".
+func (b sqlBounds) inGB(n int64) bool { return b.tenths || n%256 == 0 }
+
+// words writes an end of the range as one types it: "1.5GB", "384MB".
+func (b sqlBounds) words(n int64, inGB bool) string {
+	if inGB {
+		return memoryGB(b.gb(n))
+	}
+	return strconv.FormatInt(n, 10) + "MB"
+}
+
+// wholeGB reports whether both ends of the range read well in GB: the
+// range, and either end by itself, are written in one unit.
+func (b sqlBounds) wholeGB() bool { return b.inGB(b.lo) && b.inGB(b.hi) }
+
+// String writes the range: "1.5GB to 9GB", "384MB to 2304MB".
+func (b sqlBounds) String() string {
+	return b.words(b.lo, b.wholeGB()) + " to " + b.words(b.hi, b.wholeGB())
+}
+
+// units are the ends of the range as numbers of a unit of size bytes: what
+// each end is when it is typed as a value. Whole MB are whole numbers of a
+// unit; a tenth of a GB is whole bytes and a rest that counts for nothing.
+func (b sqlBounds) units(size int64) (lo, hi int64) {
+	const part = 1e-3 // of a unit, which the arithmetic may take
+	of := func(n int64) int64 { return int64(math.Floor(b.gb(n)*(1<<30)/float64(size) + part)) }
+	return of(b.lo), of(b.hi)
+}
+
+// bounds are the least and the most Google documents for the flag with the
+// memory of the instance.
+func (a sqlMemoryAsk) bounds() sqlBounds { return sqlBoundsOf(a.least, a.most, a.of, a.about) }
 
 // percent writes a share: "60%".
 func percent(share float64) string { return strconv.Itoa(int(math.Round(share*100))) + "%" }
@@ -160,18 +225,19 @@ func (a sqlMemoryAsk) shares() string {
 	if a.about {
 		about = "about "
 	}
-	return fmt.Sprintf("%s%s to %s of the memory, %s to %s", about, percent(a.least), percent(a.most), gbWords(a.least*a.of), gbWords(a.most*a.of))
+	return fmt.Sprintf("%s%s to %s of the memory, %s", about, percent(a.least), percent(a.most), a.bounds())
 }
 
 // sqlMemoryRange is the range Google documents for a flag on an instance
-// with gb of memory, in words: "1.5GB to 9GB", "about 1.5GB to 3.9GB". ""
-// for a flag without one, and for a memory polyctl does not know.
+// with gb of memory, in words that can be typed as a value: "1.5GB to 9GB",
+// "about 1.5GB to 3.9GB". "" for a flag without one, and for a memory
+// polyctl does not know.
 func sqlMemoryRange(name string, gb float64) string {
 	least, most, about, ok := sqlMemoryShare(name, gb)
 	if !ok || gb <= 0 {
 		return ""
 	}
-	words := gbWords(least*gb) + " to " + gbWords(most*gb)
+	words := sqlBoundsOf(least, most, gb, about).String()
 	if about {
 		return "about " + words
 	}
@@ -184,12 +250,13 @@ func sqlMemoryRange(name string, gb float64) string {
 // which memory that is. "" for a value within the range and for a flag
 // without one.
 func (a sqlMemoryAsk) outside(memory string) string {
-	side, end, share := "above", "most", a.most
+	b := a.bounds()
+	side, end, share, bound := "above", "most", a.most, b.hi
 	switch {
 	case !a.shared:
 		return ""
 	case a.under():
-		side, end, share = "below", "least", a.least
+		side, end, share, bound = "below", "least", a.least, b.lo
 	case !a.over():
 		return ""
 	}
@@ -197,24 +264,29 @@ func (a sqlMemoryAsk) outside(memory string) string {
 	if a.about {
 		about = "about "
 	}
-	limit := gbWords(share * a.of)
-	return fmt.Sprintf("%s is %s the %s that Google documents as the %s for it with %s (%s%s)", a.isBeside(limit), side, limit, end, memory, about, percent(share))
+	return fmt.Sprintf("%s is %s the %s that Google documents as the %s for it with %s (%s%s)", a.isBeside(b, bound), side, b.words(bound, b.wholeGB()), end, memory, about, percent(share))
 }
 
-// isBeside writes the flag with its value for a sentence that has limit in
-// it: a value that reads like the limit when both are rounded has as many
-// decimals as tell them apart, "(1.46GB)" beside "1.5GB".
-func (a sqlMemoryAsk) isBeside(limit string) string {
-	if !strings.HasSuffix(a.shown, "("+limit+")") {
-		return a.is()
+// isBeside writes the flag with its value for a sentence that has the end
+// n of a range in it: the amount is in the unit that end is written in,
+// with as many decimals as tell the two apart, "(1.46GB)" beside "1.5GB"
+// and "(2355MB)" beside "2300MB".
+func (a sqlMemoryAsk) isBeside(b sqlBounds, n int64) string {
+	per, word, decimals, end := 1.0, "GB", 1, b.gb(n)
+	if !b.wholeGB() {
+		per, word, decimals, end = 1024, "MB", 0, float64(n)
 	}
-	for decimals := 2.0; decimals <= 4; decimals++ {
-		scale := math.Pow(10, decimals)
-		if exact := memoryGB(math.Round(a.gb*scale) / scale); exact != limit {
-			return a.name + "=" + strings.TrimSuffix(a.shown, "("+limit+")") + "(" + exact + ")"
+	amount := ""
+	for ; amount == ""; decimals++ {
+		scale := math.Pow(10, float64(decimals))
+		if v := math.Round(a.gb*per*scale) / scale; v != end || decimals >= 4 {
+			amount = strconv.FormatFloat(v, 'f', -1, 64) + word
 		}
 	}
-	return a.is()
+	if amount == a.raw {
+		return a.name + "=" + a.raw
+	}
+	return a.name + "=" + a.raw + " (" + amount + ")"
 }
 
 // is writes the flag with its value: "work_mem=4194304KB (4GB)".

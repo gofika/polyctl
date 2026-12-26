@@ -3,6 +3,7 @@ package gcp
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -628,6 +629,10 @@ func TestSQLFlagListTakesWithMemory(t *testing.T) {
 		{"db-2", "", "shared_buffers", "16 to 1073741823 x 8KB; Google documents 1.5GB to 9GB for the 15GB of memory here"},
 		{"db-1", "db-custom-2-7680", "innodb_buffer_pool_size", "; Google documents about 1.5GB to 3.9GB for the 7.5GB of memory here"},
 		{"db-1", "db-g1-small", "innodb_buffer_pool_size", "; not on an instance with less than 3.75GB of memory, as this one"},
+		// Both ends are amounts that can be typed as the value: 2.3GB is
+		// no whole number of blocks of 8KB.
+		{"db-2", "db-custom-1-3840", "shared_buffers", "; Google documents 384MB to 2304MB for the 3.75GB of memory here"},
+		{"db-2", "db-custom-2-8192", "effective_cache_size", "; Google documents 820MB to 5734MB for the 8GB of memory here"},
 	} {
 		if c.tier != "" {
 			h.sqlOf(c.instance).Settings.Tier = c.tier
@@ -639,6 +644,40 @@ func TestSQLFlagListTakesWithMemory(t *testing.T) {
 	// Another flag has the range of the version alone.
 	if err := h.run("sql", "flag", "list", "db-2", "work_mem"); err != nil || strings.Contains(h.stdout.String(), "Google documents") {
 		t.Errorf("work_mem = %v\n%s", err, h.stdout.String())
+	}
+}
+
+// What the list and the question for a value say a flag takes with the
+// memory of the instance can be typed as its value, and is then within the
+// range: neither refused nor warned of.
+func TestSQLMemoryBoundsCanBeTyped(t *testing.T) {
+	for _, c := range []struct{ version, name string }{{"POSTGRES_17", "shared_buffers"}, {"POSTGRES_17", "effective_cache_size"}, {"MYSQL_8_4", "innodb_buffer_pool_size"}} {
+		unit := sqlFlagUnit(c.version, c.name)
+		for _, gb := range []float64{3.75, 5, 6.5, 7.5, 8, 13, 15, 16, 26, 30, 52, 104, 624} {
+			least, most, about, _ := sqlMemoryShare(c.name, gb)
+			b := sqlBoundsOf(least, most, gb, about)
+			for _, word := range strings.Split(strings.TrimPrefix(sqlMemoryRange(c.name, gb), "about "), " to ") {
+				n, ok := unit.parse(word)
+				if !ok {
+					t.Errorf("%s with %vGB: %s is no whole number of %s", c.name, gb, word, unit.word)
+					continue
+				}
+				a, _ := sqlMemoryAskOf(c.version, c.name, strconv.FormatInt(n, 10), gb)
+				if a.over() || a.under() || a.refused() || a.doubt("the change") != "" {
+					t.Errorf("%s=%s with %vGB: %s", c.name, word, gb, a.doubt("the change"))
+				}
+			}
+			// One unit beyond an end that is exact is outside the range,
+			// and the warning tells the value from the end.
+			if about {
+				continue
+			}
+			_, top := b.units(unit.size)
+			a, _ := sqlMemoryAskOf(c.version, c.name, strconv.FormatInt(top+1<<20/unit.size, 10), gb)
+			if out := a.outside("the memory"); !a.over() || !strings.Contains(out, " is above the "+b.words(b.hi, b.wholeGB())+" ") || strings.Contains(out, "("+b.words(b.hi, b.wholeGB())+")") {
+				t.Errorf("%s with %vGB, 1MB above: %q", c.name, gb, out)
+			}
+		}
 	}
 }
 
@@ -1018,6 +1057,9 @@ func TestSQLUnitParse(t *testing.T) {
 		{unitByte, "5GB", 5 << 30, true},
 		{unitByte, "5368709120B", 5 << 30, true},
 		{unitByte, "0.5 GiB", 1 << 29, true},
+		// What 1.7GB has beyond whole bytes is nothing to round.
+		{unitByte, "1.7GB", 1825361100, true},
+		{unitKB, "1.7GB", 0, false},
 		{unitKB, "64m", 64 << 10, true},
 		{unitKB, "4096KB", 4096, true},
 		{unitKB, "100B", 0, false},

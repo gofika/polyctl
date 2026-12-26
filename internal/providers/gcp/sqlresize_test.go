@@ -266,7 +266,7 @@ func TestSQLInstanceResizeOverMemory(t *testing.T) {
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "effective_cache_size", Value: "786432"}, {Name: "work_mem", Value: "9437184"}}
 	a = attrs("db-2", "2H8G")
 	for _, want := range []string{"warning: this database flag asks for more than the 8GB of memory the instance gets: work_mem=9437184KB (9GB)\n",
-		"warning: effective_cache_size=786432 x 8KB (6GB) is above the 5.6GB that Google documents as the most for it with the 8GB of memory the instance gets (70%): Cloud SQL may refuse the new size; `polyctl gcp sql flag set db-2 <name>=<value>`"} {
+		"warning: effective_cache_size=786432 x 8KB (6144MB) is above the 5734MB that Google documents as the most for it with the 8GB of memory the instance gets (70%): Cloud SQL may refuse the new size; `polyctl gcp sql flag set db-2 <name>=<value>`"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 		}
