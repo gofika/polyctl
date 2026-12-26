@@ -342,6 +342,36 @@ func attachmentText(ad *compute.AttachedDisk) string {
 	return strings.Join(parts, ", ")
 }
 
+// attachmentWithAutoDelete is attachmentText with the auto-delete setting
+// said both ways: "data disk, device data, kept when the instance is
+// deleted".
+func attachmentWithAutoDelete(ad *compute.AttachedDisk) string {
+	how := *ad
+	how.AutoDelete = false
+	if ad.AutoDelete {
+		return attachmentText(&how) + ", deleted with the instance"
+	}
+	return attachmentText(&how) + ", kept when the instance is deleted"
+}
+
+// diskHolder is an instance a disk is attached to: how it holds the disk,
+// with the client of its project.
+type diskHolder struct {
+	c              *client
+	zone, instance string
+	ad             *compute.AttachedDisk
+}
+
+// holderNames names the instances of held: "instance web-1", "instances
+// web-1 and web-2".
+func holderNames(held []diskHolder) string {
+	names := make([]string, len(held))
+	for i, h := range held {
+		names[i] = h.instance
+	}
+	return nameWords("instance", names)
+}
+
 // ------------------------------------------------------------ lookup
 
 // locatedDisk is a disk found for a command, with the client of the
@@ -365,6 +395,30 @@ func (l *locatedDisk) reread(ctx context.Context) {
 	if d, err := l.c.disk(ctx, l.zone, l.disk.Name); err == nil {
 		l.disk = d
 	}
+}
+
+// holders reads how each instance the disk is attached to holds it.
+func (l *locatedDisk) holders(ctx context.Context) ([]diskHolder, error) {
+	var out []diskHolder
+	for _, u := range l.disk.Users {
+		project, zone, name := instancePathParts(u)
+		if name == "" {
+			continue
+		}
+		h := diskHolder{c: l.c, zone: zone, instance: name}
+		if project != "" && project != l.c.project {
+			h.c = l.c.inProject(project)
+		}
+		in, err := h.c.getInstance(ctx, zone, name)
+		if err != nil {
+			return nil, fmt.Errorf("instance %s, which disk %s is attached to: %w", name, l.name(), err)
+		}
+		// Detached since the disk was read: it holds the disk no more.
+		if h.ad = attachedAs(in, l.disk.SelfLink); h.ad != nil {
+			out = append(out, h)
+		}
+	}
+	return out, nil
 }
 
 // viewWith is the view of the disk, its attachments read from instances.

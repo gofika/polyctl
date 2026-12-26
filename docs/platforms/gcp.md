@@ -146,7 +146,7 @@ gcp compute instance delete <name|id> [--zone <z>] [--release-ips] [--wait] [--t
 gcp compute instance resize <name|id> --machine-type <type|size> [--zone <z>] [--start[=false]] [--wait-port <n>] [--timeout 10m]
 gcp compute instance reinstall <name|id> (--os <os> [--os-version <v>] | --image <path>) [--boot-disk-size <GB>] [--disk-type <type>] [--snapshot] [--detach-data-disks] [--delete-old-boot-disk] [--promote-ips[=false]] [--startup-script-file <f>] [--ssh-key-file <f>] [--learn-integrity-policy=false] [--keep-host-keys] [--zone <z>] [--yes]
 gcp compute instance reboot <name|id|ip> [--zone <z>] [--wait] [--timeout 3m]
-gcp compute instance update <name|id> [--ip-forward[=false]] [--secure-boot[=false]] [--vtpm[=false]] [--integrity-monitoring[=false]] [--learn-integrity-policy] [--start[=false]] [--wait-port <n>] [--zone <z>] [--yes]
+gcp compute instance update <name|id> [--deletion-protection[=false]] [--ip-forward[=false]] [--secure-boot[=false]] [--vtpm[=false]] [--integrity-monitoring[=false]] [--learn-integrity-policy] [--start[=false]] [--wait-port <n>] [--zone <z>] [--yes]
 gcp compute instance nic update <instance> [<nic>] [--no-external-ip | --external-ip <name|ip|ephemeral>] [--stack-type ipv4-only|ipv4-ipv6] [--release-ips] [--zone <z>] [--yes]   # a change flag at least
 gcp compute instance password <name|id> [--zone <z>] [--reset [--user <name>] [--password-timeout 10m]]
 gcp compute instance ssh-key list|add|remove <name|id> ...     # see Instances
@@ -166,6 +166,7 @@ gcp compute address promote <name|id> [--zone <z>]               # the temporary
 
 gcp compute disk list [--zone <z>] | get <disk> [--zone <z>]
 gcp compute disk create <name> --zone <z> [--os <os> [--os-version <v>] [--arch x86_64|arm64] | --image <path> | --from-snapshot <snapshot>] [--size <GB>] [--type pd-balanced]
+gcp compute disk update <disk> --auto-delete[=false] [--zone <z>] [--yes]
 gcp compute disk delete <disk> [--zone <z>] [--yes]
 gcp compute snapshot list [--disk <disk>] [--zone <z>]
 gcp compute snapshot create [<snapshot>] --disk <disk> [--zone <z>] [--description <text>] [--wait] [--timeout 30m]
@@ -244,11 +245,13 @@ gcp sql backup create <instance> [--description <text>] [--no-wait] [--timeout 3
 ### update
 
 ```sh
+polyctl gcp compute instance update app-prod --deletion-protection
 polyctl gcp compute instance update web-1 --ip-forward
 polyctl gcp compute instance update app-prod --secure-boot --learn-integrity-policy --yes
 polyctl gcp compute instance update app-prod --learn-integrity-policy
 ```
 
+- `--deletion-protection[=false]` switches the deletion protection in place (`setDeletionProtection`), on a running or stopped instance, without a restart. Compute Engine then refuses to delete the instance, whoever asks, until the protection is off; stopping, resetting and a shutdown from inside the instance still work. Both directions ask for confirmation (`--yes` in scripts); what is set already is `unchanged` and asks nothing. An instance of a managed instance group cannot be protected (exit code 1). `instance get` shows the current value. The protection covers the instance: whether a disk goes with an instance that is deleted is its auto-delete setting, see [disk update](#disks-and-snapshots).
 - `--ip-forward[=false]` switches IP forwarding (`canIpForward`) in place on a running or stopped instance, without a restart: polyctl sends the whole instance back with that field changed, and allows Google Cloud to refresh it but not to restart it (`mostDisruptiveAllowedAction=REFRESH`).
 - `--secure-boot`, `--vtpm` and `--integrity-monitoring`, each with `=false` to switch it off, set the Shielded VM options (`updateShieldedInstanceConfig`, all three sent). Compute Engine changes them only on a stopped instance, so they go as for [resize](#resize): a running instance has its temporary IPs made static, is stopped (confirmed; `--yes` in scripts), changed and started again; a stopped one stays stopped. `--start` starts the instance at the end, `--start=false` leaves a running one stopped. If the change fails, the instance stays stopped with its old options.
 - Integrity monitoring checks the measurements of the vTPM: `--vtpm=false` switches it off too, with a note. `--vtpm=false --integrity-monitoring` is exit code 2, and so is `--integrity-monitoring` on an instance whose vTPM is off, unless `--vtpm` comes with it.
@@ -256,7 +259,7 @@ polyctl gcp compute instance update app-prod --learn-integrity-policy
 - On a stopped instance `--learn-integrity-policy` needs `--start` (exit code 1 without it); with `--start=false`, `--integrity-monitoring=false` or `--vtpm=false` it is exit code 2. Without integrity monitoring the row is `skipped`.
 - A value that is set already is `unchanged`; `--learn-integrity-policy=false` does nothing. Without an option flag it is exit code 2 in scripts; on a terminal you choose the option from a list, then on or off, the current value marked.
 - `--wait-port <n>` then waits until that TCP port accepts connections, as for resize.
-- IAM: `compute.instances.update` for IP forwarding; `compute.instances.updateShieldedInstanceConfig` and the permissions of `stop`, `start` and [address promote](#address-promote) for the Shielded VM options; `compute.instances.setShieldedInstanceIntegrityPolicy` for the baseline, and `compute.instances.getSerialPortOutput` to follow a boot.
+- IAM: `compute.instances.setDeletionProtection` for the deletion protection; `compute.instances.update` for IP forwarding; `compute.instances.updateShieldedInstanceConfig` and the permissions of `stop`, `start` and [address promote](#address-promote) for the Shielded VM options; `compute.instances.setShieldedInstanceIntegrityPolicy` for the baseline, and `compute.instances.getSerialPortOutput` to follow a boot.
 
 ### nic update
 
@@ -495,7 +498,7 @@ polyctl gcp compute instance delete tmp-1 --release-ips --yes
 ```
 
 - Shows the instance, its disks and kept static addresses, then asks for confirmation.
-- An instance with deletion protection is exit code 1; polyctl never switches it off.
+- An instance with deletion protection is exit code 1; [update](#update) `--deletion-protection=false` switches the protection off.
 - Disks created with the instance (auto-delete) go with it; disks attached later and static addresses are kept. The disks keep costing money, and so does a static external IPv4 address while it is reserved ([network pricing](https://cloud.google.com/vpc/network-pricing)); the summary marks those addresses.
 - On a terminal, once you confirmed the deletion, polyctl asks whether to delete `{name}-external-ip` and `{name}-internal-ip` too, when the instance has them; a yes is `--release-ips`.
 - `--release-ips` also deletes `{name}-external-ip` and `{name}-internal-ip` once the instance is gone, when they are `RESERVED` (an address another resource uses is skipped), and implies `--wait`. `--wait` waits until the instance is deleted (`--timeout`, default `10m`).
@@ -539,6 +542,7 @@ polyctl gcp compute disk list --zone asia-east2-b
 polyctl gcp compute disk get app-prod-boot -o json
 polyctl gcp compute disk create web-2-boot --zone asia-east2-b --os debian --os-version 13
 polyctl gcp compute disk create data-2 --zone asia-east2-b --size 200 --type pd-ssd
+polyctl gcp compute disk update app-prod-disk --auto-delete=false
 polyctl gcp compute disk delete app-prod-disk --yes
 ```
 
@@ -546,15 +550,16 @@ polyctl gcp compute disk delete app-prod-disk --yes
 - `SYSTEM` is `windows` for a disk with a Windows license, else the `--os` name of the image project of its licenses or of its source image (`debian`, `ubuntu`, ...), else empty.
 - JSON and YAML: a list of `{"profile", "project", "zone", "name", "id", "size_gb", "type", "status", "system", "source_image", "source_snapshot", "licenses", "architecture", "guest_os_features", "labels", "users", "attachments", "snapshot_schedules", "creation_timestamp", "last_attach_timestamp", "last_detach_timestamp"}`; each attachment is `{"instance", "boot", "auto_delete", "device_name", "mode"}`. `get` prints one such object.
 - `get <disk>` adds the licenses, the guest OS features (`UEFI_COMPATIBLE`, ...), the labels, the snapshot schedules and how each instance holds the disk (boot or not, auto-delete, device name, read-write or read-only).
-- **Finding a disk.** `get` and `delete` take the name and find the disk in every zone of every enabled project of every selected account. `--zone` pins the zone and `--project` the project. One name in several places is a pick on a terminal and exit code 5 otherwise, the error naming `--zone`, `--project` or `--profile`; none is exit code 4 (0 for `get`), naming where it was searched. Without `<disk>` a terminal lists the disks.
+- **Finding a disk.** `get`, `update` and `delete` take the name and find the disk in every zone of every enabled project of every selected account. `--zone` pins the zone and `--project` the project. One name in several places is a pick on a terminal and exit code 5 otherwise, the error naming `--zone`, `--project` or `--profile`; none is exit code 4 (0 for `get`), naming where it was searched. Without `<disk>` a terminal lists the disks.
 - `create <name>` makes a disk in `--zone`, in the project of `--project`, else in the only enabled project (several: a list on a terminal, exit code 5 in scripts). The disk holds one of:
   - `--os` (and `--os-version`): the latest public image of that system, picked as [instance create](#create) picks it, for `--arch` (`x86_64` unless given; `arm64` for an Arm instance);
   - `--image`: that image (`projects/<p>/global/images/<name>` or `.../family/<family>`);
   - `--from-snapshot`: a READY snapshot of the project;
   - none of them: nothing; `--size` is then required.
 - `--size` defaults to the minimum of the image or the disk size of the snapshot; less is exit code 2. `--type` is `pd-balanced` unless given. A disk of that name in the zone is exit code 1. The command waits until the disk is ready (`--no-wait`, `--timeout`). On a terminal the zone, the name (checked as it is typed) and the content are asked: an image per system, the READY snapshots of the project newest first, or an empty disk of a size typed in.
+- `update <disk> --auto-delete[=false]` says whether an attached disk is deleted together with its instance (`setDiskAutoDelete`), boot disks included. The disk stays attached and in use. It shows how each instance holds the disk and asks for confirmation (`--yes` in scripts); a disk that has the setting already is `unchanged`. A disk several instances hold is changed on each of them. The setting belongs to the attachment: a disk no instance uses has none, so `--auto-delete=false` is `unchanged` and `--auto-delete` exit code 1. On a terminal, without `<disk>`, the attached disks are offered, and without `--auto-delete` you choose on or off. `instance attach-disk` sets it when it attaches the disk, and changes it on a disk that is attached already.
 - `delete <disk>` refuses a disk that is attached to an instance (exit code 1, naming `instance detach-disk`). It shows the disk with its newest READY snapshot, or a warning that it has none, and asks for confirmation (`--yes` in scripts). The snapshots of the disk are kept. A disk that is being deleted already is `unchanged`. On a terminal, without `<disk>`, the detached disks are offered.
-- IAM: `compute.disks.list`, `compute.disks.get`, `compute.disks.create`, `compute.disks.delete`, `compute.images.useReadOnly` (a disk from an image), `compute.snapshots.list` and `compute.snapshots.useReadOnly` (a disk from a snapshot), and `compute.instances.list` (`list`) or `compute.instances.get` (`get`) to show how instances hold a disk; all are in `roles/compute.instanceAdmin.v1`, and the disk, image and snapshot ones in `roles/compute.storageAdmin`.
+- IAM: `compute.disks.list`, `compute.disks.get`, `compute.disks.create`, `compute.disks.delete`, `compute.images.useReadOnly` (a disk from an image), `compute.snapshots.list` and `compute.snapshots.useReadOnly` (a disk from a snapshot), and `compute.instances.list` (`list`) or `compute.instances.get` (`get`, `update`) to show how instances hold a disk, and `compute.instances.setDiskAutoDelete` with `compute.disks.update` (`update`); all are in `roles/compute.instanceAdmin.v1`, and the disk, image and snapshot ones in `roles/compute.storageAdmin`.
 
 ### Snapshots
 

@@ -20,7 +20,7 @@ import (
 func newDiskCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "disk",
-		Short: "Create, list, show and delete persistent disks",
+		Short: "Create, list, show, change and delete persistent disks",
 		Long: help(docDisks,
 			`Manage the persistent disks of your instances: boot disks and data
 disks. Attach and detach them with "instance attach-disk" and
@@ -30,7 +30,7 @@ disks. Attach and detach them with "instance attach-disk" and
   polyctl gcp compute disk get <disk>     show one disk
   polyctl gcp compute disk create <name>  create a disk`),
 	}
-	cmd.AddCommand(diskListCmd(rt), diskGetCmd(rt), diskCreateCmd(rt), diskDeleteCmd(rt))
+	cmd.AddCommand(diskListCmd(rt), diskGetCmd(rt), diskCreateCmd(rt), diskUpdateCmd(rt), diskDeleteCmd(rt))
 	return cmd
 }
 
@@ -496,6 +496,109 @@ func pickDiskSource(ctx context.Context, rt *app.Runtime, c *client, zone, arch 
 		return diskSource{}, n, nil
 	}
 	return diskSource{}, 0, fmt.Errorf("unexpected choice %q", v)
+}
+
+func diskUpdateCmd(rt *app.Runtime) *cobra.Command {
+	var zone string
+	var autoDelete bool
+	cmd := &cobra.Command{
+		Use:   "update <disk>",
+		Short: "Say whether an attached disk is deleted with its instance",
+		Long: help(docDisks,
+			`Say whether an attached disk is deleted together with its instance. The
+disk stays attached and in use: nothing is detached or restarted.`,
+			`--auto-delete deletes the disk with the instance;
+--auto-delete=false keeps it when the instance is deleted.`,
+			diskArgHelp,
+			`The setting belongs to the attachment. A disk that no instance uses has
+none: --auto-delete=false is then unchanged, and "instance attach-disk"
+sets it when it attaches the disk.`,
+			`On a terminal:
+  Without --auto-delete, you choose on or off; the current value is
+  marked. You confirm the change.`,
+			`In scripts:
+  --auto-delete or --auto-delete=false is required, and --yes for a
+  change (exit code 2 without them).`),
+		Example: `  # keep the data disk when its instance is deleted
+  polyctl gcp compute disk update app-prod-data --auto-delete=false
+
+  # in a script: without the question
+  polyctl gcp compute disk update app-prod-data --auto-delete=false --yes`,
+		Args: app.ArgsOrInteractive(rt, 1, nil),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			given := cmd.Flags().Changed("auto-delete")
+			if !given && !rt.Interactive() {
+				return app.UsageErrf("nothing to update: pass --auto-delete or --auto-delete=false")
+			}
+			l, err := diskArg(ctx, rt, args, zone, "attached disk", func(d *compute.Disk) bool { return !detachedDisk(d) })
+			if err != nil {
+				return err
+			}
+			held, err := l.holders(ctx)
+			if err != nil {
+				return err
+			}
+			if len(held) == 0 {
+				if given && !autoDelete {
+					return rt.RenderReport(platform.Report{Target: l.target(), DryRun: rt.DryRun(), Changes: []platform.Change{
+						{Resource: l.resource(), Action: platform.Unchanged, ID: l.name(), Detail: "attached to no instance"}}})
+				}
+				return fmt.Errorf("disk %s is attached to no instance, so there is none to delete it with: attach it with `polyctl gcp compute instance attach-disk <instance> %s --auto-delete`", l.label(), l.name())
+			}
+			rt.Infof("disk %s, %s %s", l.name(), l.sizeType(), l.target().Via())
+			for _, h := range held {
+				rt.Infof("  attached to %s as %s", h.instance, attachmentWithAutoDelete(h.ad))
+			}
+			if !given {
+				var cur *bool
+				if !slices.ContainsFunc(held, func(h diskHolder) bool { return h.ad.AutoDelete != held[0].ad.AutoDelete }) {
+					cur = &held[0].ad.AutoDelete
+				}
+				v, err := rt.PickOnOff("Delete disk "+l.name()+" together with "+holderNames(held), cur)
+				if err != nil {
+					return err
+				}
+				autoDelete = v == "on"
+			}
+			var changes []platform.Change
+			var todo []diskHolder
+			for _, h := range held {
+				ch := platform.Change{Resource: l.resource(), Action: platform.Unchanged, ID: l.name(), Detail: fmt.Sprintf("auto-delete %s on instance %s", yesNo(autoDelete), h.instance)}
+				if h.ad.AutoDelete != autoDelete {
+					ch.Action, ch.Detail = platform.Updated, fmt.Sprintf("auto-delete %s -> %s on instance %s", yesNo(h.ad.AutoDelete), yesNo(autoDelete), h.instance)
+					todo = append(todo, h)
+				}
+				changes = append(changes, ch)
+			}
+			if len(todo) == 0 {
+				return rt.RenderReport(platform.Report{Target: l.target(), DryRun: rt.DryRun(), Changes: changes})
+			}
+			if done, err := rt.WouldWrite(l.target(), changes...); done || err != nil {
+				return err
+			}
+			question := fmt.Sprintf("Keep disk %s when %s is deleted?", l.label(), holderNames(todo))
+			if autoDelete {
+				question = fmt.Sprintf("Delete disk %s, with its data, once %s is deleted?", l.label(), holderNames(todo))
+			}
+			ok, err := rt.Confirm(ctx, question, false)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return platform.Declinedf("disk %s was not changed", l.name())
+			}
+			for _, h := range todo {
+				if err := h.c.setDiskAutoDelete(ctx, h.zone, h.instance, h.ad.DeviceName, autoDelete); err != nil {
+					return fmt.Errorf("auto-delete of disk %s on instance %s: %w", l.name(), h.instance, err)
+				}
+			}
+			return rt.RenderReport(platform.Report{Target: l.target(), Changes: changes})
+		},
+	}
+	cmd.Flags().StringVar(&zone, "zone", "", diskZoneFlag)
+	cmd.Flags().BoolVar(&autoDelete, "auto-delete", false, "delete the disk with its instance; --auto-delete=false keeps it")
+	return cmd
 }
 
 func diskDeleteCmd(rt *app.Runtime) *cobra.Command {

@@ -285,3 +285,112 @@ func TestDiskViewJSON(t *testing.T) {
 		}
 	}
 }
+
+// autoDeleteOf is the auto-delete setting of a disk of app-prod.
+func (h *gcpHarness) autoDeleteOf(disk string) bool {
+	h.t.Helper()
+	ad := attachedAs(h.gce.instance("us-central1-a", "app-prod"), apiBase+"projects/proj/zones/us-central1-a/disks/"+disk)
+	if ad == nil {
+		h.t.Fatalf("app-prod does not hold %s", disk)
+	}
+	return ad.AutoDelete
+}
+
+// update changes the auto-delete setting of an attached disk in place.
+func TestDiskUpdate(t *testing.T) {
+	h := diskHarness(t, app.Flags{})
+	if err := h.run("compute", "disk", "update", "app-prod-disk"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--auto-delete=false") {
+		t.Errorf("no flag = %v", err)
+	}
+	if err := h.run("compute", "disk", "update", "app-prod-disk", "--auto-delete=false"); err != nil || len(h.gce.writes()) != 0 {
+		t.Errorf("unchanged = %v, writes %v", err, h.gce.writes())
+	}
+	if r := rows(h.report()); !slices.Equal(r, []string{"disk/app-prod-disk unchanged auto-delete no on instance app-prod"}) {
+		t.Errorf("unchanged rows = %v", r)
+	}
+	if err := h.runDry("compute", "disk", "update", "app-prod-disk", "--auto-delete"); err != nil || len(h.gce.writes()) != 0 {
+		t.Errorf("dry run = %v, writes %v", err, h.gce.writes())
+	}
+	if r := rows(h.report()); !slices.Equal(r, []string{"disk/app-prod-disk would_update auto-delete no -> yes on instance app-prod"}) {
+		t.Errorf("dry run rows = %v", r)
+	}
+	if err := h.run("compute", "disk", "update", "app-prod-disk", "--auto-delete"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || h.autoDeleteOf("app-prod-disk") {
+		t.Errorf("no --yes = %v", err)
+	}
+	if err := h.run("compute", "disk", "update", "app-prod-disk", "--auto-delete", "--yes"); err != nil || !h.autoDeleteOf("app-prod-disk") {
+		t.Fatalf("on = %v", err)
+	}
+	if err := h.run("compute", "disk", "update", "app-prod-disk", "--auto-delete=false", "--yes"); err != nil || h.autoDeleteOf("app-prod-disk") {
+		t.Fatalf("off = %v", err)
+	}
+	if r := rows(h.report()); !slices.Equal(r, []string{"disk/app-prod-disk updated auto-delete yes -> no on instance app-prod"}) {
+		t.Errorf("rows = %v", r)
+	}
+	if got := h.gce.writes(); !slices.Equal(got, []string{"POST instances/app-prod/setDiskAutoDelete"}) {
+		t.Errorf("writes = %v", got)
+	}
+	if !strings.Contains(h.stderr.String(), "attached to app-prod as data disk, device data, deleted with the instance") {
+		t.Errorf("stderr = %s", h.stderr.String())
+	}
+}
+
+// A disk no instance uses has no such setting: keeping it is unchanged,
+// deleting it with an instance needs one.
+func TestDiskUpdateDetached(t *testing.T) {
+	h := diskHarness(t, app.Flags{})
+	if err := h.run("compute", "disk", "update", "spare", "--auto-delete=false"); err != nil {
+		t.Errorf("off = %v", err)
+	}
+	if r := rows(h.report()); !slices.Equal(r, []string{"disk/spare unchanged attached to no instance"}) {
+		t.Errorf("rows = %v", r)
+	}
+	if err := h.run("compute", "disk", "update", "spare", "--auto-delete", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "attach-disk <instance> spare --auto-delete") {
+		t.Errorf("on = %v", err)
+	}
+	if len(h.gce.writes()) != 0 {
+		t.Errorf("writes %v", h.gce.writes())
+	}
+}
+
+// A disk several instances hold (read-only) is changed on each of them.
+func TestDiskUpdateShared(t *testing.T) {
+	h := diskHarness(t, app.Flags{})
+	in := h.gce.addInstance("proj", "us-central1-a", "app-2", "10.128.0.4", "")
+	h.gce.mu.Lock()
+	in.Disks = append(in.Disks, &compute.AttachedDisk{AutoDelete: true, Type: "PERSISTENT", DeviceName: "shared", Mode: "READ_ONLY",
+		Source: apiBase + "projects/proj/zones/us-central1-a/disks/app-prod-disk"})
+	h.gce.mu.Unlock()
+	if err := h.run("compute", "disk", "update", "app-prod-disk", "--auto-delete=false", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	r := rows(h.report())
+	slices.Sort(r)
+	if !slices.Equal(r, []string{"disk/app-prod-disk unchanged auto-delete no on instance app-prod", "disk/app-prod-disk updated auto-delete yes -> no on instance app-2"}) {
+		t.Errorf("rows = %v", r)
+	}
+}
+
+// On a terminal the attached disks are offered, then on or off with the
+// current value marked, and the change is confirmed.
+func TestDiskUpdateAsks(t *testing.T) {
+	h := diskHarness(t, app.Flags{})
+	h.rt.Flags.NonInteractive = false
+	p := h.answer(prompttest.Label("app-prod-boot"), "off")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("compute", "disk", "update"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); strings.Contains(l, "spare") {
+		t.Errorf("a detached disk is offered: %s", l)
+	}
+	if l := prompttest.Labels(p.Asked[1].Options); !strings.Contains(l, "On  (current)") {
+		t.Errorf("labels %s", l)
+	}
+	if s := h.stderr.String(); !strings.Contains(s, "Keep disk app-prod-boot (") || !strings.Contains(s, "when instance app-prod is deleted?") {
+		t.Errorf("stderr = %s", s)
+	}
+	if h.autoDeleteOf("app-prod-boot") {
+		t.Error("the boot disk is still deleted with the instance")
+	}
+}

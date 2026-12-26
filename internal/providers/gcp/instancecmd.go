@@ -1910,9 +1910,9 @@ the disks created with it are deleted for good.`,
 			confirmHelp(`  The instance is shown with its disks and the static addresses it
   keeps, and you confirm the deletion. A second question offers to
   delete the addresses --release-ips deletes.`),
-			`An instance with deletion protection is not deleted: switch the
-protection off in Google Cloud first. The Windows login polyctl stored
-for the instance is removed.`),
+			`An instance with deletion protection is not deleted: switch it off
+first with "instance update --deletion-protection=false".`,
+			`The Windows login polyctl stored for the instance is removed.`),
 		Example: `  polyctl gcp compute instance delete tmp-1
 
   # in a script: no question, and the static addresses go too
@@ -1935,7 +1935,7 @@ for the instance is removed.`),
 				return err
 			}
 			if l.inst.DeletionProtection {
-				return fmt.Errorf("instance %s has deletion protection: switch it off first (gcloud compute instances update %s --zone %s --no-deletion-protection); polyctl does not switch it off", l.label(), l.name(), l.zone)
+				return fmt.Errorf("instance %s has deletion protection: switch it off first (`polyctl gcp compute instance update %s --deletion-protection=false`)", l.label(), l.name())
 			}
 			region := l.region()
 			extName, intName, err := instanceAddressNames(rt, l.name(), l.zone)

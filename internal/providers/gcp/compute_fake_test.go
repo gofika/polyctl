@@ -930,6 +930,12 @@ func (f *fakeCompute) handleInstances(w http.ResponseWriter, r *http.Request, pr
 		writeJSONStatus(w, 200, f.op("setShieldedInstanceIntegrityPolicy", in.SelfLink))
 	case "attachDisk", "detachDisk", "setDiskAutoDelete":
 		f.handleAttachment(w, r, project, zone, in, action)
+	case "setDeletionProtection":
+		op := f.op("setDeletionProtection", in.SelfLink)
+		if op.Error == nil {
+			in.DeletionProtection = r.URL.Query().Get("deletionProtection") == "true"
+		}
+		writeJSONStatus(w, 200, op)
 	case "setTags":
 		var body compute.Tags
 		_ = json.NewDecoder(r.Body).Decode(&body)

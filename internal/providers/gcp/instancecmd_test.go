@@ -779,7 +779,7 @@ func TestInstanceDelete(t *testing.T) {
 	}
 	// Deletion protection: exit code 1.
 	in.DeletionProtection = true
-	if err := h.run("compute", "instance", "delete", "web-1", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "deletion protection") {
+	if err := h.run("compute", "instance", "delete", "web-1", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "`polyctl gcp compute instance update web-1 --deletion-protection=false`") {
 		t.Errorf("protected = %v", err)
 	}
 	in.DeletionProtection = false
@@ -1154,6 +1154,70 @@ func TestInstanceUpdateIPForward(t *testing.T) {
 	h.gce.staleFingerprints = 2
 	if err := h.run("compute", "instance", "update", "web-1", "--ip-forward"); exitClass(err) != "general" || !strings.Contains(err.Error(), "Fingerprint") {
 		t.Errorf("stale twice = %v", err)
+	}
+}
+
+// The deletion protection switches in place, after a confirmation in both
+// directions, and the instance can be deleted once it is off.
+func TestInstanceUpdateDeletionProtection(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "")
+	protected := func() bool { return h.gce.instance("us-central1-a", "web-1").DeletionProtection }
+	const res = "instance/web-1/deletion-protection "
+
+	if err := h.run("compute", "instance", "update", "web-1", "--deletion-protection=false"); err != nil || len(h.gce.writes()) != 0 {
+		t.Errorf("unchanged = %v, writes %v", err, h.gce.writes())
+	}
+	if r := rows(h.report()); !slices.Equal(r, []string{res + "unchanged off"}) {
+		t.Errorf("unchanged rows = %v", r)
+	}
+	if err := h.runDry("compute", "instance", "update", "web-1", "--deletion-protection"); err != nil || len(h.gce.writes()) != 0 {
+		t.Errorf("dry run = %v, writes %v", err, h.gce.writes())
+	}
+	if r := rows(h.report()); !slices.Equal(r, []string{res + "would_update off -> on"}) {
+		t.Errorf("dry run rows = %v", r)
+	}
+	if err := h.run("compute", "instance", "update", "web-1", "--deletion-protection"); exitClass(err) != "usage" ||
+		!strings.HasSuffix(err.Error(), "(would switch the deletion protection of instance web-1 (gcp/lab, project proj, zone us-central1-a) on)") || protected() {
+		t.Errorf("no --yes = %v, protected %v", err, protected())
+	}
+	if err := h.run("compute", "instance", "update", "web-1", "--deletion-protection", "--yes"); err != nil || !protected() {
+		t.Fatalf("on = %v, protected %v", err, protected())
+	}
+	if r := rows(h.report()); !slices.Equal(r, []string{res + "updated off -> on"}) {
+		t.Errorf("rows = %v", r)
+	}
+	if got := h.gce.writes(); !slices.Equal(got, []string{"POST instances/web-1/setDeletionProtection"}) {
+		t.Errorf("writes = %v", got)
+	}
+	if s := h.stderr.String(); !strings.Contains(s, "deletion protection of instance web-1 is on via gcp/lab") {
+		t.Errorf("stderr = %s", s)
+	}
+	if err := h.run("compute", "instance", "delete", "web-1", "--yes"); exitClass(err) != "general" {
+		t.Errorf("delete while protected = %v", err)
+	}
+	// With IP forwarding, which sends the whole instance back first.
+	if err := h.run("compute", "instance", "update", "web-1", "--deletion-protection=false", "--ip-forward", "--yes"); err != nil || protected() {
+		t.Fatalf("off = %v, protected %v", err, protected())
+	}
+	if r := rows(h.report()); !slices.Equal(r, []string{"instance/web-1/ip-forward updated false -> true", res + "updated on -> off"}) {
+		t.Errorf("rows = %v", r)
+	}
+	if err := h.run("compute", "instance", "delete", "web-1", "--yes"); err != nil {
+		t.Errorf("delete = %v", err)
+	}
+}
+
+// Compute Engine protects no instance of a managed instance group.
+func TestInstanceUpdateDeletionProtectionOfGroup(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	in := h.gce.addInstance("proj", "us-central1-a", "web-a1b2", "10.128.0.5", "")
+	by := "projects/1/zones/us-central1-a/instanceGroupManagers/web"
+	h.gce.mu.Lock()
+	in.Metadata = &compute.Metadata{Items: []*compute.MetadataItems{{Key: "created-by", Value: &by}}}
+	h.gce.mu.Unlock()
+	if err := h.run("compute", "instance", "update", "web-a1b2", "--deletion-protection", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "managed instance group web") || len(h.gce.writes()) != 0 {
+		t.Errorf("group = %v, writes %v", err, h.gce.writes())
 	}
 }
 

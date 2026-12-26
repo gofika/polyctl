@@ -156,6 +156,33 @@ func TestInstanceResizePicksMachineType(t *testing.T) {
 	}
 }
 
+// The deletion protection is offered with its current value, and the
+// question says what the switch means; a no changes nothing.
+func TestInstanceUpdateAsksDeletionProtection(t *testing.T) {
+	h, _ := interactiveGCP(t, nil)
+	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.128.0.5", "")
+	for _, c := range []struct {
+		answer, class string
+		on            bool
+	}{{"n\n", "nothing", false}, {"y\n", "ok", true}} {
+		p := h.answer(prompttest.Label("web-1"), optProtect, "on")
+		h.rt.Stdin = strings.NewReader(c.answer)
+		if err := h.run("compute", "instance", "update"); exitClass(err) != c.class {
+			t.Fatalf("answer %q = %v", c.answer, err)
+		}
+		p.Done()
+		if l := prompttest.Labels(p.Asked[1].Options); !strings.Contains(l, "Deletion protection: off") {
+			t.Errorf("options %s", l)
+		}
+		if s := h.stderr.String(); !strings.Contains(s, "Nobody can delete it until it is switched off.") {
+			t.Errorf("stderr = %s", s)
+		}
+		if got := h.gce.instance("us-central1-a", "web-1").DeletionProtection; got != c.on {
+			t.Errorf("answer %q: protection %v", c.answer, got)
+		}
+	}
+}
+
 // update without --ip-forward asks for it, the current value marked.
 func TestInstanceUpdateAsksIPForward(t *testing.T) {
 	h, _ := interactiveGCP(t, nil)

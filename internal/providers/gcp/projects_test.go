@@ -1314,7 +1314,7 @@ func TestHelpOfNameLookupsNamesProjectAmbiguity(t *testing.T) {
 		"compute instance get", "compute instance start", "compute instance stop", "compute instance delete", "compute instance resize",
 		"compute instance reboot", "compute instance update", "compute instance password", "compute instance access",
 		"compute instance ssh-key list", "compute instance ssh-key add", "compute instance ssh-key remove",
-		"compute disk get", "compute disk delete", "compute snapshot delete", "compute instance attach-disk", "compute instance detach-disk",
+		"compute disk get", "compute disk update", "compute disk delete", "compute snapshot delete", "compute instance attach-disk", "compute instance detach-disk",
 		"compute snapshot-schedule get", "compute snapshot-schedule update", "compute snapshot-schedule delete",
 		"compute snapshot-schedule attach", "compute snapshot-schedule detach",
 		"compute instance metadata list", "compute instance metadata get", "compute instance metadata set", "compute instance metadata remove",

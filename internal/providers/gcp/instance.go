@@ -216,6 +216,16 @@ func (c *client) setMachineType(ctx context.Context, zone, name, typ string) err
 	return c.waitZoneOp(ctx, zone, op)
 }
 
+// setDeletionProtection switches the deletion protection of an instance
+// and waits for the operation.
+func (c *client) setDeletionProtection(ctx context.Context, zone, name string, on bool) error {
+	op, err := c.compute.Instances.SetDeletionProtection(c.project, zone, name).DeletionProtection(on).Context(ctx).Do()
+	if err != nil {
+		return computeErr(err)
+	}
+	return c.waitZoneOp(ctx, zone, op)
+}
+
 // setIPForward changes CanIpForward in place: the instance as read is sent
 // back whole (its fingerprint included) with that field changed, allowing
 // a REFRESH at most (NO_EFFECT is refused for this field, RESTART could

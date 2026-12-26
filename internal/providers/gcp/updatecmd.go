@@ -15,6 +15,7 @@ import (
 
 // The flags of instance update that change an option.
 const (
+	optProtect    = "deletion-protection"
 	optIPForward  = "ip-forward"
 	optSecureBoot = "secure-boot"
 	optVTPM       = "vtpm"
@@ -25,23 +26,23 @@ const (
 // updateOptions are the flags of instance update; set holds the options
 // given, by flag name.
 type updateOptions struct {
-	zone                                                 string
-	ipForward, secureBoot, vtpm, integrity, learn, start bool
-	port                                                 int
-	timeout                                              time.Duration
-	set                                                  map[string]bool
+	zone                                                          string
+	protect, ipForward, secureBoot, vtpm, integrity, learn, start bool
+	port                                                          int
+	timeout                                                       time.Duration
+	set                                                           map[string]bool
 }
 
 func computeUpdateCmd(rt *app.Runtime) *cobra.Command {
 	o := &updateOptions{}
 	cmd := &cobra.Command{
 		Use:   "update <name|id>",
-		Short: "Change the IP forwarding and Shielded VM options of an instance",
+		Short: "Change the deletion protection and other options of an instance",
 		Long: help(docInstanceUpdate,
-			`Change the IP forwarding and the Shielded VM options of an instance. IP
-forwarding changes in place; Secure Boot, the vTPM and integrity
-monitoring only while the instance is stopped: a running one is stopped,
-changed and started again, a few minutes of downtime.`,
+			`Change the deletion protection, the IP forwarding and the Shielded VM
+options of an instance. The first two change in place. Secure Boot, the
+vTPM and integrity monitoring need a stopped instance: a running one is
+stopped, changed and started again, a few minutes of downtime.`,
 			`--learn-integrity-policy makes the last boot the baseline integrity
 monitoring checks boots against; after a start, once the system has
 booted (its console says so, or --wait-port answers).`,
@@ -51,11 +52,14 @@ booted (its console says so, or --wait-port answers).`,
     --start=false leaves a running one stopped.
   - Before a stop, an IP that is not static is reserved, as resize does.`,
 			`On a terminal:
-  Without a flag, you choose the option, then on or off; the current
-  value is marked. You confirm the stop of a running instance.`,
+  Without a flag, you choose the option, then on or off. You confirm a
+  change of the deletion protection and the stop of a running instance.`,
 			`In scripts:
-  An option flag is required (exit code 2), and --yes for a stop.`),
-		Example: `  polyctl gcp compute instance update web-1 --ip-forward
+  An option flag is required, and --yes for what a terminal confirms.`),
+		Example: `  # nobody deletes this instance by mistake
+  polyctl gcp compute instance update app-prod --deletion-protection
+
+  polyctl gcp compute instance update web-1 --ip-forward
 
   # Secure Boot on: a running instance is stopped and started again
   polyctl gcp compute instance update web-1 --secure-boot --yes
@@ -68,6 +72,7 @@ booted (its console says so, or --wait-port answers).`,
 		},
 	}
 	f := cmd.Flags()
+	f.BoolVar(&o.protect, optProtect, false, "refuse to delete the instance; --deletion-protection=false allows it again")
 	f.BoolVar(&o.ipForward, optIPForward, false, "allow the instance to forward IP packets; --ip-forward=false switches it off")
 	f.BoolVar(&o.secureBoot, optSecureBoot, false, "boot only signed software (Shielded VM); --secure-boot=false switches it off")
 	f.BoolVar(&o.vtpm, optVTPM, false, "the virtual TPM (Shielded VM); --vtpm=false switches integrity monitoring off too")
@@ -83,13 +88,13 @@ booted (its console says so, or --wait-port answers).`,
 func runUpdate(cmd *cobra.Command, rt *app.Runtime, o *updateOptions, args []string) error {
 	ctx := cmd.Context()
 	o.set = map[string]bool{}
-	for _, n := range []string{optIPForward, optSecureBoot, optVTPM, optIntegrity, optLearn} {
+	for _, n := range []string{optProtect, optIPForward, optSecureBoot, optVTPM, optIntegrity, optLearn} {
 		if cmd.Flags().Changed(n) {
 			o.set[n] = true
 		}
 	}
 	if len(o.set) == 0 && !rt.Interactive() {
-		return app.UsageErrf("nothing to update: pass --ip-forward, --secure-boot, --vtpm, --integrity-monitoring or --learn-integrity-policy (=false switches one off)")
+		return app.UsageErrf("nothing to update: pass --deletion-protection, --ip-forward, --secure-boot, --vtpm, --integrity-monitoring or --learn-integrity-policy (=false switches one off)")
 	}
 	if o.timeout <= 0 {
 		return app.UsageErrf("--timeout must be a positive duration, got %s", o.timeout)
@@ -139,18 +144,13 @@ func (o *updateOptions) check() error {
 // ask chooses the option to change, and on or off, on a terminal.
 func (o *updateOptions) ask(rt *app.Runtime, l *locatedInstance) error {
 	cur := shieldedOf(l.inst)
-	state := func(b bool) string {
-		if b {
-			return "on"
-		}
-		return "off"
-	}
 	const restarts = " (Shielded VM; a running instance restarts)"
 	opt, err := rt.Choose(app.Choice{Title: "What to change on " + l.name(), Arg: "an option flag", Options: []prompt.Option{
-		{Label: "IP forwarding: " + state(l.inst.CanIpForward), Value: optIPForward},
-		{Label: "Secure Boot: " + state(cur.secureBoot) + restarts, Value: optSecureBoot},
-		{Label: "vTPM: " + state(cur.vtpm) + restarts, Value: optVTPM},
-		{Label: "Integrity monitoring: " + state(cur.integrity) + restarts, Value: optIntegrity},
+		{Label: "Deletion protection: " + switchWord(l.inst.DeletionProtection), Value: optProtect},
+		{Label: "IP forwarding: " + switchWord(l.inst.CanIpForward), Value: optIPForward},
+		{Label: "Secure Boot: " + switchWord(cur.secureBoot) + restarts, Value: optSecureBoot},
+		{Label: "vTPM: " + switchWord(cur.vtpm) + restarts, Value: optVTPM},
+		{Label: "Integrity monitoring: " + switchWord(cur.integrity) + restarts, Value: optIntegrity},
 		{Label: "Learn the integrity baseline from the last boot", Value: optLearn},
 	}})
 	if err != nil {
@@ -166,6 +166,7 @@ func (o *updateOptions) ask(rt *app.Runtime, l *locatedInstance) error {
 		cur   bool
 		v     *bool
 	}{
+		optProtect:    {"Deletion protection", l.inst.DeletionProtection, &o.protect},
 		optIPForward:  {"IP forwarding", l.inst.CanIpForward, &o.ipForward},
 		optSecureBoot: {"Secure Boot", cur.secureBoot, &o.secureBoot},
 		optVTPM:       {"vTPM", cur.vtpm, &o.vtpm},
@@ -188,16 +189,18 @@ type update struct {
 	// Shielded VM options before and after.
 	orig     string
 	from, to shielded
-	// stop and start say the plan stops and starts the instance; watch
-	// follows the boot of that start for the integrity baseline.
+	// protect says the plan changes the deletion protection; stop and
+	// start that it stops and starts the instance; watch follows the boot
+	// of that start for the integrity baseline.
+	protect     bool
 	stop, start bool
 	watch       *bootWatch
 	plan        platform.Plan
 }
 
-// build plans the update: IP forwarding in place, then, for the Shielded
-// VM options, the stop and the start resize does around them, then the
-// integrity baseline.
+// build plans the update: IP forwarding and the deletion protection in
+// place, then, for the Shielded VM options, the stop and the start resize
+// does around them, then the integrity baseline.
 func (u *update) build(ctx context.Context, startGiven bool) error {
 	rt, o, l := u.rt, u.o, u.l
 	u.orig = l.inst.Status
@@ -251,6 +254,14 @@ func (u *update) build(ctx context.Context, startGiven bool) error {
 	}
 	if o.set[optIPForward] {
 		u.plan.Add(u.ipForwardStep())
+	}
+	if o.set[optProtect] {
+		u.protect = l.inst.DeletionProtection != o.protect
+		if mig := managedBy(l.inst); u.protect && o.protect && mig != "" {
+			return fmt.Errorf("instance %s belongs to the managed instance group %s, and Compute Engine protects no instance of such a group from deletion", l.label(), mig)
+		}
+		// After IP forwarding, which sends the instance back as it was read.
+		u.plan.Add(u.protectStep())
 	}
 	if o.set[optSecureBoot] || o.set[optVTPM] || o.set[optIntegrity] {
 		res := l.resource() + "/shielded-vm"
@@ -318,6 +329,44 @@ func (u *update) ipForwardStep() platform.Step {
 	}}
 }
 
+// protectStep switches the deletion protection in place.
+func (u *update) protectStep() platform.Step {
+	rt, l := u.rt, u.l
+	res := l.resource() + "/deletion-protection"
+	want := u.o.protect
+	if !u.protect {
+		return platform.Step{Resource: res, Action: platform.Unchanged, Desc: switchWord(want)}
+	}
+	return platform.Step{Resource: res, Action: platform.Updated, Desc: switchWord(!want) + " -> " + switchWord(want), Apply: func(ctx context.Context) (platform.Change, error) {
+		wctx, cancel, conv := deadline(ctx, u.o.timeout, res, switchWord(want))
+		defer cancel()
+		if err := l.c.setDeletionProtection(wctx, l.zone, l.name(), want); err != nil {
+			return platform.Change{}, conv(err)
+		}
+		l.inst.DeletionProtection = want
+		rt.Infof("deletion protection of instance %s is %s%s", l.name(), switchWord(want), rt.Via(l.target()))
+		return platform.Change{}, nil
+	}}
+}
+
+// question is what run asks before the update: a running instance that is
+// stopped for it, and a change of the deletion protection; "" for neither.
+func (u *update) question() string {
+	l := u.l
+	protect := "switch its deletion protection " + switchWord(u.o.protect)
+	switch stops := u.stop && u.orig == statusRunning; {
+	case stops && u.protect:
+		return fmt.Sprintf("Stop instance %s to change its Shielded VM options (%s), and %s? It is unavailable until it runs again.", l.label(), u.from.diff(u.to), protect)
+	case stops:
+		return fmt.Sprintf("Stop instance %s to change its Shielded VM options (%s)? It is unavailable until it runs again.", l.label(), u.from.diff(u.to))
+	case u.protect && u.o.protect:
+		return fmt.Sprintf("Switch the deletion protection of instance %s on? Nobody can delete it until it is switched off.", l.label())
+	case u.protect:
+		return fmt.Sprintf("Switch the deletion protection of instance %s off? It can be deleted then.", l.label())
+	}
+	return ""
+}
+
 // shieldedStep sets the Shielded VM options of the stopped instance.
 func (u *update) shieldedStep(res string) platform.Step {
 	l := u.l
@@ -335,15 +384,16 @@ func (u *update) shieldedStep(res string) platform.Step {
 	}}
 }
 
-// run confirms a stop, runs the plan and prints its report.
+// run confirms the plan where it asks for it, runs it and prints its
+// report.
 func (u *update) run(ctx context.Context) error {
 	rt, l := u.rt, u.l
 	if len(u.plan.Steps) == 0 {
 		rt.Infof("note: nothing to update on instance %s", l.name())
 		return nil
 	}
-	if u.stop && u.orig == statusRunning && !rt.DryRun() {
-		ok, err := rt.Confirm(ctx, fmt.Sprintf("Stop instance %s to change its Shielded VM options (%s)? It is unavailable until it runs again.", l.label(), u.from.diff(u.to)), false)
+	if q := u.question(); q != "" && !rt.DryRun() {
+		ok, err := rt.Confirm(ctx, q, false)
 		if err != nil {
 			return err
 		}

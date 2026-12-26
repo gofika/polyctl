@@ -152,6 +152,24 @@ func TestInstanceUpdateShielded(t *testing.T) {
 	}
 }
 
+// One question covers the stop and the deletion protection.
+func TestInstanceUpdateShieldedAndProtection(t *testing.T) {
+	h := shieldedHarness(t)
+	h.rt.Flags.NonInteractive = false
+	h.rt.Stdin = strings.NewReader("y\n")
+	p := h.answer()
+	if err := h.run("compute", "instance", "update", "app-prod", "--secure-boot", "--deletion-protection"); err != nil {
+		t.Fatalf("%v\n%s", err, h.stderr.String())
+	}
+	p.Done()
+	if s := h.stderr.String(); !strings.Contains(s, "(secure boot false -> true), and switch its deletion protection on? It is unavailable") {
+		t.Errorf("stderr = %s", s)
+	}
+	if in := h.gce.instance("us-central1-a", "app-prod"); !in.DeletionProtection || in.Status != statusRunning || !h.shieldedOf().secureBoot {
+		t.Errorf("after: protection %v, status %s, %v", in.DeletionProtection, in.Status, h.shieldedOf())
+	}
+}
+
 func TestInstanceUpdateShieldedUsage(t *testing.T) {
 	h := shieldedHarness(t)
 	for _, args := range [][]string{

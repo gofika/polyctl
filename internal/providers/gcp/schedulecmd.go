@@ -291,14 +291,18 @@ func otherSchedules(d *compute.Disk, name string) []string {
 
 // diskWords names disks in a sentence: "disk data-1", "disks data-1 and
 // data-2".
-func diskWords(names []string) string {
+func diskWords(names []string) string { return nameWords("disk", names) }
+
+// nameWords names things of one kind (its singular) in a sentence: "no
+// disk", "disk a", "disks a, b and c".
+func nameWords(kind string, names []string) string {
 	switch len(names) {
 	case 0:
-		return "no disk"
+		return "no " + kind
 	case 1:
-		return "disk " + names[0]
+		return kind + " " + names[0]
 	}
-	return "disks " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	return kind + "s " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 func scheduleCreateCmd(rt *app.Runtime) *cobra.Command {
