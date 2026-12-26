@@ -297,12 +297,12 @@ func (l *locatedSQL) askSize(ctx context.Context, rt *app.Runtime) (string, erro
 			if err != nil {
 				return err
 			}
-			return l.sizeFault(tier)
+			return l.sizeFault(ctx, tier)
 		})
 		if err != nil {
 			return "", err
 		}
-		fault := l.sizeFault(size)
+		fault := l.sizeFault(ctx, size)
 		if fault == nil {
 			return size, nil
 		}
@@ -382,27 +382,38 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 }
 
 // sizeFault refuses a tier that database flags of the instance rule out,
-// and says what to do with them first: all of them at once.
-func (l *locatedSQL) sizeFault(tier string) error {
+// and says what to do with them first: all of them at once, with what
+// Google documents for each with the memory of the tier, and that the
+// instance restarts for it when one of them takes a restart.
+func (l *locatedSQL) sizeFault(ctx context.Context, tier string) error {
 	out := l.sizeRuledOut(tier)
 	if len(out) == 0 || tier == l.view().Tier {
 		return nil
 	}
 	a := out[0]
+	// The flags are changed with a restart of their own, which the new
+	// size then is not: an instance that runs restarts twice.
+	again := ""
+	if !l.view().Stopped {
+		if defs, err := l.flags(ctx); err == nil && slices.ContainsFunc(out, func(a sqlMemoryAsk) bool { return defs.restarts(a.name) }) {
+			again = "; that restarts the instance too, before the new size does"
+		}
+	}
 	switch {
 	case a.tooSmall():
-		return app.UsageErrf("<size>: %s is set on Cloud SQL instance %s, and Cloud SQL takes this flag on instances with %s of memory or more only, not with the %s it would get: give the flag its default again first, with `polyctl gcp sql flag remove %s %s`",
-			a.name, l.name(), memoryGB(sqlBufferPoolGB), memoryGB(a.of), l.ref(), a.name)
+		return app.UsageErrf("<size>: %s is set on Cloud SQL instance %s, and Cloud SQL takes this flag on instances with %s of memory or more only, not with the %s it would get: give the flag its default again first, with `polyctl gcp sql flag remove %s %s`%s",
+			a.name, l.name(), memoryGB(sqlBufferPoolGB), memoryGB(a.of), l.ref(), a.name, again)
 	case len(out) == 1:
-		return app.UsageErrf("<size>: %s is set to %s on Cloud SQL instance %s, %s the %s of memory it would get, and Cloud SQL allows this flag a share of the memory only: change the flag first, with `polyctl gcp sql flag set %s %s=<value>`, or give it its default again, with `polyctl gcp sql flag remove %s %s`",
-			a.name, a.shown, l.name(), a.whole(), memoryGB(a.of), l.ref(), a.name, l.ref(), a.name)
+		return app.UsageErrf("<size>: %s is set to %s on Cloud SQL instance %s, %s the %s of memory it would get, and Cloud SQL allows this flag a share of the memory only: change the flag first, with `polyctl gcp sql flag set %s %s=<value>` (Google documents %s for it with that memory), or give it its default again, with `polyctl gcp sql flag remove %s %s`%s",
+			a.name, a.shown, l.name(), a.whole(), memoryGB(a.of), l.ref(), a.name, sqlMemoryRange(a.name, a.of), l.ref(), a.name, again)
 	}
-	var set, names []string
+	var set, names, ranges []string
 	for _, a := range out {
 		set, names = append(set, a.is()), append(names, a.name)
+		ranges = append(ranges, sqlMemoryRange(a.name, a.of)+" for "+a.name)
 	}
-	return app.UsageErrf("<size>: %s are set on Cloud SQL instance %s, each to as much as the %s of memory it would get or more, and Cloud SQL allows these flags a share of the memory only: change them first, with `polyctl gcp sql flag set %s <name>=<value>`, or give them their defaults again, with `polyctl gcp sql flag remove %s %s`",
-		strings.Join(set, " and "), l.name(), memoryGB(a.of), l.ref(), l.ref(), shellquote.Join(names...))
+	return app.UsageErrf("<size>: %s are set on Cloud SQL instance %s, each to as much as the %s of memory it would get or more, and Cloud SQL allows these flags a share of the memory only: change them first, with `polyctl gcp sql flag set %s <name>=<value>` (Google documents %s with that memory), or give them their defaults again, with `polyctl gcp sql flag remove %s %s`%s",
+		strings.Join(set, " and "), l.name(), memoryGB(a.of), l.ref(), strings.Join(ranges, " and "), l.ref(), shellquote.Join(names...), again)
 }
 
 // runSQLResize shows the size the instance has and the one it gets, says
@@ -434,7 +445,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	} else {
 		attrs["stopped"] = "true"
 	}
-	if err := l.sizeFault(tier); err != nil {
+	if err := l.sizeFault(ctx, tier); err != nil {
 		return err
 	}
 	// The flags set by hand that go with the memory keep their values: those
