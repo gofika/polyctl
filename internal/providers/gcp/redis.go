@@ -305,9 +305,7 @@ func redisNamed(ctx context.Context, rt *app.Runtime, name, region string) ([]lo
 		if err != nil {
 			return nil, err
 		}
-		if len(unreachable) > 0 {
-			rt.Infof("warning: %s: could not be read: %s", sc, strings.Join(unreachable, ", "))
-		}
+		warnUnread(rt, sc, unreachable)
 		var out []locatedRedis
 		for _, v := range rows {
 			if name == "" || v.Name == name {

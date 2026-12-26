@@ -109,9 +109,7 @@ schedules of each disk, and "none" for a disk without one.`,
 			}
 			rows := []scheduleView{}
 			for _, p := range perProject {
-				if len(p.unreachable) > 0 {
-					rt.Infof("warning: %s: could not be read: %s", c.inProject(p.project).at(""), strings.Join(p.unreachable, ", "))
-				}
+				warnUnread(rt, c.inProject(p.project).at(""), p.unreachable)
 				rows = append(rows, p.rows...)
 			}
 			sort.Slice(rows, func(i, j int) bool {

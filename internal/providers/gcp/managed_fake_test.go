@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -17,10 +18,12 @@ type managedFake struct {
 	redisInstances map[string][]*redis.Instance // project
 	redisClusters  map[string][]*redis.Cluster  // project
 	// noClusters refuses the list of clusters.
-	noClusters   bool
-	sqlInstances map[string]*sqladmin.DatabaseInstance // project/name
-	sqlRuns      map[string][]*sqladmin.BackupRun      // project/instance
-	sqlBackups   map[string][]*sqladmin.Backup         // project
+	noClusters bool
+	// sqlUnreachable are regions the list of Cloud SQL instances leaves out.
+	sqlUnreachable []string
+	sqlInstances   map[string]*sqladmin.DatabaseInstance // project/name
+	sqlRuns        map[string][]*sqladmin.BackupRun      // project/instance
+	sqlBackups     map[string][]*sqladmin.Backup         // project
 	// quota records the X-Goog-User-Project header of each request ("" for
 	// none).
 	quota []string
@@ -123,7 +126,12 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 			}
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-		writeJSONStatus(w, 200, &sqladmin.InstancesListResponse{Items: out})
+		res := &sqladmin.InstancesListResponse{Items: out}
+		for _, region := range m.sqlUnreachable {
+			res.Items = slices.DeleteFunc(res.Items, func(in *sqladmin.DatabaseInstance) bool { return in.Region == region })
+			res.Warnings = append(res.Warnings, &sqladmin.ApiWarning{Code: sqlRegionUnreachable, Region: region})
+		}
+		writeJSONStatus(w, 200, res)
 	case r.Method == http.MethodGet && len(rest) == 2 && rest[0] == "instances":
 		in := m.sqlInstances[project+"/"+rest[1]]
 		if in == nil {

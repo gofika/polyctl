@@ -63,6 +63,30 @@ func TestSQLInstanceList(t *testing.T) {
 	}
 }
 
+// A region that cannot be read leaves its instances out of the list, which
+// says so.
+func TestSQLInstanceListPartly(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-3", Region: "europe-west1"})
+	h.gce.state().sqlUnreachable = []string{"europe-west1"}
+	if err := h.run("sql", "instance", "list"); err != nil {
+		t.Fatal(err)
+	}
+	var rows []sqlInstanceView
+	h.jsonOut(&rows)
+	if len(rows) != 2 || !strings.Contains(h.stderr.String(), "warning: gcp/lab, project proj: could not be read: europe-west1") {
+		t.Errorf("rows = %+v\n%s", rows, h.stderr.String())
+	}
+}
+
+// The API names the primary of a replica with its project.
+func TestSQLInstanceOfAReplica(t *testing.T) {
+	v := sqlInstanceFromAPI(&sqladmin.DatabaseInstance{Name: "db-1-replica", InstanceType: sqlReplica, MasterInstanceName: "acme-prod:db-1"})
+	if !v.Replica || v.Primary != "db-1" {
+		t.Errorf("replica = %+v", v)
+	}
+}
+
 func TestSQLInstanceListTable(t *testing.T) {
 	h := sqlHarness(t, app.Flags{Output: "table"})
 	if err := h.run("sql", "instance", "list"); err != nil {
@@ -235,7 +259,7 @@ func TestManagedRequestsNameTheirProject(t *testing.T) {
 		h.gce.state().quota = nil
 		return q
 	}
-	if _, err := c.listSQLInstances(context.Background()); err != nil {
+	if _, _, err := c.listSQLInstances(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if q := quota(); !slices.Equal(q, []string{""}) {
@@ -243,7 +267,7 @@ func TestManagedRequestsNameTheirProject(t *testing.T) {
 	}
 	user := *c
 	user.userCreds = true
-	if _, err := user.inProject("other").listSQLInstances(context.Background()); err != nil {
+	if _, _, err := user.inProject("other").listSQLInstances(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := user.sqlInstance(context.Background(), "db-1"); err != nil {

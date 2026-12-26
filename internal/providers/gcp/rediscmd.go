@@ -82,9 +82,7 @@ their private address, high availability and persistence.`,
 			}
 			rows := []redisView{}
 			for _, p := range perProject {
-				if len(p.unreachable) > 0 {
-					rt.Infof("warning: %s: could not be read: %s", c.inProject(p.project).at(""), strings.Join(p.unreachable, ", "))
-				}
+				warnUnread(rt, c.inProject(p.project).at(""), p.unreachable)
 				for _, v := range p.rows {
 					v.Profile = profile
 					rows = append(rows, v)

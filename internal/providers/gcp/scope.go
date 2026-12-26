@@ -173,6 +173,14 @@ func (c *client) at(location string) platform.Target {
 	return placeOf(profile, c.project, location)
 }
 
+// warnUnread says what a list could not read at a place, when there is
+// anything: its rows are not all there are.
+func warnUnread(rt *app.Runtime, at fmt.Stringer, unread []string) {
+	if len(unread) > 0 {
+		rt.Infof("warning: %s: could not be read: %s", at, strings.Join(unread, ", "))
+	}
+}
+
 // placed adds the project of c to an error that does not name it.
 func (c *client) placed(err error) error {
 	at := c.at("").String()

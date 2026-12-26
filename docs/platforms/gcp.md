@@ -744,7 +744,7 @@ polyctl gcp sql instance list --project acme-prod -o json
 ```
 
 - Only the configuration and the state are shown: never a password, a user of the database or a connection string.
-- `instance list` shows the instances of every enabled project: `VERSION`, `STATE`, `PRIVATE_IP`, `BACKUP` (the start of the daily backup window in UTC and how many automated backups are kept, or `off`), `PITR` (point-in-time recovery: the days of logs kept, or `off`), `HA` (a standby in a second zone), `PROTECTED` (deletion protection), `PUBLIC_IP` and `TIER`. A project in which the Cloud SQL Admin API is not enabled holds no instance and is skipped with a note.
+- `instance list` shows the instances of every enabled project: `VERSION`, `STATE`, `PRIVATE_IP`, `BACKUP` (the start of the daily backup window in UTC and how many automated backups are kept, or `off`), `PITR` (point-in-time recovery: the days of logs kept, or `off`), `HA` (a standby in a second zone), `PROTECTED` (deletion protection), `PUBLIC_IP` and `TIER`. A project in which the Cloud SQL Admin API is not enabled holds no instance and is skipped with a note. A region that cannot be read is a warning; the rest is listed.
 - `instance get <instance>` shows one instance as a list of fields: its place, version, tier, disk and addresses, whether it is a read replica and of which primary, and how it is protected:
   - `automated backups`: on or off, and the 4-hour window the daily backup starts in (UTC);
   - `backups kept`: how many automated backups are kept; `backup location`: the multi-region or region they are stored in;

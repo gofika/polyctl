@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +32,9 @@ const (
 	sqlReplica          = "READ_REPLICA_INSTANCE"
 	sqlPrivateIP        = "PRIVATE"
 	sqlPrimaryIP        = "PRIMARY"
+
+	// The warning of a list that leaves out the instances of a region.
+	sqlRegionUnreachable = "REGION_UNREACHABLE"
 )
 
 // sqlBackupSettings are the backup settings of a Cloud SQL instance.
@@ -90,7 +94,7 @@ type sqlInstanceView struct {
 // caller's.
 func sqlInstanceFromAPI(in *sqladmin.DatabaseInstance) sqlInstanceView {
 	v := sqlInstanceView{Name: in.Name, Project: in.Project, Region: in.Region, Zone: in.GceZone, SecondaryZone: in.SecondaryGceZone,
-		DatabaseVersion: in.DatabaseVersion, State: in.State, Replica: in.InstanceType == sqlReplica, Primary: lastSegment(in.MasterInstanceName),
+		DatabaseVersion: in.DatabaseVersion, State: in.State, Replica: in.InstanceType == sqlReplica, Primary: sqlNameOf(in.MasterInstanceName),
 		Replicas: []string{}, PrivateIPs: []string{}, PublicIPs: []string{}, CreateTime: in.CreateTime}
 	v.Replicas = append(v.Replicas, in.ReplicaNames...)
 	for _, ip := range in.IpAddresses {
@@ -126,6 +130,10 @@ func sqlInstanceFromAPI(in *sqladmin.DatabaseInstance) sqlInstanceView {
 	}
 	return v
 }
+
+// sqlNameOf is the name of an instance the API names with its project
+// ("acme-prod:db-1").
+func sqlNameOf(s string) string { return s[strings.LastIndex(s, ":")+1:] }
 
 // sqlBackupView is the output shape of a backup of a Cloud SQL instance.
 type sqlBackupView struct {
@@ -184,18 +192,22 @@ func checkSQLName(name, arg string) error {
 func (c *client) sqlErr(err error) error { return c.managedErr(apiCloudSQL, err) }
 
 // listSQLInstances lists the Cloud SQL instances of the project.
-func (c *client) listSQLInstances(ctx context.Context) ([]*sqladmin.DatabaseInstance, error) {
-	var out []*sqladmin.DatabaseInstance
+func (c *client) listSQLInstances(ctx context.Context) (out []*sqladmin.DatabaseInstance, unreachable []string, err error) {
 	call := c.sql.Instances.List(c.project)
 	c.asProject(call)
-	err := call.Pages(ctx, func(l *sqladmin.InstancesListResponse) error {
+	err = call.Pages(ctx, func(l *sqladmin.InstancesListResponse) error {
 		out = append(out, l.Items...)
+		for _, w := range l.Warnings {
+			if w != nil && w.Code == sqlRegionUnreachable && !slices.Contains(unreachable, w.Region) {
+				unreachable = append(unreachable, w.Region)
+			}
+		}
 		return nil
 	})
 	if err != nil {
-		return nil, c.sqlErr(err)
+		return nil, nil, c.sqlErr(err)
 	}
-	return out, nil
+	return out, unreachable, nil
 }
 
 // sqlInstance reads a Cloud SQL instance of the project.
@@ -334,10 +346,12 @@ func sqlInstancesNamed(ctx context.Context, rt *app.Runtime, name string, keep f
 			}
 			found = []*sqladmin.DatabaseInstance{in}
 		} else {
+			var unreachable []string
 			var err error
-			if found, err = c.listSQLInstances(ctx); err != nil {
+			if found, unreachable, err = c.listSQLInstances(ctx); err != nil {
 				return nil, err
 			}
+			warnUnread(rt, sc, unreachable)
 		}
 		var out []locatedSQL
 		for _, in := range found {

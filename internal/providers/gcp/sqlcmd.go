@@ -94,24 +94,31 @@ in-time recovery, high availability and deletion protection.`,
 			if err != nil {
 				return err
 			}
-			rows, err := sweepProjects(ctx, c, func(ctx context.Context, pc *client) ([]sqlInstanceView, error) {
-				list, err := pc.listSQLInstances(ctx)
+			type projectSQL struct {
+				project     string
+				rows        []sqlInstanceView
+				unreachable []string
+			}
+			found, err := sweepProjects(ctx, c, func(ctx context.Context, pc *client) ([]projectSQL, error) {
+				list, unreachable, err := pc.listSQLInstances(ctx)
 				if err != nil {
 					return nil, err
 				}
-				out := make([]sqlInstanceView, 0, len(list))
+				own := projectSQL{project: pc.project, unreachable: unreachable}
 				for _, in := range list {
 					v := sqlInstanceFromAPI(in)
 					v.Profile, v.Project = profile, pc.project
-					out = append(out, v)
+					own.rows = append(own.rows, v)
 				}
-				return out, nil
+				return []projectSQL{own}, nil
 			})
 			if err != nil {
 				return err
 			}
-			if rows == nil {
-				rows = []sqlInstanceView{}
+			rows := []sqlInstanceView{}
+			for _, p := range found {
+				rows = append(rows, p.rows...)
+				warnUnread(rt, c.inProject(p.project).at(""), p.unreachable)
 			}
 			sort.Slice(rows, func(i, j int) bool {
 				a, b := rows[i], rows[j]
