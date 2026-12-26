@@ -200,9 +200,9 @@ func sqlDiskShrinkCmd(rt *app.Runtime) *cobra.Command {
 			`Make the disk of a Cloud SQL instance smaller, in place: the instance
 keeps its name, its addresses and its data.`,
 			`Downtime:
-  The instance is down while its disk is shrunk and restarts at the end.
-  "sql disk get" shows how long Google Cloud expects that to take. Until
-  then no other operation, a backup for one, can run on the instance.`,
+  The instance is down while its disk is shrunk, for as long as "sql disk
+  get" says, and takes no other operation then, such as a backup. Stop
+  what uses the database before, not the instance: it has to run.`,
 			`The size:
   <GB> is the new size, no less than the smallest size "sql disk get"
   shows. Google recommends to leave room: 100GB or 20 percent more than

@@ -142,7 +142,7 @@ func TestSQLInstanceCreateRefusals(t *testing.T) {
 	}{
 		{base("db-3", "--tier", "2H8G"), "usage", "--database-version is required"},
 		{mysql(), "usage", "--tier is required"},
-		{[]string{"sql", "instance", "create", "db-3", "--database-version", "MYSQL_8_4", "--tier", "2H8G", "--yes"}, "usage", "--region is required"},
+		{[]string{"sql", "instance", "create", "db-3", "--database-version", "MYSQL_8_4", "--tier", "2H8G", "--yes"}, "usage", "--region (or --zone) is required"},
 		{base("db-3", "--database-version", "MYSQL_8", "--tier", "2H8G"), "usage", "write it as MYSQL_8_4, POSTGRES_17"},
 		{base("DB", "--database-version", "MYSQL_8_4", "--tier", "2H8G"), "usage", `<name> "DB" is not the name`},
 		{base("db-1", "--database-version", "MYSQL_8_4", "--tier", "2H8G"), "usage", "a Cloud SQL instance called db-1 exists via gcp/lab, project proj already, and is never overwritten; pass another <name>"},

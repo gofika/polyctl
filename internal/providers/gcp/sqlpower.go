@@ -37,7 +37,8 @@ unchanged.`,
 the addresses, not for the CPUs and the memory.`,
 			`Most settings can be changed only while the instance runs. Before you
 stop one that you will delete later, say with "sql instance update" what
-is kept of its backups.`,
+is kept of its backups. Deletion protection can stay on until the day
+you delete it.`,
 			`A read replica cannot be stopped.`},
 		example: `  polyctl gcp sql instance stop db-1
 

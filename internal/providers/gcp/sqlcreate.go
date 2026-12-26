@@ -612,7 +612,8 @@ a terminal, hidden. postgres of PostgreSQL can get one later, with "sql
 user set-password".`,
 			`On a terminal you choose the version, the size, the region and the disk
 when their flags are missing, and confirm the instance. In scripts
---database-version, --tier, --region and --yes are required (exit code 2).`),
+--database-version, --tier, --region (or --zone) and --yes are required
+(exit code 2).`),
 		Example: `  polyctl gcp sql instance create db-3
 
   # MySQL 8.4 with 4 vCPUs and 16GB, whose disk grows to 200GB at most
@@ -641,9 +642,9 @@ when their flags are missing, and confirm the instance. In scripts
 				}
 			}
 			if !rt.Interactive() {
-				for _, f := range []struct{ value, flag string }{{o.version, "database-version"}, {o.tier, "tier"}, {o.region, "region"}} {
+				for _, f := range []struct{ value, flag string }{{o.version, "--database-version"}, {o.tier, "--tier"}, {o.region, "--region (or --zone)"}} {
 					if f.value == "" {
-						return app.UsageErrf("--%s is required", f.flag)
+						return app.UsageErrf("%s is required", f.flag)
 					}
 				}
 				if o.needsPassword(rt) {

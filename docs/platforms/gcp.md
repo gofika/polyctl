@@ -758,7 +758,7 @@ Names and details of the components:
 
 ## Cloud SQL
 
-The Cloud SQL instances (MySQL, PostgreSQL, SQL Server) of the enabled projects and their backups, always read live: they are not in the inventory.
+The Cloud SQL instances (MySQL, PostgreSQL, SQL Server) of the enabled projects and their backups, always read live: they are not in the inventory, and `--offline` is exit code 6.
 
 ```sh
 polyctl gcp sql instance list
@@ -804,7 +804,6 @@ polyctl gcp sql instance create db-5 --database-version POSTGRES_17 --edition en
 - `--database-flag <name>=<value>` sets a flag of the database server, once for each flag. Cloud SQL says which names and values it takes.
 - **The password of the built-in user** (`root`, `postgres`, `sqlserver`) comes from `--root-password-file <path>`, `--root-password-stdin` or `--root-password-env <VAR>`, one line, and is never printed. MySQL and SQL Server need one: a terminal asks for it, hidden, and in scripts one of the flags is required (without a password Cloud SQL would let `root` of MySQL in with none). `postgres` cannot log in before it has one: without a flag the command says how [`sql user set-password`](#sql-user) sets it.
 - The command shows the whole instance, asks for confirmation (`--yes` in scripts; `--dry-run` prints `would_create`) and waits until it is there (`--timeout`, default `1h`; `--no-wait`). It then prints the state and the private address, and the commands that create a database and a user.
-- **A smaller disk for an instance that exists**: either [`sql disk shrink`](#sql-disk) in place, or a new instance with the size it needs, into which you import the data with the tools of the database. Then `sql instance stop` the old one, and delete it once the new one has proved itself.
 
 ### sql instance update
 
@@ -885,7 +884,7 @@ polyctl gcp sql database delete db-1 shop_old shop_test --yes
 - `database list <instance>` shows the databases of an instance: `NAME`, `CHARSET`, `COLLATION` and `SYSTEM`, which marks the databases of the server itself (`mysql`, `sys`, `postgres`, `template0`, ...); they come last. The API does not say how large a database is. JSON and YAML: a list of `{"name", "instance", "profile", "project", "charset", "collation", "system"}`.
 - `database create <instance> <database>` creates an empty database. Without `--charset` and `--collation` it gets the defaults of Cloud SQL for the version (MySQL 8.0 and later: `utf8mb4` and `utf8mb4_0900_ai_ci`; MySQL 5.7: `utf8` and `utf8_general_ci`; PostgreSQL: `UTF8` and `en_US.UTF8`). Cloud SQL takes no others for PostgreSQL than its defaults: exit code 2, and `CREATE DATABASE` in a SQL client does it. A name the instance has already is exit code 2.
 - `database delete <instance> <database>...` deletes one or more databases with their data, one after the other; the instance and its other databases stay. A database of the server is refused (exit code 2), and one that does not exist is exit code 4: in both cases none of them is deleted. The command names the newest successful backup of the instance first, or warns that there is none: a deleted database comes back only by a restore of the whole instance into a new one. On a terminal, without `<database>`, you tick the databases in a list.
-- `create` and `delete` ask for confirmation (`--yes` in scripts, `--dry-run` for the report alone) and wait until Cloud SQL is done.
+- `create` and `delete` ask for confirmation (`--yes` in scripts, `--dry-run` for the report alone) and wait until Cloud SQL is done. When one of several databases cannot be deleted, the others still are: the report has a row for each, and the exit code is 1.
 - Deleting databases does not make the disk of the instance smaller: [`sql disk shrink`](#sql-disk) does.
 - The instance has to run: a stopped one is exit code 1 with the command that starts it.
 
@@ -920,6 +919,45 @@ polyctl gcp sql operation list db-1
 - **How it goes.** The command waits until the disk is shrunk (`--timeout`, default `6h`); on a terminal a line shows for how long it has been running. `--no-wait` returns once the shrink is requested. `operation list <instance>` shows it from anywhere.
 - **Read replicas.** Shrinking a primary leaves the disks of its replicas as they are, and the command names them. Shrink each one afterwards, without `<GB>`: it gets the size of its primary.
 - Cloud SQL shrinks the disk of a running instance only (exit code 1 otherwise, with the command that starts it), and not with a shared-core tier. It can grow again as before: `sql instance update <instance> --disk-auto-resize-limit <GB>` sets how far.
+
+### A disk that grew too large
+
+Cloud SQL lets a disk grow and never makes it smaller. There are two ways back to the size the data needs. Both begin with a look at the databases: one nobody uses any more takes room too (`sql database list`, `sql database delete`).
+
+**In place**: the instance keeps its name and its addresses, and is down for as long as the shrink takes.
+
+```sh
+polyctl gcp sql disk get db-1                 # the smallest size, and the time it takes
+polyctl gcp sql backup create db-1 --description "before the shrink"
+# stop the services that use the database; the instance has to run
+polyctl gcp sql disk shrink db-1 200
+polyctl gcp sql operation list db-1           # how it goes, from another terminal
+polyctl gcp sql instance update db-1 --disk-auto-resize-limit 400
+```
+
+**A new instance**: the old one stays as it is until the new one has proved itself.
+
+```sh
+polyctl gcp sql instance create db-2 --database-version MYSQL_8_0 --tier 4H16G --region us-central1 --disk-size 200 --disk-auto-resize-limit 400 --network prod --root-password-file root.pw
+polyctl gcp sql database list db-1            # the character sets to repeat
+polyctl gcp sql database create db-2 shop --charset utf8mb4 --collation utf8mb4_0900_ai_ci
+polyctl gcp sql user create db-2 app --password-file app.pw
+# stop the services, export from db-1, import into db-2, start the services on db-2
+
+# what is left of db-1 once it is deleted: set it while it runs
+polyctl gcp sql instance update db-1 --keep-backups-on-delete --final-backup --final-backup-retention-days 90
+polyctl gcp sql instance stop db-1
+
+# some days later
+polyctl gcp sql instance update db-1 --deletion-protection=false   # when it is on
+polyctl gcp sql instance delete db-1
+
+# months later
+polyctl gcp sql backup list db-1 --deleted
+polyctl gcp sql backup delete db-1 1767290700000 --deleted
+```
+
+When Cloud SQL refuses to change a setting because the instance is stopped, the command says so and names `sql instance start`. Until its backups are gone, `sql instance restore db-1 --backup latest --deleted` brings the old instance back.
 
 ### sql operation
 
