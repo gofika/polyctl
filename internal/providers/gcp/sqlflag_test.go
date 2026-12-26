@@ -355,6 +355,40 @@ func TestSQLFlagReplica(t *testing.T) {
 			t.Errorf("%s = %v", spec, err)
 		}
 	}
+	// Taken off the replica, a flag is that of the primary again: the
+	// report and a note say which value that is.
+	if err := h.runDry("sql", "flag", "remove", "db-2-replica", "max_parallel_workers", "idle_in_transaction_session_timeout"); err != nil {
+		t.Fatal(err)
+	}
+	c := h.report().Changes
+	if !strings.HasPrefix(c[0].Detail, "16 -> default") || !strings.HasSuffix(c[0].Detail, "; its primary has 8") || c[0].Attrs["primary_value"] != "8" ||
+		strings.Contains(c[1].Detail, "primary") || c[1].Attrs["primary_value"] != "" {
+		t.Errorf("taken off = %+v", c)
+	}
+	if want := "note: without a value of its own, db-2-replica gets max_parallel_workers=8 from its primary db-2"; !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
+	}
+	// On a terminal the question for the value has the lowest one the
+	// replica takes, and a lower one is asked again.
+	p := h.interactive("max_connections", "300", "600")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "flag", "set", "db-2-replica"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if got := p.Titles(); !strings.HasSuffix(got[1], "(now 500): 14 to 262143; 500 or more on this read replica, as its primary db-2 has 500") {
+		t.Errorf("titles = %q", got)
+	}
+	if sent := h.sqlSent(); !strings.Contains(sent[len(sent)-1], `{"name":"max_connections","value":"600"}`) {
+		t.Errorf("sent %q", sent)
+	}
+	// One the primary must have first says so before a value is asked for.
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}}
+	p = h.interactive("max_parallel_workers")
+	if err := h.run("sql", "flag", "set", "db-2-replica"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "max_parallel_workers is not set on db-2, the primary of the read replica db-2-replica") {
+		t.Errorf("a flag the primary must have first = %v", err)
+	}
+	p.Done()
 	// A primary takes any value.
 	if err := h.run("sql", "flag", "set", "db-2", "max_connections=100", "--yes"); err != nil {
 		t.Errorf("the primary = %v", err)

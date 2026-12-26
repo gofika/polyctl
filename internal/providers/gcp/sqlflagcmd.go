@@ -354,7 +354,7 @@ takes flags off with the same request, and so with one restart at most.`,
 			for _, s := range specs {
 				name, value, valued := strings.Cut(s, "=")
 				if f := defs.find(name); f != nil && !valued && f.Type != sqlFlagNone && rt.Interactive() {
-					if value, err = l.askFlagValue(rt, defs, f); err != nil {
+					if value, err = l.askFlagValue(ctx, rt, defs, f); err != nil {
 						return err
 					}
 					valued = true
@@ -521,8 +521,14 @@ func (l *locatedSQL) askFlag(rt *app.Runtime, defs *sqlFlagDefs) (string, error)
 	}
 }
 
-// askFlagValue asks for the value of a flag on a terminal.
-func (l *locatedSQL) askFlagValue(rt *app.Runtime, defs *sqlFlagDefs, f *sqladmin.Flag) (string, error) {
+// askFlagValue asks for the value of a flag on a terminal. On a read replica
+// of PostgreSQL it takes no value below that of the primary: Cloud SQL would
+// not either.
+func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sqlFlagDefs, f *sqladmin.Flag) (string, error) {
+	floor, primary, err := l.replicaFloor(ctx, rt, f.Name)
+	if err != nil {
+		return "", err
+	}
 	now, isSet := sqlFlagsSet(l.inst)[f.Name]
 	shown := sqlDefault
 	if isSet {
@@ -543,9 +549,19 @@ func (l *locatedSQL) askFlagValue(rt *app.Runtime, defs *sqlFlagDefs, f *sqladmi
 		}
 		return rt.Choose(app.Choice{Title: title, Arg: "<value>", Options: opts, Default: now, What: "value"})
 	}
-	return rt.AskInput("<value>", title+": "+defs.takes(f.Name)+sqlFlagUnit(defs.version, f.Name).also(), "", func(s string) error {
-		_, err := defs.setting("--value", f.Name, strings.TrimSpace(s), true)
-		return plainUsage(err)
+	takes := defs.takes(f.Name) + sqlFlagUnit(defs.version, f.Name).also()
+	if primary != "" {
+		takes += fmt.Sprintf("; %d or more on this read replica, as its primary %s has %d", floor, primary, floor)
+	}
+	return rt.AskInput("<value>", title+": "+takes, "", func(s string) error {
+		to, err := defs.setting("--value", f.Name, strings.TrimSpace(s), true)
+		if err != nil {
+			return plainUsage(err)
+		}
+		if n, err := strconv.ParseInt(to.Value, 10, 64); primary != "" && err == nil && n < floor {
+			return fmt.Errorf("%d or more: its primary %s has %d", floor, primary, floor)
+		}
+		return nil
 	})
 }
 
@@ -571,35 +587,70 @@ func sameFlag(defs *sqlFlagDefs, value string, to *sqladmin.DatabaseFlags) bool 
 
 // checkReplicaFlags refuses a value of a flag of a read replica of PostgreSQL
 // that Cloud SQL does not take: one below that of its primary. A primary
-// that cannot be read leaves it to Cloud SQL.
-func (l *locatedSQL) checkReplicaFlags(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) error {
-	v := l.view()
-	var primary map[string]string
+// that cannot be read leaves it to Cloud SQL. fallback has, for the flags
+// that are taken off, the value of the primary the replica then gets.
+func (l *locatedSQL) checkReplicaFlags(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) (fallback map[string]string, err error) {
+	if !slices.ContainsFunc(changes, func(c sqlFlagChange) bool { return slices.Contains(sqlReplicaFlags, c.name) }) {
+		return nil, nil
+	}
+	primary, theirs, ok := l.primaryFlags(ctx, rt)
+	if !ok {
+		return nil, nil
+	}
+	fallback = map[string]string{}
 	for _, c := range changes {
-		if c.to == nil || !slices.Contains(sqlReplicaFlags, c.name) {
+		if !slices.Contains(sqlReplicaFlags, c.name) {
+			continue
+		}
+		value, set := theirs[c.name]
+		if c.to == nil {
+			if set {
+				fallback[c.name] = value
+			}
 			continue
 		}
 		n, err := strconv.ParseInt(c.to.Value, 10, 64)
 		if err != nil {
 			continue
 		}
-		if primary == nil {
-			var ok bool
-			if _, primary, ok = l.primaryFlags(ctx, rt); !ok {
-				return nil
-			}
-		}
-		value, set := primary[c.name]
 		switch m, err := strconv.ParseInt(value, 10, 64); {
 		case set && err == nil && n < m:
-			return app.UsageErrf("%s=%d is below the %d of %s, the primary of the read replica %s: Cloud SQL takes a value on a replica that is that of its primary or higher", c.name, n, m, v.Primary, v.Name)
+			return nil, app.UsageErrf("%s=%d is below the %d of %s, the primary of the read replica %s: Cloud SQL takes a value on a replica that is that of its primary or higher", c.name, n, m, primary, l.name())
 		case !set && slices.Contains(sqlParallelFlags, c.name):
-			return app.UsageErrf("%s is not set on %s, the primary of the read replica %s, and Cloud SQL then leaves the one of the replica as it is: set it on the primary first, with `polyctl gcp sql flag set %s %s=<value>`", c.name, v.Primary, v.Name, l.refOf(v.Primary), c.name)
+			return nil, l.primaryFirst(c.name, primary)
 		case !set:
-			rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", c.name, v.Primary, c.name)
+			rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", c.name, primary, c.name)
 		}
 	}
-	return nil
+	return fallback, nil
+}
+
+// primaryFirst is the error about a flag of a read replica that its primary
+// must have a value of before the replica can.
+func (l *locatedSQL) primaryFirst(name, primary string) error {
+	return app.UsageErrf("%s is not set on %s, the primary of the read replica %s, and Cloud SQL then leaves the one of the replica as it is: set it on the primary first, with `polyctl gcp sql flag set %s %s=<value>`", name, primary, l.name(), l.refOf(primary), name)
+}
+
+// replicaFloor is the lowest value Cloud SQL takes of a flag on a read
+// replica of PostgreSQL, that of its primary: primary is "" when there is
+// none, for another flag or instance, or a primary without a value. A flag
+// the primary must have first is an error.
+func (l *locatedSQL) replicaFloor(ctx context.Context, rt *app.Runtime, name string) (floor int64, primary string, err error) {
+	if !slices.Contains(sqlReplicaFlags, name) {
+		return 0, "", nil
+	}
+	primary, theirs, ok := l.primaryFlags(ctx, rt)
+	if !ok {
+		return 0, "", nil
+	}
+	value, set := theirs[name]
+	if !set && slices.Contains(sqlParallelFlags, name) {
+		return 0, "", l.primaryFirst(name, primary)
+	}
+	if floor, err = strconv.ParseInt(value, 10, 64); !set || err != nil {
+		return 0, "", nil
+	}
+	return floor, primary, nil
 }
 
 // runSQLFlags reports what changes, says what a restart means, confirms the
@@ -670,7 +721,8 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if len(differ) == 0 {
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
-	if err := l.checkReplicaFlags(ctx, rt, differ); err != nil {
+	fallback, err := l.checkReplicaFlags(ctx, rt, differ)
+	if err != nil {
 		return err
 	}
 	// One request changes them all: the first step that changes sends it.
@@ -681,6 +733,12 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		}
 		attrs := allAttrs[n]
 		n++
+		// Taken off a read replica, the flag is that of its primary again.
+		if value, ok := fallback[plan.Steps[i].ID]; ok {
+			attrs["primary_value"] = value
+			plan.Steps[i].Desc += "; its primary has " + defs.words(plan.Steps[i].ID, value)
+			rt.Infof("note: without a value of its own, %s gets %s=%s from its primary %s", name, plan.Steps[i].ID, value, v.Primary)
+		}
 		plan.Steps[i].Apply = func(ctx context.Context) (platform.Change, error) {
 			if sent {
 				return withAttrs(as, attrs), nil
