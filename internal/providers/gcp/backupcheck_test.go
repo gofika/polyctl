@@ -160,7 +160,7 @@ func TestBackupCheckGaps(t *testing.T) {
 		"db-off":        "automated backups are off; no backup",
 		"db-failed":     "the newest backup failed (INTERNAL_ERROR)",
 		"db-stopped":    "the newest backup is older than 26 hours (the instance is stopped, and no automated backup is taken)",
-		"db-vault":      "no backup (the Backup and DR Service takes them)",
+		"db-vault":      "not known: polyctl does not read the enhanced backups of the Backup and DR Service",
 		"db-new":        "ok: new, no backup yet",
 		"db-1-replica":  "ok: a replica of db-1",
 	}
@@ -188,7 +188,9 @@ func TestBackupCheckGaps(t *testing.T) {
 	if rows, _ = h.backupRows("--max-age", "4h"); rows["data-1"].result() != "the newest snapshot is older than 4 hours" {
 		t.Errorf("--max-age 4h: %+v", rows["data-1"])
 	}
-	// --exclude leaves out names and patterns.
+	// --exclude leaves out names and patterns, and nothing is read of what
+	// it leaves out: backups that cannot be read do not fail the check.
+	h.gce.fail["/db-off/backupRuns"] = fakeErr{403, "forbidden", "permission denied"}
 	args := []string{"--exclude", "db-[ofsv]*", "--exclude", "nothing-*"}
 	for _, name := range []string{"bare", "by-hand", "fresh-bare", "stale", "broken", "grouped", "again", "wide"} {
 		args = append(args, "--exclude", name)
@@ -243,6 +245,7 @@ func TestBackupCheckPartly(t *testing.T) {
 		}, "could not be read: Cloud SQL instances (", 2},
 		{"a region of the databases", func(h *gcpHarness) { h.gce.state().sqlUnreachable = []string{"us-central1"} }, "could not be read: the databases of us-central1", 2},
 		{"a zone", func(h *gcpHarness) { h.gce.unreachable = "zones/europe-west1-b" }, "could not be read: the disks of zones/europe-west1-b", 3},
+		{"the instances of a zone", func(h *gcpHarness) { h.gce.unreachable = "zones/europe-west1-b" }, "the instances of zones/europe-west1-b", 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := backupHarness(t, app.Flags{})

@@ -237,17 +237,19 @@ func databaseBackup(in *sqladmin.DatabaseInstance, runs []*sqladmin.BackupRun, u
 		}
 		return v.done()
 	}
+	if byBackupDR(in) {
+		// What Cloud SQL lists of such an instance is older than its backup
+		// plan, and says nothing of how it is backed up now.
+		v.Schedule = "Backup and DR Service"
+		v.Problems = append(v.Problems, "not known: polyctl does not read the enhanced backups of the Backup and DR Service")
+		return v.done()
+	}
 	// Why the backups may be missing: said with the gap.
 	aside := ""
-	switch {
-	case in.Settings != nil && in.Settings.ActivationPolicy == sqlNeverActive:
+	if in.Settings != nil && in.Settings.ActivationPolicy == sqlNeverActive {
 		aside = "the instance is stopped, and no automated backup is taken"
-	case byBackupDR(in):
-		aside = "the Backup and DR Service takes them"
 	}
 	switch b := s.Backup; {
-	case byBackupDR(in):
-		v.Schedule = "Backup and DR Service"
 	case b.Enabled:
 		v.Schedule = "daily"
 		if b.StartTime != "" {
@@ -312,16 +314,26 @@ func holdsData(in *sqladmin.DatabaseInstance) bool {
 type projectBackups struct {
 	project string
 	rows    []backupView
+	// excluded are the names of the disks and databases that were left out.
+	excluded []string
 	// unread says what could not be read, and why; noDisks and noDatabases
 	// that the API of these is not enabled.
 	unread               []string
 	noDisks, noDatabases bool
 }
 
-// checkBackups judges the disks and the databases of the project of c.
-// What cannot be read is told in the result: the rest is still checked.
-func (c *client) checkBackups(ctx context.Context, now time.Time, maxAge time.Duration) projectBackups {
+// checkBackups judges the disks and the databases of the project of c, but
+// for those whose name excluded accepts: nothing more is read of them. What
+// cannot be read is told in the result: the rest is still checked.
+func (c *client) checkBackups(ctx context.Context, now time.Time, maxAge time.Duration, excluded func(name string) bool) projectBackups {
 	p := projectBackups{project: c.project}
+	leaves := func(name string) bool {
+		if !excluded(name) {
+			return false
+		}
+		p.excluded = append(p.excluded, name)
+		return true
+	}
 	missed := func(what string, err error) { p.unread = append(p.unread, what+" ("+err.Error()+")") }
 
 	disks, unreachable, err := c.disksOfScopes(ctx, "")
@@ -334,6 +346,7 @@ func (c *client) checkBackups(ctx context.Context, now time.Time, maxAge time.Du
 	for _, s := range unreachable {
 		p.unread = append(p.unread, "the disks of "+s)
 	}
+	disks = slices.DeleteFunc(disks, func(d *compute.Disk) bool { return leaves(d.Name) })
 	if len(disks) > 0 {
 		by := diskSurroundings{snapshots: map[string][]*compute.Snapshot{}, schedules: map[string]scheduleSpec{}}
 		snaps, err := c.listSnapshots(ctx, "")
@@ -356,8 +369,11 @@ func (c *client) checkBackups(ctx context.Context, now time.Time, maxAge time.Du
 		for _, s := range policies {
 			by.schedules[resourceKey(s.SelfLink)] = specOf(s)
 		}
-		if by.instances, _, err = c.instancesByPath(ctx); err != nil {
+		if by.instances, unreachable, err = c.instancesByPath(ctx); err != nil {
 			missed("instances", err)
+		}
+		for _, s := range unreachable {
+			p.unread = append(p.unread, "the instances of "+s)
 		}
 		for _, d := range disks {
 			p.rows = append(p.rows, diskBackup(d, by, now, maxAge))
@@ -375,9 +391,12 @@ func (c *client) checkBackups(ctx context.Context, now time.Time, maxAge time.Du
 		missed("Cloud SQL instances", err)
 	}
 	for _, in := range list {
+		if leaves(in.Name) {
+			continue
+		}
 		var runs []*sqladmin.BackupRun
 		var err error
-		if holdsData(in) {
+		if holdsData(in) && !byBackupDR(in) {
 			if runs, err = c.listSQLBackupRuns(ctx, in.Name); err != nil {
 				missed("the backups of "+in.Name, err)
 			}
@@ -501,7 +520,7 @@ func (b *backupCheck) account(ctx context.Context) error {
 	}
 	now := instanceClock.Now()
 	results := runProjects(ctx, c, projects, func(ctx context.Context, pc *client) ([]projectBackups, error) {
-		return []projectBackups{pc.checkBackups(ctx, now, b.maxAge)}, nil
+		return []projectBackups{pc.checkBackups(ctx, now, b.maxAge, b.excludes)}, nil
 	})
 	if err := ctx.Err(); err != nil {
 		return err
@@ -520,10 +539,10 @@ func (b *backupCheck) account(ctx context.Context) error {
 				b.unread = append(b.unread, u+" of project "+p.project)
 			}
 			warnUnread(rt, c.inProject(p.project).at(""), p.unread)
+			for _, name := range p.excluded {
+				b.leftOut(name)
+			}
 			for _, v := range p.rows {
-				if b.excludes(v.Name) {
-					continue
-				}
 				v.Profile = profile
 				rows = append(rows, v)
 				if !v.OK {
@@ -570,18 +589,23 @@ func countKinds(rows []backupView) string {
 	return output.CountOrNo(disks, "disk", "disks", "disks") + " and " + output.CountOrNo(len(rows)-disks, "database", "databases", "databases")
 }
 
-// excludes reports whether --exclude leaves out the name.
+// excludes reports whether --exclude leaves out the name. The projects are
+// checked at the same time, so that it only reads.
 func (b *backupCheck) excludes(name string) bool {
-	out := false
+	return slices.ContainsFunc(b.exclude, func(p string) bool {
+		ok, _ := path.Match(p, name)
+		return ok
+	})
+}
+
+// leftOut counts a name that --exclude left out.
+func (b *backupCheck) leftOut(name string) {
+	b.excluded++
 	for _, p := range b.exclude {
 		if ok, _ := path.Match(p, name); ok {
-			b.matched[p], out = true, true
+			b.matched[p] = true
 		}
 	}
-	if out {
-		b.excluded++
-	}
-	return out
 }
 
 // finish says how the check ended: an error when there is a gap, or when
