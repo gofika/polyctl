@@ -201,7 +201,11 @@ instance, and TAKES what the flag can be set to.`,
 				rt.Infof("note: %s, the primary of this read replica, has %s: Cloud SQL gives a read replica the value of its primary when its own is lower or not set", primary, strings.Join(over, ", "))
 			}
 			if len(first) > 0 {
-				rt.Infof("note: this read replica takes a value of %s once %s, its primary, has one: `polyctl gcp sql flag set %s <name>=<value>` sets it there", strings.Join(first, ", "), primary, l.refOf(primary))
+				as, of := "as it is", "a value of it"
+				if len(first) > 1 {
+					as, of = "as they are", "values of them"
+				}
+				rt.Infof("note: Cloud SQL leaves %s of this read replica %s until %s, its primary, has %s: `polyctl gcp sql flag set %s <name>=<value>` sets one there", strings.Join(first, ", "), as, primary, of, l.refOf(primary))
 			}
 			if len(rows) == 0 && text == "" && !all {
 				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
@@ -552,14 +556,29 @@ off; the command says so before it asks.`,
 			}
 			set := sqlFlagsSet(l.inst)
 			if len(names) == 0 {
-				_, theirs, _ := l.primaryFlags(ctx, rt)
+				primary, theirs, _ := l.primaryFlags(ctx, rt)
 				var opts []prompt.Option
 				for _, name := range flagNames(&sqlFlagDefs{}, set) {
-					opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set, theirs, ""), Value: name})
+					mark := ""
+					if l.primaryBar(name, primary, theirs) != nil {
+						mark = sqlPrimaryFirst
+					}
+					opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set, theirs, mark), Value: name})
 				}
-				if names, err = rt.ChooseMany(app.Choice{Title: "Database flags of " + l.titled() + " to give their defaults again", Options: opts, Arg: "<name>",
-					What: "database flag set on " + l.name()}); err != nil {
-					return err
+				// One the replica keeps as it is says why, and the list comes
+				// again.
+				for barred := true; barred; {
+					if names, err = rt.ChooseMany(app.Choice{Title: "Database flags of " + l.titled() + " to give their defaults again", Options: opts, Arg: "<name>",
+						What: "database flag set on " + l.name()}); err != nil {
+						return err
+					}
+					barred = false
+					for _, name := range names {
+						if bar := l.primaryBar(name, primary, theirs); bar != nil {
+							rt.Infof("%s", plainUsage(bar).Error())
+							barred = true
+						}
+					}
 				}
 			}
 			changes, err := l.flagsOff(defs, "<name>", names)
@@ -606,10 +625,21 @@ func (l *locatedSQL) flagBar(arg, name, primary string, theirs map[string]string
 	if err := sqlTooSmall(arg, name, has.gb, "Cloud SQL instance "+l.name()); err != nil {
 		return sqlNeedsMemory, err
 	}
-	if _, set := theirs[name]; primary != "" && !set && slices.Contains(sqlParallelFlags, name) {
-		return sqlPrimaryFirst, l.primaryFirst(name, primary)
+	if err := l.primaryBar(name, primary, theirs); err != nil {
+		return sqlPrimaryFirst, err
 	}
 	return "", nil
+}
+
+// primaryBar is the error about a flag of a read replica that Cloud SQL
+// leaves as it is, set or taken off: one its primary, whose flags are
+// theirs, has to have a value of first. nil for another flag, and without a
+// primary that could be read ("").
+func (l *locatedSQL) primaryBar(name, primary string, theirs map[string]string) error {
+	if _, set := theirs[name]; primary == "" || set || !slices.Contains(sqlParallelFlags, name) {
+		return nil
+	}
+	return app.UsageErrf("%s is not set on %s, the primary of the read replica %s, and Cloud SQL then leaves the one of the replica as it is: set it on the primary first, with `polyctl gcp sql flag set %s %s=<value>`", name, primary, l.name(), l.refOf(primary), name)
 }
 
 // askFlag chooses the flag to set on a terminal: those that are set first,
@@ -772,7 +802,15 @@ func (l *locatedSQL) checkReplicaFlags(changes []sqlFlagChange, primary string, 
 		return nil, nil
 	}
 	for _, c := range changes {
-		if !slices.Contains(sqlReplicaFlags, c.name) || c.to == nil {
+		if !slices.Contains(sqlReplicaFlags, c.name) {
+			continue
+		}
+		// One the primary has to have first is left as it is, whether it
+		// gets a value or is taken off.
+		if err := l.primaryBar(c.name, primary, theirs); err != nil {
+			return nil, err
+		}
+		if c.to == nil {
 			continue
 		}
 		value, set := theirs[c.name]
@@ -783,19 +821,11 @@ func (l *locatedSQL) checkReplicaFlags(changes []sqlFlagChange, primary string, 
 		switch m, err := strconv.ParseInt(value, 10, 64); {
 		case set && err == nil && n < m:
 			return nil, app.UsageErrf("%s=%d is below the %d of %s, the primary of the read replica %s: Cloud SQL takes a value on a replica that is that of its primary or higher", c.name, n, m, primary, l.name())
-		case !set && slices.Contains(sqlParallelFlags, c.name):
-			return nil, l.primaryFirst(c.name, primary)
 		case !set:
 			byDefault = append(byDefault, c.name)
 		}
 	}
 	return byDefault, nil
-}
-
-// primaryFirst is the error about a flag of a read replica that its primary
-// must have a value of before the replica can.
-func (l *locatedSQL) primaryFirst(name, primary string) error {
-	return app.UsageErrf("%s is not set on %s, the primary of the read replica %s, and Cloud SQL then leaves the one of the replica as it is: set it on the primary first, with `polyctl gcp sql flag set %s %s=<value>`", name, primary, l.name(), l.refOf(primary), name)
 }
 
 // replicaFloor is the lowest value Cloud SQL takes of a flag on a read
@@ -811,10 +841,10 @@ func (l *locatedSQL) replicaFloor(ctx context.Context, rt *app.Runtime, name str
 	if !ok {
 		return 0, "", false, nil
 	}
-	value, set := theirs[name]
-	if !set && slices.Contains(sqlParallelFlags, name) {
-		return 0, "", false, l.primaryFirst(name, primary)
+	if err := l.primaryBar(name, primary, theirs); err != nil {
+		return 0, "", false, err
 	}
+	value, set := theirs[name]
 	if floor, err = strconv.ParseInt(value, 10, 64); !set || err != nil {
 		return 0, primary, false, nil
 	}
@@ -955,6 +985,18 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			allAttrs[i]["primary_default"] = "true"
 		}
 	}
+	// A flag that is taken off a primary, and that a read replica with a
+	// value of its own then keeps as it is.
+	kept := l.replicasKeeping(ctx, rt, differ)
+	for i, c := range differ {
+		var names []string
+		for _, k := range kept[c.name] {
+			names = append(names, k.replica)
+		}
+		if len(names) > 0 {
+			allAttrs[i]["replicas_own_value"] = strings.Join(names, ",")
+		}
+	}
 	// A value of a read replica below that of its primary cannot be set
 	// again: what takes the change back leaves it out, and says so.
 	var gone []string
@@ -1030,6 +1072,12 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if len(taken) > 0 {
 		rt.Infof("note: a read replica takes %s over from its primary when its own value is lower or not set", strings.Join(taken, ", "))
 	}
+	for _, c := range differ {
+		for _, k := range kept[c.name] {
+			rt.Infof("note: its read replica %s has %s=%s of its own, and Cloud SQL leaves that as it is while %s has no value of the flag: to change it, do that before this change, with `polyctl gcp sql flag set %s %s=<value>` or `polyctl gcp sql flag remove %s %s`",
+				k.replica, c.name, k.value, name, l.refOf(k.replica), c.name, l.refOf(k.replica), c.name)
+		}
+	}
 	if err := askAndEnsure(ctx, rt, event, l.target(), &plan, question, declined); err != nil || rt.DryRun() {
 		return err
 	}
@@ -1085,6 +1133,41 @@ func (l *locatedSQL) primaryMoved(ctx context.Context, primary string, theirs ma
 		return "", fmt.Errorf("%s, the primary of the read replica %s, could not be read again, and nothing was changed: %w", primary, l.name(), err)
 	}
 	return flagDiffers(theirs, sqlFlagsSet(p), names), nil
+}
+
+// sqlKept is a read replica with the value it has of a flag.
+type sqlKept struct{ replica, value string }
+
+// replicasKeeping are the read replicas of a primary of PostgreSQL that
+// have a value of their own of a flag the changes take off the primary, and
+// that Cloud SQL leaves as it is while the primary has none: by flag. A
+// replica that cannot be read is left out.
+func (l *locatedSQL) replicasKeeping(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) map[string][]sqlKept {
+	var off []string
+	for _, c := range changes {
+		if c.to == nil && slices.Contains(sqlParallelFlags, c.name) {
+			off = append(off, c.name)
+		}
+	}
+	replicas := l.replicaNames()
+	if len(off) == 0 || len(replicas) == 0 || sqlEngine(l.inst.DatabaseVersion) != sqlPostgres {
+		return nil
+	}
+	kept := map[string][]sqlKept{}
+	for _, r := range replicas {
+		in, err := l.c.sqlInstance(ctx, r)
+		if err != nil {
+			rt.Verbosef("note: the database flags of the read replica %s could not be read: %v", r, err)
+			continue
+		}
+		set := sqlFlagsSet(in)
+		for _, name := range off {
+			if value, ok := set[name]; ok {
+				kept[name] = append(kept[name], sqlKept{replica: r, value: value})
+			}
+		}
+	}
+	return kept
 }
 
 // patchFlags changes flags of the instance. Cloud SQL replaces the whole

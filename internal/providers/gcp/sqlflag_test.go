@@ -566,7 +566,7 @@ func TestSQLFlagListReplica(t *testing.T) {
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "ddl"}}
 	if got = list("db-2-replica", "max_"); len(got) != 2 || !got[0].PrimaryDefault || got[0].PrimaryFirst || !got[1].PrimaryFirst || got[1].PrimaryDefault ||
 		!strings.Contains(h.stdout.String(), `"primary_default": true`) || !strings.Contains(h.stdout.String(), `"primary_first": true`) ||
-		!strings.Contains(h.stderr.String(), "note: this read replica takes a value of max_parallel_workers once db-2, its primary, has one: `polyctl gcp sql flag set db-2 <name>=<value>` sets it there") {
+		!strings.Contains(h.stderr.String(), "note: Cloud SQL leaves max_parallel_workers of this read replica as it is until db-2, its primary, has a value of it: `polyctl gcp sql flag set db-2 <name>=<value>` sets one there") {
 		t.Errorf("without a value of the primary = %+v\n%s", got, h.stderr.String())
 	}
 	h.sqlOf("db-2").Settings.DatabaseFlags = had
@@ -1434,5 +1434,65 @@ func TestSQLFlagReplicaMeanwhile(t *testing.T) {
 	}
 	if err := set("max_connections=700"); err == nil || len(h.sqlSent()) != sent+2 || !strings.Contains(err.Error(), "db-2, the primary of the read replica db-2-replica, could not be read again, and nothing was changed") {
 		t.Errorf("a primary that cannot be read again = %v, sent %q", err, h.sqlSent()[sent:])
+	}
+}
+
+// A flag a read replica keeps as it is while its primary has the default
+// is not taken off either; the list to tick says so, and a primary that
+// loses such a flag names the replicas that have a value of their own.
+func TestSQLFlagReplicaKeeps(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica", "db-2-other", "db-2-gone"}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-replica", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2",
+		Settings: &sqladmin.Settings{DatabaseFlags: []*sqladmin.DatabaseFlags{{Name: "max_parallel_workers", Value: "9"}, {Name: "log_statement", Value: "ddl"}}}})
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-other", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2"})
+	const first = "max_parallel_workers is not set on db-2, the primary of the read replica db-2-replica, and Cloud SQL then leaves the one of the replica as it is: set it on the primary first, with `polyctl gcp sql flag set db-2 max_parallel_workers=<value>`"
+	sent := len(h.sqlSent())
+	for _, args := range [][]string{{"remove", "db-2-replica", "max_parallel_workers"}, {"set", "db-2-replica", "log_statement=all", "--remove", "max_parallel_workers"}, {"set", "db-2-replica", "max_parallel_workers=12"}} {
+		args = append([]string{"sql", "flag"}, args...)
+		for how, err := range map[string]error{"--yes": h.run(append(slices.Clone(args), "--yes")...), "--dry-run": h.runDry(args...)} {
+			if exitClass(err) != "usage" || !strings.Contains(err.Error(), first) {
+				t.Errorf("%v %s = %v", args, how, err)
+			}
+		}
+	}
+	if got := h.sqlSent(); len(got) != sent {
+		t.Errorf("sent %q", got[sent:])
+	}
+	// Ticked all the same, it says why, and the list comes again.
+	p := h.interactive([]string{"max_parallel_workers", "log_statement"}, []string{"log_statement"})
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "flag", "remove", "db-2-replica"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); len(p.Asked) != 2 || !strings.Contains(l, "max_parallel_workers  9  set on its primary first") ||
+		!strings.Contains("\n"+h.stderr.String(), "\n"+first) {
+		t.Errorf("the list to tick: asked %d times, %s\n%s", len(p.Asked), l, h.stderr.String())
+	}
+	if got := h.sqlSent(); !strings.HasSuffix(got[len(got)-1], `{"settings":{"databaseFlags":[{"name":"max_parallel_workers","value":"9"}]}}`) {
+		t.Errorf("sent %q", got[sent:])
+	}
+	// The primary has a value: the replica takes one, and gives it up.
+	h.gce.state().sqlInstances["proj/db-2-replica"].Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_parallel_workers", Value: "9"}}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_parallel_workers", Value: "8"}, {Name: "max_connections", Value: "500"}}
+	if err := h.runDry("sql", "flag", "remove", "db-2-replica", "max_parallel_workers"); err != nil {
+		t.Errorf("with a value on the primary = %v", err)
+	}
+	// Taken off the primary, the flag stays as it is on the replica that
+	// has a value of its own: a note names it and what to do first, and the
+	// report has its name. The replica without one, and the one that cannot
+	// be read, are not named; nor is any for a flag replicas do not keep.
+	if err := h.runDry("sql", "flag", "remove", "db-2", "max_parallel_workers", "max_connections"); err != nil {
+		t.Fatal(err)
+	}
+	const note = "note: its read replica db-2-replica has max_parallel_workers=9 of its own, and Cloud SQL leaves that as it is while db-2 has no value of the flag: to change it, do that before this change, " +
+		"with `polyctl gcp sql flag set db-2-replica max_parallel_workers=<value>` or `polyctl gcp sql flag remove db-2-replica max_parallel_workers`\n"
+	if c := h.report().Changes; c[0].Attrs["replicas_own_value"] != "db-2-replica" || c[1].Attrs["replicas_own_value"] != "" || strings.Count(h.stderr.String(), "of its own") != 1 || !strings.Contains(h.stderr.String(), note) {
+		t.Errorf("taken off the primary = %+v\n%s", c, h.stderr.String())
+	}
+	// Set to another value, the primary has one still.
+	if err := h.runDry("sql", "flag", "set", "db-2", "max_parallel_workers=4"); err != nil || strings.Contains(h.stderr.String(), "of its own, and") || h.report().Changes[0].Attrs["replicas_own_value"] != "" {
+		t.Errorf("another value on the primary = %v\n%s", err, h.stderr.String())
 	}
 }
