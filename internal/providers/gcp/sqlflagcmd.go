@@ -96,8 +96,8 @@ every flag of its version whose name contains it, set or not; with --all
 every flag there is.`,
 			`VALUE is "default" for a flag that is not set. Cloud SQL does not say
 what the default is: a SQL client does, with SHOW GLOBAL VARIABLES of
-MySQL or SHOW of PostgreSQL. TAKES says what the flag can be set to, and
-RESTART whether a change restarts the instance.`,
+MySQL or SHOW of PostgreSQL. RESTART says whether a change restarts the
+instance, and TAKES what the flag can be set to.`,
 			sqlArgHelp,
 			readLiveHelp),
 		Example: `  polyctl gcp sql flag list db-1
@@ -137,8 +137,15 @@ RESTART whether a change restarts the instance.`,
 				what += " set"
 			}
 			title := fmt.Sprintf("%s, Cloud SQL instance %s %s", what, l.name(), l.target().Via())
-			if err := rt.RenderTitled(title, rows, func() output.Grid { return sqlFlagGrid(defs, rows) }); err != nil {
+			cut := false
+			if err := rt.RenderTitled(title, rows, func() (g output.Grid) {
+				g, cut = sqlFlagGrid(defs, rows, text)
+				return g
+			}); err != nil {
 				return err
+			}
+			if cut {
+				rt.Infof("note: a list of values that ends in \"...\" is cut short; `polyctl gcp sql flag list %s <name>` has the whole one of the flag called <name>", l.ref())
 			}
 			if len(set) == 0 && text == "" && !all {
 				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
@@ -185,17 +192,24 @@ func flagNames(defs *sqlFlagDefs, set map[string]string) []string {
 	return names
 }
 
-// sqlFlagGrid is the table of sql flag list.
-func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView) output.Grid {
-	g := output.Grid{Headers: []string{"NAME", "VALUE", "TAKES", "RESTART"}, Empty: "no database flags"}
+// sqlFlagGrid is the table of sql flag list. TAKES comes last: a long list
+// of values then wraps by itself on a narrow terminal. It is whole for a
+// flag that is the only one, or that text names; elsewhere a long one is
+// cut short, which cut reports.
+func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string) (g output.Grid, cut bool) {
+	g = output.Grid{Headers: []string{"NAME", "VALUE", "RESTART", "TAKES"}, Empty: "no database flags"}
 	for _, v := range rows {
 		value := sqlDefault
 		if v.Value != nil {
 			value = defs.words(v.Name, *v.Value)
 		}
-		g.Rows = append(g.Rows, []string{v.Name, value, valuePreview(defs.takes(v.Name)), yesNo(v.RequiresRestart)})
+		takes := defs.takes(v.Name)
+		if short := valuePreview(takes); short != takes && len(rows) > 1 && sqlFlagKey(v.Name) != text {
+			takes, cut = short, true
+		}
+		g.Rows = append(g.Rows, []string{v.Name, value, yesNo(v.RequiresRestart), takes})
 	}
-	return g
+	return g, cut
 }
 
 // sqlFlagChange is a flag to change: what it becomes, nil for its default.

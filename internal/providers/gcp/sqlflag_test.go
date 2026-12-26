@@ -97,6 +97,30 @@ func TestSQLFlagListTable(t *testing.T) {
 			}
 		}
 	}
+	// RESTART is before TAKES, whose long lists then wrap by themselves.
+	if !strings.Contains(h.stdout.String(), "NAME                                 VALUE     RESTART  TAKES") {
+		t.Errorf("columns:\n%s", h.stdout.String())
+	}
+	// A long list of values is cut short among other flags, and says where
+	// it is whole: for the flag alone, or named by its whole name.
+	const whole, short, note = "hebrew, utf8mb4", "latin2, swe7, ...", "note: a list of values that ends in \"...\" is cut short; `polyctl gcp sql flag list db-1 <name>` has the whole one"
+	for _, c := range []struct {
+		args       []string
+		cut, whole int
+	}{
+		{[]string{"db-1", "--all"}, 2, 0},
+		{[]string{"db-1", "character"}, 2, 0},
+		{[]string{"db-1", "character_set_server"}, 1, 1},
+		{[]string{"db-1", "Character-Set-Server_x"}, 0, 1},
+	} {
+		if err := h.run(append([]string{"sql", "flag", "list"}, c.args...)...); err != nil {
+			t.Fatal(err)
+		}
+		out := h.stdout.String()
+		if strings.Count(out, short) != c.cut || strings.Count(out, whole) != c.whole || strings.Contains(h.stderr.String(), note) != (c.cut > 0) {
+			t.Errorf("%q: %d cut, %d whole\n%s%s", c.args, strings.Count(out, short), strings.Count(out, whole), out, h.stderr.String())
+		}
+	}
 	if err := h.run("sql", "instance", "get", "db-2"); err != nil {
 		t.Fatal(err)
 	}
