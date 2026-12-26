@@ -1594,6 +1594,18 @@ func TestSQLFlagReplicaKeeps(t *testing.T) {
 	if c := h.report().Changes; c[0].Attrs["replicas_own_value"] != "db-2-replica" || c[1].Attrs["replicas_own_value"] != "" || strings.Count(h.stderr.String(), "of its own") != 1 || !strings.Contains(h.stderr.String(), note) {
 		t.Errorf("taken off the primary = %+v\n%s", c, h.stderr.String())
 	}
+	// A replica that has not set such a flag itself follows its primary
+	// to the default, as it follows it to a value: a note and the report
+	// say so.
+	if c := h.report().Changes; c[0].Attrs["replicas_follow"] != "true" || c[1].Attrs["replicas_follow"] != "true" ||
+		!strings.Contains(h.stderr.String(), "note: a read replica that has not set max_parallel_workers, max_connections itself has the default again too\n") {
+		t.Errorf("taken off the primary = %+v\n%s", c, h.stderr.String())
+	}
+	// A flag the replicas do not take over says nothing of the kind.
+	h.sqlOf("db-2").Settings.DatabaseFlags = append(h.sqlOf("db-2").Settings.DatabaseFlags, &sqladmin.DatabaseFlags{Name: "log_statement", Value: "ddl"})
+	if err := h.runDry("sql", "flag", "remove", "db-2", "log_statement"); err != nil || h.report().Changes[0].Attrs["replicas_follow"] != "" || strings.Contains(h.stderr.String(), "has the default again too") {
+		t.Errorf("a flag of its own taken off = %v %v\n%s", err, h.report().Changes[0].Attrs, h.stderr.String())
+	}
 	// Set to another value, the primary has one still.
 	if err := h.runDry("sql", "flag", "set", "db-2", "max_parallel_workers=4"); err != nil || strings.Contains(h.stderr.String(), "of its own, and") || h.report().Changes[0].Attrs["replicas_own_value"] != "" {
 		t.Errorf("another value on the primary = %v\n%s", err, h.stderr.String())

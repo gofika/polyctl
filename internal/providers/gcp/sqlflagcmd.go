@@ -865,7 +865,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	engine := sqlEngine(defs.version)
 	var plan platform.Plan
 	var differ []sqlFlagChange
-	var restarting, sessions, taken, unset, doubts []string
+	var restarting, sessions, taken, dropped, unset, doubts []string
 	// changed are the flags that change: the name, the value each one has
 	// and the one it gets, in words.
 	var changed [][3]string
@@ -955,9 +955,16 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if engine == sqlMySQL && slices.Contains(sqlSessionFlags, c.name) {
 			sessions = append(sessions, c.name)
 		}
-		if engine == sqlPostgres && c.to != nil && slices.Contains(sqlReplicaFlags, c.name) && len(v.Replicas) > 0 {
-			taken = append(taken, c.name)
+		// The read replicas of PostgreSQL follow the primary in some flags:
+		// to a value when theirs is lower or not set, and to the default
+		// when they have none of their own.
+		if engine == sqlPostgres && slices.Contains(sqlReplicaFlags, c.name) && len(v.Replicas) > 0 {
 			attrs["replicas_follow"] = "true"
+			if c.to != nil {
+				taken = append(taken, c.name)
+			} else {
+				dropped = append(dropped, c.name)
+			}
 		}
 		// What takes the change back: the value it had, or none.
 		switch {
@@ -1077,6 +1084,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	}
 	if len(taken) > 0 {
 		rt.Infof("note: a read replica takes %s over from its primary when its own value is lower or not set", strings.Join(taken, ", "))
+	}
+	if len(dropped) > 0 {
+		rt.Infof("note: a read replica that has not set %s itself has the default again too", strings.Join(dropped, ", "))
 	}
 	for _, c := range differ {
 		for _, k := range kept[c.name] {
