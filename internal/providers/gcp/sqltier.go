@@ -156,6 +156,10 @@ func sqlTierForSize(arg string, size platform.TypeShorthand, edition, like strin
 		near := ""
 		if m, ok := sqlNearestMiB(size.Cores, mib, prefix == sqlN4Tier); ok {
 			near = fmt.Sprintf("; the nearest size with %s is %dH%sG", output.Count(size.Cores, "vCPU", "vCPUs"), size.Cores, strconv.FormatFloat(float64(m)/1024, 'f', -1, 64))
+			// The size the instance has is no new one.
+			if has, known := sqlTierOf(like); known && has.cores == size.Cores && has.gb*1024 == float64(m) {
+				near += ", which it has already"
+			}
 		}
 		return "", app.UsageErrf("%s %s: %s%s", arg, size.Text, fault, near)
 	}
