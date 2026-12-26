@@ -200,7 +200,7 @@ gcp compute backend-service | forwarding-rule | health-check  list | get <name> 
 gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 gcp sql instance list | get <instance>
-gcp sql instance update <instance> [--backup[=false]] [--backup-start-time <HH:MM>] [--retained-backups <n>] [--point-in-time-recovery[=false]] [--log-retention-days <n>] [--deletion-protection[=false]] [--yes] [--no-wait] [--timeout 30m]
+gcp sql instance update <instance> [--disk-auto-resize[=false]] [--disk-auto-resize-limit <GB>] [--backup[=false]] [--backup-start-time <HH:MM>] [--retained-backups <n>] [--point-in-time-recovery[=false]] [--log-retention-days <n>] [--keep-backups-on-delete[=false]] [--final-backup[=false]] [--final-backup-retention-days <n>] [--deletion-protection[=false]] [--yes] [--no-wait] [--timeout 30m]
 gcp sql instance restore <instance> [<new-instance>] (--backup <id|latest> | --point-in-time <time>) [--yes] [--no-wait] [--timeout 1h]   # always into a new instance
 gcp sql instance delete <instance> [--yes] [--no-wait] [--timeout 1h]
 gcp sql backup list <instance>
@@ -777,18 +777,26 @@ polyctl gcp sql instance list --project acme-prod -o json
 polyctl gcp sql instance update db-1 --backup --backup-start-time 18:00 --retained-backups 14
 polyctl gcp sql instance update db-1 --point-in-time-recovery --log-retention-days 7 --yes
 polyctl gcp sql instance update db-1 --deletion-protection --yes
+polyctl gcp sql instance update db-1 --disk-auto-resize-limit 500 --yes
+polyctl gcp sql instance update db-1 --keep-backups-on-delete --final-backup --final-backup-retention-days 90 --yes
 polyctl gcp sql instance update db-1 --point-in-time-recovery=false --dry-run
 ```
 
-- `instance update <instance>` changes how an instance is protected, and only what the flags name:
+- `instance update <instance>` changes how an instance is protected and how large its disk may grow, and only what the flags name:
+  - `--disk-auto-resize` / `=false`: whether the disk grows as it fills up;
+  - `--disk-auto-resize-limit <GB>`: the size it grows to at most, no less than the size it has; `0` takes the limit off, which is the default of Cloud SQL;
   - `--backup` / `--backup=false`: the daily automated backup;
   - `--backup-start-time <HH:MM>`: the start, in UTC, of the 4-hour window the backup begins in;
   - `--retained-backups <n>`: how many automated backups are kept, 1 to 365;
   - `--point-in-time-recovery` / `=false`: recovery to any moment of the logs kept;
   - `--log-retention-days <n>`: the days of logs kept, 1 to 7 (1 to 35 on the Enterprise Plus edition);
+  - `--keep-backups-on-delete` / `=false`: once the instance is deleted, its backups stay. On-demand backups then stay until you delete them; Cloud SQL deletes the automated ones over time, as the instance would have;
+  - `--final-backup` / `=false`: a last backup is taken when the instance is deleted, and `--final-backup-retention-days <n>` keeps it for that many days, 1 to 365 (30 unless set);
   - `--deletion-protection` / `=false`: Cloud SQL refuses to delete the instance.
+- **The disk.** Growing a disk needs no restart, and it never gets smaller by itself. At its limit it grows no further: an instance whose disk is full can stop taking connections.
+- A read replica has the disk settings of its primary, and only a primary has settings about its deletion: those flags are exit code 2 for a replica and name the primary. For an instance with enhanced backups its backup plan says what is kept after a deletion.
 - **A restart.** Switching point-in-time recovery on or off restarts the instance, and so does switching the automated backups off: the connections to the database are closed and must be opened again. Switching point-in-time recovery off also deletes the logs kept so far: until it is on again, and for every moment before that, the instance can be restored from its backups only. The command says so on stderr (`warning: this restarts Cloud SQL instance ...`), in a dry run too, and the question it asks then begins with `Restart`.
-- **What belongs together.** Point-in-time recovery needs the automated backups: `--backup=false` switches it off too, with a note, and `--point-in-time-recovery` on an instance without backups needs `--backup`. It needs at least as many backups kept as days of logs (more backups than days on Enterprise Plus). `--backup-start-time` and `--retained-backups` set the automated backups, and `--log-retention-days` point-in-time recovery: on an instance that has that off they need the flag that switches it on. Each of these is exit code 2 and names the flag to add.
+- **What belongs together.** Point-in-time recovery needs the automated backups: `--backup=false` switches it off too, with a note, and `--point-in-time-recovery` on an instance without backups needs `--backup`. It needs at least as many backups kept as days of logs (more backups than days on Enterprise Plus). `--backup-start-time` and `--retained-backups` set the automated backups, `--log-retention-days` point-in-time recovery, `--disk-auto-resize-limit` the growth of the disk and `--final-backup-retention-days` the final backup: on an instance that has that off they need the flag that switches it on. Each of these is exit code 2 and names the flag to add.
 - The command shows what changes (`<setting> <old> -> <new>`) and asks for confirmation; scripts pass `--yes` (exit code 2 without it). `--dry-run` prints the same rows as `would_update` and asks and writes nothing. A setting that is as asked already is `unchanged`; when nothing differs nothing is asked or sent.
 - The changes are sent as one request and the command waits until Cloud SQL has applied it (`--timeout`, default `30m`; `--no-wait` returns once it is requested). An operation that fails is exit code 1 with the reason Cloud SQL gives.
 - On a terminal, without a flag, the settings are listed with their current values; the one chosen is then switched or typed in.

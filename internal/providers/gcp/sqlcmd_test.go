@@ -376,6 +376,86 @@ func TestSQLInstanceUpdate(t *testing.T) {
 	}
 }
 
+// How large the disk grows by itself is set without touching the rest,
+// and a limit is taken off again with 0.
+func TestSQLInstanceUpdateDiskGrowth(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	if err := h.run("sql", "instance", "update", "db-1", "--disk-auto-resize-limit", "500", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1/disk-auto-resize-limit updated no limit -> 500GB"}) {
+		t.Errorf("report = %q", got)
+	}
+	if p := h.sqlPatches(); len(p) != 1 || p[0] != `{"settings":{"storageAutoResizeLimit":"500"}}`+"\n" {
+		t.Errorf("patches = %q", p)
+	}
+	if err := h.run("sql", "instance", "update", "db-1", "--disk-auto-resize-limit", "0", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1/disk-auto-resize-limit updated 500GB -> no limit"}) {
+		t.Errorf("report = %q", got)
+	}
+	if p := h.sqlPatches(); len(p) != 2 || !strings.Contains(p[1], `"storageAutoResizeLimit":"0"`) {
+		t.Errorf("patches = %q", p)
+	}
+	if err := h.run("sql", "instance", "update", "db-1", "--disk-auto-resize=false", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.sqlOf("db-1").Settings; s.StorageAutoResize == nil || *s.StorageAutoResize {
+		t.Error("the disk still grows")
+	}
+	if p := h.sqlPatches(); len(p) != 3 || !strings.Contains(p[2], `"storageAutoResize":false`) {
+		t.Errorf("patches = %q", p)
+	}
+	if strings.Contains(h.stderr.String(), "restarts") {
+		t.Errorf("no restart was due: %s", h.stderr.String())
+	}
+}
+
+// What is left of the backups once the instance is deleted.
+func TestSQLInstanceUpdateBackupsAfterDeletion(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	if err := h.run("sql", "instance", "update", "db-1", "--keep-backups-on-delete", "--final-backup", "--final-backup-retention-days", "90", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"sql-instance/db-1/keep-backups-on-delete updated off -> on", "sql-instance/db-1/final-backup updated off -> on",
+		"sql-instance/db-1/final-backup-retention-days updated the default -> 90"}
+	if got := rows(h.report()); !slices.Equal(got, want) {
+		t.Errorf("report = %q", got)
+	}
+	s := h.sqlOf("db-1").Settings
+	if !s.RetainBackupsOnDelete || s.FinalBackupConfig == nil || !s.FinalBackupConfig.Enabled || s.FinalBackupConfig.RetentionDays != 90 || !s.BackupConfiguration.Enabled {
+		t.Errorf("settings = %+v, final %+v", s, s.FinalBackupConfig)
+	}
+	if err := h.run("sql", "instance", "update", "db-1", "--keep-backups-on-delete=false", "--final-backup=false", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.sqlOf("db-1").Settings; s.RetainBackupsOnDelete || s.FinalBackupConfig.Enabled {
+		t.Errorf("settings = %+v, final %+v", s, s.FinalBackupConfig)
+	}
+}
+
+// A read replica has the disk settings of its primary, and a backup plan
+// says what is kept of enhanced backups.
+func TestSQLInstanceUpdateNotItsOwnSetting(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-1-replica", InstanceType: sqlReplica, MasterInstanceName: "proj:db-1"})
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-3", Settings: &sqladmin.Settings{BackupConfiguration: &sqladmin.BackupConfiguration{Enabled: true, BackupTier: "ENHANCED"}}})
+	for _, tc := range []struct{ instance, flag, want string }{
+		{"db-1-replica", "--disk-auto-resize-limit=500", "a setting of its primary, db-1"},
+		{"db-1-replica", "--final-backup", "a setting of its primary, db-1"},
+		{"db-3", "--keep-backups-on-delete", "its backup plan says"},
+	} {
+		err := h.run("sql", "instance", "update", tc.instance, tc.flag, "--yes")
+		if exitClass(err) != "usage" || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s %s = %v", tc.instance, tc.flag, err)
+		}
+	}
+	if p := h.sqlPatches(); len(p) != 0 {
+		t.Errorf("patches = %q", p)
+	}
+}
+
 // A change of point-in-time recovery, and switching the backups off,
 // restart the instance: the command says so and asks.
 func TestSQLInstanceUpdateRestart(t *testing.T) {
@@ -460,6 +540,11 @@ func TestSQLInstanceUpdateRefusals(t *testing.T) {
 		{[]string{"db-2", "--point-in-time-recovery"}, "has off: pass --backup too"},
 		{[]string{"db-2", "--backup", "--log-retention-days", "3"}, "pass --point-in-time-recovery too"},
 		{[]string{"db-1", "--retained-backups", "3"}, "at least as many backups as days of logs"},
+		{[]string{"db-1", "--disk-auto-resize-limit", "5"}, "10 or more, or 0 for no limit"},
+		{[]string{"db-1", "--disk-auto-resize-limit", "99"}, "less than the 100GB the disk"},
+		{[]string{"db-1", "--disk-auto-resize=false", "--disk-auto-resize-limit", "500"}, "--disk-auto-resize=false switches off"},
+		{[]string{"db-1", "--final-backup-retention-days", "30"}, "has off: pass --final-backup too"},
+		{[]string{"db-1", "--final-backup", "--final-backup-retention-days", "400"}, "1 to 365"},
 	} {
 		err := h.run(append([]string{"sql", "instance", "update"}, append(c.args, "--yes")...)...)
 		if exitClass(err) != "usage" || !strings.Contains(err.Error(), c.want) {
@@ -476,6 +561,24 @@ func TestSQLInstanceUpdateRefusals(t *testing.T) {
 	err := h.run("sql", "instance", "update", "db-1", "--deletion-protection", "--yes")
 	if exitClass(err) != "general" || !strings.Contains(err.Error(), "the instance is busy") {
 		t.Errorf("failed operation = %v", err)
+	}
+}
+
+// On a terminal the limit of the disk is typed in, and one below the size
+// of the disk is asked again.
+func TestSQLInstanceUpdateAsksDiskLimit(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	p := h.interactive(sqlOptGrowLimit, "500")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "instance", "update", "db-1"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "Disk auto-resize limit: no limit") || !strings.Contains(l, "Final backup: off") {
+		t.Errorf("offered: %s", l)
+	}
+	if n := h.sqlOf("db-1").Settings.StorageAutoResizeLimit; n != 500 {
+		t.Errorf("limit = %d", n)
 	}
 }
 

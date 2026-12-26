@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"google.golang.org/api/sqladmin/v1"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -149,38 +150,51 @@ func (c *client) sqlBackupSince(ctx context.Context, instance, description, sinc
 
 // ------------------------------------------------------------ update
 
-// The flags of sql instance update that change a setting.
+// The flags that change a setting of an instance: those of sql instance
+// update, which sql instance create takes too.
 const (
-	sqlOptBackup   = "backup"
-	sqlOptStart    = "backup-start-time"
-	sqlOptRetained = "retained-backups"
-	sqlOptPITR     = "point-in-time-recovery"
-	sqlOptLogDays  = "log-retention-days"
-	sqlOptProtect  = "deletion-protection"
+	sqlOptGrow      = "disk-auto-resize"
+	sqlOptGrowLimit = "disk-auto-resize-limit"
+	sqlOptBackup    = "backup"
+	sqlOptStart     = "backup-start-time"
+	sqlOptRetained  = "retained-backups"
+	sqlOptPITR      = "point-in-time-recovery"
+	sqlOptLogDays   = "log-retention-days"
+	sqlOptKeep      = "keep-backups-on-delete"
+	sqlOptFinal     = "final-backup"
+	sqlOptFinalDays = "final-backup-retention-days"
+	sqlOptProtect   = "deletion-protection"
 )
 
-// sqlOptions are the option flags of sql instance update, in the order
-// they are reported.
-var sqlOptions = []string{sqlOptBackup, sqlOptStart, sqlOptRetained, sqlOptPITR, sqlOptLogDays, sqlOptProtect}
+// sqlOptions are the option flags, in the order they are reported.
+var sqlOptions = []string{sqlOptGrow, sqlOptGrowLimit, sqlOptBackup, sqlOptStart, sqlOptRetained, sqlOptPITR, sqlOptLogDays,
+	sqlOptKeep, sqlOptFinal, sqlOptFinalDays, sqlOptProtect}
 
-// sqlProtection is what sql instance update changes of an instance.
-type sqlProtection struct {
-	backup   bool
-	start    string
-	retained int64
-	pitr     bool
-	logDays  int64
-	protect  bool
+// sqlConfig are the settings of an instance the option flags change.
+type sqlConfig struct {
+	grow bool
+	// growLimit is in GB, 0 for no limit.
+	growLimit int64
+	backup    bool
+	start     string
+	retained  int64
+	pitr      bool
+	logDays   int64
+	keep      bool
+	final     bool
+	finalDays int64
+	protect   bool
 }
 
-func sqlProtectionOf(v sqlInstanceView) sqlProtection {
+func sqlConfigOf(v sqlInstanceView) sqlConfig {
 	b := v.Backup
-	return sqlProtection{backup: b.Enabled, start: b.StartTime, retained: b.RetainedBackups, pitr: b.PointInTimeRecovery, logDays: b.LogRetentionDays,
+	return sqlConfig{grow: v.DiskAutoResize, growLimit: v.DiskAutoResizeLimitGB, backup: b.Enabled, start: b.StartTime, retained: b.RetainedBackups,
+		pitr: b.PointInTimeRecovery, logDays: b.LogRetentionDays, keep: b.RetainedAfterDelete, final: b.FinalBackup, finalDays: b.FinalBackupRetentionDays,
 		protect: v.DeletionProtection}
 }
 
 // value writes one setting for a report: "on", "18:00 UTC", "7".
-func (p sqlProtection) value(opt string) string {
+func (p sqlConfig) value(opt string) string {
 	num := func(n int64) string {
 		if n == 0 {
 			return "the default"
@@ -188,6 +202,13 @@ func (p sqlProtection) value(opt string) string {
 		return strconv.FormatInt(n, 10)
 	}
 	switch opt {
+	case sqlOptGrow:
+		return switchWord(p.grow)
+	case sqlOptGrowLimit:
+		if p.growLimit == 0 {
+			return "no limit"
+		}
+		return strconv.FormatInt(p.growLimit, 10) + "GB"
 	case sqlOptBackup:
 		return switchWord(p.backup)
 	case sqlOptStart:
@@ -201,33 +222,98 @@ func (p sqlProtection) value(opt string) string {
 		return switchWord(p.pitr)
 	case sqlOptLogDays:
 		return num(p.logDays)
+	case sqlOptKeep:
+		return switchWord(p.keep)
+	case sqlOptFinal:
+		return switchWord(p.final)
+	case sqlOptFinalDays:
+		return num(p.finalDays)
 	}
 	return switchWord(p.protect)
 }
 
 // differs reports whether the setting of opt differs between p and q.
-func (p sqlProtection) differs(q sqlProtection, opt string) bool { return p.value(opt) != q.value(opt) }
+func (p sqlConfig) differs(q sqlConfig, opt string) bool { return p.value(opt) != q.value(opt) }
 
 // sqlOptionTitle names the setting of an option flag in sentences.
 var sqlOptionTitle = map[string]string{
+	sqlOptGrow: "disk auto-resize", sqlOptGrowLimit: "disk auto-resize limit",
 	sqlOptBackup: "automated backups", sqlOptStart: "start of the daily backup", sqlOptRetained: "automated backups kept",
-	sqlOptPITR: "point-in-time recovery", sqlOptLogDays: "days of logs kept", sqlOptProtect: "deletion protection",
+	sqlOptPITR: "point-in-time recovery", sqlOptLogDays: "days of logs kept", sqlOptKeep: "backups kept after deletion",
+	sqlOptFinal: "final backup", sqlOptFinalDays: "days the final backup is kept", sqlOptProtect: "deletion protection",
 }
 
-// sqlUpdateOptions are the flags of sql instance update; set holds the
-// options given, by flag name.
-type sqlUpdateOptions struct {
-	backup, pitr, protect bool
-	start                 string
-	retained, logDays     int
-	set                   map[string]bool
+// sqlSwitchOf names the switch an option goes with, which has to be on
+// for it, and what the option sets.
+var sqlSwitchOf = map[string]struct{ opt, sets string }{
+	sqlOptGrowLimit: {sqlOptGrow, "the growth of the disk"},
+	sqlOptStart:     {sqlOptBackup, "the automated backups"},
+	sqlOptRetained:  {sqlOptBackup, "the automated backups"},
+	sqlOptLogDays:   {sqlOptPITR, "the logs of point-in-time recovery"},
+	sqlOptFinalDays: {sqlOptFinal, "the final backup"},
+}
+
+// on reports the switch of opt.
+func (p sqlConfig) on(opt string) bool {
+	switch opt {
+	case sqlOptGrow:
+		return p.grow
+	case sqlOptBackup:
+		return p.backup
+	case sqlOptPITR:
+		return p.pitr
+	}
+	return p.final
+}
+
+// sqlSettingOptions are the option flags; set holds the options given, by
+// flag name.
+type sqlSettingOptions struct {
+	sqlConfig
+	set map[string]bool
+}
+
+// addFlags registers the option flags.
+func (o *sqlSettingOptions) addFlags(f *pflag.FlagSet) {
+	f.BoolVar(&o.grow, sqlOptGrow, o.grow, "let the disk grow as it fills up; --disk-auto-resize=false keeps its size")
+	f.Int64Var(&o.growLimit, sqlOptGrowLimit, 0, "GB the disk grows to at most; 0 is no limit, the default of Cloud SQL")
+	f.BoolVar(&o.backup, sqlOptBackup, o.backup, "back the instance up every day; --backup=false switches the automated backups off")
+	f.StringVar(&o.start, sqlOptStart, "", "start of the 4-hour window the daily backup begins in, in UTC, such as 18:00")
+	f.Int64Var(&o.retained, sqlOptRetained, 0, "how many automated backups to keep, 1 to 365")
+	f.BoolVar(&o.pitr, sqlOptPITR, o.pitr, "recover to any moment of the logs kept; a later change restarts the instance")
+	f.Int64Var(&o.logDays, sqlOptLogDays, 0, "days of logs kept for point-in-time recovery, 1 to 7 (35 on Enterprise Plus)")
+	f.BoolVar(&o.keep, sqlOptKeep, o.keep, "keep the backups once the instance is deleted, instead of deleting them with it")
+	f.BoolVar(&o.final, sqlOptFinal, o.final, "take a last backup when the instance is deleted")
+	f.Int64Var(&o.finalDays, sqlOptFinalDays, 0, "days the final backup is kept, 1 to 365 (default of Cloud SQL: 30)")
+	f.BoolVar(&o.protect, sqlOptProtect, o.protect, "refuse to delete the instance; --deletion-protection=false switches it off")
+	app.FlagValue(f, sqlOptGrowLimit, "GB")
+	app.FlagValue(f, sqlOptStart, "HH:MM")
+	app.FlagValue(f, sqlOptRetained, "count")
+	app.FlagValue(f, sqlOptLogDays, "days")
+	app.FlagValue(f, sqlOptFinalDays, "days")
+}
+
+// given notes which option flags the command line holds.
+func (o *sqlSettingOptions) given(f *pflag.FlagSet) {
+	o.set = map[string]bool{}
+	for _, n := range sqlOptions {
+		if f.Changed(n) {
+			o.set[n] = true
+		}
+	}
 }
 
 var sqlStartTimeRE = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
+// sqlMinDiskGB is the smallest disk of a Cloud SQL instance.
+const sqlMinDiskGB = 10
+
 // check validates the values of the flags, and refuses the ones that
 // contradict each other.
-func (o *sqlUpdateOptions) check() error {
+func (o *sqlSettingOptions) check() error {
+	if o.set[sqlOptGrowLimit] && o.growLimit != 0 && o.growLimit < sqlMinDiskGB {
+		return app.UsageErrf("--disk-auto-resize-limit must be a size in GB of %d or more, or 0 for no limit, got %d", sqlMinDiskGB, o.growLimit)
+	}
 	if o.set[sqlOptStart] && !sqlStartTimeRE.MatchString(o.start) {
 		return app.UsageErrf("--backup-start-time %q is not a time of day: write it as HH:MM in UTC, such as 18:00", o.start)
 	}
@@ -237,88 +323,114 @@ func (o *sqlUpdateOptions) check() error {
 	if o.set[sqlOptLogDays] && (o.logDays < 1 || o.logDays > 35) {
 		return app.UsageErrf("--log-retention-days must be 1 to 7 (1 to 35 on the Enterprise Plus edition), got %d", o.logDays)
 	}
-	if o.set[sqlOptBackup] && !o.backup {
-		for _, opt := range []string{sqlOptStart, sqlOptRetained} {
-			if o.set[opt] {
-				return app.UsageErrf("--%s sets the automated backups, which --backup=false switches off", opt)
-			}
-		}
-		if o.set[sqlOptPITR] && o.pitr {
-			return app.UsageErrf("--point-in-time-recovery needs the automated backups, which --backup=false switches off")
+	if o.set[sqlOptFinalDays] && (o.finalDays < 1 || o.finalDays > 365) {
+		return app.UsageErrf("--final-backup-retention-days must be 1 to 365, got %d", o.finalDays)
+	}
+	for _, opt := range sqlOptions {
+		if sw, ok := sqlSwitchOf[opt]; ok && o.set[opt] && o.set[sw.opt] && !o.on(sw.opt) {
+			return app.UsageErrf("--%s sets %s, which --%s=false switches off", opt, sw.sets, sw.opt)
 		}
 	}
-	if o.set[sqlOptPITR] && !o.pitr && o.set[sqlOptLogDays] {
-		return app.UsageErrf("--log-retention-days sets the logs of point-in-time recovery, which --point-in-time-recovery=false switches off")
+	if o.set[sqlOptBackup] && !o.backup && o.set[sqlOptPITR] && o.pitr {
+		return app.UsageErrf("--point-in-time-recovery needs the automated backups, which --backup=false switches off")
 	}
 	return nil
 }
 
-// apply gives the settings of the instance after the update: from with
-// the options of o. notes are what it changes that no flag named.
-func (o *sqlUpdateOptions) apply(l *locatedSQL, from sqlProtection) (to sqlProtection, notes []string, err error) {
+// sqlSubject is the instance whose settings the option flags change, as
+// far as they depend on it.
+type sqlSubject struct {
+	name string
+	// plus says it has the Enterprise Plus edition.
+	plus   bool
+	diskGB int64
+	// primary is the instance a read replica follows, "" for a primary.
+	primary string
+	// enhanced says a backup plan takes its backups.
+	enhanced bool
+}
+
+func (l *locatedSQL) subject() sqlSubject {
+	v := l.view()
+	s := sqlSubject{name: v.Name, plus: v.Edition == sqlEnterprisePlus, diskGB: v.DiskSizeGB, enhanced: v.Backup.Enhanced}
+	if v.Replica {
+		s.primary = orNone(v.Primary)
+	}
+	return s
+}
+
+// apply gives the settings of the instance after the change: from with the
+// options of o. notes are what it changes that no flag named.
+func (o *sqlSettingOptions) apply(in sqlSubject, from sqlConfig) (to sqlConfig, notes []string, err error) {
 	to = from
-	name := l.name()
-	if o.set[sqlOptBackup] {
-		to.backup = o.backup
-	}
-	if o.set[sqlOptStart] {
-		to.start = o.start
-	}
-	if o.set[sqlOptRetained] {
-		to.retained = int64(o.retained)
-	}
-	if o.set[sqlOptPITR] {
-		to.pitr = o.pitr
-	}
-	if o.set[sqlOptLogDays] {
-		to.logDays = int64(o.logDays)
-	}
-	if o.set[sqlOptProtect] {
-		to.protect = o.protect
-	}
-	if !to.backup {
-		for _, opt := range []string{sqlOptStart, sqlOptRetained} {
-			if o.set[opt] {
-				return to, nil, app.UsageErrf("--%s sets the automated backups, which Cloud SQL instance %s has off: pass --backup too", opt, name)
-			}
-		}
-		if to.pitr {
-			if o.set[sqlOptPITR] {
-				return to, nil, app.UsageErrf("--point-in-time-recovery needs the automated backups, which Cloud SQL instance %s has off: pass --backup too", name)
-			}
-			// It recovers from a backup and the logs written since.
-			to.pitr = false
-			notes = append(notes, fmt.Sprintf("point-in-time recovery of Cloud SQL instance %s goes off with the automated backups: it recovers from a backup and the logs since", name))
+	for _, f := range []struct {
+		opt string
+		set func()
+	}{
+		{sqlOptGrow, func() { to.grow = o.grow }},
+		{sqlOptGrowLimit, func() { to.growLimit = o.growLimit }},
+		{sqlOptBackup, func() { to.backup = o.backup }},
+		{sqlOptStart, func() { to.start = o.start }},
+		{sqlOptRetained, func() { to.retained = o.retained }},
+		{sqlOptPITR, func() { to.pitr = o.pitr }},
+		{sqlOptLogDays, func() { to.logDays = o.logDays }},
+		{sqlOptKeep, func() { to.keep = o.keep }},
+		{sqlOptFinal, func() { to.final = o.final }},
+		{sqlOptFinalDays, func() { to.finalDays = o.finalDays }},
+		{sqlOptProtect, func() { to.protect = o.protect }},
+	} {
+		if o.set[f.opt] {
+			f.set()
 		}
 	}
-	if o.set[sqlOptLogDays] && !to.pitr {
-		return to, nil, app.UsageErrf("--log-retention-days sets the logs of point-in-time recovery, which Cloud SQL instance %s has off: pass --point-in-time-recovery too", name)
+	for _, opt := range []string{sqlOptGrow, sqlOptGrowLimit, sqlOptKeep, sqlOptFinal, sqlOptFinalDays} {
+		switch {
+		case !o.set[opt]:
+		case in.primary != "":
+			return to, nil, app.UsageErrf("Cloud SQL instance %s is a read replica: --%s is a setting of its primary, %s", in.name, opt, in.primary)
+		case in.enhanced && opt != sqlOptGrow && opt != sqlOptGrowLimit:
+			return to, nil, app.UsageErrf("Cloud SQL instance %s has enhanced backups: its backup plan says what is kept after a deletion, not --%s", in.name, opt)
+		}
 	}
-	plus := l.inst.Settings != nil && l.inst.Settings.Edition == sqlEnterprisePlus
-	if o.set[sqlOptLogDays] && !plus && to.logDays > 7 {
-		return to, nil, app.UsageErrf("--log-retention-days must be 1 to 7 for Cloud SQL instance %s: more needs the Enterprise Plus edition", name)
+	if !to.backup && to.pitr {
+		if o.set[sqlOptPITR] {
+			return to, nil, app.UsageErrf("--point-in-time-recovery needs the automated backups, which Cloud SQL instance %s has off: pass --backup too", in.name)
+		}
+		// It recovers from a backup and the logs written since.
+		to.pitr = false
+		notes = append(notes, fmt.Sprintf("point-in-time recovery of Cloud SQL instance %s goes off with the automated backups: it recovers from a backup and the logs since", in.name))
+	}
+	for _, opt := range sqlOptions {
+		if sw, ok := sqlSwitchOf[opt]; ok && o.set[opt] && !to.on(sw.opt) {
+			return to, nil, app.UsageErrf("--%s sets %s, which Cloud SQL instance %s has off: pass --%s too", opt, sw.sets, in.name, sw.opt)
+		}
+	}
+	if o.set[sqlOptGrowLimit] && to.growLimit != 0 && to.growLimit < in.diskGB {
+		return to, nil, app.UsageErrf("--disk-auto-resize-limit %d is less than the %dGB the disk of Cloud SQL instance %s has: the limit is that size or more", to.growLimit, in.diskGB, in.name)
+	}
+	if o.set[sqlOptLogDays] && !in.plus && to.logDays > 7 {
+		return to, nil, app.UsageErrf("--log-retention-days must be 1 to 7 for Cloud SQL instance %s: more needs the Enterprise Plus edition", in.name)
 	}
 	// Point-in-time recovery needs a backup older than its oldest log.
 	if to.pitr && to.retained > 0 && to.logDays > 0 && (o.set[sqlOptRetained] || o.set[sqlOptLogDays] || o.set[sqlOptPITR]) {
 		switch {
-		case plus && to.retained <= to.logDays:
+		case in.plus && to.retained <= to.logDays:
 			return to, nil, app.UsageErrf("Cloud SQL instance %s would keep %d backups and %d days of logs: point-in-time recovery needs more backups than days of logs on the Enterprise Plus edition",
-				name, to.retained, to.logDays)
-		case !plus && to.retained < to.logDays:
+				in.name, to.retained, to.logDays)
+		case !in.plus && to.retained < to.logDays:
 			return to, nil, app.UsageErrf("Cloud SQL instance %s would keep %d backups and %d days of logs: point-in-time recovery needs at least as many backups as days of logs",
-				name, to.retained, to.logDays)
+				in.name, to.retained, to.logDays)
 		}
 	}
 	return to, notes, nil
 }
 
 // ask chooses the setting to change, and its value, on a terminal.
-func (o *sqlUpdateOptions) ask(rt *app.Runtime, l *locatedSQL, cur sqlProtection) error {
+func (o *sqlSettingOptions) ask(rt *app.Runtime, l *locatedSQL, cur sqlConfig) error {
 	const restarts = " (a change restarts the instance)"
 	var opts []prompt.Option
 	for _, opt := range sqlOptions {
-		label := sqlOptionTitle[opt] + ": " + cur.value(opt)
-		label = strings.ToUpper(label[:1]) + label[1:]
+		label := upperFirst(sqlOptionTitle[opt]) + ": " + cur.value(opt)
 		if opt == sqlOptPITR {
 			label += restarts
 		}
@@ -329,18 +441,22 @@ func (o *sqlUpdateOptions) ask(rt *app.Runtime, l *locatedSQL, cur sqlProtection
 		return err
 	}
 	o.set[opt] = true
-	title := strings.ToUpper(sqlOptionTitle[opt][:1]) + sqlOptionTitle[opt][1:] + " of " + l.name()
-	number := func(arg string, into *int, max int) error {
-		v, err := rt.AskInput(arg, title, "", func(s string) error {
-			if n, err := strconv.Atoi(strings.TrimSpace(s)); err != nil || n < 1 || n > max {
-				return fmt.Errorf("a number from 1 to %d", max)
+	title := upperFirst(sqlOptionTitle[opt]) + " of " + l.name()
+	number := func(title string, into *int64, min, max int64) error {
+		v, err := rt.AskInput("--"+opt, title, "", func(s string) error {
+			n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+			switch {
+			case max > 0 && (err != nil || n < min || n > max):
+				return fmt.Errorf("a number from %d to %d", min, max)
+			case max == 0 && (err != nil || n != 0 && n < min):
+				return fmt.Errorf("a number of GB of %d or more, or 0 for no limit", min)
 			}
 			return nil
 		})
 		if err != nil {
 			return err
 		}
-		*into, _ = strconv.Atoi(strings.TrimSpace(v))
+		*into, _ = strconv.ParseInt(strings.TrimSpace(v), 10, 64)
 		return nil
 	}
 	onOff := func(cur bool, into *bool) error {
@@ -352,16 +468,26 @@ func (o *sqlUpdateOptions) ask(rt *app.Runtime, l *locatedSQL, cur sqlProtection
 		return nil
 	}
 	switch opt {
+	case sqlOptGrow:
+		return onOff(cur.grow, &o.grow)
+	case sqlOptGrowLimit:
+		return number(title+", in GB (0 is no limit)", &o.growLimit, max(sqlMinDiskGB, l.view().DiskSizeGB), 0)
 	case sqlOptBackup:
 		return onOff(cur.backup, &o.backup)
 	case sqlOptPITR:
 		return onOff(cur.pitr, &o.pitr)
+	case sqlOptKeep:
+		return onOff(cur.keep, &o.keep)
+	case sqlOptFinal:
+		return onOff(cur.final, &o.final)
 	case sqlOptProtect:
 		return onOff(cur.protect, &o.protect)
 	case sqlOptRetained:
-		return number("--retained-backups", &o.retained, 365)
+		return number(title, &o.retained, 1, 365)
 	case sqlOptLogDays:
-		return number("--log-retention-days", &o.logDays, 35)
+		return number(title, &o.logDays, 1, 35)
+	case sqlOptFinalDays:
+		return number(title, &o.finalDays, 1, 365)
 	}
 	v, err := rt.AskInput("--backup-start-time", title+", HH:MM in UTC", cur.start, func(s string) error {
 		if !sqlStartTimeRE.MatchString(strings.TrimSpace(s)) {
@@ -376,11 +502,21 @@ func (o *sqlUpdateOptions) ask(rt *app.Runtime, l *locatedSQL, cur sqlProtection
 	return nil
 }
 
+// upperFirst writes a sentence or a title: its first letter upper case.
+func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+
 // sqlSettingsPatch is the patch that brings the settings from from to to:
 // only what differs. MySQL recovers to a point in time from its binary
 // log; the other engines name the setting.
-func sqlSettingsPatch(databaseVersion string, from, to sqlProtection) *sqladmin.Settings {
+func sqlSettingsPatch(databaseVersion string, from, to sqlConfig) *sqladmin.Settings {
 	s := &sqladmin.Settings{}
+	if from.differs(to, sqlOptGrow) {
+		s.StorageAutoResize = &to.grow
+	}
+	if from.differs(to, sqlOptGrowLimit) {
+		s.StorageAutoResizeLimit = to.growLimit
+		s.ForceSendFields = append(s.ForceSendFields, "StorageAutoResizeLimit")
+	}
 	bc := &sqladmin.BackupConfiguration{}
 	if from.differs(to, sqlOptBackup) {
 		bc.Enabled = to.backup
@@ -407,6 +543,16 @@ func sqlSettingsPatch(databaseVersion string, from, to sqlProtection) *sqladmin.
 	if len(bc.ForceSendFields) > 0 || bc.StartTime != "" || bc.BackupRetentionSettings != nil || bc.TransactionLogRetentionDays != 0 {
 		s.BackupConfiguration = bc
 	}
+	if from.differs(to, sqlOptKeep) {
+		s.RetainBackupsOnDelete = to.keep
+		s.ForceSendFields = append(s.ForceSendFields, "RetainBackupsOnDelete")
+	}
+	if from.differs(to, sqlOptFinal) || from.differs(to, sqlOptFinalDays) {
+		s.FinalBackupConfig = &sqladmin.FinalBackupConfig{Enabled: to.final, ForceSendFields: []string{"Enabled"}}
+		if to.final {
+			s.FinalBackupConfig.RetentionDays = to.finalDays
+		}
+	}
 	if from.differs(to, sqlOptProtect) {
 		s.DeletionProtectionEnabled = to.protect
 		s.ForceSendFields = append(s.ForceSendFields, "DeletionProtectionEnabled")
@@ -415,30 +561,27 @@ func sqlSettingsPatch(databaseVersion string, from, to sqlProtection) *sqladmin.
 }
 
 func sqlInstanceUpdateCmd(rt *app.Runtime) *cobra.Command {
-	o := &sqlUpdateOptions{}
+	o := &sqlSettingOptions{}
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
 		Use:   "update <instance>",
-		Short: "Change the backups and the deletion protection of a Cloud SQL instance",
+		Short: "Change the backups, disk growth and protection of an instance",
 		Long: help(docSQLUpdate,
-			`Change how a Cloud SQL instance is protected: the daily automated
-backup, point-in-time recovery and deletion protection. Only what the
-flags name changes.`,
+			`Change how a Cloud SQL instance is protected: its backups, what is left
+of them once it is deleted, how large its disk may grow, and deletion
+protection. Only what the flags name changes.`,
 			`A restart:
   Switching point-in-time recovery on or off, or the automated backups
   off, restarts the instance: its connections are closed. Switching
   point-in-time recovery off also deletes the logs kept so far.`,
 			`What belongs together:
-  - Point-in-time recovery needs the automated backups: it goes off
-    with them.
-  - It needs at least as many backups kept as days of logs (more, on
-    Enterprise Plus).`,
+  - Point-in-time recovery needs the automated backups, and at least as
+    many of them as days of logs (more, on Enterprise Plus).
+  - A disk that reached its limit grows no further.`,
 			sqlArgHelp,
-			`On a terminal:
-  Without a flag, you choose the setting, then its value. You confirm
-  the change.`,
-			`In scripts:
-  A flag that changes a setting is required (exit code 2), and --yes.`),
+			`On a terminal, without a flag, you choose the setting, then its value.
+You confirm the change. In scripts a flag that changes a setting is
+required (exit code 2 without one), and --yes.`),
 		Example: `  # back up every day from 18:00 UTC and keep 14 backups
   polyctl gcp sql instance update db-1 --backup --backup-start-time 18:00 \
     --retained-backups 14
@@ -446,18 +589,18 @@ flags name changes.`,
   # recover to any moment of the logs; this restarts the instance
   polyctl gcp sql instance update db-1 --point-in-time-recovery --yes
 
-  polyctl gcp sql instance update db-1 --deletion-protection --yes`,
+  # let the disk grow to 500GB and no further
+  polyctl gcp sql instance update db-1 --disk-auto-resize-limit 500
+
+  # keep the backups after a deletion, and take a last one, for 90 days
+  polyctl gcp sql instance update db-1 --keep-backups-on-delete \
+    --final-backup --final-backup-retention-days 90`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			o.set = map[string]bool{}
-			for _, n := range sqlOptions {
-				if cmd.Flags().Changed(n) {
-					o.set[n] = true
-				}
-			}
+			o.given(cmd.Flags())
 			if len(o.set) == 0 && !rt.Interactive() {
-				return app.UsageErrf("nothing to update: pass --backup, --backup-start-time, --retained-backups, --point-in-time-recovery, --log-retention-days or --deletion-protection (=false switches one off)")
+				return app.UsageErrf("nothing to update: pass a flag that changes a setting (--%s); =false switches one off", strings.Join(sqlOptions, ", --"))
 			}
 			if err := o.check(); err != nil {
 				return err
@@ -470,7 +613,7 @@ flags name changes.`,
 			if err != nil {
 				return err
 			}
-			from := sqlProtectionOf(l.view())
+			from := sqlConfigOf(l.view())
 			if len(o.set) == 0 {
 				if err := o.ask(rt, l, from); err != nil {
 					return err
@@ -479,30 +622,21 @@ flags name changes.`,
 					return err
 				}
 			}
-			to, notes, err := o.apply(l, from)
+			to, notes, err := o.apply(l.subject(), from)
 			if err != nil {
 				return err
 			}
 			return runSQLUpdate(ctx, rt, l, o, from, to, notes, wait, timeout)
 		},
 	}
-	f := cmd.Flags()
-	f.BoolVar(&o.backup, sqlOptBackup, false, "back the instance up every day; --backup=false switches the automated backups off")
-	f.StringVar(&o.start, sqlOptStart, "", "start of the 4-hour window the daily backup begins in, in UTC, such as 18:00")
-	f.IntVar(&o.retained, sqlOptRetained, 0, "how many automated backups to keep, 1 to 365")
-	f.BoolVar(&o.pitr, sqlOptPITR, false, "recover to any moment of the logs kept; a change restarts the instance")
-	f.IntVar(&o.logDays, sqlOptLogDays, 0, "days of logs kept for point-in-time recovery, 1 to 7 (35 on Enterprise Plus)")
-	f.BoolVar(&o.protect, sqlOptProtect, false, "refuse to delete the instance; --deletion-protection=false switches it off")
-	app.FlagValue(f, sqlOptStart, "HH:MM")
-	app.FlagValue(f, sqlOptRetained, "count")
-	app.FlagValue(f, sqlOptLogDays, "days")
+	o.addFlags(cmd.Flags())
 	app.AddWaitFlags(cmd, &wf, true, sqlWaitTimeout)
 	return cmd
 }
 
 // runSQLUpdate reports what changes between from and to, confirms and
 // applies it.
-func runSQLUpdate(ctx context.Context, rt *app.Runtime, l *locatedSQL, o *sqlUpdateOptions, from, to sqlProtection, notes []string, wait bool, timeout time.Duration) error {
+func runSQLUpdate(ctx context.Context, rt *app.Runtime, l *locatedSQL, o *sqlSettingOptions, from, to sqlConfig, notes []string, wait bool, timeout time.Duration) error {
 	name := l.name()
 	var plan platform.Plan
 	var changed []string
