@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"google.golang.org/api/redis/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -55,7 +57,7 @@ func TestRedisInstanceList(t *testing.T) {
 		ha.Persistence != (redisPersistence{Enabled: true, Mode: "RDB", EveryHours: 6, NextSnapshotTime: "2026-01-01T06:00:00Z"}) {
 		t.Errorf("sessions = %+v", ha)
 	}
-	if cluster.Kind != redisCluster || !cluster.HighAvailability || cluster.Shards != 3 || !slices.Equal(cluster.PrivateIPs, []string{"10.0.0.20", "10.0.0.21"}) ||
+	if cluster.Kind != redisCluster || !cluster.HighAvailability || cluster.Shards != 3 || !slices.Equal(cluster.PrivateIPs, []string{"10.0.0.20"}) || !slices.Equal(cluster.DataIPs, []string{"10.0.0.21"}) ||
 		cluster.Persistence.Mode != "AOF" || cluster.Port != 6379 || cluster.MemoryGB != 39 || cluster.AuthEnabled || cluster.DeletionProtection == nil || !*cluster.DeletionProtection ||
 		cluster.Backup == nil || *cluster.Backup != (redisBackup{Enabled: true, StartTime: "03:00", RetentionDays: 14}) {
 		t.Errorf("shards = %+v", cluster)
@@ -84,7 +86,7 @@ func TestRedisInstanceListTable(t *testing.T) {
 	if err := h.run("redis", "instance", "list"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"PRIVATE_IP", "10.0.0.20,10.0.0.21", "RDB every 6h", "AOF", "off", "39GB"} {
+	for _, want := range []string{"PRIVATE_IP", "10.0.0.20 ", "RDB every 6h", "AOF", "off", "39GB"} {
 		if !strings.Contains(h.stdout.String(), want) {
 			t.Errorf("table lacks %q:\n%s", want, h.stdout.String())
 		}
@@ -116,6 +118,14 @@ func TestRedisInstanceListPartly(t *testing.T) {
 	}
 	if s := h.stderr.String(); !strings.Contains(s, "could not be read: asia-east2, clusters (") {
 		t.Errorf("stderr = %s", s)
+	}
+	// One that is found is shown; one that is not may be a cluster, or in
+	// that region: this is no "there is none".
+	if err := h.run("redis", "instance", "get", "cache-1"); err != nil {
+		t.Errorf("get cache-1 = %v", err)
+	}
+	if err := h.run("redis", "instance", "get", "shards"); !errors.Is(err, platform.ErrUnanswered) || !strings.Contains(err.Error(), "cannot tell where Redis instance \"shards\" is: asia-east2, clusters (") {
+		t.Errorf("get shards = %v", err)
 	}
 }
 
@@ -156,7 +166,7 @@ func TestRedisInstanceGet(t *testing.T) {
 	for name, wants := range map[string][]string{
 		"cache-1":  {"no: a single node", "10.0.0.8, port 6379", "REDIS_7_2", "BASIC", "us-central1-a"},
 		"sessions": {"yes: 2 replicas", "europe-west1-b, europe-west1-c, europe-west1-d", "RDB: a snapshot every 6 hours, the next one at 2026-01-01T06:00:00Z", "10.0.0.13"},
-		"shards":   {"yes: 1 replica for each shard", "us-central1-a, us-central1-b, us-central1-f", "AOF: every write is logged, and the log synced every second", "on: daily at 03:00 UTC, kept 14 days", "REDIS_HIGHMEM_MEDIUM"},
+		"shards":   {"yes: 1 replica for each shard", "us-central1-a, us-central1-b, us-central1-f", "AOF: every write is logged, and the log synced every second", "10.0.0.21 (for the cluster", "on: daily at 03:00 UTC, kept 14 days", "REDIS_HIGHMEM_MEDIUM"},
 	} {
 		if err := h.run("redis", "instance", "get", name); err != nil {
 			t.Fatal(err)

@@ -178,6 +178,9 @@ func redisDetailGrid(v redisView) output.Grid {
 	if v.ReadIP != "" {
 		kv = append(kv, "read ip", v.ReadIP)
 	}
+	if len(v.DataIPs) > 0 {
+		kv = append(kv, "data endpoint", strings.Join(v.DataIPs, ", ")+" (for the cluster to send clients to, not to connect to)")
+	}
 	kv = append(kv, "network", dash(v.Network), "memory", memoryGB(v.MemoryGB), "high availability", ha, "persistence", v.Persistence.said())
 	if b := v.Backup; b != nil {
 		said := "off"

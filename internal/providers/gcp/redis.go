@@ -78,9 +78,12 @@ type redisView struct {
 	Version string `json:"version" yaml:"version"`
 	Tier    string `json:"tier" yaml:"tier"`
 	State   string `json:"state" yaml:"state"`
-	// PrivateIPs are the addresses clients connect to, at Port. ReadIP is
+	// PrivateIPs are the addresses clients connect to, at Port: the
+	// discovery endpoint of a cluster. DataIPs are its data endpoints, which
+	// clients are sent to and do not connect to by themselves. ReadIP is
 	// the address of the replicas of an instance that serves reads there.
 	PrivateIPs []string `json:"private_ips" yaml:"private_ips"`
+	DataIPs    []string `json:"data_ips,omitempty" yaml:"data_ips,omitempty"`
 	Port       int64    `json:"port" yaml:"port"`
 	ReadIP     string   `json:"read_ip,omitempty" yaml:"read_ip,omitempty"`
 	Network    string   `json:"network" yaml:"network"`
@@ -179,29 +182,29 @@ func redisFromCluster(in *redis.Cluster) redisView {
 			v.Zones = zonesOf(append([]string{v.Zone}, z.Zones...)...)
 		}
 	}
-	add := func(ip string, port int64, network string) {
-		if ip != "" && !slices.Contains(v.PrivateIPs, ip) {
-			v.PrivateIPs = append(v.PrivateIPs, ip)
+	for _, e := range in.DiscoveryEndpoints {
+		if e == nil {
+			continue
+		}
+		if e.Address != "" && !slices.Contains(v.PrivateIPs, e.Address) {
+			v.PrivateIPs = append(v.PrivateIPs, e.Address)
 		}
 		if v.Port == 0 {
-			v.Port = port
+			v.Port = e.Port
 		}
-		if v.Network == "" {
-			v.Network = lastSegment(network)
-		}
-	}
-	for _, e := range in.DiscoveryEndpoints {
-		if e != nil {
-			network := ""
-			if e.PscConfig != nil {
-				network = e.PscConfig.Network
-			}
-			add(e.Address, e.Port, network)
+		if v.Network == "" && e.PscConfig != nil {
+			v.Network = lastSegment(e.PscConfig.Network)
 		}
 	}
 	for _, e := range in.PscConnections {
-		if e != nil {
-			add(e.Address, e.Port, e.Network)
+		if e == nil {
+			continue
+		}
+		if e.Address != "" && !slices.Contains(v.PrivateIPs, e.Address) && !slices.Contains(v.DataIPs, e.Address) {
+			v.DataIPs = append(v.DataIPs, e.Address)
+		}
+		if v.Network == "" {
+			v.Network = lastSegment(e.Network)
 		}
 	}
 	if p := in.PersistenceConfig; p != nil && p.Mode != "" && p.Mode != redisPersistOff && p.Mode != "PERSISTENCE_MODE_UNSPECIFIED" {
@@ -358,14 +361,17 @@ var redisNameRE = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // redisNamed finds the Redis servers called name (every one for "") in
 // every enabled project of every selected GCP account, in region or in
 // every region. searched names the scopes read. A scope that cannot be
-// read is a warning, as for the other lookups (misses).
+// read, or a region or the clusters of one, is a warning; when none of the
+// others holds the server, the lookup cannot tell where it is.
 func redisNamed(ctx context.Context, rt *app.Runtime, name, region string) ([]locatedRedis, []string, error) {
+	var gaps unreached
 	hits, searched, missed, err := walkScopes(ctx, rt, "Redis instances", func(ctx context.Context, c *client, sc scope) ([]locatedRedis, error) {
 		rows, unreachable, err := c.listRedis(ctx, region)
 		if err != nil {
 			return nil, err
 		}
 		warnUnread(rt, sc, unreachable)
+		gaps.keep(sc, unreachable)
 		var out []locatedRedis
 		for _, v := range rows {
 			if name == "" || v.Name == name {
@@ -379,6 +385,9 @@ func redisNamed(ctx context.Context, rt *app.Runtime, name, region string) ([]lo
 		return nil, nil, err
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return redisLess(hits[i].view, hits[j].view) })
+	if missed == nil {
+		missed = gaps.err()
+	}
 	if len(hits) == 0 && missed != nil {
 		if name == "" {
 			return nil, nil, fmt.Errorf("cannot list every Redis instance: %w", missed)
