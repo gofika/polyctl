@@ -1,0 +1,208 @@
+package gcp
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt"
+)
+
+// The tiers of Cloud SQL: what the name of one says, and the tier that has
+// a size written as 4H16G.
+
+// sqlTier is what the name of a tier says: the edition it belongs to, its
+// size, and whether its disk is a Hyperdisk Balanced.
+type sqlTier struct {
+	id, edition string
+	// cores is 0 for a tier that shares a vCPU, gb 0 for a size polyctl does
+	// not know.
+	cores     int
+	gb        float64
+	hyperdisk bool
+}
+
+// size writes the size of a tier, "4 vCPUs, 16GB": "" when its name says
+// none.
+func (t sqlTier) size() string {
+	switch {
+	case t.cores == 0 && t.gb == 0:
+		return ""
+	case t.cores == 0:
+		return "shared vCPU, " + memoryGB(t.gb)
+	case t.gb == 0:
+		return output.Count(t.cores, "vCPU", "vCPUs")
+	}
+	return output.Count(t.cores, "vCPU", "vCPUs") + ", " + memoryGB(t.gb)
+}
+
+// words is the size of a tier, its name when that says none.
+func (t sqlTier) words() string { return cmp.Or(t.size(), t.id) }
+
+// String writes a tier with its size: "db-custom-4-16384 (4 vCPUs, 16GB)".
+func (t sqlTier) String() string {
+	if t.size() == "" {
+		return t.id
+	}
+	return t.id + " (" + t.size() + ")"
+}
+
+// The starts of the names of the tiers of some machines. The C4D ones have
+// no data cache.
+const (
+	sqlN4Tier  = "db-custom-N4-"
+	sqlC4DTier = "db-perf-optimized-C4D-"
+)
+
+var (
+	sqlCustomTierRE = regexp.MustCompile(`^db-custom-(N4-)?(\d+)-(\d+)$`)
+	// sqlN1TierRE are the tiers of before the custom ones, which instances
+	// still have.
+	sqlN1TierRE = regexp.MustCompile(`^db-n1-(standard|highmem)-(\d+)$`)
+)
+
+// sqlFamily are the fixed sizes of one kind of machine of Enterprise Plus:
+// tiers named prefix<vCPUs>.
+type sqlFamily struct {
+	prefix    string
+	hyperdisk bool
+	// memoryGB is the memory of the sizes by their vCPUs.
+	memoryGB map[int]int
+}
+
+// sqlFamilies are the machines of Enterprise Plus, as the Cloud SQL Admin
+// API lists them. A new instance gets one of the first unless it is named.
+var sqlFamilies = []sqlFamily{
+	{prefix: "db-perf-optimized-N-", memoryGB: map[int]int{2: 16, 4: 32, 8: 64, 16: 128, 32: 256, 48: 384, 64: 512, 80: 640, 96: 768, 128: 864}},
+	{prefix: "db-memory-optimized-N-", memoryGB: map[int]int{4: 128, 8: 256, 16: 512}},
+	{prefix: "db-c4a-highmem-", hyperdisk: true, memoryGB: map[int]int{2: 16, 4: 32, 8: 64, 16: 128, 32: 256, 48: 384, 64: 512, 72: 576}},
+	{prefix: "db-perf-optimized-C4-", hyperdisk: true, memoryGB: map[int]int{2: 15, 4: 31, 8: 62}},
+	{prefix: sqlC4DTier, hyperdisk: true, memoryGB: map[int]int{2: 15, 4: 31, 8: 63, 16: 126, 32: 252, 48: 378, 64: 504, 96: 756, 192: 1512}},
+}
+
+// tiers are the names of the sizes of a family, the smallest first.
+func (f sqlFamily) tiers() (ids []string) {
+	for _, n := range slices.Sorted(maps.Keys(f.memoryGB)) {
+		ids = append(ids, f.prefix+strconv.Itoa(n))
+	}
+	return ids
+}
+
+// sizes are the sizes of a family as people write them: "2H16G, 4H32G".
+func (f sqlFamily) sizes() string {
+	var out []string
+	for _, n := range slices.Sorted(maps.Keys(f.memoryGB)) {
+		out = append(out, fmt.Sprintf("%dH%dG", n, f.memoryGB[n]))
+	}
+	return strings.Join(out, ", ")
+}
+
+// sqlFamilyOf finds the family of a tier and its vCPUs.
+func sqlFamilyOf(id string) (f sqlFamily, vcpus int, ok bool) {
+	for _, f := range sqlFamilies {
+		if rest, found := strings.CutPrefix(id, f.prefix); found {
+			if n, err := strconv.Atoi(rest); err == nil && n > 0 {
+				return f, n, true
+			}
+		}
+	}
+	return sqlFamily{}, 0, false
+}
+
+// sqlTierOf reads the name of a tier. known is false for a tier polyctl
+// does not know: Cloud SQL then says whether it exists.
+func sqlTierOf(id string) (t sqlTier, known bool) {
+	if i := slices.Index(sqlSharedCoreTiers, id); i >= 0 {
+		return sqlTier{id: id, edition: sqlEnterprise, gb: []float64{0.6, 1.7}[i]}, true
+	}
+	if m := sqlCustomTierRE.FindStringSubmatch(id); m != nil {
+		cores, _ := strconv.Atoi(m[2])
+		mib, _ := strconv.ParseFloat(m[3], 64)
+		return sqlTier{id: id, edition: sqlEnterprise, cores: cores, gb: mib / 1024, hyperdisk: m[1] != ""}, true
+	}
+	if m := sqlN1TierRE.FindStringSubmatch(id); m != nil {
+		cores, _ := strconv.Atoi(m[2])
+		return sqlTier{id: id, edition: sqlEnterprise, cores: cores, gb: float64(cores) * map[string]float64{"standard": 3.75, "highmem": 6.5}[m[1]]}, true
+	}
+	if f, cores, ok := sqlFamilyOf(id); ok {
+		return sqlTier{id: id, edition: sqlEnterprisePlus, cores: cores, gb: float64(f.memoryGB[cores]), hyperdisk: f.hyperdisk}, true
+	}
+	return sqlTier{id: id}, false
+}
+
+// sqlTierForSize is the tier of an edition with a size written as 4H16G: a
+// custom one of Enterprise, one of the fixed sizes of Enterprise Plus. like
+// is the tier the instance has ("" for a new one): it stays on machines of
+// its kind, or on others that take its disk. arg names the size in messages.
+func sqlTierForSize(arg string, size platform.TypeShorthand, edition, like string) (string, error) {
+	mib := size.MemoryMiB()
+	if edition == sqlEnterprisePlus {
+		return sqlFixedTierForSize(arg, size.Text, size.Cores, mib, like)
+	}
+	perCPU := float64(mib) / 1024 / float64(size.Cores)
+	if strings.HasPrefix(like, sqlN4Tier) {
+		switch {
+		case size.Cores > 80 || size.Cores%2 != 0:
+			return "", app.UsageErrf("%s %s: the N4 machines have an even number of vCPUs up to 80", arg, size.Text)
+		case perCPU < 2 || perCPU > 8:
+			return "", app.UsageErrf("%s %s: the N4 machines have 2 to 8GB of memory for each vCPU", arg, size.Text)
+		}
+		return fmt.Sprintf("%s%d-%d", sqlN4Tier, size.Cores, mib), nil
+	}
+	switch {
+	case size.Cores > 96 || size.Cores > 1 && size.Cores%2 != 0:
+		return "", app.UsageErrf("%s %s: the Enterprise edition has 1 vCPU, or an even number of them up to 96", arg, size.Text)
+	case perCPU < 0.9 || perCPU > 6.5 || mib < 3840:
+		return "", app.UsageErrf("%s %s: the Enterprise edition has 0.9 to 6.5GB of memory for each vCPU, and 3.75GB or more", arg, size.Text)
+	case mib%256 != 0:
+		return "", app.UsageErrf("%s %s: the memory is a multiple of 0.25GB", arg, size.Text)
+	}
+	return fmt.Sprintf("db-custom-%d-%d", size.Cores, mib), nil
+}
+
+// sqlFixedTierForSize is sqlTierForSize for Enterprise Plus: text is the
+// size as it was given.
+func sqlFixedTierForSize(arg, text string, cores, mib int, like string) (string, error) {
+	try := sqlFamilies[:1]
+	if own, _, ok := sqlFamilyOf(like); ok {
+		try = []sqlFamily{own}
+		for _, f := range sqlFamilies {
+			if f.prefix != own.prefix && f.hyperdisk == own.hyperdisk {
+				try = append(try, f)
+			}
+		}
+	}
+	for _, f := range try {
+		if gb := f.memoryGB[cores]; gb > 0 && gb*1024 == mib {
+			return f.prefix + strconv.Itoa(cores), nil
+		}
+	}
+	return "", app.UsageErrf("%s %s is not a size of the Enterprise Plus edition: those are %s", arg, text, try[0].sizes())
+}
+
+// sqlTierRuns reports whether a tier runs a version: SQL Server has no tier
+// with a shared vCPU.
+func sqlTierRuns(id, version string) bool {
+	return !slices.Contains(sqlSharedCoreTiers, id) || sqlEngine(version) != sqlSQLServer
+}
+
+// askSQLTier chooses one of the tiers ids on a terminal, or takes another
+// size or tier typed, which check accepts. arg names it in messages.
+func askSQLTier(rt *app.Runtime, title, arg string, ids []string, check func(string) error) (string, error) {
+	var opts []prompt.Option
+	for _, id := range ids {
+		t, _ := sqlTierOf(id)
+		opts = append(opts, prompt.Option{Label: prompt.Cells(t.size(), sqlEditionTitle[t.edition], id), Value: id})
+	}
+	return rt.Choose(app.Choice{Title: title, Arg: arg, Options: opts, Required: true, What: "tier",
+		CreateLabel: "Another size...", CreateAsks: true, Create: func() (string, error) {
+			return rt.AskInput(arg, "Size, such as 4H16G, or the exact name of a tier", "", func(s string) error { return plainUsage(check(s)) })
+		}})
+}

@@ -613,7 +613,8 @@ func sqlInstanceUpdateCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docSQLUpdate,
 			`Change how a Cloud SQL instance is protected: its backups, what is left
 of them once it is deleted, how large its disk may grow, and deletion
-protection. Only what the flags name changes.`,
+protection. Only what the flags name changes. Its vCPUs and memory are
+changed by "sql instance resize".`,
 			`A restart:
   Cloud SQL restarts the instance, which closes its connections, when
   point-in-time recovery, the backups kept after a deletion or the final

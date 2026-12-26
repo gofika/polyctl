@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -85,84 +84,6 @@ func apiWord(flag, s string, words map[string]string) (string, error) {
 	return "", app.UsageErrf("--%s %q is not one of %s", flag, s, strings.Join(known, ", "))
 }
 
-// sqlTier is what the name of a tier says: the edition it belongs to, its
-// size in words, and whether its disk is a Hyperdisk Balanced.
-type sqlTier struct {
-	id, edition, size string
-	hyperdisk         bool
-}
-
-var (
-	sqlCustomTierRE = regexp.MustCompile(`^db-custom-(N4-)?(\d+)-(\d+)$`)
-	sqlPlusTierRE   = regexp.MustCompile(`^db-(perf-optimized-(?:N|C4|C4D)|c4a-highmem)-(\d+)$`)
-)
-
-// sqlC4DTier starts the names of the tiers of the C4D machines, which have
-// no data cache.
-const sqlC4DTier = "db-perf-optimized-C4D-"
-
-// sqlPlusMemoryGB are the sizes of the Enterprise Plus tiers
-// db-perf-optimized-N-<vCPUs>, with their memory.
-var sqlPlusMemoryGB = map[int]int{2: 16, 4: 32, 8: 64, 16: 128, 32: 256, 48: 384, 64: 512, 80: 640, 96: 768, 128: 864}
-
-// sqlTierOf reads the name of a tier. known is false for a tier polyctl
-// does not know: Cloud SQL then says whether it exists.
-func sqlTierOf(id string) (t sqlTier, known bool) {
-	t = sqlTier{id: id}
-	if i := slices.Index(sqlSharedCoreTiers, id); i >= 0 {
-		t.edition, t.size = sqlEnterprise, "shared vCPU, "+[]string{"0.6GB", "1.7GB"}[i]
-		return t, true
-	}
-	if m := sqlCustomTierRE.FindStringSubmatch(id); m != nil {
-		mib, _ := strconv.ParseFloat(m[3], 64)
-		t.edition, t.hyperdisk = sqlEnterprise, m[1] != ""
-		t.size = vCPUs(m[2]) + ", " + strconv.FormatFloat(mib/1024, 'f', -1, 64) + "GB"
-		return t, true
-	}
-	if m := sqlPlusTierRE.FindStringSubmatch(id); m != nil {
-		n, _ := strconv.Atoi(m[2])
-		t.edition, t.hyperdisk, t.size = sqlEnterprisePlus, m[1] != "perf-optimized-N", vCPUs(m[2])
-		if gb := sqlPlusMemoryGB[n]; gb > 0 && !t.hyperdisk {
-			t.size += fmt.Sprintf(", %dGB", gb)
-		}
-		return t, true
-	}
-	return t, false
-}
-
-func vCPUs(n string) string {
-	if n == "1" {
-		return "1 vCPU"
-	}
-	return n + " vCPUs"
-}
-
-// sqlTierForSize is the tier of an edition with a size written as 4H16G:
-// a custom one of Enterprise, one of the fixed sizes of Enterprise Plus.
-func sqlTierForSize(size platform.TypeShorthand, edition string) (string, error) {
-	mib := size.MemoryMiB()
-	if edition == sqlEnterprisePlus {
-		if gb := sqlPlusMemoryGB[size.Cores]; gb > 0 && gb*1024 == mib {
-			return fmt.Sprintf("db-perf-optimized-N-%d", size.Cores), nil
-		}
-		var sizes []string
-		for _, n := range slices.Sorted(maps.Keys(sqlPlusMemoryGB)) {
-			sizes = append(sizes, fmt.Sprintf("%dH%dG", n, sqlPlusMemoryGB[n]))
-		}
-		return "", app.UsageErrf("--tier %s is not a size of the Enterprise Plus edition: those are %s", size.Text, strings.Join(sizes, ", "))
-	}
-	perCPU := float64(mib) / 1024 / float64(size.Cores)
-	switch {
-	case size.Cores > 96 || size.Cores > 1 && size.Cores%2 != 0:
-		return "", app.UsageErrf("--tier %s: the Enterprise edition has 1 vCPU, or an even number of them up to 96", size.Text)
-	case perCPU < 0.9 || perCPU > 6.5 || mib < 3840:
-		return "", app.UsageErrf("--tier %s: the Enterprise edition has 0.9 to 6.5GB of memory for each vCPU, and 3.75GB or more", size.Text)
-	case mib%256 != 0:
-		return "", app.UsageErrf("--tier %s: the memory is a multiple of 0.25GB", size.Text)
-	}
-	return fmt.Sprintf("db-custom-%d-%d", size.Cores, mib), nil
-}
-
 var sqlFlagRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 
 // parseSQLFlags reads the --database-flag values: <name>=<value>, or <name>
@@ -202,9 +123,6 @@ type sqlCreateOptions struct {
 	flagSpecs              []string
 	flags                  []*sqladmin.DatabaseFlags
 	password               app.PasswordFlags
-
-	// size is the tier in words, "" for one polyctl does not know.
-	size string
 }
 
 func newSQLCreateOptions() *sqlCreateOptions {
@@ -292,7 +210,7 @@ func (o *sqlCreateOptions) parseTier() error {
 	}
 	if short {
 		o.edition = cmp.Or(o.edition, sqlEnterprise)
-		if o.tier, err = sqlTierForSize(size, o.edition); err != nil {
+		if o.tier, err = sqlTierForSize("--tier", size, o.edition, ""); err != nil {
 			return err
 		}
 	}
@@ -308,7 +226,7 @@ func (o *sqlCreateOptions) parseTier() error {
 	case o.edition != "" && o.edition != t.edition:
 		return app.UsageErrf("tier %s is of the edition %s, not of --edition %s", o.tier, sqlEditionFlag[t.edition], sqlEditionFlag[o.edition])
 	}
-	o.edition, o.size = t.edition, t.size
+	o.edition = t.edition
 	switch {
 	case t.hyperdisk && o.diskType != "" && o.diskType != sqlHyperdisk:
 		return app.UsageErrf("tier %s has disks of the type hyperdisk-balanced only", o.tier)
@@ -418,25 +336,15 @@ var sqlTiersOffered = []string{"db-f1-micro", "db-g1-small", "db-custom-1-3840",
 	"db-perf-optimized-N-2", "db-perf-optimized-N-4", "db-perf-optimized-N-8", "db-perf-optimized-N-16"}
 
 func (o *sqlCreateOptions) askTier(rt *app.Runtime) (string, error) {
-	var opts []prompt.Option
-	for _, id := range sqlTiersOffered {
+	ids := slices.DeleteFunc(slices.Clone(sqlTiersOffered), func(id string) bool {
 		t, _ := sqlTierOf(id)
-		switch {
-		case o.edition != "" && t.edition != o.edition, t.edition == sqlEnterprisePlus && !sqlHasPlus(o.version),
-			// SQL Server has no tier with a shared vCPU.
-			slices.Contains(sqlSharedCoreTiers, id) && sqlEngine(o.version) == sqlSQLServer:
-			continue
-		}
-		opts = append(opts, prompt.Option{Label: prompt.Cells(t.size, sqlEditionTitle[t.edition], id), Value: id})
-	}
-	return rt.Choose(app.Choice{Title: "vCPUs and memory", Arg: "--tier", Options: opts, Required: true, What: "tier",
-		CreateLabel: "Another size...", CreateAsks: true, Create: func() (string, error) {
-			return rt.AskInput("--tier", "Size, such as 4H16G, or the exact name of a tier", "", func(s string) error {
-				try := *o
-				try.tier = s
-				return plainUsage(try.parseTier())
-			})
-		}})
+		return o.edition != "" && t.edition != o.edition || t.edition == sqlEnterprisePlus && !sqlHasPlus(o.version) || !sqlTierRuns(id, o.version)
+	})
+	return askSQLTier(rt, "vCPUs and memory", "--tier", ids, func(s string) error {
+		try := *o
+		try.tier = s
+		return try.parseTier()
+	})
 }
 
 // findNetwork sets the network of the private address, as the path the API
@@ -546,11 +454,8 @@ func (o *sqlCreateOptions) body(name string, to sqlConfig, password string) *sql
 // say writes the instance to be created, as the question about it shows it.
 func (o *sqlCreateOptions) say(rt *app.Runtime, to sqlConfig) {
 	rt.Infof("  version     %s, %s edition", o.version, sqlEditionTitle[o.edition])
-	size := o.tier
-	if o.size != "" {
-		size += " (" + o.size + ")"
-	}
-	rt.Infof("  tier        %s", size)
+	t, _ := sqlTierOf(o.tier)
+	rt.Infof("  tier        %s", t)
 	place := o.region
 	if o.zone != "" {
 		place = o.zone

@@ -41,6 +41,7 @@ passwords, backups, and the size of the disk.`,
   polyctl gcp sql instance list               list the instances
   polyctl gcp sql instance create <name>      create one
   polyctl gcp sql instance update <instance>  change its protection
+  polyctl gcp sql instance resize <instance>  change its vCPUs and memory
   polyctl gcp sql backup create <instance>    take a backup now
   polyctl gcp sql instance restore <instance> restore into a new one
   polyctl gcp sql database list <instance>    list its databases
@@ -51,18 +52,19 @@ the Cloud SQL Admin API is enabled.`),
 	}
 	instance := &cobra.Command{
 		Use:   "instance",
-		Short: "Create, show, protect, stop, restore and delete instances",
+		Short: "Create, show, protect, resize, restore and delete instances",
 		Long: help(docSQL,
 			`List and show Cloud SQL instances: where each one is, its addresses, and
 how it is protected (backups, point-in-time recovery, high availability,
-deletion protection). create makes a new one, update changes the
-protection and how far the disk may grow.`,
+deletion protection). create makes a new one.`,
+			`update changes the protection and how far the disk may grow, and resize
+the vCPUs and the memory.`,
 			`stop and start keep an instance without paying for its CPUs and memory.
 restore makes a new instance of a backup or of one moment, and delete
 removes one with its data.`,
 			sqlSecretsHelp),
 	}
-	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt), sqlInstanceCreateCmd(rt), sqlInstanceUpdateCmd(rt), sqlInstanceStopCmd(rt), sqlInstanceStartCmd(rt),
+	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt), sqlInstanceCreateCmd(rt), sqlInstanceUpdateCmd(rt), sqlInstanceResizeCmd(rt), sqlInstanceStopCmd(rt), sqlInstanceStartCmd(rt),
 		sqlInstanceRestoreCmd(rt), sqlInstanceDeleteCmd(rt))
 	backup := &cobra.Command{
 		Use:   "backup",
@@ -303,7 +305,8 @@ func sqlInstanceDetailGrid(v sqlInstanceView) output.Grid {
 	if v.Replica {
 		kind = "read replica of " + orNone(v.Primary)
 	}
-	g := output.KV("name", v.Name, "project", v.Project, "region", v.Region, "zone", zone, "version", v.DatabaseVersion, "edition", dash(v.Edition), "tier", v.Tier,
+	tier, _ := sqlTierOf(v.Tier)
+	g := output.KV("name", v.Name, "project", v.Project, "region", v.Region, "zone", zone, "version", v.DatabaseVersion, "edition", dash(v.Edition), "tier", tier.String(),
 		"state", state, "kind", kind, "replicas", orNone(strings.Join(v.Replicas, ", ")),
 		"private ip", orNone(strings.Join(v.PrivateIPs, ", ")), "public ip", orNone(strings.Join(v.PublicIPs, ", ")),
 		"disk", fmt.Sprintf("%dGB %s", v.DiskSizeGB, v.DiskType), "disk auto-resize", resize, "high availability", ha, "deletion protection", switchWord(v.DeletionProtection),

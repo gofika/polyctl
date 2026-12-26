@@ -1,0 +1,259 @@
+package gcp
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/api/sqladmin/v1"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt/prompttest"
+)
+
+func TestSQLTierOf(t *testing.T) {
+	for id, want := range map[string]struct {
+		edition, words string
+		hyperdisk      bool
+	}{
+		"db-f1-micro":                {sqlEnterprise, "shared vCPU, 0.6GB", false},
+		"db-custom-1-3840":           {sqlEnterprise, "1 vCPU, 3.75GB", false},
+		"db-custom-N4-4-16384":       {sqlEnterprise, "4 vCPUs, 16GB", true},
+		"db-n1-standard-2":           {sqlEnterprise, "2 vCPUs, 7.5GB", false},
+		"db-n1-highmem-4":            {sqlEnterprise, "4 vCPUs, 26GB", false},
+		"db-perf-optimized-N-128":    {sqlEnterprisePlus, "128 vCPUs, 864GB", false},
+		"db-memory-optimized-N-8":    {sqlEnterprisePlus, "8 vCPUs, 256GB", false},
+		"db-perf-optimized-C4-4":     {sqlEnterprisePlus, "4 vCPUs, 31GB", true},
+		"db-c4a-highmem-72":          {sqlEnterprisePlus, "72 vCPUs, 576GB", true},
+		"db-perf-optimized-C4D-8":    {sqlEnterprisePlus, "8 vCPUs, 63GB", true},
+		"db-perf-optimized-N-256":    {sqlEnterprisePlus, "256 vCPUs", false},
+		"db-something-new-2":         {"", "db-something-new-2", false},
+		"db-perf-optimized-N-":       {"", "db-perf-optimized-N-", false},
+		"db-perf-optimized-C4D-lots": {"", "db-perf-optimized-C4D-lots", false},
+	} {
+		got, known := sqlTierOf(id)
+		if got.edition != want.edition || got.words() != want.words || got.hyperdisk != want.hyperdisk || known != (want.edition != "") {
+			t.Errorf("%s = %+v %q, known %v", id, got, got.words(), known)
+		}
+	}
+}
+
+// A size keeps the kind of machine the instance has, and takes another one
+// of its disk when that kind has no such size.
+func TestSQLTierForSize(t *testing.T) {
+	for _, c := range []struct{ size, edition, like, want string }{
+		{"4H16G", sqlEnterprise, "", "db-custom-4-16384"},
+		{"4H16G", sqlEnterprise, "db-n1-standard-2", "db-custom-4-16384"},
+		{"4H16G", sqlEnterprise, "db-custom-N4-2-8192", "db-custom-N4-4-16384"},
+		{"2H16G", sqlEnterprise, "db-custom-N4-2-8192", "db-custom-N4-2-16384"},
+		{"3H12G", sqlEnterprise, "db-custom-N4-2-8192", "an even number of vCPUs up to 80"},
+		{"4H4G", sqlEnterprise, "db-custom-N4-2-8192", "2 to 8GB of memory for each vCPU"},
+		{"2H16G", sqlEnterprise, "db-custom-2-8192", "0.9 to 6.5GB"},
+		{"8H64G", sqlEnterprisePlus, "", "db-perf-optimized-N-8"},
+		{"8H256G", sqlEnterprisePlus, "db-perf-optimized-N-8", "db-memory-optimized-N-8"},
+		{"8H64G", sqlEnterprisePlus, "db-memory-optimized-N-8", "db-perf-optimized-N-8"},
+		{"8H64G", sqlEnterprisePlus, "db-c4a-highmem-4", "db-c4a-highmem-8"},
+		{"8H63G", sqlEnterprisePlus, "db-perf-optimized-C4-4", "db-perf-optimized-C4D-8"},
+		{"4H31G", sqlEnterprisePlus, "db-perf-optimized-C4D-8", "db-perf-optimized-C4D-4"},
+		{"8H256G", sqlEnterprisePlus, "", "those are 2H16G, 4H32G"},
+		{"4H16G", sqlEnterprisePlus, "db-memory-optimized-N-8", "those are 4H128G, 8H256G, 16H512G"},
+	} {
+		size, _, err := platform.ParseTypeShorthand(c.size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := sqlTierForSize("<size>", size, c.edition, c.like)
+		if err != nil {
+			got = err.Error()
+			if exitClass(err) != "usage" || !strings.Contains(got, "<size> "+c.size) {
+				t.Errorf("%s of %q = %v", c.size, c.like, err)
+			}
+		}
+		if got != c.want && !strings.Contains(got, c.want) {
+			t.Errorf("%s of %q = %s", c.size, c.like, got)
+		}
+	}
+}
+
+// A preview shows both sizes and says what the restart means; the change is
+// one patch of the tier.
+func TestSQLInstanceResize(t *testing.T) {
+	h := sqlDiskHarness(t, app.Flags{})
+	h.sqlOf("db-3").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "wait_timeout", Value: "600"}}
+	const warned = "warning: this restarts Cloud SQL instance db-3: its connections are closed, and Google says that the database is away for several minutes"
+	if err := h.runDry("sql", "instance", "resize", "db-3", "4H16G"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-3/tier would_update db-custom-2-7680 (2 vCPUs, 7.5GB) -> db-custom-4-16384 (4 vCPUs, 16GB)"}) || len(h.sqlSent()) != 0 {
+		t.Errorf("dry run = %q, sent %q", got, h.sqlSent())
+	}
+	for _, want := range []string{warned, "note: these flags were set by hand and keep their values with the new memory: max_connections=500\n"} {
+		if !strings.Contains(h.stderr.String(), want) {
+			t.Errorf("dry run lacks %q:\n%s", want, h.stderr.String())
+		}
+	}
+	if err := h.run("sql", "instance", "resize", "db-3", "4H16G"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlSent()) != 0 {
+		t.Fatalf("without --yes = %v, sent %q", err, h.sqlSent())
+	}
+	h.gce.state().opPolls = 2
+	if err := h.run("sql", "instance", "resize", "db-3", "4H16G", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.sqlSent(); !slices.Equal(got, []string{`PATCH instances/db-3 {"settings":{"tier":"db-custom-4-16384"}}`}) {
+		t.Errorf("sent %q", got)
+	}
+	if out := h.stderr.String(); !strings.Contains(out, warned) || !strings.Contains(out, "its read replica db-3-replica keeps the size it has: polyctl gcp sql instance resize db-3-replica db-custom-4-16384") {
+		t.Errorf("stderr: %s", out)
+	}
+	// The size it has now, by its size or its name, changes nothing.
+	for _, size := range []string{"4H16G", "db-custom-4-16384"} {
+		if err := h.run("sql", "instance", "resize", "db-3", size); err != nil {
+			t.Fatal(err)
+		}
+		if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-3/tier unchanged db-custom-4-16384 (4 vCPUs, 16GB)"}) || len(h.sqlSent()) != 1 {
+			t.Errorf("%s again = %q, sent %q", size, got, h.sqlSent())
+		}
+	}
+	if err := h.run("sql", "instance", "resize", "db-3", "2H8G", "--yes", "--no-wait"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.stderr.String(); !strings.Contains(out, "`polyctl gcp sql operation list db-3` shows how it goes") {
+		t.Errorf("stderr: %s", out)
+	}
+	h.gce.state().opError = "no capacity"
+	if err := h.run("sql", "instance", "resize", "db-3", "8H32G", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "no capacity") {
+		t.Errorf("a failed change = %v", err)
+	}
+}
+
+func TestSQLInstanceResizeRefusals(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-ms", DatabaseVersion: "SQLSERVER_2022_WEB", Settings: &sqladmin.Settings{Edition: sqlEnterprise, Tier: "db-custom-2-7680", DataDiskType: sqlSSD}})
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-plus", Settings: &sqladmin.Settings{Edition: sqlEnterprisePlus, Tier: "db-perf-optimized-N-4", DataDiskType: sqlSSD}})
+	for _, c := range []struct {
+		args        []string
+		class, want string
+	}{
+		{[]string{"db-1"}, "usage", "<size> is required: the new size, such as 4H16G"},
+		{[]string{"db-1", "big"}, "usage", `<size> "big" is neither a size such as 4H16G nor the name of a tier`},
+		{[]string{"nope", "big"}, "usage", "neither a size"},
+		{[]string{"nope", "4H16G"}, "notfound", "nope"},
+		{[]string{"db-1", "3H12G"}, "usage", "<size> 3H12G: the Enterprise edition has 1 vCPU, or an even number"},
+		{[]string{"db-1", "db-perf-optimized-N-4"}, "usage", "is of the Enterprise Plus edition, and Cloud SQL instance db-1 has the Enterprise edition: a new size keeps the edition"},
+		{[]string{"db-plus", "4H16G"}, "usage", "is not a size of the Enterprise Plus edition: those are 2H16G, 4H32G"},
+		{[]string{"db-plus", "db-perf-optimized-C4-4"}, "usage", "has no disks of the type ssd, which Cloud SQL instance db-plus has"},
+		{[]string{"db-1", "db-custom-N4-4-16384"}, "usage", "Cloud SQL does not change the type of a disk"},
+		{[]string{"db-ms", "db-g1-small"}, "usage", "does not run SQL Server"},
+	} {
+		if err := h.run(append(append([]string{"sql", "instance", "resize"}, c.args...), "--yes")...); exitClass(err) != c.class || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q = %s %v", c.args, exitClass(err), err)
+		}
+	}
+	if sent := h.sqlSent(); len(sent) != 0 {
+		t.Errorf("sent %q", sent)
+	}
+	// A tier polyctl does not know is left to Cloud SQL.
+	if err := h.run("sql", "instance", "resize", "db-1", "db-new-4", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1/tier updated db-custom-2-7680 (2 vCPUs, 7.5GB) -> db-new-4"}) {
+		t.Errorf("report = %q", got)
+	}
+}
+
+// For how long the database is away depends on the server, on the edition
+// and on what the instance is.
+func TestSQLResizeDowntime(t *testing.T) {
+	of := func(version, edition, kind string, binlog bool) string {
+		l := &locatedSQL{c: &client{}, inst: &sqladmin.DatabaseInstance{Name: "db-1", DatabaseVersion: version, InstanceType: kind,
+			Settings: &sqladmin.Settings{Edition: edition, BackupConfiguration: &sqladmin.BackupConfiguration{BinaryLogEnabled: binlog}}}}
+		return l.resizeDowntime()
+	}
+	const primary = "CLOUD_SQL_INSTANCE"
+	for _, c := range []struct{ got, want string }{
+		{of("MYSQL_8_4", sqlEnterprise, primary, true), "several minutes"},
+		{of("MYSQL_8_4", sqlEnterprisePlus, primary, true), "less than a second"},
+		{of("MYSQL_8_4", sqlEnterprisePlus, primary, false), "several minutes"},
+		{of("MYSQL_8_4", sqlEnterprisePlus, sqlReplica, true), "several minutes"},
+		{of("POSTGRES_17", sqlEnterprise, primary, false), "less than a minute"},
+		{of("POSTGRES_17", sqlEnterprisePlus, primary, false), "less than a second"},
+		{of("POSTGRES_17", sqlEnterprisePlus, sqlReplica, false), "less than a minute"},
+		{of("SQLSERVER_2022_WEB", sqlEnterprisePlus, primary, false), "less than a minute"},
+	} {
+		if !strings.HasPrefix(c.got, c.want) {
+			t.Errorf("%q, want %q", c.got, c.want)
+		}
+	}
+}
+
+// A stopped instance is not restarted; when Cloud SQL refuses the change,
+// the error says how to start it. The replicas of PostgreSQL take the
+// connections of the primary over, and C4D has no data cache.
+func TestSQLInstanceResizeNotes(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.sqlOf("db-1").Settings.ActivationPolicy = sqlStopped
+	h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+		if r.method == "PATCH" && strings.HasSuffix(r.path, "/db-1") {
+			return &fakeErr{400, "invalidState", "The instance is not running."}
+		}
+		return nil
+	}
+	if err := h.run("sql", "instance", "resize", "db-1", "4H16G", "--yes"); err == nil || !strings.Contains(err.Error(), "`polyctl gcp sql instance start db-1` starts it") || strings.Contains(h.stderr.String(), "restarts") {
+		t.Errorf("stopped = %v\n%s", err, h.stderr.String())
+	}
+	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
+	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.stderr.String(); !strings.Contains(out, "note: its read replicas may restart too") || !strings.Contains(out, "away for less than a minute") {
+		t.Errorf("stderr: %s", out)
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "200"}}
+	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil || strings.Contains(h.stderr.String(), "may restart too") {
+		t.Errorf("with max_connections set = %v\n%s", err, h.stderr.String())
+	}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-c4", Settings: &sqladmin.Settings{Edition: sqlEnterprisePlus, Tier: "db-perf-optimized-C4-4", DataDiskType: sqlHyperdisk,
+		DataCacheConfig: &sqladmin.DataCacheConfig{DataCacheEnabled: true}}})
+	if err := h.run("sql", "instance", "resize", "db-c4", "16H126G", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	sent := h.sqlSent()
+	if got := sent[len(sent)-1]; got != `PATCH instances/db-c4 {"settings":{"dataCacheConfig":{"dataCacheEnabled":false},"tier":"db-perf-optimized-C4D-16"}}` {
+		t.Errorf("sent %s", got)
+	}
+}
+
+// A terminal lists the sizes the instance can get, without the one it has.
+func TestSQLInstanceResizeAsks(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	p := h.interactive(prompttest.Label("db-1"), prompttest.Label("Another size..."), "3H8G", "4H16G")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "instance", "resize"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	q := p.Asked[1]
+	if l := prompttest.Labels(q.Options); q.Title != "New size of db-1 (now 2 vCPUs, 7.5GB)" || !strings.Contains(l, "2 vCPUs, 8GB  Enterprise") || strings.Contains(l, "Enterprise Plus") {
+		t.Errorf("asked %q: %s", q.Title, l)
+	}
+	if !strings.Contains(h.stderr.String(), "Restart Cloud SQL instance db-1 (gcp/lab, project proj, region us-central1) to change it from 2 vCPUs, 7.5GB to 4 vCPUs, 16GB?") {
+		t.Errorf("stderr: %s", h.stderr.String())
+	}
+	if got := h.sqlSent(); !slices.Equal(got, []string{`PATCH instances/db-1 {"settings":{"tier":"db-custom-4-16384"}}`}) {
+		t.Errorf("sent %q", got)
+	}
+	// A no changes nothing and is no failure.
+	h.interactive("db-custom-8-32768")
+	h.rt.Stdin = strings.NewReader("n\n")
+	if err := h.run("sql", "instance", "resize", "db-1"); exitClass(err) != "" && !strings.Contains(err.Error(), "Cloud SQL instance db-1 keeps its size") || len(h.sqlSent()) != 1 {
+		t.Errorf("no = %v, sent %q", err, h.sqlSent())
+	}
+	// The sizes of another kind of machine.
+	for tier, want := range map[string]string{"db-custom-N4-4-16384": "db-custom-N4-2-8192", "db-c4a-highmem-4": "db-c4a-highmem-2", "db-something-new": "db-f1-micro"} {
+		l := &locatedSQL{c: &client{}, inst: &sqladmin.DatabaseInstance{Name: "db-1", DatabaseVersion: "MYSQL_8_4", Settings: &sqladmin.Settings{Tier: tier}}}
+		if ids := l.resizeTiersOffered(); ids[0] != want || slices.Contains(ids, tier) {
+			t.Errorf("sizes for %s: %q", tier, ids)
+		}
+	}
+}
