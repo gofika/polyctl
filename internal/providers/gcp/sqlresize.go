@@ -335,38 +335,50 @@ func (l *locatedSQL) sizeRuledOut(tier string) []sqlMemoryAsk {
 	return out
 }
 
+// sqlReplicaSize is what becomes of a read replica while its primary gets a
+// tier: note says it in a sentence. same is true for a replica that has the
+// tier already, unread for one that could not be read, and by says what is
+// in the way of the same tier for one that cannot get it as it is: "tier"
+// when there is no such tier for it, or the database flags it has to have
+// changed first, with "+" between them.
+type sqlReplicaSize struct {
+	note         string
+	same, unread bool
+	by           string
+}
+
 // replicaSize says what becomes of a read replica while the instance gets
 // a tier: it keeps its size, and the command that gives it the same one is
 // named, with what the replica has to have changed first. A replica that
 // cannot be read gets the command alone.
-func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, tier string) string {
+func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, tier string) sqlReplicaSize {
 	keeps := "its read replica " + replica + " keeps the size it has"
 	command := fmt.Sprintf(": polyctl gcp sql instance resize %s %s", l.refOf(replica), tier)
 	in, err := l.c.sqlInstance(ctx, replica)
 	if err != nil {
 		rt.Verbosef("note: the read replica %s could not be read: %v", replica, err)
-		return keeps + "; to change that one too" + command
+		return sqlReplicaSize{note: keeps + "; to change that one too" + command, unread: true}
 	}
 	r := &locatedSQL{c: l.c, profile: l.profile, inst: in, byProject: l.byProject}
 	if r.view().Tier == tier {
-		return "its read replica " + replica + " has that size already"
+		return sqlReplicaSize{note: "its read replica " + replica + " has that size already", same: true}
 	}
 	if _, err := r.tierNamed(tier); err != nil {
-		return keeps + ", and cannot get this one: " + plainUsage(err).Error()
+		return sqlReplicaSize{note: keeps + ", and cannot get this one: " + plainUsage(err).Error(), by: "tier"}
 	}
 	out := r.sizeRuledOut(tier)
 	if len(out) == 0 {
-		return keeps + "; to change that one too" + command
+		return sqlReplicaSize{note: keeps + "; to change that one too" + command}
 	}
-	var set []string
+	var set, names []string
 	for _, a := range out {
-		set = append(set, a.is())
+		set, names = append(set, a.is()), append(names, a.name)
 	}
 	flag, is := "flag", "is"
 	if len(set) > 1 {
 		flag, is = "flags", "are"
 	}
-	return fmt.Sprintf("%s; to change that one too, once its database %s %s %s changed or removed%s", keeps, flag, strings.Join(set, " and "), is, command)
+	return sqlReplicaSize{note: fmt.Sprintf("%s; to change that one too, once its database %s %s %s changed or removed%s", keeps, flag, strings.Join(set, " and "), is, command), by: strings.Join(names, "+")}
 }
 
 // sizeFault refuses a tier that database flags of the instance rule out,
@@ -456,10 +468,30 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// follows the memory when it is not set: with the same memory it stays.
 	follow := sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && (to.gb != from.gb || to.gb == 0) &&
 		!slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" })
+	// Each read replica keeps its size: the report has which ones have the
+	// new one already, and which cannot get it as they are.
+	var replicaNotes, same, blocked, blockedBy, unread []string
 	if len(v.Replicas) > 0 {
 		attrs["replicas"], attrs["replicas_restart"] = strings.Join(l.replicaNames(), ","), "false"
 		if follow {
 			attrs["replicas_restart"] = "possible"
+		}
+		for _, r := range l.replicaNames() {
+			s := l.replicaSize(ctx, rt, r, tier)
+			switch {
+			case s.same:
+				same = append(same, r)
+			case s.unread:
+				unread = append(unread, r)
+			case s.by != "":
+				blocked, blockedBy = append(blocked, r), append(blockedBy, r+":"+s.by)
+			}
+			replicaNotes = append(replicaNotes, s.note)
+		}
+		for key, names := range map[string][]string{"replicas_same_size": same, "replicas_blocked": blocked, "replicas_blocked_by": blockedBy, "replicas_unread": unread} {
+			if len(names) > 0 {
+				attrs[key] = strings.Join(names, ",")
+			}
 		}
 	}
 	plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: name, Desc: desc, Attrs: attrs, Apply: func(ctx context.Context) (platform.Change, error) {
@@ -508,8 +540,8 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	if len(set) > 0 {
 		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())
 	}
-	for _, r := range l.replicaNames() {
-		rt.Infof("note: %s", l.replicaSize(ctx, rt, r, tier))
+	for _, note := range replicaNotes {
+		rt.Infof("note: %s", note)
 	}
 	if follow {
 		rt.Infof("note: its read replicas may restart too: max_connections follows the memory of the primary, and they take it over")
