@@ -517,6 +517,74 @@ func TestSQLFlagListReplica(t *testing.T) {
 	}
 }
 
+// A value that holds memory is held against the memory of the instance: one
+// Cloud SQL cannot take is refused, in a dry run too, and one outside what
+// Google documents for that much memory is warned of.
+func TestSQLFlagMemory(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	sent := len(h.sqlSent())
+	// db-2 is PostgreSQL with 15GB.
+	for _, c := range []struct{ spec, want string }{
+		{"shared_buffers=64GB", "<name>=<value>: shared_buffers=8388608 x 8KB (64GB) is more than the 15GB of memory of Cloud SQL instance db-2, and Cloud SQL allows this flag a share of the memory only: Google documents 10% to 60% of the memory, 1.5GB to 9GB"},
+		{"shared_buffers=15GB", "shared_buffers=1966080 x 8KB (15GB) is as much as the 15GB of memory of Cloud SQL instance db-2"},
+		{"effective_cache_size=16GB", "Google documents 10% to 70% of the memory, 1.5GB to 10.5GB"},
+	} {
+		for _, run := range []func(...string) error{h.run, h.runDry} {
+			if err := run("sql", "flag", "set", "db-2", c.spec, "--yes"); exitClass(err) != "usage" || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s = %v", c.spec, err)
+			}
+		}
+	}
+	if got := len(h.sqlSent()); got != sent {
+		t.Errorf("sent %d requests", got-sent)
+	}
+	for _, c := range []struct{ spec, warned, attr string }{
+		{"shared_buffers=10GB", "warning: shared_buffers=1310720 x 8KB (10GB) is above the 9GB that Google documents as the most for it with the 15GB of memory of the instance (60%): Cloud SQL may refuse the change", "over_memory"},
+		{"shared_buffers=1GB", "warning: shared_buffers=131072 x 8KB (1GB) is below the 1.5GB that Google documents as the least for it with the 15GB of memory of the instance (10%): Cloud SQL may refuse the change", "under_memory"},
+		{"work_mem=16GB", "warning: work_mem=16777216KB (16GB) is more than the 15GB of memory of the instance", "over_memory"},
+		{"shared_buffers=5GB", "", ""},
+		{"work_mem=64MB", "", ""},
+	} {
+		if err := h.runDry("sql", "flag", "set", "db-2", c.spec); err != nil {
+			t.Fatal(err)
+		}
+		a := h.report().Changes[0].Attrs
+		if out := h.stderr.String(); !strings.Contains(out, c.warned) || c.warned == "" && strings.Contains(out, " of memory of the instance") ||
+			(a["over_memory"] == "true") != (c.attr == "over_memory") || (a["under_memory"] == "true") != (c.attr == "under_memory") {
+			t.Errorf("%s: attrs %v\n%s", c.spec, a, out)
+		}
+	}
+	// The buffer pool of MySQL: a share Google gives about, and no flag of
+	// an instance with less than 3,840MiB.
+	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=5GB"); err != nil ||
+		!strings.Contains(h.stderr.String(), "warning: innodb_buffer_pool_size=5368709120B (5GB) is above the 3.9GB that Google documents as the most for it with the 7.5GB of memory of the instance (about 52%): Cloud SQL may refuse the change") {
+		t.Errorf("above its share = %v\n%s", err, h.stderr.String())
+	}
+	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=8GB"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "Google documents about 20% to 52% of the memory, 1.5GB to 3.9GB") {
+		t.Errorf("more than the memory = %v", err)
+	}
+	h.sqlOf("db-1").Settings.Tier = "db-g1-small"
+	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=512MB"); exitClass(err) != "usage" ||
+		!strings.Contains(err.Error(), "<name>=<value>: Cloud SQL takes innodb_buffer_pool_size on instances with 3.75GB of memory or more only, and Cloud SQL instance db-1 has 1.7GB") {
+		t.Errorf("a small instance = %v", err)
+	}
+	// Taking the flag off is always possible.
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "innodb_buffer_pool_size", Value: "536870912"}}
+	if err := h.runDry("sql", "flag", "remove", "db-1", "innodb_buffer_pool_size"); err != nil {
+		t.Errorf("remove = %v", err)
+	}
+	// On a terminal a value the memory rules out is asked for again.
+	p := h.interactive("64GB", "4GB")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "flag", "set", "db-2", "shared_buffers"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if got := h.sqlSent(); len(p.Asked) != 2 || !strings.Contains(got[len(got)-1], `{"name":"shared_buffers","value":"524288"}`) {
+		t.Errorf("asked %d times, sent %q", len(p.Asked), got[sent:])
+	}
+}
+
 // A flag that holds a time as a number with a fraction takes a time too,
 // and the same number written another way is no change.
 func TestSQLFlagDecimalTime(t *testing.T) {
@@ -891,5 +959,44 @@ func TestSQLUnitParse(t *testing.T) {
 		if n, ok := c.unit.parse(c.in); ok != c.ok || ok && n != c.want {
 			t.Errorf("%s %q = %d %v", c.unit.word, c.in, n, ok)
 		}
+	}
+}
+
+// The shares of the memory Google documents: exact for PostgreSQL, about
+// for the buffer pool of MySQL, where the most that Google lists for a
+// machine type is not called too much.
+func TestSQLMemoryAsk(t *testing.T) {
+	for _, c := range []struct {
+		version, name, value string
+		gb                   float64
+		over, under, refused bool
+	}{
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "1476395008", 3.75, false, false, false}, // 1.375GB, Google's most for db-custom-1-3840
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "4294967296", 7.5, false, false, false},  // 4GB of db-custom-2-7680
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "11274289152", 15, false, false, false},  // 10.5GB of db-custom-4-15360
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "23622320128", 30, false, false, false},  // 22GB of db-custom-8-30720
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "5368709120", 7.5, true, false, false},   // 5GB of 7.5GB
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "1073741824", 7.5, false, true, false},   // 1GB of 7.5GB
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "8053063680", 7.5, true, false, true},    // 7.5GB of 7.5GB
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "536870912", 1.7, false, false, true},    // no flag of a small instance
+		{"POSTGRES_17", "shared_buffers", "1179648", 15, false, false, false},             // 9GB, the 60%
+		{"POSTGRES_17", "shared_buffers", "1179649", 15, true, false, false},
+		{"POSTGRES_17", "shared_buffers", "196607", 15, false, true, false}, // just below the 10%
+		{"POSTGRES_17", "work_mem", "15728640", 15, false, false, false},    // 15GB: no share, not more
+		{"POSTGRES_17", "work_mem", "15728641", 15, true, false, false},
+	} {
+		a, ok := sqlMemoryAskOf(c.version, c.name, c.value, c.gb)
+		if !ok || a.over() != c.over || a.under() != c.under || a.refused() != c.refused {
+			t.Errorf("%s=%s with %vGB: ok %v, over %v, under %v, refused %v", c.name, c.value, c.gb, ok, a.over(), a.under(), a.refused())
+		}
+	}
+	// No memory to hold a value against, no number, no flag of memory.
+	for _, c := range [][3]string{{"POSTGRES_17", "shared_buffers", "x"}, {"POSTGRES_17", "max_connections", "500"}, {"MYSQL_8_4", "wait_timeout", "600"}} {
+		if _, ok := sqlMemoryAskOf(c[0], c[1], c[2], 15); ok {
+			t.Errorf("%s=%s is held against the memory", c[1], c[2])
+		}
+	}
+	if _, ok := sqlMemoryAskOf("POSTGRES_17", "shared_buffers", "1179648", 0); ok {
+		t.Error("a memory that is not known is held against")
 	}
 }

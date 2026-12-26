@@ -267,12 +267,17 @@ func sqlFixedTierForSize(arg, text string, cores, mib int, like string) (string,
 
 // askSQLTier chooses one of the tiers ids on a terminal, or takes another
 // size or tier typed, which check accepts. arg names it in messages; the
-// list starts at first, at its top when that is "".
-func askSQLTier(rt *app.Runtime, title, arg string, ids []string, first string, check func(string) error) (string, error) {
+// list starts at first, at its top when that is "". note, when there is
+// one, is what the list says about a tier beside it.
+func askSQLTier(rt *app.Runtime, title, arg string, ids []string, first string, note func(id string) string, check func(string) error) (string, error) {
 	var opts []prompt.Option
 	for _, id := range ids {
 		t, _ := sqlTierOf(id)
-		opts = append(opts, prompt.Option{Label: prompt.Cells(t.size(), sqlEditionTitle[t.edition], id), Value: id})
+		cells := []string{t.size(), sqlEditionTitle[t.edition], id}
+		if note != nil {
+			cells = append(cells, note(id))
+		}
+		opts = append(opts, prompt.Option{Label: prompt.Cells(cells...), Value: id})
 	}
 	return rt.Choose(app.Choice{Title: title, Arg: arg, Options: opts, Default: first, Required: true, What: "tier",
 		CreateLabel: "Another size...", CreateAsks: true, Create: func() (string, error) {

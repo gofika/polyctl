@@ -231,6 +231,9 @@ var sqlFlagLists = map[string][]*sqladmin.Flag{
 	"POSTGRES_17": {
 		{Name: "max_connections", Type: sqlFlagInt, MinValue: 14, MaxValue: 262143, RequiresRestart: true},
 		{Name: "max_parallel_workers", Type: sqlFlagInt, MaxValue: 96},
+		{Name: "shared_buffers", Type: sqlFlagInt, MinValue: 16, MaxValue: 1073741823, RequiresRestart: true},
+		{Name: "effective_cache_size", Type: sqlFlagInt, MinValue: 1, MaxValue: 2147483647},
+		{Name: "work_mem", Type: sqlFlagInt, MinValue: 64, MaxValue: 2147483647},
 		{Name: "idle_in_transaction_session_timeout", Type: sqlFlagInt, MaxValue: 2147483647},
 		{Name: "log_min_duration_statement", Type: sqlFlagInt, MinValue: -1, MaxValue: 2147483647},
 		{Name: "log_statement", Type: "STRING"},

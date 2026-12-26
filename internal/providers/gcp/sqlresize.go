@@ -164,19 +164,6 @@ func (l *locatedSQL) resizeDowntime() string {
 	return "less than a minute"
 }
 
-// sqlMemoryFlags are the flags of a database server whose value goes with
-// the memory: one that is set stays as it is when the size changes.
-var sqlMemoryFlags = []string{
-	"max_connections", "innodb_buffer_pool_size", "tmp_table_size", "max_heap_table_size",
-	"shared_buffers", "effective_cache_size", "work_mem", "maintenance_work_mem",
-	"max server memory (mb)", "user connections",
-}
-
-// sqlMemoryShareFlags are the flags Cloud SQL allows a share of the memory
-// of the instance, and no more: the buffer pool of MySQL, the shared buffers
-// of PostgreSQL.
-var sqlMemoryShareFlags = []string{"innodb_buffer_pool_size", "shared_buffers"}
-
 // memoryFlags are the flags set on the instance that go with its memory.
 func (l *locatedSQL) memoryFlags() (set []*sqladmin.DatabaseFlags) {
 	for _, f := range l.setFlags() {
@@ -236,12 +223,7 @@ the one it gets.`,
 				return err
 			}
 			if size == "" {
-				now, _ := sqlTierOf(l.view().Tier)
-				offered := l.resizeTiersOffered()
-				if size, err = askSQLTier(rt, fmt.Sprintf("New size of %s (now %s)", l.titled(), now.words()), "<size>", offered, sqlTierNextTo(now, offered), func(s string) error {
-					_, err := l.tierFor(ctx, rt, s)
-					return err
-				}); err != nil {
+				if size, err = l.askSize(ctx, rt); err != nil {
 					return err
 				}
 			}
@@ -254,6 +236,68 @@ the one it gets.`,
 	}
 	app.AddWaitFlags(cmd, &wf, true, sqlWaitTimeout)
 	return cmd
+}
+
+// askSize chooses the new size of the instance on a terminal. A size that a
+// database flag rules out says so in the list; chosen all the same, it says
+// what to do first, and the list comes again.
+func (l *locatedSQL) askSize(ctx context.Context, rt *app.Runtime) (string, error) {
+	now, _ := sqlTierOf(l.view().Tier)
+	offered := l.resizeTiersOffered()
+	note := func(id string) string {
+		switch a, ok := l.sizeRuledOut(id); {
+		case ok && a.tooSmall():
+			return "after " + a.name + " has its default again"
+		case ok:
+			return "after " + a.name + " is lowered"
+		}
+		return ""
+	}
+	for {
+		size, err := askSQLTier(rt, fmt.Sprintf("New size of %s (now %s)", l.titled(), now.words()), "<size>", offered, sqlTierNextTo(now, offered), note, func(s string) error {
+			tier, err := l.tierFor(ctx, rt, s)
+			if err != nil {
+				return err
+			}
+			return l.sizeFault(tier)
+		})
+		if err != nil {
+			return "", err
+		}
+		fault := l.sizeFault(size)
+		if fault == nil {
+			return size, nil
+		}
+		rt.Infof("%s", strings.TrimPrefix(plainUsage(fault).Error(), "<size>: "))
+	}
+}
+
+// sizeRuledOut is the database flag set on the instance that a tier cannot
+// have as it is: one Cloud SQL allows a share of the memory only, or takes
+// on instances with more memory than that.
+func (l *locatedSQL) sizeRuledOut(tier string) (sqlMemoryAsk, bool) {
+	to, _ := sqlTierOf(tier)
+	for _, a := range sqlMemoryAsks(l.inst.DatabaseVersion, l.memoryFlags(), to.gb) {
+		if a.refused() {
+			return a, true
+		}
+	}
+	return sqlMemoryAsk{}, false
+}
+
+// sizeFault refuses a tier that a database flag of the instance rules out,
+// and says what to do with the flag first.
+func (l *locatedSQL) sizeFault(tier string) error {
+	a, ok := l.sizeRuledOut(tier)
+	switch {
+	case !ok || tier == l.view().Tier:
+		return nil
+	case a.tooSmall():
+		return app.UsageErrf("<size>: %s is set on Cloud SQL instance %s, and Cloud SQL takes this flag on instances with %s of memory or more only, not with the %s it would get: give the flag its default again first, with `polyctl gcp sql flag remove %s %s`",
+			a.name, l.name(), memoryGB(sqlBufferPoolGB), memoryGB(a.of), l.ref(), a.name)
+	}
+	return app.UsageErrf("<size>: %s is set to %s on Cloud SQL instance %s, %s the %s of memory it would get, and Cloud SQL allows this flag a share of the memory only: change the flag first, with `polyctl gcp sql flag set %s %s=<value>`, or give it its default again, with `polyctl gcp sql flag remove %s %s`",
+		a.name, a.shown, l.name(), a.whole(), memoryGB(a.of), l.ref(), a.name, l.ref(), a.name)
 }
 
 // runSQLResize shows the size the instance has and the one it gets, says
@@ -282,29 +326,32 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		desc += "; restarts the instance"
 		attrs["downtime"] = l.resizeDowntime()
 	}
-	set := l.memoryFlags()
-	// A flag set by hand that holds more memory than the instance gets.
-	var over []*sqladmin.DatabaseFlags
-	for _, f := range set {
-		unit := sqlFlagUnit(v.DatabaseVersion, f.Name)
-		n, err := strconv.ParseInt(f.Value, 10, 64)
-		if err != nil || unit.size == 0 || to.gb == 0 || float64(n)*float64(unit.size) <= to.gb*(1<<30) {
-			continue
-		}
-		// One that Cloud SQL allows a share of the memory only cannot stay
-		// as it is: the flag comes first.
-		if slices.Contains(sqlMemoryShareFlags, f.Name) {
-			return app.UsageErrf("<size>: %s is set to %s on Cloud SQL instance %s, more than the %s of memory it would get, and Cloud SQL allows this flag a share of the memory only: change the flag first, with `polyctl gcp sql flag set %s %s=<value>`, or give it its default again, with `polyctl gcp sql flag remove %s %s`",
-				f.Name, shownFlag(v.DatabaseVersion, f.Name, f.Value), name, memoryGB(to.gb), l.ref(), f.Name, l.ref(), f.Name)
-		}
-		over = append(over, f)
+	if err := l.sizeFault(tier); err != nil {
+		return err
 	}
-	if len(over) > 0 {
-		var names []string
-		for _, f := range over {
-			names = append(names, f.Name)
+	// The flags set by hand that go with the memory keep their values: those
+	// that ask for more than the instance gets, or for something outside
+	// what Google documents for that much memory, are named.
+	set := l.memoryFlags()
+	var over, under, plain, doubts []string
+	for _, a := range sqlMemoryAsks(v.DatabaseVersion, set, to.gb) {
+		switch where := a.outside("the " + memoryGB(to.gb) + " of memory the instance gets"); {
+		case where != "":
+			doubts = append(doubts, a.is()+" is "+where)
+		case a.over():
+			plain = append(plain, a.is())
 		}
-		attrs["flags_over_memory"] = strings.Join(names, ",")
+		if a.over() {
+			over = append(over, a.name)
+		}
+		if a.under() {
+			under = append(under, a.name)
+		}
+	}
+	for key, names := range map[string][]string{"flags_over_memory": over, "flags_under_memory": under} {
+		if len(names) > 0 {
+			attrs[key] = strings.Join(names, ",")
+		}
 	}
 	// The read replicas of PostgreSQL take max_connections over, and that
 	// follows the memory when it is not set: with the same memory it stays.
@@ -334,13 +381,23 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		question = fmt.Sprintf("Restart Cloud SQL instance %s to change it from %s to %s?", l.label(), from.words(), to.words())
 		back += ", with a restart like this one"
 	}
-	if len(over) > 0 {
+	var warnings []string
+	if len(plain) > 0 {
 		ask := "this database flag asks for"
-		if len(over) > 1 {
+		if len(plain) > 1 {
 			ask = "these database flags ask for"
 		}
-		rt.Infof("warning: %s more than the %s of memory the instance gets: %s; `polyctl gcp sql flag set %s <name>=<value>` changes a flag, `polyctl gcp sql flag remove %s <name>` gives it the default of Cloud SQL again",
-			ask, memoryGB(to.gb), strings.Join(sqlFlagsShown(v.DatabaseVersion, over), ", "), l.ref(), l.ref())
+		warnings = append(warnings, fmt.Sprintf("%s more than the %s of memory the instance gets: %s", ask, memoryGB(to.gb), strings.Join(plain, ", ")))
+	}
+	for _, doubt := range doubts {
+		warnings = append(warnings, doubt+": Cloud SQL may refuse the new size")
+	}
+	// The last of them says what to do about a flag.
+	for i, w := range warnings {
+		if i == len(warnings)-1 {
+			w += fmt.Sprintf("; `polyctl gcp sql flag set %s <name>=<value>` changes a flag, `polyctl gcp sql flag remove %s <name>` gives it the default of Cloud SQL again", l.ref(), l.ref())
+		}
+		rt.Infof("warning: %s", w)
 	}
 	if len(set) > 0 {
 		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())

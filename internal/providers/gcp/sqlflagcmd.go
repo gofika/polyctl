@@ -610,8 +610,17 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 		if n, err := strconv.ParseInt(to.Value, 10, 64); primary != "" && err == nil && n < floor {
 			return fmt.Errorf("%d or more: its primary %s has %d", floor, primary, floor)
 		}
-		return nil
+		_, _, err = l.flagMemory("--value", defs, to)
+		return plainUsage(err)
 	})
+}
+
+// flagMemory is what a value of a flag that holds memory asks of the
+// instance. A value Cloud SQL cannot take with the memory there is, is an
+// error; arg names the input in its message. ok is false for another flag.
+func (l *locatedSQL) flagMemory(arg string, defs *sqlFlagDefs, to *sqladmin.DatabaseFlags) (a sqlMemoryAsk, ok bool, err error) {
+	has, _ := sqlTierOf(l.view().Tier)
+	return sqlFlagMemory(arg, defs.version, to, has.gb, "Cloud SQL instance "+l.name())
 }
 
 // sameFlag reports whether a flag that is set to value is what it is to
@@ -710,7 +719,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	engine := sqlEngine(defs.version)
 	var plan platform.Plan
 	var differ []sqlFlagChange
-	var restarting, sessions, taken, unset []string
+	var restarting, sessions, taken, unset, doubts []string
 	// changed are the flags that change: the name, the value each one has
 	// and the one it gets, in words.
 	var changed [][3]string
@@ -740,6 +749,22 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			}
 			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from, Attrs: same})
 			continue
+		}
+		// A value that holds memory, against the memory of the instance.
+		if c.to != nil {
+			a, ok, err := l.flagMemory("<name>=<value>", defs, c.to)
+			if err != nil {
+				return err
+			}
+			if doubt := a.doubt("the change"); ok && doubt != "" {
+				doubts = append(doubts, doubt)
+			}
+			if ok && a.over() {
+				attrs["over_memory"] = "true"
+			}
+			if ok && a.under() {
+				attrs["under_memory"] = "true"
+			}
 		}
 		differ = append(differ, c)
 		desc := from + " -> " + to
@@ -838,6 +863,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		}
 		rt.Infof("warning: this restarts Cloud SQL instance %s, for %s: its connections are closed and must be opened again%s", name, strings.Join(restarting, ", "), also)
 		question = restart
+	}
+	for _, doubt := range doubts {
+		rt.Infof("warning: %s", doubt)
 	}
 	if len(sessions) > 0 && len(restarting) == 0 && !v.Stopped {
 		rt.Infof("note: connections that are open keep the old value of %s until they connect again", strings.Join(sessions, ", "))

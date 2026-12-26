@@ -172,6 +172,9 @@ func TestSQLInstanceCreateRefusals(t *testing.T) {
 		{mysql("--tier", "4H16G", "--database-flag", "max_conections=5"), "usage", `MYSQL_8_4 has no flag called "max_conections", did you mean max_connections?`},
 		{mysql("--tier", "4H16G", "--database-flag", "max_connections=many"), "usage", "max_connections=many: the flag takes 1 to 100000"},
 		{mysql("--tier", "4H16G", "--database-flag", "general_log=on", "--database-flag", "general-log=off"), "usage", "--database-flag general-log is given twice"},
+		{mysql("--tier", "4H16G", "--database-flag", "innodb_buffer_pool_size=16GB"), "usage",
+			"--database-flag: innodb_buffer_pool_size=17179869184B (16GB) is as much as the 16GB of memory of the tier db-custom-4-16384, and Cloud SQL allows this flag a share of the memory only: Google documents about 20% to 67% of the memory, 3.2GB to 10.7GB"},
+		{mysql("--tier", "db-g1-small", "--database-flag", "innodb_buffer_pool_size=512MB"), "usage", "Cloud SQL takes innodb_buffer_pool_size on instances with 3.75GB of memory or more only, and the tier db-g1-small has 1.7GB"},
 		{mysql("--tier", "4H16G", "--log-retention-days", "14"), "usage", "must be 1 to 7"},
 		{base("db-3", "--database-version", "MYSQL_5_7", "--tier", "db-perf-optimized-N-2"), "usage", "MYSQL_5_7 has the Enterprise edition only"},
 		{[]string{"sql", "instance", "create", "db-3", "--region", "us-central1", "--database-version", "SQLSERVER_2022_WEB", "--tier", "2H8G", "--yes"}, "usage", "pass --root-password-file <path>"},
@@ -187,6 +190,12 @@ func TestSQLInstanceCreateRefusals(t *testing.T) {
 	}
 	if sent := h.sqlSent(); len(sent) != 0 {
 		t.Errorf("sent %q", sent)
+	}
+	// A flag outside what Google documents for the memory of the tier is
+	// warned of.
+	if err := h.runDry(mysql("--tier", "4H16G", "--database-flag", "innodb_buffer_pool_size=12GB")...); err != nil ||
+		!strings.Contains(h.stderr.String(), "warning: innodb_buffer_pool_size=12884901888B (12GB) is above the 10.7GB that Google documents as the most for it with the 16GB of memory of the instance (about 67%): Cloud SQL may refuse the new instance") {
+		t.Errorf("above its share = %v\n%s", err, h.stderr.String())
 	}
 	// A failure for want of private services access says how to set it up.
 	h.gce.state().opError = "NETWORK_NOT_PEERED"

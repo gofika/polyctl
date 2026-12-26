@@ -107,8 +107,9 @@ func parseSQLFlags(specs []string) ([]*sqladmin.DatabaseFlags, error) {
 	return out, nil
 }
 
-// checkFlags checks the database flags against those the version has. When
-// Cloud SQL does not list them, it is left to say what is wrong with one.
+// checkFlags checks the database flags against those the version has, and
+// those that hold memory against the memory of the tier. When Cloud SQL
+// does not list them, it is left to say what is wrong with one.
 func (o *sqlCreateOptions) checkFlags(ctx context.Context, rt *app.Runtime, c *client) error {
 	if len(o.flags) == 0 {
 		return nil
@@ -118,9 +119,17 @@ func (o *sqlCreateOptions) checkFlags(ctx context.Context, rt *app.Runtime, c *c
 		rt.Verbosef("note: the database flags are not checked: %v", err)
 		return nil
 	}
+	tier, _ := sqlTierOf(o.tier)
 	for i, f := range o.flags {
 		if o.flags[i], err = defs.setting("--database-flag", f.Name, f.Value, len(f.ForceSendFields) > 0); err != nil {
 			return err
+		}
+		a, ok, err := sqlFlagMemory("--database-flag", o.version, o.flags[i], tier.gb, "the tier "+o.tier)
+		if err != nil {
+			return err
+		}
+		if doubt := a.doubt("the new instance"); ok && doubt != "" {
+			rt.Infof("warning: %s", doubt)
 		}
 	}
 	return nil
@@ -362,7 +371,7 @@ func (o *sqlCreateOptions) askTier(rt *app.Runtime) (string, error) {
 		t, _ := sqlTierOf(id)
 		return o.edition != "" && t.edition != o.edition || t.edition == sqlEnterprisePlus && !sqlHasPlus(o.version) || sqlTierFault(id, o.version) != ""
 	})
-	return askSQLTier(rt, "vCPUs and memory", "--tier", ids, "", func(s string) error {
+	return askSQLTier(rt, "vCPUs and memory", "--tier", ids, "", nil, func(s string) error {
 		try := *o
 		try.tier = s
 		return try.parseTier()
