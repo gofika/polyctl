@@ -352,6 +352,25 @@ func TestSQLFlagReplica(t *testing.T) {
 	if got := len(h.sqlSent()); got != sent {
 		t.Errorf("sent %d requests more", got-sent)
 	}
+	// The replica has what its primary has for as long as it sets nothing
+	// itself: the report says so, since "default -> 500" would read as a
+	// change of what is in effect.
+	for _, c := range []struct {
+		flags []*sqladmin.DatabaseFlags
+		want  string
+	}{
+		{nil, "default (its primary has 500) -> 500; restarts the instance"},
+		{[]*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "300"}}, "300 (its primary has 500) -> 500; restarts the instance"},
+		{[]*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "600"}}, "600 -> 500; restarts the instance"},
+	} {
+		h.sqlOf("db-2-replica").Settings.DatabaseFlags = c.flags
+		if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=500", "idle_in_transaction_session_timeout=5m"); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.report().Changes; got[0].Detail != c.want || got[0].Attrs["primary_value"] != "500" || strings.Contains(got[1].Detail, "primary") || got[1].Attrs["primary_value"] != "" {
+			t.Errorf("as its primary = %+v, want %q", got, c.want)
+		}
+	}
 	for _, spec := range []string{"max_connections=500", "max_parallel_workers=16", "idle_in_transaction_session_timeout=5m"} {
 		if err := set(spec); err != nil {
 			t.Errorf("%s = %v", spec, err)
@@ -363,7 +382,7 @@ func TestSQLFlagReplica(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := h.report().Changes
-	if !strings.HasPrefix(c[0].Detail, "16 -> default") || !strings.HasSuffix(c[0].Detail, "; its primary has 8") || c[0].Attrs["primary_value"] != "8" ||
+	if c[0].Detail != "16 -> default (its primary has 8)" || c[0].Attrs["primary_value"] != "8" ||
 		strings.Contains(c[1].Detail, "primary") || c[1].Attrs["primary_value"] != "" {
 		t.Errorf("taken off = %+v", c)
 	}
@@ -398,7 +417,7 @@ func TestSQLFlagReplica(t *testing.T) {
 		!strings.Contains(l, "log_statement  ddl\n") {
 		t.Errorf("flags offered: %s", l)
 	}
-	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.Unchanged {
+	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.Unchanged || c[0].Detail != "450 (its primary has 500)" || c[0].Attrs["primary_value"] != "500" {
 		t.Errorf("the value there is = %+v", c)
 	}
 	p = h.interactive([]string{"max_connections"})
@@ -482,6 +501,13 @@ func TestSQLFlagListReplica(t *testing.T) {
 	for i, want := range []string{"400 (its primary has 500)", "default (its primary has 128)", "16", "default"} {
 		if g.Rows[i][1] != want {
 			t.Errorf("VALUE of %s = %q, want %q", views[i].Name, g.Rows[i][1], want)
+		}
+	}
+	// TAKES has the lowest value the replica takes, that of its primary:
+	// the range of the version alone would offer values Cloud SQL refuses.
+	for i, want := range []string{"; 500 or more on this read replica", "; 128 or more on this read replica", "; 8 or more on this read replica", ""} {
+		if got := g.Rows[i][3]; want == "" && strings.Contains(got, "read replica") || !strings.HasSuffix(got, want) {
+			t.Errorf("TAKES of %s = %q, want %q", views[i].Name, got, want)
 		}
 	}
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "max_parallel_workers", Value: "8"}}

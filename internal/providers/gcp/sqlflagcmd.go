@@ -350,6 +350,10 @@ func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string, gb float64)
 		if here := sqlMemoryTakes(v.Name, gb); here != "" {
 			takes += "; " + here
 		}
+		// A read replica takes no value below that of its primary.
+		if v.PrimaryValue != nil {
+			takes += "; " + *v.PrimaryValue + " or more on this read replica"
+		}
 		g.Rows = append(g.Rows, []string{v.Name, value, yesNo(v.RequiresRestart), takes})
 	}
 	return g, cut
@@ -685,44 +689,43 @@ func sameFlag(defs *sqlFlagDefs, value string, to *sqladmin.DatabaseFlags) bool 
 	return now.Value == to.Value
 }
 
-// checkReplicaFlags refuses a value of a flag of a read replica of PostgreSQL
-// that Cloud SQL does not take: one below that of its primary. A primary
-// that cannot be read leaves it to Cloud SQL. theirs has the values of the
-// primary of the flags that change and that a replica gets from it.
-func (l *locatedSQL) checkReplicaFlags(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) (theirs map[string]string, err error) {
+// primaryOf reads the flags set on the primary when one of the changes is of
+// a flag a read replica of PostgreSQL gets from it: primary is "" for other
+// changes, another instance, and a primary that cannot be read.
+func (l *locatedSQL) primaryOf(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) (primary string, theirs map[string]string) {
 	if !slices.ContainsFunc(changes, func(c sqlFlagChange) bool { return slices.Contains(sqlReplicaFlags, c.name) }) {
-		return nil, nil
+		return "", nil
 	}
-	primary, all, ok := l.primaryFlags(ctx, rt)
-	if !ok {
-		return nil, nil
+	primary, theirs, _ = l.primaryFlags(ctx, rt)
+	return primary, theirs
+}
+
+// checkReplicaFlags refuses a value of a flag of a read replica of PostgreSQL
+// that Cloud SQL does not take: one below that of its primary, whose flags
+// are theirs. A primary that could not be read, "", leaves it to Cloud SQL.
+func (l *locatedSQL) checkReplicaFlags(rt *app.Runtime, changes []sqlFlagChange, primary string, theirs map[string]string) error {
+	if primary == "" {
+		return nil
 	}
-	theirs = map[string]string{}
 	for _, c := range changes {
-		if !slices.Contains(sqlReplicaFlags, c.name) {
+		if !slices.Contains(sqlReplicaFlags, c.name) || c.to == nil {
 			continue
 		}
-		value, set := all[c.name]
-		if set {
-			theirs[c.name] = value
-		}
-		if c.to == nil {
-			continue
-		}
+		value, set := theirs[c.name]
 		n, err := strconv.ParseInt(c.to.Value, 10, 64)
 		if err != nil {
 			continue
 		}
 		switch m, err := strconv.ParseInt(value, 10, 64); {
 		case set && err == nil && n < m:
-			return nil, app.UsageErrf("%s=%d is below the %d of %s, the primary of the read replica %s: Cloud SQL takes a value on a replica that is that of its primary or higher", c.name, n, m, primary, l.name())
+			return app.UsageErrf("%s=%d is below the %d of %s, the primary of the read replica %s: Cloud SQL takes a value on a replica that is that of its primary or higher", c.name, n, m, primary, l.name())
 		case !set && slices.Contains(sqlParallelFlags, c.name):
-			return nil, l.primaryFirst(c.name, primary)
+			return l.primaryFirst(c.name, primary)
 		case !set:
 			rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", c.name, primary, c.name)
 		}
 	}
-	return theirs, nil
+	return nil
 }
 
 // primaryFirst is the error about a flag of a read replica that its primary
@@ -767,10 +770,13 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	var changed [][3]string
 	var before []*sqladmin.DatabaseFlags
 	var allAttrs []map[string]string
+	// A read replica of PostgreSQL gets some flags from its primary: what
+	// that has is beside a value of the replica that is lower or not set.
+	primary, theirs := l.primaryOf(ctx, rt, changes)
 	for _, c := range changes {
 		res := l.resource() + "/flag/" + c.name
 		value, isSet := set[c.name]
-		from, to := sqlDefault, sqlDefault
+		from, to, own := sqlDefault, sqlDefault, (*string)(nil)
 		// The report has the values as Cloud SQL has them; one that is not
 		// set, the default, has none.
 		attrs := map[string]string{}
@@ -780,12 +786,20 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			attrs["unit"] = unit
 		}
 		if isSet {
-			from = defs.words(c.name, value)
+			from, own = defs.words(c.name, value), &value
 			attrs["from"] = openFlag(c.name, value)
 		}
+		from = withPrimary(defs, c.name, from, own, theirs)
 		if c.to != nil {
 			to = defs.words(c.name, c.to.Value)
 			attrs["to"] = openFlag(c.name, c.to.Value)
+		} else {
+			// Taken off a read replica, the flag is that of its primary.
+			to = withPrimary(defs, c.name, to, nil, theirs)
+		}
+		their, has, _ := primaryValue(c.name, own, theirs)
+		if has {
+			attrs["primary_value"] = their
 		}
 		if isSet == (c.to != nil) && (!isSet || sameFlag(defs, value, c.to)) {
 			// A script reads the value there is, as after a change: the one
@@ -796,6 +810,12 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 				if unit != "" {
 					same["unit"] = unit
 				}
+			}
+			if has && same == nil {
+				same = map[string]string{}
+			}
+			if has {
+				same["primary_value"] = their
 			}
 			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from, Attrs: same})
 			continue
@@ -851,8 +871,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if len(differ) == 0 {
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
-	theirs, err := l.checkReplicaFlags(ctx, rt, differ)
-	if err != nil {
+	if err := l.checkReplicaFlags(rt, differ, primary, theirs); err != nil {
 		return err
 	}
 	// A value of a read replica below that of its primary cannot be set
@@ -874,9 +893,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		attrs, off := allAttrs[n], differ[n].to == nil
 		n++
 		// Taken off a read replica, the flag is that of its primary again.
-		if value, ok := theirs[plan.Steps[i].ID]; ok && off {
-			attrs["primary_value"] = value
-			plan.Steps[i].Desc += "; its primary has " + defs.words(plan.Steps[i].ID, value)
+		if value, has, _ := primaryValue(plan.Steps[i].ID, nil, theirs); has && off {
 			rt.Infof("note: without a value of its own, %s gets %s=%s from its primary %s", name, plan.Steps[i].ID, value, v.Primary)
 		}
 		plan.Steps[i].Apply = func(ctx context.Context) (platform.Change, error) {
