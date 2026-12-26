@@ -91,7 +91,7 @@ func TestSQLInstanceResize(t *testing.T) {
 	}
 	// A script reads the same from the report.
 	want := map[string]string{"from": "db-custom-2-7680", "to": "db-custom-4-16384", "restart": "true", "downtime": "several minutes",
-		"replicas": "db-3-replica", "replicas_restart": "false"}
+		"replicas": "db-3-replica", "replicas_restart": "false", "flags_kept": "max_connections"}
 	if a := h.report().Changes[0].Attrs; !maps.Equal(a, want) {
 		t.Errorf("attrs of the dry run = %v", a)
 	}
@@ -256,7 +256,7 @@ func TestSQLInstanceResizeOverMemory(t *testing.T) {
 	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "tmp_table_size", Value: "5368709120"}, {Name: "max_connections", Value: "500"}}
 	a := attrs("db-1", "2H4G")
 	const warned = "warning: this database flag asks for more than the 4GB of memory the instance gets: tmp_table_size=5368709120B (5GB)" + hint
-	if !strings.Contains(h.stderr.String(), warned) || a["flags_over_memory"] != "tmp_table_size" || a["flags_under_memory"] != "" {
+	if !strings.Contains(h.stderr.String(), warned) || a["flags_over_memory"] != "tmp_table_size" || a["flags_kept"] != "tmp_table_size,max_connections" || a["flags_under_memory"] != "" {
 		t.Errorf("attrs = %v\n%s", a, h.stderr.String())
 	}
 	// The same flag fits a larger size, and PostgreSQL counts in pages.
