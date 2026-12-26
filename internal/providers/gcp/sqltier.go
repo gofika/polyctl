@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -152,7 +153,11 @@ func sqlTierForSize(arg string, size platform.TypeShorthand, edition, like strin
 		prefix = sqlN4Tier
 	}
 	if fault := sqlCustomFault(size.Cores, mib, prefix == sqlN4Tier); fault != "" {
-		return "", app.UsageErrf("%s %s: %s", arg, size.Text, fault)
+		near := ""
+		if m, ok := sqlNearestMiB(size.Cores, mib, prefix == sqlN4Tier); ok {
+			near = fmt.Sprintf("; the nearest size with %s is %dH%sG", output.Count(size.Cores, "vCPU", "vCPUs"), size.Cores, strconv.FormatFloat(float64(m)/1024, 'f', -1, 64))
+		}
+		return "", app.UsageErrf("%s %s: %s%s", arg, size.Text, fault, near)
 	}
 	return fmt.Sprintf("%s%d-%d", prefix, size.Cores, mib), nil
 }
@@ -178,6 +183,23 @@ func sqlCustomFault(cores, mib int, n4 bool) string {
 	return ""
 }
 
+// sqlNearestMiB is the memory of the custom tier with cores vCPUs that is
+// nearest to mib: within what the machines have for each vCPU, a multiple
+// of 0.25GB. ok is false for a number of vCPUs no custom tier has.
+func sqlNearestMiB(cores, mib int, n4 bool) (near int, ok bool) {
+	const step = 256
+	lo, hi := max(0.9*float64(cores)*1024, 3840), 6.5*float64(cores)*1024
+	switch {
+	case n4 && (cores < 2 || cores > 80 || cores%2 != 0), !n4 && (cores < 1 || cores > 96 || cores > 1 && cores%2 != 0):
+		return 0, false
+	case n4:
+		lo, hi = 2*float64(cores)*1024, 8*float64(cores)*1024
+	}
+	least, most := int(math.Ceil(lo/step))*step, int(math.Floor(hi/step))*step
+	near = int(math.Round(float64(mib)/step)) * step
+	return min(max(near, least), most), true
+}
+
 // sqlServerCores are the most vCPUs the smaller editions of SQL Server have
 // on a custom tier.
 var sqlServerCores = map[string]int{"EXPRESS": 8, "WEB": 32, "STANDARD": 48}
@@ -196,6 +218,9 @@ func sqlTierFault(id, version string) string {
 	cores, _ := strconv.Atoi(m[2])
 	mib, _ := strconv.Atoi(m[3])
 	if fault := sqlCustomFault(cores, mib, m[1] != ""); fault != "" {
+		if near, ok := sqlNearestMiB(cores, mib, m[1] != ""); ok {
+			fault += fmt.Sprintf("; the nearest tier with %s is db-custom-%s%d-%d", output.Count(cores, "vCPU", "vCPUs"), m[1], cores, near)
+		}
 		return fault
 	}
 	edition := version[strings.LastIndex(version, "_")+1:]

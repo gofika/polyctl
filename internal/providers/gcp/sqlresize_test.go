@@ -1,8 +1,10 @@
 package gcp
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -51,6 +53,12 @@ func TestSQLTierForSize(t *testing.T) {
 		{"3H12G", sqlEnterprise, "db-custom-N4-2-8192", "an even number of vCPUs up to 80"},
 		{"4H4G", sqlEnterprise, "db-custom-N4-2-8192", "2 to 8GB of memory for each vCPU"},
 		{"2H16G", sqlEnterprise, "db-custom-2-8192", "0.9 to 6.5GB"},
+		// A size there is no tier of names the nearest one there is.
+		{"2H16G", sqlEnterprise, "db-custom-2-8192", "and 3.75GB or more; the nearest size with 2 vCPUs is 2H13G"},
+		{"6H5G", sqlEnterprise, "", "the nearest size with 6 vCPUs is 6H5.5G"},
+		{"6H5.4G", sqlEnterprise, "", "the memory is a multiple of 0.25GB; the nearest size with 6 vCPUs is 6H5.5G"},
+		{"1H1G", sqlEnterprise, "", "the nearest size with 1 vCPU is 1H3.75G"},
+		{"4H4G", sqlEnterprise, "db-custom-N4-2-8192", "the nearest size with 4 vCPUs is 4H8G"},
 		{"8H64G", sqlEnterprisePlus, "", "db-perf-optimized-N-8"},
 		{"8H256G", sqlEnterprisePlus, "db-perf-optimized-N-8", "db-memory-optimized-N-8"},
 		{"8H64G", sqlEnterprisePlus, "db-memory-optimized-N-8", "db-perf-optimized-N-8"},
@@ -73,6 +81,34 @@ func TestSQLTierForSize(t *testing.T) {
 		}
 		if got != c.want && !strings.Contains(got, c.want) {
 			t.Errorf("%s of %q = %s", c.size, c.like, got)
+		}
+	}
+}
+
+// The size a message names as the nearest one is one: of any number of
+// vCPUs and any memory, and as it is written it gives that tier.
+func TestSQLNearestSize(t *testing.T) {
+	for _, n4 := range []bool{false, true} {
+		for cores := 1; cores <= 100; cores++ {
+			for _, mib := range []int{1, 1024, 3840, 5000, 5530, cores * 921, cores * 1024, cores * 4000, cores * 6656, cores * 7000, cores * 8192, 1 << 20} {
+				near, ok := sqlNearestMiB(cores, mib, n4)
+				if !ok {
+					if fault := sqlCustomFault(cores, mib, n4); !strings.Contains(fault, "vCPU") {
+						t.Errorf("%d vCPUs, n4 %v: no nearest size, and the fault is %q", cores, n4, fault)
+					}
+					continue
+				}
+				if fault := sqlCustomFault(cores, near, n4); fault != "" {
+					t.Errorf("%d vCPUs, %dMiB, n4 %v: the nearest is %dMiB: %s", cores, mib, n4, near, fault)
+				}
+				if sqlCustomFault(cores, mib, n4) == "" && mib%256 == 0 && near != mib {
+					t.Errorf("%d vCPUs, %dMiB, n4 %v: a size there is has %dMiB as the nearest", cores, mib, n4, near)
+				}
+				size, short, err := platform.ParseTypeShorthand(fmt.Sprintf("%dH%sG", cores, strconv.FormatFloat(float64(near)/1024, 'f', -1, 64)))
+				if !short || err != nil || size.MemoryMiB() != near {
+					t.Errorf("%d vCPUs, %dMiB: written as %q it is %dMiB (%v)", cores, near, size.Text, size.MemoryMiB(), err)
+				}
+			}
 		}
 	}
 }
@@ -168,7 +204,7 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 		{[]string{"db-ms", "db-g1-small"}, "usage", "tier db-g1-small: it does not run SQL Server"},
 		{[]string{"db-ms", "48H96G"}, "usage", "tier db-custom-48-98304: SQL Server Web has up to 32 vCPUs"},
 		{[]string{"db-1", "db-custom-3-12288"}, "usage", "tier db-custom-3-12288: the Enterprise edition has 1 vCPU, or an even number"},
-		{[]string{"db-1", "db-custom-4-16000"}, "usage", "tier db-custom-4-16000: the memory is a multiple of 0.25GB"},
+		{[]string{"db-1", "db-custom-4-16000"}, "usage", "tier db-custom-4-16000: the memory is a multiple of 0.25GB; the nearest tier with 4 vCPUs is db-custom-4-16128"},
 		// A name that is not one of a tier: a custom one written wrongly,
 		// and one of a fixed size Cloud SQL does not list.
 		{[]string{"db-1", "db-custom-4-16384x"}, "usage", `<size> "db-custom-4-16384x": a custom tier is named db-custom-<vCPUs>-<MB of memory>`},
