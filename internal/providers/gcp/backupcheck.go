@@ -424,9 +424,12 @@ long backups are kept, and whether it is protected from deletion.`,
   - no snapshot or backup, or the newest one older than --max-age
   - the newest snapshot or backup failed
   - something could not be read, so it is not known`,
-			`The PROTECTED column shows the deletion protection and takes no part in
-the result. --exclude leaves out what needs no backup. A failed check is
-also sent to hooks.on_failure, when it is set.`,
+			`Every kind of backup counts, those you take by hand included, failed
+ones too. The PROTECTED column shows the deletion protection and takes
+no part in the result.`,
+			`A project in which the API of the disks or the databases is off holds
+none of them; a note says so. --exclude leaves out what needs no backup.
+A failed check is also sent to hooks.on_failure, when it is set.`,
 			readLiveHelp),
 		Example: `  polyctl gcp backup check
 

@@ -22,9 +22,9 @@ func newScheduleCmd(rt *app.Runtime) *cobra.Command {
 		Short: "Take snapshots of disks on a schedule and keep them for a set time",
 		Long: help(docSchedules,
 			`A snapshot schedule takes a snapshot of each disk it is on, every hour,
-day or week, and deletes the snapshot after a number of days. It
-belongs to a region and goes on the disks of that region; a disk can
-have several.`,
+day or week, and deletes the snapshot after a number of days, once the
+disk has a newer one. It belongs to a region and goes on the disks of
+that region; a disk can have several.`,
 			`Start here:
   polyctl gcp compute snapshot-schedule list           list the schedules
   polyctl gcp compute snapshot-schedule create <name>  create one

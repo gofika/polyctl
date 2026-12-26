@@ -48,11 +48,11 @@ func diskListCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "list",
 		Short: "List the persistent disks of the enabled projects",
 		Long: help(docDisks,
-			`List the persistent disks of every enabled project, in every zone,
-with their size, type, status, snapshot schedules ("none" without one),
-system and the instances they are attached to.`,
+			`List the zonal persistent disks of every enabled project, with their
+size, type, status, snapshot schedules ("none" without one), system and
+the instances they are attached to.`,
 			`--zone lists one zone instead of all of them. "gcp backup check" shows
-when each disk was last backed up.`,
+when each disk was last backed up, regional disks included.`,
 			readLiveHelp),
 		Example: `  polyctl gcp compute disk list
 
