@@ -63,7 +63,7 @@ const (
 )
 
 var (
-	sqlCustomTierRE = regexp.MustCompile(`^db-custom-(N4-)?(\d+)-(\d+)$`)
+	sqlCustomTierRE = regexp.MustCompile(`^db-custom-(N4-)?([1-9]\d*)-([1-9]\d*)$`)
 	// sqlN1TierRE are the tiers of before the custom ones, which instances
 	// still have.
 	sqlN1TierRE = regexp.MustCompile(`^db-n1-(standard|highmem)-(\d+)$`)

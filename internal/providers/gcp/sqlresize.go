@@ -197,9 +197,9 @@ the one it gets.`,
   less than a minute with PostgreSQL and SQL Server; for less than a
   second, as a rule, on Enterprise Plus. The command says which.`,
 			`The size:
-  <size> is a size such as 4H16G (4 vCPUs, 16GB), or the exact name of a
-  tier. The instance keeps its edition and its kind of machine. A read
-  replica has a size of its own.`,
+  <size> is 4H16G for 4 vCPUs and 16GB, or the exact name of a tier. The
+  edition and the kind of machine stay; a shared vCPU becomes vCPUs of
+  its own. A read replica has a size of its own.`,
 			sqlArgHelp,
 			confirmHelp(`  Without <size> you choose one from a list. You confirm the change.`)),
 		Example: `  # what would change
@@ -278,9 +278,25 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		attrs["downtime"] = l.resizeDowntime()
 	}
 	set := l.memoryFlags()
+	// A flag set by hand that holds more memory than the instance gets.
+	var over []*sqladmin.DatabaseFlags
+	for _, f := range set {
+		unit := sqlFlagUnit(v.DatabaseVersion, f.Name)
+		if n, err := strconv.ParseInt(f.Value, 10, 64); err == nil && unit.size > 0 && to.gb > 0 && float64(n)*float64(unit.size) > to.gb*(1<<30) {
+			over = append(over, f)
+		}
+	}
+	if len(over) > 0 {
+		var names []string
+		for _, f := range over {
+			names = append(names, f.Name)
+		}
+		attrs["flags_over_memory"] = strings.Join(names, ",")
+	}
 	// The read replicas of PostgreSQL take max_connections over, and that
-	// follows the memory when it is not set.
-	follow := sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && !slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" })
+	// follows the memory when it is not set: with the same memory it stays.
+	follow := sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && (to.gb != from.gb || to.gb == 0) &&
+		!slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" })
 	if len(v.Replicas) > 0 {
 		attrs["replicas"], attrs["replicas_restart"] = strings.Join(l.replicaNames(), ","), "false"
 		if follow {
@@ -304,6 +320,14 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		rt.Infof("warning: this restarts Cloud SQL instance %s, to change it from %s to %s: its connections are closed, and Google says that the database is away for %s", name, from.words(), to.words(), attrs["downtime"])
 		question = fmt.Sprintf("Restart Cloud SQL instance %s to change it from %s to %s?", l.label(), from.words(), to.words())
 		back += ", with a restart like this one"
+	}
+	if len(over) > 0 {
+		ask := "this database flag asks for"
+		if len(over) > 1 {
+			ask = "these database flags ask for"
+		}
+		rt.Infof("warning: %s more than the %s of memory the instance gets: %s; `polyctl gcp sql flag set %s <name>=<value>` changes a flag, `polyctl gcp sql flag remove %s <name>` gives it the default of Cloud SQL again",
+			ask, memoryGB(to.gb), strings.Join(sqlFlagsShown(v.DatabaseVersion, over), ", "), l.ref(), l.ref())
 	}
 	if len(set) > 0 {
 		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())

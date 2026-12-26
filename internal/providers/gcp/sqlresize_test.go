@@ -171,6 +171,8 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 		// A name that is not one of a tier: a custom one written wrongly,
 		// and one of a fixed size Cloud SQL does not list.
 		{[]string{"db-1", "db-custom-4-16384x"}, "usage", `<size> "db-custom-4-16384x": a custom tier is named db-custom-<vCPUs>-<MB of memory>`},
+		// A number with a zero before it is another name, not the same tier.
+		{[]string{"db-1", "db-custom-02-7680"}, "usage", `<size> "db-custom-02-7680": a custom tier is named db-custom-<vCPUs>-<MB of memory>`},
 		{[]string{"db-1", "db-custom-four"}, "usage", "a custom tier is named"},
 		{[]string{"db-plus", "db-perf-optimized-N-6"}, "usage", "Cloud SQL has no tier called db-perf-optimized-N-6, did you mean db-perf-optimized-N-"},
 		{[]string{"db-1", "db-nothing-like-it-12"}, "usage", "Cloud SQL has no tier called db-nothing-like-it-12; a size such as 4H16G names one"},
@@ -237,6 +239,31 @@ func TestSQLResizeDowntime(t *testing.T) {
 	}
 }
 
+// A flag set by hand that asks for more memory than the new size has is
+// warned of, and a script reads it from the report.
+func TestSQLInstanceResizeOverMemory(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "innodb_buffer_pool_size", Value: "5368709120"}, {Name: "tmp_table_size", Value: "16777216"}, {Name: "max_connections", Value: "500"}}
+	if err := h.runDry("sql", "instance", "resize", "db-1", "2H4G"); err != nil {
+		t.Fatal(err)
+	}
+	const warned = "warning: this database flag asks for more than the 4GB of memory the instance gets: innodb_buffer_pool_size=5368709120B (5GB); `polyctl gcp sql flag set db-1 <name>=<value>` changes a flag, `polyctl gcp sql flag remove db-1 <name>` gives it the default of Cloud SQL again"
+	if a := h.report().Changes[0].Attrs; !strings.Contains(h.stderr.String(), warned) || a["flags_over_memory"] != "innodb_buffer_pool_size" {
+		t.Errorf("attrs = %v\n%s", a, h.stderr.String())
+	}
+	// The same flag fits a larger size, and PostgreSQL counts in pages.
+	if err := h.runDry("sql", "instance", "resize", "db-1", "4H16G"); err != nil || strings.Contains(h.stderr.String(), "asks for more") || h.report().Changes[0].Attrs["flags_over_memory"] != "" {
+		t.Errorf("a larger size = %v\n%s", err, h.stderr.String())
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1310720"}, {Name: "work_mem", Value: "9437184"}}
+	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil {
+		t.Fatal(err)
+	}
+	if a := h.report().Changes[0].Attrs; a["flags_over_memory"] != "shared_buffers,work_mem" || !strings.Contains(h.stderr.String(), "warning: these database flags ask for more than the 8GB of memory the instance gets: shared_buffers=1310720 x 8KB (10GB), work_mem=9437184KB (9GB)") {
+		t.Errorf("attrs = %v\n%s", a, h.stderr.String())
+	}
+}
+
 // A stopped instance is not restarted; when Cloud SQL refuses the change,
 // the error says how to start it. The replicas of PostgreSQL take the
 // connections of the primary over, and C4D has no data cache.
@@ -262,6 +289,10 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 	// A script reads which replicas, and that they may restart.
 	if a := h.report().Changes[0].Attrs; a["replicas"] != "db-2-replica" || a["replicas_restart"] != "possible" {
 		t.Errorf("attrs = %v", a)
+	}
+	// With the same memory max_connections stays, and so do the replicas.
+	if err := h.runDry("sql", "instance", "resize", "db-2", "8H15G"); err != nil || strings.Contains(h.stderr.String(), "may restart too") || h.report().Changes[0].Attrs["replicas_restart"] != "false" {
+		t.Errorf("more vCPUs alone = %v %v\n%s", err, h.report().Changes[0].Attrs, h.stderr.String())
 	}
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "200"}}
 	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil || strings.Contains(h.stderr.String(), "may restart too") {
