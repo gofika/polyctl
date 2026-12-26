@@ -1443,6 +1443,24 @@ func TestSQLSizeWordsCanBeTyped(t *testing.T) {
 			t.Errorf("%d bytes = %q, exact %v; want %q, %v", c.bytes, got, exact, c.want, c.exact)
 		}
 	}
+	// A warning writes the amount as the report of the change does, unless
+	// it then reads like the end of the range it is held against.
+	for _, c := range []struct {
+		version, name, value string
+		gb                   float64
+		want                 string
+	}{
+		{"POSTGRES_17", "shared_buffers", "123457", 15, "shared_buffers=123457 x 8KB (about 964.5MB) is below the 1.5GB "},
+		{"POSTGRES_17", "shared_buffers", "131072", 15, "shared_buffers=131072 x 8KB (1GB) is below the 1.5GB "},
+		{"POSTGRES_17", "shared_buffers", "196607", 15, "shared_buffers=196607 x 8KB (about 1.49999GB) is below the 1.5GB "},
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "1048576000", 7.5, "innodb_buffer_pool_size=1048576000B (1000MB) is below the 1.5GB "},
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "5242880", 7.5, "innodb_buffer_pool_size=5242880B (5MB) is below the 1.5GB "},
+	} {
+		a, _ := sqlMemoryAskOf(c.version, c.name, c.value, c.gb)
+		if got := a.outside("the memory"); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s=%s with %vGB: %q, want %q", c.name, c.value, c.gb, got, c.want)
+		}
+	}
 }
 
 // What a read replica takes is held against the flags of its primary: one

@@ -292,9 +292,9 @@ func (a sqlMemoryAsk) outside(memory string) string {
 // typed: "(1.25GB)" beside "1.5GB", "(6144MB)" beside "5734MB". An amount of
 // whole MB beside an end that reads well in GB has both in MB: "1500MB"
 // reads as no less than "1.5GB", and is less than its 1536MB. Any other
-// amount is about, with as many decimals as tell it from the end: "(about
-// 1.46GB)". One that is too little for the unit is as the flag has it
-// anywhere: "(5MB)".
+// amount is as the flag has it anywhere, "(about 964.5MB)"; one that reads
+// like the end then is in the unit of the end, with as many decimals as
+// tell the two apart: "(about 1.4999GB)" beside "1.5GB".
 func (a sqlMemoryAsk) isBeside(b sqlBounds, n int64) (is string, inGB bool) {
 	with := func(amount string) string {
 		if amount == a.raw {
@@ -313,6 +313,11 @@ func (a sqlMemoryAsk) isBeside(b sqlBounds, n int64) (is string, inGB bool) {
 			return with(words), false
 		}
 	}
+	// An amount that is told from the end as the flag has it anywhere stays
+	// so: "(about 964.5MB)" beside "1.5GB".
+	if words, _, _ := sizeWords(max(a.bytes, 0)); a.bytes < 0 || words != b.words(n, inGB) {
+		return a.is(), inGB
+	}
 	per, word, decimals, end := 1.0, "GB", 1, b.gb(n)
 	if !inGB {
 		per, word, decimals, end = 1024, "MB", 0, float64(n)
@@ -324,7 +329,7 @@ func (a sqlMemoryAsk) isBeside(b sqlBounds, n int64) (is string, inGB bool) {
 		case v == 0:
 			// Too little to be written in that unit.
 			return a.is(), inGB
-		case v != end || decimals >= 4:
+		case v != end || decimals >= 9:
 			amount = strconv.FormatFloat(v, 'f', -1, 64) + word
 		}
 	}
