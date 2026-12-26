@@ -340,17 +340,18 @@ func (l *locatedSQL) sizeRuledOut(tier string) []sqlMemoryAsk {
 // tier already, unread for one that could not be read, and by says what is
 // in the way of the same tier for one that cannot get it as it is: "tier"
 // when there is no such tier for it, or the database flags it has to have
-// changed first, with "+" between them.
+// changed first, with "+" between them. warned are the database flags of
+// one that can get it, which that change then warns about.
 type sqlReplicaSize struct {
 	note         string
 	same, unread bool
-	by           string
+	by, warned   string
 }
 
 // replicaSize says what becomes of a read replica while the instance gets
 // a tier: it keeps its size, and the command that gives it the same one is
-// named, with what the replica has to have changed first. A replica that
-// cannot be read gets the command alone.
+// named, with what the replica has to have changed first, or what that
+// command warns about. A replica that cannot be read gets the command alone.
 func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, tier string) sqlReplicaSize {
 	keeps := "its read replica " + replica + " keeps the size it has"
 	command := fmt.Sprintf(": polyctl gcp sql instance resize %s %s", l.refOf(replica), tier)
@@ -366,19 +367,27 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 	if _, err := r.tierNamed(tier); err != nil {
 		return sqlReplicaSize{note: keeps + ", and cannot get this one: " + plainUsage(err).Error(), by: "tier"}
 	}
-	out := r.sizeRuledOut(tier)
+	// The flags that are in the way come before those it warns about.
+	out, doubts := r.sizeFlags(tier)
+	asks := out
 	if len(out) == 0 {
-		return sqlReplicaSize{note: keeps + "; to change that one too" + command}
+		asks = doubts
 	}
 	var set, names []string
-	for _, a := range out {
+	for _, a := range asks {
 		set, names = append(set, a.is()), append(names, a.name)
 	}
 	flag, is := "flag", "is"
 	if len(set) > 1 {
 		flag, is = "flags", "are"
 	}
-	return sqlReplicaSize{note: fmt.Sprintf("%s; to change that one too, once its database %s %s %s changed or removed%s", keeps, flag, strings.Join(set, " and "), is, command), by: strings.Join(names, "+")}
+	switch {
+	case len(out) > 0:
+		return sqlReplicaSize{note: fmt.Sprintf("%s; to change that one too, once its database %s %s %s changed or removed%s", keeps, flag, strings.Join(set, " and "), is, command), by: strings.Join(names, "+")}
+	case len(doubts) > 0:
+		return sqlReplicaSize{note: fmt.Sprintf("%s; to change that one too, with a warning about its database %s %s%s", keeps, flag, strings.Join(set, " and "), command), warned: strings.Join(names, "+")}
+	}
+	return sqlReplicaSize{note: keeps + "; to change that one too" + command}
 }
 
 // sizeFault refuses a tier that database flags of the instance rule out,
@@ -481,7 +490,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		!slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" })
 	// Each read replica keeps its size: the report has which ones have the
 	// new one already, and which cannot get it as they are.
-	var replicaNotes, same, blocked, blockedBy, unread []string
+	var replicaNotes, same, blocked, blockedBy, warned, unread []string
 	if len(v.Replicas) > 0 {
 		attrs["replicas"], attrs["replicas_restart"] = strings.Join(l.replicaNames(), ","), "false"
 		if follow {
@@ -496,10 +505,12 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 				unread = append(unread, r)
 			case s.by != "":
 				blocked, blockedBy = append(blocked, r), append(blockedBy, r+":"+s.by)
+			case s.warned != "":
+				warned = append(warned, r+":"+s.warned)
 			}
 			replicaNotes = append(replicaNotes, s.note)
 		}
-		for key, names := range map[string][]string{"replicas_same_size": same, "replicas_blocked": blocked, "replicas_blocked_by": blockedBy, "replicas_unread": unread} {
+		for key, names := range map[string][]string{"replicas_same_size": same, "replicas_blocked": blocked, "replicas_blocked_by": blockedBy, "replicas_warned": warned, "replicas_unread": unread} {
 			if len(names) > 0 {
 				attrs[key] = strings.Join(names, ",")
 			}
