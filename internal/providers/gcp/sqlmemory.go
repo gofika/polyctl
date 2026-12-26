@@ -70,8 +70,10 @@ type sqlMemoryAsk struct {
 	// raw is the value with its unit, "5368709120B", and shown that in
 	// words too: "5368709120B (5GB)".
 	raw, shown string
-	// gb is how much the value holds, of the memory an instance has.
+	// gb is how much the value holds, of the memory an instance has; bytes
+	// is that as a whole number, -1 for more than one can hold.
 	gb, of float64
+	bytes  int64
 	// least and most are the shares of the memory Google documents for the
 	// flag, when shared says there are any.
 	least, most   float64
@@ -87,7 +89,10 @@ func sqlMemoryAskOf(version, name, value string, gb float64) (a sqlMemoryAsk, ok
 	if err != nil || unit.size == 0 || gb <= 0 || !slices.Contains(sqlMemoryFlags, name) {
 		return a, false
 	}
-	a = sqlMemoryAsk{name: name, raw: unit.of(value), shown: shownFlag(version, name, value), gb: float64(n) * float64(unit.size) / (1 << 30), of: gb}
+	a = sqlMemoryAsk{name: name, raw: unit.of(value), shown: shownFlag(version, name, value), gb: float64(n) * float64(unit.size) / (1 << 30), of: gb, bytes: -1}
+	if n >= 0 && n <= math.MaxInt64/unit.size {
+		a.bytes = n * unit.size
+	}
 	a.least, a.most, a.about, a.shared = sqlMemoryShare(name, gb)
 	return a, true
 }
@@ -277,17 +282,39 @@ func (a sqlMemoryAsk) outside(memory string) string {
 	if a.about {
 		about = "about "
 	}
-	return fmt.Sprintf("%s is %s the %s that Google documents as the %s for it with %s (%s%s)", a.isBeside(b, bound), side, b.words(bound, b.wholeGB()), end, memory, about, percent(share))
+	is, inGB := a.isBeside(b, bound)
+	return fmt.Sprintf("%s is %s the %s that Google documents as the %s for it with %s (%s%s)", is, side, b.words(bound, inGB), end, memory, about, percent(share))
 }
 
 // isBeside writes the flag with its value for a sentence that has the end
-// n of a range in it: the amount is in the unit that end is written in,
-// with as many decimals as tell the two apart, "(1.46GB)" beside "1.5GB"
-// and "(2355MB)" beside "2300MB". An amount that is too little for that
-// unit is as the flag has it anywhere: "(5MB)".
-func (a sqlMemoryAsk) isBeside(b sqlBounds, n int64) string {
+// n of a range in it, and says whether that end is to be written in GB. The
+// amount is in the unit of the end when it is a number of it that can be
+// typed: "(1.25GB)" beside "1.5GB", "(6144MB)" beside "5734MB". An amount of
+// whole MB beside an end that reads well in GB has both in MB: "1500MB"
+// reads as no less than "1.5GB", and is less than its 1536MB. Any other
+// amount is about, with as many decimals as tell it from the end: "(about
+// 1.46GB)". One that is too little for the unit is as the flag has it
+// anywhere: "(5MB)".
+func (a sqlMemoryAsk) isBeside(b sqlBounds, n int64) (is string, inGB bool) {
+	with := func(amount string) string {
+		if amount == a.raw {
+			return a.name + "=" + a.raw
+		}
+		return a.name + "=" + a.raw + " (" + amount + ")"
+	}
+	inGB = b.wholeGB()
+	const mb, gb = 2, 3
+	if a.bytes >= 0 {
+		if words, ok := sizeIn(a.bytes, gb); ok && inGB {
+			return with(words), true
+		}
+		if a.bytes%(1<<20) == 0 && !b.tenths {
+			words, _ := sizeIn(a.bytes, mb)
+			return with(words), false
+		}
+	}
 	per, word, decimals, end := 1.0, "GB", 1, b.gb(n)
-	if !b.wholeGB() {
+	if !inGB {
 		per, word, decimals, end = 1024, "MB", 0, float64(n)
 	}
 	amount := ""
@@ -296,15 +323,12 @@ func (a sqlMemoryAsk) isBeside(b sqlBounds, n int64) string {
 		switch v := math.Round(a.gb*per*scale) / scale; {
 		case v == 0:
 			// Too little to be written in that unit.
-			return a.is()
+			return a.is(), inGB
 		case v != end || decimals >= 4:
 			amount = strconv.FormatFloat(v, 'f', -1, 64) + word
 		}
 	}
-	if amount == a.raw {
-		return a.name + "=" + a.raw
-	}
-	return a.name + "=" + a.raw + " (" + amount + ")"
+	return with("about " + amount), inGB
 }
 
 // is writes the flag with its value: "work_mem=4194304KB (4GB)".

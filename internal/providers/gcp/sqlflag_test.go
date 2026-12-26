@@ -1,7 +1,9 @@
 package gcp
 
 import (
+	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -713,7 +715,9 @@ func TestSQLFlagMemory(t *testing.T) {
 	}
 	for _, want := range []string{"warning: temp_buffers=2097152 x 8KB (16GB) is more than the 15GB of memory of the instance", "warning: autovacuum_work_mem=16777216KB (16GB) is more than",
 		"warning: logical_decoding_work_mem=16777216KB (16GB) is more than",
-		"warning: shared_buffers=192000 x 8KB (1.46GB) is below the 1.5GB that Google documents as the least for it"} {
+		// An amount of whole MB is held against an end in MB: 1500MB reads
+		// as no less than 1.5GB.
+		"warning: shared_buffers=192000 x 8KB (1500MB) is below the 1536MB that Google documents as the least for it"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 		}
@@ -808,14 +812,30 @@ func TestSQLMemoryBoundsCanBeTyped(t *testing.T) {
 				}
 			}
 			// One unit beyond an end that is exact is outside the range,
-			// and the warning tells the value from the end.
+			// and the warning tells the value from the end: both in MB, as
+			// the value is no short number of GB.
 			if about {
 				continue
 			}
 			_, top := b.units(unit.size)
 			a, _ := sqlMemoryAskOf(c.version, c.name, strconv.FormatInt(top+1<<20/unit.size, 10), gb)
-			if out := a.outside("the memory"); !a.over() || !strings.Contains(out, " is above the "+b.words(b.hi, b.wholeGB())+" ") || strings.Contains(out, "("+b.words(b.hi, b.wholeGB())+")") {
+			if out := a.outside("the memory"); !a.over() || !strings.Contains(out, fmt.Sprintf(" (%dMB) is above the %dMB ", b.hi+1, b.hi)) {
 				t.Errorf("%s with %vGB, 1MB above: %q", c.name, gb, out)
+			}
+			// What the warning has in brackets can be typed, and is the
+			// value again, or it says "about".
+			for _, n := range []int64{top + 1<<20/unit.size, top + 1, top * 2, top + 1<<27/unit.size} {
+				a, _ := sqlMemoryAskOf(c.version, c.name, strconv.FormatInt(n, 10), gb)
+				// A block above the end may be within what the share allows.
+				if !a.over() {
+					continue
+				}
+				m := regexp.MustCompile(`\((.+?)\) is above`).FindStringSubmatch(a.outside("the memory"))
+				if m == nil {
+					t.Errorf("%s=%d with %vGB: %q", c.name, n, gb, a.outside("the memory"))
+				} else if back, ok := unit.parse(m[1]); !strings.HasPrefix(m[1], "about ") && (!ok || back != n) {
+					t.Errorf("%s=%d with %vGB: %s is %d", c.name, n, gb, m[1], back)
+				}
 			}
 		}
 	}
@@ -1234,12 +1254,18 @@ func TestShownFlag(t *testing.T) {
 		{"POSTGRES_17", "anon.salt", "x", "(hidden)"},
 		{"POSTGRES_17", "wait_timeout", "x", "x"},
 		{"MYSQL_8_4", "innodb_buffer_pool_size", "5368709120", "5368709120B (5GB)"},
-		{"MYSQL_8_4", "innodb_buffer_pool_size", "11453246464", "11453246464B (10.7GB)"},
+		// A size in words can be typed as the value and is then the same
+		// number, or it says "about".
+		{"MYSQL_8_4", "innodb_buffer_pool_size", "11453246464", "11453246464B (about 10.7GB)"},
+		{"POSTGRES_17", "shared_buffers", "344064", "344064 x 8KB (2.625GB)"},
+		{"POSTGRES_17", "shared_buffers", "192000", "192000 x 8KB (1500MB)"},
+		{"POSTGRES_17", "shared_buffers", "123457", "123457 x 8KB (about 964.5MB)"},
 		{"MYSQL_8_4", "sort_buffer_size", "512", "512B"},
 		{"POSTGRES_17", "work_mem", "4096", "4096KB (4MB)"},
 		{"POSTGRES_17", "work_mem", "64", "64KB"},
 		{"POSTGRES_17", "shared_buffers", "1048576", "1048576 x 8KB (8GB)"},
-		{"POSTGRES_17", "max_wal_size", "1504", "1504MB (1.5GB)"},
+		{"POSTGRES_17", "max_wal_size", "1504", "1504MB"},
+		{"POSTGRES_17", "max_wal_size", "1536", "1536MB (1.5GB)"},
 		{"POSTGRES_9_6", "max_wal_size", "94", "94"},
 		{"MYSQL_8_4", "replica_net_timeout", "600", "600s (10m)"},
 		{"MYSQL_8_4", "innodb_old_blocks_time", "1000", "1000ms (1s)"},
@@ -1376,6 +1402,34 @@ func TestSQLMemoryAsk(t *testing.T) {
 	}
 	if _, ok := sqlMemoryAskOf("POSTGRES_17", "shared_buffers", "1179648", 0); ok {
 		t.Error("a memory that is not known is held against")
+	}
+}
+
+// What a size is in words can be typed as the value of the flag, and is
+// then the same number; a size that is no short number says "about".
+func TestSQLSizeWordsCanBeTyped(t *testing.T) {
+	for _, unit := range []sqlUnit{unitByte, unitKB, unitPage, unitMB} {
+		for _, n := range []int64{1, 2, 127, 128, 129, 1000, 1023, 1024, 1025, 1500, 4096, 65536, 123457, 192000, 344064, 1048576, 1048577, 1310720, 1572864000, 5368709120, 11453246464} {
+			words := unit.words(n)
+			if strings.HasPrefix(words, "about ") {
+				continue
+			}
+			if back, ok := unit.parse(words); !ok || back != n {
+				t.Errorf("%s: %q is %d, %v", unit.of(strconv.FormatInt(n, 10)), words, back, ok)
+			}
+		}
+	}
+	for _, c := range []struct {
+		bytes int64
+		want  string
+		exact bool
+	}{
+		{0, "0B", true}, {1023, "1023B", true}, {1024, "1KB", true}, {1536, "1.5KB", true}, {2818572288, "2.625GB", true}, {1572864000, "1500MB", true},
+		{5 << 30, "5GB", true}, {1 << 40, "1TB", true}, {1011359744, "964.5MB", false}, {11453246464, "10.7GB", false}, {1025, "1025B", true}, {126419969, "120.6MB", false},
+	} {
+		if got, _, exact := sizeWords(c.bytes); got != c.want || exact != c.exact {
+			t.Errorf("%d bytes = %q, exact %v; want %q, %v", c.bytes, got, exact, c.want, c.exact)
+		}
 	}
 }
 

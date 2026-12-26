@@ -205,7 +205,8 @@ func (u sqlUnit) of(n string) string {
 }
 
 // words says how long or how large n of the unit is: "10m", "5GB"; "" when
-// the number itself says it.
+// the number itself says it. What it says can be typed as the value, and is
+// then n again; a size that reads as no short number says "about".
 func (u sqlUnit) words(n int64) string {
 	if u.time != 0 {
 		if n > int64(math.MaxInt64/u.time) {
@@ -216,14 +217,59 @@ func (u sqlUnit) words(n int64) string {
 		}
 		return ""
 	}
-	size, i := float64(n)*float64(u.size), 0
+	if n > math.MaxInt64/u.size {
+		return "about " + sizeAbout(float64(n)*float64(u.size))
+	}
+	words, _, exact := sizeWords(n * u.size)
+	if !exact {
+		return "about " + words
+	}
+	return words
+}
+
+var sizeUnits = []string{"B", "KB", "MB", "GB", "TB"}
+
+// sizeWords writes a number of bytes for people, in the unit i of sizeUnits.
+// exact says that the words are that number and none near it: the largest
+// unit it is one or more of, with three decimals at most, "2.625GB", or a
+// whole number of the unit below that, up to five digits, "1500MB". Any
+// other number is rounded to a decimal of the largest unit.
+func sizeWords(bytes int64) (words string, i int, exact bool) {
+	for i = len(sizeUnits) - 1; i > 0 && bytes < 1<<(10*i); i-- {
+	}
+	if words, exact = sizeIn(bytes, i); exact {
+		return words, i, true
+	}
+	if below := int64(1) << (10 * (i - 1)); bytes%below == 0 && bytes/below < 100000 {
+		return strconv.FormatInt(bytes/below, 10) + sizeUnits[i-1], i - 1, true
+	}
+	return sizeAbout(float64(bytes)), i, false
+}
+
+// sizeIn writes a number of bytes in the unit i of sizeUnits: ok is false
+// for one that is no number of it with three decimals at most.
+func sizeIn(bytes int64, i int) (words string, ok bool) {
+	one := int64(1) << (10 * i)
+	rest := bytes % one
+	if rest*1000%one != 0 {
+		return "", false
+	}
+	words = strconv.FormatInt(bytes/one, 10)
+	if rest != 0 {
+		words += strings.TrimRight("."+fmt.Sprintf("%03d", rest*1000/one), "0")
+	}
+	return words + sizeUnits[i], true
+}
+
+// sizeAbout rounds a number of bytes to a decimal of the largest unit it
+// is one or more of.
+func sizeAbout(size float64) string {
+	i := 0
 	for size >= 1<<10 && i < len(sizeUnits)-1 {
 		size, i = size/(1<<10), i+1
 	}
 	return strconv.FormatFloat(math.Round(size*10)/10, 'f', -1, 64) + sizeUnits[i]
 }
-
-var sizeUnits = []string{"B", "KB", "MB", "GB", "TB"}
 
 var sqlSizeWordsRE = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?)(?:I?B)?$`)
 
