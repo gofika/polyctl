@@ -228,6 +228,7 @@ var sqlFlagLists = map[string][]*sqladmin.Flag{
 	"MYSQL_8_0_41": {{Name: "tls_version", Type: "STRING", AllowedStringValues: []string{"TLSv1.3"}}},
 	"POSTGRES_17": {
 		{Name: "max_connections", Type: sqlFlagInt, MinValue: 14, MaxValue: 262143, RequiresRestart: true},
+		{Name: "max_parallel_workers", Type: sqlFlagInt, MaxValue: 96},
 		{Name: "idle_in_transaction_session_timeout", Type: sqlFlagInt, MaxValue: 2147483647},
 		{Name: "log_min_duration_statement", Type: sqlFlagInt, MinValue: -1, MaxValue: 2147483647},
 		{Name: "log_statement", Type: "STRING"},

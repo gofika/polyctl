@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -40,6 +41,23 @@ func TestSQLFlagList(t *testing.T) {
 	// A part of the name finds flags that are not set too.
 	if got = list("db-1", "Timeout"); len(got) != 2 || got[0].Name != "interactive_timeout" || got[0].Value != nil || !strings.Contains(h.stdout.String(), `"value": null`) {
 		t.Errorf("timeout = %+v", got)
+	}
+	// Where the value of a flag that is not set can be read.
+	if !strings.Contains(h.stderr.String(), `note: "default" is the value the server has by itself, which Cloud SQL does not tell; in a SQL client, SHOW GLOBAL VARIABLES LIKE 'interactive_timeout' shows it`) {
+		t.Errorf("stderr: %s", h.stderr.String())
+	}
+	// What PostgreSQL has per user is named when it is looked for among
+	// the flags.
+	list("db-2", "timeout")
+	for _, want := range []string{"in a SQL client, SHOW idle_in_transaction_session_timeout shows it",
+		"note: idle_session_timeout is no flag of Cloud SQL: a user or a database has it instead, set in a SQL client with ALTER ROLE <user> SET idle_session_timeout = '10min' or ALTER DATABASE <database> SET idle_session_timeout = '10min'",
+		"note: statement_timeout is no flag of Cloud SQL"} {
+		if !strings.Contains(h.stderr.String(), want) {
+			t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
+		}
+	}
+	if list("db-1"); strings.Contains(h.stderr.String(), "note:") {
+		t.Errorf("the flags that are set need no note: %s", h.stderr.String())
 	}
 	if got = list("db-1", "--all"); len(got) != len(sqlFlagLists["MYSQL_8_4"]) {
 		t.Errorf("--all = %d flags", len(got))
@@ -103,8 +121,15 @@ func TestSQLFlagSet(t *testing.T) {
 	if err := h.runDry(args...); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows(h.report()); !slices.Equal(got, want) || len(h.sqlSent()) != 0 || strings.Contains(h.stderr.String(), "warning") {
+	const sessions = "note: connections that are open keep the old value of wait_timeout until they connect again"
+	if got := rows(h.report()); !slices.Equal(got, want) || len(h.sqlSent()) != 0 || strings.Contains(h.stderr.String(), "warning") || !strings.Contains(h.stderr.String(), sessions) {
 		t.Errorf("dry run = %q, sent %q\n%s", got, h.sqlSent(), h.stderr.String())
+	}
+	// A script reads the values and the restart from the report: a flag
+	// that is not set has no value.
+	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "500", "restart": "false"}) ||
+		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false"}) || c[2].Attrs != nil {
+		t.Errorf("attrs = %v, %v, %v", c[0].Attrs, c[1].Attrs, c[2].Attrs)
 	}
 	if err := h.run(args...); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlSent()) != 0 {
 		t.Fatalf("without --yes = %v, sent %q", err, h.sqlSent())
@@ -116,7 +141,8 @@ func TestSQLFlagSet(t *testing.T) {
 	if got := h.sqlSent(); !slices.Equal(got, []string{`PATCH instances/db-1 {"settings":{"databaseFlags":[{"name":"general_log","value":"ON"},{"name":"bare"},{"name":"max_connections","value":"500"},{"name":"wait_timeout","value":"600"}]}}`}) {
 		t.Errorf("sent %q", got)
 	}
-	for _, want := range []string{"note: connections that are open keep the old value of wait_timeout until they connect again", "note: its read replicas have database flags of their own: db-1-replica"} {
+	for _, want := range []string{sessions, "note: its read replicas have database flags of their own: db-1-replica",
+		"to go back: polyctl gcp sql flag set db-1 wait_timeout=28800", "to go back: polyctl gcp sql flag remove db-1 max_connections"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 		}
@@ -150,15 +176,62 @@ func TestSQLFlagRestart(t *testing.T) {
 	if out := h.stderr.String(); !strings.Contains(out, "warning: this restarts Cloud SQL instance db-2, for max_connections: its connections are closed and must be opened again; its read replicas restart too") {
 		t.Errorf("stderr: %s", out)
 	}
-	if got := rows(h.report()); got[1] != "sql-instance/db-2/flag/idle_in_transaction_session_timeout would_update default -> 300000ms (5m)" {
+	if got := rows(h.report()); got[0] != "sql-instance/db-2/flag/max_connections would_update default -> 300; restarts the instance" ||
+		got[1] != "sql-instance/db-2/flag/idle_in_transaction_session_timeout would_update default -> 300000ms (5m)" {
 		t.Errorf("rows = %q", got)
+	}
+	if c := h.report().Changes; c[0].Attrs["restart"] != "true" || c[1].Attrs["restart"] != "false" {
+		t.Errorf("attrs = %v, %v", c[0].Attrs, c[1].Attrs)
 	}
 	if err := h.runDry("sql", "flag", "set", "db-2", "idle_in_transaction_session_timeout=5m"); err != nil || strings.Contains(h.stderr.String(), "restarts") {
 		t.Errorf("no restart = %v\n%s", err, h.stderr.String())
 	}
 	h.sqlOf("db-2").Settings.ActivationPolicy = sqlStopped
-	if err := h.runDry("sql", "flag", "set", "db-2", "max_connections=300"); err != nil || strings.Contains(h.stderr.String(), "restarts") {
+	if err := h.runDry("sql", "flag", "set", "db-2", "max_connections=300"); err != nil || strings.Contains(h.stderr.String(), "restarts") || strings.Contains(h.stdout.String(), "restarts") {
 		t.Errorf("stopped = %v\n%s", err, h.stderr.String())
+	}
+	// Nor is anything said about the connections of a stopped instance.
+	h.sqlOf("db-1").Settings.ActivationPolicy = sqlStopped
+	if err := h.runDry("sql", "flag", "set", "db-1", "wait_timeout=10m"); err != nil || strings.Contains(h.stderr.String(), "connections") {
+		t.Errorf("stopped = %v\n%s", err, h.stderr.String())
+	}
+}
+
+// A read replica of PostgreSQL takes no value below that of its primary.
+func TestSQLFlagReplica(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-replica", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2"})
+	set := func(spec string) error { return h.run("sql", "flag", "set", "db-2-replica", spec, "--yes") }
+	// The primary has its default: Cloud SQL says whether the value is
+	// high enough, and the command where to read the default.
+	if err := set("max_connections=300"); err != nil || !strings.Contains(h.stderr.String(), "note: Cloud SQL takes a max_connections on a read replica that is that of its primary or higher; db-2 has its default, which a SQL client shows with SHOW max_connections") {
+		t.Errorf("default on the primary = %v\n%s", err, h.stderr.String())
+	}
+	sent := len(h.sqlSent())
+	if err := set("max_parallel_workers=4"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "max_parallel_workers is not set on db-2, the primary of the read replica db-2-replica") ||
+		!strings.Contains(err.Error(), "`polyctl gcp sql flag set db-2 max_parallel_workers=<value>`") {
+		t.Errorf("a flag the primary must have first = %v", err)
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "max_parallel_workers", Value: "8"}}
+	if err := set("max_connections=400"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "max_connections=400 is below the 500 of db-2, the primary of the read replica db-2-replica") {
+		t.Errorf("below the primary = %v", err)
+	}
+	// A dry run refuses it too.
+	if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=400"); exitClass(err) != "usage" {
+		t.Errorf("dry run below the primary = %v", err)
+	}
+	if got := len(h.sqlSent()); got != sent {
+		t.Errorf("sent %d requests more", got-sent)
+	}
+	for _, spec := range []string{"max_connections=500", "max_parallel_workers=16", "idle_in_transaction_session_timeout=5m"} {
+		if err := set(spec); err != nil {
+			t.Errorf("%s = %v", spec, err)
+		}
+	}
+	// A primary takes any value.
+	if err := h.run("sql", "flag", "set", "db-2", "max_connections=100", "--yes"); err != nil {
+		t.Errorf("the primary = %v", err)
 	}
 }
 
@@ -319,8 +392,26 @@ func TestSQLFlagAsks(t *testing.T) {
 	if q := asked[2]; q.Title != "max_connections of db-1 (now default): 1 to 100000" {
 		t.Errorf("asked %q", q.Title)
 	}
-	if !strings.Contains(h.stderr.String(), "Change the database flags of Cloud SQL instance db-1 (gcp/lab, project proj, region us-central1) (max_connections default -> 500)?") {
+	if !strings.Contains(h.stderr.String(), "Change the database flag max_connections of Cloud SQL instance db-1 (gcp/lab, project proj, region us-central1) from default to 500?") {
 		t.Errorf("stderr: %s", h.stderr.String())
+	}
+	// Several flags are listed, a line each, and asked about together.
+	ask(`{"name":"max_connections","value":"600"}`, []string{"set", "db-1", "max_connections=600", "interactive_timeout=15m"})
+	for _, want := range []string{"database flags of Cloud SQL instance db-1 to change:\n", "  max_connections from 500 to 600\n", "  interactive_timeout from default to 900s (15m)\n",
+		"Change these 2 database flags of Cloud SQL instance db-1 (gcp/lab, project proj, region us-central1)?"} {
+		if !strings.Contains(h.stderr.String(), want) {
+			t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
+		}
+	}
+	// What is no flag is in the list of PostgreSQL, and says where it is
+	// set; choosing it changes nothing and is no failure.
+	p := h.interactive(prompttest.Label("db-2"), "statement_timeout")
+	err := h.run("sql", "flag", "set")
+	if exitClass(err) != "nothing" || !strings.Contains(err.Error(), "Cloud SQL has no flag statement_timeout: a user or a database has it instead, set in a SQL client with ALTER ROLE <user> SET statement_timeout = '10min'") {
+		t.Errorf("no flag = %v", err)
+	}
+	if l := prompttest.Labels(p.Asked[1].Options); !strings.Contains(l, "idle_session_timeout  no flag  a user or a database has it") || strings.Index(l, "statement_timeout") > strings.Index(l, "log_statement") {
+		t.Errorf("flags offered: %s", l)
 	}
 	asked = ask(`{"name":"general_log","value":"off"}`, []string{"set", "db-1", "general_log"}, "off")
 	if l := prompttest.Labels(asked[0].Options); !strings.Contains(l, "On  (current)") {
@@ -385,6 +476,13 @@ func TestShownFlag(t *testing.T) {
 		{"POSTGRES_17", "shared_buffers", "1048576", "1048576 x 8KB (8GB)"},
 		{"POSTGRES_17", "max_wal_size", "1504", "1504MB (1.5GB)"},
 		{"POSTGRES_9_6", "max_wal_size", "94", "94"},
+		{"MYSQL_8_4", "replica_net_timeout", "600", "600s (10m)"},
+		{"MYSQL_8_4", "innodb_old_blocks_time", "1000", "1000ms (1s)"},
+		{"POSTGRES_17", "tcp_keepalives_idle", "300", "300s (5m)"},
+		{"POSTGRES_17", "bgwriter_delay", "200", "200ms"},
+		{"POSTGRES_17", "autovacuum_vacuum_cost_delay", "-1", "-1"},
+		{"POSTGRES_17", "max_slot_wal_keep_size", "102400", "102400MB (100GB)"},
+		{"POSTGRES_17", "max_stack_depth", "2048", "2048KB (2MB)"},
 		{"SQLSERVER_2022_WEB", "max server memory (mb)", "4096", "4096MB (4GB)"},
 		{"SQLSERVER_2022_WEB", "remote query timeout (s)", "600", "600s (10m)"},
 		{"SQLSERVER_2022_WEB", "user connections", "600", "600"},

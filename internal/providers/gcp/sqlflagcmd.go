@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // sqlFlagView is the output shape of a flag of the database server of an
@@ -141,11 +143,34 @@ RESTART whether a change restarts the instance.`,
 			if len(set) == 0 && text == "" && !all {
 				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
 			}
+			// What "default" stands for is in the database, not in Cloud SQL.
+			if i := slices.IndexFunc(rows, func(v sqlFlagView) bool { return v.Value == nil }); i >= 0 {
+				rt.Infof("note: \"default\" is the value the server has by itself, which Cloud SQL does not tell; in a SQL client, %s shows it", sqlShowFlag(defs.version, rows[i].Name))
+			}
+			if text != "" {
+				for _, name := range sqlNoFlagsOf(defs.version) {
+					if strings.Contains(name, text) {
+						rt.Infof("note: %s is no flag of Cloud SQL: %s", name, sqlNoFlagWords(name))
+					}
+				}
+			}
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "list every flag the version of the instance has, set or not")
 	return cmd
+}
+
+// sqlShowFlag is the statement that shows the value a flag has in the
+// database.
+func sqlShowFlag(version, name string) string {
+	switch sqlEngine(version) {
+	case sqlMySQL:
+		return "SHOW GLOBAL VARIABLES LIKE '" + name + "'"
+	case sqlPostgres:
+		return "SHOW " + name
+	}
+	return "SELECT name, value_in_use FROM sys.configurations"
 }
 
 // flagNames are the names of the flags of a version and of those set.
@@ -361,11 +386,23 @@ func (l *locatedSQL) askFlag(rt *app.Runtime, defs *sqlFlagDefs) (string, error)
 	}
 	names := slices.Clone(defs.names)
 	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(rank(a), rank(b)) })
+	// What people look for among the flags and is none comes after the
+	// ones they change most, and says where it is set.
+	none := sqlNoFlagsOf(defs.version)
 	var opts []prompt.Option
-	for _, name := range names {
+	for i, name := range names {
+		if rank(name) == len(sqlCommonFlags) && (i == 0 || rank(names[i-1]) < len(sqlCommonFlags)) {
+			for _, n := range none {
+				opts = append(opts, prompt.Option{Label: prompt.Cells(n, "no flag", "a user or a database has it"), Value: n})
+			}
+		}
 		opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set), Value: name})
 	}
-	return rt.Choose(app.Choice{Title: "Database flag of " + l.name() + " to set", Arg: "<name>=<value>", Options: opts, What: "database flag"})
+	name, err := rt.Choose(app.Choice{Title: "Database flag of " + l.name() + " to set", Arg: "<name>=<value>", Options: opts, What: "database flag"})
+	if err == nil && slices.Contains(none, name) {
+		return "", app.NothingToDof("Cloud SQL has no flag %s: %s", name, sqlNoFlagWords(name))
+	}
+	return name, err
 }
 
 // askFlagValue asks for the value of a flag on a terminal.
@@ -407,76 +444,156 @@ func sameFlag(defs *sqlFlagDefs, value string, to *sqladmin.DatabaseFlags) bool 
 	return err == nil && now.Value == to.Value
 }
 
+// checkReplicaFlags refuses a value of a flag of a read replica of PostgreSQL
+// that Cloud SQL does not take: one below that of its primary. A primary
+// that cannot be read leaves it to Cloud SQL.
+func (l *locatedSQL) checkReplicaFlags(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) error {
+	v := l.view()
+	if !v.Replica || v.Primary == "" || sqlEngine(l.inst.DatabaseVersion) != sqlPostgres {
+		return nil
+	}
+	var primary map[string]string
+	for _, c := range changes {
+		if c.to == nil || !slices.Contains(sqlReplicaFlags, c.name) {
+			continue
+		}
+		n, err := strconv.ParseInt(c.to.Value, 10, 64)
+		if err != nil {
+			continue
+		}
+		if primary == nil {
+			p, err := l.c.sqlInstance(ctx, v.Primary)
+			if err != nil {
+				rt.Verbosef("note: the flags are not compared with those of the primary %s: %v", v.Primary, err)
+				return nil
+			}
+			primary = sqlFlagsSet(p)
+		}
+		value, set := primary[c.name]
+		switch m, err := strconv.ParseInt(value, 10, 64); {
+		case set && err == nil && n < m:
+			return app.UsageErrf("%s=%d is below the %d of %s, the primary of the read replica %s: Cloud SQL takes a value on a replica that is that of its primary or higher", c.name, n, m, v.Primary, v.Name)
+		case !set && slices.Contains(sqlParallelFlags, c.name):
+			return app.UsageErrf("%s is not set on %s, the primary of the read replica %s, and Cloud SQL then leaves the one of the replica as it is: set it on the primary first, with `polyctl gcp sql flag set %s %s=<value>`", c.name, v.Primary, v.Name, l.refOf(v.Primary), c.name)
+		case !set:
+			rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", c.name, v.Primary, c.name)
+		}
+	}
+	return nil
+}
+
 // runSQLFlags reports what changes, says what a restart means, confirms the
 // change and applies it.
 func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlFlagDefs, event string, changes []sqlFlagChange, wait bool, timeout time.Duration) error {
 	name, v := l.name(), l.view()
 	set := sqlFlagsSet(l.inst)
+	engine := sqlEngine(defs.version)
 	var plan platform.Plan
 	var differ []sqlFlagChange
-	var changed, restarting, sessions, taken []string
+	var restarting, sessions, taken, unset []string
+	// changed are the flags that change: the name, the value each one has
+	// and the one it gets, in words.
+	var changed [][3]string
+	var before []*sqladmin.DatabaseFlags
+	var allAttrs []map[string]string
 	for _, c := range changes {
 		res := l.resource() + "/flag/" + c.name
 		value, isSet := set[c.name]
 		from, to := sqlDefault, sqlDefault
+		// The report has the values as Cloud SQL has them; one that is not
+		// set, the default, has none.
+		attrs := map[string]string{}
 		if isSet {
 			from = cmp.Or(shownFlag(defs.version, c.name, value), "set")
+			attrs["from"] = openFlag(c.name, value)
 		}
 		if c.to != nil {
 			to = cmp.Or(shownFlag(defs.version, c.name, c.to.Value), "set")
+			attrs["to"] = openFlag(c.name, c.to.Value)
 		}
 		if isSet == (c.to != nil) && (!isSet || sameFlag(defs, value, c.to)) {
 			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from})
 			continue
 		}
 		differ = append(differ, c)
-		changed = append(changed, fmt.Sprintf("%s %s -> %s", c.name, from, to))
-		if defs.restarts(c.name) {
+		desc := from + " -> " + to
+		changed = append(changed, [3]string{c.name, from, to})
+		restarts := defs.restarts(c.name) && !v.Stopped
+		attrs["restart"] = strconv.FormatBool(restarts)
+		if restarts {
 			restarting = append(restarting, c.name)
+			desc += "; restarts the instance"
 		}
-		if sqlEngine(defs.version) == sqlMySQL && slices.Contains(sqlSessionFlags, c.name) {
+		if engine == sqlMySQL && slices.Contains(sqlSessionFlags, c.name) {
 			sessions = append(sessions, c.name)
 		}
-		if sqlEngine(defs.version) == sqlPostgres && c.to != nil && slices.Contains(sqlReplicaFlags, c.name) {
+		if engine == sqlPostgres && c.to != nil && slices.Contains(sqlReplicaFlags, c.name) {
 			taken = append(taken, c.name)
 		}
-		plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: c.name, Desc: from + " -> " + to})
+		// What takes the change back: the value it had, or none.
+		switch {
+		case !isSet:
+			unset = append(unset, c.name)
+		case !slices.Contains(sqlSecretFlags, c.name):
+			was := &sqladmin.DatabaseFlags{Name: c.name, Value: value}
+			if f := defs.find(c.name); f == nil || f.Type != sqlFlagNone {
+				was.ForceSendFields = []string{"Value"}
+			}
+			before = append(before, was)
+		}
+		allAttrs = append(allAttrs, attrs)
+		plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: c.name, Desc: desc, Attrs: attrs})
 	}
 	if len(differ) == 0 {
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
+	if err := l.checkReplicaFlags(ctx, rt, differ); err != nil {
+		return err
+	}
 	// One request changes them all: the first step that changes sends it.
-	sent, as := false, platform.Change{}
+	sent, as, n := false, platform.Change{}, 0
 	for i := range plan.Steps {
 		if plan.Steps[i].Action != platform.Updated {
 			continue
 		}
+		attrs := allAttrs[n]
+		n++
 		plan.Steps[i].Apply = func(ctx context.Context) (platform.Change, error) {
 			if sent {
-				return as, nil
+				return withAttrs(as, attrs), nil
 			}
 			sent = true
 			var err error
 			as, err = l.patchFlags(ctx, defs, differ, wait, timeout)
-			return as, l.startFirst(err)
+			return withAttrs(as, attrs), l.startFirst(err)
 		}
 	}
-	question := fmt.Sprintf("Change the database flags of Cloud SQL instance %s (%s)?", l.label(), strings.Join(changed, "; "))
-	if len(restarting) > 0 && !v.Stopped {
+	// One flag is asked about in a sentence; several are listed first, a
+	// line each.
+	first := changed[0]
+	question := fmt.Sprintf("Change the database flag %s of Cloud SQL instance %s from %s to %s?", first[0], l.label(), first[1], first[2])
+	restart := fmt.Sprintf("Restart Cloud SQL instance %s to change its database flag %s from %s to %s?", l.label(), first[0], first[1], first[2])
+	declined := "the database flag " + first[0] + " of Cloud SQL instance " + name + " was not changed"
+	if len(changed) > 1 {
+		question = fmt.Sprintf("Change these %d database flags of Cloud SQL instance %s?", len(changed), l.label())
+		restart = fmt.Sprintf("Restart Cloud SQL instance %s to change these %d database flags?", l.label(), len(changed))
+		declined = "the database flags of Cloud SQL instance " + name + " were not changed"
+		if !rt.DryRun() && !rt.Flags.Yes {
+			rt.Infof("database flags of Cloud SQL instance %s to change:", name)
+			for _, c := range changed {
+				rt.Infof("  %s from %s to %s", c[0], c[1], c[2])
+			}
+		}
+	}
+	if len(restarting) > 0 {
 		also := ""
 		if len(v.Replicas) > 0 {
 			also = "; its read replicas restart too"
 		}
 		rt.Infof("warning: this restarts Cloud SQL instance %s, for %s: its connections are closed and must be opened again%s", name, strings.Join(restarting, ", "), also)
-		question = fmt.Sprintf("Restart Cloud SQL instance %s to change its database flags (%s)?", l.label(), strings.Join(changed, "; "))
+		question = restart
 	}
-	if err := askAndEnsure(ctx, rt, event, l.target(), &plan, question, "the database flags of Cloud SQL instance "+name+" were not changed"); err != nil || rt.DryRun() {
-		return err
-	}
-	if !wait {
-		rt.Infof("the change of the database flags of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
-	}
-	if len(sessions) > 0 && len(restarting) == 0 {
+	if len(sessions) > 0 && len(restarting) == 0 && !v.Stopped {
 		rt.Infof("note: connections that are open keep the old value of %s until they connect again", strings.Join(sessions, ", "))
 	}
 	if len(v.Replicas) > 0 {
@@ -488,6 +605,18 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if len(taken) > 0 {
 			rt.Infof("note: a read replica takes %s over from its primary when its own value is lower or not set", strings.Join(taken, ", "))
 		}
+	}
+	if err := askAndEnsure(ctx, rt, event, l.target(), &plan, question, declined); err != nil || rt.DryRun() {
+		return err
+	}
+	if !wait {
+		rt.Infof("the change of the database flags of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
+	}
+	if len(before) > 0 {
+		rt.Infof("to go back: polyctl gcp sql flag set %s %s", l.ref(), shellquote.Join(sqlFlagWords(before)...))
+	}
+	if len(unset) > 0 {
+		rt.Infof("to go back: polyctl gcp sql flag remove %s %s", l.ref(), shellquote.Join(unset...))
 	}
 	return nil
 }

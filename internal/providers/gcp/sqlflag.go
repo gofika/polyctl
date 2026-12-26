@@ -65,7 +65,9 @@ var sqlFlagUnits = map[string]map[string]sqlUnit{
 	sqlMySQL: {
 		"wait_timeout": unitSecond, "interactive_timeout": unitSecond, "net_read_timeout": unitSecond, "net_write_timeout": unitSecond,
 		"lock_wait_timeout": unitSecond, "innodb_lock_wait_timeout": unitSecond, "connect_timeout": unitSecond,
-		"max_execution_time":      unitMilli,
+		"replica_net_timeout": unitSecond, "slave_net_timeout": unitSecond, "slow_launch_time": unitSecond, "flush_time": unitSecond,
+		"binlog_expire_logs_seconds": unitSecond,
+		"max_execution_time":         unitMilli, "innodb_old_blocks_time": unitMilli, "innodb_replication_delay": unitMilli,
 		"innodb_buffer_pool_size": unitByte, "innodb_log_buffer_size": unitByte, "innodb_log_file_size": unitByte, "innodb_redo_log_capacity": unitByte,
 		"join_buffer_size": unitByte, "sort_buffer_size": unitByte, "read_buffer_size": unitByte, "read_rnd_buffer_size": unitByte, "key_buffer_size": unitByte,
 		"tmp_table_size": unitByte, "max_heap_table_size": unitByte, "temptable_max_ram": unitByte, "temptable_max_mmap": unitByte,
@@ -76,7 +78,11 @@ var sqlFlagUnits = map[string]map[string]sqlUnit{
 		"log_min_duration_statement": unitMilli, "log_autovacuum_min_duration": unitMilli,
 		"max_standby_archive_delay": unitMilli, "max_standby_streaming_delay": unitMilli,
 		"wal_receiver_timeout": unitMilli, "wal_sender_timeout": unitMilli,
-		"checkpoint_timeout": unitSecond, "autovacuum_naptime": unitSecond,
+		"auto_explain.log_min_duration": unitMilli, "bgwriter_delay": unitMilli, "wal_writer_delay": unitMilli,
+		"autovacuum_vacuum_cost_delay": unitMilli, "vacuum_cost_delay": unitMilli, "client_connection_check_interval": unitMilli,
+		"checkpoint_timeout": unitSecond, "autovacuum_naptime": unitSecond, "checkpoint_warning": unitSecond,
+		"tcp_keepalives_idle": unitSecond, "tcp_keepalives_interval": unitSecond, "plv8.execution_timeout": unitSecond,
+		"max_stack_depth": unitKB, "max_slot_wal_keep_size": unitMB,
 		"work_mem": unitKB, "maintenance_work_mem": unitKB, "autovacuum_work_mem": unitKB, "logical_decoding_work_mem": unitKB,
 		"temp_file_limit": unitKB, "log_temp_files": unitKB,
 		"shared_buffers": unitPage, "effective_cache_size": unitPage, "temp_buffers": unitPage, "wal_buffers": unitPage,
@@ -102,9 +108,30 @@ var sqlSessionFlags = []string{"wait_timeout", "interactive_timeout", "net_read_
 var sqlReplicaFlags = []string{"max_connections", "max_locks_per_transaction", "max_parallel_maintenance_workers", "max_parallel_workers", "max_parallel_workers_per_gather",
 	"max_prepared_transactions", "max_wal_senders", "max_worker_processes"}
 
+// sqlParallelFlags are those of sqlReplicaFlags that a read replica keeps
+// as they are for as long as its primary has the default.
+var sqlParallelFlags = []string{"max_parallel_maintenance_workers", "max_parallel_workers", "max_parallel_workers_per_gather"}
+
 // sqlNoFlags are settings of PostgreSQL people look for that Cloud SQL has
 // no flag for: a user or a database has them.
 var sqlNoFlags = []string{"idle_session_timeout", "statement_timeout"}
+
+// sqlNoFlagsOf are the sqlNoFlags a version has: idle_session_timeout came
+// with PostgreSQL 14.
+func sqlNoFlagsOf(version string) []string {
+	if sqlEngine(version) != sqlPostgres {
+		return nil
+	}
+	if major, _ := strconv.Atoi(strings.Split(strings.TrimPrefix(version, sqlPostgres+"_"), "_")[0]); major < 14 {
+		return sqlNoFlags[1:]
+	}
+	return sqlNoFlags
+}
+
+// sqlNoFlagWords says where a setting that is no flag is set instead.
+func sqlNoFlagWords(name string) string {
+	return fmt.Sprintf("a user or a database has it instead, set in a SQL client with ALTER ROLE <user> SET %s = '10min' or ALTER DATABASE <database> SET %s = '10min'", name, name)
+}
 
 // sqlFlagKey is what names of flags are compared by: case, "-" and spaces
 // make no difference.
@@ -304,7 +331,7 @@ func (d *sqlFlagDefs) restarts(name string) bool {
 // unknown is the error about a name the version has no flag of.
 func (d *sqlFlagDefs) unknown(arg, name string) error {
 	if sqlEngine(d.version) == sqlPostgres && slices.Contains(sqlNoFlags, sqlFlagKey(name)) {
-		return app.UsageErrf("%s: Cloud SQL has no flag %s for %s: a user has it instead, set in a SQL client with ALTER ROLE <user> SET %s = '10min'", arg, sqlFlagKey(name), d.version, sqlFlagKey(name))
+		return app.UsageErrf("%s: Cloud SQL has no flag %s for %s: %s", arg, sqlFlagKey(name), d.version, sqlNoFlagWords(sqlFlagKey(name)))
 	}
 	near := ""
 	if n := platform.Nearest(strings.ToLower(name), d.names); n != "" {
