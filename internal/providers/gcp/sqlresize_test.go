@@ -569,14 +569,26 @@ func TestSQLInstanceResizeMeanwhile(t *testing.T) {
 			return nil
 		}
 	}
+	flag := func(name, value string) func(*sqladmin.Settings) {
+		return func(s *sqladmin.Settings) { s.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: name, Value: value}} }
+	}
 	for want, change := range map[string]func(*sqladmin.Settings){
 		"was started meanwhile":      func(s *sqladmin.Settings) { s.ActivationPolicy = "ALWAYS" },
 		"got another size meanwhile": func(s *sqladmin.Settings) { s.Tier = "db-custom-8-32768" },
+		// What was said about the flags that go with the memory was said
+		// of the ones that were shown: one set since may not go with it.
+		"got another value of the database flag innodb_buffer_pool_size meanwhile": flag("innodb_buffer_pool_size", "17179869184"),
 	} {
-		h.sqlOf("db-1").Settings.ActivationPolicy, h.sqlOf("db-1").Settings.Tier = sqlStopped, "db-custom-2-7680"
+		h.sqlOf("db-1").Settings.ActivationPolicy, h.sqlOf("db-1").Settings.Tier, h.sqlOf("db-1").Settings.DatabaseFlags = sqlStopped, "db-custom-2-7680", nil
 		second(change)
 		if err := h.run("sql", "instance", "resize", "db-1", "4H16G", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), want) || len(h.sqlSent()) != 0 {
 			t.Errorf("%s: %v, sent %q", want, err, h.sqlSent())
 		}
+	}
+	// A flag that does not go with the memory leaves all of it as it was.
+	h.sqlOf("db-1").Settings.DatabaseFlags = nil
+	second(flag("slow_query_log", "on"))
+	if err := h.run("sql", "instance", "resize", "db-1", "4H16G", "--yes"); err != nil || len(h.sqlSent()) != 1 {
+		t.Errorf("another flag: %v, sent %q", err, h.sqlSent())
 	}
 }

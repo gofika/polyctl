@@ -1051,21 +1051,44 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	return nil
 }
 
+// flagMoved names the first of the flags called names that in, the instance
+// read again, has not as it had them when it was shown: "" when it has
+// them all so.
+func (l *locatedSQL) flagMoved(in *sqladmin.DatabaseInstance, names []string) string {
+	shown, now := sqlFlagsSet(l.inst), sqlFlagsSet(in)
+	for _, name := range names {
+		a, was := shown[name]
+		if b, is := now[name]; was != is || a != b {
+			return name
+		}
+	}
+	return ""
+}
+
 // patchFlags changes flags of the instance. Cloud SQL replaces the whole
 // list of them: it is read again first, and what is set by then and is not
 // changed here is sent as it is. A flag that was changed since it was shown
-// is left alone.
+// is left alone, and so is one that holds memory when the instance got
+// another size since.
 func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, wait bool, timeout time.Duration) (platform.Change, error) {
 	in, err := l.unchanged(ctx)
 	if err != nil {
 		return platform.Change{}, err
 	}
-	shown, now := sqlFlagsSet(l.inst), sqlFlagsSet(in)
+	var names []string
 	for _, c := range changes {
-		a, was := shown[c.name]
-		if b, is := now[c.name]; was != is || a != b {
-			return platform.Change{}, l.meanwhile("got another value of the database flag " + c.name)
+		names = append(names, c.name)
+		// A value that was held against the memory is held against the
+		// one that was shown.
+		if c.to == nil || sqlInstanceFromAPI(in).Tier == l.view().Tier {
+			continue
 		}
+		if _, held, _ := l.flagMemory("", defs, c.to); held {
+			return platform.Change{}, l.meanwhile("got another size")
+		}
+	}
+	if name := l.flagMoved(in, names); name != "" {
+		return platform.Change{}, l.meanwhile("got another value of the database flag " + name)
 	}
 	var list []*sqladmin.DatabaseFlags
 	settings := &sqladmin.Settings{ForceSendFields: []string{"DatabaseFlags"}}

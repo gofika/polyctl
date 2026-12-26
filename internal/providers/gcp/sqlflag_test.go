@@ -1081,6 +1081,29 @@ func TestSQLFlagSetMeanwhile(t *testing.T) {
 	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "got another value of the database flag max_connections meanwhile") || len(h.sqlSent()) != 1 {
 		t.Errorf("meanwhile = %v, sent %q", err, h.sqlSent())
 	}
+	// A value that was held against the memory is not sent to an instance
+	// that got another size since; one that holds none is.
+	resized := func() {
+		reads := 0
+		h.sqlOf("db-1").Settings.Tier = "db-custom-2-7680"
+		h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+			if r.method == "GET" && r.path == "instances/db-1" {
+				if reads++; reads == 2 {
+					h.gce.state().sqlInstances["proj/db-1"].Settings.Tier = "db-custom-1-3840"
+				}
+			}
+			return nil
+		}
+	}
+	resized()
+	if err := h.run("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=3GB", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "Cloud SQL instance db-1 got another size meanwhile: nothing was changed") || len(h.sqlSent()) != 1 {
+		t.Errorf("another size = %v, sent %q", err, h.sqlSent())
+	}
+	resized()
+	if err := h.run("sql", "flag", "set", "db-1", "wait_timeout=10m", "--yes"); err != nil || len(h.sqlSent()) != 2 {
+		t.Errorf("another size, a flag that holds no memory = %v, sent %q", err, h.sqlSent())
+	}
+	h.sqlOf("db-1").Settings.Tier = "db-custom-2-7680"
 	// Settings of a later version than the ones read are refused by Cloud SQL.
 	h.gce.state().refuse = nil
 	h.sqlOf("db-1").Settings.SettingsVersion = 7
