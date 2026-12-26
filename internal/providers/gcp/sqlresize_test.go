@@ -355,6 +355,14 @@ func TestSQLInstanceResizeRefusedForMemory(t *testing.T) {
 		strings.Contains(labels, "db-custom-4-16384  needs") || len(p.Asked) != 2 {
 		t.Errorf("sizes offered: %s", labels)
 	}
+	// A size the change only warns about is marked too: 5GB are more than
+	// Google documents for 8GB of memory, and go with 16GB.
+	if !strings.Contains(labels, "db-custom-2-8192  warns about a flag") || strings.Contains(labels, "db-custom-4-16384  warns") {
+		t.Errorf("sizes offered: %s", labels)
+	}
+	if want := `note: innodb_buffer_pool_size=5368709120B (5GB), set by hand on db-1, does not suit the memory of the sizes marked "warns about a flag": the change says how before it asks`; !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
+	}
 	// The marks are short, for a narrow terminal: a note above the list
 	// names the flag.
 	if want := `note: innodb_buffer_pool_size=5368709120B (5GB), set by hand on db-1, rules out the sizes marked "needs a flag changed"; choose one of them to see what to do first`; !strings.Contains(h.stderr.String(), want) {

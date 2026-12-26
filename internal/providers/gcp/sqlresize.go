@@ -239,9 +239,13 @@ the one it gets.`,
 	return cmd
 }
 
-// sqlRuledOut is what the list of sizes says beside one that a database
-// flag rules out: short, as the rows are wide.
-const sqlRuledOut = "needs a flag changed"
+// What the list of sizes says beside one that a database flag rules out,
+// and beside one that the change warns about a flag with: short, as the
+// rows are wide.
+const (
+	sqlRuledOut = "needs a flag changed"
+	sqlWarnedOf = "warns about a flag"
+)
 
 // askSize chooses the new size of the instance on a terminal. A size that a
 // database flag rules out is marked in the list, and a note above it names
@@ -250,17 +254,26 @@ const sqlRuledOut = "needs a flag changed"
 func (l *locatedSQL) askSize(ctx context.Context, rt *app.Runtime) (string, error) {
 	now, _ := sqlTierOf(l.view().Tier)
 	offered := l.resizeTiersOffered()
-	var flags []string
+	var flags, warned []string
 	for _, id := range offered {
-		for _, a := range l.sizeRuledOut(id) {
+		out, doubts := l.sizeFlags(id)
+		for _, a := range out {
 			if !slices.Contains(flags, a.is()) {
 				flags = append(flags, a.is())
 			}
 		}
+		for _, a := range doubts {
+			if !slices.Contains(warned, a.is()) {
+				warned = append(warned, a.is())
+			}
+		}
 	}
 	note := func(id string) string {
-		if len(l.sizeRuledOut(id)) > 0 {
+		switch out, doubts := l.sizeFlags(id); {
+		case len(out) > 0:
 			return sqlRuledOut
+		case len(doubts) > 0:
+			return sqlWarnedOf
 		}
 		return ""
 	}
@@ -271,6 +284,13 @@ func (l *locatedSQL) askSize(ctx context.Context, rt *app.Runtime) (string, erro
 				rules = "rule"
 			}
 			rt.Infof("note: %s, set by hand on %s, %s out the sizes marked %q; choose one of them to see what to do first", strings.Join(flags, " and "), l.name(), rules, sqlRuledOut)
+		}
+		if len(warned) > 0 {
+			suits := "does not suit"
+			if len(warned) > 1 {
+				suits = "do not suit"
+			}
+			rt.Infof("note: %s, set by hand on %s, %s the memory of the sizes marked %q: the change says how before it asks", strings.Join(warned, " and "), l.name(), suits, sqlWarnedOf)
 		}
 		size, err := askSQLTier(rt, fmt.Sprintf("New size of %s (now %s)", l.titled(), now.words()), "<size>", offered, sqlTierNextTo(now, offered), note, func(s string) error {
 			tier, err := l.tierFor(ctx, rt, s)
@@ -290,16 +310,28 @@ func (l *locatedSQL) askSize(ctx context.Context, rt *app.Runtime) (string, erro
 	}
 }
 
-// sizeRuledOut are the database flags set on the instance that a tier
-// cannot have as they are: those Cloud SQL allows a share of the memory
-// only, or takes on instances with more memory than that.
-func (l *locatedSQL) sizeRuledOut(tier string) (out []sqlMemoryAsk) {
+// sizeFlags are the database flags set on the instance that do not go with
+// the memory of a tier. out are those the tier cannot have as they are: the
+// ones Cloud SQL allows a share of the memory only, or takes on instances
+// with more memory than that. doubts are those the change warns about: a
+// value outside what Google documents for that memory, or more than it.
+func (l *locatedSQL) sizeFlags(tier string) (out, doubts []sqlMemoryAsk) {
 	to, _ := sqlTierOf(tier)
 	for _, a := range sqlMemoryAsks(l.inst.DatabaseVersion, l.memoryFlags(), to.gb) {
-		if a.refused() {
+		switch {
+		case a.refused():
 			out = append(out, a)
+		case a.over() || a.under():
+			doubts = append(doubts, a)
 		}
 	}
+	return out, doubts
+}
+
+// sizeRuledOut are the database flags set on the instance that a tier
+// cannot have as they are.
+func (l *locatedSQL) sizeRuledOut(tier string) []sqlMemoryAsk {
+	out, _ := l.sizeFlags(tier)
 	return out
 }
 
