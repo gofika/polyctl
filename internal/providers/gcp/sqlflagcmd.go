@@ -124,20 +124,27 @@ instance, and TAKES what the flag can be set to.`,
 				return err
 			}
 			set := sqlFlagsSet(l.inst)
+			// A read replica of PostgreSQL gets some flags from its primary:
+			// those are listed with the ones that are set on it.
+			primary, theirs, _ := l.primaryFlags(ctx, rt)
 			rows := []sqlFlagView{}
 			for _, name := range flagNames(defs, set) {
 				_, isSet := set[name]
-				if (isSet || all || text != "") && strings.Contains(sqlFlagKey(name), text) {
+				_, got := theirs[name]
+				got = got && slices.Contains(sqlReplicaFlags, name)
+				if (isSet || got || all || text != "") && strings.Contains(sqlFlagKey(name), text) {
 					rows = append(rows, l.flagView(defs, name, set))
 				}
 			}
-			primary, over := l.primaryValues(ctx, rt, rows)
+			over := primaryValues(rows, theirs)
 			what := output.CountOrNo(len(rows), "database flag", "database flags", "database flags")
 			switch {
 			case text != "":
 				what += fmt.Sprintf(" of %s with %q in the name", l.inst.DatabaseVersion, strings.TrimSpace(args[1]))
 			case all:
 				what += " of " + l.inst.DatabaseVersion
+			case len(over) > 0:
+				what += " set on it or on its primary"
 			default:
 				what += " set"
 			}
@@ -155,7 +162,7 @@ instance, and TAKES what the flag can be set to.`,
 			if len(over) > 0 {
 				rt.Infof("note: %s, the primary of this read replica, has %s: Cloud SQL gives a read replica the value of its primary when its own is lower or not set", primary, strings.Join(over, ", "))
 			}
-			if len(set) == 0 && text == "" && !all {
+			if len(rows) == 0 && text == "" && !all {
 				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
 			}
 			// What "default" stands for is in the database, not in Cloud SQL.
@@ -177,18 +184,12 @@ instance, and TAKES what the flag can be set to.`,
 }
 
 // primaryValues gives the rows of a read replica of PostgreSQL the values
-// its primary has of the flags a replica gets from it. over are those the
-// replica gets: its own value is lower, or not set.
-func (l *locatedSQL) primaryValues(ctx context.Context, rt *app.Runtime, rows []sqlFlagView) (primary string, over []string) {
-	if !slices.ContainsFunc(rows, func(v sqlFlagView) bool { return slices.Contains(sqlReplicaFlags, v.Name) }) {
-		return "", nil
-	}
-	primary, set, ok := l.primaryFlags(ctx, rt)
-	if !ok {
-		return "", nil
-	}
+// its primary has of the flags a replica gets from it; theirs are the flags
+// set on the primary. over are those the replica gets: its own value is
+// lower, or not set.
+func primaryValues(rows []sqlFlagView, theirs map[string]string) (over []string) {
 	for i, v := range rows {
-		value, isSet := set[v.Name]
+		value, isSet := theirs[v.Name]
 		if !isSet || !slices.Contains(sqlReplicaFlags, v.Name) {
 			continue
 		}
@@ -201,7 +202,7 @@ func (l *locatedSQL) primaryValues(ctx context.Context, rt *app.Runtime, rows []
 		}
 		over = append(over, v.Name+"="+value)
 	}
-	return primary, over
+	return over
 }
 
 // primaryFlags reads the flags set on the primary of a read replica of

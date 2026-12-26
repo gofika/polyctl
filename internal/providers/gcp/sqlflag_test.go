@@ -392,10 +392,26 @@ func TestSQLFlagListReplica(t *testing.T) {
 	if list("db-2-replica"); !strings.Contains(h.stderr.String(), note+"max_connections=500, max_parallel_workers=8:") {
 		t.Errorf("lower: %s", h.stderr.String())
 	}
-	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}}
-	if got = list("db-2-replica"); strings.Contains(h.stderr.String(), note) || *got[0].PrimaryValue != "500" {
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "max_parallel_workers", Value: "8"}}
+	if got = list("db-2-replica"); strings.Contains(h.stderr.String(), note) || *got[0].PrimaryValue != "500" || !strings.Contains(h.stderr.String(), "2 database flags set, Cloud SQL instance db-2-replica") {
 		t.Errorf("as high: %+v\n%s", got, h.stderr.String())
 	}
+	// A replica with no flag of its own lists what it gets from its primary:
+	// the plain list does not read as if every flag had its default.
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = nil
+	got = list("db-2-replica")
+	if len(got) != 2 || got[0].Name != "max_connections" || got[0].Value != nil || *got[0].PrimaryValue != "500" || got[1].Name != "max_parallel_workers" || strings.Contains(h.stdout.String(), "log_statement") {
+		t.Errorf("nothing of its own = %+v", got)
+	}
+	for _, want := range []string{"2 database flags set on it or on its primary, Cloud SQL instance db-2-replica", note + "max_connections=500, max_parallel_workers=8:"} {
+		if !strings.Contains(h.stderr.String(), want) {
+			t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
+		}
+	}
+	if strings.Contains(h.stderr.String(), "every flag has its default") {
+		t.Errorf("stderr: %s", h.stderr.String())
+	}
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}}
 	// The other flags are the replica's own, and so are those of a primary
 	// and of a replica of MySQL.
 	for _, args := range [][]string{{"db-2-replica", "log_statement"}, {"db-2", "--all"}} {
