@@ -70,20 +70,41 @@ func (c *client) waitSQLOp(ctx context.Context, op *sqladmin.Operation, resource
 	return last, err
 }
 
-// patchSQLInstance changes the settings of an instance: what settings holds
-// and nothing else. With wait it waits until the change is applied.
-func (c *client) patchSQLInstance(ctx context.Context, name string, settings *sqladmin.Settings, wait bool, timeout time.Duration) error {
-	call := c.sql.Instances.Patch(c.project, name, &sqladmin.DatabaseInstance{Settings: settings})
-	c.asProject(call)
-	op, err := call.Context(ctx).Do()
+// finishSQLOp ends a write of the Cloud SQL Admin API: op and err are what
+// its request returned. With wait it waits until the operation is done.
+func (c *client) finishSQLOp(ctx context.Context, op *sqladmin.Operation, err error, resource, want string, wait bool, timeout time.Duration) error {
 	if err != nil {
 		return c.sqlErr(err)
 	}
 	if !wait {
 		return nil
 	}
-	_, err = c.waitSQLOp(ctx, op, "sql-instance/"+name, "updated", timeout)
+	_, err = c.waitSQLOp(ctx, op, resource, want, timeout)
 	return err
+}
+
+// askAndEnsure asks question, runs plan and prints its report. A no is
+// "cancelled; <declined>" (exit code 0); a dry run asks nothing.
+func askAndEnsure(ctx context.Context, rt *app.Runtime, event string, target platform.Target, plan *platform.Plan, question, declined string) error {
+	if !rt.DryRun() {
+		ok, err := rt.Confirm(ctx, question, false)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return platform.Declinedf("%s", declined)
+		}
+	}
+	return rt.Ensure(ctx, event, target, plan)
+}
+
+// patchSQLInstance changes the settings of an instance: what settings holds
+// and nothing else. With wait it waits until the change is applied.
+func (c *client) patchSQLInstance(ctx context.Context, name string, settings *sqladmin.Settings, wait bool, timeout time.Duration) error {
+	call := c.sql.Instances.Patch(c.project, name, &sqladmin.DatabaseInstance{Settings: settings})
+	c.asProject(call)
+	op, err := call.Context(ctx).Do()
+	return c.finishSQLOp(ctx, op, err, "sql-instance/"+name, "updated", wait, timeout)
 }
 
 // takeSQLBackup takes an on-demand backup of an instance. It returns the
@@ -678,20 +699,11 @@ func runSQLUpdate(ctx context.Context, rt *app.Runtime, l *locatedSQL, o *sqlSet
 	if from.pitr && !to.pitr {
 		rt.Infof("warning: the logs kept so far are deleted: Cloud SQL instance %s cannot be restored to an earlier moment any more, only from its backups", name)
 	}
-	if !rt.DryRun() {
-		question := fmt.Sprintf("Change Cloud SQL instance %s (%s)?", l.label(), strings.Join(changed, "; "))
-		if restart {
-			question = fmt.Sprintf("Restart Cloud SQL instance %s to change it (%s)?", l.label(), strings.Join(changed, "; "))
-		}
-		ok, err := rt.Confirm(ctx, question, false)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return platform.Declinedf("Cloud SQL instance %s was not changed", name)
-		}
+	question := fmt.Sprintf("Change Cloud SQL instance %s (%s)?", l.label(), strings.Join(changed, "; "))
+	if restart {
+		question = fmt.Sprintf("Restart Cloud SQL instance %s to change it (%s)?", l.label(), strings.Join(changed, "; "))
 	}
-	if err := rt.Ensure(ctx, "gcp.sql.instance.update", l.target(), &plan); err != nil || rt.DryRun() {
+	if err := askAndEnsure(ctx, rt, "gcp.sql.instance.update", l.target(), &plan, question, "Cloud SQL instance "+name+" was not changed"); err != nil || rt.DryRun() {
 		return err
 	}
 	if !wait {
@@ -750,16 +762,7 @@ FAILED (exit code 1); --no-wait returns once it is requested.`,
 				}
 				return ch, err
 			}})
-			if !rt.DryRun() {
-				ok, err := rt.Confirm(ctx, fmt.Sprintf("Take a backup of Cloud SQL instance %s now?", l.label()), false)
-				if err != nil {
-					return err
-				}
-				if !ok {
-					return platform.Declinedf("no backup was taken")
-				}
-			}
-			return rt.Ensure(ctx, "gcp.sql.backup.create", l.target(), &plan)
+			return askAndEnsure(ctx, rt, "gcp.sql.backup.create", l.target(), &plan, fmt.Sprintf("Take a backup of Cloud SQL instance %s now?", l.label()), "no backup was taken")
 		},
 	}
 	cmd.Flags().StringVar(&description, "description", "", "what the backup is for, shown in the list of backups")

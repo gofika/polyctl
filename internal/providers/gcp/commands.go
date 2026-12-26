@@ -66,8 +66,9 @@ func looksUpByName(c *cobra.Command) bool {
 	}
 	switch c.Name() {
 	case "create":
-		// sql backup create <instance> looks the instance up; the others
-		// create what the argument names.
+		// sql backup create <instance> and sql database create <instance>
+		// <database> look the instance up; the others create what the
+		// argument names.
 		return strings.Contains(c.Use, "<instance>")
 	case "ensure":
 		// firewall ensure [<name>] creates the rule; load-balancer ensure

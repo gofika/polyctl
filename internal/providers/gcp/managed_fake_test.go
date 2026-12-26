@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -43,6 +44,9 @@ type managedFake struct {
 	// instances a restore was sent to that existed.
 	restores    []string
 	overwritten []string
+	// sent are the writes, in order.
+	sent         []sqlRequest
+	sqlDatabases map[string][]*sqladmin.Database // project/instance
 }
 
 // state returns the managed resources of the fake; the caller holds the
@@ -51,7 +55,7 @@ func (f *fakeCompute) state() *managedFake {
 	if f.managed == nil {
 		f.managed = &managedFake{sqlInstances: map[string]*sqladmin.DatabaseInstance{}, sqlRuns: map[string][]*sqladmin.BackupRun{},
 			redisInstances: map[string][]*redis.Instance{}, redisClusters: map[string][]*redis.Cluster{},
-			sqlBackups: map[string][]*sqladmin.Backup{}, ops: map[string]*sqladmin.Operation{}, nextID: 1700000000100}
+			sqlBackups: map[string][]*sqladmin.Backup{}, sqlDatabases: map[string][]*sqladmin.Database{}, ops: map[string]*sqladmin.Operation{}, nextID: 1700000000100}
 	}
 	return f.managed
 }
@@ -115,6 +119,11 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 	m := f.state()
 	m.quota = append(m.quota, r.Header.Get(quotaProjectHeader))
 	project, rest := parts[0], parts[1:]
+	if r.Method != http.MethodGet {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		m.sent = append(m.sent, sqlRequest{r.Method, strings.Join(rest, "/"), strings.TrimSpace(string(body))})
+	}
 	switch {
 	case r.Method == http.MethodGet && len(rest) == 3 && rest[0] == "locations":
 		f.handleRedis(w, project, rest[1], rest[2])
@@ -260,7 +269,9 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 		done.Status = sqlOpDone
 		writeJSONStatus(w, 200, &done)
 	default:
-		http.NotFound(w, r)
+		if !f.handleSQLParts(w, r, project, rest) {
+			http.NotFound(w, r)
+		}
 	}
 }
 

@@ -68,7 +68,7 @@ whether it was automated or on demand, and whether it succeeded. create
 takes a backup now.`),
 	}
 	backup.AddCommand(sqlBackupListCmd(rt), sqlBackupCreateCmd(rt))
-	cmd.AddCommand(instance, backup)
+	cmd.AddCommand(instance, backup, newSQLDatabaseCmd(rt))
 	addProjectFlag(rt, cmd)
 	return cmd
 }

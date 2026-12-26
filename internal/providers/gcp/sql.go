@@ -323,10 +323,15 @@ func (c *client) sqlBackups(ctx context.Context, rt *app.Runtime, profile, insta
 		}
 		out = append(out, v)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		return parseAPITime(out[i].StartTime).After(parseAPITime(out[j].StartTime))
-	})
+	newestFirst(out)
 	return out, nil
+}
+
+// newestFirst sorts backups by when they started.
+func newestFirst(backups []sqlBackupView) {
+	sort.SliceStable(backups, func(i, j int) bool {
+		return parseAPITime(backups[i].StartTime).After(parseAPITime(backups[j].StartTime))
+	})
 }
 
 // newestBackup is the newest backup of that status ("" for any), nil when

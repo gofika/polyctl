@@ -421,6 +421,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"gcp compute health-check list", "gcp compute health-check get", "gcp compute health-check delete",
 		"gcp compute instance-group list", "gcp compute instance-group get", "gcp compute instance-group delete",
 		"gcp sql instance list", "gcp sql instance get", "gcp sql instance update", "gcp sql instance restore", "gcp sql instance delete",
+		"gcp sql database list", "gcp sql database create", "gcp sql database delete",
 		"gcp sql backup list", "gcp sql backup create", "gcp redis instance list", "gcp redis instance get", "gcp backup check",
 		"aliyun ecs instance list", "aliyun ecs instance start", "aliyun ecs instance stop",
 		"aliyun ecs instance get", "aliyun ecs instance create", "aliyun ecs instance delete", "aliyun ecs instance reboot",
@@ -804,6 +805,8 @@ func TestDocsListConfirmingCommands(t *testing.T) {
 		{"gcp sql instance restore", "GCP", "`sql instance restore`"},
 		{"gcp sql instance delete", "GCP", "`sql instance delete`"},
 		{"gcp sql backup create", "GCP", "`sql backup create`"},
+		{"gcp sql database create", "GCP", "`sql database create`"},
+		{"gcp sql database delete", "GCP", "`sql database delete`"},
 	} {
 		if find(root, c.path) == nil {
 			t.Errorf("confirming command %q does not exist", c.path)

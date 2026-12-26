@@ -45,14 +45,7 @@ func (c *client) restoreSQLBackup(ctx context.Context, backup, target string, wa
 	call := c.sql.Instances.RestoreBackup(c.project, target, req)
 	c.asProject(call)
 	op, err := call.Context(ctx).Do()
-	if err != nil {
-		return c.sqlErr(err)
-	}
-	if !wait {
-		return nil
-	}
-	_, err = c.waitSQLOp(ctx, op, "sql-instance/"+target, "restored", timeout)
-	return err
+	return c.finishSQLOp(ctx, op, err, "sql-instance/"+target, "restored", wait, timeout)
 }
 
 // cloneSQLInstance makes a new instance called target of source as it was
@@ -62,14 +55,7 @@ func (c *client) cloneSQLInstance(ctx context.Context, source, target, moment st
 	call := c.sql.Instances.Clone(c.project, source, req)
 	c.asProject(call)
 	op, err := call.Context(ctx).Do()
-	if err != nil {
-		return c.sqlErr(err)
-	}
-	if !wait {
-		return nil
-	}
-	_, err = c.waitSQLOp(ctx, op, "sql-instance/"+target, "restored", timeout)
-	return err
+	return c.finishSQLOp(ctx, op, err, "sql-instance/"+target, "restored", wait, timeout)
 }
 
 // deleteSQLInstance deletes an instance of the project.
@@ -77,14 +63,7 @@ func (c *client) deleteSQLInstance(ctx context.Context, name string, wait bool, 
 	call := c.sql.Instances.Delete(c.project, name)
 	c.asProject(call)
 	op, err := call.Context(ctx).Do()
-	if err != nil {
-		return c.sqlErr(err)
-	}
-	if !wait {
-		return nil
-	}
-	_, err = c.waitSQLOp(ctx, op, "sql-instance/"+name, "deleted", timeout)
-	return err
+	return c.finishSQLOp(ctx, op, err, "sql-instance/"+name, "deleted", wait, timeout)
 }
 
 // sqlFlagNames are the names of the database flags set on an instance.
@@ -332,16 +311,7 @@ func runSQLRestore(ctx context.Context, rt *app.Runtime, l *locatedSQL, src sqlS
 		}
 	}
 	rt.Infof("  Cloud SQL instance %s is not touched", name)
-	if !rt.DryRun() {
-		ok, err := rt.Confirm(ctx, fmt.Sprintf("Create Cloud SQL instance %s %s?", target, detail), false)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return platform.Declinedf("nothing was restored")
-		}
-	}
-	if err := rt.Ensure(ctx, "gcp.sql.instance.restore", l.target(), &plan); err != nil || rt.DryRun() {
+	if err := askAndEnsure(ctx, rt, "gcp.sql.instance.restore", l.target(), &plan, fmt.Sprintf("Create Cloud SQL instance %s %s?", target, detail), "nothing was restored"); err != nil || rt.DryRun() {
 		return err
 	}
 	if !wait {
