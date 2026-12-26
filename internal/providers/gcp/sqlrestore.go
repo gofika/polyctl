@@ -37,7 +37,8 @@ func (c *client) sqlInstanceFree(ctx context.Context, name string) error {
 
 // restoreSQLBackup restores a backup of the project (its name,
 // projects/<p>/backups/<id>) into a new instance called target, which
-// takes the settings of the instance the backup is of.
+// takes the settings of the instance the backup is of, but for its database
+// flags and its backup settings: Cloud SQL sets those to its defaults.
 func (c *client) restoreSQLBackup(ctx context.Context, backup, target string, wait bool, timeout time.Duration) error {
 	// The empty settings are what makes Cloud SQL create the instance.
 	req := &sqladmin.InstancesRestoreBackupRequest{Backup: backup, RestoreInstanceSettings: &sqladmin.DatabaseInstance{}}
@@ -84,6 +85,18 @@ func (c *client) deleteSQLInstance(ctx context.Context, name string, wait bool, 
 	}
 	_, err = c.waitSQLOp(ctx, op, "sql-instance/"+name, "deleted", timeout)
 	return err
+}
+
+// sqlFlagNames are the names of the database flags set on an instance.
+func sqlFlagNames(in *sqladmin.DatabaseInstance) []string {
+	if in.Settings == nil {
+		return nil
+	}
+	var names []string
+	for _, f := range in.Settings.DatabaseFlags {
+		names = append(names, f.Name)
+	}
+	return names
 }
 
 // sqlRestoreName names the instance of a restore after the instance it
@@ -223,8 +236,9 @@ comes from is not touched, and none is ever overwritten: a
   successful one. --point-in-time takes a moment within the logs kept,
   as RFC 3339; the instance needs point-in-time recovery.`,
 			`The new instance:
-  It gets the settings the instance had (tier, region, network), an
-  address of its own, and the databases and users of the backup.
+  It gets the settings of the instance (tier, region, network), an
+  address of its own, and the databases and users. From a backup, its
+  database flags and backup settings are the defaults of Cloud SQL.
   Without <new-instance> it is named after the instance and the UTC
   time. It is billed like the instance until you delete it with "sql
   instance delete".`,
@@ -304,6 +318,13 @@ func runSQLRestore(ctx context.Context, rt *app.Runtime, l *locatedSQL, src sqlS
 	}})
 	rt.Infof("new Cloud SQL instance %s %s, %s", target, l.target().Via(), detail)
 	rt.Infof("  it gets the settings of %s (%s, %s) and is billed like it until it is deleted", name, v.Tier, v.Region)
+	if src.backup != nil {
+		// A restore of a backup, unlike a clone, leaves these out.
+		rt.Infof("  its backup settings are the defaults of Cloud SQL")
+		if flags := sqlFlagNames(l.inst); len(flags) > 0 {
+			rt.Infof("  the database flags of %s are not set on it: %s", name, strings.Join(flags, ", "))
+		}
+	}
 	rt.Infof("  Cloud SQL instance %s is not touched", name)
 	if !rt.DryRun() {
 		ok, err := rt.Confirm(ctx, fmt.Sprintf("Create Cloud SQL instance %s %s?", target, detail), false)

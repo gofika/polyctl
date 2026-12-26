@@ -368,6 +368,9 @@ func TestSQLInstanceUpdateRestart(t *testing.T) {
 	if !strings.Contains(h.stderr.String(), "this restarts Cloud SQL instance db-1") {
 		t.Errorf("dry run says nothing of the restart: %s", h.stderr.String())
 	}
+	if !strings.Contains(h.stderr.String(), "the logs kept so far are deleted") {
+		t.Errorf("dry run says nothing of the logs: %s", h.stderr.String())
+	}
 	// On a terminal the question names the restart; no leaves it.
 	h.interactive()
 	h.rt.Stdin = strings.NewReader("n\n")
@@ -537,6 +540,7 @@ func TestSQLInstanceRestoreBackup(t *testing.T) {
 	h.gce.addSQLRun("db-1", 1700000000001, sqlBackupAutomated, sqlBackupSuccessful, "2025-12-30T18:05:00.000Z")
 	h.gce.addSQLRun("db-1", 1700000000002, sqlBackupAutomated, sqlBackupSuccessful, "2025-12-31T18:05:00.000Z")
 	h.gce.addSQLRun("db-1", 1700000000003, sqlBackupAutomated, sqlBackupFailed, "2026-01-01T18:05:00.000Z")
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "slow_query_log", Value: "on"}}
 	// In scripts: what to restore, and --yes.
 	if err := h.run("sql", "instance", "restore", "db-1"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--backup <id|latest> or --point-in-time") {
 		t.Errorf("nothing named = %v", err)
@@ -563,7 +567,10 @@ func TestSQLInstanceRestoreBackup(t *testing.T) {
 		!strings.Contains(req[0], `"restoreInstanceSettings":{}`) || strings.Contains(req[0], "restoreBackupContext") || len(over) != 0 {
 		t.Fatalf("requests = %q, overwritten %q", req, over)
 	}
+	// Cloud SQL carries neither the database flags nor the backup settings
+	// over to an instance made from a backup.
 	for _, want := range []string{"Cloud SQL instance db-1 is not touched", "billed like it until it is deleted", "private ip 10.0.0.50",
+		"its backup settings are the defaults of Cloud SQL", "the database flags of db-1 are not set on it: max_connections, slow_query_log",
 		"polyctl gcp sql instance delete db-1-drill"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, h.stderr.String())
@@ -616,6 +623,10 @@ func TestSQLInstanceRestoreMoment(t *testing.T) {
 	}
 	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1-noon created from db-1 as it was at 2025-12-31T03:00:00Z"}) {
 		t.Errorf("report = %q", got)
+	}
+	// A clone keeps the flags.
+	if strings.Contains(h.stderr.String(), "defaults of Cloud SQL") {
+		t.Errorf("stderr: %s", h.stderr.String())
 	}
 	for _, c := range []struct{ instance, moment, want string }{
 		{"db-1", "yesterday", "not a moment"},

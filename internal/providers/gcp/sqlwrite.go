@@ -424,13 +424,14 @@ func sqlInstanceUpdateCmd(rt *app.Runtime) *cobra.Command {
 backup, point-in-time recovery and deletion protection. Only what the
 flags name changes.`,
 			`A restart:
-  Switching point-in-time recovery on or off restarts the instance, and
-  so does switching the automated backups off: its connections are
-  closed and must be opened again. polyctl says so before it asks.`,
+  Switching point-in-time recovery on or off, or the automated backups
+  off, restarts the instance: its connections are closed. Switching
+  point-in-time recovery off also deletes the logs kept so far.`,
 			`What belongs together:
   - Point-in-time recovery needs the automated backups: it goes off
     with them.
-  - It needs at least as many backups kept as days of logs.`,
+  - It needs at least as many backups kept as days of logs (more, on
+    Enterprise Plus).`,
 			sqlArgHelp,
 			`On a terminal:
   Without a flag, you choose the setting, then its value. You confirm
@@ -539,6 +540,9 @@ func runSQLUpdate(ctx context.Context, rt *app.Runtime, l *locatedSQL, o *sqlUpd
 	if restart {
 		rt.Infof("warning: this restarts Cloud SQL instance %s: its connections are closed and must be opened again", name)
 	}
+	if from.pitr && !to.pitr {
+		rt.Infof("warning: the logs kept so far are deleted: Cloud SQL instance %s cannot be restored to an earlier moment any more, only from its backups", name)
+	}
 	if !rt.DryRun() {
 		question := fmt.Sprintf("Change Cloud SQL instance %s (%s)?", l.label(), strings.Join(changed, "; "))
 		if restart {
@@ -571,8 +575,9 @@ func sqlBackupCreateCmd(rt *app.Runtime) *cobra.Command {
 		Short: "Take a backup of a Cloud SQL instance now",
 		Long: help(docSQLBackups,
 			`Take an on-demand backup of a Cloud SQL instance now, before a release
-that changes the schema for one. Cloud SQL keeps it until it is deleted:
-it does not count among the automated backups kept.`,
+that changes the schema for one. It does not count among the automated
+backups kept: it stays until you delete it, or until the instance is
+deleted, unless the instance keeps its backups after that.`,
 			`The command waits until the backup has ended and fails when it ended
 FAILED (exit code 1); --no-wait returns once it is requested.`,
 			sqlArgHelp),
