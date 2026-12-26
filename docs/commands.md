@@ -490,4 +490,5 @@ An empty cell: polyctl has no commands for that resource there.
 | Disks and snapshots | EBS | Persistent Disk, snapshot schedules | | | |
 | Fixed IP addresses | | static addresses | EIP | | |
 | Databases | RDS | Cloud SQL (view, backups, protection, restore drill), Redis (view) | | | |
+| Backup check | | disks and Cloud SQL instances | | | |
 | CDN | CloudFront | | | cache, redirects, SSL mode, R2 domains | |

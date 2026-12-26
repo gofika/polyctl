@@ -1,6 +1,6 @@
 # GCP
 
-Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks, snapshots and snapshot schedules, firewall rules, networks, SSL certificates and load balancers, Cloud SQL instances with their backups, and the Redis instances of Memorystore.
+Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks, snapshots and snapshot schedules, firewall rules, networks, SSL certificates and load balancers, Cloud SQL instances with their backups, a check of the backups of every disk and database, and the Redis instances of Memorystore.
 
 - [Login and permissions](#login-and-permissions)
 - [Projects](#projects)
@@ -15,6 +15,7 @@ Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks, snapsh
 - [SSL certificates](#ssl-certificates)
 - [Load balancers](#load-balancers)
 - [Cloud SQL](#cloud-sql)
+- [Backup check](#backup-check)
 - [Memorystore for Redis](#memorystore-for-redis)
 
 ## Login and permissions
@@ -120,7 +121,7 @@ note: gcp/acme: skipped 2 projects in which an API is not enabled or billing is 
 - `ensure` commands are idempotent: they change only what differs, report `unchanged` otherwise, and never delete.
 - Names of Compute Engine resources: a lower-case letter first, then lower-case letters, digits and hyphens, at most 63 characters (otherwise exit code 2).
 - Quota and capacity errors (`QUOTA_EXCEEDED`, `ZONE_RESOURCE_POOL_EXHAUSTED`) are exit code 1 with a hint to try another zone or machine type. Quota and rate limit errors of the other APIs (a Cloud DNS managed zone that holds its maximum of records answers 403 `quotaExceeded`) are exit code 1 too, not 3: they are not a credentials problem.
-- Failures of `firewall ensure` and `load-balancer ensure` are also sent to `hooks.on_failure` (`gcp.compute.firewall.ensure.failed`, `gcp.compute.load-balancer.ensure.failed`).
+- Failures of `firewall ensure`, `load-balancer ensure` and [`backup check`](#backup-check) are also sent to `hooks.on_failure` (`gcp.compute.firewall.ensure.failed`, `gcp.compute.load-balancer.ensure.failed`, `gcp.backup.check.failed`).
 - Lists across every zone and region (instances, addresses, forwarding rules, certificates, load balancer components) ask the API for partial results. A zone or region the API cannot reach is reported as a failure of `<project>/<zone or region>`: a sync keeps that scope's inventory rows from the previous sync instead of dropping them (when the global scope of a project cannot be reached, the sync of that type fails for the project and keeps all its rows), list commands print a warning naming the scopes, and lookups that must see every scope (subnetworks, URL maps, the proxies using a certificate, `cert deploy` targets) fail with exit code 1.
 - Every command works on the enabled projects of the account, or on the project of `--project`; see [Projects](#projects). Rows and change reports name the project (`project` in JSON, a PROJECT column in tables, `target.project` in reports).
 - Inventory types: `zone`, `dns_record`, `instance`, `load_balancer`, `eip` (static addresses), `certificate`. Firewall rules, networks, subnetworks, disks, snapshots, Cloud SQL and Redis instances are always read live.
@@ -133,7 +134,7 @@ gcp project list | current
 gcp project enable [<project-id>...] [--dry-run]   # without <project-id>, on a terminal: the list of enabled projects
 gcp project disable <project-id>... [--dry-run]
 
-# every gcp dns, gcp compute, gcp sql and gcp redis command also takes --project <id>
+# every gcp dns, gcp compute, gcp sql, gcp backup and gcp redis command also takes --project <id>
 gcp dns zone list | get <zone>
 gcp dns record list <zone> [<name>] [--type]
 gcp dns record upsert <zone> <name> <type> <value>... [--ttl 300] [--priority <n>]
@@ -204,6 +205,8 @@ gcp sql instance restore <instance> [<new-instance>] (--backup <id|latest> | --p
 gcp sql instance delete <instance> [--yes] [--no-wait] [--timeout 1h]
 gcp sql backup list <instance>
 gcp sql backup create <instance> [--description <text>] [--no-wait] [--timeout 30m]
+
+gcp backup check [--max-age 26h] [--exclude <name|pattern>]...   # exit code 1 when a disk or database has a gap
 
 gcp redis instance list [--region <r>] | get <instance> [--region <r>]
 ```
@@ -814,6 +817,38 @@ polyctl gcp sql backup create db-1 --description "before release 2.4"
 - `EXPIRES` is the day Cloud SQL deletes the backup. Without one, an automated backup goes when newer ones take its place (`backups kept`), and an on-demand backup stays until it is deleted.
 - JSON and YAML: a list of `{"id", "instance", "profile", "project", "type", "status", "error", "start_time", "end_time", "size_bytes", "location", "expiry_time", "description", "name"}`. `name` is the backup as the project lists it (`projects/<project>/backups/<id>`); it and `expiry_time` are left out when the project's backups cannot be read.
 - `backup create <instance>` takes an on-demand backup now, for one before a release that changes the schema. Cloud SQL keeps an on-demand backup until it is deleted; it does not count among the automated backups kept. The command waits until the backup has ended (`--timeout`, default `30m`) and reports its id and status; a backup that ends `FAILED` is exit code 1 with the reason. `--no-wait` returns once the backup is requested. `--description` is shown in `backup list` (`NOTE`). It asks nothing: it changes no setting and deletes nothing.
+
+## Backup check
+
+One command says whether every disk and every Cloud SQL instance of the enabled projects is backed up. It fails when one is not, so that a scheduled run raises the alarm.
+
+```sh
+polyctl gcp backup check
+polyctl gcp backup check --exclude 'tmp-*' --exclude build-1
+polyctl gcp backup check --max-age 192h
+polyctl gcp backup check --project acme-prod -o json
+```
+
+From cron, every day after the backups ([what cron needs to know](../commands.md#deploying-certificates) of the login):
+
+```cron
+0 9 * * *  /usr/local/bin/polyctl gcp backup check >> /var/log/polyctl-backup.log 2>&1
+```
+
+- Each row is a disk (zonal or regional) or a Cloud SQL instance: `NEWEST` is when its newest good snapshot or backup was taken and `AGE` how long ago, `SCHEDULE` the snapshot schedules of a disk or the daily backup of a database, `KEPT` how long backups are kept, `PROTECTED` the deletion protection, and `RESULT` is `ok` or names what is missing. The rows with a gap come first.
+- **What is a gap:**
+  - a disk that no snapshot schedule is on (a snapshot taken by hand does not make up for it), or a database whose automated backups are off;
+  - no snapshot or backup at all, or the newest one older than `--max-age` (default `26h`);
+  - a newest snapshot or backup that failed, even when an older one is good.
+- **What is not:** a disk or database younger than `--max-age` that a schedule covers and that has no backup yet (`ok: new, no snapshot yet`), and a read replica, which its primary stands for.
+- `PROTECTED` is shown and takes no part in the result. A disk has no deletion protection of its own: `yes` says that every instance it is attached to has it, `no: deleted with <instance>` that deleting that instance deletes the disk too (`disk update --auto-delete=false` and `instance update --deletion-protection` change that).
+- **Exit code** 0 without a gap, 1 with one. It is also 1 when something could not be read (a zone, the snapshots of a project, an account), after a warning that names it: the rest is still checked and shown. A project in which the Compute Engine API or the Cloud SQL Admin API is not enabled holds none of its resources: a note says so. No disk and no database at all is exit code 0.
+- **An alarm.** A failed check is sent to [`hooks.on_failure`](../configuration.md) as `gcp.backup.check.failed`, naming in `error` every gap and what could not be read (the first 20), or the reason the check could not run.
+- **When to run it.** Cloud SQL starts a daily backup at any time of its 4-hour window, so that two backups can lie more than 26 hours apart: run the check after the window, or give it a longer `--max-age`. For disks on a weekly schedule, `--max-age 192h` is eight days.
+- `--exclude` leaves out the disks and databases of a name or a pattern (`*`, `?`, `[a-z]`), in every project; repeat it for several. Quote a pattern, so that the shell does not expand it.
+- A stopped Cloud SQL instance gets no automated backups, and its row says so. The backups of an instance with enhanced backups are taken by the Backup and DR Service; its row says that when Cloud SQL lists none.
+- JSON and YAML: a list of `{"name", "profile", "project", "location", "kind", "schedule", "retention", "newest", "age_hours", "deletion_protection", "deleted_with", "ok", "problems", "note"}`. `kind` is `disk` or `database`, `age_hours` is `null` without a backup, `deletion_protection` is `null` when the instances could not be read, and `problems` lists the gaps.
+- IAM: `compute.disks.list`, `compute.snapshots.list`, `compute.resourcePolicies.list` and `compute.instances.list`, in `roles/compute.viewer`; `cloudsql.instances.list` and `cloudsql.backupRuns.list`, in `roles/cloudsql.viewer`.
 
 ## Memorystore for Redis
 

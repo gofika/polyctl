@@ -32,7 +32,8 @@ load balancers, and Cloud SQL instances with their backups.`,
   polyctl gcp whoami                 check the login and show the account
   polyctl gcp compute instance list  list the instances
   polyctl gcp dns zone list          list the managed zones
-  polyctl gcp sql instance list      list the Cloud SQL instances`,
+  polyctl gcp sql instance list      list the Cloud SQL instances
+  polyctl gcp backup check           check that everything is backed up`,
 			app.PlatformAccountHelp("GCP account"),
 			`Projects:
   One account works on every project its credentials see, unless you
@@ -49,7 +50,7 @@ load balancers, and Cloud SQL instances with their backups.`,
 	noteSameName(redis, sameNameHelp)
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.GCP, "On Google Cloud it shows the project the login checks the credentials\nagainst, the disabled projects, the signed-in account and the login method."),
-		newProjectCmd(rt), dns, compute, sql, redis)
+		newProjectCmd(rt), dns, compute, sql, redis, newBackupCmd(rt))
 	// A flag of create given without its value is asked for
 	// (app.BareFlags), its default of config.yaml skipped.
 	app.AskFlags(cmd, "compute instance create", "zone=zone", "machine-type=machine_type", "network=network", "subnet=subnet")

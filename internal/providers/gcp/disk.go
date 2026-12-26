@@ -157,13 +157,20 @@ func (c *client) listDisks(ctx context.Context, zone string) ([]*compute.Disk, [
 		}
 		return out, nil, nil
 	}
+	return c.disksOfScopes(ctx, "zones/")
+}
+
+// disksOfScopes lists the disks of the project in the scopes that start
+// with prefix: "zones/" for the zonal ones, "" for the regional ones too.
+func (c *client) disksOfScopes(ctx context.Context, prefix string) ([]*compute.Disk, []string, error) {
+	var out []*compute.Disk
 	unreachable, err := aggregatedPages(ctx, c.compute.Disks.AggregatedList(c.project), func(l *compute.DiskAggregatedList) (string, []string) {
 		u := l.Unreachables
 		for scope, dl := range l.Items {
 			if dl.Warning != nil {
 				u = append(u, warnedUnreachable(scope, dl.Warning.Code)...)
 			}
-			if !strings.HasPrefix(scope, "zones/") {
+			if !strings.HasPrefix(scope, prefix) {
 				continue
 			}
 			out = append(out, dl.Disks...)

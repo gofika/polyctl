@@ -22,6 +22,10 @@ func (f *fakeCompute) diskOut(project, zone string, d *compute.Disk) *compute.Di
 	cp := *d
 	cp.Zone = apiBase + "projects/" + project + "/zones/" + zone
 	cp.SelfLink = cp.Zone + "/disks/" + d.Name
+	if !zoneNameRE.MatchString(zone) {
+		cp.Zone, cp.Region = "", apiBase+"projects/"+project+"/regions/"+zone
+		cp.SelfLink = cp.Region + "/disks/" + d.Name
+	}
 	if cp.Status == "" {
 		cp.Status = "READY"
 	}
@@ -85,7 +89,8 @@ func (f *fakeCompute) disk(zone, name string) *compute.Disk {
 	return nil
 }
 
-// addDisk puts a detached disk into the fake project proj.
+// addDisk puts a detached disk into the fake project proj, a regional one
+// when zone is a region.
 func (f *fakeCompute) addDisk(zone string, d *compute.Disk) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -202,7 +207,11 @@ func (f *fakeCompute) handleDisks(w http.ResponseWriter, r *http.Request, projec
 func (f *fakeCompute) handleAggregatedDisks(w http.ResponseWriter, project string) {
 	items := map[string]compute.DisksScopedList{}
 	for zone, list := range f.disksOf(project, "") {
-		items["zones/"+zone] = compute.DisksScopedList{Disks: list}
+		scope := "zones/" + zone
+		if !zoneNameRE.MatchString(zone) {
+			scope = "regions/" + zone
+		}
+		items[scope] = compute.DisksScopedList{Disks: list}
 	}
 	writeJSONStatus(w, 200, &compute.DiskAggregatedList{Items: items})
 }
