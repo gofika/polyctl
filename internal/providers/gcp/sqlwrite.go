@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -267,6 +268,17 @@ func (p sqlConfig) value(opt string) string {
 // differs reports whether the setting of opt differs between p and q.
 func (p sqlConfig) differs(q sqlConfig, opt string) bool { return p.value(opt) != q.value(opt) }
 
+// sqlRestarting are the settings Cloud SQL restarts an instance for when
+// they are switched either way, as its documentation says. Switching the
+// automated backups off restarts it as well.
+var sqlRestarting = []string{sqlOptPITR, sqlOptKeep, sqlOptFinal}
+
+// restarts reports whether a change of the settings from p to q restarts
+// the instance.
+func (p sqlConfig) restarts(q sqlConfig) bool {
+	return p.backup && !q.backup || slices.ContainsFunc(sqlRestarting, func(opt string) bool { return p.differs(q, opt) })
+}
+
 // sqlOptionTitle names the setting of an option flag in sentences.
 var sqlOptionTitle = map[string]string{
 	sqlOptGrow: "disk auto-resize", sqlOptGrowLimit: "disk auto-resize limit",
@@ -463,7 +475,7 @@ func (o *sqlSettingOptions) ask(rt *app.Runtime, l *locatedSQL, cur sqlConfig) e
 	var opts []prompt.Option
 	for _, opt := range sqlOptions {
 		label := upperFirst(sqlOptionTitle[opt]) + ": " + cur.value(opt)
-		if opt == sqlOptPITR {
+		if slices.Contains(sqlRestarting, opt) || opt == sqlOptBackup && cur.backup {
 			label += restarts
 		}
 		opts = append(opts, prompt.Option{Label: label, Value: opt})
@@ -603,9 +615,10 @@ func sqlInstanceUpdateCmd(rt *app.Runtime) *cobra.Command {
 of them once it is deleted, how large its disk may grow, and deletion
 protection. Only what the flags name changes.`,
 			`A restart:
-  Switching point-in-time recovery on or off, or the automated backups
-  off, restarts the instance: its connections are closed. Switching
-  point-in-time recovery off also deletes the logs kept so far.`,
+  Cloud SQL restarts the instance, which closes its connections, when
+  point-in-time recovery, the backups kept after a deletion or the final
+  backup are switched on or off, and when the automated backups are
+  switched off. Point-in-time recovery off also deletes the logs kept.`,
 			`What belongs together:
   - Point-in-time recovery needs the automated backups, and at least as
     many of them as days of logs (more, on Enterprise Plus).
@@ -700,7 +713,7 @@ func runSQLUpdate(ctx context.Context, rt *app.Runtime, l *locatedSQL, o *sqlSet
 			return platform.Change{}, l.startFirst(l.c.patchSQLInstance(ctx, name, patch, wait, timeout))
 		}
 	}
-	restart := from.pitr != to.pitr || from.backup && !to.backup
+	restart := from.restarts(to)
 	for _, n := range notes {
 		rt.Infof("note: %s", n)
 	}

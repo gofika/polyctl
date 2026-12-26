@@ -582,6 +582,35 @@ func TestSQLInstanceUpdateAsksDiskLimit(t *testing.T) {
 	}
 }
 
+// Google's documentation says which changes restart an instance: the
+// others are made without a word about it.
+func TestSQLRestarts(t *testing.T) {
+	on := sqlConfig{backup: true, pitr: true, keep: true, final: true, finalDays: 30, retained: 7}
+	for _, c := range []struct {
+		name   string
+		change func(*sqlConfig)
+		// off, on say whether switching it off or on restarts.
+		off, on bool
+	}{
+		{sqlOptPITR, func(p *sqlConfig) { p.pitr = false }, true, true},
+		{sqlOptKeep, func(p *sqlConfig) { p.keep = false }, true, true},
+		{sqlOptFinal, func(p *sqlConfig) { p.final = false }, true, true},
+		{sqlOptBackup, func(p *sqlConfig) { p.backup = false }, true, false},
+		{sqlOptFinalDays, func(p *sqlConfig) { p.finalDays = 90 }, false, false},
+		{sqlOptRetained, func(p *sqlConfig) { p.retained = 14 }, false, false},
+		{sqlOptGrowLimit, func(p *sqlConfig) { p.growLimit = 500 }, false, false},
+	} {
+		to := on
+		c.change(&to)
+		if got := on.restarts(to); got != c.off {
+			t.Errorf("%s off restarts: %v", c.name, got)
+		}
+		if got := to.restarts(on); got != c.on {
+			t.Errorf("%s on restarts: %v", c.name, got)
+		}
+	}
+}
+
 // On a terminal, update without a flag asks for the setting and its value.
 func TestSQLInstanceUpdateAsks(t *testing.T) {
 	h := sqlHarness(t, app.Flags{})
@@ -592,7 +621,8 @@ func TestSQLInstanceUpdateAsks(t *testing.T) {
 	}
 	p.Done()
 	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "Automated backups: on") || !strings.Contains(l, "Automated backups kept: 7") ||
-		!strings.Contains(l, "Point-in-time recovery: on (a change restarts the instance)") || !strings.Contains(l, "Deletion protection: off") {
+		!strings.Contains(l, "Point-in-time recovery: on (a change restarts the instance)") || !strings.Contains(l, "Deletion protection: off") ||
+		!strings.Contains(l, "Final backup: off (a change restarts the instance)") {
 		t.Errorf("offered: %s", l)
 	}
 	if n := h.sqlOf("db-1").Settings.BackupConfiguration.BackupRetentionSettings.RetainedBackups; n != 10 {
