@@ -1,6 +1,8 @@
 package gcp
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -17,6 +19,17 @@ type managedFake struct {
 	// quota records the X-Goog-User-Project header of each request ("" for
 	// none).
 	quota []string
+	// patches are the bodies of the instance patches, in order. opError
+	// makes the next operation end with that error; backupStatus is how
+	// an on-demand backup ends (SUCCESSFUL unless set). ops are the
+	// operations by name.
+	patches      []string
+	opError      string
+	backupStatus string
+	// noBackupContext leaves the id of the backup out of its operation.
+	noBackupContext bool
+	ops             map[string]*sqladmin.Operation
+	nextID          int64
 }
 
 // state returns the managed resources of the fake; the caller holds the
@@ -24,7 +37,7 @@ type managedFake struct {
 func (f *fakeCompute) state() *managedFake {
 	if f.managed == nil {
 		f.managed = &managedFake{sqlInstances: map[string]*sqladmin.DatabaseInstance{}, sqlRuns: map[string][]*sqladmin.BackupRun{},
-			sqlBackups: map[string][]*sqladmin.Backup{}}
+			sqlBackups: map[string][]*sqladmin.Backup{}, ops: map[string]*sqladmin.Operation{}, nextID: 1700000000100}
 	}
 	return f.managed
 }
@@ -120,7 +133,113 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 			}
 		}
 		writeJSONStatus(w, 200, &sqladmin.ListBackupsResponse{Backups: out})
+	case r.Method == http.MethodPatch && len(rest) == 2 && rest[0] == "instances":
+		key := project + "/" + rest[1]
+		in := m.sqlInstances[key]
+		if in == nil {
+			apiError(w, fakeErr{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."})
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		m.patches = append(m.patches, string(body))
+		merged, err := mergeJSON(in, body)
+		if err != nil {
+			f.t.Errorf("patch of %s: %v", key, err)
+		}
+		next := &sqladmin.DatabaseInstance{}
+		if err := json.Unmarshal(merged, next); err != nil {
+			f.t.Errorf("patch of %s: %v", key, err)
+		}
+		m.sqlInstances[key] = next
+		writeJSONStatus(w, 200, m.newOp(project))
+	case r.Method == http.MethodPost && len(rest) == 3 && rest[0] == "instances" && rest[2] == "backupRuns":
+		if m.sqlInstances[project+"/"+rest[1]] == nil {
+			apiError(w, fakeErr{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."})
+			return
+		}
+		var req sqladmin.BackupRun
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		m.nextID++
+		status := m.backupStatus
+		if status == "" {
+			status = sqlBackupSuccessful
+		}
+		run := &sqladmin.BackupRun{Id: m.nextID, Instance: rest[1], Type: sqlBackupOnDemand, Status: status, Description: req.Description,
+			StartTime: "2026-01-02T03:04:05.000Z", EndTime: "2026-01-02T03:05:05.000Z", EnqueuedTime: "2026-01-02T03:04:00.000Z", Location: "us"}
+		if status == sqlBackupFailed {
+			run.Error = &sqladmin.OperationError{Code: "INTERNAL_ERROR", Message: "the backup could not be taken"}
+		}
+		m.sqlRuns[project+"/"+rest[1]] = append(m.sqlRuns[project+"/"+rest[1]], run)
+		op := m.newOp(project)
+		if !m.noBackupContext {
+			op.BackupContext = &sqladmin.BackupContext{BackupId: run.Id}
+			m.ops[project+"/"+op.Name].BackupContext = op.BackupContext
+		}
+		writeJSONStatus(w, 200, op)
+	case r.Method == http.MethodGet && len(rest) == 4 && rest[0] == "instances" && rest[2] == "backupRuns":
+		for _, run := range m.sqlRuns[project+"/"+rest[1]] {
+			if itoa(run.Id) == rest[3] {
+				writeJSONStatus(w, 200, run)
+				return
+			}
+		}
+		apiError(w, fakeErr{404, "notFound", "The backup run does not exist."})
+	case r.Method == http.MethodGet && len(rest) == 2 && rest[0] == "operations":
+		op := m.ops[project+"/"+rest[1]]
+		if op == nil {
+			apiError(w, fakeErr{404, "operationDoesNotExist", "The operation does not exist."})
+			return
+		}
+		done := *op
+		done.Status = sqlOpDone
+		writeJSONStatus(w, 200, &done)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// newOp records an operation of project that is PENDING when it is
+// returned and DONE when it is read, with opError when one is planned.
+func (m *managedFake) newOp(project string) *sqladmin.Operation {
+	m.nextID++
+	op := &sqladmin.Operation{Name: "op-" + itoa(m.nextID), Status: "PENDING", TargetProject: project, InsertTime: "2026-01-02T03:04:00.000Z"}
+	if m.opError != "" {
+		op.Error = &sqladmin.OperationErrors{Errors: []*sqladmin.OperationError{{Code: "INTERNAL_ERROR", Message: m.opError}}}
+		m.opError = ""
+	}
+	m.ops[project+"/"+op.Name] = op
+	pending := *op
+	pending.Error = nil
+	return &pending
+}
+
+// mergeJSON applies a JSON merge patch to the JSON form of v.
+func mergeJSON(v any, patch []byte) ([]byte, error) {
+	cur, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var a, b map[string]any
+	if err := json.Unmarshal(cur, &a); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(patch, &b); err != nil {
+		return nil, err
+	}
+	return json.Marshal(mergeMaps(a, b))
+}
+
+func mergeMaps(a, b map[string]any) map[string]any {
+	if a == nil {
+		a = map[string]any{}
+	}
+	for k, v := range b {
+		if sub, ok := v.(map[string]any); ok {
+			cur, _ := a[k].(map[string]any)
+			a[k] = mergeMaps(cur, sub)
+			continue
+		}
+		a[k] = v
+	}
+	return a
 }

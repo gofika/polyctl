@@ -32,35 +32,39 @@ user of the database or a connection string.`
 func newSQLCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sql",
-		Short: "Inspect Cloud SQL instances and their backups",
+		Short: "Manage the backups and the protection of Cloud SQL instances",
 		Long: help(docSQL,
-			`Inspect the Cloud SQL instances of your projects and their backups: the
-backup settings of each instance, and every backup with its status.`,
+			`See how the Cloud SQL instances of your projects are protected, and
+change it: the backup settings of each instance, every backup with its
+status, and a backup taken now.`,
 			`Start here:
-  polyctl gcp sql instance list           list the instances
-  polyctl gcp sql instance get <instance> show one instance
-  polyctl gcp sql backup list <instance>  list its backups`,
+  polyctl gcp sql instance list              list the instances
+  polyctl gcp sql instance get <instance>    show one instance
+  polyctl gcp sql backup list <instance>     list its backups
+  polyctl gcp sql backup create <instance>   take a backup now
+  polyctl gcp sql instance update <instance> change its protection`,
 			`Lists and lookups cover every enabled project of your account in which
 the Cloud SQL Admin API is enabled.`),
 	}
 	instance := &cobra.Command{
 		Use:   "instance",
-		Short: "List and show Cloud SQL instances",
+		Short: "List, show and protect Cloud SQL instances",
 		Long: help(docSQL,
 			`List and show Cloud SQL instances: where each one is, its addresses, and
 how it is protected (backups, point-in-time recovery, high availability,
-deletion protection).`,
+deletion protection). update changes the protection.`,
 			sqlSecretsHelp),
 	}
-	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt))
+	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt), sqlInstanceUpdateCmd(rt))
 	backup := &cobra.Command{
 		Use:   "backup",
-		Short: "List the backups of a Cloud SQL instance",
+		Short: "List the backups of a Cloud SQL instance, and take one",
 		Long: help(docSQLBackups,
 			`List the backups of a Cloud SQL instance: when each one was taken,
-whether it was automated or on demand, and whether it succeeded.`),
+whether it was automated or on demand, and whether it succeeded. create
+takes a backup now.`),
 	}
-	backup.AddCommand(sqlBackupListCmd(rt))
+	backup.AddCommand(sqlBackupListCmd(rt), sqlBackupCreateCmd(rt))
 	cmd.AddCommand(instance, backup)
 	addProjectFlag(rt, cmd)
 	return cmd

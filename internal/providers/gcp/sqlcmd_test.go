@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,8 @@ import (
 	"google.golang.org/api/sqladmin/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
 // sqlHarness is a harness with two Cloud SQL instances in project proj:
@@ -251,5 +254,237 @@ func TestManagedRequestsNameTheirProject(t *testing.T) {
 	}
 	if !userCredentials([]byte(`{"type":"authorized_user","refresh_token":"x"}`)) || userCredentials([]byte(`{"type":"service_account"}`)) || userCredentials(nil) {
 		t.Error("userCredentials tells the kinds of credentials wrongly")
+	}
+}
+
+// sqlOf reads an instance of the fake.
+func (h *gcpHarness) sqlOf(name string) *sqladmin.DatabaseInstance {
+	h.gce.mu.Lock()
+	defer h.gce.mu.Unlock()
+	return h.gce.state().sqlInstances["proj/"+name]
+}
+
+// sqlPatches returns the bodies of the instance patches sent so far.
+func (h *gcpHarness) sqlPatches() []string {
+	h.gce.mu.Lock()
+	defer h.gce.mu.Unlock()
+	return append([]string(nil), h.gce.state().patches...)
+}
+
+// update changes only what the flags name, in one request, and reports
+// each setting; what is as asked already is unchanged and sends nothing.
+func TestSQLInstanceUpdate(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	// db-2 has no automated backups: switch them on with a time and a count.
+	if err := h.run("sql", "instance", "update", "db-2", "--backup", "--backup-start-time", "03:00", "--retained-backups", "14", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	got := rows(h.report())
+	want := []string{"sql-instance/db-2/backup updated off -> on", "sql-instance/db-2/backup-start-time updated the default -> 03:00 UTC",
+		"sql-instance/db-2/retained-backups updated the default -> 14"}
+	if !slices.Equal(got, want) {
+		t.Errorf("report = %q", got)
+	}
+	bc := h.sqlOf("db-2").Settings.BackupConfiguration
+	if !bc.Enabled || bc.StartTime != "03:00" || bc.BackupRetentionSettings == nil || bc.BackupRetentionSettings.RetainedBackups != 14 {
+		t.Errorf("backup configuration = %+v", bc)
+	}
+	if p := h.sqlPatches(); len(p) != 1 || strings.Contains(p[0], "deletionProtection") || strings.Contains(p[0], "tier") {
+		t.Errorf("patches = %q", p)
+	}
+	if strings.Contains(h.stderr.String(), "restarts") {
+		t.Errorf("no restart was due: %s", h.stderr.String())
+	}
+	// The same again changes nothing and sends nothing.
+	if err := h.run("sql", "instance", "update", "db-2", "--backup", "--retained-backups", "14"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-2/backup unchanged on", "sql-instance/db-2/retained-backups unchanged 14"}) {
+		t.Errorf("report = %q", got)
+	}
+	if p := h.sqlPatches(); len(p) != 1 {
+		t.Errorf("patches = %q", p)
+	}
+	// Deletion protection off, on an instance that has it on.
+	if err := h.run("sql", "instance", "update", "db-2", "--deletion-protection=false", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if h.sqlOf("db-2").Settings.DeletionProtectionEnabled {
+		t.Error("deletion protection stays on")
+	}
+	if p := h.sqlPatches(); len(p) != 2 || !strings.Contains(p[1], `"deletionProtectionEnabled":false`) || strings.Contains(p[1], "backupConfiguration") {
+		t.Errorf("patches = %q", p)
+	}
+}
+
+// A change of point-in-time recovery, and switching the backups off,
+// restart the instance: the command says so and asks.
+func TestSQLInstanceUpdateRestart(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	// In scripts a change needs --yes.
+	err := h.run("sql", "instance", "update", "db-1", "--point-in-time-recovery=false")
+	if exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlPatches()) != 0 {
+		t.Fatalf("without --yes = %v", err)
+	}
+	// A dry run asks nothing and writes nothing.
+	if err := h.runDry("sql", "instance", "update", "db-1", "--point-in-time-recovery=false"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1/point-in-time-recovery would_update on -> off"}) || len(h.sqlPatches()) != 0 {
+		t.Errorf("dry run = %q", got)
+	}
+	if !strings.Contains(h.stderr.String(), "this restarts Cloud SQL instance db-1") {
+		t.Errorf("dry run says nothing of the restart: %s", h.stderr.String())
+	}
+	// On a terminal the question names the restart; no leaves it.
+	h.interactive()
+	h.rt.Stdin = strings.NewReader("n\n")
+	err = h.run("sql", "instance", "update", "db-1", "--point-in-time-recovery=false")
+	if !strings.Contains(fmt.Sprint(err), "cancelled; Cloud SQL instance db-1 was not changed") {
+		t.Errorf("declined = %v", err)
+	}
+	if q := h.stderr.String(); !strings.Contains(q, "Restart Cloud SQL instance db-1 (") || !strings.Contains(q, "point-in-time recovery on -> off") {
+		t.Errorf("question: %s", q)
+	}
+	if len(h.sqlPatches()) != 0 {
+		t.Error("a declined change was sent")
+	}
+	// MySQL recovers from its binary log.
+	h.nonInteractive()
+	if err := h.run("sql", "instance", "update", "db-1", "--point-in-time-recovery=false", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if p := h.sqlPatches(); len(p) != 1 || !strings.Contains(p[0], `"binaryLogEnabled":false`) || strings.Contains(p[0], "pointInTimeRecoveryEnabled") {
+		t.Errorf("patches = %q", p)
+	}
+	// PostgreSQL names the setting.
+	if err := h.run("sql", "instance", "update", "db-2", "--backup", "--point-in-time-recovery", "--log-retention-days", "3", "--retained-backups", "7", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if p := h.sqlPatches(); len(p) != 2 || !strings.Contains(p[1], `"pointInTimeRecoveryEnabled":true`) || !strings.Contains(p[1], `"transactionLogRetentionDays":3`) {
+		t.Errorf("patches = %q", p)
+	}
+	// Switching the backups off takes point-in-time recovery with it.
+	if err := h.run("sql", "instance", "update", "db-2", "--backup=false", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-2/backup updated on -> off", "sql-instance/db-2/point-in-time-recovery updated on -> off"}) {
+		t.Errorf("report = %q", got)
+	}
+	if !strings.Contains(h.stderr.String(), "goes off with the automated backups") || !strings.Contains(h.stderr.String(), "this restarts Cloud SQL instance db-2") {
+		t.Errorf("notes: %s", h.stderr.String())
+	}
+	if bc := h.sqlOf("db-2").Settings.BackupConfiguration; bc.Enabled || bc.PointInTimeRecoveryEnabled {
+		t.Errorf("backup configuration = %+v", bc)
+	}
+}
+
+// What the flags of update refuse, before anything is asked or sent.
+func TestSQLInstanceUpdateRefusals(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"db-1"}, "nothing to update"},
+		{[]string{"db-1", "--backup-start-time", "25:00"}, "not a time of day"},
+		{[]string{"db-1", "--retained-backups", "0"}, "1 to 365"},
+		{[]string{"db-1", "--log-retention-days", "40"}, "1 to 7"},
+		{[]string{"db-1", "--log-retention-days", "8"}, "Enterprise Plus"},
+		{[]string{"db-1", "--backup=false", "--retained-backups", "3"}, "--backup=false switches off"},
+		{[]string{"db-1", "--backup=false", "--point-in-time-recovery"}, "needs the automated backups"},
+		{[]string{"db-1", "--point-in-time-recovery=false", "--log-retention-days", "3"}, "switches off"},
+		{[]string{"db-2", "--retained-backups", "3"}, "has off: pass --backup too"},
+		{[]string{"db-2", "--point-in-time-recovery"}, "has off: pass --backup too"},
+		{[]string{"db-2", "--backup", "--log-retention-days", "3"}, "pass --point-in-time-recovery too"},
+		{[]string{"db-1", "--retained-backups", "3"}, "at least as many backups as days of logs"},
+	} {
+		err := h.run(append([]string{"sql", "instance", "update"}, append(c.args, "--yes")...)...)
+		if exitClass(err) != "usage" || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v = %v, want %q", c.args, err, c.want)
+		}
+	}
+	if p := h.sqlPatches(); len(p) != 0 {
+		t.Errorf("patches = %q", p)
+	}
+	// An operation that fails is exit code 1 and says why.
+	h.gce.mu.Lock()
+	h.gce.state().opError = "the instance is busy"
+	h.gce.mu.Unlock()
+	err := h.run("sql", "instance", "update", "db-1", "--deletion-protection", "--yes")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "the instance is busy") {
+		t.Errorf("failed operation = %v", err)
+	}
+}
+
+// On a terminal, update without a flag asks for the setting and its value.
+func TestSQLInstanceUpdateAsks(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	p := h.interactive(sqlOptRetained, "10")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "instance", "update", "db-1"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "Automated backups: on") || !strings.Contains(l, "Automated backups kept: 7") ||
+		!strings.Contains(l, "Point-in-time recovery: on (a change restarts the instance)") || !strings.Contains(l, "Deletion protection: off") {
+		t.Errorf("offered: %s", l)
+	}
+	if n := h.sqlOf("db-1").Settings.BackupConfiguration.BackupRetentionSettings.RetainedBackups; n != 10 {
+		t.Errorf("retained backups = %d", n)
+	}
+}
+
+// backup create takes an on-demand backup, waits for it and reports its
+// id; one that ends FAILED is exit code 1.
+func TestSQLBackupCreate(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	if err := h.run("sql", "backup", "create", "db-1", "--description", "before release 2.4"); err != nil {
+		t.Fatal(err)
+	}
+	rep := h.report()
+	if len(rep.Changes) != 1 || rep.Changes[0].Action != platform.Created || rep.Changes[0].ID == "" || !strings.HasSuffix(rep.Changes[0].Detail, "; SUCCESSFUL") {
+		t.Fatalf("report = %+v", rep.Changes)
+	}
+	if err := h.run("sql", "backup", "list", "db-1"); err != nil {
+		t.Fatal(err)
+	}
+	var list []sqlBackupView
+	h.jsonOut(&list)
+	if len(list) != 1 || list[0].ID != rep.Changes[0].ID || list[0].Type != sqlBackupOnDemand || list[0].Description != "before release 2.4" {
+		t.Errorf("list = %+v", list)
+	}
+	// A dry run takes none.
+	if err := h.runDry("sql", "backup", "create", "db-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-backup/db-1 would_create on-demand backup of Cloud SQL instance db-1"}) {
+		t.Errorf("dry run = %q", got)
+	}
+	h.gce.mu.Lock()
+	runs := len(h.gce.state().sqlRuns["proj/db-1"])
+	h.gce.state().backupStatus = sqlBackupFailed
+	h.gce.mu.Unlock()
+	if runs != 1 {
+		t.Errorf("runs after the dry run = %d", runs)
+	}
+	err := h.run("sql", "backup", "create", "db-1")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "ended FAILED") || !strings.Contains(err.Error(), "could not be taken") {
+		t.Errorf("failed backup = %v", err)
+	}
+	// Without waiting the backup is requested, whatever becomes of it.
+	if err := h.run("sql", "backup", "create", "db-1", "--no-wait"); err != nil {
+		t.Errorf("--no-wait = %v", err)
+	}
+	// An operation that does not name its backup: the backup requested
+	// then is the one reported.
+	h.gce.mu.Lock()
+	h.gce.state().backupStatus, h.gce.state().noBackupContext = "", true
+	h.gce.mu.Unlock()
+	if err := h.run("sql", "backup", "create", "db-1"); err != nil {
+		t.Fatal(err)
+	}
+	if ch := h.report().Changes; len(ch) != 1 || ch[0].ID == "" || !strings.HasSuffix(ch[0].Detail, "; SUCCESSFUL") {
+		t.Errorf("report = %+v", ch)
 	}
 }

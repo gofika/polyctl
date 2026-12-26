@@ -192,7 +192,9 @@ gcp compute backend-service | forwarding-rule | health-check  list | get <name> 
 gcp compute instance-group list | get <name> | delete <name> [--zone <z>]
 
 gcp sql instance list | get <instance>
+gcp sql instance update <instance> [--backup[=false]] [--backup-start-time <HH:MM>] [--retained-backups <n>] [--point-in-time-recovery[=false]] [--log-retention-days <n>] [--deletion-protection[=false]] [--yes] [--no-wait] [--timeout 30m]
 gcp sql backup list <instance>
+gcp sql backup create <instance> [--description <text>] [--no-wait] [--timeout 30m]
 ```
 
 ## Cloud DNS
@@ -715,15 +717,39 @@ polyctl gcp sql instance list --project acme-prod -o json
 - JSON and YAML: `list` prints a list of `{"name", "profile", "project", "region", "zone", "secondary_zone", "database_version", "tier", "state", "replica", "primary", "replicas", "private_ips", "public_ips", "high_availability", "disk_size_gb", "disk_type", "deletion_protection", "backup", "labels", "create_time"}`; `backup` is `{"enabled", "start_time", "retained_backups", "location", "point_in_time_recovery", "log_retention_days", "retained_after_delete", "final_backup", "final_backup_retention_days"}`. `get` prints one such object.
 - **Finding an instance.** `<instance>` is the name. polyctl finds it in every enabled project of every selected account; `--project` pins the project. One name in several projects is a pick on a terminal and exit code 5 otherwise; none is exit code 4, naming where it was searched. Without `<instance>` a terminal lists the instances.
 - **The project requests are counted against.** The Cloud SQL Admin API counts every request against a project. With the login of a person (`oauth`, or `adc` of a user account) polyctl names the project the request is about, which takes the role Service Usage Consumer (`serviceusage.services.use`) there; Owner and Editor hold it. A service account's requests are counted against the project of the service account, which needs the API enabled as well.
-- IAM: `cloudsql.instances.list`, `cloudsql.instances.get` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`.
+- IAM: `cloudsql.instances.list`, `cloudsql.instances.get` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`) and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`.
+
+### sql instance update
+
+```sh
+polyctl gcp sql instance update db-1 --backup --backup-start-time 18:00 --retained-backups 14
+polyctl gcp sql instance update db-1 --point-in-time-recovery --log-retention-days 7 --yes
+polyctl gcp sql instance update db-1 --deletion-protection --yes
+polyctl gcp sql instance update db-1 --point-in-time-recovery=false --dry-run
+```
+
+- `instance update <instance>` changes how an instance is protected, and only what the flags name:
+  - `--backup` / `--backup=false`: the daily automated backup;
+  - `--backup-start-time <HH:MM>`: the start, in UTC, of the 4-hour window the backup begins in;
+  - `--retained-backups <n>`: how many automated backups are kept, 1 to 365;
+  - `--point-in-time-recovery` / `=false`: recovery to any moment of the logs kept;
+  - `--log-retention-days <n>`: the days of logs kept, 1 to 7 (1 to 35 on the Enterprise Plus edition);
+  - `--deletion-protection` / `=false`: Cloud SQL refuses to delete the instance.
+- **A restart.** Switching point-in-time recovery on or off restarts the instance, and so does switching the automated backups off: the connections to the database are closed and must be opened again. The command says so on stderr (`warning: this restarts Cloud SQL instance ...`), in a dry run too, and the question it asks then begins with `Restart`.
+- **What belongs together.** Point-in-time recovery needs the automated backups: `--backup=false` switches it off too, with a note, and `--point-in-time-recovery` on an instance without backups needs `--backup`. It needs at least as many backups kept as days of logs (more backups than days on Enterprise Plus). `--backup-start-time` and `--retained-backups` set the automated backups, and `--log-retention-days` point-in-time recovery: on an instance that has that off they need the flag that switches it on. Each of these is exit code 2 and names the flag to add.
+- The command shows what changes (`<setting> <old> -> <new>`) and asks for confirmation; scripts pass `--yes` (exit code 2 without it). `--dry-run` prints the same rows as `would_update` and asks and writes nothing. A setting that is as asked already is `unchanged`; when nothing differs nothing is asked or sent.
+- The changes are sent as one request and the command waits until Cloud SQL has applied it (`--timeout`, default `30m`; `--no-wait` returns once it is requested). An operation that fails is exit code 1 with the reason Cloud SQL gives.
+- On a terminal, without a flag, the settings are listed with their current values; the one chosen is then switched or typed in.
 
 ### Backups
 
 ```sh
 polyctl gcp sql backup list db-1
 polyctl gcp sql backup list db-1 -o json
+polyctl gcp sql backup create db-1 --description "before release 2.4"
 ```
 
 - `backup list <instance>` shows the backups of an instance, newest first: `ID`, `TYPE` (`AUTOMATED` or `ON_DEMAND`), `STATUS` (`SUCCESSFUL`, `FAILED`, `RUNNING`, ...), `STARTED`, `SIZE`, `EXPIRES`, `LOCATION` and `NOTE` (the description of an on-demand backup, or why a backup failed).
 - `EXPIRES` is the day Cloud SQL deletes the backup. Without one, an automated backup goes when newer ones take its place (`backups kept`), and an on-demand backup stays until it is deleted.
 - JSON and YAML: a list of `{"id", "instance", "profile", "project", "type", "status", "error", "start_time", "end_time", "size_bytes", "location", "expiry_time", "description", "name"}`. `name` is the backup as the project lists it (`projects/<project>/backups/<id>`); it and `expiry_time` are left out when the project's backups cannot be read.
+- `backup create <instance>` takes an on-demand backup now, for one before a release that changes the schema. Cloud SQL keeps an on-demand backup until it is deleted; it does not count among the automated backups kept. The command waits until the backup has ended (`--timeout`, default `30m`) and reports its id and status; a backup that ends `FAILED` is exit code 1 with the reason. `--no-wait` returns once the backup is requested. `--description` is shown in `backup list` (`NOTE`). It asks nothing: it changes no setting and deletes nothing.
