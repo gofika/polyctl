@@ -123,6 +123,37 @@ func TestSQLDiskShrinkRefused(t *testing.T) {
 	if err := h.run("sql", "disk", "shrink", "db-3", "200", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "shares a core") {
 		t.Errorf("shared core = %v", err)
 	}
+	h.sqlOf("db-3").InstanceType = sqlReadPool
+	if err := h.run("sql", "disk", "shrink", "db-3", "200", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "it is a read pool") {
+		t.Errorf("read pool = %v", err)
+	}
+	if len(h.sqlSent()) != 0 {
+		t.Errorf("sent = %q", h.sqlSent())
+	}
+}
+
+// A replica gets the version of its primary with the size, is not shrunk
+// to another size than was confirmed, and not at all when it follows a
+// replica.
+func TestSQLDiskShrinkOfAReplica(t *testing.T) {
+	h := sqlDiskHarness(t, app.Flags{})
+	primary, replica := h.sqlOf("db-3"), h.sqlOf("db-3-replica")
+	primary.Settings.DataDiskSizeGb = 200
+	primary.DatabaseInstalledVersion, replica.DatabaseInstalledVersion = "MYSQL_8_0_41", "MYSQL_8_0_39"
+	const version = "warning: Cloud SQL makes the replica again for this, with the version of its primary: db-3-replica has MYSQL_8_0_39 and gets MYSQL_8_0_41"
+	if err := h.runDry("sql", "disk", "shrink", "db-3-replica"); err != nil || !strings.Contains(h.stderr.String(), version) {
+		t.Errorf("another version = %v: %s", err, h.stderr.String())
+	}
+	h.interactive()
+	h.rt.Stdin = &meanwhile{change: func() { primary.Settings.DataDiskSizeGb = 300 }}
+	if err := h.run("sql", "disk", "shrink", "db-3-replica"); exitClass(err) != "general" || !strings.Contains(err.Error(), "has 300GB by now, not 200GB: the replica was not shrunk") {
+		t.Errorf("a primary that grew = %v", err)
+	}
+	h.nonInteractive()
+	primary.InstanceType, primary.MasterInstanceName = sqlReplica, "proj:db-1"
+	if err := h.run("sql", "disk", "shrink", "db-3-replica", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "it is a replica of a replica, db-3") {
+		t.Errorf("cascading = %v", err)
+	}
 	if len(h.sqlSent()) != 0 {
 		t.Errorf("sent = %q", h.sqlSent())
 	}

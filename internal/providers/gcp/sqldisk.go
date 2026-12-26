@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -51,6 +52,12 @@ var sqlEstimateRE = regexp.MustCompile(`(?i)estimated\s+operation\s+time\s+is\s+
 // sqlSharedCoreTiers are the tiers whose disk Cloud SQL does not shrink.
 var sqlSharedCoreTiers = []string{"db-f1-micro", "db-g1-small"}
 
+// sqlInstalledVersion is the version an instance runs, the minor one when
+// Cloud SQL says it: MYSQL_8_0_41.
+func sqlInstalledVersion(in *sqladmin.DatabaseInstance) string {
+	return cmp.Or(in.DatabaseInstalledVersion, in.DatabaseVersion)
+}
+
 // noShrink says why the disk of the instance cannot be shrunk as things
 // are, or why its smallest size is not known: "" when nothing is in the
 // way.
@@ -59,6 +66,8 @@ func (l *locatedSQL) noShrink() string {
 	switch {
 	case v.Stopped:
 		return fmt.Sprintf("it is stopped, and Cloud SQL shrinks the disk of a running instance only: start it with `polyctl gcp sql instance start %s`", v.Name)
+	case l.inst.InstanceType == sqlReadPool:
+		return "it is a read pool, and Cloud SQL does not shrink the disks of those"
 	case slices.Contains(sqlSharedCoreTiers, v.Tier):
 		return fmt.Sprintf("its tier, %s, shares a core, and Cloud SQL does not shrink the disk of such an instance", v.Tier)
 	}
@@ -268,10 +277,16 @@ func (l *locatedSQL) shrinkSize(ctx context.Context, rt *app.Runtime, d sqlDiskV
 		if err != nil {
 			return 0, fmt.Errorf("the disk of %s, the primary of Cloud SQL instance %s, could not be read: %w", orNone(v.Primary), v.Name, err)
 		}
+		if p.InstanceType == sqlReplica {
+			return 0, fmt.Errorf("the disk of Cloud SQL instance %s cannot be shrunk: it is a replica of a replica, %s, and Cloud SQL does not shrink the disks of those", v.Name, v.Primary)
+		}
 		size = sqlInstanceFromAPI(p).DiskSizeGB
 		if size >= v.DiskSizeGB {
 			rt.Infof("the disk of its primary, %s, has %s; to make both smaller, shrink that one first: polyctl gcp sql disk shrink %s", v.Primary, gb(size), v.Primary)
 			return v.DiskSizeGB, nil
+		}
+		if has, gets := sqlInstalledVersion(l.inst), sqlInstalledVersion(p); has != gets {
+			rt.Infof("warning: Cloud SQL makes the replica again for this, with the version of its primary: %s has %s and gets %s", v.Name, has, gets)
 		}
 		return size, nil
 	}
@@ -352,7 +367,16 @@ func runSQLDiskShrink(ctx context.Context, rt *app.Runtime, l *locatedSQL, d sql
 // takes the size of its primary and is sent none.
 func (l *locatedSQL) shrinkDisk(ctx context.Context, size int64, wait bool, timeout time.Duration) error {
 	req := &sqladmin.PerformDiskShrinkContext{TargetSizeGb: size}
-	if l.view().Replica {
+	if v := l.view(); v.Replica {
+		// The request names no size: the one that was confirmed must still
+		// be the size of the primary.
+		p, err := l.c.sqlInstance(ctx, v.Primary)
+		if err != nil {
+			return err
+		}
+		if now := sqlInstanceFromAPI(p).DiskSizeGB; now != size {
+			return fmt.Errorf("the disk of %s, the primary of Cloud SQL instance %s, has %s by now, not %s: the replica was not shrunk; run the command again", v.Primary, v.Name, gb(now), gb(size))
+		}
 		req.TargetSizeGb = 0
 	}
 	call := l.c.sql.Projects.Instances.PerformDiskShrink(l.c.project, l.name(), req)

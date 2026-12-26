@@ -30,6 +30,7 @@ const (
 	sqlBackupOnDemand   = "ON_DEMAND"
 	sqlRegional         = "REGIONAL"
 	sqlReplica          = "READ_REPLICA_INSTANCE"
+	sqlReadPool         = "READ_POOL_INSTANCE"
 	sqlPrivateIP        = "PRIVATE"
 	sqlPrimaryIP        = "PRIMARY"
 
