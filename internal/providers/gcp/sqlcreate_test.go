@@ -73,7 +73,7 @@ func TestSQLInstanceCreate(t *testing.T) {
 			t.Errorf("the request has no %s: %s", want, raw)
 		}
 	}
-	for _, not := range []string{"databaseFlags", "locationPreference"} {
+	for _, not := range []string{"databaseFlags", "locationPreference", "dataCacheConfig"} {
 		if strings.Contains(raw, not) {
 			t.Errorf("the request has %s: %s", not, raw)
 		}
@@ -98,7 +98,7 @@ func TestSQLInstanceCreateOptions(t *testing.T) {
 	h, pw := createHarness(t, app.Flags{})
 	if err := h.run("sql", "instance", "create", "db-3", "--database-version", "POSTGRES_17", "--edition", "enterprise-plus", "--tier", "8H64G",
 		"--zone", "us-central1-b", "--high-availability", "--disk-size", "50", "--disk-auto-resize-limit", "200", "--network", "projects/acme-net/global/networks/shared", "--public-ip",
-		"--database-flag", "max_connections=500", "--database-flag", "log_statement=", "--backup-start-time", "18:00", "--retained-backups", "30", "--log-retention-days", "14",
+		"--database-flag", "max_connections=500", "--database-flag", "log_statement=", "--database-flag", "bare", "--backup-start-time", "18:00", "--retained-backups", "30", "--log-retention-days", "14",
 		"--keep-backups-on-delete", "--final-backup", "--final-backup-retention-days", "90", "--deletion-protection=false", "--root-password-file", pw, "--yes"); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestSQLInstanceCreateOptions(t *testing.T) {
 	for _, want := range []string{
 		`"region":"us-central1"`, `"rootPassword":"` + newPassword + `"`, `"edition":"ENTERPRISE_PLUS"`, `"tier":"db-perf-optimized-N-8"`, `"availabilityType":"REGIONAL"`,
 		`"dataDiskSizeGb":"50"`, `"storageAutoResizeLimit":"200"`, `"locationPreference":{"zone":"us-central1-b"}`,
-		`"databaseFlags":[{"name":"max_connections","value":"500"},{"name":"log_statement","value":""}]`,
+		`"databaseFlags":[{"name":"max_connections","value":"500"},{"name":"log_statement","value":""},{"name":"bare"}]`,
 		`"ipConfiguration":{"ipv4Enabled":true,"privateNetwork":"projects/acme-net/global/networks/shared"}`,
 		`"startTime":"18:00"`, `"retainedBackups":30`, `"transactionLogRetentionDays":14`, `"pointInTimeRecoveryEnabled":true`,
 		`"retainBackupsOnDelete":true`, `"finalBackupConfig":{"enabled":true,"retentionDays":90}`, `"deletionProtectionEnabled":false`,
@@ -116,8 +116,9 @@ func TestSQLInstanceCreateOptions(t *testing.T) {
 		}
 	}
 	out := h.stderr.String() + h.stdout.String()
-	for _, want := range []string{"us-central1-b, with a standby in a second zone", "50GB ssd, grows to 200GB at most", "max_connections=500, log_statement=",
-		"daily from 18:00 UTC, the newest 30 kept", "deletion protection off; its backups are kept after a deletion, a final one is taken"} {
+	for _, want := range []string{"us-central1-b, with a standby in a second zone", "50GB ssd, grows to 200GB at most", "max_connections=500, log_statement=, bare\n",
+		"daily from 18:00 UTC, the newest 30 kept; point-in-time recovery on, 14 days of logs",
+		"deletion protection off; its backups are kept after a deletion, a final one is taken and kept 90 days"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q:\n%s", want, out)
 		}
@@ -163,13 +164,16 @@ func TestSQLInstanceCreateRefusals(t *testing.T) {
 		{mysql("--tier", "4H16G", "--zone", "us-central1"), "usage", "is not a zone, such as us-central1-a"},
 		{mysql("--tier", "4H16G", "--zone", "europe-west1-b"), "usage", "is not in --region us-central1"},
 		{mysql("--tier", "4H16G", "--high-availability", "--backup=false"), "usage", "--high-availability needs the automated backups"},
-		{mysql("--tier", "4H16G", "--database-flag", "max_connections"), "usage", "is not <name>=<value>"},
+		{mysql("--tier", "4H16G", "--database-flag", "=500"), "usage", "is not <name>=<value>"},
+		{mysql("--tier", "4H16G", "--database-flag", "max connections"), "usage", "nor the <name> of a flag that takes no value"},
 		{mysql("--tier", "4H16G", "--database-flag", "a=1", "--database-flag", "a=2"), "usage", "--database-flag a is given twice"},
 		{mysql("--tier", "4H16G", "--log-retention-days", "14"), "usage", "must be 1 to 7"},
 		{base("db-3", "--database-version", "MYSQL_5_7", "--tier", "db-perf-optimized-N-2"), "usage", "MYSQL_5_7 has the Enterprise edition only"},
 		{[]string{"sql", "instance", "create", "db-3", "--region", "us-central1", "--database-version", "SQLSERVER_2022_WEB", "--tier", "2H8G", "--yes"}, "usage", "pass --root-password-file <path>"},
 		{mysql("--tier", "4H16G", "--network", "gone"), "notfound", "network gone"},
 		{mysql("--tier", "4H16G", "--network", "projects/x/networks/y"), "usage", "projects/<id>/global/networks/<name>"},
+		{mysql("--tier", "4H16G", "--network", "prod/"), "usage", `--network "prod/" is not a VPC network`},
+		{mysql("--tier", "4H16G", "--network", "/"), "usage", "is not a VPC network"},
 		{mysql("--tier", "4H16G", "--network", "prod"), "general", "gcloud services vpc-peerings connect --network=prod --project=proj"},
 	} {
 		if err := h.run(c.args...); exitClass(err) != c.class || !strings.Contains(err.Error(), c.want) {
@@ -197,6 +201,18 @@ func TestSQLInstanceCreatePostgres(t *testing.T) {
 	}
 	if out := h.stderr.String(); !strings.Contains(out, "its user postgres logs in once it has a password: polyctl gcp sql user set-password db-3 postgres") {
 		t.Errorf("stderr: %s", out)
+	}
+}
+
+// The C4D machines have no data cache, which Cloud SQL would switch on for
+// an Enterprise Plus instance and then refuse.
+func TestSQLInstanceCreateC4D(t *testing.T) {
+	h, pw := createHarness(t, app.Flags{})
+	if err := h.run("sql", "instance", "create", "db-3", "--database-version", "MYSQL_8_4", "--tier", "db-perf-optimized-C4D-8", "--region", "us-central1", "--root-password-file", pw, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if raw := h.created(); !strings.Contains(raw, `"dataCacheConfig":{"dataCacheEnabled":false}`) || !strings.Contains(raw, `"dataDiskType":"HYPERDISK_BALANCED"`) {
+		t.Errorf("request: %s", raw)
 	}
 }
 

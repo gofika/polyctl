@@ -16,6 +16,7 @@ import (
 	"google.golang.org/api/sqladmin/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/output"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
 )
@@ -96,6 +97,10 @@ var (
 	sqlPlusTierRE   = regexp.MustCompile(`^db-(perf-optimized-(?:N|C4|C4D)|c4a-highmem)-(\d+)$`)
 )
 
+// sqlC4DTier starts the names of the tiers of the C4D machines, which have
+// no data cache.
+const sqlC4DTier = "db-perf-optimized-C4D-"
+
 // sqlPlusMemoryGB are the sizes of the Enterprise Plus tiers
 // db-perf-optimized-N-<vCPUs>, with their memory.
 var sqlPlusMemoryGB = map[int]int{2: 16, 4: 32, 8: 64, 16: 128, 32: 256, 48: 384, 64: 512, 80: 640, 96: 768, 128: 864}
@@ -160,21 +165,25 @@ func sqlTierForSize(size platform.TypeShorthand, edition string) (string, error)
 
 var sqlFlagRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 
-// parseSQLFlags reads the --database-flag values, <name>=<value> each.
+// parseSQLFlags reads the --database-flag values: <name>=<value>, or <name>
+// for a flag that takes none.
 func parseSQLFlags(specs []string) ([]*sqladmin.DatabaseFlags, error) {
 	var out []*sqladmin.DatabaseFlags
 	for _, s := range specs {
-		name, value, ok := strings.Cut(s, "=")
+		name, value, valued := strings.Cut(s, "=")
 		name = strings.TrimSpace(name)
 		switch {
-		case !ok || !sqlFlagRE.MatchString(name):
-			return nil, app.UsageErrf("--database-flag %q is not <name>=<value>, such as max_connections=500", s)
+		case !sqlFlagRE.MatchString(name):
+			return nil, app.UsageErrf("--database-flag %q is not <name>=<value>, such as max_connections=500, nor the <name> of a flag that takes no value", s)
 		case slices.ContainsFunc(out, func(f *sqladmin.DatabaseFlags) bool { return f.Name == name }):
 			return nil, app.UsageErrf("--database-flag %s is given twice", name)
 		}
-		// The value goes as it is written, an empty one too: some flags
-		// have none.
-		out = append(out, &sqladmin.DatabaseFlags{Name: name, Value: value, ForceSendFields: []string{"Value"}})
+		f := &sqladmin.DatabaseFlags{Name: name, Value: value}
+		if valued {
+			// An empty value is one; a flag that takes none must have none.
+			f.ForceSendFields = []string{"Value"}
+		}
+		out = append(out, f)
 	}
 	return out, nil
 }
@@ -215,9 +224,9 @@ func (o *sqlCreateOptions) addFlags(f *pflag.FlagSet) {
 	f.Int64Var(&o.diskGB, "disk-size", sqlMinDiskGB, "size of the disk in GB")
 	f.StringVar(&o.network, "network", "", "VPC network of the private address, by name or as projects/<id>/global/networks/<name>")
 	f.BoolVar(&o.publicIP, "public-ip", false, "give the instance a public address; a private one then only with --network")
-	f.StringArrayVar(&o.flagSpecs, "database-flag", nil, "flag of the database server, such as max_connections=500 (repeatable)")
+	f.StringArrayVar(&o.flagSpecs, "database-flag", nil, "flag of the database server, such as max_connections=500, or its name alone (repeatable)")
 	for name, value := range map[string]string{"database-version": "version", "edition": "edition", "tier": "size|tier", "region": "region", "zone": "zone",
-		"disk-type": "type", "disk-size": "GB", "network": "network", "database-flag": "name=value"} {
+		"disk-type": "type", "disk-size": "GB", "network": "network", "database-flag": "name[=value]"} {
 		app.FlagValue(f, name, value)
 	}
 	o.password.AddFlags(f)
@@ -442,20 +451,19 @@ func (o *sqlCreateOptions) findNetwork(ctx context.Context, rt *app.Runtime, c *
 	if err != nil {
 		return err
 	}
+	if n == "" {
+		if n, err = builtinNetwork(ctx, rt, c); err != nil {
+			return err
+		}
+	}
 	if i := strings.Index(n, "projects/"); i >= 0 {
 		// Of another project, for a Shared VPC, or the URL of one.
-		n = n[i:]
-		if !sqlNetworkRE.MatchString(n) {
-			return app.UsageErrf("--network %q is not a VPC network: pass its name, or projects/<id>/global/networks/<name>", n)
-		}
-		o.network = n
+		o.network = n[i:]
 	} else {
-		if n == "" {
-			if n, err = builtinNetwork(ctx, rt, c); err != nil {
-				return err
-			}
-		}
-		o.network = c.networkPath(lastSegment(n))
+		o.network = c.networkPath(strings.TrimPrefix(n, "global/networks/"))
+	}
+	if !sqlNetworkRE.MatchString(o.network) {
+		return app.UsageErrf("--network %q is not a VPC network: pass its name, or projects/<id>/global/networks/<name>", n)
 	}
 	return c.checkServicesAccess(ctx, rt, o.network)
 }
@@ -483,6 +491,9 @@ func servicesAccessHint(network string) string {
 // read, one of another project for example, is left to Cloud SQL.
 func (c *client) checkServicesAccess(ctx context.Context, rt *app.Runtime, path string) error {
 	m := sqlNetworkRE.FindStringSubmatch(path)
+	if m == nil {
+		return app.UsageErrf("%q is not a VPC network", path)
+	}
 	nc := c.inProject(m[1])
 	n, err := nc.network(ctx, m[2])
 	switch {
@@ -521,6 +532,11 @@ func (o *sqlCreateOptions) body(name string, to sqlConfig, password string) *sql
 	}
 	s.DataDiskType, s.DataDiskSizeGb, s.DatabaseFlags = o.diskType, o.diskGB, o.flags
 	s.IpConfiguration = &sqladmin.IpConfiguration{Ipv4Enabled: o.publicIP, PrivateNetwork: o.network, ForceSendFields: []string{"Ipv4Enabled"}}
+	if strings.HasPrefix(o.tier, sqlC4DTier) {
+		// Cloud SQL switches the data cache of an Enterprise Plus instance
+		// on by itself, and refuses it for these.
+		s.DataCacheConfig = &sqladmin.DataCacheConfig{ForceSendFields: []string{"DataCacheEnabled"}}
+	}
 	if o.zone != "" {
 		s.LocationPreference = &sqladmin.LocationPreference{Zone: o.zone}
 	}
@@ -566,6 +582,10 @@ func (o *sqlCreateOptions) say(rt *app.Runtime, to sqlConfig) {
 	if len(o.flags) > 0 {
 		var set []string
 		for _, f := range o.flags {
+			if len(f.ForceSendFields) == 0 {
+				set = append(set, f.Name)
+				continue
+			}
 			set = append(set, f.Name+"="+f.Value)
 		}
 		rt.Infof("  flags       %s", strings.Join(set, ", "))
@@ -580,13 +600,20 @@ func (o *sqlCreateOptions) say(rt *app.Runtime, to sqlConfig) {
 			backup += fmt.Sprintf(", the newest %d kept", to.retained)
 		}
 	}
-	rt.Infof("  backups     %s; point-in-time recovery %s", backup, switchWord(to.pitr))
+	recovery := switchWord(to.pitr)
+	if to.pitr && to.logDays > 0 {
+		recovery += ", " + output.Count(int(to.logDays), "day", "days") + " of logs"
+	}
+	rt.Infof("  backups     %s; point-in-time recovery %s", backup, recovery)
 	after := "its backups are deleted with it"
 	if to.keep {
 		after = "its backups are kept after a deletion"
 	}
 	if to.final {
 		after += ", a final one is taken"
+		if to.finalDays > 0 {
+			after += " and kept " + output.Count(int(to.finalDays), "day", "days")
+		}
 	}
 	rt.Infof("  protection  deletion protection %s; %s", switchWord(to.protect), after)
 }
