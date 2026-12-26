@@ -27,10 +27,15 @@ const (
 	redisInstance = "instance"
 	redisCluster  = "cluster"
 
-	redisStandardHA  = "STANDARD_HA"
-	redisPersistOff  = "DISABLED"
-	redisPersistRDB  = "RDB"
-	redisPersistAOF  = "AOF"
+	redisStandardHA = "STANDARD_HA"
+	redisOneZone    = "SINGLE_ZONE"
+	redisPersistOff = "DISABLED"
+	redisPersistRDB = "RDB"
+	redisPersistAOF = "AOF"
+
+	// redisFsyncDefault is how a cluster syncs its log unless told otherwise.
+	redisFsyncDefault = "EVERYSEC"
+
 	redisTLSInstance = "SERVER_AUTHENTICATION"
 	redisTLSCluster  = "TRANSIT_ENCRYPTION_MODE_SERVER_AUTHENTICATION"
 )
@@ -44,6 +49,9 @@ type redisPersistence struct {
 	Mode             string `json:"mode" yaml:"mode"`
 	EveryHours       int    `json:"every_hours" yaml:"every_hours"`
 	NextSnapshotTime string `json:"next_snapshot_time,omitempty" yaml:"next_snapshot_time,omitempty"`
+	// Fsync is how often the log of AOF is synced to the disk: EVERYSEC,
+	// ALWAYS or NO (as the kernel does it).
+	Fsync string `json:"fsync,omitempty" yaml:"fsync,omitempty"`
 }
 
 // redisBackup is the automated backup of a cluster.
@@ -60,9 +68,11 @@ type redisView struct {
 	Profile string `json:"profile" yaml:"profile"`
 	Project string `json:"project" yaml:"project"`
 	Region  string `json:"region" yaml:"region"`
-	// Zone is where the primary of an instance runs, "" for a cluster,
-	// whose shards are spread.
+	// Zone is where the primary of an instance runs, or every node of a
+	// cluster in one zone; "" for a cluster spread over several.
 	Zone string `json:"zone" yaml:"zone"`
+	// Zones are the zones the nodes run in, as far as the API names them.
+	Zones []string `json:"zones" yaml:"zones"`
 	// Kind is instance or cluster.
 	Kind    string `json:"kind" yaml:"kind"`
 	Version string `json:"version" yaml:"version"`
@@ -79,7 +89,8 @@ type redisView struct {
 	// or of each shard of the cluster.
 	Shards   int64 `json:"shards" yaml:"shards"`
 	Replicas int64 `json:"replicas" yaml:"replicas"`
-	// HighAvailability says a replica takes over when the primary fails.
+	// HighAvailability says a replica takes over when the primary fails. In
+	// a cluster in one zone (Zone) that is no help when the zone fails.
 	HighAvailability bool             `json:"high_availability" yaml:"high_availability"`
 	Persistence      redisPersistence `json:"persistence" yaml:"persistence"`
 	// Backup and DeletionProtection exist for clusters only: null for an
@@ -110,6 +121,18 @@ func redisHours(period string) int {
 	return map[string]int{"ONE_HOUR": 1, "SIX_HOURS": 6, "TWELVE_HOURS": 12, "TWENTY_FOUR_HOURS": 24}[period]
 }
 
+// zonesOf are the zones named, each once and sorted.
+func zonesOf(names ...string) []string {
+	out := []string{}
+	for _, z := range names {
+		if z != "" && !slices.Contains(out, z) {
+			out = append(out, z)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // redisFromInstance flattens a Memorystore for Redis instance; Profile and
 // Project are the caller's.
 func redisFromInstance(in *redis.Instance) redisView {
@@ -120,6 +143,12 @@ func redisFromInstance(in *redis.Instance) redisView {
 	v.Region, v.Name = redisParts(in.Name)
 	if v.Zone == "" {
 		v.Zone = in.LocationId
+	}
+	v.Zones = zonesOf(v.Zone, in.LocationId, in.AlternativeLocationId)
+	for _, n := range in.Nodes {
+		if n != nil {
+			v.Zones = zonesOf(append(v.Zones, n.Zone)...)
+		}
 	}
 	if in.Host != "" {
 		v.PrivateIPs = append(v.PrivateIPs, in.Host)
@@ -140,6 +169,15 @@ func redisFromCluster(in *redis.Cluster) redisView {
 	v.Region, v.Name = redisParts(in.Name)
 	if v.MemoryGB == 0 {
 		v.MemoryGB = float64(in.SizeGb)
+	}
+	v.Zones = []string{}
+	if z := in.ZoneDistributionConfig; z != nil {
+		if z.Mode == redisOneZone {
+			v.Zone = z.Zone
+		}
+		if v.Zones = zonesOf(z.ActiveZones...); len(v.Zones) == 0 {
+			v.Zones = zonesOf(append([]string{v.Zone}, z.Zones...)...)
+		}
 	}
 	add := func(ip string, port int64, network string) {
 		if ip != "" && !slices.Contains(v.PrivateIPs, ip) {
@@ -171,6 +209,12 @@ func redisFromCluster(in *redis.Cluster) redisView {
 		if p.RdbConfig != nil && p.Mode == redisPersistRDB {
 			v.Persistence.EveryHours = redisHours(p.RdbConfig.RdbSnapshotPeriod)
 		}
+		if p.Mode == redisPersistAOF {
+			v.Persistence.Fsync = redisFsyncDefault
+			if a := p.AofConfig; a != nil && a.AppendFsync != "" && a.AppendFsync != "APPEND_FSYNC_UNSPECIFIED" {
+				v.Persistence.Fsync = a.AppendFsync
+			}
+		}
 	}
 	if b := in.AutomatedBackupConfig; b != nil && b.AutomatedBackupMode == "ENABLED" {
 		v.Backup.Enabled = true
@@ -183,6 +227,18 @@ func redisFromCluster(in *redis.Cluster) redisView {
 	}
 	return v
 }
+
+// haCell says high availability in a cell: "yes", "no", "one zone" for a
+// cluster whose replicas share the zone of their primaries.
+func (v redisView) haCell() string {
+	if v.HighAvailability && v.inOneZone() {
+		return "one zone"
+	}
+	return yesNo(v.HighAvailability)
+}
+
+// inOneZone says every node of a cluster runs in one zone.
+func (v redisView) inOneZone() bool { return v.Kind == redisCluster && v.Zone != "" }
 
 // cell says persistence in a cell: "RDB every 6h", "AOF", "off".
 func (p redisPersistence) cell() string {
@@ -201,7 +257,11 @@ func (p redisPersistence) said() string {
 	case !p.Enabled:
 		return "off"
 	case p.Mode == redisPersistAOF:
-		return "AOF: every write is logged"
+		synced := map[string]string{redisFsyncDefault: "every second", "ALWAYS": "with every write", "NO": "when the system does, about every 30 seconds"}[p.Fsync]
+		if synced == "" {
+			return "AOF: every write is logged"
+		}
+		return "AOF: every write is logged, and the log synced " + synced
 	}
 	s := p.Mode
 	if p.EveryHours > 0 {

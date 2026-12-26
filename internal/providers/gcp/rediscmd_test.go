@@ -21,11 +21,13 @@ func redisHarness(t *testing.T, flags app.Flags) *gcpHarness {
 		Host: "10.0.0.8", Port: 6379, CurrentLocationId: "us-central1-a", AuthorizedNetwork: "projects/proj/global/networks/default",
 		PersistenceConfig: &redis.PersistenceConfig{PersistenceMode: "DISABLED"}})
 	h.gce.addRedis("proj", "europe-west1", &redis.Instance{Name: "sessions", Tier: "STANDARD_HA", State: "READY", RedisVersion: "REDIS_7_0", MemorySizeGb: 10,
-		Host: "10.0.0.12", Port: 6378, ReadEndpoint: "10.0.0.13", ReplicaCount: 2, CurrentLocationId: "europe-west1-b", AuthEnabled: true,
+		Host: "10.0.0.12", Port: 6378, ReadEndpoint: "10.0.0.13", ReplicaCount: 2, CurrentLocationId: "europe-west1-b", LocationId: "europe-west1-c", AlternativeLocationId: "europe-west1-b",
+		Nodes: []*redis.NodeInfo{{Id: "node-0", Zone: "europe-west1-b"}, {Id: "node-1", Zone: "europe-west1-c"}, {Id: "node-2", Zone: "europe-west1-d"}}, AuthEnabled: true,
 		TransitEncryptionMode: "SERVER_AUTHENTICATION",
 		PersistenceConfig:     &redis.PersistenceConfig{PersistenceMode: "RDB", RdbSnapshotPeriod: "SIX_HOURS", RdbNextSnapshotTime: "2026-01-01T06:00:00Z"}})
 	h.gce.addRedisCluster("proj", "us-central1", &redis.Cluster{Name: "shards", State: "ACTIVE", NodeType: "REDIS_HIGHMEM_MEDIUM", ShardCount: 3, ReplicaCount: 1,
-		PreciseSizeGb: 39, DeletionProtectionEnabled: true, AuthorizationMode: "AUTH_MODE_DISABLED",
+		ZoneDistributionConfig: &redis.ZoneDistributionConfig{Mode: "MULTI_ZONE", ActiveZones: []string{"us-central1-f", "us-central1-a", "us-central1-b"}},
+		PreciseSizeGb:          39, DeletionProtectionEnabled: true, AuthorizationMode: "AUTH_MODE_DISABLED",
 		DiscoveryEndpoints:    []*redis.DiscoveryEndpoint{{Address: "10.0.0.20", Port: 6379, PscConfig: &redis.PscConfig{Network: "projects/proj/global/networks/default"}}},
 		PscConnections:        []*redis.PscConnection{{Address: "10.0.0.20"}, {Address: "10.0.0.21"}},
 		PersistenceConfig:     &redis.ClusterPersistenceConfig{Mode: "AOF", AofConfig: &redis.AOFConfig{AppendFsync: "EVERYSEC"}},
@@ -117,12 +119,44 @@ func TestRedisInstanceListPartly(t *testing.T) {
 	}
 }
 
+// The replicas of a cluster in one zone go with that zone: its high
+// availability is not told as that of a cluster in several.
+func TestRedisClusterInOneZone(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{Output: "table"}, nil)
+	h.gce.addRedisCluster("proj", "us-central1", &redis.Cluster{Name: "shards", State: "ACTIVE", ShardCount: 3, ReplicaCount: 1,
+		ZoneDistributionConfig: &redis.ZoneDistributionConfig{Mode: "SINGLE_ZONE", Zone: "us-central1-a"}})
+	if err := h.run("redis", "instance", "list"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.stdout.String(), "one zone") {
+		t.Errorf("list: %s", h.stdout.String())
+	}
+	h.stdout.Reset()
+	if err := h.run("redis", "instance", "get", "shards"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.stdout.String(), "yes: 1 replica for each shard, all in zone us-central1-a: the cluster stops when that zone fails") {
+		t.Errorf("get: %s", h.stdout.String())
+	}
+	j := newGCPHarness(t, app.Flags{}, nil)
+	j.gce.addRedisCluster("proj", "us-central1", &redis.Cluster{Name: "shards", ShardCount: 1,
+		ZoneDistributionConfig: &redis.ZoneDistributionConfig{Mode: "SINGLE_ZONE", Zone: "us-central1-a"}})
+	if err := j.run("redis", "instance", "get", "shards"); err != nil {
+		t.Fatal(err)
+	}
+	var v redisView
+	j.jsonOut(&v)
+	if v.Zone != "us-central1-a" || !slices.Equal(v.Zones, []string{"us-central1-a"}) || v.HighAvailability {
+		t.Errorf("shards = %+v", v)
+	}
+}
+
 func TestRedisInstanceGet(t *testing.T) {
 	h := redisHarness(t, app.Flags{Output: "table"})
 	for name, wants := range map[string][]string{
 		"cache-1":  {"no: a single node", "10.0.0.8, port 6379", "REDIS_7_2", "BASIC", "us-central1-a"},
-		"sessions": {"yes: 2 replicas", "RDB: a snapshot every 6 hours, the next one at 2026-01-01T06:00:00Z", "10.0.0.13"},
-		"shards":   {"yes: 1 replica for each shard", "AOF: every write is logged", "on: daily at 03:00 UTC, kept 14 days", "REDIS_HIGHMEM_MEDIUM"},
+		"sessions": {"yes: 2 replicas", "europe-west1-b, europe-west1-c, europe-west1-d", "RDB: a snapshot every 6 hours, the next one at 2026-01-01T06:00:00Z", "10.0.0.13"},
+		"shards":   {"yes: 1 replica for each shard", "us-central1-a, us-central1-b, us-central1-f", "AOF: every write is logged, and the log synced every second", "on: daily at 03:00 UTC, kept 14 days", "REDIS_HIGHMEM_MEDIUM"},
 	} {
 		if err := h.run("redis", "instance", "get", name); err != nil {
 			t.Fatal(err)

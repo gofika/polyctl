@@ -107,7 +107,7 @@ func redisGrid(rows []redisView, said []string) output.Grid {
 		Empty: "no Redis instances", Context: []string{headerProject, headerRegion}, Said: said, Optional: []string{"VERSION"}}
 	for _, v := range rows {
 		g.Rows = append(g.Rows, []string{v.Name, v.Project, v.Region, v.Kind, dash(v.Version), v.State, dash(strings.Join(v.PrivateIPs, ",")),
-			yesNo(v.HighAvailability), v.Persistence.cell(), memoryGB(v.MemoryGB)})
+			v.haCell(), v.Persistence.cell(), memoryGB(v.MemoryGB)})
 	}
 	return g
 }
@@ -160,12 +160,19 @@ func redisDetailGrid(v redisView) output.Grid {
 		if v.Kind == redisCluster {
 			ha += " for each shard"
 		}
+		if v.inOneZone() {
+			ha += ", all in zone " + v.Zone + ": the cluster stops when that zone fails"
+		}
 	}
 	kv := []string{"name", v.Name, "kind", v.Kind, "project", v.Project, "region", v.Region}
 	if v.Kind == redisInstance {
-		kv = append(kv, "zone", v.Zone, "version", v.Version, "tier", v.Tier)
+		kv = append(kv, "zone", v.Zone)
+		if len(v.Zones) > 1 {
+			kv = append(kv, "zones", strings.Join(v.Zones, ", "))
+		}
+		kv = append(kv, "version", v.Version, "tier", v.Tier)
 	} else {
-		kv = append(kv, "node type", v.Tier, "shards", strconv.FormatInt(v.Shards, 10))
+		kv = append(kv, "zones", dash(strings.Join(v.Zones, ", ")), "node type", v.Tier, "shards", strconv.FormatInt(v.Shards, 10))
 	}
 	kv = append(kv, "state", v.State, "private ip", address)
 	if v.ReadIP != "" {
