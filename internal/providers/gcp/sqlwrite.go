@@ -85,18 +85,18 @@ func (c *client) waitSQLOp(ctx context.Context, op *sqladmin.Operation, resource
 
 // finishSQLOp ends a write of the Cloud SQL Admin API: op and err are what
 // its request returned. With wait it waits until the operation is done.
-// Without, the change it returns says so in its attrs, for the json / yaml
-// output: the write is only requested, and its operation goes on.
+// Without, the change it returns says that the write is only requested, and
+// names the operation that goes on.
 func (c *client) finishSQLOp(ctx context.Context, op *sqladmin.Operation, err error, resource, want string, wait bool, timeout time.Duration) (platform.Change, error) {
 	if err != nil {
 		return platform.Change{}, c.sqlErr(err)
 	}
 	if !wait {
-		attrs := map[string]string{platform.AttrState: platform.StateRequested}
+		ch := platform.Change{Action: platform.Requested}
 		if op != nil && op.Name != "" {
-			attrs[platform.AttrOperation] = op.Name
+			ch.Attrs = map[string]string{platform.AttrOperation: op.Name}
 		}
-		return platform.Change{Attrs: attrs}, nil
+		return ch, nil
 	}
 	_, err = c.waitSQLOp(ctx, op, resource, want, timeout)
 	return platform.Change{}, err

@@ -140,20 +140,26 @@ func TestChangesNameThePlaceOnce(t *testing.T) {
 	}
 }
 
-// A write that was not waited for is not reported as done: the table and
-// the heading say that it is requested, and name what goes on.
+// A write that was not waited for is not reported as done: the table, the
+// heading and the json say that it is requested, and name what goes on.
 func TestReportOfARequestedChange(t *testing.T) {
 	var out, errb bytes.Buffer
 	rt := New(Flags{}, strings.NewReader(""), &out, &errb)
-	asked := map[string]string{platform.AttrState: platform.StateRequested, platform.AttrOperation: "op-1"}
-	rep := platform.Report{Target: platform.Target{Platform: platform.GCP, Profile: "p"}, Changes: []platform.Change{
-		{Resource: "db/a", Action: platform.Updated, Detail: "1 -> 2", Attrs: asked},
-		{Resource: "db/b", Action: platform.Deleted, Attrs: map[string]string{platform.AttrState: platform.StateRequested}},
-		{Resource: "db/c", Action: platform.Created, ID: "c", Attrs: asked},
-		{Resource: "db/d", Action: platform.Unchanged, Attrs: asked},
-		{Resource: "db/e", Action: platform.Updated, Attrs: map[string]string{platform.AttrState: "running", platform.AttrOperation: "op-2"}},
+	op := map[string]string{platform.AttrOperation: "op-1"}
+	sent := func(context.Context) (platform.Change, error) {
+		return platform.Change{Action: platform.Requested, Attrs: op}, nil
+	}
+	plan := &platform.Plan{Steps: []platform.Step{
+		{Resource: "db/a", Action: platform.Updated, Desc: "1 -> 2", Attrs: map[string]string{"to": "2"}, Apply: sent},
+		{Resource: "db/b", Action: platform.Deleted, Apply: func(context.Context) (platform.Change, error) {
+			return platform.Change{Action: platform.Requested}, nil
+		}},
+		{Resource: "db/c", Action: platform.Created, ID: "c", Apply: sent},
+		{Resource: "db/d", Action: platform.Unchanged, Attrs: op},
+		{Resource: "db/e", Apply: func(context.Context) (platform.Change, error) { return platform.Change{Attrs: op}, nil }},
 	}}
-	if err := rt.RenderReport(rep); err != nil {
+	target := platform.Target{Platform: platform.GCP, Profile: "p"}
+	if err := rt.Ensure(t.Context(), "test", target, plan); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"db/a      update requested  1 -> 2; operation op-1", "db/b      delete requested  \n", "db/c      create requested  c; operation op-1",
@@ -164,6 +170,18 @@ func TestReportOfARequestedChange(t *testing.T) {
 	}
 	if want := "update requested 1, delete requested 1, create requested 1, unchanged 1, updated 1 via "; !strings.HasPrefix(errb.String(), want) {
 		t.Errorf("heading = %q, want %q", errb.String(), want)
+	}
+	// A dry run sends nothing, and so requests nothing.
+	rt.Flags.DryRun = true
+	out.Reset()
+	if err := rt.Ensure(t.Context(), "test", target, plan); err != nil || !strings.Contains(out.String(), "db/a      would update") || strings.Contains(out.String(), "requested") {
+		t.Errorf("dry run = %v\n%s", err, out.String())
+	}
+	for a, want := range map[platform.Action]platform.Action{platform.Created: platform.CreateRequested, platform.Updated: platform.UpdateRequested,
+		platform.Deleted: platform.DeleteRequested, platform.Unchanged: platform.Unchanged} {
+		if got := a.Requested(); got != want || got.Writes() != a.Writes() {
+			t.Errorf("%s requested = %s", a, got)
+		}
 	}
 }
 

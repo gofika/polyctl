@@ -31,6 +31,16 @@ const (
 	WouldCreate Action = "would_create"
 	WouldUpdate Action = "would_update"
 	WouldDelete Action = "would_delete"
+	// CreateRequested, UpdateRequested and DeleteRequested are Created,
+	// Updated and Deleted of a write that was sent and not waited for: the
+	// platform goes on with it.
+	CreateRequested Action = "create_requested"
+	UpdateRequested Action = "update_requested"
+	DeleteRequested Action = "delete_requested"
+	// Requested is what the Apply of a step returns for a write it sent and
+	// did not wait for: the report has the action of the step in its
+	// requested form.
+	Requested Action = "requested"
 )
 
 // Label is the action as a table shows it ("would create").
@@ -50,11 +60,26 @@ func (a Action) DryRun() Action {
 	return a
 }
 
+// Requested returns the form of a write action for a write that was not
+// waited for (Updated becomes UpdateRequested, ...). Every other action is
+// returned as it is.
+func (a Action) Requested() Action {
+	switch a {
+	case Created:
+		return CreateRequested
+	case Updated:
+		return UpdateRequested
+	case Deleted:
+		return DeleteRequested
+	}
+	return a
+}
+
 // Writes reports whether the action is (or would be) a write to the
 // platform.
 func (a Action) Writes() bool {
 	switch a {
-	case Created, Updated, Deleted, WouldCreate, WouldUpdate, WouldDelete:
+	case Created, Updated, Deleted, WouldCreate, WouldUpdate, WouldDelete, CreateRequested, UpdateRequested, DeleteRequested:
 		return true
 	}
 	return false
@@ -79,34 +104,18 @@ type Change struct {
 	Attrs map[string]string `json:"attrs,omitempty" yaml:"attrs,omitempty"`
 }
 
-// A write that was not waited for says so in the attrs of its change: the
-// platform goes on with it.
-const (
-	// AttrState is StateRequested for a change that is only requested.
-	AttrState      = "state"
-	StateRequested = "requested"
-	// AttrOperation names what the platform goes on with, when it has a
-	// name.
-	AttrOperation = "operation"
-)
+// AttrOperation is the attr of a change that names what the platform goes
+// on with after a write that was not waited for, when that has a name.
+const AttrOperation = "operation"
 
 // Requested reports whether the change is only requested: the write was
 // sent and not waited for.
 func (c Change) Requested() bool {
 	switch c.Action {
-	case Created, Updated, Deleted:
-		return c.Attrs[AttrState] == StateRequested
+	case CreateRequested, UpdateRequested, DeleteRequested, Requested:
+		return true
 	}
 	return false
-}
-
-// Label is the action of the change as a table shows it: "updated", "would
-// update", and "update requested" for a write that was not waited for.
-func (c Change) Label() string {
-	if !c.Requested() {
-		return c.Action.Label()
-	}
-	return map[Action]string{Created: "create", Updated: "update", Deleted: "delete"}[c.Action] + " requested"
 }
 
 // Report is the result of a write command: what it changed, or in a dry
@@ -230,8 +239,11 @@ func (p *Plan) runStep(ctx context.Context, s Step, dryRun bool) (Change, error)
 		if ch.Resource == "" {
 			ch.Resource = s.Resource
 		}
-		if ch.Action == "" {
+		switch ch.Action {
+		case "":
 			ch.Action = def
+		case Requested:
+			ch.Action = def.Requested()
 		}
 		if ch.ID == "" {
 			ch.ID = s.ID

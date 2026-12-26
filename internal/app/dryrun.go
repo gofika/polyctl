@@ -18,9 +18,8 @@ import (
 func (rt *Runtime) DryRun() bool { return rt.Flags.DryRun }
 
 // ChangeGrid is the table of a change report: RESOURCE, ACTION, DETAIL. The
-// detail column falls back to the resource id. A write that was not waited
-// for reads "update requested", and its detail ends with what the platform
-// goes on with.
+// detail column falls back to the resource id. The detail of a write that
+// was not waited for ends with what the platform goes on with.
 func ChangeGrid(changes []platform.Change) output.Grid {
 	g := output.Grid{Headers: []string{"RESOURCE", "ACTION", "DETAIL"}, Optional: []string{"DETAIL"}}
 	for _, c := range changes {
@@ -34,7 +33,7 @@ func ChangeGrid(changes []platform.Change) output.Grid {
 			}
 			detail += "operation " + op
 		}
-		g.Rows = append(g.Rows, []string{c.Resource, c.Label(), detail})
+		g.Rows = append(g.Rows, []string{c.Resource, c.Action.Label(), detail})
 	}
 	return g
 }
@@ -75,7 +74,7 @@ func changeCounts(rep platform.Report) string {
 	var labels []string
 	counts := map[string]int{}
 	for _, c := range rep.Changes {
-		l := c.Label()
+		l := c.Action.Label()
 		if counts[l] == 0 {
 			labels = append(labels, l)
 		}

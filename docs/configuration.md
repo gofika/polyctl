@@ -369,7 +369,7 @@ record/www.example.com/A    would update  203.0.113.10 -> 203.0.113.20
 
 A line on stderr above it says what was done and where, for example `created 1, unchanged 1, updated 1 via aws/acme, account prod (123456789012), region ap-east-1` (after `dry run: ` with `--dry-run`), unless another status line of the command named the place already. `account` (an id), `account_name` and, for Google Cloud, `project` are in the target when polyctl knows them.
 
-Actions: `created`, `updated`, `unchanged`, `skipped`, `deleted`, `failed`; in a dry run `would create`, `would update`, `would delete` (`would_create` etc. in JSON/YAML). A write that a command sent without waiting for it, and whose change says so, reads `create requested`, `update requested` or `delete requested` in the table and in the line above it, and its `DETAIL` ends with the operation the platform goes on with; in JSON and YAML the action stays `created`, `updated` or `deleted`, and `attrs` has `"state": "requested"`. JSON form:
+Actions: `created`, `updated`, `unchanged`, `skipped`, `deleted`, `failed`; in a dry run `would create`, `would update`, `would delete` (`would_create` etc. in JSON/YAML). A write that a command sent without waiting for it, where the platform says how it goes on, is `create requested`, `update requested` or `delete requested` (`update_requested` etc. in JSON/YAML), and its `DETAIL` ends with the operation the platform goes on with, which `attrs` has as `"operation"`: the change is not done yet. JSON form:
 
 ```json
 {

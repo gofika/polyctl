@@ -285,6 +285,10 @@ func TestSQLInstanceInTwoProjects(t *testing.T) {
 	if err := h.run("sql", "instance", "stop", "db-1", "--project", "other", "--yes", "--no-wait"); err != nil || !strings.Contains(h.stderr.String(), "`polyctl gcp sql instance get db-1 --project other` shows its state") {
 		t.Errorf("stop = %v\n%s", err, h.stderr.String())
 	}
+	// A script reads from the action that the stop is requested, not done.
+	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.UpdateRequested || !strings.HasPrefix(c[0].Attrs["operation"], "op-") {
+		t.Errorf("stop, not waited for = %+v", c)
+	}
 }
 
 // A name that one project has is named alone in what a command says to

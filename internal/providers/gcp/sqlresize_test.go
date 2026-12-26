@@ -135,8 +135,8 @@ func TestSQLInstanceResize(t *testing.T) {
 		t.Errorf("stderr: %s", out)
 	}
 	// The report says that it is only requested, and names the operation.
-	if a := h.report().Changes[0].Attrs; a["state"] != "requested" || !strings.HasPrefix(a["operation"], "op-") || a["from"] != "db-custom-4-16384" || a["to"] != "db-custom-2-8192" {
-		t.Errorf("attrs of a change that was not waited for = %v", a)
+	if c := h.report().Changes[0]; c.Action != platform.UpdateRequested || !strings.HasPrefix(c.Attrs["operation"], "op-") || c.Attrs["from"] != "db-custom-4-16384" || c.Attrs["to"] != "db-custom-2-8192" {
+		t.Errorf("a change that was not waited for = %s %v", c.Action, c.Attrs)
 	}
 	if err := h.run("sql", "operation", "list", "db-3", "--limit", "1"); err != nil || !strings.Contains(h.stdout.String(), `"type": "UPDATE"`) {
 		t.Errorf("operation list = %v\n%s", err, h.stdout.String())

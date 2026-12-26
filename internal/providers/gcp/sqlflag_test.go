@@ -9,6 +9,7 @@ import (
 	"google.golang.org/api/sqladmin/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -180,8 +181,8 @@ func TestSQLFlagSet(t *testing.T) {
 	}
 	// Every flag of the request says that it is only requested.
 	for _, c := range h.report().Changes {
-		if c.Attrs["state"] != "requested" || !strings.HasPrefix(c.Attrs["operation"], "op-") {
-			t.Errorf("attrs of %s, not waited for = %v", c.Resource, c.Attrs)
+		if c.Action != platform.UpdateRequested || !strings.HasPrefix(c.Attrs["operation"], "op-") || c.Attrs["to"] == "" {
+			t.Errorf("%s, not waited for = %s %v", c.Resource, c.Action, c.Attrs)
 		}
 	}
 	h.gce.state().opError = "INVALID_FLAG"

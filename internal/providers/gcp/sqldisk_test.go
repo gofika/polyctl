@@ -9,6 +9,7 @@ import (
 	"google.golang.org/api/sqladmin/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 )
 
 // sqlDiskHarness is sqlHarness with an instance of 500GB, db-3, that holds
@@ -104,6 +105,9 @@ func TestSQLDiskShrink(t *testing.T) {
 	}
 	if got := h.sqlSent(); got[len(got)-1] != "POST instances/db-3-replica/performDiskShrink {}" {
 		t.Errorf("sent = %q", got)
+	}
+	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.UpdateRequested {
+		t.Errorf("shrink, not waited for = %+v", c)
 	}
 	if !strings.Contains(h.stderr.String(), "`polyctl gcp sql operation list db-3-replica` shows how it goes") {
 		t.Errorf("stderr: %s", h.stderr.String())
