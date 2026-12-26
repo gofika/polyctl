@@ -153,9 +153,10 @@ func TestSQLFlagSet(t *testing.T) {
 	}
 	// A script reads the values and the restart from the report: a flag
 	// that is not set has no value, and one that holds a time or a size
-	// has its unit.
+	// has its unit. It reads what the note says too: the open connections
+	// keep the old timeout until they connect again.
 	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "500", "restart": "false"}) ||
-		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false", "unit": "s"}) || !maps.Equal(c[2].Attrs, map[string]string{"from": "ON", "to": "ON"}) {
+		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false", "unit": "s", "reconnect": "true"}) || !maps.Equal(c[2].Attrs, map[string]string{"from": "ON", "to": "ON"}) {
 		t.Errorf("attrs = %v, %v, %v", c[0].Attrs, c[1].Attrs, c[2].Attrs)
 	}
 	if err := h.run(args...); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlSent()) != 0 {
@@ -320,7 +321,7 @@ func TestSQLFlagRestart(t *testing.T) {
 	}
 	// Nor is anything said about the connections of a stopped instance.
 	h.sqlOf("db-1").Settings.ActivationPolicy = sqlStopped
-	if err := h.runDry("sql", "flag", "set", "db-1", "wait_timeout=10m"); err != nil || strings.Contains(h.stderr.String(), "connections") {
+	if err := h.runDry("sql", "flag", "set", "db-1", "wait_timeout=10m"); err != nil || strings.Contains(h.stderr.String(), "connections") || h.report().Changes[0].Attrs["reconnect"] != "" {
 		t.Errorf("stopped = %v\n%s", err, h.stderr.String())
 	}
 }

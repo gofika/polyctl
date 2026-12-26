@@ -874,6 +874,14 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if err := l.checkReplicaFlags(rt, differ, primary, theirs); err != nil {
 		return err
 	}
+	// Open connections of MySQL keep what they took when they were opened,
+	// unless a restart closes them.
+	reconnect := len(sessions) > 0 && len(restarting) == 0 && !v.Stopped
+	for i, c := range differ {
+		if reconnect && slices.Contains(sessions, c.name) {
+			allAttrs[i]["reconnect"] = "true"
+		}
+	}
 	// A value of a read replica below that of its primary cannot be set
 	// again: what takes the change back leaves it out, and says so.
 	var gone []string
@@ -934,7 +942,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	for _, doubt := range doubts {
 		rt.Infof("warning: %s", doubt)
 	}
-	if len(sessions) > 0 && len(restarting) == 0 && !v.Stopped {
+	if reconnect {
 		rt.Infof("note: connections that are open keep the old value of %s until they connect again", strings.Join(sessions, ", "))
 	}
 	if len(v.Replicas) > 0 {
