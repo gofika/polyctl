@@ -79,6 +79,36 @@ type Change struct {
 	Attrs map[string]string `json:"attrs,omitempty" yaml:"attrs,omitempty"`
 }
 
+// A write that was not waited for says so in the attrs of its change: the
+// platform goes on with it.
+const (
+	// AttrState is StateRequested for a change that is only requested.
+	AttrState      = "state"
+	StateRequested = "requested"
+	// AttrOperation names what the platform goes on with, when it has a
+	// name.
+	AttrOperation = "operation"
+)
+
+// Requested reports whether the change is only requested: the write was
+// sent and not waited for.
+func (c Change) Requested() bool {
+	switch c.Action {
+	case Created, Updated, Deleted:
+		return c.Attrs[AttrState] == StateRequested
+	}
+	return false
+}
+
+// Label is the action of the change as a table shows it: "updated", "would
+// update", and "update requested" for a write that was not waited for.
+func (c Change) Label() string {
+	if !c.Requested() {
+		return c.Action.Label()
+	}
+	return map[Action]string{Created: "create", Updated: "update", Deleted: "delete"}[c.Action] + " requested"
+}
+
 // Report is the result of a write command: what it changed, or in a dry
 // run what it would change. It is the json / yaml shape of every ensure
 // command and of every write command run with --dry-run.

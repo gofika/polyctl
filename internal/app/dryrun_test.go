@@ -140,6 +140,33 @@ func TestChangesNameThePlaceOnce(t *testing.T) {
 	}
 }
 
+// A write that was not waited for is not reported as done: the table and
+// the heading say that it is requested, and name what goes on.
+func TestReportOfARequestedChange(t *testing.T) {
+	var out, errb bytes.Buffer
+	rt := New(Flags{}, strings.NewReader(""), &out, &errb)
+	asked := map[string]string{platform.AttrState: platform.StateRequested, platform.AttrOperation: "op-1"}
+	rep := platform.Report{Target: platform.Target{Platform: platform.GCP, Profile: "p"}, Changes: []platform.Change{
+		{Resource: "db/a", Action: platform.Updated, Detail: "1 -> 2", Attrs: asked},
+		{Resource: "db/b", Action: platform.Deleted, Attrs: map[string]string{platform.AttrState: platform.StateRequested}},
+		{Resource: "db/c", Action: platform.Created, ID: "c", Attrs: asked},
+		{Resource: "db/d", Action: platform.Unchanged, Attrs: asked},
+		{Resource: "db/e", Action: platform.Updated, Attrs: map[string]string{platform.AttrState: "running", platform.AttrOperation: "op-2"}},
+	}}
+	if err := rt.RenderReport(rep); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"db/a      update requested  1 -> 2; operation op-1", "db/b      delete requested  \n", "db/c      create requested  c; operation op-1",
+		"db/d      unchanged         \n", "db/e      updated           \n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("table lacks %q:\n%s", want, out.String())
+		}
+	}
+	if want := "update requested 1, delete requested 1, create requested 1, unchanged 1, updated 1 via "; !strings.HasPrefix(errb.String(), want) {
+		t.Errorf("heading = %q, want %q", errb.String(), want)
+	}
+}
+
 // The refusal of a script names the deed, not the question a terminal gets.
 func TestCanConfirmNamesTheDeed(t *testing.T) {
 	var out, errb bytes.Buffer

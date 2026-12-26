@@ -92,9 +92,9 @@ func (c *client) finishSQLOp(ctx context.Context, op *sqladmin.Operation, err er
 		return platform.Change{}, c.sqlErr(err)
 	}
 	if !wait {
-		attrs := map[string]string{"state": "requested"}
+		attrs := map[string]string{platform.AttrState: platform.StateRequested}
 		if op != nil && op.Name != "" {
-			attrs["operation"] = op.Name
+			attrs[platform.AttrOperation] = op.Name
 		}
 		return platform.Change{Attrs: attrs}, nil
 	}

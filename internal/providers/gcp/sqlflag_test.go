@@ -166,6 +166,23 @@ func TestSQLFlagSet(t *testing.T) {
 	}
 }
 
+// The table of a change that was not waited for does not call it done, and
+// names the operation.
+func TestSQLFlagRequestedTable(t *testing.T) {
+	table := flagHarness(t, app.Flags{Output: "table"})
+	if err := table.run("sql", "flag", "set", "db-1", "max_connections=600", "wait_timeout=700", "--yes", "--no-wait"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"update requested  default -> 600; operation op-", "update requested  28800s (8h) -> 700s (11m40s); operation op-"} {
+		if !strings.Contains(table.stdout.String(), want) {
+			t.Errorf("table lacks %q:\n%s", want, table.stdout.String())
+		}
+	}
+	if !strings.Contains(table.stderr.String(), "update requested 2 via gcp/lab") {
+		t.Errorf("heading: %s", table.stderr.String())
+	}
+}
+
 // A flag that restarts the server says so; its read replicas restart too.
 func TestSQLFlagRestart(t *testing.T) {
 	h := flagHarness(t, app.Flags{})
