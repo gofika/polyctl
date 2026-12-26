@@ -720,7 +720,7 @@ func TestSQLInstanceRestoreBackup(t *testing.T) {
 	// exists, the one the backup is of included.
 	for _, target := range []string{"db-1-drill", "db-1", "db-2"} {
 		err := h.run("sql", "instance", "restore", "db-1", target, "--backup", "1700000000001", "--yes")
-		if exitClass(err) != "usage" || !strings.Contains(err.Error(), "never overwrites one") {
+		if exitClass(err) != "usage" || !strings.Contains(err.Error(), "never overwritten") {
 			t.Errorf("into %s = %v", target, err)
 		}
 	}
@@ -801,7 +801,7 @@ func TestSQLInstanceRestoreTakenMeanwhile(t *testing.T) {
 	h.gce.addSQLRun("db-1", 1700000000001, sqlBackupAutomated, sqlBackupSuccessful, "2025-12-30T18:05:00.000Z")
 	h.interactive()
 	h.rt.Stdin = &meanwhile{change: func() { h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-1-drill"}) }}
-	if err := h.run("sql", "instance", "restore", "db-1", "db-1-drill", "--backup", "latest"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "never overwrites one") {
+	if err := h.run("sql", "instance", "restore", "db-1", "db-1-drill", "--backup", "latest"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "never overwritten") {
 		t.Errorf("err = %v", err)
 	}
 	if req, over := h.sqlRestores(); len(req) != 0 || len(over) != 0 {

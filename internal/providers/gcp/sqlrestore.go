@@ -22,13 +22,13 @@ import (
 const sqlRestoreTimeout = time.Hour
 
 // sqlInstanceFree checks that the project of c holds no instance called
-// name: a restore makes a new instance and never overwrites one.
-func (c *client) sqlInstanceFree(ctx context.Context, name string) error {
+// name (arg names it in the message): polyctl never overwrites one.
+func (c *client) sqlInstanceFree(ctx context.Context, name, arg string) error {
 	_, err := c.sqlInstance(ctx, name)
 	switch {
 	case err == nil:
-		return fmt.Errorf("%w: a Cloud SQL instance called %s exists %s: a restore makes a new instance and never overwrites one; pass another <new-instance>",
-			platform.ErrInvalidInput, name, c.at("").Via())
+		return fmt.Errorf("%w: a Cloud SQL instance called %s exists %s already, and is never overwritten; pass another %s",
+			platform.ErrInvalidInput, name, c.at("").Via(), arg)
 	case absent(err):
 		return nil
 	}
@@ -262,7 +262,7 @@ Scripts pass --backup or --point-in-time (exit code 2 without one), and
 			if target == "" {
 				target = sqlRestoreName(s.name())
 			}
-			if err := s.c.sqlInstanceFree(ctx, target); err != nil {
+			if err := s.c.sqlInstanceFree(ctx, target, "<new-instance>"); err != nil {
 				return err
 			}
 			return runSQLRestore(ctx, rt, s, src, target, wait, timeout)
@@ -292,7 +292,7 @@ func runSQLRestore(ctx context.Context, rt *app.Runtime, s *sqlBackupSet, src sq
 	plan.Add(platform.Step{Resource: res, Action: platform.Created, ID: target, Desc: detail, Apply: func(ctx context.Context) (platform.Change, error) {
 		// Again, right before the request: an instance of that name made
 		// while the question was open must not be restored into.
-		err := s.c.sqlInstanceFree(ctx, target)
+		err := s.c.sqlInstanceFree(ctx, target, "<new-instance>")
 		if err != nil {
 			return platform.Change{}, err
 		}

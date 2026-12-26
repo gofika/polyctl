@@ -46,6 +46,7 @@ const (
 	docSQL              = "cloud-sql"
 	docSQLBackups       = "backups"
 	docSQLUpdate        = "sql-instance-update"
+	docSQLCreate        = "sql-instance-create"
 	docSQLRestore       = "sql-instance-restore"
 	docSQLDelete        = "sql-instance-delete"
 	docSQLPower         = "sql-instance-stop-start"

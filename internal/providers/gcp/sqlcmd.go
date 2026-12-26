@@ -32,33 +32,37 @@ user of the database or a connection string.`
 func newSQLCmd(rt *app.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sql",
-		Short: "Manage the backups and the protection of Cloud SQL instances",
+		Short: "Manage Cloud SQL instances, their backups, databases and users",
 		Long: help(docSQL,
-			`See how the Cloud SQL instances of your projects are protected, and
-change it: the backup settings of each instance, every backup with its
-status, a backup taken now, and a restore into a new instance.`,
+			`Create, protect, restore, stop and delete the Cloud SQL instances of
+your projects, and manage what is in them: databases, users and their
+passwords, backups, and the size of the disk.`,
 			`Start here:
   polyctl gcp sql instance list               list the instances
-  polyctl gcp sql instance get <instance>     show one instance
-  polyctl gcp sql backup list <instance>      list its backups
-  polyctl gcp sql backup create <instance>    take a backup now
+  polyctl gcp sql instance create <name>      create one
   polyctl gcp sql instance update <instance>  change its protection
-  polyctl gcp sql instance restore <instance> restore into a new one`,
+  polyctl gcp sql backup create <instance>    take a backup now
+  polyctl gcp sql instance restore <instance> restore into a new one
+  polyctl gcp sql database list <instance>    list its databases
+  polyctl gcp sql user create <instance>      create a database user
+  polyctl gcp sql disk get <instance>         see how small it can get`,
 			`Lists and lookups cover every enabled project of your account in which
 the Cloud SQL Admin API is enabled.`),
 	}
 	instance := &cobra.Command{
 		Use:   "instance",
-		Short: "List, show, protect and restore Cloud SQL instances",
+		Short: "Create, show, protect, stop, restore and delete instances",
 		Long: help(docSQL,
 			`List and show Cloud SQL instances: where each one is, its addresses, and
 how it is protected (backups, point-in-time recovery, high availability,
-deletion protection). update changes the protection.`,
-			`restore makes a new instance of a backup or of one moment, for a
-restore drill, and delete removes it again.`,
+deletion protection). create makes a new one, update changes the
+protection and how far the disk may grow.`,
+			`stop and start keep an instance without paying for its CPUs and memory.
+restore makes a new instance of a backup or of one moment, and delete
+removes one with its data.`,
 			sqlSecretsHelp),
 	}
-	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt), sqlInstanceUpdateCmd(rt), sqlInstanceStopCmd(rt), sqlInstanceStartCmd(rt),
+	instance.AddCommand(sqlInstanceListCmd(rt), sqlInstanceGetCmd(rt), sqlInstanceCreateCmd(rt), sqlInstanceUpdateCmd(rt), sqlInstanceStopCmd(rt), sqlInstanceStartCmd(rt),
 		sqlInstanceRestoreCmd(rt), sqlInstanceDeleteCmd(rt))
 	backup := &cobra.Command{
 		Use:   "backup",

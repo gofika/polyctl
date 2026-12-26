@@ -42,6 +42,10 @@ func (f *fakeCompute) handleSQLParts(w http.ResponseWriter, r *http.Request, pro
 		writeJSONStatus(w, 200, m.listOps(project, r.URL.Query()))
 		return true
 	}
+	if r.Method == http.MethodPost && len(rest) == 1 && rest[0] == "instances" {
+		m.createSQL(w, r, project)
+		return true
+	}
 	if len(rest) < 3 || rest[0] != "instances" {
 		return false
 	}
@@ -106,6 +110,30 @@ func (f *fakeCompute) handleSQLParts(w http.ResponseWriter, r *http.Request, pro
 		return false
 	}
 	return true
+}
+
+// createSQL creates the instance of the request, with the addresses it asks
+// for, unless a failure is planned.
+func (m *managedFake) createSQL(w http.ResponseWriter, r *http.Request, project string) {
+	in := &sqladmin.DatabaseInstance{}
+	_ = json.NewDecoder(r.Body).Decode(in)
+	if m.sqlInstances[project+"/"+in.Name] != nil {
+		apiError(w, fakeErr{409, "instanceAlreadyExists", "The Cloud SQL instance already exists."})
+		return
+	}
+	in.Project, in.State, in.InstanceType, in.GceZone = project, sqlRunnable, "CLOUD_SQL_INSTANCE", in.Region+"-a"
+	if in.Settings.IpConfiguration.PrivateNetwork != "" {
+		in.IpAddresses = append(in.IpAddresses, &sqladmin.IpMapping{Type: sqlPrivateIP, IpAddress: "10.0.0.7"})
+	}
+	if in.Settings.IpConfiguration.Ipv4Enabled {
+		in.IpAddresses = append(in.IpAddresses, &sqladmin.IpMapping{Type: sqlPrimaryIP, IpAddress: "203.0.113.30"})
+	}
+	failed := m.opError != ""
+	op := m.newOp(project)
+	if op.OperationType = "CREATE"; !failed {
+		m.sqlInstances[project+"/"+in.Name] = in
+	}
+	writeJSONStatus(w, 200, op)
 }
 
 // leaveBackups does to the backups of an instance what its deletion does:

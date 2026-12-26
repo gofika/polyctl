@@ -1,0 +1,270 @@
+package gcp
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/api/compute/v1"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/prompt/prompttest"
+)
+
+// createHarness is sqlHarness with private services access in the network
+// default and in shared, one of another project; prod has none. The file it
+// returns holds a password.
+func createHarness(t *testing.T, flags app.Flags) (*gcpHarness, string) {
+	t.Helper()
+	h := sqlHarness(t, flags)
+	peered := []*compute.NetworkPeering{{Name: "to-shared"}, {Name: servicesPeering, State: "ACTIVE"}}
+	h.gce.networks["proj/default"] = &compute.Network{Name: "default", Peerings: peered}
+	h.gce.networks["proj/prod"] = &compute.Network{Name: "prod"}
+	h.gce.networks["acme-net/shared"] = &compute.Network{Name: "shared", Peerings: peered}
+	pw := filepath.Join(t.TempDir(), "pw")
+	if err := os.WriteFile(pw, []byte(newPassword+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return h, pw
+}
+
+// created is the body of the only creation sent, as the API got it.
+func (h *gcpHarness) created() string {
+	h.t.Helper()
+	sent := h.sqlSent()
+	if len(sent) != 1 || !strings.HasPrefix(sent[0], "POST instances {") {
+		h.t.Fatalf("sent %q", sent)
+	}
+	return strings.TrimPrefix(sent[0], "POST instances ")
+}
+
+// Without an option flag every protection is on, there is no public
+// address, and each of that is sent.
+func TestSQLInstanceCreate(t *testing.T) {
+	h, pw := createHarness(t, app.Flags{})
+	args := []string{"sql", "instance", "create", "db-3", "--database-version", "mysql-8.4", "--tier", "4H16G", "--region", "us-central1"}
+	if err := h.run(append(args, "--root-password-file", pw)...); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlSent()) != 0 {
+		t.Fatalf("without --yes = %v, sent %q", err, h.sqlSent())
+	}
+	if err := h.runDry(args...); err != nil || len(h.sqlSent()) != 0 {
+		t.Fatalf("dry run = %v, sent %q", err, h.sqlSent())
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-3 would_create MYSQL_8_4, db-custom-4-16384, us-central1"}) {
+		t.Errorf("dry run = %q", got)
+	}
+	// root of MySQL would log in without a password: one is required.
+	if err := h.run(append(args, "--yes")...); exitClass(err) != "usage" || !strings.Contains(err.Error(), "the password of the built-in user is required: pass --root-password-file <path>") {
+		t.Fatalf("without a password = %v", err)
+	}
+	if err := h.run(append(args, "--root-password-file", pw, "--yes")...); err != nil {
+		t.Fatal(err)
+	}
+	h.quiet("sql instance create")
+	raw := h.created()
+	for _, want := range []string{
+		`"name":"db-3"`, `"rootPassword":"` + newPassword + `"`, `"region":"us-central1"`, `"databaseVersion":"MYSQL_8_4"`, `"edition":"ENTERPRISE"`, `"tier":"db-custom-4-16384"`,
+		`"availabilityType":"ZONAL"`, `"dataDiskType":"PD_SSD"`, `"dataDiskSizeGb":"10"`, `"storageAutoResize":true`, `"storageAutoResizeLimit":"1000"`,
+		`"ipConfiguration":{"ipv4Enabled":false,"privateNetwork":"projects/proj/global/networks/default"}`,
+		`"backupConfiguration":{"binaryLogEnabled":true,"enabled":true}`, `"deletionProtectionEnabled":true`, `"retainBackupsOnDelete":false`, `"finalBackupConfig":{"enabled":false}`,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the request has no %s: %s", want, raw)
+		}
+	}
+	for _, not := range []string{"databaseFlags", "locationPreference"} {
+		if strings.Contains(raw, not) {
+			t.Errorf("the request has %s: %s", not, raw)
+		}
+	}
+	out := h.stderr.String()
+	for _, want := range []string{
+		"new Cloud SQL instance db-3 via gcp/lab, project proj", "db-custom-4-16384 (4 vCPUs, 16GB)", "us-central1, one zone",
+		"10GB ssd, grows to 1000GB at most", "private address in projects/proj/global/networks/default, no public one",
+		"daily; point-in-time recovery on", "deletion protection on; its backups are deleted with it",
+		"Cloud SQL instance db-3 is RUNNABLE, private ip 10.0.0.7",
+		"polyctl gcp sql database create db-3 <database>",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stderr has no %q:\n%s", want, out)
+		}
+	}
+}
+
+// Every option, on an Enterprise Plus instance of PostgreSQL in a network
+// of another project.
+func TestSQLInstanceCreateOptions(t *testing.T) {
+	h, pw := createHarness(t, app.Flags{})
+	if err := h.run("sql", "instance", "create", "db-3", "--database-version", "POSTGRES_17", "--edition", "enterprise-plus", "--tier", "8H64G",
+		"--zone", "us-central1-b", "--high-availability", "--disk-size", "50", "--disk-auto-resize-limit", "200", "--network", "projects/acme-net/global/networks/shared", "--public-ip",
+		"--database-flag", "max_connections=500", "--database-flag", "log_statement=", "--backup-start-time", "18:00", "--retained-backups", "30", "--log-retention-days", "14",
+		"--keep-backups-on-delete", "--final-backup", "--final-backup-retention-days", "90", "--deletion-protection=false", "--root-password-file", pw, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	raw := h.created()
+	for _, want := range []string{
+		`"region":"us-central1"`, `"rootPassword":"` + newPassword + `"`, `"edition":"ENTERPRISE_PLUS"`, `"tier":"db-perf-optimized-N-8"`, `"availabilityType":"REGIONAL"`,
+		`"dataDiskSizeGb":"50"`, `"storageAutoResizeLimit":"200"`, `"locationPreference":{"zone":"us-central1-b"}`,
+		`"databaseFlags":[{"name":"max_connections","value":"500"},{"name":"log_statement","value":""}]`,
+		`"ipConfiguration":{"ipv4Enabled":true,"privateNetwork":"projects/acme-net/global/networks/shared"}`,
+		`"startTime":"18:00"`, `"retainedBackups":30`, `"transactionLogRetentionDays":14`, `"pointInTimeRecoveryEnabled":true`,
+		`"retainBackupsOnDelete":true`, `"finalBackupConfig":{"enabled":true,"retentionDays":90}`, `"deletionProtectionEnabled":false`,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the request has no %s: %s", want, raw)
+		}
+	}
+	out := h.stderr.String() + h.stdout.String()
+	for _, want := range []string{"us-central1-b, with a standby in a second zone", "50GB ssd, grows to 200GB at most", "max_connections=500, log_statement=",
+		"daily from 18:00 UTC, the newest 30 kept", "deletion protection off; its backups are kept after a deletion, a final one is taken"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q:\n%s", want, out)
+		}
+	}
+	// The password is nowhere, and nothing says that it is missing.
+	if strings.Contains(out, "horse") || strings.Contains(out, "set-password") {
+		t.Errorf("output: %s", out)
+	}
+}
+
+func TestSQLInstanceCreateRefusals(t *testing.T) {
+	h, pw := createHarness(t, app.Flags{})
+	base := func(name string, args ...string) []string {
+		return append([]string{"sql", "instance", "create", name, "--region", "us-central1", "--yes", "--root-password-file", pw}, args...)
+	}
+	mysql := func(args ...string) []string {
+		return base("db-3", append([]string{"--database-version", "MYSQL_8_4"}, args...)...)
+	}
+	for _, c := range []struct {
+		args        []string
+		class, want string
+	}{
+		{base("db-3", "--tier", "2H8G"), "usage", "--database-version is required"},
+		{mysql(), "usage", "--tier is required"},
+		{[]string{"sql", "instance", "create", "db-3", "--database-version", "MYSQL_8_4", "--tier", "2H8G", "--yes"}, "usage", "--region is required"},
+		{base("db-3", "--database-version", "MYSQL_8", "--tier", "2H8G"), "usage", "write it as MYSQL_8_4, POSTGRES_17"},
+		{base("DB", "--database-version", "MYSQL_8_4", "--tier", "2H8G"), "usage", `<name> "DB" is not the name`},
+		{base("db-1", "--database-version", "MYSQL_8_4", "--tier", "2H8G"), "usage", "a Cloud SQL instance called db-1 exists via gcp/lab, project proj already, and is never overwritten; pass another <name>"},
+		{base("d"+strings.Repeat("b", 95), "--database-version", "MYSQL_8_4", "--tier", "2H8G"), "usage", "it has 100 characters, 98 at most"},
+		{mysql("--tier", "3H8G"), "usage", "an even number of them up to 96"},
+		{mysql("--tier", "2H2G"), "usage", "3.75GB or more"},
+		{mysql("--tier", "2H16G"), "usage", "0.9 to 6.5GB of memory for each vCPU"},
+		{mysql("--tier", "4H16G", "--edition", "enterprise-plus"), "usage", "those are 2H16G, 4H32G, 8H64G"},
+		{mysql("--tier", "big"), "usage", "neither a size such as 4H16G nor the name of a tier"},
+		{mysql("--tier", "db-new-2"), "usage", "pass --edition enterprise or enterprise-plus"},
+		{mysql("--tier", "db-perf-optimized-N-2", "--edition", "enterprise"), "usage", "is of the edition enterprise-plus, not of --edition enterprise"},
+		{mysql("--tier", "db-perf-optimized-N-2", "--disk-type", "hdd"), "usage", "has no disks of the type hdd"},
+		{mysql("--tier", "db-custom-N4-4-16384", "--disk-type", "ssd"), "usage", "has disks of the type hyperdisk-balanced only"},
+		{mysql("--tier", "4H16G", "--disk-type", "hyperdisk-balanced"), "usage", "has no disks of the type hyperdisk-balanced"},
+		{mysql("--tier", "4H16G", "--disk-type", "nvme"), "usage", "is not one of hdd, hyperdisk-balanced, ssd"},
+		{mysql("--tier", "4H16G", "--disk-size", "5"), "usage", "--disk-size must be 10 to 65536 GB"},
+		{mysql("--tier", "4H16G", "--disk-size", "100", "--disk-auto-resize-limit", "50"), "usage", "is less than the 100GB"},
+		{mysql("--tier", "4H16G", "--zone", "us-central1"), "usage", "is not a zone, such as us-central1-a"},
+		{mysql("--tier", "4H16G", "--zone", "europe-west1-b"), "usage", "is not in --region us-central1"},
+		{mysql("--tier", "4H16G", "--high-availability", "--backup=false"), "usage", "--high-availability needs the automated backups"},
+		{mysql("--tier", "4H16G", "--database-flag", "max_connections"), "usage", "is not <name>=<value>"},
+		{mysql("--tier", "4H16G", "--database-flag", "a=1", "--database-flag", "a=2"), "usage", "--database-flag a is given twice"},
+		{mysql("--tier", "4H16G", "--log-retention-days", "14"), "usage", "must be 1 to 7"},
+		{base("db-3", "--database-version", "MYSQL_5_7", "--tier", "db-perf-optimized-N-2"), "usage", "MYSQL_5_7 has the Enterprise edition only"},
+		{[]string{"sql", "instance", "create", "db-3", "--region", "us-central1", "--database-version", "SQLSERVER_2022_WEB", "--tier", "2H8G", "--yes"}, "usage", "pass --root-password-file <path>"},
+		{mysql("--tier", "4H16G", "--network", "gone"), "notfound", "network gone"},
+		{mysql("--tier", "4H16G", "--network", "projects/x/networks/y"), "usage", "projects/<id>/global/networks/<name>"},
+		{mysql("--tier", "4H16G", "--network", "prod"), "general", "gcloud services vpc-peerings connect --network=prod --project=proj"},
+	} {
+		if err := h.run(c.args...); exitClass(err) != c.class || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q = %s %v", c.args[3:], exitClass(err), err)
+		}
+	}
+	if sent := h.sqlSent(); len(sent) != 0 {
+		t.Errorf("sent %q", sent)
+	}
+	// A failure for want of private services access says how to set it up.
+	h.gce.state().opError = "NETWORK_NOT_PEERED"
+	if err := h.run(mysql("--tier", "4H16G")...); exitClass(err) != "general" || !strings.Contains(err.Error(), "gcloud services enable servicenetworking.googleapis.com --project=proj") {
+		t.Errorf("a failed creation = %v", err)
+	}
+}
+
+// PostgreSQL needs no password: its user cannot log in before it has one.
+func TestSQLInstanceCreatePostgres(t *testing.T) {
+	h, _ := createHarness(t, app.Flags{})
+	if err := h.run("sql", "instance", "create", "db-3", "--database-version", "postgresql-17", "--tier", "2H8G", "--region", "us-central1", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if raw := h.created(); strings.Contains(raw, "rootPassword") || !strings.Contains(raw, `"databaseVersion":"POSTGRES_17"`) {
+		t.Errorf("request: %s", raw)
+	}
+	if out := h.stderr.String(); !strings.Contains(out, "its user postgres logs in once it has a password: polyctl gcp sql user set-password db-3 postgres") {
+		t.Errorf("stderr: %s", out)
+	}
+}
+
+// A disk of more than 500GB may grow to twice its size.
+func TestSQLInstanceCreateGrowth(t *testing.T) {
+	for size, limit := range map[string]string{"500": "1000GB", "600": "1200GB", "40000": "65536GB"} {
+		h, _ := createHarness(t, app.Flags{})
+		if err := h.runDry("sql", "instance", "create", "db-3", "--database-version", "MYSQL_8_4", "--tier", "2H8G", "--region", "us-central1", "--disk-size", size); err != nil {
+			t.Fatal(err)
+		}
+		if out := h.stderr.String(); !strings.Contains(out, size+"GB ssd, grows to "+limit+" at most") {
+			t.Errorf("a disk of %sGB: %s", size, out)
+		}
+	}
+}
+
+// With a public address alone no network is looked at.
+func TestSQLInstanceCreatePublic(t *testing.T) {
+	h, pw := createHarness(t, app.Flags{})
+	if err := h.run("sql", "instance", "create", "db-3", "--database-version", "MYSQL_8_4", "--tier", "db-custom-N4-2-8192", "--region", "us-central1", "--public-ip", "--backup=false",
+		"--disk-auto-resize-limit", "0", "--root-password-file", pw, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	raw := h.created()
+	if !strings.Contains(raw, `"ipConfiguration":{"ipv4Enabled":true}`) || !strings.Contains(raw, `"dataDiskType":"HYPERDISK_BALANCED"`) || !strings.Contains(raw, `"backupConfiguration":{"binaryLogEnabled":false,"enabled":false}`) {
+		t.Errorf("request: %s", raw)
+	}
+	if out := h.stderr.String(); !strings.Contains(out, "grows WITHOUT A LIMIT") || !strings.Contains(out, "public address only") || !strings.Contains(out, "note: point-in-time recovery of Cloud SQL instance db-3 goes off with the automated backups") {
+		t.Errorf("stderr: %s", out)
+	}
+}
+
+// A terminal asks for what the flags left out, the size the disk grows to
+// at most among it.
+func TestSQLInstanceCreateAsks(t *testing.T) {
+	h, _ := createHarness(t, app.Flags{})
+	p := h.interactive("db-3", "MYSQL_8_4", "db-custom-2-8192", "us-central1", "50", "200")
+	h.rt.Stdin = strings.NewReader(newPassword + "\n" + newPassword + "\ny\n")
+	if err := h.run("sql", "instance", "create"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	h.quiet("a terminal")
+	raw := h.created()
+	if !strings.Contains(raw, `"rootPassword":"`+newPassword+`"`) || !strings.Contains(raw, `"dataDiskSizeGb":"50"`) || !strings.Contains(raw, `"storageAutoResizeLimit":"200"`) {
+		t.Errorf("request: %s", raw)
+	}
+	if l := prompttest.Labels(p.Asked[2].Options); !strings.Contains(l, "4 vCPUs, 16GB  Enterprise") || !strings.Contains(l, "Enterprise Plus") || !strings.Contains(l, "Another size...") {
+		t.Errorf("sizes offered: %s", l)
+	}
+	if !strings.Contains(h.stderr.String(), "Create Cloud SQL instance db-3 via gcp/lab, project proj?") {
+		t.Errorf("stderr: %s", h.stderr.String())
+	}
+	if q := p.Asked[5]; !strings.Contains(q.Title, "GB the disk grows to at most") || q.Default != "1000" {
+		t.Errorf("the limit is asked as %+v", q)
+	}
+	// MySQL 5.7 has no Enterprise Plus; a size typed in is checked.
+	h, _ = createHarness(t, app.Flags{})
+	p = h.interactive(prompttest.Label("Another size..."), "3H8G", "2H8G", "us-central1")
+	h.rt.Stdin = strings.NewReader(newPassword + "\n" + newPassword + "\nn\n")
+	if err := h.run("sql", "instance", "create", "db-4", "--database-version", "MYSQL_5_7", "--disk-size", "20", "--disk-auto-resize=false"); err != nil && !strings.Contains(err.Error(), "no instance was created") {
+		t.Fatal(err)
+	}
+	p.Done()
+	if l := prompttest.Labels(p.Asked[0].Options); strings.Contains(l, "Enterprise Plus") {
+		t.Errorf("sizes offered: %s", l)
+	}
+	if out := h.stderr.String(); !strings.Contains(out, "db-custom-2-8192 (2 vCPUs, 8GB)") || !strings.Contains(out, "20GB ssd, keeps its size") || len(h.sqlSent()) != 0 {
+		t.Errorf("stderr: %s", out)
+	}
+}
