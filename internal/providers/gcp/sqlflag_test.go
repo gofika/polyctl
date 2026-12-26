@@ -266,13 +266,22 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 		{[]string{"db-1", "idle=5"}, "usage", "`polyctl gcp sql flag list <instance> <text>` finds one by a part of its name"},
 		{[]string{"db-1", "max_connections=0"}, "usage", "max_connections=0: the flag takes 1 to 100000"},
 		{[]string{"db-1", "max_connections=10m"}, "usage", "the flag takes 1 to 100000"},
-		{[]string{"db-1", "wait_timeout=500ms"}, "usage", "the flag takes 1 to 31536000s, or a time such as 30s or 10m"},
+		{[]string{"db-1", "wait_timeout=soon"}, "usage", "the flag takes 1 to 31536000s, or a time such as 30s or 10m"},
+		// A time the flag cannot hold: the rounding is the caller's.
+		{[]string{"db-1", "wait_timeout=500ms"}, "usage", "wait_timeout=500ms: the flag takes a whole number of seconds, which 500ms is not: 1s"},
+		{[]string{"db-1", "wait_timeout=1500ms"}, "usage", "the flag takes a whole number of seconds, which 1500ms is not: 1s or 2s"},
+		{[]string{"db-ms", "max server memory (mb)=1.5MB"}, "usage", "the flag takes a whole number of MB, which 1.5MB is not: 1MB or 2MB"},
 		{[]string{"db-1", "innodb_buffer_pool_size=5XB"}, "usage", "the flag takes 5242880B or more, or a size such as 512MB or 5GB"},
 		{[]string{"db-1", "innodb_buffer_pool_size=1MB"}, "usage", "the flag takes 5242880B or more"},
 		{[]string{"db-1", "general_log=maybe"}, "usage", "on or off"},
 		{[]string{"db-1", "log_output=DISK"}, "usage", "one of FILE, TABLE, NONE"},
 		{[]string{"db-1", "sql_mode=ANSI_QUOTES,NOPE"}, "usage", "one or more of ANSI_QUOTES"},
 		{[]string{"db-1", "long_query_time=long"}, "usage", "a number"},
+		{[]string{"db-1", "long_query_time=NaN"}, "usage", "long_query_time=NaN: the flag takes a number"},
+		{[]string{"db-1", "long_query_time=Infinity"}, "usage", "a number"},
+		{[]string{"db-1", "long_query_time=-inf"}, "usage", "a number"},
+		{[]string{"db-1", "long_query_time=0x1p3"}, "usage", "a number"},
+		{[]string{"db-1", "long_query_time=1e999"}, "usage", "a number"},
 		{[]string{"db-1", "bare=1"}, "usage", "takes no value"},
 		{[]string{"db-1", "general_log=on", "general-log=off"}, "usage", "the flag general_log is given twice"},
 		{[]string{"db-2", "statement_timeout=60000"}, "usage", "ALTER ROLE <user> SET statement_timeout"},
@@ -298,6 +307,8 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 		{"db-2", "log_statement=", `{"name":"log_statement","value":""}`},
 		{"db-1", "sql_mode=ansi_quotes, traditional", `{"name":"sql_mode","value":"ANSI_QUOTES,TRADITIONAL"}`},
 		{"db-1", "default_time_zone=+09:00", `{"name":"default_time_zone","value":"+09:00"}`},
+		{"db-1", "long_query_time=.5", `{"name":"long_query_time","value":".5"}`},
+		{"db-1", "long_query_time=2.5e-1", `{"name":"long_query_time","value":"2.5e-1"}`},
 	} {
 		if err := h.run("sql", "flag", "set", c.instance, c.spec, "--yes"); err != nil {
 			t.Errorf("%s = %v", c.spec, err)

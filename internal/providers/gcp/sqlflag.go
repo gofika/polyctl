@@ -206,23 +206,47 @@ var sizeUnits = []string{"B", "KB", "MB", "GB", "TB"}
 
 var sqlSizeWordsRE = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?)(?:I?B)?$`)
 
-// parse reads a time (10m) or a size (5GB) as a number of the unit; ok is
-// false for one that is no whole number of it.
-func (u sqlUnit) parse(s string) (n int64, ok bool) {
+// amount reads a time (10m) or a size (5GB) as a number of the unit: n of
+// it, and more that is no whole one when rest is true.
+func (u sqlUnit) amount(s string) (n int64, rest, ok bool) {
 	switch {
 	case u.time != 0:
 		d, err := time.ParseDuration(s)
-		return int64(d / u.time), err == nil && d%u.time == 0
+		return int64(d / u.time), d%u.time != 0, err == nil
 	case u.size != 0:
 		m := sqlSizeWordsRE.FindStringSubmatch(strings.ToUpper(s))
 		if m == nil {
-			return 0, false
+			return 0, false, false
 		}
 		f, err := strconv.ParseFloat(m[1], 64)
 		f *= float64(int64(1)<<(10*strings.Index("BKMGT", cmp.Or(m[2], "B")))) / float64(u.size)
-		return int64(f), err == nil && f == math.Trunc(f) && f < math.MaxInt64
+		return int64(f), f != math.Trunc(f), err == nil && f < math.MaxInt64
 	}
-	return 0, false
+	return 0, false, false
+}
+
+// parse reads a time or a size as a number of the unit; ok is false for one
+// that is no whole number of it.
+func (u sqlUnit) parse(s string) (n int64, ok bool) {
+	n, rest, ok := u.amount(s)
+	return n, ok && !rest
+}
+
+// sqlUnitNouns say what a flag counts in.
+var sqlUnitNouns = map[string]string{"s": "seconds", "ms": "milliseconds", "B": "bytes", "KB": "KB", "8KB": "blocks of 8KB", "MB": "MB"}
+
+// between names the whole numbers of the unit around a time or a size that
+// is none, "1s or 2s" for 1500ms: "" for a value that is one, or neither.
+func (u sqlUnit) between(s string) string {
+	n, rest, ok := u.amount(s)
+	if !ok || !rest || n < 0 || strings.HasPrefix(strings.TrimSpace(s), "-") {
+		return ""
+	}
+	above := u.of(strconv.FormatInt(n+1, 10))
+	if n == 0 {
+		return above
+	}
+	return u.of(strconv.FormatInt(n, 10)) + " or " + above
 }
 
 // also says how else than by its number a value can be written, "" when
@@ -363,8 +387,17 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool) (*sqladmin.D
 			return &sqladmin.DatabaseFlags{Name: name, Value: v, ForceSendFields: []string{"Value"}}, nil
 		}
 	}
+	// A time or a size that the flag cannot hold: the rounding is not
+	// polyctl's to choose.
+	if around := unit.between(strings.TrimSpace(value)); around != "" && of[0].Type == sqlFlagInt {
+		return nil, app.UsageErrf("%s: %s=%s: the flag takes a whole number of %s, which %s is not: %s", arg, name, value, sqlUnitNouns[unit.word], strings.TrimSpace(value), around)
+	}
 	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takes(name)+unit.also())
 }
+
+// sqlFloatRE is a number as the flags that take one have it: no NaN, no
+// Infinity, no hexadecimal.
+var sqlFloatRE = regexp.MustCompile(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
 
 // sqlFlagValue reads a value of a flag and writes it as Cloud SQL does; ok
 // is false for one the flag does not take. A flag that holds a time or a
@@ -391,7 +424,7 @@ func sqlFlagValue(f *sqladmin.Flag, value string, unit sqlUnit) (v string, ok bo
 		return strconv.FormatInt(n, 10), in || slices.Contains(f.AllowedIntValues, n)
 	case sqlFlagFloat:
 		_, err := strconv.ParseFloat(v, 64)
-		return v, err == nil
+		return v, err == nil && sqlFloatRE.MatchString(v)
 	case sqlFlagList:
 		if len(f.AllowedStringValues) == 0 {
 			return v, true
