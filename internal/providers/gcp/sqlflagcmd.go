@@ -166,8 +166,14 @@ instance, and TAKES what the flag can be set to.`,
 				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
 			}
 			// What "default" stands for is in the database, not in Cloud SQL.
-			if i := unsetFlag(rows, text); i >= 0 {
-				rt.Infof("note: \"default\" is the value the server has by itself, which Cloud SQL does not tell; in a SQL client, %s shows it", sqlShowFlag(defs.version, rows[i].Name))
+			var unset []string
+			for _, v := range rows {
+				if v.Value == nil {
+					unset = append(unset, v.Name)
+				}
+			}
+			if len(unset) > 0 {
+				rt.Infof("note: \"default\" is the value the server has by itself, which Cloud SQL does not tell; in a SQL client, %s", sqlShowFlags(defs.version, unset, text))
 			}
 			if text != "" {
 				for _, name := range sqlNoFlagsOf(defs.version) {
@@ -221,20 +227,27 @@ func (l *locatedSQL) primaryFlags(ctx context.Context, rt *app.Runtime) (primary
 	return v.Primary, sqlFlagsSet(p), true
 }
 
-// unsetFlag is the row of a flag that is not set to show the statement
-// of: the one text names, else the first; -1 when every row is set.
-func unsetFlag(rows []sqlFlagView, text string) int {
-	first := -1
-	for i, v := range rows {
-		switch {
-		case v.Value != nil:
-		case sqlFlagKey(v.Name) == text:
-			return i
-		case first < 0:
-			first = i
-		}
+// sqlShowFlags says with which statement a SQL client shows the values of
+// the flags that are not set: that of the flag for one, and for several the
+// one that shows every flag with text in its name ("": every flag).
+func sqlShowFlags(version string, unset []string, text string) string {
+	if len(unset) == 1 {
+		return sqlShowFlag(version, unset[0]) + " shows it"
 	}
-	return first
+	like := ""
+	if text != "" {
+		like = " LIKE '%" + text + "%'"
+	}
+	switch sqlEngine(version) {
+	case sqlMySQL:
+		return "SHOW GLOBAL VARIABLES" + like + " shows them"
+	case sqlPostgres:
+		if like == "" {
+			return "SHOW ALL shows them"
+		}
+		return "SELECT name, setting, unit FROM pg_settings WHERE name" + like + " shows them"
+	}
+	return sqlShowFlag(version, "") + " shows them"
 }
 
 // sqlShowFlag is the statement that shows the value a flag has in the

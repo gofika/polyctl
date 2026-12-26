@@ -511,18 +511,25 @@ func TestSQLFlagDecimalTime(t *testing.T) {
 	}
 }
 
-// The statement that shows a default is that of the flag that was asked
-// for, when it is one of those listed.
-func TestSQLUnsetFlag(t *testing.T) {
-	set := "1"
-	rows := []sqlFlagView{{Name: "innodb_lock_wait_timeout", Value: &set}, {Name: "lock_wait_timeout"}, {Name: "wait_timeout"}}
-	for text, want := range map[string]int{"wait_timeout": 2, "timeout": 1, "lock_wait_timeout": 1, "innodb_lock_wait_timeout": 1} {
-		if got := unsetFlag(rows, text); got != want {
-			t.Errorf("%s = %d, want %d", text, got, want)
+// One flag that is not set has its own statement; several have the one
+// that shows them all, so that none is picked for the others.
+func TestSQLShowFlags(t *testing.T) {
+	for _, c := range []struct {
+		version, text string
+		unset         []string
+		want          string
+	}{
+		{"MYSQL_8_4", "timeout", []string{"wait_timeout"}, "SHOW GLOBAL VARIABLES LIKE 'wait_timeout' shows it"},
+		{"MYSQL_8_4", "wait_timeout", []string{"innodb_lock_wait_timeout", "lock_wait_timeout"}, "SHOW GLOBAL VARIABLES LIKE '%wait_timeout%' shows them"},
+		{"MYSQL_8_4", "", []string{"a", "b"}, "SHOW GLOBAL VARIABLES shows them"},
+		{"POSTGRES_17", "max_", []string{"max_connections"}, "SHOW max_connections shows it"},
+		{"POSTGRES_17", "max_", []string{"max_connections", "max_wal_size"}, "SELECT name, setting, unit FROM pg_settings WHERE name LIKE '%max_%' shows them"},
+		{"POSTGRES_17", "", []string{"a", "b"}, "SHOW ALL shows them"},
+		{"SQLSERVER_2022_STANDARD", "memory", []string{"a", "b"}, "SELECT name, value_in_use FROM sys.configurations shows them"},
+	} {
+		if got := sqlShowFlags(c.version, c.unset, c.text); got != c.want {
+			t.Errorf("%s %q %q = %q, want %q", c.version, c.text, c.unset, got, c.want)
 		}
-	}
-	if got := unsetFlag(rows[:1], "timeout"); got != -1 {
-		t.Errorf("all set = %d", got)
 	}
 }
 
