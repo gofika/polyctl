@@ -267,16 +267,74 @@ func (u sqlUnit) between(s string) string {
 	return u.of(strconv.FormatInt(n, 10)) + " or " + above
 }
 
-// also says how else than by its number a value can be written, "" when
-// there is no other way.
-func (u sqlUnit) also() string {
+// The times and the sizes that show how a value can be written. A flag
+// that takes "30s or 10m", or "512MB or 5GB", is shown those; another one
+// the two largest it takes.
+var (
+	sqlTimeExamples = []time.Duration{10 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond, 500 * time.Millisecond,
+		time.Second, 5 * time.Second, 30 * time.Second, time.Minute, 10 * time.Minute}
+	sqlSizeExamples = []int64{64 << 10, 512 << 10, 4 << 20, 32 << 20, 256 << 20, 512 << 20, 1 << 30, 2 << 30, 5 << 30}
+	sqlUsualTimes   = []string{"30s", "10m"}
+	sqlUsualSizes   = []string{"512MB", "5GB"}
+)
+
+// also says how else than by its number a value can be written, with
+// examples that a flag takes which holds lo to hi of the unit (hi 0: any
+// number from lo): ", or a size such as 4MB or 32MB". "" when there is no
+// other way.
+func (u sqlUnit) also(lo, hi int64) string {
+	kind, usual, words := "time", sqlUsualTimes, []string(nil)
+	in := func(n int64, whole bool) bool { return whole && n >= lo && (hi == 0 || n <= hi) }
 	switch {
 	case u.time != 0:
-		return ", or a time such as 30s or 10m"
+		for _, d := range sqlTimeExamples {
+			if in(int64(d/u.time), d%u.time == 0) {
+				words = append(words, shortDuration(d))
+			}
+		}
 	case u.size != 0:
-		return ", or a size such as 512MB or 5GB"
+		kind, usual = "size", sqlUsualSizes
+		for _, b := range sqlSizeExamples {
+			if in(b/u.size, b%u.size == 0) {
+				words = append(words, unitByte.words(b))
+			}
+		}
 	}
-	return ""
+	switch n := len(words); {
+	case n == 0:
+		return ""
+	case n == 1:
+		return ", or a " + kind + " such as " + words[0]
+	case slices.Contains(words, usual[0]) && slices.Contains(words, usual[1]):
+		words = usual
+	default:
+		words = words[n-2:]
+	}
+	return ", or a " + kind + " such as " + words[0] + " or " + words[1]
+}
+
+// also says how else than by its number a value of the flag called name
+// can be written, with examples the flag takes; with the gb of memory of
+// an instance (0: of any), a flag that holds memory has examples that the
+// instance holds.
+func (d *sqlFlagDefs) also(name string, gb float64) string {
+	unit := sqlFlagUnit(d.version, name)
+	var lo, hi int64
+	if f := d.find(name); f != nil && f.Type == sqlFlagInt && f.MaxValue != math.MaxInt64 {
+		lo, hi = f.MinValue, f.MaxValue
+	} else if f != nil && f.Type == sqlFlagInt {
+		lo = f.MinValue
+	}
+	if unit.size != 0 && gb > 0 && slices.Contains(sqlMemoryFlags, name) {
+		most := int64(gb * (1 << 30) / float64(unit.size))
+		if least, m, _, ok := sqlMemoryBounds(d.version, name, gb); ok {
+			lo, most = max(lo, least), m
+		}
+		if hi == 0 || most < hi {
+			hi = most
+		}
+	}
+	return unit.also(lo, hi)
 }
 
 // shortDuration writes a duration without its zero parts: "10m", "8h".
@@ -398,7 +456,7 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool) (*sqladmin.D
 	case none:
 		return &sqladmin.DatabaseFlags{Name: name}, nil
 	case !valued:
-		return nil, app.UsageErrf("%s: the flag %s needs a value, as <name>=<value>: %s", arg, name, d.takes(name)+unit.also())
+		return nil, app.UsageErrf("%s: the flag %s needs a value, as <name>=<value>: %s", arg, name, d.takes(name)+d.also(name, 0))
 	}
 	for _, f := range of {
 		if v, ok := sqlFlagValue(f, value, unit); ok {
@@ -410,7 +468,7 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool) (*sqladmin.D
 	if around := unit.between(strings.TrimSpace(value)); around != "" && of[0].Type == sqlFlagInt {
 		return nil, app.UsageErrf("%s: %s=%s: the flag takes a whole number of %s, which %s is not: %s", arg, name, value, sqlUnitNouns[unit.word], strings.TrimSpace(value), around)
 	}
-	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takes(name)+unit.also())
+	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takes(name)+d.also(name, 0))
 }
 
 // sqlFloatRE is a number as the flags that take one have it: no NaN, no

@@ -633,7 +633,7 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 		}
 		return rt.Choose(app.Choice{Title: title, Arg: "<value>", Options: opts, Default: now, What: "value"})
 	}
-	takes := defs.takes(f.Name) + sqlFlagUnit(defs.version, f.Name).also()
+	takes := defs.takes(f.Name) + defs.also(f.Name, has.gb)
 	if here := sqlMemoryTakes(f.Name, has.gb); here != "" {
 		takes += "; " + here
 	}

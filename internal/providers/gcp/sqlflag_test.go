@@ -591,7 +591,7 @@ func TestSQLFlagMemory(t *testing.T) {
 	}
 	// The question has what the flag takes with the memory there is, not
 	// the range of the version alone; so has the list.
-	if want := "shared_buffers of db-2 (now default): 16 to 1073741823 x 8KB, or a size such as 512MB or 5GB; Google documents 1.5GB to 9GB for the 15GB of memory here"; p.Asked[0].Title != want {
+	if want := "shared_buffers of db-2 (now default): 16 to 1073741823 x 8KB, or a size such as 2GB or 5GB; Google documents 1.5GB to 9GB for the 15GB of memory here"; p.Asked[0].Title != want {
 		t.Errorf("asked %q", p.Asked[0].Title)
 	}
 	// A flag an instance with so little memory cannot have says so before
@@ -713,6 +713,55 @@ func TestSQLMemoryBoundsCanBeTyped(t *testing.T) {
 			if out := a.outside("the memory"); !a.over() || !strings.Contains(out, " is above the "+b.words(b.hi, b.wholeGB())+" ") || strings.Contains(out, "("+b.words(b.hi, b.wholeGB())+")") {
 				t.Errorf("%s with %vGB, 1MB above: %q", c.name, gb, out)
 			}
+		}
+	}
+}
+
+// The examples of a time and a size are values the flag takes.
+func TestSQLUnitAlso(t *testing.T) {
+	for _, c := range []struct {
+		unit   sqlUnit
+		lo, hi int64
+		want   string
+	}{
+		{unitByte, 0, 0, ", or a size such as 512MB or 5GB"},
+		{unitByte, 1024, 64 << 20, ", or a size such as 4MB or 32MB"},
+		{unitByte, 16 << 20, 1 << 30, ", or a size such as 512MB or 1GB"},
+		{unitKB, 64, 2147483647, ", or a size such as 512MB or 5GB"},
+		{unitPage, 196608, 1179648, ", or a size such as 2GB or 5GB"},
+		{unitPage, 49152, 294912, ", or a size such as 1GB or 2GB"},
+		{unitMB, 1, 3, ""},
+		{unitSecond, 1, 0, ", or a time such as 30s or 10m"},
+		{unitSecond, 30, 30, ", or a time such as 30s"},
+		{unitMilli, 10, 10000, ", or a time such as 1s or 5s"},
+		{unitMilli, -1, 100, ", or a time such as 50ms or 100ms"},
+		{sqlUnit{}, 0, 0, ""},
+	} {
+		if got := c.unit.also(c.lo, c.hi); got != c.want {
+			t.Errorf("%s from %d to %d: %q, want %q", c.unit.word, c.lo, c.hi, got, c.want)
+		}
+	}
+	// A message about a flag has examples of that flag, and the question
+	// for a value those the memory of the instance holds.
+	mysql, postgres := newSQLFlagDefs("MYSQL_8_4", sqlFlagLists["MYSQL_8_4"]), newSQLFlagDefs("POSTGRES_17", sqlFlagLists["POSTGRES_17"])
+	for _, c := range []struct {
+		defs *sqlFlagDefs
+		name string
+		gb   float64
+		want string
+	}{
+		{mysql, "tmp_table_size", 0, ", or a size such as 4MB or 32MB"},
+		{mysql, "wait_timeout", 0, ", or a time such as 30s or 10m"},
+		{mysql, "long_query_time", 0, ", or a time such as 30s or 10m"},
+		{mysql, "max_connections", 0, ""},
+		{postgres, "bgwriter_delay", 0, ", or a time such as 1s or 5s"},
+		{postgres, "work_mem", 0, ", or a size such as 512MB or 5GB"},
+		{postgres, "work_mem", 3.75, ", or a size such as 1GB or 2GB"},
+		{postgres, "shared_buffers", 3.75, ", or a size such as 1GB or 2GB"},
+		{postgres, "shared_buffers", 15, ", or a size such as 2GB or 5GB"},
+	} {
+		if got := c.defs.also(c.name, c.gb); got != c.want {
+			t.Errorf("%s with %vGB: %q, want %q", c.name, c.gb, got, c.want)
 		}
 	}
 }
