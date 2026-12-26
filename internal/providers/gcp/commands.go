@@ -42,22 +42,23 @@ load balancers, and Cloud SQL instances with their backups.`,
   several, a terminal lists them and scripts pass --project (exit code
   5 without it).`),
 	}
-	dns, compute, sql := newDNSCmd(rt), newComputeCmd(rt), newSQLCmd(rt)
+	dns, compute, sql, redis := newDNSCmd(rt), newComputeCmd(rt), newSQLCmd(rt), newRedisCmd(rt)
 	noteSameName(dns, sameZoneHelp)
 	noteSameName(compute, sameNameHelp)
 	noteSameName(sql, sameSQLHelp)
+	noteSameName(redis, sameNameHelp)
 	cmd.AddCommand(
 		app.WhoamiCommand(rt, platform.GCP, "On Google Cloud it shows the project the login checks the credentials\nagainst, the disabled projects, the signed-in account and the login method."),
-		newProjectCmd(rt), dns, compute, sql)
+		newProjectCmd(rt), dns, compute, sql, redis)
 	// A flag of create given without its value is asked for
 	// (app.BareFlags), its default of config.yaml skipped.
 	app.AskFlags(cmd, "compute instance create", "zone=zone", "machine-type=machine_type", "network=network", "subnet=subnet")
 	return cmd
 }
 
-// looksUpByName reports whether a command of the dns, compute or sql tree finds
-// an existing resource by the name it is given: every command with a
-// positional argument, but the ones that create what the argument names.
+// looksUpByName reports whether a command of the dns, compute, sql or redis
+// tree finds an existing resource by the name it is given: every command
+// with a positional argument, but the ones that create what the argument names.
 func looksUpByName(c *cobra.Command) bool {
 	if c.HasSubCommands() || !strings.Contains(c.Use, "<") {
 		return false

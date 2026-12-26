@@ -7,12 +7,17 @@ import (
 	"sort"
 	"strings"
 
+	"google.golang.org/api/redis/v1"
 	"google.golang.org/api/sqladmin/v1"
 )
 
-// managedFake emulates the slice of the Cloud SQL Admin API the sql
-// commands use, in memory.
+// managedFake emulates the slices of the Cloud SQL Admin API and of the
+// Memorystore for Redis API the sql and redis commands use, in memory.
 type managedFake struct {
+	redisInstances map[string][]*redis.Instance // project
+	redisClusters  map[string][]*redis.Cluster  // project
+	// noClusters refuses the list of clusters.
+	noClusters   bool
 	sqlInstances map[string]*sqladmin.DatabaseInstance // project/name
 	sqlRuns      map[string][]*sqladmin.BackupRun      // project/instance
 	sqlBackups   map[string][]*sqladmin.Backup         // project
@@ -42,6 +47,7 @@ type managedFake struct {
 func (f *fakeCompute) state() *managedFake {
 	if f.managed == nil {
 		f.managed = &managedFake{sqlInstances: map[string]*sqladmin.DatabaseInstance{}, sqlRuns: map[string][]*sqladmin.BackupRun{},
+			redisInstances: map[string][]*redis.Instance{}, redisClusters: map[string][]*redis.Cluster{},
 			sqlBackups: map[string][]*sqladmin.Backup{}, ops: map[string]*sqladmin.Operation{}, nextID: 1700000000100}
 	}
 	return f.managed
@@ -107,6 +113,8 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 	m.quota = append(m.quota, r.Header.Get(quotaProjectHeader))
 	project, rest := parts[0], parts[1:]
 	switch {
+	case r.Method == http.MethodGet && len(rest) == 3 && rest[0] == "locations":
+		f.handleRedis(w, project, rest[1], rest[2])
 	case r.Method == http.MethodGet && len(rest) == 1 && rest[0] == "instances":
 		out := []*sqladmin.DatabaseInstance{}
 		for key, in := range m.sqlInstances {

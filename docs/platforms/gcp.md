@@ -1,6 +1,6 @@
 # GCP
 
-Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks, snapshots and snapshot schedules, firewall rules, networks, SSL certificates and load balancers, and Cloud SQL instances with their backups.
+Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks, snapshots and snapshot schedules, firewall rules, networks, SSL certificates and load balancers, Cloud SQL instances with their backups, and the Redis instances of Memorystore.
 
 - [Login and permissions](#login-and-permissions)
 - [Projects](#projects)
@@ -15,6 +15,7 @@ Commands under `polyctl gcp`: Cloud DNS, Compute Engine instances, disks, snapsh
 - [SSL certificates](#ssl-certificates)
 - [Load balancers](#load-balancers)
 - [Cloud SQL](#cloud-sql)
+- [Memorystore for Redis](#memorystore-for-redis)
 
 ## Login and permissions
 
@@ -31,7 +32,7 @@ polyctl auth login gcp --profile me --set method=oauth --set client_id=<id> --se
 - `polyctl gcp whoami` checks the credentials and shows the home project, how many projects are enabled, the disabled projects, the account and the login method. It checks them by reading the home project or, when the credentials may not do that, its Cloud DNS zones. `gcp project list` / `gcp project current` show the projects.
 - The Compute Engine API must be enabled in a project whose Compute Engine resources are used. A command that works on one project (a change, or a list or lookup of the project named with `--project`) and meets a disabled API is exit code 3 and names what is missing. A list, lookup or sync over the enabled projects does not fail for it: the project holds nothing there and is skipped with exit code 0 and a note ([Projects in which an API is not enabled](#projects)).
 - A missing permission (`compute.instances.*`, `compute.addresses.*`, `compute.firewalls.*`, `compute.sslCertificates.*`, `compute.targetHttpsProxies.setSslCertificates`, ...) is a real failure, exit code 3, and names what is missing; in a sync over several projects it fails that project alone, as [Projects](#projects) says.
-- The Cloud SQL commands need the Cloud SQL Admin API (`sqladmin.googleapis.com`) enabled in the project of the instances. Every login already covers it (the scope `cloud-platform`): none has to be repeated. A project without the API is treated as the Compute Engine API is: skipped with a note in a list over the projects, exit code 3 for a command on that project alone. See [Cloud SQL](#cloud-sql) for the permissions and for the project the requests are counted against.
+- The Cloud SQL commands need the Cloud SQL Admin API (`sqladmin.googleapis.com`) enabled in the project of the instances, the Redis commands the Memorystore for Redis API (`redis.googleapis.com`). Every login already covers it (the scope `cloud-platform`): none has to be repeated. A project without the API is treated as the Compute Engine API is: skipped with a note in a list over the projects, exit code 3 for a command on that project alone. See [Cloud SQL](#cloud-sql) for the permissions and for the project the requests are counted against.
 
 See [Accounts](../accounts.md) for profiles and all login options.
 
@@ -122,7 +123,7 @@ note: gcp/acme: skipped 2 projects in which an API is not enabled or billing is 
 - Failures of `firewall ensure` and `load-balancer ensure` are also sent to `hooks.on_failure` (`gcp.compute.firewall.ensure.failed`, `gcp.compute.load-balancer.ensure.failed`).
 - Lists across every zone and region (instances, addresses, forwarding rules, certificates, load balancer components) ask the API for partial results. A zone or region the API cannot reach is reported as a failure of `<project>/<zone or region>`: a sync keeps that scope's inventory rows from the previous sync instead of dropping them (when the global scope of a project cannot be reached, the sync of that type fails for the project and keeps all its rows), list commands print a warning naming the scopes, and lookups that must see every scope (subnetworks, URL maps, the proxies using a certificate, `cert deploy` targets) fail with exit code 1.
 - Every command works on the enabled projects of the account, or on the project of `--project`; see [Projects](#projects). Rows and change reports name the project (`project` in JSON, a PROJECT column in tables, `target.project` in reports).
-- Inventory types: `zone`, `dns_record`, `instance`, `load_balancer`, `eip` (static addresses), `certificate`. Firewall rules, networks, subnetworks, disks, snapshots and Cloud SQL instances are always read live.
+- Inventory types: `zone`, `dns_record`, `instance`, `load_balancer`, `eip` (static addresses), `certificate`. Firewall rules, networks, subnetworks, disks, snapshots, Cloud SQL and Redis instances are always read live.
 
 ## Command summary
 
@@ -132,7 +133,7 @@ gcp project list | current
 gcp project enable [<project-id>...] [--dry-run]   # without <project-id>, on a terminal: the list of enabled projects
 gcp project disable <project-id>... [--dry-run]
 
-# every gcp dns, gcp compute and gcp sql command also takes --project <id>
+# every gcp dns, gcp compute, gcp sql and gcp redis command also takes --project <id>
 gcp dns zone list | get <zone>
 gcp dns record list <zone> [<name>] [--type]
 gcp dns record upsert <zone> <name> <type> <value>... [--ttl 300] [--priority <n>]
@@ -203,6 +204,8 @@ gcp sql instance restore <instance> [<new-instance>] (--backup <id|latest> | --p
 gcp sql instance delete <instance> [--yes] [--no-wait] [--timeout 1h]
 gcp sql backup list <instance>
 gcp sql backup create <instance> [--description <text>] [--no-wait] [--timeout 30m]
+
+gcp redis instance list [--region <r>] | get <instance> [--region <r>]
 ```
 
 ## Cloud DNS
@@ -811,3 +814,22 @@ polyctl gcp sql backup create db-1 --description "before release 2.4"
 - `EXPIRES` is the day Cloud SQL deletes the backup. Without one, an automated backup goes when newer ones take its place (`backups kept`), and an on-demand backup stays until it is deleted.
 - JSON and YAML: a list of `{"id", "instance", "profile", "project", "type", "status", "error", "start_time", "end_time", "size_bytes", "location", "expiry_time", "description", "name"}`. `name` is the backup as the project lists it (`projects/<project>/backups/<id>`); it and `expiry_time` are left out when the project's backups cannot be read.
 - `backup create <instance>` takes an on-demand backup now, for one before a release that changes the schema. Cloud SQL keeps an on-demand backup until it is deleted; it does not count among the automated backups kept. The command waits until the backup has ended (`--timeout`, default `30m`) and reports its id and status; a backup that ends `FAILED` is exit code 1 with the reason. `--no-wait` returns once the backup is requested. `--description` is shown in `backup list` (`NOTE`). It asks nothing: it changes no setting and deletes nothing.
+
+## Memorystore for Redis
+
+The managed Redis servers of the enabled projects: the instances of Memorystore for Redis and the clusters of Memorystore for Redis Cluster. They are shown, not changed, and always read live: they are not in the inventory.
+
+```sh
+polyctl gcp redis instance list
+polyctl gcp redis instance get cache-1
+polyctl gcp redis instance list --region asia-east2 -o json
+```
+
+- Only the configuration and the state are shown: polyctl never reads the AUTH string.
+- `instance list` shows the instances and clusters of every enabled project, in every region or in the region of `--region`: `KIND` (`instance` or `cluster`), `VERSION` (instances), `STATE`, `PRIVATE_IP`, `HA` (a replica takes over when the primary fails: the Standard tier, or a cluster whose shards have replicas), `PERSISTENCE` (`RDB every 6h`, `AOF` or `off`) and `MEMORY`. A project in which the Memorystore for Redis API is not enabled is skipped with a note. A region that cannot be read, or the clusters when the login may read instances only, is a warning; the rest is listed.
+- `instance get <instance>` adds the zone, the tier (instances) or the node type and the number of shards (clusters), the port, the address that serves reads from the replicas, the network, the number of replicas, the time of the next snapshot, whether clients log in (`client login`) and whether connections are encrypted (`tls`). For a cluster it also shows the automated backups, with their time and how long they are kept, and the deletion protection; an instance has neither.
+- **Persistence** brings the data back after a failure, and polyctl shows whether it is on. The snapshots (RDB) of an instance are for that recovery only: Memorystore keeps the last one, and nobody can open it or restore it by hand.
+- JSON and YAML: `list` prints a list of `{"name", "profile", "project", "region", "zone", "kind", "version", "tier", "state", "private_ips", "port", "read_ip", "network", "memory_gb", "shards", "replicas", "high_availability", "persistence", "backup", "deletion_protection", "auth_enabled", "tls", "labels", "create_time"}`; `persistence` is `{"enabled", "mode", "every_hours", "next_snapshot_time"}`, and `backup` `{"enabled", "start_time", "retention_days"}`. `backup` and `deletion_protection` are `null` for an instance. `get` prints one such object.
+- **Finding an instance.** `<instance>` is the name of an instance or a cluster. polyctl finds it in every region of every enabled project of every selected account; `--region` pins the region and `--project` the project. One name in several places is a pick on a terminal and exit code 5 otherwise; none is exit code 4, naming where it was searched. Without `<instance>` a terminal lists them.
+- Requests are counted against a project as for [Cloud SQL](#cloud-sql). Memorystore for Valkey is a service of its own with another API (`memorystore.googleapis.com`), and its instances are not listed.
+- IAM: `redis.instances.list` and `redis.clusters.list`, in `roles/redis.viewer`.

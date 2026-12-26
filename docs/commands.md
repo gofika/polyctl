@@ -489,5 +489,5 @@ An empty cell: polyctl has no commands for that resource there.
 | Certificates in the cloud | ACM | load balancer certificates | CAS | | |
 | Disks and snapshots | EBS | Persistent Disk, snapshot schedules | | | |
 | Fixed IP addresses | | static addresses | EIP | | |
-| Databases | RDS | Cloud SQL (view, backups, protection, restore drill) | | | |
+| Databases | RDS | Cloud SQL (view, backups, protection, restore drill), Redis (view) | | | |
 | CDN | CloudFront | | | cache, redirects, SSL mode, R2 domains | |

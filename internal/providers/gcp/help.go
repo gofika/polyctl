@@ -48,6 +48,7 @@ const (
 	docSQLUpdate        = "sql-instance-update"
 	docSQLRestore       = "sql-instance-restore"
 	docSQLDelete        = "sql-instance-delete"
+	docRedis            = "memorystore-for-redis"
 )
 
 // help joins the paragraphs of the help of a command and ends it with the

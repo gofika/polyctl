@@ -1325,7 +1325,7 @@ func TestHelpOfNameLookupsNamesProjectAmbiguity(t *testing.T) {
 		"compute load-balancer get", "compute load-balancer delete", "compute load-balancer ensure", "compute load-balancer cert set",
 		"compute backend-service get", "compute backend-service delete", "compute forwarding-rule get", "compute forwarding-rule delete",
 		"compute health-check get", "compute health-check delete", "compute instance-group get", "compute instance-group delete",
-		"sql instance get", "sql instance update", "sql instance restore", "sql instance delete", "sql backup list", "sql backup create",
+		"sql instance get", "sql instance update", "sql instance restore", "sql instance delete", "sql backup list", "sql backup create", "redis instance get",
 	} {
 		if v, ok := says[path]; !ok || !v {
 			t.Errorf("gcp %s: the help does not say what a name of several projects does (command exists: %v)", path, ok)
