@@ -412,11 +412,14 @@ func (l *locatedSQL) askFlag(rt *app.Runtime, defs *sqlFlagDefs) (string, error)
 		}
 		opts = append(opts, prompt.Option{Label: l.flagLabel(defs, name, set), Value: name})
 	}
-	name, err := rt.Choose(app.Choice{Title: "Database flag of " + l.name() + " to set", Arg: "<name>=<value>", Options: opts, What: "database flag"})
-	if err == nil && slices.Contains(none, name) {
-		return "", app.NothingToDof("Cloud SQL has no flag %s: %s", name, sqlNoFlagWords(name))
+	// One that is no flag says where it is set, and the list comes again.
+	for {
+		name, err := rt.Choose(app.Choice{Title: "Database flag of " + l.name() + " to set", Arg: "<name>=<value>", Options: opts, What: "database flag"})
+		if err != nil || !slices.Contains(none, name) {
+			return name, err
+		}
+		rt.Infof("Cloud SQL has no flag %s: %s", name, sqlNoFlagWords(name))
 	}
-	return name, err
 }
 
 // askFlagValue asks for the value of a flag on a terminal.

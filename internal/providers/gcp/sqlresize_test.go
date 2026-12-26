@@ -291,6 +291,15 @@ func TestSQLInstanceResizeAsks(t *testing.T) {
 	if l := prompttest.Labels(q.Options); q.Title != "New size of db-1 (now 2 vCPUs, 7.5GB)" || !strings.Contains(l, "2 vCPUs, 8GB  Enterprise") || strings.Contains(l, "Enterprise Plus") {
 		t.Errorf("asked %q: %s", q.Title, l)
 	}
+	// The list starts at the next size up, not at the smallest of all.
+	if q.Default != "db-custom-2-8192" {
+		t.Errorf("the list starts at %q", q.Default)
+	}
+	shared, _ := sqlTierOf("db-f1-micro")
+	largest, _ := sqlTierOf("db-custom-96-368640")
+	if a, b := sqlTierNextTo(shared, sqlTiersOffered), sqlTierNextTo(largest, []string{"db-f1-micro", "db-custom-2-8192"}); a != "db-g1-small" || b != "db-custom-2-8192" || sqlTierNextTo(largest, nil) != "" {
+		t.Errorf("next to the smallest = %q, to the largest = %q", a, b)
+	}
 	if !strings.Contains(h.stderr.String(), "Restart Cloud SQL instance db-1 (gcp/lab, project proj, region us-central1) to change it from 2 vCPUs, 7.5GB to 4 vCPUs, 16GB?") {
 		t.Errorf("stderr: %s", h.stderr.String())
 	}

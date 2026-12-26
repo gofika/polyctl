@@ -362,7 +362,7 @@ func (o *sqlCreateOptions) askTier(rt *app.Runtime) (string, error) {
 		t, _ := sqlTierOf(id)
 		return o.edition != "" && t.edition != o.edition || t.edition == sqlEnterprisePlus && !sqlHasPlus(o.version) || sqlTierFault(id, o.version) != ""
 	})
-	return askSQLTier(rt, "vCPUs and memory", "--tier", ids, func(s string) error {
+	return askSQLTier(rt, "vCPUs and memory", "--tier", ids, "", func(s string) error {
 		try := *o
 		try.tier = s
 		return try.parseTier()

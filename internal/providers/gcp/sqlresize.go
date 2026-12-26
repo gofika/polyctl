@@ -45,6 +45,21 @@ func (l *locatedSQL) resizeTiersOffered() []string {
 	})
 }
 
+// sqlTierNextTo is the tier of ids, which are in the order of their sizes,
+// that a list of new sizes starts at: the next larger one than now, or the
+// largest when there is none, not the smallest of them all.
+func sqlTierNextTo(now sqlTier, ids []string) string {
+	for _, id := range ids {
+		if t, _ := sqlTierOf(id); t.cores > now.cores || t.cores == now.cores && t.gb > now.gb {
+			return id
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[len(ids)-1]
+}
+
 // checkSize refuses a <size> that is neither one nor the name of a tier,
 // before anything is looked up.
 func checkSize(s string) error {
@@ -217,7 +232,8 @@ the one it gets.`,
 			}
 			if size == "" {
 				now, _ := sqlTierOf(l.view().Tier)
-				if size, err = askSQLTier(rt, fmt.Sprintf("New size of %s (now %s)", l.name(), now.words()), "<size>", l.resizeTiersOffered(), func(s string) error {
+				offered := l.resizeTiersOffered()
+				if size, err = askSQLTier(rt, fmt.Sprintf("New size of %s (now %s)", l.name(), now.words()), "<size>", offered, sqlTierNextTo(now, offered), func(s string) error {
 					_, err := l.tierFor(ctx, rt, s)
 					return err
 				}); err != nil {

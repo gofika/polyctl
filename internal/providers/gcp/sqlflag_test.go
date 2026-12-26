@@ -489,15 +489,24 @@ func TestSQLFlagAsks(t *testing.T) {
 		}
 	}
 	// What is no flag is in the list of PostgreSQL, and says where it is
-	// set; choosing it changes nothing and is no failure.
-	p := h.interactive(prompttest.Label("db-2"), "statement_timeout")
-	err := h.run("sql", "flag", "set")
-	if exitClass(err) != "nothing" || !strings.Contains(err.Error(), "Cloud SQL has no flag statement_timeout: a user or a database has it instead, set in a SQL client with ALTER ROLE <user> SET statement_timeout = '10min'") {
-		t.Errorf("no flag = %v", err)
+	// set; the list comes again, for the flag that is one.
+	p := h.interactive(prompttest.Label("db-2"), "statement_timeout", "log_statement", "all")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "flag", "set"); err != nil {
+		t.Fatal(err)
 	}
-	if l := prompttest.Labels(p.Asked[1].Options); !strings.Contains(l, "idle_session_timeout  no flag  a user or a database has it") || strings.Index(l, "statement_timeout") > strings.Index(l, "log_statement") {
-		t.Errorf("flags offered: %s", l)
+	p.Done()
+	if !strings.Contains(h.stderr.String(), "Cloud SQL has no flag statement_timeout: a user or a database has it instead, set in a SQL client with ALTER ROLE <user> SET statement_timeout = '10min'") {
+		t.Errorf("no flag: %s", h.stderr.String())
 	}
+	if sent := h.sqlSent(); len(sent) == 0 || !strings.Contains(sent[len(sent)-1], `{"name":"log_statement","value":"all"}`) {
+		t.Errorf("sent %q", sent)
+	}
+	if l := prompttest.Labels(p.Asked[1].Options); !strings.Contains(l, "idle_session_timeout  no flag  a user or a database has it") || strings.Index(l, "statement_timeout") > strings.Index(l, "log_statement") ||
+		p.Asked[2].Title != p.Asked[1].Title {
+		t.Errorf("flags offered: %s, then %q", l, p.Asked[2].Title)
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = nil
 	asked = ask(`{"name":"general_log","value":"off"}`, []string{"set", "db-1", "general_log"}, "off")
 	if l := prompttest.Labels(asked[0].Options); !strings.Contains(l, "On  (current)") {
 		t.Errorf("a switch is asked as %s", l)
