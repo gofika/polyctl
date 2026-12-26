@@ -20,7 +20,8 @@ type managedFake struct {
 	redisClusters  map[string][]*redis.Cluster  // project
 	// noClusters refuses the list of clusters.
 	noClusters bool
-	// sqlUnreachable are regions the list of Cloud SQL instances leaves out.
+	// sqlUnreachable are regions the lists of Cloud SQL instances and of
+	// backups leave out.
 	sqlUnreachable []string
 	// sqlOps are the operations a list gives, oldest first.
 	sqlOps []*sqladmin.Operation
@@ -178,7 +179,11 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 				out = append(out, b)
 			}
 		}
-		writeJSONStatus(w, 200, &sqladmin.ListBackupsResponse{Backups: out})
+		res := &sqladmin.ListBackupsResponse{Backups: out}
+		for _, region := range m.sqlUnreachable {
+			res.Warnings = append(res.Warnings, &sqladmin.ApiWarning{Code: sqlRegionUnreachable, Region: region})
+		}
+		writeJSONStatus(w, 200, res)
 	case r.Method == http.MethodPatch && len(rest) == 2 && rest[0] == "instances":
 		key := project + "/" + rest[1]
 		in := m.sqlInstances[key]

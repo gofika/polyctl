@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"google.golang.org/api/sqladmin/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -160,6 +162,100 @@ func TestSQLRestoreOfADeletedInstanceNeedsABackup(t *testing.T) {
 	if err := h.run("sql", "instance", "restore", "nope", "--backup", "latest", "--yes"); exitClass(err) != "notfound" ||
 		!strings.Contains(err.Error(), "nor a backup that a deleted instance of that name left") {
 		t.Errorf("unknown = %v", err)
+	}
+}
+
+// An instance is deleted, another one takes its name and is deleted too:
+// their backups are told apart when it comes to what is left of each.
+func TestSQLBackupsOfANameDeletedTwice(t *testing.T) {
+	h := leftHarness(t, app.Flags{})
+	h.deleteKeeping()
+	m := h.gce.state()
+	older := *m.sqlBackups["proj"][0]
+	older.Name, older.BackupRun, older.InstanceDeletionTime = "projects/proj/backups/old-1", "", "2025-11-02T10:00:00Z"
+	older.BackupInterval = &sqladmin.Interval{StartTime: "2025-11-01T18:05:00Z", EndTime: "2025-11-01T18:09:00Z"}
+	// The final backup may carry a time a moment later than the others.
+	m.sqlBackups["proj"][3].InstanceDeletionTime = "2026-01-05T00:00:07Z"
+	m.sqlBackups["proj"] = append(m.sqlBackups["proj"], &older)
+
+	if err := h.run("sql", "backup", "list", "db-1"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.stderr.String(); !strings.Contains(out, "note: 2 instances called db-1 were deleted, on 2026-01-05 and 2025-11-02: these are the backups of all of them") {
+		t.Errorf("list: %s", out)
+	}
+	// Four of the other instance are left, none of this one.
+	if err := h.run("sql", "backup", "delete", "db-1", "old-1", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.stderr.String(); strings.Count(out, "gone for good") != 1 ||
+		!strings.Contains(out, "no successful backup of deleted Cloud SQL instance db-1, the one deleted 2025-11-02, is left then: its data is gone for good") {
+		t.Errorf("delete: %s", out)
+	}
+	if err := h.run("sql", "backup", "list", "db-1"); err != nil || strings.Contains(h.stderr.String(), "2 instances") {
+		t.Errorf("one is left = %v: %s", err, h.stderr.String())
+	}
+}
+
+// A region the list of backups leaves out is said, and nothing is chosen
+// from half a list.
+func TestSQLBackupsLeftOfAnUnreachableRegion(t *testing.T) {
+	h := leftHarness(t, app.Flags{})
+	h.deleteKeeping()
+	h.gce.state().sqlUnreachable = []string{"europe-west1"}
+	const warning = "warning: gcp/lab, project proj: could not be read: the backups of europe-west1"
+	if err := h.run("sql", "backup", "list", "--deleted"); err != nil || !strings.Contains(h.stderr.String(), warning) {
+		t.Errorf("list = %v: %s", err, h.stderr.String())
+	}
+	err := h.run("sql", "instance", "restore", "db-1", "db-9", "--backup", "latest", "--yes")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "the backups of deleted Cloud SQL instance db-1 in europe-west1 could not be read") {
+		t.Errorf("latest = %s %v", exitClass(err), err)
+	}
+	if err := h.run("sql", "instance", "restore", "db-1", "db-9", "--backup", "final-1", "--yes"); err != nil {
+		t.Errorf("by id = %v", err)
+	}
+	// Not found is no answer then.
+	err = h.run("sql", "backup", "list", "db-0", "--deleted")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "europe-west1 of gcp/lab, project proj could not be reached") {
+		t.Errorf("another name = %s %v", exitClass(err), err)
+	}
+}
+
+// Without the right to list backups an instance is still restored to a
+// moment, and a refused request is an authorization error, alone or for a
+// single backup of a batch.
+func TestSQLBackupsNotAllowed(t *testing.T) {
+	h := leftHarness(t, app.Flags{})
+	m := h.gce.state()
+	h.sqlOf("db-1").Settings.BackupConfiguration.PointInTimeRecoveryEnabled = true
+	noList := func(r sqlRequest) *fakeErr {
+		if r.method == "GET" && (r.path == "backups" || strings.HasSuffix(r.path, "/backupRuns")) {
+			return &fakeErr{403, "forbidden", "The client is not authorized to make this request."}
+		}
+		return nil
+	}
+	m.refuse = noList
+	if err := h.run("sql", "instance", "restore", "db-1", "db-9", "--point-in-time", "2025-12-31T12:00:00Z", "--yes"); err != nil {
+		t.Errorf("a moment = %v", err)
+	}
+	if err := h.run("sql", "backup", "list", "db-0"); exitClass(err) != "auth" || !strings.Contains(err.Error(), "db-0") {
+		t.Errorf("no instance, no list = %s %v", exitClass(err), err)
+	}
+	m.refuse = func(r sqlRequest) *fakeErr {
+		if r.method == "DELETE" {
+			return &fakeErr{403, "forbidden", "The client is not authorized to make this request."}
+		}
+		return nil
+	}
+	h.gce.addSQLRun("db-1", 1700000000004, sqlBackupOnDemand, sqlBackupSuccessful, "2026-01-01T09:00:00Z")
+	h.gce.addSQLDatabases("db-1", &sqladmin.Database{Name: "shop_old"}, &sqladmin.Database{Name: "shop_test"})
+	for _, args := range [][]string{{"backup", "delete", "db-1", "1700000000002"}, {"backup", "delete", "db-1", "1700000000002", "1700000000004"},
+		{"database", "delete", "db-1", "shop_old"}, {"database", "delete", "db-1", "shop_old", "shop_test"}} {
+		err := h.run(append(append([]string{"sql"}, args...), "--yes")...)
+		// Several items fail as a whole, with the exit code of a batch.
+		if batch := errors.As(err, new(*platform.PartialError)); exitClass(err) != "auth" || batch != (len(args) > 4) {
+			t.Errorf("%q = %s, batch %v: %v", args, exitClass(err), batch, err)
+		}
 	}
 }
 

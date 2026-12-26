@@ -53,35 +53,38 @@ func (v sqlBackupView) is(id string) bool {
 }
 
 // projectSQLBackups lists the backups of the project, or those of the
-// instances called instance.
-func (c *client) projectSQLBackups(ctx context.Context, instance string) ([]*sqladmin.Backup, error) {
-	var out []*sqladmin.Backup
+// instances called instance. unreachable are the regions whose backups the
+// answer leaves out.
+func (c *client) projectSQLBackups(ctx context.Context, instance string) (out []*sqladmin.Backup, unreachable []string, err error) {
 	call := c.sql.Backups.ListBackups("projects/" + c.project)
 	if instance != "" {
 		call = call.Filter("instance:" + instance)
 	}
 	c.asProject(call)
-	err := call.Pages(ctx, func(l *sqladmin.ListBackupsResponse) error {
+	err = call.Pages(ctx, func(l *sqladmin.ListBackupsResponse) error {
 		for _, b := range l.Backups {
 			if b != nil && (instance == "" || b.Instance == instance) {
 				out = append(out, b)
 			}
 		}
+		unreachable = addUnreachable(unreachable, l.Warnings)
 		return nil
 	})
 	if err != nil {
-		return nil, c.sqlErr(err)
+		return nil, nil, c.sqlErr(err)
 	}
-	return out, nil
+	return out, unreachable, nil
 }
 
-// leftBackups are the backups a deleted instance of a project left, newest
-// first.
+// leftBackups are the backups the deleted instances of a project that had
+// one name left, newest first.
 type leftBackups struct {
 	c       *client
 	profile string
 	name    string
 	backups []sqlBackupView
+	// unread are the regions whose backups could not be listed.
+	unread []string
 }
 
 // located is the deleted instance, as far as its newest backup remembers
@@ -98,7 +101,45 @@ func (d leftBackups) located() *locatedSQL {
 }
 
 func (d leftBackups) label() string {
-	return prompt.Cells(d.name, "deleted "+day(d.backups[0].InstanceDeletedAt), output.Count(len(d.backups), "backup", "backups"), "project "+d.c.project, "gcp/"+d.profile)
+	return prompt.Cells(d.name, "deleted "+strings.Join(deletedOn(d.backups), " and "), output.Count(len(d.backups), "backup", "backups"), "project "+d.c.project, "gcp/"+d.profile)
+}
+
+// set is what a command on the backups works with. Instances of one name
+// that were deleted one after the other are told apart by the day only, so
+// it says that there were several.
+func (d leftBackups) set(rt *app.Runtime) *sqlBackupSet {
+	if on := deletedOn(d.backups); len(on) > 1 {
+		rt.Infof("note: %d instances called %s were deleted, on %s: these are the backups of all of them", len(on), d.name, strings.Join(on, " and "))
+	}
+	return &sqlBackupSet{locatedSQL: d.located(), deleted: true, backups: d.backups, unread: d.unread}
+}
+
+// deletions are the times the instances of backups were deleted, one for
+// each instance, "" for one that exists.
+func deletions(backups []sqlBackupView) []string {
+	var at []string
+	for _, b := range backups {
+		if !slices.ContainsFunc(at, func(t string) bool { return sameDeletion(t, b.InstanceDeletedAt) }) {
+			at = append(at, b.InstanceDeletedAt)
+		}
+	}
+	return at
+}
+
+// sameDeletion reports whether two backups with these deletion times are of
+// one instance. The times need not be equal to the second; another instance
+// of the name is not made and deleted within a few minutes.
+func sameDeletion(a, b string) bool {
+	return a == b || a != "" && b != "" && parseAPITime(a).Sub(parseAPITime(b)).Abs() < 5*time.Minute
+}
+
+// deletedOn are the days of deletions.
+func deletedOn(backups []sqlBackupView) []string {
+	on := deletions(backups)
+	for i, at := range on {
+		on[i] = day(at)
+	}
+	return on
 }
 
 // day is the date of a time of the API.
@@ -113,10 +154,15 @@ func day(s string) string {
 // (every one for "") left, in every enabled project of every selected GCP
 // account.
 func leftBackupsNamed(ctx context.Context, rt *app.Runtime, name string) ([]leftBackups, []string, error) {
+	var out unreached
 	hits, searched, missed, err := walkScopes(ctx, rt, "Cloud SQL backups", func(ctx context.Context, c *client, sc scope) ([]leftBackups, error) {
-		list, err := c.projectSQLBackups(ctx, name)
+		list, unread, err := c.projectSQLBackups(ctx, name)
 		if err != nil {
 			return nil, err
+		}
+		if len(unread) > 0 {
+			warnUnread(rt, sc, []string{"the backups of " + strings.Join(unread, ", ")})
+			out.keep(sc, unread)
 		}
 		var found []leftBackups
 		for _, b := range list {
@@ -127,7 +173,7 @@ func leftBackupsNamed(ctx context.Context, rt *app.Runtime, name string) ([]left
 			v.Profile, v.Project = sc.profile, c.project
 			i := slices.IndexFunc(found, func(d leftBackups) bool { return d.name == b.Instance })
 			if i < 0 {
-				found = append(found, leftBackups{c: c, profile: sc.profile, name: b.Instance})
+				found = append(found, leftBackups{c: c, profile: sc.profile, name: b.Instance, unread: unread})
 				i = len(found) - 1
 			}
 			found[i].backups = append(found[i].backups, v)
@@ -139,6 +185,9 @@ func leftBackupsNamed(ctx context.Context, rt *app.Runtime, name string) ([]left
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if missed == nil {
+		missed = out.err()
 	}
 	if len(hits) == 0 && missed != nil {
 		return nil, nil, platform.Unanswered(fmt.Errorf("cannot list every backup of a deleted Cloud SQL instance: %w", missed))
@@ -156,6 +205,8 @@ type sqlBackupSet struct {
 	// deleted says the instance is gone and left these backups.
 	deleted bool
 	backups []sqlBackupView
+	// unread are the regions whose backups could not be listed.
+	unread []string
 }
 
 // title names the instance in sentences: "Cloud SQL instance db-1",
@@ -185,17 +236,18 @@ func (s *sqlBackupSet) find(id string) (*sqlBackupView, error) {
 // sqlBackupsArg finds the instance of a command that works on backups, and
 // reads them: <instance>, which may be a deleted one that left backups
 // (only such a one with deleted), or, without it on a terminal, a pick
-// among both.
-func sqlBackupsArg(ctx context.Context, rt *app.Runtime, args []string, deleted bool) (*sqlBackupSet, error) {
+// among both. Without list the backups of an instance that exists are not
+// read: a restore to a moment needs none, nor the right to list them.
+func sqlBackupsArg(ctx context.Context, rt *app.Runtime, args []string, deleted, list bool) (*sqlBackupSet, error) {
 	if len(args) == 0 {
-		return pickSQLBackups(ctx, rt, deleted)
+		return pickSQLBackups(ctx, rt, deleted, list)
 	}
 	name := strings.TrimSpace(args[0])
 	var gone error
 	if !deleted {
 		l, err := locateSQL(ctx, rt, name)
 		if err == nil {
-			return l.withBackups(ctx, rt)
+			return l.withBackups(ctx, rt, list)
 		}
 		if !errors.Is(err, platform.ErrNotFound) || errors.Is(err, platform.ErrUnanswered) {
 			return nil, err
@@ -208,7 +260,7 @@ func sqlBackupsArg(ctx context.Context, rt *app.Runtime, args []string, deleted 
 	if err != nil && gone != nil {
 		// The instance is not there, and whether it left backups cannot be
 		// read: the first is the answer, the second goes with it.
-		return nil, platform.Unanswered(fmt.Errorf("%w; %v", gone, err))
+		return nil, platform.Unanswered(fmt.Errorf("%w; %w", gone, err))
 	}
 	if err != nil {
 		return nil, err
@@ -232,10 +284,13 @@ func sqlBackupsArg(ctx context.Context, rt *app.Runtime, args []string, deleted 
 	if gone != nil {
 		rt.Infof("note: Cloud SQL instance %s is deleted; these are the backups it left", name)
 	}
-	return &sqlBackupSet{locatedSQL: d.located(), deleted: true, backups: d.backups}, nil
+	return d.set(rt), nil
 }
 
-func (l *locatedSQL) withBackups(ctx context.Context, rt *app.Runtime) (*sqlBackupSet, error) {
+func (l *locatedSQL) withBackups(ctx context.Context, rt *app.Runtime, list bool) (*sqlBackupSet, error) {
+	if !list {
+		return &sqlBackupSet{locatedSQL: l}, nil
+	}
 	backups, err := l.c.sqlBackups(ctx, rt, l.profile, l.name())
 	if err != nil {
 		return nil, err
@@ -246,7 +301,7 @@ func (l *locatedSQL) withBackups(ctx context.Context, rt *app.Runtime) (*sqlBack
 
 // pickSQLBackups asks for the instance on a terminal: those that exist,
 // then the deleted ones that left backups (the latter only with deleted).
-func pickSQLBackups(ctx context.Context, rt *app.Runtime, deleted bool) (*sqlBackupSet, error) {
+func pickSQLBackups(ctx context.Context, rt *app.Runtime, deleted, list bool) (*sqlBackupSet, error) {
 	if !rt.Interactive() {
 		return nil, app.UsageErrf("<instance> is required")
 	}
@@ -285,9 +340,9 @@ func pickSQLBackups(ctx context.Context, rt *app.Runtime, deleted bool) (*sqlBac
 		return nil, err
 	}
 	if e.left != nil {
-		return &sqlBackupSet{locatedSQL: e.left.located(), deleted: true, backups: e.left.backups}, nil
+		return e.left.set(rt), nil
 	}
-	return e.live.withBackups(ctx, rt)
+	return e.live.withBackups(ctx, rt, list)
 }
 
 // ------------------------------------------------------------ list
@@ -335,7 +390,7 @@ enabled project; with <instance>, those of one of them.`,
 				title := output.CountOrNo(len(rows), "backup", "backups", "backups") + " of deleted Cloud SQL instances"
 				return rt.RenderTitled(title, rows, func() output.Grid { return sqlBackupGrid(rows, true) })
 			}
-			s, err := sqlBackupsArg(ctx, rt, args, deleted)
+			s, err := sqlBackupsArg(ctx, rt, args, deleted, true)
 			if err != nil {
 				return err
 			}
@@ -399,7 +454,7 @@ func sqlBackupDeleteCmd(rt *app.Runtime) *cobra.Command {
 		Args: app.MinArgsOrInteractive(rt, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			s, err := sqlBackupsArg(ctx, rt, args[:min(len(args), 1)], deleted)
+			s, err := sqlBackupsArg(ctx, rt, args[:min(len(args), 1)], deleted, true)
 			if err != nil {
 				return err
 			}
@@ -447,7 +502,8 @@ func (s *sqlBackupSet) deletable(b sqlBackupView) bool {
 
 // runSQLBackupDelete shows the backups, confirms and deletes them.
 func runSQLBackupDelete(ctx context.Context, rt *app.Runtime, s *sqlBackupSet, picked []sqlBackupView) error {
-	plan := platform.Plan{ContinueOnError: true}
+	// Several fail as a whole; the error of a single one is the answer.
+	plan := platform.Plan{ContinueOnError: len(picked) > 1}
 	for _, b := range picked {
 		desc := fmt.Sprintf("%s, %s, %s", b.Type, b.StartTime, b.Status)
 		if b.Description != "" {
@@ -457,15 +513,24 @@ func runSQLBackupDelete(ctx context.Context, rt *app.Runtime, s *sqlBackupSet, p
 		plan.Add(platform.Step{Resource: "sql-backup/" + s.name() + "/" + b.ID, Action: platform.Deleted, ID: b.ID, Desc: desc,
 			Apply: func(ctx context.Context) (platform.Change, error) { return platform.Change{}, s.deleteBackup(ctx, b) }})
 	}
-	// What the instance can still come back from.
-	left := slices.DeleteFunc(slices.Clone(s.backups), func(b sqlBackupView) bool {
-		return b.Status != sqlBackupSuccessful || slices.ContainsFunc(picked, func(p sqlBackupView) bool { return p.ID == b.ID })
-	})
-	switch {
-	case len(left) == 0 && s.deleted:
-		rt.Infof("warning: no successful backup of %s is left then: its data is gone for good", s.title())
-	case len(left) == 0:
-		rt.Infof("warning: no successful backup of %s is left then", s.title())
+	// What each instance can still come back from.
+	of := deletions(s.backups)
+	for _, at := range of {
+		ofIt := func(b sqlBackupView) bool { return sameDeletion(at, b.InstanceDeletedAt) }
+		if !slices.ContainsFunc(picked, ofIt) || slices.ContainsFunc(s.backups, func(b sqlBackupView) bool {
+			return ofIt(b) && b.Status == sqlBackupSuccessful && !slices.ContainsFunc(picked, func(p sqlBackupView) bool { return p.ID == b.ID })
+		}) {
+			continue
+		}
+		which := s.title()
+		if len(of) > 1 {
+			which += ", the one deleted " + day(at) + ","
+		}
+		if s.deleted {
+			rt.Infof("warning: no successful backup of %s is left then: its data is gone for good", which)
+		} else {
+			rt.Infof("warning: no successful backup of %s is left then", which)
+		}
 	}
 	what := "backup " + picked[0].ID
 	if len(picked) > 1 {

@@ -314,7 +314,8 @@ smaller: "sql disk shrink" does.`,
 // back from, confirms and deletes them one after the other: Cloud SQL runs
 // one operation of an instance at a time.
 func runSQLDatabaseDelete(ctx context.Context, rt *app.Runtime, l *locatedSQL, dbs []sqlDatabaseView) error {
-	plan := platform.Plan{ContinueOnError: true}
+	// Several fail as a whole; the error of a single one is the answer.
+	plan := platform.Plan{ContinueOnError: len(dbs) > 1}
 	names := make([]string, 0, len(dbs))
 	for _, d := range dbs {
 		names = append(names, d.Name)

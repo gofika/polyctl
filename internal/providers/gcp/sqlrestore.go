@@ -146,6 +146,8 @@ func sqlRestoreSource(rt *app.Runtime, s *sqlBackupSet, backup, moment string) (
 		return sqlSource{backup: b}, nil
 	}
 	switch {
+	case backup == sqlLatest && len(s.unread) > 0:
+		return sqlSource{}, fmt.Errorf("the backups of %s in %s could not be read, so which one is the newest is not known: pass the id of a backup, or try again later", s.title(), strings.Join(s.unread, ", "))
 	case backup == sqlLatest:
 		b := newestBackup(s.backups, sqlBackupSuccessful)
 		if b == nil {
@@ -251,7 +253,7 @@ Scripts pass --backup or --point-in-time (exit code 2 without one), and
 			if backup == "" && moment == "" && !rt.Interactive() {
 				return app.UsageErrf("what to restore is required: pass --backup <id|latest> or --point-in-time <time>")
 			}
-			s, err := sqlBackupsArg(ctx, rt, args[:min(len(args), 1)], deleted)
+			s, err := sqlBackupsArg(ctx, rt, args[:min(len(args), 1)], deleted, moment == "")
 			if err != nil {
 				return err
 			}

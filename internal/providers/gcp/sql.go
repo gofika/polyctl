@@ -249,17 +249,23 @@ func (c *client) listSQLInstances(ctx context.Context) (out []*sqladmin.Database
 	c.asProject(call)
 	err = call.Pages(ctx, func(l *sqladmin.InstancesListResponse) error {
 		out = append(out, l.Items...)
-		for _, w := range l.Warnings {
-			if w != nil && w.Code == sqlRegionUnreachable && !slices.Contains(unreachable, w.Region) {
-				unreachable = append(unreachable, w.Region)
-			}
-		}
+		unreachable = addUnreachable(unreachable, l.Warnings)
 		return nil
 	})
 	if err != nil {
 		return nil, nil, c.sqlErr(err)
 	}
 	return out, unreachable, nil
+}
+
+// addUnreachable adds the regions the warnings of a list say it leaves out.
+func addUnreachable(regions []string, warnings []*sqladmin.ApiWarning) []string {
+	for _, w := range warnings {
+		if w != nil && w.Code == sqlRegionUnreachable && !slices.Contains(regions, w.Region) {
+			regions = append(regions, w.Region)
+		}
+	}
+	return regions
 }
 
 // sqlInstance reads a Cloud SQL instance of the project.
@@ -297,9 +303,12 @@ func (c *client) sqlBackups(ctx context.Context, rt *app.Runtime, profile, insta
 	if err != nil {
 		return nil, err
 	}
-	list, err := c.projectSQLBackups(ctx, instance)
-	if err != nil {
+	list, unread, err := c.projectSQLBackups(ctx, instance)
+	switch {
+	case err != nil:
 		rt.Verbosef("note: the names and expiry days of the backups of %s could not be read: %v", instance, err)
+	case len(unread) > 0:
+		rt.Verbosef("note: the names and expiry days of the backups of %s in %s could not be read", instance, strings.Join(unread, ", "))
 	}
 	named := map[string]*sqladmin.Backup{}
 	for _, b := range list {
