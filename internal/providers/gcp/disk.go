@@ -200,21 +200,26 @@ func (c *client) disksOfScopes(ctx context.Context, prefix string) ([]*compute.D
 }
 
 // instancesByPath reads the instances of the project in every zone, keyed
-// by the resource path of their self link (see attachmentsOf).
-func (c *client) instancesByPath(ctx context.Context) (map[string]*compute.Instance, error) {
+// by the resource path of their self link (see attachmentsOf); unreachable
+// names the zones that could not be read.
+func (c *client) instancesByPath(ctx context.Context) (map[string]*compute.Instance, []string, error) {
 	out := map[string]*compute.Instance{}
-	_, err := aggregatedPages(ctx, c.compute.Instances.AggregatedList(c.project), func(l *compute.InstanceAggregatedList) (string, []string) {
-		for _, scoped := range l.Items {
+	unreachable, err := aggregatedPages(ctx, c.compute.Instances.AggregatedList(c.project), func(l *compute.InstanceAggregatedList) (string, []string) {
+		u := l.Unreachables
+		for scope, scoped := range l.Items {
+			if scoped.Warning != nil {
+				u = append(u, warnedUnreachable(scope, scoped.Warning.Code)...)
+			}
 			for _, in := range scoped.Instances {
 				out[resourceKey(in.SelfLink)] = in
 			}
 		}
-		return l.NextPageToken, nil
+		return l.NextPageToken, u
 	})
 	if err != nil {
-		return nil, computeErr(err)
+		return nil, nil, computeErr(err)
 	}
-	return out, nil
+	return out, unreachable, nil
 }
 
 // attachedInstances reads the instances a disk is attached to, keyed as
@@ -395,6 +400,20 @@ func holderNames(held []diskHolder) string {
 	return nameWords("instance", names)
 }
 
+// still reads the instance again, right before a change is sent to it: the
+// API names an attachment by its device name, which may stand for another
+// disk by now.
+func (h diskHolder) still(ctx context.Context, d *compute.Disk) error {
+	in, err := h.c.getInstance(ctx, h.zone, h.instance)
+	if err != nil {
+		return err
+	}
+	if ad := attachedAs(in, d.SelfLink); ad == nil || ad.DeviceName != h.ad.DeviceName {
+		return fmt.Errorf("the disks of the instance have changed since you were asked, and nothing was sent to it: run the command again")
+	}
+	return nil
+}
+
 // ------------------------------------------------------------ lookup
 
 // locatedDisk is a disk found for a command, with the client of the
@@ -466,6 +485,7 @@ func diskLabel(l locatedDisk) string {
 // several scopes, one that cannot be read is a warning; when none of the
 // others holds the disk, the lookup cannot tell where it is (misses).
 func disksNamed(ctx context.Context, rt *app.Runtime, name, zone string, keep func(*compute.Disk) bool) ([]locatedDisk, []string, error) {
+	var gaps unreached
 	hits, searched, missed, err := walkScopes(ctx, rt, "disks", func(ctx context.Context, c *client, sc scope) ([]locatedDisk, error) {
 		var disks []*compute.Disk
 		if name != "" && zone != "" {
@@ -483,9 +503,7 @@ func disksNamed(ctx context.Context, rt *app.Runtime, name, zone string, keep fu
 			if disks, unreachable, err = c.listDisks(ctx, zone); err != nil {
 				return nil, err
 			}
-			if len(unreachable) > 0 {
-				rt.Infof("warning: %s: unreachable zones: %s", sc, strings.Join(unreachable, ", "))
-			}
+			gaps.add(rt, sc, unreachable)
 		}
 		var out []locatedDisk
 		for _, d := range disks {
@@ -511,6 +529,9 @@ func disksNamed(ctx context.Context, rt *app.Runtime, name, zone string, keep fu
 		}
 		return a.disk.Name < b.disk.Name
 	})
+	if missed == nil {
+		missed = gaps.err()
+	}
 	if len(hits) == 0 && missed != nil {
 		if name == "" {
 			return nil, nil, fmt.Errorf("cannot list every disk: %w", missed)

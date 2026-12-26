@@ -27,6 +27,21 @@ func (h *gcpHarness) answer(answers ...any) *prompttest.Picker {
 	return p
 }
 
+// meanwhile answers yes to the next question of a terminal, after change has
+// run: what someone else does while the question is open.
+type meanwhile struct {
+	change func()
+	yes    *strings.Reader
+}
+
+func (m *meanwhile) Read(p []byte) (int, error) {
+	if m.yes == nil {
+		m.change()
+		m.yes = strings.NewReader("y\n")
+	}
+	return m.yes.Read(p)
+}
+
 // nonInteractive switches the harness to the non-interactive flow.
 func (h *gcpHarness) nonInteractive() {
 	h.rt.Picker = nil

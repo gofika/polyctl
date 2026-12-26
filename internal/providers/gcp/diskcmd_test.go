@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"google.golang.org/api/compute/v1"
 
 	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt/prompttest"
 )
 
@@ -331,6 +333,39 @@ func TestDiskUpdate(t *testing.T) {
 	}
 	if !strings.Contains(h.stderr.String(), "attached to app-prod as data disk, device data, deleted with the instance") {
 		t.Errorf("stderr = %s", h.stderr.String())
+	}
+}
+
+// The API takes the device name of an attachment. When that stands for
+// another disk by the time the question is answered, nothing is sent.
+func TestDiskUpdateReplacedMeanwhile(t *testing.T) {
+	h := diskHarness(t, app.Flags{})
+	h.interactive()
+	h.rt.Stdin = &meanwhile{change: func() {
+		in := h.gce.instance("us-central1-a", "app-prod")
+		h.gce.mu.Lock()
+		defer h.gce.mu.Unlock()
+		attachedAs(in, apiBase+"projects/proj/zones/us-central1-a/disks/app-prod-disk").Source = apiBase + "projects/proj/zones/us-central1-a/disks/spare"
+	}}
+	err := h.run("compute", "disk", "update", "app-prod-disk", "--auto-delete")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "the disks of the instance have changed since you were asked") {
+		t.Errorf("err = %v", err)
+	}
+	if w := h.gce.writes(); len(w) != 0 {
+		t.Errorf("writes = %v", w)
+	}
+}
+
+// A zone that could not be read may hold the disk: that is no "there is
+// none", which a query would answer with exit code 0.
+func TestDiskGetUnreachable(t *testing.T) {
+	h := diskHarness(t, app.Flags{})
+	h.gce.unreachable = "zones/europe-west1-b"
+	if err := h.run("compute", "disk", "get", "nope"); !errors.Is(err, platform.ErrUnanswered) || !strings.Contains(err.Error(), "zones/europe-west1-b of gcp/lab, project proj could not be reached") {
+		t.Errorf("a disk not found = %v", err)
+	}
+	if err := h.run("compute", "disk", "get", "app-prod-disk"); err != nil {
+		t.Errorf("a disk found = %v", err)
 	}
 }
 

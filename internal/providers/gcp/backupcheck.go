@@ -356,7 +356,7 @@ func (c *client) checkBackups(ctx context.Context, now time.Time, maxAge time.Du
 		for _, s := range policies {
 			by.schedules[resourceKey(s.SelfLink)] = specOf(s)
 		}
-		if by.instances, err = c.instancesByPath(ctx); err != nil {
+		if by.instances, _, err = c.instancesByPath(ctx); err != nil {
 			missed("instances", err)
 		}
 		for _, d := range disks {

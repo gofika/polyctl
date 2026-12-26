@@ -73,7 +73,12 @@ when each disk was last backed up, regional disks included.`,
 				own := projectDisks{project: pc.project, unreachable: unreachable}
 				instances := map[string]*compute.Instance{}
 				if slices.ContainsFunc(disks, func(d *compute.Disk) bool { return len(d.Users) > 0 }) {
-					if instances, err = pc.instancesByPath(ctx); err != nil {
+					var unread []string
+					instances, unread, err = pc.instancesByPath(ctx)
+					for _, s := range unread {
+						own.unreachable = append(own.unreachable, "the instances of "+s)
+					}
+					if err != nil {
 						// The users are still named; how they hold the disk
 						// is left out.
 						own.unreachable = append(own.unreachable, "instances ("+err.Error()+")")
@@ -590,7 +595,11 @@ sets it when it attaches the disk.`,
 				return platform.Declinedf("disk %s was not changed", l.name())
 			}
 			for _, h := range todo {
-				if err := h.c.setDiskAutoDelete(ctx, h.zone, h.instance, h.ad.DeviceName, autoDelete); err != nil {
+				err := h.still(ctx, l.disk)
+				if err == nil {
+					err = h.c.setDiskAutoDelete(ctx, h.zone, h.instance, h.ad.DeviceName, autoDelete)
+				}
+				if err != nil {
 					return fmt.Errorf("auto-delete of disk %s on instance %s: %w", l.name(), h.instance, err)
 				}
 			}

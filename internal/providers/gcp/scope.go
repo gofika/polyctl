@@ -325,7 +325,15 @@ func (u *unreached) add(rt *app.Runtime, sc scope, unreachable []string) {
 		return
 	}
 	rt.Infof("warning: %s: unreachable scopes: %s", sc, strings.Join(unreachable, ", "))
-	*u = append(*u, strings.Join(unreachable, ", ")+" of "+sc.String())
+	u.keep(sc, unreachable)
+}
+
+// keep keeps the scopes of sc that unread names, for a caller that warns
+// of them itself.
+func (u *unreached) keep(sc scope, unread []string) {
+	if len(unread) > 0 {
+		*u = append(*u, strings.Join(unread, ", ")+" of "+sc.String())
+	}
 }
 
 // err is why a lookup that found nothing cannot tell where to look, nil
