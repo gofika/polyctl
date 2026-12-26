@@ -740,7 +740,7 @@ func TestSQLInstanceRestoreBackup(t *testing.T) {
 	// Cloud SQL carries neither the database flags nor the backup settings
 	// over to an instance made from a backup.
 	for _, want := range []string{"Cloud SQL instance db-1 is not touched", "billed like it until it is deleted", "private ip 10.0.0.50",
-		"its backup settings are the defaults of Cloud SQL", "the database flags of db-1 are not set on it: max_connections, slow_query_log",
+		"its backup settings are the defaults of Cloud SQL", "the database flags of db-1 are not set on it; once it is there: polyctl gcp sql flag set db-1-drill max_connections=500 slow_query_log=on",
 		"polyctl gcp sql instance delete db-1-drill"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, h.stderr.String())

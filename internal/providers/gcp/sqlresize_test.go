@@ -88,7 +88,7 @@ func TestSQLInstanceResize(t *testing.T) {
 	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-3/tier would_update db-custom-2-7680 (2 vCPUs, 7.5GB) -> db-custom-4-16384 (4 vCPUs, 16GB)"}) || len(h.sqlSent()) != 0 {
 		t.Errorf("dry run = %q, sent %q", got, h.sqlSent())
 	}
-	for _, want := range []string{warned, "note: these flags were set by hand and keep their values with the new memory: max_connections=500\n"} {
+	for _, want := range []string{warned, "note: these database flags were set by hand and keep their values with the new memory: max_connections=500 (`polyctl gcp sql flag set db-3 <name>=<value>`"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("dry run lacks %q:\n%s", want, h.stderr.String())
 		}

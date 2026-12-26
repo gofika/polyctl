@@ -211,6 +211,9 @@ gcp sql database create <instance> <database> [--charset <name>] [--collation <n
 gcp sql database delete <instance> <database>... [--yes]
 gcp sql user create <instance> <user> [--host <host>] (--password-file <path> | --password-stdin | --password-env <VAR>) [--yes]
 gcp sql user set-password <instance> <user> [--host <host>] (--password-file <path> | --password-stdin | --password-env <VAR>) [--yes]
+gcp sql flag list <instance> [<text>] [--all]
+gcp sql flag set <instance> <name>=<value>... [--yes] [--no-wait] [--timeout 30m]   # restarts the instance for some flags
+gcp sql flag remove <instance> <name>... [--yes] [--no-wait] [--timeout 30m]
 gcp sql disk get <instance>
 gcp sql disk shrink <instance> [<GB>] [--yes] [--no-wait] [--timeout 6h]   # the instance is down meanwhile
 gcp sql operation list <instance> [--limit 20]
@@ -776,12 +779,13 @@ polyctl gcp sql instance list --project acme-prod -o json
   - `point-in-time recovery`: on or off, and the days of logs kept: the instance can be restored to any moment within them;
   - `high availability`: a standby in a second zone, or one zone;
   - `deletion protection`: on or off;
-  - `backups after deletion`: whether the backups are kept or deleted once the instance is deleted, and `final backup`: whether one is taken as the instance is deleted, and for how long it is kept.
+  - `backups after deletion`: whether the backups are kept or deleted once the instance is deleted, and `final backup`: whether one is taken as the instance is deleted, and for how long it is kept;
+  - `database flags`: the [flags of the database server](#sql-flag) that are set.
 - **Enhanced backups** are taken by the Backup and DR Service, by a backup plan, and kept in a backup vault. polyctl shows that an instance has them, and neither reads nor changes them: `backup list` and `instance restore` have the backups Cloud SQL keeps itself, and say so in a note.
-- JSON and YAML: `list` prints a list of `{"name", "profile", "project", "region", "zone", "secondary_zone", "database_version", "edition", "tier", "state", "stopped", "replica", "primary", "replicas", "private_ips", "public_ips", "high_availability", "disk_size_gb", "disk_type", "disk_auto_resize", "disk_auto_resize_limit_gb", "deletion_protection", "backup", "labels", "create_time"}`; `backup` is `{"enabled", "enhanced", "start_time", "retained_backups", "location", "point_in_time_recovery", "log_retention_days", "retained_after_delete", "final_backup", "final_backup_retention_days"}`. `state` is that of the API, `RUNNABLE` for a stopped instance too: `stopped` tells. `disk_auto_resize_limit_gb` is `0` without a limit. `get` prints one such object.
+- JSON and YAML: `list` prints a list of `{"name", "profile", "project", "region", "zone", "secondary_zone", "database_version", "edition", "tier", "state", "stopped", "replica", "primary", "replicas", "private_ips", "public_ips", "high_availability", "disk_size_gb", "disk_type", "disk_auto_resize", "disk_auto_resize_limit_gb", "deletion_protection", "backup", "database_flags", "labels", "create_time"}`; `database_flags` is an object of names and values, `backup` is `{"enabled", "enhanced", "start_time", "retained_backups", "location", "point_in_time_recovery", "log_retention_days", "retained_after_delete", "final_backup", "final_backup_retention_days"}`. `state` is that of the API, `RUNNABLE` for a stopped instance too: `stopped` tells. `disk_auto_resize_limit_gb` is `0` without a limit. `get` prints one such object.
 - **Finding an instance.** `<instance>` is the name. polyctl finds it in every enabled project of every selected account; `--project` pins the project. One name in several projects is a pick on a terminal and exit code 5 otherwise; none is exit code 4 (0 for `instance get` and `backup list`), naming where it was searched. Without `<instance>` a terminal lists the instances.
 - **The project requests are counted against.** The Cloud SQL Admin API counts every request against a project. With the login of a person (`oauth`, or `adc` of a user account) polyctl names the project the request is about, which takes the role Service Usage Consumer (`serviceusage.services.use`) there; Owner and Editor hold it. A service account's requests are counted against the project of the service account, which needs the API enabled as well: with it off there, polyctl cannot tell what any project holds, and the commands fail with exit code 3 instead of skipping projects.
-- IAM: `cloudsql.instances.list`, `cloudsql.instances.get`, `cloudsql.databases.list` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`, `resize`, `stop`, `start`), `cloudsql.databases.create`, `cloudsql.instances.getDiskShrinkConfig` and `cloudsql.instances.performDiskShrink` (`disk get`, `disk shrink`) and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`; `cloudsql.databases.delete`, `cloudsql.backupRuns.delete` (`backup delete`), `cloudsql.users.list`, `cloudsql.users.create` and `cloudsql.users.update` (`user create`, `user set-password`), `cloudsql.instances.restoreBackup`, `cloudsql.instances.clone`, `cloudsql.instances.create` (`instance create`, `instance restore`) and `cloudsql.instances.delete` (`instance delete`), in `roles/cloudsql.admin`.
+- IAM: `cloudsql.instances.list`, `cloudsql.instances.get`, `cloudsql.databases.list` and `cloudsql.backupRuns.list`, all in `roles/cloudsql.viewer`; `cloudsql.instances.update` (`instance update`, `resize`, `stop`, `start`, `flag set`, `flag remove`), `cloudsql.databases.create`, `cloudsql.instances.getDiskShrinkConfig` and `cloudsql.instances.performDiskShrink` (`disk get`, `disk shrink`) and `cloudsql.backupRuns.create` (`backup create`), in `roles/cloudsql.editor`; `cloudsql.databases.delete`, `cloudsql.backupRuns.delete` (`backup delete`), `cloudsql.users.list`, `cloudsql.users.create` and `cloudsql.users.update` (`user create`, `user set-password`), `cloudsql.instances.restoreBackup`, `cloudsql.instances.clone`, `cloudsql.instances.create` (`instance create`, `instance restore`) and `cloudsql.instances.delete` (`instance delete`), in `roles/cloudsql.admin`.
 
 ### sql instance create
 
@@ -852,7 +856,7 @@ polyctl gcp sql instance resize db-1 4H16G --yes --no-wait
   - a primary of the Enterprise Plus edition with PostgreSQL, or with MySQL and point-in-time recovery on: less than a second as a rule, longer when it is made smaller twice within three hours.
 - **The size.** `<size>` is `4H16G` for 4 vCPUs and 16GB, or the exact name of a tier. A size keeps the kind of machine the instance has: `db-custom-<vCPUs>-<MB>`, the N4 machines, or a family of Enterprise Plus. When that family has no such size, another one with the same type of disk is taken. A size there is not is exit code 2 and says which there are ([`sql instance create`](#sql-instance-create) has the rules). On a terminal, without `<size>`, the sizes are listed.
 - The instance keeps its edition and the type of its disk: a tier of the other edition, or one for another type of disk, is exit code 2. Cloud SQL cannot change the type of a disk.
-- **What goes with the memory.** Unless you set them, Cloud SQL works out flags of the database server such as `max_connections` and `innodb_buffer_pool_size` from the memory. Those set by hand keep their values, which may not suit the new size: the command names them. With PostgreSQL a new size of the primary can restart its read replicas too, which take its `max_connections` over; the command says so.
+- **What goes with the memory.** Unless you set them, Cloud SQL works out flags of the database server such as `max_connections` and `innodb_buffer_pool_size` from the memory. Those set by hand keep their values, which may not suit the new size: the command names them, and [`sql flag set`](#sql-flag) changes them. With PostgreSQL a new size of the primary can restart its read replicas too, which take its `max_connections` over; the command says so.
 - **Read replicas** have sizes of their own. The command names each one of a primary, with the command that gives it the same size.
 - It asks for confirmation (`--yes` in scripts) and waits until Cloud SQL has applied the change (`--timeout`, default `30m`; `--no-wait` returns once it is requested, and [`sql operation list`](#sql-operation) shows how it goes). Cloud SQL can refuse the change of a stopped instance: the command then names `sql instance start`.
 
@@ -884,7 +888,7 @@ polyctl gcp sql instance delete db-1-drill
 - `instance restore <instance> [<new-instance>]` always makes a new instance. The instance the data comes from is not touched, and no instance is ever overwritten: a `<new-instance>` that exists in the project, the source included, is exit code 2 before anything is sent. The name is looked up again right before the request, after the question.
 - **What to restore.** `--backup <id>` takes a backup of [`backup list`](#backups); `--backup latest` the newest `SUCCESSFUL` one, for a drill that runs on a schedule. `--point-in-time <time>` takes a moment within the logs kept, as RFC 3339 (`2026-01-02T03:04:05Z`, or with an offset such as `+09:00`); the instance needs point-in-time recovery (exit code 2 without it). A backup that did not succeed is exit code 1, one that does not exist exit code 4. One of the two flags is required in scripts; a terminal lists the successful backups, newest first, and offers a moment when the instance can recover to one.
 - **A deleted instance** comes back from a [backup it left](#backups), under any free name, its old one included: `instance restore db-0 db-0 --backup latest`. Its logs went with it, so that `--point-in-time` is exit code 2. When the name has an instance again, `--deleted` means the deleted one.
-- **The new instance** gets the settings of the instance (tier, region, network), a private address of its own, and the databases and users. Made from a backup, it has neither the database flags of the instance nor its backup settings: Cloud SQL sets both to its defaults, and the command names the flags that are missing. Made from a moment it is a clone, which has the flags. Without `<new-instance>` it is named `<instance>-restore-<yyyymmdd>-<hhmm>` (UTC). It is billed like the instance until it is deleted.
+- **The new instance** gets the settings of the instance (tier, region, network), a private address of its own, and the databases and users. Made from a backup, it has neither the database flags of the instance nor its backup settings: Cloud SQL sets both to its defaults, and the command prints the `sql flag set` that sets the flags on it. Made from a moment it is a clone, which has the flags. Without `<new-instance>` it is named `<instance>-restore-<yyyymmdd>-<hhmm>` (UTC). It is billed like the instance until it is deleted.
 - The command says what it makes and from what, asks for confirmation (`--yes` in scripts), and waits until the instance is there (`--timeout`, default `1h`; `--no-wait` returns once the restore is requested). It then prints the state and the private address of the new instance, and the command that deletes it. `--dry-run` prints the row as `would_create` and creates nothing.
 - A backup is restored with `instances.restoreBackup` into a new instance (the backup by its name in the project and empty instance settings); a moment with `instances.clone`.
 
@@ -924,6 +928,41 @@ polyctl gcp sql user set-password db-2 postgres
 - **MySQL** has a user for each host it may connect from: `--host` takes an address, a pattern such as `10.0.0.%`, or `%` for anywhere, which `create` takes when it is left out. `set-password` takes the only host the user has; for several it is a pick on a terminal and exit code 5 otherwise. PostgreSQL and SQL Server take no `--host`.
 - Both ask for confirmation (`--yes` in scripts). `--dry-run` prints the row as `would_create` or `would_update` and needs no password. polyctl does not list the users of an instance: on a terminal the name is typed.
 - The instance has to run: a stopped one is exit code 1 with the command that starts it.
+
+### sql flag
+
+The database flags of an instance are the settings of its MySQL, PostgreSQL or SQL Server: how many connections it takes, when it closes one that is idle, what it logs. They hold for every program that connects, unless the program sets its own for its connection.
+
+```sh
+polyctl gcp sql flag list db-1                          # what is set
+polyctl gcp sql flag list db-1 timeout                  # every flag with "timeout" in the name
+polyctl gcp sql flag set db-1 max_connections=500 wait_timeout=10m interactive_timeout=10m
+polyctl gcp sql flag set db-2 idle_in_transaction_session_timeout=5m --dry-run
+polyctl gcp sql flag remove db-1 wait_timeout interactive_timeout
+```
+
+- `flag list <instance>` lists the flags that are set. With `<text>` it lists every flag of the version of the instance whose name contains the text, set or not; with `--all` every one (300 to 400 for MySQL and PostgreSQL). Nothing found is exit code 0.
+  - `VALUE`: what the flag is set to, a time with its unit (`28800s (8h)`), or `default` for one that is not set. Cloud SQL does not say what a default is. A SQL client shows the value in effect: `SHOW GLOBAL VARIABLES LIKE 'max_connections'` with MySQL, `SHOW max_connections` with PostgreSQL, `SELECT name, value_in_use FROM sys.configurations` with SQL Server.
+  - `TAKES`: what it can be set to: `1 to 100000`, `on or off`, `one of FILE, TABLE, NONE`.
+  - `RESTART`: whether a change restarts the instance.
+  - JSON and YAML: a list of `{"name", "instance", "profile", "project", "value", "type", "unit", "minimum", "maximum", "allowed_values", "requires_restart"}`; `value` is `null` for a flag that is not set. The value of `anon.salt`, which is a secret, is `(hidden)`.
+- `flag set <instance> <name>=<value>...` sets one or more flags with one request. The others keep their values: Cloud SQL replaces the whole list each time, so the command reads it again right before it sends it. When someone else has changed one of these flags since it was shown, nothing is changed (exit code 1).
+- `flag remove <instance> <name>...` gives flags their defaults again. One that is not set is `unchanged`.
+- **Names and values** are checked against the flags Google lists for the version, before anything is asked: an unknown name or a value a flag does not take is exit code 2, with what it takes. Upper and lower case make no difference in a name, nor do `-` and `_`. The flags of SQL Server have spaces: `'max server memory (mb)=4096'`. Switches take `on` and `off`.
+- **Times** have the unit of the flag: seconds with MySQL, milliseconds with PostgreSQL. A duration such as `30s`, `10m` or `8h` is taken too, and the report shows both: `default -> 300000ms (5m)`.
+- **A restart.** Some flags take effect only once Cloud SQL has restarted the instance. The command says so before it asks, in a dry run too, and the question then begins with `Restart`: the connections are closed and must be opened again. The read replicas of an instance that restarts do so as well.
+- **Read replicas** have flags of their own. With PostgreSQL, some of the primary are taken over by a replica that has a lower value: `max_connections` is one.
+- Both ask for confirmation (`--yes` in scripts), and wait until Cloud SQL has applied the change (`--timeout`, default `30m`; `--no-wait`). On a terminal, without `<name>=<value>`, you choose the flag from a list and are asked for its value; without `<name>`, you tick the flags to remove.
+
+**Connections: how many, and for how long**
+
+| | MySQL | PostgreSQL |
+| --- | --- | --- |
+| Connections at once | `max_connections`, without a restart | `max_connections`, restarts the instance |
+| Close an idle connection | `wait_timeout`, and `interactive_timeout` for SQL clients | no flag: `ALTER ROLE app SET idle_session_timeout = '10min'` |
+| End a transaction that waits idle | the same two | `idle_in_transaction_session_timeout` |
+
+With MySQL a connection takes the timeouts when it is opened: those that are open keep the old ones until they connect again, and the command says so. Unless `max_connections` is set, Cloud SQL works it out from the memory of the instance: [`sql instance resize`](#sql-instance-resize) changes it too.
 
 ### sql disk
 

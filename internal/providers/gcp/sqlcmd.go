@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/api/sqladmin/v1"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/output"
@@ -36,7 +37,7 @@ func newSQLCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docSQL,
 			`Create, protect, restore, stop and delete the Cloud SQL instances of
 your projects, and manage what is in them: databases, users and their
-passwords, backups, and the size of the disk.`,
+passwords, backups, database flags, and the size of the disk.`,
 			`Start here:
   polyctl gcp sql instance list               list the instances
   polyctl gcp sql instance create <name>      create one
@@ -46,6 +47,7 @@ passwords, backups, and the size of the disk.`,
   polyctl gcp sql instance restore <instance> restore into a new one
   polyctl gcp sql database list <instance>    list its databases
   polyctl gcp sql user create <instance>      create a database user
+  polyctl gcp sql flag list <instance>        list its database flags
   polyctl gcp sql disk get <instance>         see how small it can get`,
 			`Lists and lookups cover every enabled project of your account in which
 the Cloud SQL Admin API is enabled.`),
@@ -77,7 +79,7 @@ takes a backup now, and delete removes one you took.`,
 project: list, delete and "sql instance restore" find those too.`),
 	}
 	backup.AddCommand(sqlBackupListCmd(rt), sqlBackupCreateCmd(rt), sqlBackupDeleteCmd(rt))
-	cmd.AddCommand(instance, backup, newSQLDatabaseCmd(rt), newSQLUserCmd(rt), newSQLDiskCmd(rt), newSQLOperationCmd(rt))
+	cmd.AddCommand(instance, backup, newSQLDatabaseCmd(rt), newSQLUserCmd(rt), newSQLFlagCmd(rt), newSQLDiskCmd(rt), newSQLOperationCmd(rt))
 	addProjectFlag(rt, cmd)
 	return cmd
 }
@@ -238,13 +240,13 @@ how it is protected.`,
 			}
 			v := l.view()
 			rt.Infof("Cloud SQL instance %s %s", v.Name, l.target().Via())
-			return rt.Render(v, func() output.Grid { return sqlInstanceDetailGrid(v) })
+			return rt.Render(v, func() output.Grid { return sqlInstanceDetailGrid(v, l.setFlags()) })
 		},
 	}
 }
 
 // sqlInstanceDetailGrid is the view of sql instance get.
-func sqlInstanceDetailGrid(v sqlInstanceView) output.Grid {
+func sqlInstanceDetailGrid(v sqlInstanceView, flags []*sqladmin.DatabaseFlags) output.Grid {
 	zone := v.Zone
 	ha := "no: one zone"
 	if v.HighAvailability {
@@ -311,7 +313,7 @@ func sqlInstanceDetailGrid(v sqlInstanceView) output.Grid {
 		"private ip", orNone(strings.Join(v.PrivateIPs, ", ")), "public ip", orNone(strings.Join(v.PublicIPs, ", ")),
 		"disk", fmt.Sprintf("%dGB %s", v.DiskSizeGB, v.DiskType), "disk auto-resize", resize, "high availability", ha, "deletion protection", switchWord(v.DeletionProtection),
 		"automated backups", backup, "backups kept", kept, "backup location", location, "point-in-time recovery", pitr,
-		"backups after deletion", after, "final backup", final, "created", v.CreateTime)
+		"backups after deletion", after, "final backup", final, "database flags", orNone(strings.Join(sqlFlagWords(flags), ", ")), "created", v.CreateTime)
 	return g
 }
 

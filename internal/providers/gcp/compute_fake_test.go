@@ -506,6 +506,10 @@ func (f *fakeCompute) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, 200, map[string]any{"projects": out})
 		return
 	}
+	if path == "/v1/flags" {
+		f.handleSQLFlags(w, r)
+		return
+	}
 	if rest, ok := strings.CutPrefix(path, "/v1/projects/"); ok {
 		f.handleManaged(w, r, strings.Split(strings.Trim(rest, "/"), "/"))
 		return

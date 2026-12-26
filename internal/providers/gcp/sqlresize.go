@@ -109,15 +109,11 @@ var sqlMemoryFlags = []string{
 	"max server memory (mb)", "user connections",
 }
 
-// memoryFlags are the flags set on the instance that go with its memory, as
-// "max_connections=500".
-func (l *locatedSQL) memoryFlags() (set []string) {
-	if l.inst.Settings == nil {
-		return nil
-	}
-	for _, f := range l.inst.Settings.DatabaseFlags {
-		if f != nil && slices.Contains(sqlMemoryFlags, strings.ToLower(f.Name)) {
-			set = append(set, f.Name+"="+f.Value)
+// memoryFlags are the flags set on the instance that go with its memory.
+func (l *locatedSQL) memoryFlags() (set []*sqladmin.DatabaseFlags) {
+	for _, f := range l.setFlags() {
+		if f != nil && slices.Contains(sqlMemoryFlags, f.Name) {
+			set = append(set, f)
 		}
 	}
 	return set
@@ -219,9 +215,9 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	}
 	set := l.memoryFlags()
 	if len(set) > 0 {
-		rt.Infof("note: these flags were set by hand and keep their values with the new memory: %s", strings.Join(set, ", "))
+		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagWords(set), ", "), name)
 	}
-	if sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && !slices.ContainsFunc(set, func(s string) bool { return strings.HasPrefix(s, "max_connections=") }) {
+	if sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && !slices.ContainsFunc(set, func(f *sqladmin.DatabaseFlags) bool { return f.Name == "max_connections" }) {
 		rt.Infof("note: its read replicas may restart too: max_connections follows the memory of the primary, and they take it over")
 	}
 	if err := askAndEnsure(ctx, rt, event, l.target(), &plan, question, "Cloud SQL instance "+name+" keeps its size"); err != nil || rt.DryRun() {

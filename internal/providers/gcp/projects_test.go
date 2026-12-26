@@ -1326,6 +1326,7 @@ func TestHelpOfNameLookupsNamesProjectAmbiguity(t *testing.T) {
 		"compute backend-service get", "compute backend-service delete", "compute forwarding-rule get", "compute forwarding-rule delete",
 		"compute health-check get", "compute health-check delete", "compute instance-group get", "compute instance-group delete",
 		"sql instance get", "sql instance update", "sql instance resize", "sql instance stop", "sql instance start", "sql instance restore", "sql instance delete", "sql backup list", "sql backup create", "sql backup delete", "sql user create", "sql user set-password", "sql disk get", "sql disk shrink", "sql operation list",
+		"sql flag list", "sql flag set", "sql flag remove",
 		"sql database list", "sql database create", "sql database delete", "redis instance get",
 	} {
 		if v, ok := says[path]; !ok || !v {

@@ -3,6 +3,7 @@ package gcp
 import (
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -194,4 +195,58 @@ func (m *managedFake) listOps(project string, q url.Values) *sqladmin.Operations
 		res.NextPageToken = strconv.Itoa(to)
 	}
 	return res
+}
+
+// sqlFlagLists are some flags of some versions, as the Cloud SQL Admin API
+// lists them.
+var sqlFlagLists = map[string][]*sqladmin.Flag{
+	"MYSQL_8_4": {
+		{Name: "max_connections", Type: sqlFlagInt, MinValue: 1, MaxValue: 100000},
+		{Name: "wait_timeout", Type: sqlFlagInt, MinValue: 1, MaxValue: 31536000},
+		{Name: "interactive_timeout", Type: sqlFlagInt, MinValue: 1, MaxValue: 31536000},
+		{Name: "innodb_buffer_pool_size", Type: sqlFlagInt, MinValue: 5242880, MaxValue: math.MaxInt64},
+		{Name: "general_log", Type: sqlFlagBool},
+		{Name: "skip_show_database", Type: sqlFlagBool, RequiresRestart: true},
+		{Name: "long_query_time", Type: sqlFlagFloat},
+		{Name: "log_output", Type: "STRING", AllowedStringValues: []string{"FILE", "TABLE", "NONE"}},
+		{Name: "sql_mode", Type: sqlFlagList, AllowedStringValues: []string{"ANSI_QUOTES", "STRICT_ALL_TABLES", "TRADITIONAL"}},
+		{Name: "default_time_zone", Type: sqlFlagZone, RequiresRestart: true},
+		{Name: "bare", Type: sqlFlagNone},
+	},
+	"MYSQL_8_0": {
+		{Name: "tls_version", Type: "STRING", AllowedStringValues: []string{"TLSv1.2"}},
+		{Name: "tls_version", Type: "STRING", AllowedStringValues: []string{"TLSv1.2", "TLSv1.3"}},
+	},
+	"MYSQL_8_0_41": {{Name: "tls_version", Type: "STRING", AllowedStringValues: []string{"TLSv1.3"}}},
+	"POSTGRES_17": {
+		{Name: "max_connections", Type: sqlFlagInt, MinValue: 14, MaxValue: 262143, RequiresRestart: true},
+		{Name: "idle_in_transaction_session_timeout", Type: sqlFlagInt, MaxValue: 2147483647},
+		{Name: "log_min_duration_statement", Type: sqlFlagInt, MinValue: -1, MaxValue: 2147483647},
+		{Name: "log_statement", Type: "STRING"},
+		{Name: "anon.salt", Type: "STRING"},
+		{Name: "default_transaction_isolation", Type: "STRING", AllowedStringValues: []string{"serializable", "'repeatable read'", "'read committed'"}},
+		{Name: "bare", Type: sqlFlagNone},
+	},
+	"SQLSERVER_2022_WEB": {
+		{Name: "user connections", Type: sqlFlagInt, MinValue: 10, MaxValue: 32767, AllowedIntValues: []int64{0}, RequiresRestart: true},
+		{Name: "max server memory (mb)", Type: sqlFlagInt, MinValue: 1000, MaxValue: 2147483647},
+		{Name: "1204", Type: sqlFlagBool},
+	},
+}
+
+// handleSQLFlags serves the flags of a version; one Cloud SQL does not know
+// by that name is 400.
+func (f *fakeCompute) handleSQLFlags(w http.ResponseWriter, r *http.Request) {
+	m := f.state()
+	m.quota = append(m.quota, r.Header.Get(quotaProjectHeader))
+	v := r.URL.Query().Get("databaseVersion")
+	m.flagVersions = append(m.flagVersions, v)
+	switch list, ok := sqlFlagLists[v]; {
+	case m.noFlags:
+		apiError(w, fakeErr{500, "internalError", "An internal error occurred."})
+	case !ok:
+		apiError(w, fakeErr{400, "invalid", "Invalid value for databaseVersion."})
+	default:
+		writeJSONStatus(w, 200, &sqladmin.FlagsListResponse{Items: list})
+	}
 }

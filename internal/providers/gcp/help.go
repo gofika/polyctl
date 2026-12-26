@@ -48,6 +48,7 @@ const (
 	docSQLUpdate        = "sql-instance-update"
 	docSQLCreate        = "sql-instance-create"
 	docSQLResize        = "sql-instance-resize"
+	docSQLFlag          = "sql-flag"
 	docSQLRestore       = "sql-instance-restore"
 	docSQLDelete        = "sql-instance-delete"
 	docSQLPower         = "sql-instance-stop-start"

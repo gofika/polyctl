@@ -3,6 +3,7 @@ package gcp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
 	"github.com/gofika/polyctl/internal/prompt"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // A restore drill: a backup of a Cloud SQL instance, or the instance as it
@@ -64,18 +66,6 @@ func (c *client) deleteSQLInstance(ctx context.Context, name string, wait bool, 
 	c.asProject(call)
 	op, err := call.Context(ctx).Do()
 	return c.finishSQLOp(ctx, op, err, "sql-instance/"+name, "deleted", wait, timeout)
-}
-
-// sqlFlagNames are the names of the database flags set on an instance.
-func sqlFlagNames(in *sqladmin.DatabaseInstance) []string {
-	if in.Settings == nil {
-		return nil
-	}
-	var names []string
-	for _, f := range in.Settings.DatabaseFlags {
-		names = append(names, f.Name)
-	}
-	return names
 }
 
 // sqlRestoreName names the instance of a restore after the instance it
@@ -317,8 +307,12 @@ func runSQLRestore(ctx context.Context, rt *app.Runtime, s *sqlBackupSet, src sq
 	if src.backup != nil {
 		// A restore of a backup, unlike a clone, leaves these out.
 		rt.Infof("  its backup settings are the defaults of Cloud SQL")
-		if flags := sqlFlagNames(s.inst); len(flags) > 0 {
-			rt.Infof("  the database flags of %s are not set on it: %s", name, strings.Join(flags, ", "))
+		open := slices.DeleteFunc(slices.Clone(s.setFlags()), func(f *sqladmin.DatabaseFlags) bool { return f == nil || slices.Contains(sqlSecretFlags, f.Name) })
+		if len(open) > 0 {
+			rt.Infof("  the database flags of %s are not set on it; once it is there: polyctl gcp sql flag set %s %s", name, target, shellquote.Join(sqlFlagWords(open)...))
+		}
+		if len(open) < len(s.setFlags()) {
+			rt.Infof("  %s, whose value is not shown, is not set on it either", strings.Join(sqlSecretFlags, ", "))
 		}
 	}
 	if !s.deleted {

@@ -106,8 +106,11 @@ type sqlInstanceView struct {
 
 	DeletionProtection bool              `json:"deletion_protection" yaml:"deletion_protection"`
 	Backup             sqlBackupSettings `json:"backup" yaml:"backup"`
-	Labels             map[string]string `json:"labels,omitempty" yaml:"labels,omitempty"`
-	CreateTime         string            `json:"create_time,omitempty" yaml:"create_time,omitempty"`
+	// DatabaseFlags are the flags set on the database server; a value that
+	// is a secret is "(hidden)".
+	DatabaseFlags map[string]string `json:"database_flags" yaml:"database_flags"`
+	Labels        map[string]string `json:"labels,omitempty" yaml:"labels,omitempty"`
+	CreateTime    string            `json:"create_time,omitempty" yaml:"create_time,omitempty"`
 }
 
 // sqlInstanceFromAPI flattens a Cloud SQL instance; Profile is the
@@ -115,7 +118,10 @@ type sqlInstanceView struct {
 func sqlInstanceFromAPI(in *sqladmin.DatabaseInstance) sqlInstanceView {
 	v := sqlInstanceView{Name: in.Name, Project: in.Project, Region: in.Region, Zone: in.GceZone, SecondaryZone: in.SecondaryGceZone,
 		DatabaseVersion: in.DatabaseVersion, State: in.State, Replica: in.InstanceType == sqlReplica, Primary: sqlNameOf(in.MasterInstanceName),
-		Replicas: []string{}, PrivateIPs: []string{}, PublicIPs: []string{}, CreateTime: in.CreateTime}
+		Replicas: []string{}, PrivateIPs: []string{}, PublicIPs: []string{}, CreateTime: in.CreateTime, DatabaseFlags: sqlFlagsSet(in)}
+	for name, value := range v.DatabaseFlags {
+		v.DatabaseFlags[name] = openFlag(name, value)
+	}
 	v.Replicas = append(v.Replicas, in.ReplicaNames...)
 	for _, ip := range in.IpAddresses {
 		if ip == nil || ip.IpAddress == "" {

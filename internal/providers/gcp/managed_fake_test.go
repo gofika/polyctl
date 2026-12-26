@@ -57,6 +57,10 @@ type managedFake struct {
 	sent         []sqlRequest
 	sqlDatabases map[string][]*sqladmin.Database // project/instance
 	sqlUsers     map[string][]*sqladmin.User     // project/instance
+	// flagVersions are the versions the flags were asked of, in order;
+	// noFlags refuses the list of flags.
+	flagVersions []string
+	noFlags      bool
 }
 
 // state returns the managed resources of the fake; the caller holds the

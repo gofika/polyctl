@@ -1,0 +1,358 @@
+package gcp
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/api/sqladmin/v1"
+
+	"github.com/gofika/polyctl/internal/app"
+	"github.com/gofika/polyctl/internal/prompt/prompttest"
+)
+
+// flagHarness is sqlHarness with flags set on db-1.
+func flagHarness(t *testing.T, flags app.Flags) *gcpHarness {
+	t.Helper()
+	h := sqlHarness(t, flags)
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "wait_timeout", Value: "28800"}, {Name: "general_log", Value: "ON"}, {Name: "bare"}}
+	return h
+}
+
+func TestSQLFlagList(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	list := func(args ...string) (rows []sqlFlagView) {
+		t.Helper()
+		if err := h.run(append([]string{"sql", "flag", "list"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+		h.jsonOut(&rows)
+		return rows
+	}
+	got := list("db-1")
+	if len(got) != 3 || got[0].Name != "bare" || got[1].Name != "general_log" || got[2].Name != "wait_timeout" || *got[2].Value != "28800" || got[2].Unit != "s" ||
+		*got[2].Minimum != 1 || *got[2].Maximum != 31536000 || got[2].RequiresRestart || got[2].Instance != "db-1" || got[2].Project != "proj" || got[2].Profile != "lab" {
+		t.Errorf("set flags = %+v", got)
+	}
+	if !strings.Contains(h.stderr.String(), "3 database flags set, Cloud SQL instance db-1 via gcp/lab, project proj") {
+		t.Errorf("title: %s", h.stderr.String())
+	}
+	// A part of the name finds flags that are not set too.
+	if got = list("db-1", "Timeout"); len(got) != 2 || got[0].Name != "interactive_timeout" || got[0].Value != nil || !strings.Contains(h.stdout.String(), `"value": null`) {
+		t.Errorf("timeout = %+v", got)
+	}
+	if got = list("db-1", "--all"); len(got) != len(sqlFlagLists["MYSQL_8_4"]) {
+		t.Errorf("--all = %d flags", len(got))
+	}
+	// Nothing found, and nothing set, are no failures.
+	if got = list("db-1", "nothing"); len(got) != 0 || !strings.Contains(h.stderr.String(), `no database flags of MYSQL_8_4 with "nothing" in the name`) {
+		t.Errorf("nothing = %+v, %s", got, h.stderr.String())
+	}
+	if got = list("db-2"); len(got) != 0 || !strings.Contains(h.stderr.String(), "`polyctl gcp sql flag list db-2 <text>` finds one") {
+		t.Errorf("db-2 = %+v, %s", got, h.stderr.String())
+	}
+	if err := h.run("sql", "flag", "list", "nope"); exitClass(err) != "notfound" {
+		t.Errorf("unknown = %v", err)
+	}
+	h.gce.state().noFlags = true
+	if err := h.run("sql", "flag", "list", "db-1"); exitClass(err) != "general" || !strings.Contains(err.Error(), "the flags of MYSQL_8_4 could not be read") {
+		t.Errorf("refused = %v", err)
+	}
+}
+
+func TestSQLFlagListTable(t *testing.T) {
+	h := flagHarness(t, app.Flags{Output: "table"})
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "idle_in_transaction_session_timeout", Value: "600"}, {Name: "anon.salt", Value: "never-shown"}, {Name: "gone_flag", Value: "7"}}
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"db-1", "--all"}, []string{"RESTART", "28800s (8h)", "default", "1 to 100000", "on or off", "one of FILE, TABLE, NONE", "one or more of ANSI_QUOTES", "5242880 or more", "a time zone, such as +09:00", "a number", "no value"}},
+		{[]string{"db-2"}, []string{"600ms", "0 to 2147483647 ms", "(hidden)", "gone_flag"}},
+	} {
+		if err := h.run(append([]string{"sql", "flag", "list"}, c.args...)...); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(h.stdout.String(), want) {
+				t.Errorf("%q lacks %q:\n%s", c.args, want, h.stdout.String())
+			}
+		}
+	}
+	if err := h.run("sql", "instance", "get", "db-2"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.stdout.String(); !strings.Contains(out, "idle_in_transaction_session_timeout=600, anon.salt=(hidden), gone_flag=7") || !strings.Contains(out, "db-custom-4-15360 (4 vCPUs, 15GB)") {
+		t.Errorf("instance get: %s", out)
+	}
+	h2 := flagHarness(t, app.Flags{})
+	h2.sqlOf("db-2").Settings.DatabaseFlags = h.sqlOf("db-2").Settings.DatabaseFlags
+	for _, args := range [][]string{{"sql", "instance", "list"}, {"sql", "flag", "list", "db-2"}} {
+		if err := h2.run(args...); err != nil || strings.Contains(h2.stdout.String(), "never-shown") {
+			t.Errorf("%q = %v\n%s", args, err, h2.stdout.String())
+		}
+	}
+}
+
+// Setting a flag sends the others along: Cloud SQL replaces the whole list.
+func TestSQLFlagSet(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	args := []string{"sql", "flag", "set", "db-1", "max_connections=500", "wait-timeout=10m", "general_log=on"}
+	want := []string{"sql-instance/db-1/flag/max_connections would_update default -> 500", "sql-instance/db-1/flag/wait_timeout would_update 28800s (8h) -> 600s (10m)",
+		"sql-instance/db-1/flag/general_log unchanged ON"}
+	if err := h.runDry(args...); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, want) || len(h.sqlSent()) != 0 || strings.Contains(h.stderr.String(), "warning") {
+		t.Errorf("dry run = %q, sent %q\n%s", got, h.sqlSent(), h.stderr.String())
+	}
+	if err := h.run(args...); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlSent()) != 0 {
+		t.Fatalf("without --yes = %v, sent %q", err, h.sqlSent())
+	}
+	h.sqlOf("db-1").ReplicaNames = []string{"db-1-replica"}
+	if err := h.run(append(args, "--yes")...); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.sqlSent(); !slices.Equal(got, []string{`PATCH instances/db-1 {"settings":{"databaseFlags":[{"name":"general_log","value":"ON"},{"name":"bare"},{"name":"max_connections","value":"500"},{"name":"wait_timeout","value":"600"}]}}`}) {
+		t.Errorf("sent %q", got)
+	}
+	for _, want := range []string{"note: connections that are open keep the old value of wait_timeout until they connect again", "note: its read replicas have database flags of their own: db-1-replica"} {
+		if !strings.Contains(h.stderr.String(), want) {
+			t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
+		}
+	}
+	// Again: nothing changes, nothing is asked.
+	if err := h.run(args...); err != nil || len(h.sqlSent()) != 1 {
+		t.Errorf("again = %v, sent %q", err, h.sqlSent())
+	}
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes", "--no-wait"); err != nil || !strings.Contains(h.stderr.String(), "`polyctl gcp sql operation list db-1` shows how it goes") {
+		t.Errorf("--no-wait = %v\n%s", err, h.stderr.String())
+	}
+	h.gce.state().opError = "INVALID_FLAG"
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=700", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "INVALID_FLAG") {
+		t.Errorf("a failed change = %v", err)
+	}
+}
+
+// A flag that restarts the server says so; its read replicas restart too.
+func TestSQLFlagRestart(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
+	if err := h.runDry("sql", "flag", "set", "db-2", "max_connections=300", "idle_in_transaction_session_timeout=5m"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.stderr.String(); !strings.Contains(out, "warning: this restarts Cloud SQL instance db-2, for max_connections: its connections are closed and must be opened again; its read replicas restart too") {
+		t.Errorf("stderr: %s", out)
+	}
+	if got := rows(h.report()); got[1] != "sql-instance/db-2/flag/idle_in_transaction_session_timeout would_update default -> 300000ms (5m)" {
+		t.Errorf("rows = %q", got)
+	}
+	if err := h.runDry("sql", "flag", "set", "db-2", "idle_in_transaction_session_timeout=5m"); err != nil || strings.Contains(h.stderr.String(), "restarts") {
+		t.Errorf("no restart = %v\n%s", err, h.stderr.String())
+	}
+	h.sqlOf("db-2").Settings.ActivationPolicy = sqlStopped
+	if err := h.runDry("sql", "flag", "set", "db-2", "max_connections=300"); err != nil || strings.Contains(h.stderr.String(), "restarts") {
+		t.Errorf("stopped = %v\n%s", err, h.stderr.String())
+	}
+}
+
+func TestSQLFlagSetRefusals(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-ms", DatabaseVersion: "SQLSERVER_2022_WEB"})
+	for _, c := range []struct {
+		args        []string
+		class, want string
+	}{
+		{[]string{"db-1", "max_connections"}, "usage", "the flag max_connections needs a value, as <name>=<value>: 1 to 100000"},
+		{[]string{"db-1", "max_conections=5"}, "usage", "did you mean max_connections?"},
+		{[]string{"db-1", "idle=5"}, "usage", "`polyctl gcp sql flag list <instance> <text>` finds one by a part of its name"},
+		{[]string{"db-1", "max_connections=0"}, "usage", "max_connections=0: the flag takes 1 to 100000"},
+		{[]string{"db-1", "max_connections=10m"}, "usage", "the flag takes 1 to 100000"},
+		{[]string{"db-1", "wait_timeout=500ms"}, "usage", "the flag takes 1 to 31536000 s"},
+		{[]string{"db-1", "general_log=maybe"}, "usage", "on or off"},
+		{[]string{"db-1", "log_output=DISK"}, "usage", "one of FILE, TABLE, NONE"},
+		{[]string{"db-1", "sql_mode=ANSI_QUOTES,NOPE"}, "usage", "one or more of ANSI_QUOTES"},
+		{[]string{"db-1", "long_query_time=long"}, "usage", "a number"},
+		{[]string{"db-1", "bare=1"}, "usage", "takes no value"},
+		{[]string{"db-1", "general_log=on", "general-log=off"}, "usage", "the flag general_log is given twice"},
+		{[]string{"db-2", "statement_timeout=60000"}, "usage", "ALTER ROLE <user> SET statement_timeout"},
+		{[]string{"db-ms", "user connections=5"}, "usage", "0, or 10 to 32767"},
+		{[]string{"nope", "general_log=on"}, "notfound", "nope"},
+	} {
+		if err := h.run(append(append([]string{"sql", "flag", "set"}, c.args...), "--yes")...); exitClass(err) != c.class || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q = %s %v", c.args, exitClass(err), err)
+		}
+	}
+	if sent := h.sqlSent(); len(sent) != 0 {
+		t.Errorf("sent %q", sent)
+	}
+	// What is taken, and how it is sent.
+	for _, c := range []struct{ instance, spec, want string }{
+		{"db-ms", "User Connections=0", `{"name":"user connections","value":"0"}`},
+		{"db-ms", "max server memory (mb)=4096", `{"name":"max server memory (mb)","value":"4096"}`},
+		{"db-ms", "1204=1", `{"name":"1204","value":"on"}`},
+		{"db-2", "default_transaction_isolation=repeatable read", `{"name":"default_transaction_isolation","value":"'repeatable read'"}`},
+		{"db-2", "log_min_duration_statement=-1", `{"name":"log_min_duration_statement","value":"-1"}`},
+		{"db-2", "log_statement=", `{"name":"log_statement","value":""}`},
+		{"db-1", "sql_mode=ansi_quotes, traditional", `{"name":"sql_mode","value":"ANSI_QUOTES,TRADITIONAL"}`},
+		{"db-1", "default_time_zone=+09:00", `{"name":"default_time_zone","value":"+09:00"}`},
+	} {
+		if err := h.run("sql", "flag", "set", c.instance, c.spec, "--yes"); err != nil {
+			t.Errorf("%s = %v", c.spec, err)
+			continue
+		}
+		if sent := h.sqlSent(); !strings.Contains(sent[len(sent)-1], c.want) {
+			t.Errorf("%s sent %s", c.spec, sent[len(sent)-1])
+		}
+	}
+}
+
+func TestSQLFlagRemove(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	if err := h.runDry("sql", "flag", "remove", "db-1", "wait_timeout", "max_connections"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1/flag/wait_timeout would_update 28800s (8h) -> default", "sql-instance/db-1/flag/max_connections unchanged default"}) {
+		t.Errorf("dry run = %q", got)
+	}
+	if err := h.run("sql", "flag", "remove", "db-1", "nothing", "--yes"); exitClass(err) != "usage" || !strings.Contains(err.Error(), `has no flag called "nothing"`) {
+		t.Errorf("unknown = %v", err)
+	}
+	if err := h.run("sql", "flag", "remove", "db-1", "wait_timeout"); exitClass(err) != "usage" || len(h.sqlSent()) != 0 {
+		t.Errorf("without --yes = %v, sent %q", err, h.sqlSent())
+	}
+	if err := h.run("sql", "flag", "remove", "db-1", "wait_timeout", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.run("sql", "flag", "remove", "db-1", "GENERAL_LOG", "bare", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	// The last one leaves an empty list, which is sent.
+	if got := h.sqlSent(); !slices.Equal(got, []string{`PATCH instances/db-1 {"settings":{"databaseFlags":[{"name":"general_log","value":"ON"},{"name":"bare"}]}}`, `PATCH instances/db-1 {"settings":{"databaseFlags":[]}}`}) {
+		t.Errorf("sent %q", got)
+	}
+	// One the version has no flag of any more can still be taken off.
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "gone_flag", Value: "7"}}
+	if err := h.run("sql", "flag", "remove", "db-1", "gone_flag", "--yes"); err != nil || !strings.Contains(h.stderr.String(), "this restarts") {
+		t.Errorf("gone_flag = %v\n%s", err, h.stderr.String())
+	}
+}
+
+// What someone else sets while the question is open stays, unless it is a
+// flag this command changes.
+func TestSQLFlagSetMeanwhile(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	set := func(flags ...*sqladmin.DatabaseFlags) {
+		// The second read of the instance is the one right before the patch.
+		reads := 0
+		h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+			if r.method == "GET" && r.path == "instances/db-1" {
+				if reads++; reads == 2 {
+					h.gce.state().sqlInstances["proj/db-1"].Settings.DatabaseFlags = flags
+				}
+			}
+			return nil
+		}
+	}
+	set(&sqladmin.DatabaseFlags{Name: "wait_timeout", Value: "28800"}, &sqladmin.DatabaseFlags{Name: "long_query_time", Value: "2"})
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=500", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.sqlSent(); !slices.Equal(got, []string{`PATCH instances/db-1 {"settings":{"databaseFlags":[{"name":"wait_timeout","value":"28800"},{"name":"long_query_time","value":"2"},{"name":"max_connections","value":"500"}]}}`}) {
+		t.Errorf("sent %q", got)
+	}
+	set(&sqladmin.DatabaseFlags{Name: "max_connections", Value: "900"})
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "was changed by someone else meanwhile") || len(h.sqlSent()) != 1 {
+		t.Errorf("meanwhile = %v, sent %q", err, h.sqlSent())
+	}
+}
+
+func TestSQLFlagAsks(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	ask := func(want string, args []string, answers ...any) []prompttest.Asked {
+		t.Helper()
+		before := len(h.sqlSent())
+		p := h.interactive(answers...)
+		h.rt.Stdin = strings.NewReader("y\n")
+		if err := h.run(append([]string{"sql", "flag"}, args...)...); err != nil {
+			t.Fatalf("%q = %v", args, err)
+		}
+		p.Done()
+		if sent := h.sqlSent(); len(sent) != before+1 || !strings.Contains(sent[before], want) {
+			t.Errorf("%q sent %q, want %s", args, sent[before:], want)
+		}
+		return p.Asked
+	}
+	asked := ask(`{"name":"max_connections","value":"500"}`, []string{"set"}, prompttest.Label("db-1"), "max_connections", "0", "500")
+	if l := strings.Split(prompttest.Labels(asked[1].Options), "\n"); !strings.HasPrefix(l[0], "bare  set") || !strings.HasPrefix(l[2], "wait_timeout  28800s (8h)  1 to 31536000 s") ||
+		!strings.HasPrefix(l[3], "max_connections  default") || !strings.Contains(strings.Join(l, "\n"), "restarts the instance") {
+		t.Errorf("flags offered: %q", l)
+	}
+	if q := asked[2]; q.Title != "max_connections of db-1 (now default): 1 to 100000" {
+		t.Errorf("asked %q", q.Title)
+	}
+	if !strings.Contains(h.stderr.String(), "Change the database flags of Cloud SQL instance db-1 (gcp/lab, project proj, region us-central1) (max_connections default -> 500)?") {
+		t.Errorf("stderr: %s", h.stderr.String())
+	}
+	asked = ask(`{"name":"general_log","value":"off"}`, []string{"set", "db-1", "general_log"}, "off")
+	if l := prompttest.Labels(asked[0].Options); !strings.Contains(l, "On  (current)") {
+		t.Errorf("a switch is asked as %s", l)
+	}
+	ask(`{"name":"log_output","value":"TABLE"}`, []string{"set", "db-1", "log_output"}, "TABLE")
+	ask(`"databaseFlags":[{"name":"wait_timeout","value":"28800"}`, []string{"remove", "db-1"}, []string{"max_connections"})
+	// An instance without flags has none to take off.
+	h.interactive()
+	if err := h.run("sql", "flag", "remove", "db-2"); err != nil && !strings.Contains(err.Error(), "database flag set on db-2") {
+		t.Errorf("remove without flags = %v", err)
+	}
+}
+
+// The flags of MySQL 8.0 are those of the minor version; Cloud SQL does not
+// know every name of a version, and some have a flag twice.
+func TestSQLFlagVersions(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	add := func(version, installed string) {
+		h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-80", DatabaseVersion: version, DatabaseInstalledVersion: installed})
+		h.gce.state().flagVersions = nil
+	}
+	for _, c := range []struct {
+		version, installed, value string
+		asked                     []string
+		fails                     bool
+	}{
+		{"MYSQL_8_0", "MYSQL_8_0_41", "TLSv1.2", []string{"MYSQL_8_0_41"}, true},
+		{"MYSQL_8_0", "MYSQL_8_0_41", "TLSv1.3", []string{"MYSQL_8_0_41"}, false},
+		{"MYSQL_8_0", "MYSQL_8_0_99", "TLSv1.3", []string{"MYSQL_8_0_99", "MYSQL_8_0"}, false},
+		{"MYSQL_8_0_98", "", "tlsv1.3", []string{"MYSQL_8_0_98", "MYSQL_8_0"}, false},
+	} {
+		add(c.version, c.installed)
+		err := h.runDry("sql", "flag", "set", "db-80", "tls_version="+c.value)
+		if (err != nil) != c.fails || !slices.Equal(h.gce.state().flagVersions, c.asked) {
+			t.Errorf("%+v = %v, asked %q", c, err, h.gce.state().flagVersions)
+		}
+	}
+	add("MYSQL_5_1", "")
+	if err := h.run("sql", "flag", "list", "db-80"); err == nil || !strings.Contains(err.Error(), "the flags of MYSQL_5_1 could not be read") {
+		t.Errorf("unknown version = %v", err)
+	}
+}
+
+func TestShownFlag(t *testing.T) {
+	for _, c := range []struct{ version, name, value, want string }{
+		{"MYSQL_8_4", "wait_timeout", "28800", "28800s (8h)"},
+		{"MYSQL_8_4", "wait_timeout", "45", "45s"},
+		{"MYSQL_8_4", "wait_timeout", "5400", "5400s (1h30m)"},
+		{"MYSQL_8_4", "max_connections", "500", "500"},
+		{"POSTGRES_17", "idle_in_transaction_session_timeout", "600", "600ms"},
+		{"POSTGRES_17", "idle_in_transaction_session_timeout", "600000", "600000ms (10m)"},
+		{"POSTGRES_17", "idle_in_transaction_session_timeout", "0", "0"},
+		{"POSTGRES_17", "log_min_duration_statement", "-1", "-1"},
+		{"POSTGRES_17", "anon.salt", "x", "(hidden)"},
+		{"POSTGRES_17", "wait_timeout", "x", "x"},
+		{"MYSQL_8_4", "wait_timeout", "9223372036854775807", "9223372036854775807s"},
+	} {
+		if got := shownFlag(c.version, c.name, c.value); got != c.want {
+			t.Errorf("%s=%s: %q, want %q", c.name, c.value, got, c.want)
+		}
+	}
+}
