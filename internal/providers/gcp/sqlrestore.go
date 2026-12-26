@@ -341,6 +341,24 @@ func runSQLRestore(ctx context.Context, rt *app.Runtime, s *sqlBackupSet, src sq
 
 // ------------------------------------------------------------ delete
 
+// asShown reads the instance again, right before it is deleted: it must
+// still be the one the question was about, and its backups must be kept or
+// deleted as the question said.
+func (l *locatedSQL) asShown(ctx context.Context) error {
+	in, err := l.c.sqlInstance(ctx, l.name())
+	if err != nil {
+		return err
+	}
+	was, is := l.view(), sqlInstanceFromAPI(in)
+	switch {
+	case is.CreateTime != was.CreateTime:
+		return fmt.Errorf("Cloud SQL instance %s is another one by now, created %s: it was not deleted; run the command again to see it", l.label(), dash(is.CreateTime))
+	case is.Backup.onDelete() != was.Backup.onDelete():
+		return fmt.Errorf("what becomes of the backups of Cloud SQL instance %s was changed meanwhile: it was not deleted; run the command again to see it", l.label())
+	}
+	return nil
+}
+
 func sqlInstanceDeleteCmd(rt *app.Runtime) *cobra.Command {
 	var wf app.WaitFlags
 	cmd := &cobra.Command{
@@ -413,6 +431,9 @@ restore drill once the drill is done. This cannot be undone.`,
 			}
 			if !ok {
 				return platform.Declinedf("Cloud SQL instance %s was not deleted", name)
+			}
+			if err := l.asShown(ctx); err != nil {
+				return err
 			}
 			if err := l.c.deleteSQLInstance(ctx, name, wait, timeout); err != nil {
 				return err

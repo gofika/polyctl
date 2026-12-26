@@ -874,3 +874,30 @@ func TestSQLInstanceDelete(t *testing.T) {
 		t.Errorf("gone already = %v", err)
 	}
 }
+
+// What the question said must still hold once it is answered: another
+// instance of the name, or one whose backups would go after all, stays.
+func TestSQLInstanceDeleteOfAnotherOne(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.sqlOf("db-1").Settings.RetainBackupsOnDelete = true
+	h.interactive()
+	for _, c := range []struct {
+		do   func()
+		want string
+	}{
+		{func() { h.sqlOf("db-1").Settings.RetainBackupsOnDelete = false }, "what becomes of the backups of Cloud SQL instance db-1 (gcp/lab, project proj, region us-central1) was changed meanwhile: it was not deleted"},
+		{func() { h.sqlOf("db-1").CreateTime = "2026-01-01T00:00:00Z" }, "is another one by now, created 2026-01-01T00:00:00Z: it was not deleted"},
+	} {
+		h.rt.Stdin = &meanwhile{change: c.do}
+		if err := h.run("sql", "instance", "delete", "db-1"); exitClass(err) != "general" || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("err = %v, want %q", err, c.want)
+		}
+	}
+	if len(h.sqlSent()) != 0 || h.sqlOf("db-1") == nil {
+		t.Fatalf("sent %q", h.sqlSent())
+	}
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "instance", "delete", "db-1"); err != nil || h.sqlOf("db-1") != nil {
+		t.Errorf("unchanged = %v", err)
+	}
+}
