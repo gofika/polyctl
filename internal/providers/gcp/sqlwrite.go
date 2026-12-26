@@ -28,11 +28,11 @@ const (
 	sqlWaitTimeout = 30 * time.Minute
 )
 
-// sqlOpErr is the failure of a finished Cloud SQL operation, nil when it
+// sqlOpErrors is why a finished Cloud SQL operation failed, "" when it
 // succeeded.
-func sqlOpErr(op *sqladmin.Operation) error {
-	if op == nil || op.Error == nil || len(op.Error.Errors) == 0 {
-		return nil
+func sqlOpErrors(op *sqladmin.Operation) string {
+	if op == nil || op.Error == nil {
+		return ""
 	}
 	var parts []string
 	for _, e := range op.Error.Errors {
@@ -40,13 +40,16 @@ func sqlOpErr(op *sqladmin.Operation) error {
 			parts = append(parts, strings.TrimSpace(e.Code+" "+e.Message))
 		}
 	}
-	return fmt.Errorf("operation %s of Cloud SQL failed: %s", op.Name, strings.Join(parts, "; "))
+	return strings.Join(parts, "; ")
 }
 
 // waitSQLOp waits until an operation of the project is done and returns it
-// as it ended; an operation that failed is an error.
+// as it ended; an operation that failed is an error. On a terminal a line
+// shows for how long it has been going on. A wait that ends before the
+// operation does says that it goes on.
 func (c *client) waitSQLOp(ctx context.Context, op *sqladmin.Operation, resource, want string, timeout time.Duration) (*sqladmin.Operation, error) {
-	last := op
+	last, start := op, instanceClock.Now()
+	defer c.progress.Clear()
 	err := platform.WaitUntil(ctx, platform.WaitOptions{
 		Resource: resource, Want: want, Timeout: timeout, Interval: instancePollInterval, Clock: instanceClock,
 	}, func(ctx context.Context) (platform.WaitState, string, error) {
@@ -60,13 +63,21 @@ func (c *client) waitSQLOp(ctx context.Context, op *sqladmin.Operation, resource
 			last = cur
 		}
 		if last.Status != sqlOpDone {
+			c.progress.Set(fmt.Sprintf("%s: %s %s, %s so far", resource, last.OperationType, last.Status, instanceClock.Now().Sub(start).Round(time.Second)))
 			return platform.KeepWaiting, last.Status, nil
 		}
-		if err := sqlOpErr(last); err != nil {
-			return platform.KeepWaiting, last.Status, err
+		if why := sqlOpErrors(last); why != "" {
+			return platform.KeepWaiting, last.Status, fmt.Errorf("operation %s of Cloud SQL failed: %s", last.Name, why)
 		}
 		return platform.WaitDone, last.Status, nil
 	})
+	if err != nil && last.Status != sqlOpDone {
+		goesOn := "operation " + op.Name + " goes on in Google Cloud"
+		if op.TargetId != "" {
+			goesOn += fmt.Sprintf(": `polyctl gcp sql operation list %s` shows how it ends", op.TargetId)
+		}
+		err = fmt.Errorf("%w; %s", err, goesOn)
+	}
 	return last, err
 }
 

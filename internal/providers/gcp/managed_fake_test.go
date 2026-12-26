@@ -22,9 +22,15 @@ type managedFake struct {
 	noClusters bool
 	// sqlUnreachable are regions the list of Cloud SQL instances leaves out.
 	sqlUnreachable []string
-	sqlInstances   map[string]*sqladmin.DatabaseInstance // project/name
-	sqlRuns        map[string][]*sqladmin.BackupRun      // project/instance
-	sqlBackups     map[string][]*sqladmin.Backup         // project
+	// sqlOps are the operations a list gives, oldest first.
+	sqlOps []*sqladmin.Operation
+	// opPolls is how many reads of an operation find it still running.
+	opPolls int
+	// sqlSmallestGB is the smallest size of a disk that is shrunk.
+	sqlSmallestGB int64
+	sqlInstances  map[string]*sqladmin.DatabaseInstance // project/name
+	sqlRuns       map[string][]*sqladmin.BackupRun      // project/instance
+	sqlBackups    map[string][]*sqladmin.Backup         // project
 	// quota records the X-Goog-User-Project header of each request ("" for
 	// none).
 	quota []string
@@ -274,7 +280,10 @@ func (f *fakeCompute) handleManaged(w http.ResponseWriter, r *http.Request, part
 			return
 		}
 		done := *op
-		done.Status = sqlOpDone
+		if done.Status = sqlOpDone; m.opPolls > 0 {
+			m.opPolls--
+			done.Status, done.Error = "RUNNING", nil
+		}
 		writeJSONStatus(w, 200, &done)
 	default:
 		if !f.handleSQLParts(w, r, project, rest) {

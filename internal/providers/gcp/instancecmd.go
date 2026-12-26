@@ -92,6 +92,9 @@ func openAccount(ctx context.Context, rt *app.Runtime, profile string) (*client,
 	if !ok {
 		return nil, fmt.Errorf("unexpected client type %T for gcp", c)
 	}
+	if gc.progress == nil {
+		gc.progress = rt.Progress()
+	}
 	return gc, nil
 }
 

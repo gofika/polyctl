@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 
 	"google.golang.org/api/sqladmin/v1"
 )
@@ -36,6 +38,10 @@ func (f *fakeCompute) addSQLDatabases(instance string, dbs ...*sqladmin.Database
 // reports whether the request was one of those.
 func (f *fakeCompute) handleSQLParts(w http.ResponseWriter, r *http.Request, project string, rest []string) bool {
 	m := f.state()
+	if r.Method == http.MethodGet && len(rest) == 1 && rest[0] == "operations" {
+		writeJSONStatus(w, 200, m.listOps(project, r.URL.Query()))
+		return true
+	}
 	if len(rest) < 3 || rest[0] != "instances" {
 		return false
 	}
@@ -60,6 +66,17 @@ func (f *fakeCompute) handleSQLParts(w http.ResponseWriter, r *http.Request, pro
 	case what == "backupRuns" && r.Method == http.MethodDelete && len(rest) == 4:
 		m.sqlRuns[key] = slices.DeleteFunc(m.sqlRuns[key], func(b *sqladmin.BackupRun) bool { return itoa(b.Id) == rest[3] })
 		op("DELETE_BACKUP")
+	case what == "getDiskShrinkConfig" && r.Method == http.MethodGet:
+		// As Google's page on shrinking storage shows it.
+		writeJSONStatus(w, 200, &sqladmin.SqlInstancesGetDiskShrinkConfigResponse{Kind: "sql#getDiskShrinkConfig", MinimalTargetSizeGb: m.sqlSmallestGB,
+			Message: "The size of your instance's storage impacts IOPS. We recommend a buffer of at least 100 GB or 20% more than current usage, whichever is larger. The estimated operation time is\n20 minutes."})
+	case what == "performDiskShrink" && r.Method == http.MethodPost:
+		req := &sqladmin.PerformDiskShrinkContext{}
+		_ = json.Unmarshal(body, req)
+		if in.Settings.DataDiskSizeGb = req.TargetSizeGb; in.MasterInstanceName != "" {
+			in.Settings.DataDiskSizeGb = m.sqlInstances[project+"/"+sqlNameOf(in.MasterInstanceName)].Settings.DataDiskSizeGb
+		}
+		op("UPDATE")
 	case what == "databases" && r.Method == http.MethodGet && len(rest) == 3:
 		writeJSONStatus(w, 200, &sqladmin.DatabasesListResponse{Items: m.sqlDatabases[key]})
 	case what == "databases" && r.Method == http.MethodPost && len(rest) == 3:
@@ -105,4 +122,33 @@ func (m *managedFake) leaveBackups(project string, in *sqladmin.DatabaseInstance
 	}
 	m.sqlBackups[project] = keep
 	delete(m.sqlRuns, project+"/"+in.Name)
+}
+
+// addSQLOp records an operation of an instance of the harness as it is.
+func (f *fakeCompute) addSQLOp(instance string, op *sqladmin.Operation) {
+	m := f.state()
+	m.nextID++
+	op.Name, op.TargetId, op.User = "op-"+itoa(m.nextID), instance, "alice@example.com"
+	m.ops["proj/"+op.Name] = op
+	m.sqlOps = append(m.sqlOps, op)
+}
+
+// listOps are the operations of an instance, newest first, a page at a
+// time.
+func (m *managedFake) listOps(project string, q url.Values) *sqladmin.OperationsListResponse {
+	var of []*sqladmin.Operation
+	for _, op := range slices.Backward(m.sqlOps) {
+		if op.TargetId == q.Get("instance") {
+			of = append(of, op)
+		}
+	}
+	from, _ := strconv.Atoi(q.Get("pageToken"))
+	n, _ := strconv.Atoi(q.Get("maxResults"))
+	// A page can be smaller than asked for.
+	to := min(from+min(n, 2), len(of))
+	res := &sqladmin.OperationsListResponse{Items: of[from:to]}
+	if to < len(of) {
+		res.NextPageToken = strconv.Itoa(to)
+	}
+	return res
 }

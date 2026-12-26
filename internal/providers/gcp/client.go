@@ -48,6 +48,8 @@ type client struct {
 	crm     *cloudresourcemanager.Service
 	sql     *sqladmin.Service
 	redis   *redis.Service
+	// progress shows how a long wait goes; nil in scripts.
+	progress *app.Progress
 	// ts gives the access tokens of the account, for the requests that
 	// are not API calls (an IAP tunnel); nil when the client was built
 	// with other options.
