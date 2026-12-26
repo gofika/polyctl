@@ -46,6 +46,12 @@ type sqlFlagView struct {
 	// FromPrimary says that the replica gets that value: its own is lower,
 	// or not set.
 	FromPrimary bool `json:"from_primary,omitempty" yaml:"from_primary,omitempty"`
+	// PrimaryFirst says that the read replica takes no value of the flag
+	// before its primary has one. PrimaryDefault says that the primary has
+	// its default, which a value of the replica is not to be below, and
+	// which Cloud SQL does not tell.
+	PrimaryFirst   bool `json:"primary_first,omitempty" yaml:"primary_first,omitempty"`
+	PrimaryDefault bool `json:"primary_default,omitempty" yaml:"primary_default,omitempty"`
 	// Minimum and Maximum bound an INTEGER.
 	Minimum *int64 `json:"minimum,omitempty" yaml:"minimum,omitempty"`
 	Maximum *int64 `json:"maximum,omitempty" yaml:"maximum,omitempty"`
@@ -168,7 +174,7 @@ instance, and TAKES what the flag can be set to.`,
 				}
 				return 0
 			})
-			over := primaryValues(rows, theirs)
+			over, first := primaryValues(rows, primary, theirs)
 			what := output.CountOrNo(len(rows), "database flag", "database flags", "database flags")
 			switch {
 			case text != "":
@@ -193,6 +199,9 @@ instance, and TAKES what the flag can be set to.`,
 			}
 			if len(over) > 0 {
 				rt.Infof("note: %s, the primary of this read replica, has %s: Cloud SQL gives a read replica the value of its primary when its own is lower or not set", primary, strings.Join(over, ", "))
+			}
+			if len(first) > 0 {
+				rt.Infof("note: this read replica takes a value of %s once %s, its primary, has one: `polyctl gcp sql flag set %s <name>=<value>` sets it there", strings.Join(first, ", "), primary, l.refOf(primary))
 			}
 			if len(rows) == 0 && text == "" && !all {
 				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
@@ -223,20 +232,28 @@ instance, and TAKES what the flag can be set to.`,
 
 // primaryValues gives the rows of a read replica of PostgreSQL the values
 // its primary has of the flags a replica gets from it; theirs are the flags
-// set on the primary. over are those the replica gets: its own value is
-// lower, or not set.
-func primaryValues(rows []sqlFlagView, theirs map[string]string) (over []string) {
+// set on primary, which is "" for another instance and for a primary that
+// cannot be read. over are those the replica gets: its own value is lower,
+// or not set. One the primary has no value of says what that means for the
+// replica; first are those it takes no value of before the primary has one.
+func primaryValues(rows []sqlFlagView, primary string, theirs map[string]string) (over, first []string) {
 	for i, v := range rows {
 		value, set, gets := primaryValue(v.Name, v.Value, theirs)
-		if !set {
-			continue
-		}
-		rows[i].PrimaryValue, rows[i].FromPrimary = &value, gets
-		if gets {
-			over = append(over, v.Name+"="+value)
+		switch {
+		case set:
+			rows[i].PrimaryValue, rows[i].FromPrimary = &value, gets
+			if gets {
+				over = append(over, v.Name+"="+value)
+			}
+		case primary == "" || !slices.Contains(sqlReplicaFlags, v.Name):
+		case slices.Contains(sqlParallelFlags, v.Name):
+			rows[i].PrimaryFirst = true
+			first = append(first, v.Name)
+		default:
+			rows[i].PrimaryDefault = true
 		}
 	}
-	return over
+	return over, first
 }
 
 // primaryValue is the value the primary of a read replica of PostgreSQL has
@@ -350,9 +367,15 @@ func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string, gb float64)
 		if here := sqlMemoryTakes(v.Name, gb); here != "" {
 			takes += "; " + here
 		}
-		// A read replica takes no value below that of its primary.
-		if v.PrimaryValue != nil {
+		// A read replica takes no value below that of its primary, and
+		// of some flags none before its primary has one.
+		switch {
+		case v.PrimaryValue != nil:
 			takes += "; " + *v.PrimaryValue + " or more on this read replica"
+		case v.PrimaryFirst:
+			takes += "; on this read replica once its primary has a value"
+		case v.PrimaryDefault:
+			takes += "; the default of its primary or more on this read replica"
 		}
 		g.Rows = append(g.Rows, []string{v.Name, value, yesNo(v.RequiresRestart), takes})
 	}
@@ -607,7 +630,7 @@ func (l *locatedSQL) askFlag(ctx context.Context, rt *app.Runtime, defs *sqlFlag
 // of PostgreSQL it takes no value below that of the primary: Cloud SQL would
 // not either.
 func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sqlFlagDefs, f *sqladmin.Flag) (string, error) {
-	floor, primary, err := l.replicaFloor(ctx, rt, f.Name)
+	floor, primary, known, err := l.replicaFloor(ctx, rt, f.Name)
 	if err != nil {
 		return "", err
 	}
@@ -641,8 +664,11 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 	if here := sqlMemoryTakes(f.Name, has.gb); here != "" {
 		takes += "; " + here
 	}
-	if primary != "" {
+	switch {
+	case known:
 		takes += fmt.Sprintf("; %d or more on this read replica, as its primary %s has %d", floor, primary, floor)
+	case primary != "":
+		takes += fmt.Sprintf("; the default of its primary %s or more on this read replica", primary)
 	}
 	return rt.AskInput("<value>", title+": "+takes, "", func(s string) error {
 		to, err := defs.setting("--value", f.Name, strings.TrimSpace(s), true)
@@ -653,7 +679,7 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 		if isSet && sameFlag(defs, now, to) {
 			return nil
 		}
-		if n, err := strconv.ParseInt(to.Value, 10, 64); primary != "" && err == nil && n < floor {
+		if n, err := strconv.ParseInt(to.Value, 10, 64); known && err == nil && n < floor {
 			return fmt.Errorf("%d or more: its primary %s has %d", floor, primary, floor)
 		}
 		_, _, err = l.flagMemory("--value", defs, to)
@@ -703,9 +729,11 @@ func (l *locatedSQL) primaryOf(ctx context.Context, rt *app.Runtime, changes []s
 // checkReplicaFlags refuses a value of a flag of a read replica of PostgreSQL
 // that Cloud SQL does not take: one below that of its primary, whose flags
 // are theirs. A primary that could not be read, "", leaves it to Cloud SQL.
-func (l *locatedSQL) checkReplicaFlags(rt *app.Runtime, changes []sqlFlagChange, primary string, theirs map[string]string) error {
+// byDefault are the flags the primary has its default of: what a value is
+// not to be below is then not known here.
+func (l *locatedSQL) checkReplicaFlags(changes []sqlFlagChange, primary string, theirs map[string]string) (byDefault []string, err error) {
 	if primary == "" {
-		return nil
+		return nil, nil
 	}
 	for _, c := range changes {
 		if !slices.Contains(sqlReplicaFlags, c.name) || c.to == nil {
@@ -718,14 +746,14 @@ func (l *locatedSQL) checkReplicaFlags(rt *app.Runtime, changes []sqlFlagChange,
 		}
 		switch m, err := strconv.ParseInt(value, 10, 64); {
 		case set && err == nil && n < m:
-			return app.UsageErrf("%s=%d is below the %d of %s, the primary of the read replica %s: Cloud SQL takes a value on a replica that is that of its primary or higher", c.name, n, m, primary, l.name())
+			return nil, app.UsageErrf("%s=%d is below the %d of %s, the primary of the read replica %s: Cloud SQL takes a value on a replica that is that of its primary or higher", c.name, n, m, primary, l.name())
 		case !set && slices.Contains(sqlParallelFlags, c.name):
-			return l.primaryFirst(c.name, primary)
+			return nil, l.primaryFirst(c.name, primary)
 		case !set:
-			rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", c.name, primary, c.name)
+			byDefault = append(byDefault, c.name)
 		}
 	}
-	return nil
+	return byDefault, nil
 }
 
 // primaryFirst is the error about a flag of a read replica that its primary
@@ -736,24 +764,25 @@ func (l *locatedSQL) primaryFirst(name, primary string) error {
 
 // replicaFloor is the lowest value Cloud SQL takes of a flag on a read
 // replica of PostgreSQL, that of its primary: primary is "" when there is
-// none, for another flag or instance, or a primary without a value. A flag
-// the primary must have first is an error.
-func (l *locatedSQL) replicaFloor(ctx context.Context, rt *app.Runtime, name string) (floor int64, primary string, err error) {
+// none, for another flag or instance. known is false for a primary that has
+// its default, which Cloud SQL does not tell. A flag the primary must have
+// first is an error.
+func (l *locatedSQL) replicaFloor(ctx context.Context, rt *app.Runtime, name string) (floor int64, primary string, known bool, err error) {
 	if !slices.Contains(sqlReplicaFlags, name) {
-		return 0, "", nil
+		return 0, "", false, nil
 	}
 	primary, theirs, ok := l.primaryFlags(ctx, rt)
 	if !ok {
-		return 0, "", nil
+		return 0, "", false, nil
 	}
 	value, set := theirs[name]
 	if !set && slices.Contains(sqlParallelFlags, name) {
-		return 0, "", l.primaryFirst(name, primary)
+		return 0, "", false, l.primaryFirst(name, primary)
 	}
 	if floor, err = strconv.ParseInt(value, 10, 64); !set || err != nil {
-		return 0, "", nil
+		return 0, primary, false, nil
 	}
-	return floor, primary, nil
+	return floor, primary, true, nil
 }
 
 // runSQLFlags reports what changes, says what a restart means, confirms the
@@ -874,7 +903,8 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if len(differ) == 0 {
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
-	if err := l.checkReplicaFlags(rt, differ, primary, theirs); err != nil {
+	byDefault, err := l.checkReplicaFlags(differ, primary, theirs)
+	if err != nil {
 		return err
 	}
 	// Open connections of MySQL keep what they took when they were opened,
@@ -883,6 +913,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	for i, c := range differ {
 		if reconnect && slices.Contains(sessions, c.name) {
 			allAttrs[i]["reconnect"] = "true"
+		}
+		if slices.Contains(byDefault, c.name) {
+			allAttrs[i]["primary_default"] = "true"
 		}
 	}
 	// A value of a read replica below that of its primary cannot be set
@@ -947,6 +980,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	}
 	if v.Stopped {
 		l.noteStaysStopped(rt)
+	}
+	for _, name := range byDefault {
+		rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", name, primary, name)
 	}
 	if reconnect {
 		rt.Infof("note: connections that are open keep the old value of %s until they connect again", strings.Join(sessions, ", "))

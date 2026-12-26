@@ -342,6 +342,10 @@ func TestSQLFlagReplica(t *testing.T) {
 	if err := set("max_connections=300"); err != nil || !strings.Contains(h.stderr.String(), "note: Cloud SQL takes a max_connections on a read replica that is that of its primary or higher; db-2 has its default, which a SQL client shows with SHOW max_connections") {
 		t.Errorf("default on the primary = %v\n%s", err, h.stderr.String())
 	}
+	// The report has what the note says: the least is not known here.
+	if a := h.report().Changes[0].Attrs; a["primary_default"] != "true" || a["primary_value"] != "" {
+		t.Errorf("default on the primary: attrs %v", a)
+	}
 	sent := len(h.sqlSent())
 	if err := set("max_parallel_workers=4"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "max_parallel_workers is not set on db-2, the primary of the read replica db-2-replica") ||
 		!strings.Contains(err.Error(), "`polyctl gcp sql flag set db-2 max_parallel_workers=<value>`") {
@@ -454,6 +458,18 @@ func TestSQLFlagReplica(t *testing.T) {
 		t.Errorf("a flag the primary must have first = %v", err)
 	}
 	p.Done()
+	// A primary with its default: the question says that this is the least
+	// the replica takes, and the report that it is not known here.
+	h.sqlOf("db-2").Settings.DatabaseFlags = nil
+	p = h.interactive("max_connections", "700")
+	h.rt.Stdin = strings.NewReader("y\n")
+	if err := h.run("sql", "flag", "set", "db-2-replica"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if got := p.Titles(); !strings.HasSuffix(got[1], "(now 600): 14 to 262143; the default of its primary db-2 or more on this read replica") || h.report().Changes[0].Attrs["primary_default"] != "true" {
+		t.Errorf("titles = %q, attrs %v", got, h.report().Changes[0].Attrs)
+	}
 	// A primary takes any value.
 	if err := h.run("sql", "flag", "set", "db-2", "max_connections=100", "--yes"); err != nil {
 		t.Errorf("the primary = %v", err)
@@ -502,7 +518,7 @@ func TestSQLFlagListReplica(t *testing.T) {
 	value := func(s string) *string { return &s }
 	views := []sqlFlagView{{Name: "max_connections", Value: value("400")}, {Name: "max_locks_per_transaction"}, {Name: "max_parallel_workers", Value: value("16")}, {Name: "log_statement"}}
 	theirs["max_locks_per_transaction"] = "128"
-	primaryValues(views, theirs)
+	primaryValues(views, "db-2", theirs)
 	g, _ := sqlFlagGrid(defs, views, "", 0)
 	for i, want := range []string{"400 (its primary has 500)", "default (its primary has 128)", "16", "default"} {
 		if g.Rows[i][1] != want {
@@ -516,6 +532,29 @@ func TestSQLFlagListReplica(t *testing.T) {
 			t.Errorf("TAKES of %s = %q, want %q", views[i].Name, got, want)
 		}
 	}
+	// A flag the primary has no value of says what that means here: one
+	// the replica takes none of before its primary has one, and one that
+	// is not to be below a default Cloud SQL does not tell.
+	views = []sqlFlagView{{Name: "max_connections"}, {Name: "max_parallel_workers", Value: value("16")}, {Name: "log_statement"}}
+	_, first := primaryValues(views, "db-2", map[string]string{"log_statement": "ddl"})
+	g, _ = sqlFlagGrid(defs, views, "", 0)
+	if !strings.HasSuffix(g.Rows[0][3], "; the default of its primary or more on this read replica") || !strings.HasSuffix(g.Rows[1][3], "; on this read replica once its primary has a value") ||
+		strings.Contains(g.Rows[2][3], "replica") || !slices.Equal(first, []string{"max_parallel_workers"}) {
+		t.Errorf("TAKES without a value of the primary = %q, first %q", g.Rows, first)
+	}
+	// A primary that could not be read says nothing.
+	views = []sqlFlagView{{Name: "max_connections"}, {Name: "max_parallel_workers"}}
+	if _, first := primaryValues(views, "", nil); len(first) != 0 || views[0].PrimaryDefault || views[1].PrimaryFirst {
+		t.Errorf("no primary = %+v", views)
+	}
+	had := h.sqlOf("db-2").Settings.DatabaseFlags
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "ddl"}}
+	if got = list("db-2-replica", "max_"); len(got) != 2 || !got[0].PrimaryDefault || got[0].PrimaryFirst || !got[1].PrimaryFirst || got[1].PrimaryDefault ||
+		!strings.Contains(h.stdout.String(), `"primary_default": true`) || !strings.Contains(h.stdout.String(), `"primary_first": true`) ||
+		!strings.Contains(h.stderr.String(), "note: this read replica takes a value of max_parallel_workers once db-2, its primary, has one: `polyctl gcp sql flag set db-2 <name>=<value>` sets it there") {
+		t.Errorf("without a value of the primary = %+v\n%s", got, h.stderr.String())
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = had
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "max_parallel_workers", Value: "8"}}
 	if got = list("db-2-replica"); strings.Contains(h.stderr.String(), note) || *got[0].PrimaryValue != "500" || !strings.Contains(h.stderr.String(), "2 database flags set, Cloud SQL instance db-2-replica") {
 		t.Errorf("as high: %+v\n%s", got, h.stderr.String())
@@ -550,7 +589,7 @@ func TestSQLFlagListReplica(t *testing.T) {
 	}
 	// A primary that cannot be read leaves the list as it is.
 	h.sqlOf("db-2-replica").MasterInstanceName = "proj:gone"
-	if got = list("db-2-replica", "--all"); len(got) == 0 || strings.Contains(h.stdout.String(), "primary_value") {
+	if got = list("db-2-replica", "--all"); len(got) == 0 || strings.Contains(h.stdout.String(), "primary_") {
 		t.Errorf("no primary: %s", h.stdout.String())
 	}
 }
