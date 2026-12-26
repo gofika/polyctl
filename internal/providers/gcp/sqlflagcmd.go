@@ -39,6 +39,10 @@ type sqlFlagView struct {
 	// Unit is that of a time (s, ms) or a size (B, KB, 8KB, MB), when polyctl
 	// knows it.
 	Unit string `json:"unit,omitempty" yaml:"unit,omitempty"`
+	// PrimaryValue is what the primary of a read replica of PostgreSQL has
+	// the flag set to, for one the replica gets from it when its own value
+	// is lower or not set.
+	PrimaryValue *string `json:"primary_value,omitempty" yaml:"primary_value,omitempty"`
 	// Minimum and Maximum bound an INTEGER.
 	Minimum         *int64   `json:"minimum,omitempty" yaml:"minimum,omitempty"`
 	Maximum         *int64   `json:"maximum,omitempty" yaml:"maximum,omitempty"`
@@ -127,6 +131,7 @@ instance, and TAKES what the flag can be set to.`,
 					rows = append(rows, l.flagView(defs, name, set))
 				}
 			}
+			primary, over := l.primaryValues(ctx, rt, rows)
 			what := output.CountOrNo(len(rows), "database flag", "database flags", "database flags")
 			switch {
 			case text != "":
@@ -147,6 +152,9 @@ instance, and TAKES what the flag can be set to.`,
 			if cut {
 				rt.Infof("note: a list of values that ends in \"...\" is cut short; `polyctl gcp sql flag list %s <name>` has the whole one of the flag called <name>", l.ref())
 			}
+			if len(over) > 0 {
+				rt.Infof("note: %s, the primary of this read replica, has %s: Cloud SQL gives a read replica the value of its primary when its own is lower or not set", primary, strings.Join(over, ", "))
+			}
 			if len(set) == 0 && text == "" && !all {
 				rt.Infof("every flag has its default; `polyctl gcp sql flag list %s <text>` finds one by a part of its name, --all lists them", l.ref())
 			}
@@ -166,6 +174,50 @@ instance, and TAKES what the flag can be set to.`,
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "list every flag the version of the instance has, set or not")
 	return cmd
+}
+
+// primaryValues gives the rows of a read replica of PostgreSQL the values
+// its primary has of the flags a replica gets from it. over are those the
+// replica gets: its own value is lower, or not set.
+func (l *locatedSQL) primaryValues(ctx context.Context, rt *app.Runtime, rows []sqlFlagView) (primary string, over []string) {
+	if !slices.ContainsFunc(rows, func(v sqlFlagView) bool { return slices.Contains(sqlReplicaFlags, v.Name) }) {
+		return "", nil
+	}
+	primary, set, ok := l.primaryFlags(ctx, rt)
+	if !ok {
+		return "", nil
+	}
+	for i, v := range rows {
+		value, isSet := set[v.Name]
+		if !isSet || !slices.Contains(sqlReplicaFlags, v.Name) {
+			continue
+		}
+		rows[i].PrimaryValue = &value
+		theirs, err := strconv.ParseInt(value, 10, 64)
+		if v.Value != nil {
+			if own, ownErr := strconv.ParseInt(*v.Value, 10, 64); err != nil || ownErr != nil || own >= theirs {
+				continue
+			}
+		}
+		over = append(over, v.Name+"="+value)
+	}
+	return primary, over
+}
+
+// primaryFlags reads the flags set on the primary of a read replica of
+// PostgreSQL. ok is false for any other instance, and for a primary that
+// cannot be read.
+func (l *locatedSQL) primaryFlags(ctx context.Context, rt *app.Runtime) (primary string, set map[string]string, ok bool) {
+	v := l.view()
+	if !v.Replica || v.Primary == "" || sqlEngine(l.inst.DatabaseVersion) != sqlPostgres {
+		return "", nil, false
+	}
+	p, err := l.c.sqlInstance(ctx, v.Primary)
+	if err != nil {
+		rt.Verbosef("note: the database flags of the primary %s could not be read: %v", v.Primary, err)
+		return "", nil, false
+	}
+	return v.Primary, sqlFlagsSet(p), true
 }
 
 // unsetFlag is the row of a flag that is not set to show the statement
@@ -521,9 +573,6 @@ func sameFlag(defs *sqlFlagDefs, value string, to *sqladmin.DatabaseFlags) bool 
 // that cannot be read leaves it to Cloud SQL.
 func (l *locatedSQL) checkReplicaFlags(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) error {
 	v := l.view()
-	if !v.Replica || v.Primary == "" || sqlEngine(l.inst.DatabaseVersion) != sqlPostgres {
-		return nil
-	}
 	var primary map[string]string
 	for _, c := range changes {
 		if c.to == nil || !slices.Contains(sqlReplicaFlags, c.name) {
@@ -534,12 +583,10 @@ func (l *locatedSQL) checkReplicaFlags(ctx context.Context, rt *app.Runtime, cha
 			continue
 		}
 		if primary == nil {
-			p, err := l.c.sqlInstance(ctx, v.Primary)
-			if err != nil {
-				rt.Verbosef("note: the flags are not compared with those of the primary %s: %v", v.Primary, err)
+			var ok bool
+			if _, primary, ok = l.primaryFlags(ctx, rt); !ok {
 				return nil
 			}
-			primary = sqlFlagsSet(p)
 		}
 		value, set := primary[c.name]
 		switch m, err := strconv.ParseInt(value, 10, 64); {

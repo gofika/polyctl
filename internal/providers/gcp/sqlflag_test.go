@@ -361,6 +361,60 @@ func TestSQLFlagReplica(t *testing.T) {
 	}
 }
 
+// The list of a read replica of PostgreSQL has what its primary has of the
+// flags it gets from there, and says which ones it gets.
+func TestSQLFlagListReplica(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "max_parallel_workers", Value: "8"}, {Name: "log_statement", Value: "ddl"}}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-replica", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2",
+		Settings: &sqladmin.Settings{DatabaseFlags: []*sqladmin.DatabaseFlags{{Name: "max_parallel_workers", Value: "16"}}}})
+	list := func(args ...string) (rows []sqlFlagView) {
+		t.Helper()
+		if err := h.run(append([]string{"sql", "flag", "list"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+		h.jsonOut(&rows)
+		return rows
+	}
+	const note = "note: db-2, the primary of this read replica, has "
+	// Not set on the replica: it has the 500 of its primary.
+	got := list("db-2-replica", "max_")
+	if len(got) != 2 || got[0].Name != "max_connections" || got[0].Value != nil || got[0].PrimaryValue == nil || *got[0].PrimaryValue != "500" ||
+		*got[1].Value != "16" || *got[1].PrimaryValue != "8" {
+		t.Errorf("replica = %+v", got)
+	}
+	if want := note + "max_connections=500: Cloud SQL gives a read replica the value of its primary when its own is lower or not set"; !strings.Contains(h.stderr.String(), want) {
+		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
+	}
+	// Its own value is lower than that of the primary, or it is not.
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "400"}, {Name: "max_parallel_workers", Value: "4"}}
+	if list("db-2-replica"); !strings.Contains(h.stderr.String(), note+"max_connections=500, max_parallel_workers=8:") {
+		t.Errorf("lower: %s", h.stderr.String())
+	}
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}}
+	if got = list("db-2-replica"); strings.Contains(h.stderr.String(), note) || *got[0].PrimaryValue != "500" {
+		t.Errorf("as high: %+v\n%s", got, h.stderr.String())
+	}
+	// The other flags are the replica's own, and so are those of a primary
+	// and of a replica of MySQL.
+	for _, args := range [][]string{{"db-2-replica", "log_statement"}, {"db-2", "--all"}} {
+		if list(args...); strings.Contains(h.stdout.String(), "primary_value") || strings.Contains(h.stderr.String(), note) {
+			t.Errorf("%q: %s%s", args, h.stdout.String(), h.stderr.String())
+		}
+	}
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-1-replica", DatabaseVersion: "MYSQL_8_4", InstanceType: sqlReplica, MasterInstanceName: "proj:db-1"})
+	if list("db-1-replica", "max_connections"); strings.Contains(h.stdout.String(), "primary_value") {
+		t.Errorf("MySQL: %s", h.stdout.String())
+	}
+	// A primary that cannot be read leaves the list as it is.
+	h.sqlOf("db-2-replica").MasterInstanceName = "proj:gone"
+	if got = list("db-2-replica", "--all"); len(got) == 0 || strings.Contains(h.stdout.String(), "primary_value") {
+		t.Errorf("no primary: %s", h.stdout.String())
+	}
+}
+
 // A flag that holds a time as a number with a fraction takes a time too,
 // and the same number written another way is no change.
 func TestSQLFlagDecimalTime(t *testing.T) {
