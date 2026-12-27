@@ -122,14 +122,14 @@ func sqlMemoryAsks(version string, flags []*sqladmin.DatabaseFlags, gb float64) 
 // takes the flag with.
 func (a sqlMemoryAsk) tooSmall() bool { return a.name == sqlBufferPool && a.of < sqlBufferPoolGB }
 
-// whole says how the value compares with the whole memory when the instance
-// cannot hold it: "more than" it, and for a flag that is allowed a share of
-// the memory "as much as" it too. "" for a value below that.
+// whole says how the value compares with the whole memory when it leaves
+// none of it: "more than" it, or "as much as" it. "" for a value below
+// that.
 func (a sqlMemoryAsk) whole() string {
 	switch {
 	case a.gb > a.of:
 		return "more than"
-	case a.shared && a.gb == a.of:
+	case a.gb == a.of:
 		return "as much as"
 	}
 	return ""
@@ -156,10 +156,11 @@ func (a sqlMemoryAsk) slack() float64 {
 // is within the range.
 const sqlMemoryEps = 1e-8
 
-// over and under report whether the value is more than the instance has or
-// than Google documents as the most for it, and less than the least.
+// over and under report whether the value is as much as the instance has
+// or more, or more than Google documents as the most for it, and less than
+// the least.
 func (a sqlMemoryAsk) over() bool {
-	return a.gb > a.of || a.shared && a.gb > (a.most+a.slack())*a.of+sqlMemoryEps
+	return a.whole() != "" || a.shared && a.gb > (a.most+a.slack())*a.of+sqlMemoryEps
 }
 
 func (a sqlMemoryAsk) under() bool {
@@ -348,14 +349,15 @@ func (a sqlMemoryAsk) is() string { return a.name + "=" + a.shown }
 
 // doubt is the warning about a value that the instance may not hold: one
 // outside what Google documents for its memory, which Cloud SQL may refuse
-// with what, or one of more than the memory. "" for a value without one.
+// with what, or one of as much as the memory or more. "" for a value
+// without one.
 func (a sqlMemoryAsk) doubt(what string) string {
 	memory := "the " + memoryGB(a.of) + " of memory of the instance"
 	switch outside := a.outside(memory); {
 	case outside != "":
 		return outside + ": Cloud SQL may refuse " + what
 	case a.over():
-		return a.is() + " is more than " + memory
+		return a.is() + " is " + a.whole() + " " + memory
 	}
 	return ""
 }

@@ -462,6 +462,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// what Google documents for that much memory, are named.
 	set := l.memoryFlags()
 	var kept, over, under, plain, doubts []string
+	var all, more bool
 	for _, f := range set {
 		kept = append(kept, f.Name)
 	}
@@ -471,6 +472,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			doubts = append(doubts, outside)
 		case a.over():
 			plain = append(plain, a.is())
+			all, more = all || a.gb == a.of, more || a.gb > a.of
 		}
 		if a.over() {
 			over = append(over, a.name)
@@ -575,7 +577,16 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		if len(plain) > 1 {
 			ask = "these database flags ask for"
 		}
-		warnings = append(warnings, fmt.Sprintf("%s more than the %s of memory the instance gets: %s", ask, memoryGB(to.gb), strings.Join(plain, ", ")))
+		// All of the memory, more than it, or the one for some and the
+		// other for the rest.
+		memory, least := "the "+memoryGB(to.gb)+" of memory the instance gets", "as much as "
+		switch {
+		case !all:
+			least = "more than "
+		case more:
+			memory += ", or more"
+		}
+		warnings = append(warnings, fmt.Sprintf("%s %s%s: %s", ask, least, memory, strings.Join(plain, ", ")))
 	}
 	for _, doubt := range doubts {
 		warnings = append(warnings, doubt+": Cloud SQL may refuse the new size")

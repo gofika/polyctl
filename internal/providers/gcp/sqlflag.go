@@ -428,7 +428,8 @@ func (d *sqlFlagDefs) also(name string, gb float64) string {
 		lo = f.MinValue
 	}
 	if unit.size != 0 && gb > 0 && slices.Contains(sqlMemoryFlags, name) {
-		most := int64(gb * (1 << 30) / float64(unit.size))
+		// Less than the whole memory, which is warned about.
+		most := int64(math.Ceil(gb*(1<<30)/float64(unit.size))) - 1
 		if least, m, _, ok := sqlMemoryBounds(d.version, name, gb); ok {
 			lo, most = max(lo, least), m
 		}

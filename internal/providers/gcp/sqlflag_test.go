@@ -651,6 +651,9 @@ func TestSQLFlagMemory(t *testing.T) {
 		{"shared_buffers=10GB", "warning: shared_buffers=1310720 x 8KB (10GB) is above the 9GB that Google documents as the most for it with the 15GB of memory of the instance (60%): Cloud SQL may refuse the change", "over_memory"},
 		{"shared_buffers=1GB", "warning: shared_buffers=131072 x 8KB (1GB) is below the 1.5GB that Google documents as the least for it with the 15GB of memory of the instance (10%): Cloud SQL may refuse the change", "under_memory"},
 		{"work_mem=16GB", "warning: work_mem=16777216KB (16GB) is more than the 15GB of memory of the instance", "over_memory"},
+		// All of the memory leaves none either.
+		{"work_mem=15GB", "warning: work_mem=15728640KB (15GB) is as much as the 15GB of memory of the instance", "over_memory"},
+		{"work_mem=15359MB", "", ""},
 		{"shared_buffers=5GB", "", ""},
 		{"work_mem=64MB", "", ""},
 	} {
@@ -1443,7 +1446,8 @@ func TestSQLMemoryAsk(t *testing.T) {
 		{"POSTGRES_17", "shared_buffers", "1179648", 15, false, false, false},             // 9GB, the 60%
 		{"POSTGRES_17", "shared_buffers", "1179649", 15, true, false, false},
 		{"POSTGRES_17", "shared_buffers", "196607", 15, false, true, false}, // just below the 10%
-		{"POSTGRES_17", "work_mem", "15728640", 15, false, false, false},    // 15GB: no share, not more
+		{"POSTGRES_17", "work_mem", "15728640", 15, true, false, false},     // 15GB: all of it, which no share refuses
+		{"POSTGRES_17", "work_mem", "15728639", 15, false, false, false},
 		{"POSTGRES_17", "work_mem", "15728641", 15, true, false, false},
 	} {
 		a, ok := sqlMemoryAskOf(c.version, c.name, c.value, c.gb)

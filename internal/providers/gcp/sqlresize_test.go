@@ -312,6 +312,21 @@ func TestSQLInstanceResizeOverMemory(t *testing.T) {
 	if a["flags_over_memory"] != "effective_cache_size,work_mem" {
 		t.Errorf("attrs = %v", a)
 	}
+	// All of the memory the instance gets leaves none of it either: the
+	// warning says which of the two it is, or that it is the one for some
+	// flags and the other for the rest.
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "work_mem", Value: "8388608"}}
+	if a = attrs("db-2", "2H8G"); !strings.Contains(h.stderr.String(), "warning: this database flag asks for as much as the 8GB of memory the instance gets: work_mem=8388608KB (8GB); `polyctl") || a["flags_over_memory"] != "work_mem" {
+		t.Errorf("all of the memory = %v\n%s", a, h.stderr.String())
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = append(h.sqlOf("db-2").Settings.DatabaseFlags, &sqladmin.DatabaseFlags{Name: "maintenance_work_mem", Value: "9437184"})
+	if a = attrs("db-2", "2H8G"); !strings.Contains(h.stderr.String(), "warning: these database flags ask for as much as the 8GB of memory the instance gets, or more: work_mem=8388608KB (8GB), maintenance_work_mem=9437184KB (9GB); `polyctl") ||
+		a["flags_over_memory"] != "work_mem,maintenance_work_mem" {
+		t.Errorf("all of the memory and more = %v\n%s", a, h.stderr.String())
+	}
+	if a = attrs("db-2", "4H16G"); strings.Contains(h.stderr.String(), "of memory the instance gets") || a["flags_over_memory"] != "" {
+		t.Errorf("a larger size = %v\n%s", a, h.stderr.String())
+	}
 	// Every flag that holds memory is held against it, the buffers of a
 	// session and of the autovacuum among them.
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "temp_buffers", Value: "1179648"}, {Name: "autovacuum_work_mem", Value: "9437184"},
