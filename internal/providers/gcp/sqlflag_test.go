@@ -448,6 +448,26 @@ func TestSQLFlagReplica(t *testing.T) {
 	if a := h.report().Changes[0].Attrs; a["primary_default"] != "true" || a["primary_value"] != "" || a["primary"] != "db-2" {
 		t.Errorf("default on the primary: attrs %v", a)
 	}
+	// The value the replica has then is told the same of, and so is taking
+	// it off: what the replica has without it is not known here, nor
+	// whether Cloud SQL takes the value again.
+	if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=300"); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.report().Changes[0]; c.Action != platform.Unchanged || c.Attrs["primary_default"] != "true" || c.Attrs["primary"] != "db-2" {
+		t.Errorf("the value it has: %v %v", c.Action, c.Attrs)
+	}
+	const off = "note: without a value of its own, db-2-replica has its default of max_connections, or that of its primary db-2 when that is higher: Cloud SQL tells neither, and a SQL client shows what it has with SHOW max_connections; it takes max_connections=300 on db-2-replica again while that is the value of db-2 or higher\n"
+	if err := h.runDry("sql", "flag", "remove", "db-2-replica", "max_connections"); err != nil || !strings.Contains(h.stderr.String(), off) {
+		t.Errorf("taken off = %v\n%s", err, h.stderr.String())
+	}
+	if a := h.report().Changes[0].Attrs; a["primary_default"] != "true" || a["primary"] != "db-2" || a["from"] != "300" || a["to"] != "" {
+		t.Errorf("taken off: attrs %v", a)
+	}
+	// One that a replica does not take over has none of it.
+	if err := h.runDry("sql", "flag", "set", "db-2-replica", "work_mem=8MB"); err != nil || h.report().Changes[0].Attrs["primary_default"] != "" {
+		t.Errorf("another flag = %v, attrs %v", err, h.report().Changes[0].Attrs)
+	}
 	sent := len(h.sqlSent())
 	if err := set("max_parallel_workers=4"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "max_parallel_workers is not set on db-2, the primary of the read replica db-2-replica") ||
 		!strings.Contains(err.Error(), "`polyctl gcp sql flag set db-2 max_parallel_workers=<value>`") {

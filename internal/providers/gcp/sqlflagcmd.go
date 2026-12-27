@@ -949,6 +949,13 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if has {
 			attrs["primary_value"], attrs["primary"] = their, primary
 		}
+		// The primary has its default, which Cloud SQL does not tell: what
+		// the replica has, with a value of its own or without one, is that
+		// default when it is the higher one.
+		byPrimary := !has && primary != "" && slices.Contains(sqlReplicaFlags, c.name) && !slices.Contains(sqlParallelFlags, c.name)
+		if byPrimary {
+			attrs["primary_default"], attrs["primary"] = "true", primary
+		}
 		if v.Stopped {
 			attrs["stopped"] = "true"
 		}
@@ -972,6 +979,12 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			}
 			if has {
 				same["primary_value"], same["primary"] = their, primary
+			}
+			if byPrimary {
+				if same == nil {
+					same = map[string]string{}
+				}
+				same["primary_default"], same["primary"] = "true", primary
 			}
 			if secret && same != nil {
 				same["secret"] = "true"
@@ -1125,8 +1138,16 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		attrs, off := allAttrs[n], differ[n].to == nil
 		n++
 		// Taken off a read replica, the flag is that of its primary again.
-		if value, has, _ := primaryValue(plan.Steps[i].ID, nil, theirs); has && off {
+		// While that one has its default, what the replica then has is not
+		// known here, nor whether Cloud SQL takes its value again.
+		switch value, has, _ := primaryValue(plan.Steps[i].ID, nil, theirs); {
+		case !off:
+		case has:
 			rt.Infof("note: without a value of its own, %s gets %s=%s from its primary %s", name, plan.Steps[i].ID, value, v.Primary)
+		case attrs["primary_default"] == "true":
+			id := plan.Steps[i].ID
+			rt.Infof("note: without a value of its own, %s has its default of %s, or that of its primary %s when that is higher: Cloud SQL tells neither, and a SQL client shows what it has with SHOW %s; it takes %s=%s on %s again while that is the value of %s or higher",
+				name, id, v.Primary, id, id, attrs["from"], name, v.Primary)
 		}
 		plan.Steps[i].Apply = func(ctx context.Context) (platform.Change, error) {
 			if sent {
