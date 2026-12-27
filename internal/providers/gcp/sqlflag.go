@@ -909,7 +909,7 @@ func (d *sqlFlagDefs) unlisted(name string) string {
 }
 
 // uncheckedNote says of the flags in names, which are unlisted ones, that
-// their values are sent as they are written: no preview shows whether the
+// their values are held against nothing: no preview shows whether the
 // server takes them, which shows when: "when the change is made". "" when
 // there are none.
 func (d *sqlFlagDefs) uncheckedNote(names []string, when string) string {
@@ -928,9 +928,9 @@ func (d *sqlFlagDefs) uncheckedNote(names []string, when string) string {
 	default:
 		of = "no values"
 	}
-	value, it := "the value is sent as it is written", "it"
+	value, it := "the value is held against nothing here", "it"
 	if len(names) > 1 {
-		value, it = "the values are sent as they are written", "them"
+		value, it = "the values are held against nothing here", "them"
 	}
 	return fmt.Sprintf("Cloud SQL lists %s for %s: %s, and whether the server takes %s shows %s, not before", of, strings.Join(names, ", "), value, it, when)
 }

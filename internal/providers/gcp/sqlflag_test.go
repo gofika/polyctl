@@ -1144,10 +1144,10 @@ func TestSQLFlagUnchecked(t *testing.T) {
 		note     string
 		rows     []string
 	}{
-		{"db-2", []string{"log_statement=no_such_word"}, "note: Cloud SQL lists no values for log_statement: the value is sent as it is written" + tail, []string{"true"}},
-		{"db-1", []string{"long_query_time=0.5"}, "note: Cloud SQL lists no range for long_query_time: the value is sent as it is written" + tail, []string{"true"}},
+		{"db-2", []string{"log_statement=no_such_word"}, "note: Cloud SQL lists no values for log_statement: the value is held against nothing here" + tail, []string{"true"}},
+		{"db-1", []string{"long_query_time=0.5"}, "note: Cloud SQL lists no range for long_query_time: the value is held against nothing here" + tail, []string{"true"}},
 		{"db-1", []string{"optimizer_switch=no_such_option=on", "long_query_time=0.5", "wait_timeout=600"},
-			"note: Cloud SQL lists neither values nor a range for optimizer_switch, long_query_time: the values are sent as they are written, and whether the server takes them shows when the change is made, not before\n", []string{"true", "true", ""}},
+			"note: Cloud SQL lists neither values nor a range for optimizer_switch, long_query_time: the values are held against nothing here, and whether the server takes them shows when the change is made, not before\n", []string{"true", "true", ""}},
 		// Values Cloud SQL lists are held against its list here.
 		{"db-1", []string{"log_output=TABLE", "wait_timeout=600"}, "", []string{"", ""}},
 	} {

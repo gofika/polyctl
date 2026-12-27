@@ -580,7 +580,7 @@ exit code 2. A text it lists no values for is checked when it is sent.`,
 			return runSQLFlags(ctx, rt, l, defs, "gcp.sql.flag.set", append(changes, off...), wait, timeout)
 		},
 	}
-	cmd.Flags().StringSliceVar(&remove, "remove", nil, "flags to give their defaults again with the same request, comma-separated")
+	cmd.Flags().StringSliceVar(&remove, "remove", nil, "flags to give their defaults again with the same request, comma-separated; may stand alone")
 	app.FlagValue(cmd.Flags(), "remove", "names")
 	app.AddWaitFlags(cmd, &wf, true, sqlWaitTimeout)
 	return cmd
