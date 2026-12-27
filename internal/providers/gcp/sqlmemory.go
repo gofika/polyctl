@@ -411,11 +411,14 @@ func (a sqlMemoryAsk) is() string { return a.name + "=" + a.shown }
 
 // doubt is the warning about a value that the instance may not hold: one
 // outside what Google documents for its memory, which Cloud SQL may refuse
-// with what, or one of as much as the memory or more. "" for a value
-// without one.
+// with what, or one of as much as the memory or more. With no what the
+// value is one the instance has, which nothing is refused about. "" for a
+// value without a warning.
 func (a sqlMemoryAsk) doubt(what string) string {
 	memory := "the " + memoryGB(a.of) + " of memory of the instance"
 	switch outside := a.outside(memory); {
+	case outside != "" && what == "":
+		return outside
 	case outside != "":
 		return outside + ": Cloud SQL may refuse " + what
 	case a.over():

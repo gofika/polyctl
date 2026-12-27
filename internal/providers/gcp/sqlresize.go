@@ -476,7 +476,27 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	res := l.resource() + "/tier"
 	var plan platform.Plan
 	if tier == v.Tier {
-		plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: name, Desc: from.String(), Attrs: map[string]string{"from": tier, "to": tier}})
+		// The flags that go with the memory are held against the size the
+		// instance has, as against one it is to get.
+		same := map[string]string{"from": tier, "to": tier}
+		var over, under []string
+		for _, a := range sqlMemoryAsks(v.DatabaseVersion, l.memoryFlags(), from.gb) {
+			if doubt := a.doubt(""); doubt != "" {
+				rt.Infof("warning: %s; %s has that size already", doubt, name)
+			}
+			if a.over() {
+				over = append(over, a.name)
+			}
+			if a.under() {
+				under = append(under, a.name)
+			}
+		}
+		for key, names := range map[string][]string{"flags_over_memory": over, "flags_under_memory": under} {
+			if len(names) > 0 {
+				same[key] = strings.Join(names, ",")
+			}
+		}
+		plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: name, Desc: from.String(), Attrs: same})
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
 	// The report says what the table, the warning and the notes say: both

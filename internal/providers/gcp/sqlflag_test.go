@@ -907,6 +907,49 @@ func TestSQLFlagListMemoryJSON(t *testing.T) {
 	}
 }
 
+// A value the instance has already is held against its memory as one it is
+// to get: the list warns about it, and so does a change that leaves it as
+// it is; a script reads both.
+func TestSQLFlagMemoryOfValuesThereAre(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "innodb_buffer_pool_size", Value: "5368709120"}, {Name: "wait_timeout", Value: "600"}}
+	const warned = "warning: innodb_buffer_pool_size=5368709120B (5GB) is above the 3.9GB that Google documents as the most for it with the 7.5GB of memory of the instance (about 52%)"
+	var rows []sqlFlagView
+	if err := h.run("sql", "flag", "list", "db-1"); err != nil {
+		t.Fatal(err)
+	}
+	if h.jsonOut(&rows); len(rows) != 2 || !rows[0].OverMemory || rows[0].UnderMemory || rows[1].OverMemory || !strings.Contains(h.stderr.String(), warned+"\n") {
+		t.Errorf("list = %+v\n%s", rows, h.stderr.String())
+	}
+	for _, spec := range []string{"innodb_buffer_pool_size=5GB", "innodb_buffer_pool_size=5368709120B (5GB)"} {
+		if err := h.runDry("sql", "flag", "set", "db-1", spec, "wait_timeout=600"); err != nil {
+			t.Fatal(err)
+		}
+		c := h.report().Changes
+		if c[0].Action != platform.Unchanged || c[0].Attrs["over_memory"] != "true" || c[0].Attrs["under_memory"] != "" || c[1].Attrs["over_memory"] != "" ||
+			!strings.Contains(h.stderr.String(), warned+"; db-1 has that value already\n") || strings.Contains(h.stderr.String(), "may refuse") {
+			t.Errorf("%s: %+v\n%s", spec, c, h.stderr.String())
+		}
+	}
+	// Beside a flag that changes, too.
+	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=5GB", "wait_timeout=900"); err != nil || !strings.Contains(h.stderr.String(), warned+"; db-1 has that value already\n") {
+		t.Errorf("with a change = %v\n%s", err, h.stderr.String())
+	}
+	// Below what Google documents, and within it.
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "innodb_buffer_pool_size", Value: "536870912"}}
+	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=512MB"); err != nil || h.report().Changes[0].Attrs["under_memory"] != "true" ||
+		!strings.Contains(h.stderr.String(), "is below the 1.5GB that Google documents as the least for it with the 7.5GB of memory of the instance (about 20%); db-1 has that value already") {
+		t.Errorf("below = %v, %v\n%s", err, h.report().Changes, h.stderr.String())
+	}
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "innodb_buffer_pool_size", Value: "3221225472"}}
+	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=3GB"); err != nil || len(h.report().Changes[0].Attrs) != 3 || strings.Contains(h.stderr.String(), "warning") {
+		t.Errorf("within = %v, %v\n%s", err, h.report().Changes, h.stderr.String())
+	}
+	if err := h.run("sql", "flag", "list", "db-1"); err != nil || strings.Contains(h.stderr.String(), "warning") || strings.Contains(h.stdout.String(), "over_memory") {
+		t.Errorf("list within = %v\n%s", err, h.stderr.String())
+	}
+}
+
 // What the list and the question for a value say a flag takes with the
 // memory of the instance can be typed as its value, and is then within the
 // range: neither refused nor warned of.

@@ -283,6 +283,31 @@ func TestSQLResizeDowntime(t *testing.T) {
 	}
 }
 
+// The size the instance has already is held against its flags too: a
+// script that asks for it reads what is outside from the report.
+func TestSQLInstanceResizeSameSizeOverMemory(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "innodb_buffer_pool_size", Value: "5368709120"}, {Name: "tmp_table_size", Value: "8053063680"}}
+	if err := h.runDry("sql", "instance", "resize", "db-1", "2H7.5G"); err != nil {
+		t.Fatal(err)
+	}
+	c := h.report().Changes[0]
+	for _, want := range []string{
+		"warning: innodb_buffer_pool_size=5368709120B (5GB) is above the 3.9GB that Google documents as the most for it with the 7.5GB of memory of the instance (about 52%); db-1 has that size already\n",
+		"warning: tmp_table_size=8053063680B (7.5GB) is as much as the 7.5GB of memory of the instance; db-1 has that size already\n"} {
+		if !strings.Contains(h.stderr.String(), want) {
+			t.Errorf("stderr lacks %q:\n%s", want, h.stderr.String())
+		}
+	}
+	if c.Action != platform.Unchanged || c.Attrs["flags_over_memory"] != "innodb_buffer_pool_size,tmp_table_size" || c.Attrs["flags_under_memory"] != "" {
+		t.Errorf("change = %+v", c)
+	}
+	h.sqlOf("db-1").Settings.DatabaseFlags = nil
+	if err := h.runDry("sql", "instance", "resize", "db-1", "2H7.5G"); err != nil || len(h.report().Changes[0].Attrs) != 2 || strings.Contains(h.stderr.String(), "warning") {
+		t.Errorf("no flags = %v, %+v\n%s", err, h.report().Changes, h.stderr.String())
+	}
+}
+
 // A flag set by hand that asks for more memory than the new size has, or
 // for something outside what Google documents for that much, is warned of,
 // and a script reads it from the report.

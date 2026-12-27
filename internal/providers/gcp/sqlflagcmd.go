@@ -79,6 +79,11 @@ type sqlFlagView struct {
 	// Secret says that the flag holds a secret: Value is not what it is
 	// set to.
 	Secret bool `json:"secret,omitempty" yaml:"secret,omitempty"`
+	// OverMemory and UnderMemory say that the value the flag is set to is
+	// above or below what Google documents for the memory of this instance,
+	// or, OverMemory, as much as that memory or more.
+	OverMemory  bool `json:"over_memory,omitempty" yaml:"over_memory,omitempty"`
+	UnderMemory bool `json:"under_memory,omitempty" yaml:"under_memory,omitempty"`
 }
 
 // flagView is one flag of the instance; set are the flags set on it, and gb
@@ -87,6 +92,9 @@ func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]str
 	v := sqlFlagView{Name: name, Instance: l.name(), Profile: l.profile, Project: l.c.project, RequiresRestart: defs.restarts(name), Stopped: l.view().Stopped,
 		Secret: slices.Contains(sqlSecretFlags, name)}
 	if value, ok := set[name]; ok {
+		if a, held := sqlMemoryAskOf(defs.version, name, value, gb); held {
+			v.OverMemory, v.UnderMemory = a.over(), a.under()
+		}
 		value = openFlag(name, value)
 		v.Value = &value
 	}
@@ -209,6 +217,16 @@ instance ("not now" on a stopped one), and TAKES what the flag takes.`,
 				return g
 			}); err != nil {
 				return err
+			}
+			// A value that is set is held against the memory, as one that
+			// is to be set is.
+			for _, v := range rows {
+				if !v.OverMemory && !v.UnderMemory {
+					continue
+				}
+				if a, held := sqlMemoryAskOf(defs.version, v.Name, set[v.Name], has.gb); held {
+					rt.Infof("warning: %s", a.doubt(""))
+				}
 			}
 			if cut {
 				rt.Infof("note: a list of values that ends in \"...\" is cut short; `polyctl gcp sql flag list %s <name>` has the whole one of the flag called <name>", l.ref())
@@ -902,6 +920,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	// A read replica of PostgreSQL gets some flags from its primary: what
 	// that has is beside a value of the replica that is lower or not set.
 	primary, theirs := l.primaryOf(ctx, rt, changes)
+	memory, _ := sqlTierOf(v.Tier)
 	for _, c := range changes {
 		res := l.resource() + "/flag/" + c.name
 		value, isSet := set[c.name]
@@ -957,6 +976,21 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			if secret && same != nil {
 				same["secret"] = "true"
 			}
+			// A value the instance has is held against its memory as one it
+			// is to get: the warning is the same, and nothing is refused.
+			if isSet {
+				if a, held := sqlMemoryAskOf(defs.version, c.name, value, memory.gb); held {
+					if doubt := a.doubt(""); doubt != "" {
+						doubts = append(doubts, doubt+"; "+name+" has that value already")
+					}
+					if a.over() {
+						same["over_memory"] = "true"
+					}
+					if a.under() {
+						same["under_memory"] = "true"
+					}
+				}
+			}
 			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from, Attrs: same})
 			continue
 		}
@@ -1008,6 +1042,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		plan.Add(platform.Step{Resource: res, Action: platform.Updated, ID: c.name, Desc: desc, Attrs: attrs})
 	}
 	if len(differ) == 0 {
+		for _, doubt := range doubts {
+			rt.Infof("warning: %s", doubt)
+		}
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
 	byDefault, err := l.checkReplicaFlags(differ, primary, theirs)
