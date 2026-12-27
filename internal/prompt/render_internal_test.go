@@ -368,6 +368,41 @@ func TestHintsInTheFilterInput(t *testing.T) {
 	}
 }
 
+// While a search is typed space is a character of it: the description must
+// not tell to tick with space then, and the one that was there comes back
+// when the search ends.
+func TestTickHintWhileSearching(t *testing.T) {
+	var values []string
+	field, ticks := multiSelectField("Pick", huhOptions(abc, 20), &values, 80, 24)
+	form := newForm(field, keyMap())
+	form.Init()
+	if view := press(form, 80); !strings.Contains(view, tickHint) {
+		t.Fatalf("no hint to begin with:\n%s", view)
+	}
+	ticks.search(true)
+	if view := press(form, 80, runeKey('/'), runeKey('b')); !strings.Contains(view, tickSearchHint) || strings.Contains(view, tickHint) || strings.Contains(view, tickReminder) {
+		t.Errorf("while a search is typed:\n%s", view)
+	}
+	field.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	ticks.search(false)
+	if view := press(form, 80); !strings.Contains(view, tickHint) || strings.Contains(view, tickSearchHint) {
+		t.Errorf("after the search:\n%s", view)
+	}
+	// The reminder that was there comes back too.
+	ticks.confirm()
+	ticks.search(true)
+	ticks.search(false)
+	if view := press(form, 80); !strings.Contains(view, tickReminder) || !ticks.reminding {
+		t.Errorf("the reminder after a search:\n%s", view)
+	}
+	// Every option stays in view with the longest of the three.
+	for _, text := range []string{tickHint, tickReminder, tickSearchHint} {
+		if textRows(text, multiSelectIndent, 40) > max(textRows(tickHint, multiSelectIndent, 40), textRows(tickReminder, multiSelectIndent, 40), textRows(tickSearchHint, multiSelectIndent, 40)) {
+			t.Errorf("%q takes more rows than the list leaves for it", text)
+		}
+	}
+}
+
 // The reminder that nothing is ticked must go once a row is ticked, and not
 // stay next to the tick until the next Enter.
 func TestTickReminderGoesWithTheFirstTick(t *testing.T) {

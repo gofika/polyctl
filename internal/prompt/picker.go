@@ -509,6 +509,9 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 		// input makes a multi-select switch its next and previous bindings
 		// back on, and Tab would then confirm the list unchecked.
 		syncFilterHint(field, km, false, filtered, !filtered, false)
+		if ticks != nil {
+			ticks.search(false)
+		}
 		return p.sizeMsg()
 	}
 	// openFilter opens the filter input of a list, with the cursor on the
@@ -518,6 +521,10 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 		field.Update(tea.KeyPressMsg{Code: tea.KeyHome})
 		syncFilterHint(field, km, false, filtered, false, true)
 		field.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+		// Space is typed into the search from here on.
+		if ticks != nil {
+			ticks.search(true)
+		}
 	}
 	shortcut, viaShortcut := "", false
 	// typed handles a key without a meaning of its own: outside the filter
@@ -1071,6 +1078,9 @@ func (p *terminalPicker) MultiSelectPreset(title string, opts []Option, preset [
 const (
 	tickHint     = "Tick with space, then press enter."
 	tickReminder = "Nothing ticked: press space on a row first."
+	// tickSearchHint stands for the two while a search is typed: space is
+	// a character of the search there, and ticks nothing.
+	tickSearchHint = "Esc ends the search; then tick with space."
 )
 
 // tickGuard keeps a multi-select from being confirmed with nothing ticked.
@@ -1111,6 +1121,17 @@ func (g *tickGuard) remind(on bool) {
 	}
 }
 
+// search says how to tick while a search is typed, where the other two
+// descriptions would name a key that does something else, and puts the one
+// that was there back when the search ends.
+func (g *tickGuard) search(on bool) {
+	if on {
+		g.describe(tickSearchHint)
+		return
+	}
+	g.remind(g.reminding)
+}
+
 // multiSelectField builds the multi-select field for a terminal of cols by
 // termRows, and the guard asked before Enter confirms.
 func multiSelectField(title string, opts []huh.Option[string], values *[]string, cols, termRows int) (*huh.MultiSelect[string], *tickGuard) {
@@ -1121,7 +1142,7 @@ func multiSelectField(title string, opts []huh.Option[string], values *[]string,
 	// The option rows are sized for the longer description, so that showing
 	// it never hides an option.
 	titleRows := lipgloss.Height(title)
-	rows := visibleRows(len(opts), termRows, titleRows+max(textRows(tickHint, multiSelectIndent, cols), textRows(tickReminder, multiSelectIndent, cols)))
+	rows := visibleRows(len(opts), termRows, titleRows+max(textRows(tickHint, multiSelectIndent, cols), textRows(tickReminder, multiSelectIndent, cols), textRows(tickSearchHint, multiSelectIndent, cols)))
 	guard := &tickGuard{
 		ticked: func() bool {
 			v, ok := field.GetValue().([]string)
