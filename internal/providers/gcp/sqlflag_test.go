@@ -175,7 +175,7 @@ func TestSQLFlagSet(t *testing.T) {
 	// has its unit. It reads what the note says too: the open connections
 	// keep the old timeout until they connect again.
 	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "500", "restart": "false", "request_restart": "false"}) ||
-		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false", "request_restart": "false", "unit": "s", "reconnect": "true"}) || !maps.Equal(c[2].Attrs, map[string]string{"from": "ON", "to": "ON"}) {
+		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false", "request_restart": "false", "unit": "s", "reconnect": "true"}) || !maps.Equal(c[2].Attrs, map[string]string{"from": "ON", "to": "ON", "request_restart": "false"}) {
 		t.Errorf("attrs = %v, %v, %v", c[0].Attrs, c[1].Attrs, c[2].Attrs)
 	}
 	if err := h.run(args...); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlSent()) != 0 {
@@ -419,6 +419,21 @@ func TestSQLFlagRestart(t *testing.T) {
 		!maps.Equal(c[1].Attrs, map[string]string{"to": "300000", "restart": "false", "request_restart": "true", "request_replicas_restart": "true", "replicas": "db-2-replica", "replicas_restart": "false", "unit": "ms"}) {
 		t.Errorf("attrs = %v, %v", c[0].Attrs, c[1].Attrs)
 	}
+	// So does the row of a flag that is as asked already, set or not: it
+	// may be the first of the report, and the request restarts all the same.
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "work_mem", Value: "8192"}}
+	if err := h.runDry("sql", "flag", "set", "db-2", "work_mem=8192", "max_connections=300", "--remove", "log_statement"); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.report().Changes; c[0].Action != platform.Unchanged || c[0].Attrs["request_restart"] != "true" || c[0].Attrs["request_replicas_restart"] != "true" || c[0].Attrs["restart"] != "" ||
+		c[2].Action != platform.Unchanged || !maps.Equal(c[2].Attrs, map[string]string{"request_restart": "true", "request_replicas_restart": "true"}) {
+		t.Errorf("unchanged rows = %v, %v", c[0], c[2])
+	}
+	// Nothing is sent when every flag is as asked: there is no request.
+	if err := h.runDry("sql", "flag", "set", "db-2", "work_mem=8192"); err != nil || h.report().Changes[0].Attrs["request_restart"] != "" {
+		t.Errorf("all unchanged = %v, %v", err, h.report().Changes[0].Attrs)
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = nil
 	if err := h.runDry("sql", "flag", "set", "db-2", "idle_in_transaction_session_timeout=5m"); err != nil || strings.Contains(h.stderr.String(), "restarts") {
 		t.Errorf("no restart = %v\n%s", err, h.stderr.String())
 	}

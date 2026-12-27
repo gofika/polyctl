@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -1251,6 +1252,23 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if slices.Contains(byDefault, c.name) {
 			allAttrs[i]["primary_default"], allAttrs[i]["primary"] = "true", primary
 		}
+	}
+	// The row of a flag that is as asked says what the request does too:
+	// the others restart the instance all the same, and a script may read
+	// that row alone.
+	for i := range plan.Steps {
+		if plan.Steps[i].Action != platform.Unchanged {
+			continue
+		}
+		attrs := maps.Clone(plan.Steps[i].Attrs)
+		if attrs == nil {
+			attrs = map[string]string{}
+		}
+		attrs["request_restart"] = strconv.FormatBool(len(restarting) > 0)
+		if len(v.Replicas) > 0 {
+			attrs["request_replicas_restart"] = strconv.FormatBool(len(restarting) > 0)
+		}
+		plan.Steps[i].Attrs = attrs
 	}
 	// The read replicas of PostgreSQL follow the primary in some flags:
 	// each one is read, and the report names those that take the change
