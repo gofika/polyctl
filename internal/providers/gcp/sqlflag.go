@@ -543,10 +543,23 @@ func (d *sqlFlagDefs) unknown(arg, name string) error {
 	return app.UsageErrf("%s: %s has no flag called %q%s", arg, d.version, name, cmp.Or(near, "; `polyctl gcp sql flag list <instance> <text>` finds one by a part of its name"))
 }
 
+// takesOn says what the flag called name takes on an instance with gb of
+// memory (0: on any): what it takes anywhere, how else than by its number
+// a value can be written, with examples that instance holds, and for a
+// flag that is allowed a share of the memory what that is there.
+func (d *sqlFlagDefs) takesOn(name string, gb float64) string {
+	takes := d.takes(name) + d.also(name, gb)
+	if here := sqlMemoryTakes(name, gb); here != "" {
+		takes += "; " + here
+	}
+	return takes
+}
+
 // setting is the flag called name with a value, as the API takes it: the
 // name and the value as Cloud SQL writes them. valued is false for a name
-// given without one. arg names the input in messages.
-func (d *sqlFlagDefs) setting(arg, name, value string, valued bool) (*sqladmin.DatabaseFlags, error) {
+// given without one. arg names the input in messages, which say what the
+// flag takes on an instance with gb of memory (0: on any).
+func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) (*sqladmin.DatabaseFlags, error) {
 	of := d.byKey[sqlFlagKey(name)]
 	if len(of) == 0 {
 		return nil, d.unknown(arg, name)
@@ -559,7 +572,7 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool) (*sqladmin.D
 	case none:
 		return &sqladmin.DatabaseFlags{Name: name}, nil
 	case !valued:
-		return nil, app.UsageErrf("%s: the flag %s needs a value, as <name>=<value>: %s", arg, name, d.takes(name)+d.also(name, 0))
+		return nil, app.UsageErrf("%s: the flag %s needs a value, as <name>=<value>: %s", arg, name, d.takesOn(name, gb))
 	}
 	for _, f := range of {
 		if v, ok := sqlFlagValue(f, value, unit); ok {
@@ -578,7 +591,7 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool) (*sqladmin.D
 	if around := unit.between(value, holds); around != "" && of[0].Type == sqlFlagInt {
 		return nil, app.UsageErrf("%s: %s=%s: the flag takes a whole number of %s, which %s is not: %s", arg, name, value, sqlUnitNouns[unit.word], strings.TrimSpace(value), around)
 	}
-	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takes(name)+d.also(name, 0))
+	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takesOn(name, gb))
 }
 
 // sqlFloatRE is a number as the flags that take one have it: no NaN, no

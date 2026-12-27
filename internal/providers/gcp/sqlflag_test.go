@@ -977,7 +977,7 @@ func TestSQLFlagDecimalTime(t *testing.T) {
 	h.sqlOf("db-2").Settings.DatabaseFlags = nil
 	if d := newSQLFlagDefs("POSTGRES_17", []*sqladmin.Flag{{Name: "checkpoint_completion_target", Type: sqlFlagFloat}}); d.takes("checkpoint_completion_target") != "a number (Cloud SQL lists no range)" {
 		t.Errorf("takes = %q", d.takes("checkpoint_completion_target"))
-	} else if _, err := d.setting("x", "checkpoint_completion_target", "500ms", true); err == nil {
+	} else if _, err := d.setting("x", "checkpoint_completion_target", "500ms", true, 0); err == nil {
 		t.Error("a time for a flag that holds none")
 	}
 	if got := shownFlag("MYSQL_8_4", "long_query_time", "0.25"); got != "0.25s" {
@@ -1033,7 +1033,12 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 		// A number alone is one of the unit, not of bytes.
 		{[]string{"db-2", "shared_buffers=1"}, "usage", "shared_buffers=1: the flag takes 16 to 1073741823 x 8KB"},
 		{[]string{"db-2", "work_mem=1.5"}, "usage", "work_mem=1.5: the flag takes 64 to 2147483647KB"},
-		{[]string{"db-1", "innodb_buffer_pool_size=5XB"}, "usage", "the flag takes 5242880B or more, or a size such as 512MB or 5GB"},
+		// The examples of a size are ones the instance holds, and a flag
+		// with a share of the memory has what that is there.
+		{[]string{"db-1", "innodb_buffer_pool_size=5XB"}, "usage", "the flag takes 5242880B or more, or a size such as 2GB; less than the 7.5GB of memory here; Google documents about 1.5GB to 3.9GB for it"},
+		{[]string{"db-1", "innodb_buffer_pool_size"}, "usage", "needs a value, as <name>=<value>: 5242880B or more, or a size such as 2GB; less than the 7.5GB of memory here; Google documents about 1.5GB to 3.9GB for it"},
+		{[]string{"db-2", "shared_buffers=1KB"}, "usage", "shared_buffers=1KB: the flag takes 16 to 1073741823 x 8KB, or a size such as 2GB or 5GB; less than the 15GB of memory here; Google documents 1.5GB to 9GB for it"},
+		{[]string{"db-1", "thread_stack=1KB"}, "usage", "thread_stack=1KB: the flag takes 131072B or more, or a size such as 512MB or 5GB"},
 		{[]string{"db-1", "innodb_buffer_pool_size=1MB"}, "usage", "the flag takes 5242880B or more"},
 		{[]string{"db-1", "general_log=maybe"}, "usage", "on or off"},
 		{[]string{"db-1", "log_output=DISK"}, "usage", "one of FILE, TABLE, NONE"},

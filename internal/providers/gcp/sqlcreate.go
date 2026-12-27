@@ -121,7 +121,7 @@ func (o *sqlCreateOptions) checkFlags(ctx context.Context, rt *app.Runtime, c *c
 	}
 	tier, _ := sqlTierOf(o.tier)
 	for i, f := range o.flags {
-		if o.flags[i], err = defs.setting("--database-flag", f.Name, f.Value, len(f.ForceSendFields) > 0); err != nil {
+		if o.flags[i], err = defs.setting("--database-flag", f.Name, f.Value, len(f.ForceSendFields) > 0, tier.gb); err != nil {
 			return err
 		}
 		a, ok, err := sqlFlagMemory("--database-flag", o.version, o.flags[i], tier.gb, "the tier "+o.tier)

@@ -171,6 +171,7 @@ func TestSQLInstanceCreateRefusals(t *testing.T) {
 		{mysql("--tier", "4H16G", "--database-flag", "max connections"), "usage", "--database-flag: the flag max_connections needs a value, as <name>=<value>: 1 to 100000"},
 		{mysql("--tier", "4H16G", "--database-flag", "max_conections=5"), "usage", `MYSQL_8_4 has no flag called "max_conections", did you mean max_connections?`},
 		{mysql("--tier", "4H16G", "--database-flag", "max_connections=many"), "usage", "max_connections=many: the flag takes 1 to 100000"},
+		{mysql("--tier", "1H4G", "--database-flag", "thread_stack=1KB"), "usage", "thread_stack=1KB: the flag takes 131072B or more, or a size such as 1GB or 2GB"},
 		{mysql("--tier", "4H16G", "--database-flag", "general_log=on", "--database-flag", "general-log=off"), "usage", "--database-flag general-log is given twice"},
 		{mysql("--tier", "4H16G", "--database-flag", "innodb_buffer_pool_size=16GB"), "usage",
 			"--database-flag: innodb_buffer_pool_size=17179869184B (16GB) is as much as the 16GB of memory of the tier db-custom-4-16384, and Cloud SQL allows this flag a share of the memory only: Google documents about 20% to 67% of the memory, 3.2GB to 10.7GB"},

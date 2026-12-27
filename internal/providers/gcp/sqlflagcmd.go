@@ -468,6 +468,7 @@ takes flags off with the same request, and so with one restart at most.`,
 				}
 				specs = []string{name}
 			}
+			has, _ := sqlTierOf(l.view().Tier)
 			var changes []sqlFlagChange
 			for _, s := range specs {
 				name, value, valued := strings.Cut(s, "=")
@@ -477,7 +478,7 @@ takes flags off with the same request, and so with one restart at most.`,
 					}
 					valued = true
 				}
-				f, err := defs.setting("<name>=<value>", name, value, valued)
+				f, err := defs.setting("<name>=<value>", name, value, valued, has.gb)
 				if err != nil {
 					return err
 				}
@@ -740,10 +741,7 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 		}
 		return rt.Choose(app.Choice{Title: title, Arg: "<value>", Options: opts, Default: now, What: "value"})
 	}
-	takes := defs.takes(f.Name) + defs.also(f.Name, has.gb)
-	if here := sqlMemoryTakes(f.Name, has.gb); here != "" {
-		takes += "; " + here
-	}
+	takes := defs.takesOn(f.Name, has.gb)
 	switch {
 	case known:
 		takes += fmt.Sprintf("; %d or more on this read replica, as its primary %s has %d", floor, primary, floor)
@@ -751,7 +749,7 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 		takes += fmt.Sprintf("; the default of its primary %s or more on this read replica", primary)
 	}
 	return rt.AskInput("<value>", title+": "+takes, "", func(s string) error {
-		to, err := defs.setting("--value", f.Name, strings.TrimSpace(s), true)
+		to, err := defs.setting("--value", f.Name, strings.TrimSpace(s), true, has.gb)
 		if err != nil {
 			return plainUsage(err)
 		}
@@ -782,7 +780,7 @@ func sameFlag(defs *sqlFlagDefs, value string, to *sqladmin.DatabaseFlags) bool 
 		return true
 	}
 	// Written another way: ON, true.
-	now, err := defs.setting("", to.Name, value, len(to.ForceSendFields) > 0)
+	now, err := defs.setting("", to.Name, value, len(to.ForceSendFields) > 0, 0)
 	if err != nil {
 		return false
 	}
