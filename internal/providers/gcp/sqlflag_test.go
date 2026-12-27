@@ -1164,6 +1164,11 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 		{[]string{"db-1", "long_query_time=0x1p3"}, "usage", "a number"},
 		{[]string{"db-1", "long_query_time=1e999"}, "usage", "a number"},
 		{[]string{"db-1", "bare=1"}, "usage", "takes no value"},
+		// No name: a comma too many, or a value alone.
+		{[]string{"db-1", "--remove", "wait_timeout,"}, "usage", "--remove: one of the names is empty: a comma too many, or a variable that has no value"},
+		{[]string{"db-1", "--remove", ",wait_timeout"}, "usage", "--remove: one of the names is empty"},
+		{[]string{"db-1", "=500"}, "usage", `<name>=<value>: "=500" has no name before its value`},
+		{[]string{"db-1", ""}, "usage", `<name>=<value>: "" has no name before its value`},
 		{[]string{"db-1", "general_log=on", "general-log=off"}, "usage", "the flag general_log is given twice"},
 		{[]string{"db-2", "statement_timeout=60000"}, "usage", "ALTER ROLE <user> SET statement_timeout"},
 		{[]string{"db-ms", "user connections=5"}, "usage", "0, or 10 to 32767"},
@@ -1212,6 +1217,9 @@ func TestSQLFlagRemove(t *testing.T) {
 	}
 	if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-1/flag/wait_timeout would_update 28800s (8h) -> default", "sql-instance/db-1/flag/max_connections unchanged default"}) {
 		t.Errorf("dry run = %q", got)
+	}
+	if err := h.run("sql", "flag", "remove", "db-1", "", "--yes"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "one of the names is empty") {
+		t.Errorf("an empty name = %v", err)
 	}
 	if err := h.run("sql", "flag", "remove", "db-1", "nothing", "--yes"); exitClass(err) != "usage" || !strings.Contains(err.Error(), `has no flag called "nothing"`) {
 		t.Errorf("unknown = %v", err)

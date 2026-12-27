@@ -484,6 +484,9 @@ takes flags off with the same request, and so with one restart at most.`,
 			var changes []sqlFlagChange
 			for _, s := range specs {
 				name, value, valued := strings.Cut(s, "=")
+				if strings.TrimSpace(name) == "" {
+					return app.UsageErrf("<name>=<value>: %q has no name before its value", s)
+				}
 				if f := defs.find(name); f != nil && !valued && f.Type != sqlFlagNone && rt.Interactive() {
 					if value, err = l.askFlagValue(ctx, rt, defs, f); err != nil {
 						return err
@@ -524,6 +527,10 @@ takes flags off with the same request, and so with one restart at most.`,
 func (l *locatedSQL) flagsOff(defs *sqlFlagDefs, arg string, names []string) (changes []sqlFlagChange, err error) {
 	set := sqlFlagsSet(l.inst)
 	for _, name := range names {
+		// No name at all: a comma too many, as a rule.
+		if strings.TrimSpace(name) == "" {
+			return nil, app.UsageErrf("%s: one of the names is empty: a comma too many, or a variable that has no value", arg)
+		}
 		own := ""
 		for s := range set {
 			if sqlFlagKey(s) == sqlFlagKey(name) {
