@@ -99,7 +99,7 @@ func (l *locatedSQL) databases(ctx context.Context) ([]sqlDatabaseView, error) {
 // startFirst adds to an error of a request that needs the database server
 // that the instance is stopped, when it is.
 func (l *locatedSQL) startFirst(err error) error {
-	if err == nil || !l.view().Stopped || errors.Is(err, platform.ErrUnauthorized) {
+	if moved := (sqlMoved{}); err == nil || !l.view().Stopped || errors.Is(err, platform.ErrUnauthorized) || errors.As(err, &moved) {
 		return err
 	}
 	return fmt.Errorf("%w (Cloud SQL instance %s is stopped: `polyctl gcp sql instance start %s` starts it)", err, l.name(), l.ref())

@@ -682,6 +682,9 @@ func TestSQLInstanceResizeMeanwhile(t *testing.T) {
 		second(change)
 		if err := h.run("sql", "instance", "resize", "db-1", "4H16G", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), want) || len(h.sqlSent()) != 0 {
 			t.Errorf("%s: %v, sent %q", want, err, h.sqlSent())
+		} else if strings.Contains(err.Error(), "is stopped") {
+			// It was stopped when it was shown: that is not said of it now.
+			t.Errorf("%s: the error says what the instance was: %v", want, err)
 		}
 	}
 	// A flag that does not go with the memory leaves all of it as it was.

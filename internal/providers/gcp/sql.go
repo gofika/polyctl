@@ -435,11 +435,19 @@ func (l *locatedSQL) noteStaysStopped(rt *app.Runtime) {
 	rt.Infof("note: Cloud SQL instance %s is stopped and stays so; `polyctl gcp sql instance start %s` starts it", l.name(), l.ref())
 }
 
+// sqlMoved is the error about an instance, or one it was held against, that
+// is not as it was shown: someone else has changed it since, or it cannot
+// be read again. What the instance was when it was shown, stopped for one,
+// is not said of it any more.
+type sqlMoved struct{ error }
+
+func (e sqlMoved) Unwrap() error { return e.error }
+
 // meanwhile is the error about an instance someone else has changed since
 // it was shown; now says what there is by then, ", which is 600 now", when
 // that is a value.
 func (l *locatedSQL) meanwhile(what, now string) error {
-	return fmt.Errorf("Cloud SQL instance %s %s meanwhile%s: nothing was changed; run the command again", l.name(), what, now)
+	return sqlMoved{fmt.Errorf("Cloud SQL instance %s %s meanwhile%s: nothing was changed; run the command again", l.name(), what, now)}
 }
 
 // sizeNow says which size an instance read again has, for meanwhile.

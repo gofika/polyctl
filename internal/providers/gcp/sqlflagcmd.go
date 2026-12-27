@@ -1182,7 +1182,7 @@ func (l *locatedSQL) primaryMoved(ctx context.Context, primary string, theirs ma
 	}
 	p, err := l.c.sqlInstance(ctx, primary)
 	if err != nil {
-		return "", nil, fmt.Errorf("%s, the primary of the read replica %s, could not be read again, and nothing was changed: %w", primary, l.name(), err)
+		return "", nil, sqlMoved{fmt.Errorf("%s, the primary of the read replica %s, could not be read again, and nothing was changed: %w", primary, l.name(), err)}
 	}
 	now = sqlFlagsSet(p)
 	return flagDiffers(theirs, now, names), now, nil
@@ -1197,7 +1197,7 @@ func (l *locatedSQL) primaryUnmoved(ctx context.Context, primary string, theirs 
 	case err != nil:
 		return err
 	case name != "":
-		return fmt.Errorf("%s, the primary of the read replica %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", primary, l.name(), name, flagNow(l.inst.DatabaseVersion, name, now))
+		return sqlMoved{fmt.Errorf("%s, the primary of the read replica %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", primary, l.name(), name, flagNow(l.inst.DatabaseVersion, name, now))}
 	}
 	return nil
 }
@@ -1288,11 +1288,11 @@ func (l *locatedSQL) replicasUnmoved(ctx context.Context, read sqlReplicasRead) 
 		}
 		in, err := l.c.sqlInstance(ctx, r)
 		if err != nil {
-			return fmt.Errorf("%s, a read replica of %s, could not be read again, and nothing was changed: %w", r, l.name(), err)
+			return sqlMoved{fmt.Errorf("%s, a read replica of %s, could not be read again, and nothing was changed: %w", r, l.name(), err)}
 		}
 		now := sqlFlagsSet(in)
 		if name := flagDiffers(shown, now, read.names); name != "" {
-			return fmt.Errorf("%s, a read replica of %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", r, l.name(), name, flagNow(l.inst.DatabaseVersion, name, now))
+			return sqlMoved{fmt.Errorf("%s, a read replica of %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", r, l.name(), name, flagNow(l.inst.DatabaseVersion, name, now))}
 		}
 	}
 	return nil

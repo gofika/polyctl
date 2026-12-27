@@ -211,6 +211,28 @@ func TestSQLFlagSet(t *testing.T) {
 	}
 }
 
+// An instance that was started while the question was open is left as it
+// is, and the error does not say that it is stopped, as it was when it was
+// shown.
+func TestSQLFlagStartedMeanwhile(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.sqlOf("db-1").Settings.ActivationPolicy = sqlStopped
+	reads := 0
+	h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+		if r.method == "GET" && r.path == "instances/db-1" {
+			if reads++; reads == 2 {
+				h.gce.state().sqlInstances["proj/db-1"].Settings.ActivationPolicy = "ALWAYS"
+			}
+		}
+		return nil
+	}
+	err := h.run("sql", "flag", "set", "db-1", "max_connections=500", "--yes")
+	if exitClass(err) != "general" || !strings.Contains(err.Error(), "Cloud SQL instance db-1 was started meanwhile: nothing was changed; run the command again") ||
+		strings.Contains(err.Error(), "is stopped") || len(h.sqlSent()) != 0 {
+		t.Errorf("started meanwhile = %v, sent %q", err, h.sqlSent())
+	}
+}
+
 // The value of a secret is shown nowhere, so that nothing here sets it
 // again once it is replaced or taken off: the command says so before it
 // asks and after the change, and the report marks the flag, whose from and
