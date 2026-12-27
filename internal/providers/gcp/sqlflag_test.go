@@ -172,8 +172,8 @@ func TestSQLFlagSet(t *testing.T) {
 	// that is not set has no value, and one that holds a time or a size
 	// has its unit. It reads what the note says too: the open connections
 	// keep the old timeout until they connect again.
-	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "500", "restart": "false"}) ||
-		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false", "unit": "s", "reconnect": "true"}) || !maps.Equal(c[2].Attrs, map[string]string{"from": "ON", "to": "ON"}) {
+	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "500", "restart": "false", "request_restart": "false"}) ||
+		!maps.Equal(c[1].Attrs, map[string]string{"from": "28800", "to": "600", "restart": "false", "request_restart": "false", "unit": "s", "reconnect": "true"}) || !maps.Equal(c[2].Attrs, map[string]string{"from": "ON", "to": "ON"}) {
 		t.Errorf("attrs = %v, %v, %v", c[0].Attrs, c[1].Attrs, c[2].Attrs)
 	}
 	if err := h.run(args...); exitClass(err) != "usage" || !strings.Contains(err.Error(), "--yes") || len(h.sqlSent()) != 0 {
@@ -410,8 +410,11 @@ func TestSQLFlagRestart(t *testing.T) {
 	if want := "note: its read replica db-2-replica gets max_connections=300 from it too: it has not set the flag\n"; !strings.Contains(h.stderr.String(), want) {
 		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 	}
-	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "300", "restart": "true", "replicas": "db-2-replica", "replicas_restart": "true", "replicas_follow": "db-2-replica"}) ||
-		!maps.Equal(c[1].Attrs, map[string]string{"to": "300000", "restart": "false", "replicas": "db-2-replica", "replicas_restart": "false", "unit": "ms"}) {
+	// The request restarts the instance, which the row of the flag that
+	// takes no restart says too: a script that reads that row alone does
+	// not take the change for one without a restart.
+	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "300", "restart": "true", "request_restart": "true", "replicas": "db-2-replica", "replicas_restart": "true", "replicas_follow": "db-2-replica"}) ||
+		!maps.Equal(c[1].Attrs, map[string]string{"to": "300000", "restart": "false", "request_restart": "true", "replicas": "db-2-replica", "replicas_restart": "false", "unit": "ms"}) {
 		t.Errorf("attrs = %v, %v", c[0].Attrs, c[1].Attrs)
 	}
 	if err := h.runDry("sql", "flag", "set", "db-2", "idle_in_transaction_session_timeout=5m"); err != nil || strings.Contains(h.stderr.String(), "restarts") {

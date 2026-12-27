@@ -1183,6 +1183,10 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	// unless a restart closes them.
 	reconnect := len(sessions) > 0 && len(restarting) == 0 && !v.Stopped
 	for i, c := range differ {
+		// One request changes them all, and restarts the instance when one
+		// of them takes a restart: the row of a flag that takes none says
+		// so too, as a script may read that row alone.
+		allAttrs[i]["request_restart"] = strconv.FormatBool(len(restarting) > 0)
 		if reconnect && slices.Contains(sessions, c.name) {
 			allAttrs[i]["reconnect"] = "true"
 		}
