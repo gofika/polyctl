@@ -507,7 +507,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	if d := l.inst.Settings.DataCacheConfig; d != nil && d.DataCacheEnabled && strings.HasPrefix(tier, sqlC4DTier) {
 		settings.DataCacheConfig = &sqladmin.DataCacheConfig{ForceSendFields: []string{"DataCacheEnabled"}}
 		attrs["data_cache_off"] = "true"
-		rt.Infof("note: the data cache of Cloud SQL instance %s goes off: the C4D machines have none", name)
+		rt.Infof("note: the data cache of Cloud SQL instance %s goes off: the C4D machines have none. A change back to %s does not turn it on again: gcloud or the console does", name, v.Tier)
 	}
 	if !v.Stopped {
 		desc += "; restarts the instance"
@@ -684,5 +684,8 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		rt.Infof("the new size of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
 	}
 	rt.Infof("%s: polyctl gcp sql instance resize %s %s", back, l.ref(), v.Tier)
+	if attrs["data_cache_off"] != "" {
+		rt.Infof("note: that leaves the data cache off, which gcloud or the console turns on again")
+	}
 	return nil
 }

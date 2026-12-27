@@ -644,7 +644,11 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 		t.Errorf("sent %s", got)
 	}
 	// The report has what the note says.
-	if a := h.report().Changes[0].Attrs; a["data_cache_off"] != "true" || !strings.Contains(h.stderr.String(), "note: the data cache of Cloud SQL instance db-c4 goes off") {
+	// Going back to the size does not turn the cache on again: that is
+	// said before the change, and with the command that goes back.
+	if a := h.report().Changes[0].Attrs; a["data_cache_off"] != "true" ||
+		!strings.Contains(h.stderr.String(), "note: the data cache of Cloud SQL instance db-c4 goes off: the C4D machines have none. A change back to db-perf-optimized-C4-4 does not turn it on again: gcloud or the console does\n") ||
+		!strings.Contains(h.stderr.String(), "polyctl gcp sql instance resize db-c4 db-perf-optimized-C4-4\nnote: that leaves the data cache off, which gcloud or the console turns on again\n") {
 		t.Errorf("attrs %v\n%s", a, h.stderr.String())
 	}
 }
