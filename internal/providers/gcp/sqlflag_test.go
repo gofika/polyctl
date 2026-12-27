@@ -407,7 +407,7 @@ func TestSQLFlagRestart(t *testing.T) {
 	}
 	// A script reads which replicas restart with which flag, and which
 	// of them take the flag over, as the note has it.
-	if want := "note: its read replica db-2-replica gets max_connections=300 from it too: its own is lower or not set\n"; !strings.Contains(h.stderr.String(), want) {
+	if want := "note: its read replica db-2-replica gets max_connections=300 from it too: it has not set the flag\n"; !strings.Contains(h.stderr.String(), want) {
 		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 	}
 	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "300", "restart": "true", "replicas": "db-2-replica", "replicas_restart": "true", "replicas_follow": "db-2-replica"}) ||
@@ -2191,7 +2191,7 @@ func TestSQLFlagReplicaKeeps(t *testing.T) {
 		t.Errorf("another value on the primary = %v\n%s", err, h.stderr.String())
 	}
 	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "db-2-replica" || a["replicas_values"] != "db-2-replica:9" || a["replicas_follow"] != "db-2-other" || a["replicas_unread"] != "db-2-gone" || a["replicas_locked"] != "" ||
-		!strings.Contains(h.stderr.String(), "note: its read replica db-2-other gets max_parallel_workers=4 from it too: its own is lower or not set\n") ||
+		!strings.Contains(h.stderr.String(), "note: its read replica db-2-other gets max_parallel_workers=4 from it too: it has not set the flag\n") ||
 		!strings.Contains(h.stderr.String(), "note: its read replica db-2-replica keeps max_parallel_workers=9 of its own, which is not lower\n") ||
 		!strings.Contains(h.stderr.String(), "note: its read replica db-2-gone could not be read: a read replica takes max_parallel_workers over from its primary when its own value is lower or not set\n") {
 		t.Errorf("a lower value on the primary = %v\n%s", a, h.stderr.String())
@@ -2199,9 +2199,18 @@ func TestSQLFlagReplicaKeeps(t *testing.T) {
 	if err := h.runDry("sql", "flag", "set", "db-2", "max_parallel_workers=12"); err != nil {
 		t.Fatal(err)
 	}
-	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "" || a["replicas_values"] != "" || a["replicas_follow"] != "db-2-replica,db-2-other" ||
-		!strings.Contains(h.stderr.String(), "note: its read replicas db-2-replica, db-2-other get max_parallel_workers=12 from it too: their own is lower or not set\n") {
+	// A replica whose own value is lower takes the change over too: the
+	// note and the report have the value the change takes the place of,
+	// as a set value of a replica is not overridden unseen.
+	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "" || a["replicas_values"] != "db-2-replica:9" || a["replicas_follow"] != "db-2-replica,db-2-other" ||
+		!strings.Contains(h.stderr.String(), "note: its read replica db-2-other gets max_parallel_workers=12 from it too: it has not set the flag\n") ||
+		!strings.Contains(h.stderr.String(), "note: its read replica db-2-replica gets max_parallel_workers=12 from it too: its own value of 9 is lower\n") {
 		t.Errorf("a higher value on the primary = %v\n%s", a, h.stderr.String())
+	}
+	// Two that have not set it are named in one sentence.
+	if err := h.runDry("sql", "flag", "set", "db-2", "max_connections=900"); err != nil ||
+		!strings.Contains(h.stderr.String(), "note: its read replicas db-2-replica, db-2-other get max_connections=900 from it too: they have not set the flag\n") || h.report().Changes[0].Attrs["replicas_values"] != "" {
+		t.Errorf("two replicas without a value = %v %v\n%s", err, h.report().Changes[0].Attrs, h.stderr.String())
 	}
 	// A value of its own of another such flag stays when the primary has
 	// the default again, unless that is higher.

@@ -1202,8 +1202,15 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		// The values the replicas have of their own are in the report too,
 		// each after the name of its replica.
 		var own, locked, orDefault, values []string
+		for _, r := range l.replicaNames() {
+			for _, k := range slices.Concat(f.own, f.lower) {
+				if k.replica == r {
+					values = append(values, k.replica+":"+k.value)
+				}
+			}
+		}
 		for _, k := range f.own {
-			own, values = append(own, k.replica), append(values, k.replica+":"+k.value)
+			own = append(own, k.replica)
 		}
 		// Taken off the primary, a flag that Cloud SQL leaves as it is on a
 		// replica until its primary has a value can be changed there no
@@ -1418,9 +1425,12 @@ type sqlKept struct{ replica, value string }
 // sqlFollow is what the read replicas of a primary of PostgreSQL do with a
 // flag of sqlReplicaFlags that changes on it: follow are those that take
 // the change over, own those that have a value of their own, which stays.
+// lower are the ones among follow that have a value of their own too, a
+// lower one, which the change takes the place of.
 type sqlFollow struct {
 	follow []string
 	own    []sqlKept
+	lower  []sqlKept
 }
 
 // sqlReplicasRead are the flags the read replicas of an instance had when
@@ -1470,7 +1480,7 @@ func (l *locatedSQL) replicasFollowing(ctx context.Context, rt *app.Runtime, cha
 			case !isSet:
 				f.follow = append(f.follow, r)
 			case c.to != nil && sqlLower(value, c.to.Value):
-				f.follow = append(f.follow, r)
+				f.follow, f.lower = append(f.follow, r), append(f.lower, sqlKept{replica: r, value: value})
 			default:
 				f.own = append(f.own, sqlKept{replica: r, value: value})
 			}
@@ -1520,13 +1530,22 @@ func (l *locatedSQL) followNotes(c sqlFlagChange, f sqlFollow, unread []string) 
 		return "its read replicas " + strings.Join(names, ", "), "have", "their"
 	}
 	off := c.to == nil
-	if len(f.follow) > 0 {
-		who, has, their := one(f.follow)
+	// The replicas that take the change over: those that have not set the
+	// flag in one sentence, and each one that has a lower value of its own
+	// in another, with that value, which the change takes the place of.
+	unset := slices.DeleteFunc(slices.Clone(f.follow), func(r string) bool {
+		return slices.ContainsFunc(f.lower, func(k sqlKept) bool { return k.replica == r })
+	})
+	if len(unset) > 0 {
+		who, has, _ := one(unset)
 		if off {
 			notes = append(notes, fmt.Sprintf("%s %s not set %s, and %s the default again too", who, has, c.name, has))
 		} else {
-			notes = append(notes, fmt.Sprintf("%s %s %s=%s from it too: %s own is lower or not set", who, map[string]string{"has": "gets", "have": "get"}[has], c.name, c.to.Value, their))
+			notes = append(notes, fmt.Sprintf("%s %s %s=%s from it too: %s not set the flag", who, map[string]string{"has": "gets", "have": "get"}[has], c.name, c.to.Value, map[string]string{"has": "it has", "have": "they have"}[has]))
 		}
+	}
+	for _, k := range f.lower {
+		notes = append(notes, fmt.Sprintf("its read replica %s gets %s=%s from it too: its own value of %s is lower", k.replica, c.name, c.to.Value, k.value))
 	}
 	for _, k := range f.own {
 		switch {
