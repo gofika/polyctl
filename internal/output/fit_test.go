@@ -119,8 +119,7 @@ func TestLastCellBreaksBetweenWords(t *testing.T) {
 			t.Errorf("%q is %d wide", line, len(line))
 		}
 	}
-	// Wide enough, in a file, without a space, or with too little room,
-	// the cell is as it is.
+	// Wide enough, in a file, or without a space, the cell is as it is.
 	whole := g.Rows[0][2]
 	if out, _ = screen(t, 200, g); !strings.Contains(out, whole) {
 		t.Errorf("wide:\n%s", out)
@@ -129,8 +128,38 @@ func TestLastCellBreaksBetweenWords(t *testing.T) {
 	if err := Render(&b, &errb, Table, "flags", nil, func() Grid { return g }); err != nil || !strings.Contains(b.String(), whole) {
 		t.Errorf("a file: %v\n%s", err, b.String())
 	}
-	if out, _ = screen(t, 30, g); !strings.Contains(out, whole) {
+	// With too little room beside the other cells, a cell that does not
+	// fit there goes under its row, where it is broken between its words:
+	// the terminal would break every row after a letter or two.
+	want = "NAME          VALUE    TAKES\n" +
+		"sql_mode      default\n" +
+		"    one or more of\n" +
+		"    ALLOW_INVALID_DATES,\n" +
+		"    ANSI_QUOTES,\n" +
+		"    ERROR_FOR_DIVISION_BY_ZERO,\n" +
+		"    HIGH_NOT_PRECEDENCE\n" +
+		"wait_timeout  600s\n" +
+		"    1 to 31536000s\n"
+	if out, _ = screen(t, 30, g); out != want {
 		t.Errorf("little room:\n%s", out)
+	}
+	// One that fits beside them stays there, and so does the heading.
+	short := Grid{Headers: g.Headers, Rows: [][]string{g.Rows[0], {"wait_timeout", "600s", "1 to 9"}}}
+	if out, _ = screen(t, 30, short); !strings.Contains(out, "wait_timeout  600s     1 to 9\n") || !strings.HasPrefix(out, "NAME          VALUE    TAKES\n") {
+		t.Errorf("a short cell with little room:\n%s", out)
+	}
+	// A heading without room goes under too, as the cells of its column.
+	if out, _ = screen(t, 27, g); !strings.HasPrefix(out, "NAME          VALUE\n    TAKES\nsql_mode      default\n    one or more of\n") {
+		t.Errorf("a heading without room:\n%s", out)
+	}
+	// A row whose other cells are wider than the terminal is left to it.
+	wide := Grid{Headers: []string{"NAME", "PROJECT", "VERSION", "TIER"}, Rows: [][]string{{"db-1", "acme-prod", "POSTGRES_17", "db-custom-4-15360"}}}
+	if out, _ = screen(t, 26, wide); out != "NAME  PROJECT    VERSION      TIER\ndb-1  acme-prod  POSTGRES_17  db-custom-4-15360\n" {
+		t.Errorf("wider than the terminal without its last cell:\n%s", out)
+	}
+	// A terminal too narrow to break a cell under its row gets it as it is.
+	if out, _ = screen(t, 20, g); !strings.Contains(out, whole) {
+		t.Errorf("a very narrow terminal:\n%s", out)
 	}
 	key := strings.Repeat("k", 80)
 	if out, _ = screen(t, 60, Grid{Headers: []string{"NAME", "VALUE"}, Rows: [][]string{{"a", key}}}); !strings.Contains(out, key) {

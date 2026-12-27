@@ -46,9 +46,15 @@ type layout struct {
 	columns int
 }
 
-// minBroken is the least room the last cell of a row is broken into: in
-// less, the terminal breaks it as it comes.
-const minBroken = 20
+// minBroken is the least room the last cell of a row is broken into. With
+// less beside the other cells, a cell that is longer goes under its row,
+// indented by under, when the other cells fit the terminal and its column
+// starts where the layout has it; a row that is wider than the terminal
+// without it, or that a long cell has pushed, is left to the terminal.
+const (
+	minBroken = 20
+	under     = 4
+)
 
 // lay fits g to a terminal of columns: when the table is wider, its widest
 // column gets the space the others leave, so that one long value (the TXT
@@ -141,17 +147,23 @@ func (l layout) write(w io.Writer, g Grid) error {
 				end = i + 1
 			}
 		}
-		at := 0
+		at, start, row := 0, 0, ""
 		for i, c := range cells[:end] {
 			if i == end-1 {
-				b.WriteString(l.broken(c, at))
+				if room := l.columns - at; i > 0 && at == start && l.columns > under+minBroken && room >= 0 && room < minBroken && ansi.StringWidth(c) > room && !strings.Contains(c, "\x1b") {
+					// No room beside the other cells: under the row.
+					row = strings.TrimRight(row, " ") + "\n" + strings.Repeat(" ", under) + l.broken(c, under)
+					break
+				}
+				row += l.broken(c, at)
 				break
 			}
 			pad := max(0, l.widths[i]-ansi.StringWidth(c)) + gap
-			b.WriteString(c + strings.Repeat(" ", pad))
+			row += c + strings.Repeat(" ", pad)
 			at += ansi.StringWidth(c) + pad
+			start += l.widths[i] + gap
 		}
-		b.WriteByte('\n')
+		b.WriteString(row + "\n")
 	}
 	if len(g.Headers) > 0 {
 		line(g.Headers)
