@@ -73,12 +73,16 @@ type sqlFlagView struct {
 	// Stopped says that the instance is stopped: a change of the flag then
 	// restarts nothing, whatever RequiresRestart says.
 	Stopped bool `json:"stopped,omitempty" yaml:"stopped,omitempty"`
+	// Secret says that the flag holds a secret: Value is not what it is
+	// set to.
+	Secret bool `json:"secret,omitempty" yaml:"secret,omitempty"`
 }
 
 // flagView is one flag of the instance; set are the flags set on it, and gb
 // is the memory it has.
 func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]string, gb float64) sqlFlagView {
-	v := sqlFlagView{Name: name, Instance: l.name(), Profile: l.profile, Project: l.c.project, RequiresRestart: defs.restarts(name), Stopped: l.view().Stopped}
+	v := sqlFlagView{Name: name, Instance: l.name(), Profile: l.profile, Project: l.c.project, RequiresRestart: defs.restarts(name), Stopped: l.view().Stopped,
+		Secret: slices.Contains(sqlSecretFlags, name)}
 	if value, ok := set[name]; ok {
 		value = openFlag(name, value)
 		v.Value = &value
@@ -877,6 +881,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	var plan platform.Plan
 	var differ []sqlFlagChange
 	var restarting, sessions, unset, doubts []string
+	// lost are the flags whose value is a secret that the change takes
+	// away: nothing here can set it again.
+	var lost []string
 	// changed are the flags that change: the name, the value each one has
 	// and the one it gets, in words.
 	var changed [][3]string
@@ -916,6 +923,11 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if v.Stopped {
 			attrs["stopped"] = "true"
 		}
+		// from and to of a secret are not its values.
+		secret := slices.Contains(sqlSecretFlags, c.name)
+		if secret {
+			attrs["secret"] = "true"
+		}
 		if isSet == (c.to != nil) && (!isSet || sameFlag(defs, value, c.to)) {
 			// A script reads the value there is, as after a change: the one
 			// Cloud SQL has, however it was written here.
@@ -931,6 +943,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			}
 			if has {
 				same["primary_value"] = their
+			}
+			if secret && same != nil {
+				same["secret"] = "true"
 			}
 			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from, Attrs: same})
 			continue
@@ -970,7 +985,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		switch {
 		case !isSet:
 			unset = append(unset, c.name)
-		case !slices.Contains(sqlSecretFlags, c.name):
+		case secret && value != "":
+			lost = append(lost, c.name)
+		default:
 			was := &sqladmin.DatabaseFlags{Name: c.name, Value: value}
 			if f := defs.find(c.name); f == nil || f.Type != sqlFlagNone {
 				was.ForceSendFields = []string{"Value"}
@@ -1085,6 +1102,11 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if v.Stopped {
 		l.noteStaysStopped(rt)
 	}
+	// A secret that is replaced or taken off is gone from Cloud SQL, and
+	// polyctl has shown it nowhere.
+	for _, name := range lost {
+		rt.Infof("note: the value %s has now is a secret, which polyctl does not show: no command here sets it again after this change, so keep it where you find it again", name)
+	}
 	for _, name := range byDefault {
 		rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", name, primary, name)
 	}
@@ -1120,6 +1142,10 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		rt.Infof("to go back: polyctl gcp sql flag set %s %s", l.ref(), shellquote.Join(sqlFlagWords(before)...))
 	case len(unset) > 0:
 		rt.Infof("to go back: polyctl gcp sql flag remove %s %s", l.ref(), shellquote.Join(unset...))
+	}
+	// What goes back has no secret: its value was shown nowhere.
+	for _, name := range lost {
+		rt.Infof("note: to have the %s of before again, set it with the value you kept: polyctl gcp sql flag set %s %s=<value>", name, l.ref(), shellquote.Join(name))
 	}
 	return nil
 }

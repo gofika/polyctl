@@ -211,6 +211,50 @@ func TestSQLFlagSet(t *testing.T) {
 	}
 }
 
+// The value of a secret is shown nowhere, so that nothing here sets it
+// again once it is replaced or taken off: the command says so before it
+// asks and after the change, and the report marks the flag, whose from and
+// to are not its values.
+func TestSQLFlagSecret(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "anon.salt", Value: "never-shown"}}
+	const before = "note: the value anon.salt has now is a secret, which polyctl does not show: no command here sets it again after this change, so keep it where you find it again\n"
+	const after = "note: to have the anon.salt of before again, set it with the value you kept: polyctl gcp sql flag set db-2 anon.salt=<value>\n"
+	said := func() string { return h.stdout.String() + h.stderr.String() }
+	if err := h.runDry("sql", "flag", "remove", "db-2", "anon.salt"); err != nil || !strings.Contains(h.stderr.String(), before) || strings.Contains(said(), "never-shown") {
+		t.Errorf("a dry run = %v\n%s", err, said())
+	}
+	if a := h.report().Changes[0].Attrs; a["secret"] != "true" || a["from"] != "(hidden)" {
+		t.Errorf("attrs = %v", a)
+	}
+	for _, args := range [][]string{{"sql", "flag", "set", "db-2", "anon.salt=another-one", "--yes"}, {"sql", "flag", "remove", "db-2", "anon.salt", "--yes"}} {
+		if err := h.run(args...); err != nil {
+			t.Fatal(err)
+		}
+		if out := said(); !strings.Contains(out, before) || !strings.Contains(out, after) || strings.Contains(out, "to go back") ||
+			strings.Contains(out, "never-shown") || strings.Contains(out, "another-one") {
+			t.Errorf("%q:\n%s", args, out)
+		}
+		if a := h.report().Changes[0].Attrs; a["secret"] != "true" || a["from"] != "(hidden)" || args[2] == "set" && a["to"] != "(hidden)" {
+			t.Errorf("%q: attrs = %v", args, a)
+		}
+	}
+	// One that is not set has nothing to lose: what goes back takes it off.
+	if err := h.run("sql", "flag", "set", "db-2", "anon.salt=another-one", "--yes"); err != nil || strings.Contains(said(), "is a secret") ||
+		!strings.Contains(h.stderr.String(), "to go back: polyctl gcp sql flag remove db-2 anon.salt\n") || h.report().Changes[0].Attrs["secret"] != "true" {
+		t.Errorf("a secret that was not set = %v\n%s", err, said())
+	}
+	// The list marks the flag as well.
+	if err := h.run("sql", "flag", "list", "db-2"); err != nil {
+		t.Fatal(err)
+	}
+	var rows []sqlFlagView
+	h.jsonOut(&rows)
+	if len(rows) != 1 || !rows[0].Secret || *rows[0].Value != "(hidden)" || strings.Contains(said(), "another-one") {
+		t.Errorf("list = %+v\n%s", rows, said())
+	}
+}
+
 // --remove takes flags off with the request that sets others, and the way
 // back is one command too: one restart at most.
 func TestSQLFlagSetAndRemove(t *testing.T) {
