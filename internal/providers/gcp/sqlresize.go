@@ -479,12 +479,17 @@ func (l *locatedSQL) sizeFault(ctx context.Context, tier string) error {
 	}
 	has, _ := sqlTierOf(l.view().Tier)
 	var set, names, ranges, now, leasts []string
-	warned := false
+	// What the change of a flag warns below: the least that is named, or
+	// an amount of its own where Google gives the share as about.
+	warned, below := false, "that"
 	for _, a := range out {
 		set, names = append(set, a.is()), append(names, a.name)
 		ranges = append(ranges, sqlMemoryRange(a.name, a.of)+" for "+a.name)
-		if least, all := sqlMemoryNow(a.name, a.of, has.gb); least != "" {
+		if least, from, all := sqlMemoryNow(a.name, a.of, has.gb); least != "" {
 			now, leasts, warned = append(now, least+" for "+a.name), append(leasts, least), warned || all
+			if from != "" && all {
+				below = from
+			}
 		}
 	}
 	documents, flag := strings.Join(ranges, " and "), "a flag"
@@ -501,7 +506,7 @@ func (l *locatedSQL) sizeFault(ctx context.Context, tier string) error {
 			least = leasts[0] + " for each"
 		}
 		if documents += "; with the " + memoryGB(has.gb) + " it has now, " + least; warned {
-			documents += ": the change of " + flag + " warns about a value below that"
+			documents += ": the change of " + flag + " warns about a value below " + below
 		}
 	}
 	if len(out) == 1 {

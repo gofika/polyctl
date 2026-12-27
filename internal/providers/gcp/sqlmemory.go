@@ -364,23 +364,32 @@ func sqlMemoryRange(name string, gb float64) string {
 // the instance is to get reaches below that: "1.5GB or more". A value for
 // the new memory is set while the instance has the memory of now, where one
 // below that least is warned about; warned says that this is so for all of
-// the range. "" for a range that does not reach below it, for a flag without
-// one, and for a memory polyctl does not know.
-func sqlMemoryNow(name string, gb, now float64) (least string, warned bool) {
+// the range. Where Google gives the share as about, a value is warned about
+// from further down only, and below is an amount under which every value
+// is: "1.27GB" beside "about 1.5GB or more". "" for a least that is where
+// the warning begins. least is "" for a range that does not reach below it,
+// for a flag without one, and for a memory polyctl does not know.
+func sqlMemoryNow(name string, gb, now float64) (least, below string, warned bool) {
 	share, most, about, ok := sqlMemoryShare(name, gb)
 	shareNow, mostNow, _, _ := sqlMemoryShare(name, now)
 	if !ok || gb <= 0 || now <= 0 {
-		return "", false
+		return "", "", false
 	}
 	to, has := sqlBoundsOf(share, most, gb, about), sqlBoundsOf(shareNow, mostNow, now, about)
 	if has.gb(has.lo) <= to.gb(to.lo) {
-		return "", false
+		return "", "", false
 	}
 	if least = has.words(has.lo, has.inGB(has.lo)) + " or more"; about {
 		least = "about " + least
+		// Rounded down, so that what is said of a value below it holds.
+		if from := (shareNow - sqlAboutSlack) * now; has.inGB(has.lo) {
+			below = memoryGB(math.Floor(from*100) / 100)
+		} else {
+			below = strconv.FormatFloat(math.Floor(from*1024), 'f', -1, 64) + "MB"
+		}
 	}
 	top := sqlMemoryAsk{gb: to.gb(to.hi), of: now, least: shareNow, most: mostNow, about: about, shared: true}
-	return least, top.under()
+	return least, below, top.under()
 }
 
 // outside says that the value is outside the range Google documents for

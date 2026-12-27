@@ -465,6 +465,16 @@ func TestSQLInstanceResizeRefusedForMemory(t *testing.T) {
 	// get, as amounts to type.
 	refused(false, []string{"db-1", "2H4G", "--yes"}, "<size>: innodb_buffer_pool_size is set to 5368709120B (5GB) on Cloud SQL instance db-1, more than the 4GB of memory it would get",
 		"`polyctl gcp sql flag set db-1 innodb_buffer_pool_size=<value>` (Google documents about 0.8GB to 1.3GB for it with that memory; with the 7.5GB it has now, about 1.5GB or more), or give it its default again, with `polyctl gcp sql flag remove db-1 innodb_buffer_pool_size`")
+	// Where Google gives the share as about, the change of the flag warns
+	// from further down than the least that is named: the message has an
+	// amount below which it does, and what it says of it holds.
+	refused(true, []string{"db-1", "2H3.75G"},
+		"(Google documents about 0.8GB to 1.2GB for it with that memory; with the 7.5GB it has now, about 1.5GB or more: the change of the flag warns about a value below 1.27GB)")
+	for value, warned := range map[string]bool{"1200MB": true, "1300MB": true, "1306MB": false, "1.5GB": false} {
+		if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size="+value); err != nil || strings.Contains(h.stderr.String(), "is below the") != warned {
+			t.Errorf("innodb_buffer_pool_size=%s with 7.5GB: warned %v, want %v: %v\n%s", value, !warned, warned, err, h.stderr.String())
+		}
+	}
 	// A flag that takes no restart is changed without one.
 	if err := h.run("sql", "instance", "resize", "db-1", "2H4G", "--yes"); strings.Contains(err.Error(), "restarts the instance too") {
 		t.Errorf("a flag that takes no restart: %v", err)
