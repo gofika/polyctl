@@ -310,7 +310,7 @@ func deed(action string) string {
 // Confirm is the one gate for confirmations. With --yes the answer is yes
 // and nothing is asked, in both flows. In the interactive flow the question
 // "action (y/N)" is asked on a line of its own; leaving it (Ctrl-C, Ctrl-D,
-// an interrupted command) is a no. In the non-interactive flow nothing is
+// Escape, an interrupted command) is a no. In the non-interactive flow nothing is
 // asked and stdin is not read: it is the usage error of CanConfirm.
 func (rt *Runtime) Confirm(ctx context.Context, action string, def bool) (bool, error) {
 	if rt.Flags.Yes {

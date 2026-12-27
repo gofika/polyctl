@@ -163,3 +163,33 @@ func TestPastedLinesAnswerSeveralPrompts(t *testing.T) {
 		}
 	}
 }
+
+// Escape alone leaves a line that says so, as Ctrl-C does; a key that
+// starts with it, an arrow, is the key, and elsewhere Escape is a byte like
+// another.
+func TestLineInputEscape(t *testing.T) {
+	read := func(l *lineInput) (string, error) {
+		var b [64]byte
+		n, err := l.Read(b[:])
+		return string(b[:n]), err
+	}
+	in := chunks{"\x1b", "y\r"}
+	l := &lineInput{r: &in, escEnds: true}
+	if s, err := read(l); s != "" || !errors.Is(err, io.EOF) {
+		t.Errorf("Escape = %q, %v", s, err)
+	}
+	// What is typed after it is for the next question.
+	if s, err := read(l); s != "y\r" || err != nil {
+		t.Errorf("after Escape = %q, %v", s, err)
+	}
+	in = chunks{"\x1b[A", "n\r"}
+	l = &lineInput{r: &in, escEnds: true}
+	if s, err := read(l); s != "\x1b[A" || err != nil {
+		t.Errorf("an arrow = %q, %v", s, err)
+	}
+	in = chunks{"\x1b", "y\r"}
+	l = &lineInput{r: &in}
+	if s, err := read(l); s != "\x1b" || err != nil {
+		t.Errorf("Escape where it does not leave = %q, %v", s, err)
+	}
+}

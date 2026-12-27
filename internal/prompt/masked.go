@@ -20,7 +20,10 @@ type lineInput struct {
 	err  error
 	// skipLF drops the line feed of a CR LF whose CR was handed out already.
 	skipLF bool
-	buf    [1024]byte
+	// escEnds makes Escape end the input as Ctrl-C does: a question that is
+	// answered with one key is left with it, as a list is.
+	escEnds bool
+	buf     [1024]byte
 }
 
 // Read implements io.Reader. It ends after the first CR or LF it meets.
@@ -45,6 +48,11 @@ func (l *lineInput) Read(b []byte) (int, error) {
 		var n int
 		n, l.err = l.r.Read(l.buf[:])
 		l.rest = l.buf[:n]
+		// Escape itself arrives alone, a key that starts with it whole.
+		if l.escEnds && n == 1 && l.buf[0] == escKey {
+			l.rest = nil
+			return 0, io.EOF
+		}
 	}
 	n := min(len(b), len(l.rest))
 	for i, c := range l.rest[:n] {

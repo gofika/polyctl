@@ -50,6 +50,8 @@ type IO struct {
 	editor *term.Terminal
 	// secrets counts the secrets that were entered (SecretsRead).
 	secrets int
+	// escLeaves says that Escape leaves the line that is read now.
+	escLeaves bool
 }
 
 // New returns an IO using the given streams (nil means os.Std*). It is in
@@ -238,6 +240,7 @@ func (p *IO) readRaw(f *os.File, label string, secret bool) (s string, err error
 			io.Writer
 		}{p.typed, p.Err}, "")
 	}
+	p.typed.escEnds = p.escLeaves && !secret
 	cols := 0
 	if out, isFile := p.Err.(*os.File); isFile {
 		if w, h, err := term.GetSize(int(out.Fd())); err == nil && w > 0 && h > 0 {
@@ -398,7 +401,12 @@ func (p *IO) Confirm(label string, def bool) (bool, error) {
 		discardInput(f)
 		p.forgetTyped()
 	}
+	// Escape leaves the question as it leaves a list: without it the key
+	// would be held back as the start of another one, with the letter typed
+	// after it.
+	p.escLeaves = true
 	s, err := p.Line(fmt.Sprintf("%s (%s)", label, hint), "")
+	p.escLeaves = false
 	if err != nil {
 		return false, err
 	}
