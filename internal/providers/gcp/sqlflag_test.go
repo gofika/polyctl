@@ -1661,3 +1661,36 @@ func TestSQLFlagAsksStopped(t *testing.T) {
 		t.Errorf("a stopped instance: %s", l)
 	}
 }
+
+// TestSQLFlagBuffersOfTheManuals: a buffer that the manual of the database
+// server counts in bytes takes a size, and is held against the memory of
+// the instance as the ones people set most are.
+func TestSQLFlagBuffersOfTheManuals(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	for _, c := range []struct{ instance, spec, to, warned string }{
+		{"db-1", "bulk_insert_buffer_size=32MB", "33554432", ""},
+		{"db-1", "thread_stack=1MB", "1048576", ""},
+		{"db-1", "thread_stack=8GB", "8589934592", "warning: thread_stack=8589934592B (8GB) is more than the 7.5GB of memory of the instance"},
+		{"db-2", "wal_decode_buffer_size=512KB", "524288", ""},
+	} {
+		if err := h.runDry("sql", "flag", "set", c.instance, c.spec); err != nil {
+			t.Fatalf("%s = %v", c.spec, err)
+		}
+		a := h.report().Changes[0].Attrs
+		if out := h.stderr.String(); a["to"] != c.to || a["unit"] != "B" || (a["over_memory"] == "true") != (c.warned != "") || !strings.Contains(out, c.warned) ||
+			c.warned == "" && strings.Contains(out, "of memory of the instance") {
+			t.Errorf("%s: attrs %v\n%s", c.spec, a, out)
+		}
+	}
+	// Each flag that is held against the memory counts in a size, but for
+	// the two that count connections.
+	for _, name := range sqlMemoryFlags {
+		sized := false
+		for _, version := range []string{"MYSQL_8_4", "POSTGRES_17", "SQLSERVER_2022_WEB"} {
+			sized = sized || sqlFlagUnit(version, name).size != 0
+		}
+		if counts := name == "max_connections" || name == "user connections"; sized == counts {
+			t.Errorf("%s: a size %v", name, sized)
+		}
+	}
+}

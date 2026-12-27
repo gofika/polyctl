@@ -16,17 +16,24 @@ import (
 
 // sqlMemoryFlags are the flags of a database server whose value goes with
 // the memory: one that is set stays as it is when the size changes. Those
-// that hold an amount of memory are held against that of the instance; the
-// ones that hold room on the disk (the logs, the temporary files) are none.
+// that hold an amount of memory the server takes, a buffer, a cache or the
+// room of an operation, are held against that of the instance. The ones
+// that hold room on the disk (the logs, the temporary files) are none, nor
+// are a limit that stands for none when it is more than the memory, as
+// connection_memory_limit, and a buffer whose most is less than the least
+// memory an instance has, as net_buffer_length.
 var sqlMemoryFlags = []string{
 	// MySQL
 	"max_connections", "innodb_buffer_pool_size", "innodb_log_buffer_size", "tmp_table_size", "max_heap_table_size", "temptable_max_ram",
 	"join_buffer_size", "sort_buffer_size", "read_buffer_size", "read_rnd_buffer_size", "key_buffer_size",
+	"bulk_insert_buffer_size", "myisam_sort_buffer_size", "preload_buffer_size", "binlog_cache_size", "binlog_stmt_cache_size",
+	"innodb_ddl_buffer_size", "innodb_ft_total_cache_size", "innodb_ft_result_cache_limit", "thread_stack",
+	"histogram_generation_max_mem_size", "optimizer_trace_max_mem_size", "range_optimizer_max_mem_size", "cloudsql_vector_max_mem_size",
 	// PostgreSQL
 	"shared_buffers", "effective_cache_size", "work_mem", "maintenance_work_mem", "autovacuum_work_mem", "logical_decoding_work_mem",
-	"temp_buffers", "wal_buffers",
+	"temp_buffers", "wal_buffers", "wal_decode_buffer_size",
 	// SQL Server
-	"max server memory (mb)", "user connections",
+	"max server memory (mb)", "index create memory (kb)", "user connections",
 }
 
 // sqlBufferPool is the flag of MySQL that Cloud SQL takes on instances with

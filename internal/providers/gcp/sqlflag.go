@@ -63,19 +63,42 @@ var (
 )
 
 // sqlFlagUnits are the units of the flags of MySQL and PostgreSQL that hold
-// a time or a size: Google's pages about the flags have them, the API does
-// not.
+// a time or a size: the API does not have them. Those of MySQL are the
+// Unit rows of the system variables in its reference manual (8.0, 8.4 and
+// 9.7), those of PostgreSQL what its documentation takes a value without a
+// unit as, and those of the flags Cloud SQL adds what Google's pages about
+// the flags say. A flag in microseconds, minutes or days has none here.
 var sqlFlagUnits = map[string]map[string]sqlUnit{
 	sqlMySQL: {
 		"wait_timeout": unitSecond, "interactive_timeout": unitSecond, "net_read_timeout": unitSecond, "net_write_timeout": unitSecond,
 		"lock_wait_timeout": unitSecond, "innodb_lock_wait_timeout": unitSecond, "connect_timeout": unitSecond,
 		"replica_net_timeout": unitSecond, "slave_net_timeout": unitSecond, "slow_launch_time": unitSecond, "flush_time": unitSecond,
-		"binlog_expire_logs_seconds": unitSecond, "long_query_time": unitSecond,
+		"binlog_expire_logs_seconds": unitSecond, "long_query_time": unitSecond, "information_schema_stats_expiry": unitSecond,
+		"innodb_flush_log_at_timeout": unitSecond, "performance_schema_max_digest_sample_age": unitSecond,
 		"max_execution_time": unitMilli, "innodb_old_blocks_time": unitMilli, "innodb_replication_delay": unitMilli,
-		"innodb_buffer_pool_size": unitByte, "innodb_log_buffer_size": unitByte, "innodb_log_file_size": unitByte, "innodb_redo_log_capacity": unitByte,
+		"replica_checkpoint_period": unitMilli, "slave_checkpoint_period": unitMilli, "cloudsql_mysql_audit_log_write_period": unitMilli,
+		"innodb_autoextend_increment": unitMB, "innodb_buffer_pool_size": unitByte, "innodb_log_buffer_size": unitByte,
+		"innodb_log_file_size": unitByte, "innodb_redo_log_capacity": unitByte,
 		"join_buffer_size": unitByte, "sort_buffer_size": unitByte, "read_buffer_size": unitByte, "read_rnd_buffer_size": unitByte, "key_buffer_size": unitByte,
 		"tmp_table_size": unitByte, "max_heap_table_size": unitByte, "temptable_max_ram": unitByte, "temptable_max_mmap": unitByte,
 		"max_allowed_packet": unitByte, "max_binlog_size": unitByte,
+		"binlog_cache_size": unitByte, "binlog_stmt_cache_size": unitByte, "max_binlog_cache_size": unitByte, "max_binlog_stmt_cache_size": unitByte,
+		"bulk_insert_buffer_size": unitByte, "myisam_sort_buffer_size": unitByte, "myisam_max_sort_file_size": unitByte, "myisam_mmap_size": unitByte,
+		"myisam_data_pointer_size": unitByte, "key_cache_block_size": unitByte, "preload_buffer_size": unitByte,
+		"innodb_buffer_pool_chunk_size": unitByte, "innodb_ddl_buffer_size": unitByte, "innodb_sort_buffer_size": unitByte,
+		"innodb_ft_cache_size": unitByte, "innodb_ft_total_cache_size": unitByte, "innodb_ft_result_cache_limit": unitByte,
+		"innodb_log_write_ahead_size": unitByte, "innodb_max_undo_log_size": unitByte, "innodb_online_alter_log_max_size": unitByte,
+		"connection_memory_limit": unitByte, "connection_memory_chunk_size": unitByte, "connection_memory_status_limit": unitByte,
+		"global_connection_memory_limit": unitByte, "global_connection_memory_status_limit": unitByte,
+		"histogram_generation_max_mem_size": unitByte, "optimizer_trace_max_mem_size": unitByte, "parser_max_mem_size": unitByte,
+		"range_optimizer_max_mem_size": unitByte, "cloudsql_vector_max_mem_size": unitByte,
+		"thread_stack": unitByte, "regexp_stack_limit": unitByte, "net_buffer_length": unitByte, "rpl_read_size": unitByte,
+		"replica_pending_jobs_size_max": unitByte, "slave_pending_jobs_size_max": unitByte,
+		"query_alloc_block_size": unitByte, "query_prealloc_size": unitByte, "range_alloc_block_size": unitByte,
+		"transaction_alloc_block_size": unitByte, "transaction_prealloc_size": unitByte,
+		"group_concat_max_len": unitByte, "max_sort_length": unitByte, "max_length_for_sort_data": unitByte, "max_digest_length": unitByte,
+		"performance_schema_max_digest_length": unitByte, "performance_schema_max_sql_text_length": unitByte,
+		"performance_schema_session_connect_attrs_size": unitByte,
 	},
 	sqlPostgres: {
 		"idle_in_transaction_session_timeout": unitMilli, "lock_timeout": unitMilli, "deadlock_timeout": unitMilli,
@@ -88,9 +111,13 @@ var sqlFlagUnits = map[string]map[string]sqlUnit{
 		"tcp_keepalives_idle": unitSecond, "tcp_keepalives_interval": unitSecond, "plv8.execution_timeout": unitSecond,
 		"max_stack_depth": unitKB, "max_slot_wal_keep_size": unitMB,
 		"work_mem": unitKB, "maintenance_work_mem": unitKB, "autovacuum_work_mem": unitKB, "logical_decoding_work_mem": unitKB,
-		"temp_file_limit": unitKB, "log_temp_files": unitKB,
+		"temp_file_limit": unitKB, "log_temp_files": unitKB, "gin_pending_list_limit": unitKB,
 		"shared_buffers": unitPage, "effective_cache_size": unitPage, "temp_buffers": unitPage, "wal_buffers": unitPage,
+		"backend_flush_after": unitPage, "bgwriter_flush_after": unitPage, "checkpoint_flush_after": unitPage, "wal_writer_flush_after": unitPage,
+		"min_parallel_index_scan_size": unitPage, "min_parallel_table_scan_size": unitPage,
 		"max_wal_size": unitMB, "min_wal_size": unitMB,
+		"wal_decode_buffer_size": unitByte, "track_activity_query_size": unitByte,
+		"log_parameter_max_length": unitByte, "log_parameter_max_length_on_error": unitByte,
 	},
 }
 
