@@ -1753,7 +1753,7 @@ func TestSQLShownValueCanBeTyped(t *testing.T) {
 	// value: taking the flag off gives the default.
 	for _, shown := range []string{"default", "default (its primary has 1200)"} {
 		_, err := defs.setting("x", "max_connections", shown, true, 0)
-		if want := "\"default\" is no value of the flag, which takes 14 to 262143; `polyctl gcp sql flag remove <instance> max_connections` gives it its default again"; err == nil || !strings.Contains(err.Error(), want) {
+		if want := "\"default\" is no value of the flag, which takes 14 to 262143; a flag has its default when it is not set, and `polyctl gcp sql flag remove` takes one off"; err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("max_connections=%q = %v", shown, err)
 		}
 	}

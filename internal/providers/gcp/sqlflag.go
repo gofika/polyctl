@@ -18,7 +18,6 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
-	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // The flags of the database server of a Cloud SQL instance: which ones a
@@ -623,7 +622,7 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 	}
 	// "default" is what the lists have for a flag that is not set.
 	if strings.EqualFold(strings.TrimSpace(value), sqlDefault) {
-		return nil, app.UsageErrf("%s: %s=%s: \"default\" is no value of the flag, which takes %s; `polyctl gcp sql flag remove <instance> %s` gives it its default again", arg, name, value, d.takesOn(name, gb), shellquote.Join(name))
+		return nil, app.UsageErrf("%s: %s=%s: \"default\" is no value of the flag, which takes %s; a flag has its default when it is not set, and `polyctl gcp sql flag remove` takes one off", arg, name, value, d.takesOn(name, gb))
 	}
 	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takesOn(name, gb))
 }
