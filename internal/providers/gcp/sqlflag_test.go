@@ -415,8 +415,8 @@ func TestSQLFlagRestart(t *testing.T) {
 	// The request restarts the instance, which the row of the flag that
 	// takes no restart says too: a script that reads that row alone does
 	// not take the change for one without a restart.
-	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "300", "restart": "true", "request_restart": "true", "replicas": "db-2-replica", "replicas_restart": "true", "replicas_follow": "db-2-replica"}) ||
-		!maps.Equal(c[1].Attrs, map[string]string{"to": "300000", "restart": "false", "request_restart": "true", "replicas": "db-2-replica", "replicas_restart": "false", "unit": "ms"}) {
+	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "300", "restart": "true", "request_restart": "true", "request_replicas_restart": "true", "replicas": "db-2-replica", "replicas_restart": "true", "replicas_follow": "db-2-replica"}) ||
+		!maps.Equal(c[1].Attrs, map[string]string{"to": "300000", "restart": "false", "request_restart": "true", "request_replicas_restart": "true", "replicas": "db-2-replica", "replicas_restart": "false", "unit": "ms"}) {
 		t.Errorf("attrs = %v, %v", c[0].Attrs, c[1].Attrs)
 	}
 	if err := h.runDry("sql", "flag", "set", "db-2", "idle_in_transaction_session_timeout=5m"); err != nil || strings.Contains(h.stderr.String(), "restarts") {
