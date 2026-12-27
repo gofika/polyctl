@@ -462,6 +462,9 @@ type sqlFlagDefs struct {
 	// byKey has every flag by its sqlFlagKey: some versions list one twice,
 	// with the values of different minor versions.
 	byKey map[string][]*sqladmin.Flag
+	// replica says that the flags are those of a read replica of
+	// PostgreSQL, whose lists have what its primary has beside a value.
+	replica bool
 }
 
 func newSQLFlagDefs(version string, items []*sqladmin.Flag) *sqlFlagDefs {
@@ -516,7 +519,11 @@ func (c *client) sqlFlags(ctx context.Context, installed, version string) (*sqlF
 
 // flags reads the flags the version of the instance has.
 func (l *locatedSQL) flags(ctx context.Context) (*sqlFlagDefs, error) {
-	return l.c.sqlFlags(ctx, l.inst.DatabaseInstalledVersion, l.inst.DatabaseVersion)
+	d, err := l.c.sqlFlags(ctx, l.inst.DatabaseInstalledVersion, l.inst.DatabaseVersion)
+	if err == nil {
+		d.replica = l.view().Replica && sqlEngine(l.inst.DatabaseVersion) == sqlPostgres
+	}
+	return d, err
 }
 
 // find is the flag called name: nil when the version has none.
@@ -579,7 +586,11 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 	}
 	// A value copied whole from the list of a read replica has what its
 	// primary has in brackets after it: the value is the one before them.
+	// No other list has them, so that elsewhere they are no part of a value.
 	if m := sqlPrimaryHasRE.FindStringSubmatch(value); m != nil {
+		if !d.replica || !slices.Contains(sqlReplicaFlags, name) {
+			return nil, app.UsageErrf("%s: %s=%s: what a primary has is beside a value in the list of a read replica of PostgreSQL, for a flag the replica gets from it, which %s is not here: give the value alone, %s", arg, name, value, name, strings.TrimSpace(m[1]))
+		}
 		value = m[1]
 	}
 	// A value copied whole from a list or a report, with its amount in

@@ -1795,15 +1795,29 @@ func TestSQLShownValueCanBeTyped(t *testing.T) {
 		t.Errorf("two amounts = %v", err)
 	}
 	// So is the value of a read replica with what its primary has after it.
+	ofReplica := newSQLFlagDefs("POSTGRES_17", sqlFlagLists["POSTGRES_17"])
+	ofReplica.replica = true
 	for shown, want := range map[string]string{"1100 (its primary has 1200)": "1100", " 700  ( Its primary has 1050 ) ": "700"} {
-		if f, err := defs.setting("x", "max_connections", shown, true, 0); err != nil || f.Value != want {
+		if f, err := ofReplica.setting("x", "max_connections", shown, true, 0); err != nil || f.Value != want {
 			t.Errorf("max_connections=%q = %+v, %v; want %s", shown, f, err, want)
+		}
+	}
+	// No other list has that: on a primary, and for a flag a replica does
+	// not get from its primary, it is no part of a value.
+	for _, c := range []struct {
+		defs        *sqlFlagDefs
+		name, shown string
+	}{{defs, "max_connections", "1100 (its primary has 1200)"}, {ofReplica, "work_mem", "4096 (its primary has 8192)"},
+		{newSQLFlagDefs("MYSQL_8_4", sqlFlagLists["MYSQL_8_4"]), "wait_timeout", "600s (its primary has 1200)"}} {
+		_, err := c.defs.setting("x", c.name, c.shown, true, 0)
+		if want := "which " + c.name + " is not here: give the value alone, " + strings.Fields(c.shown)[0]; exitClass(err) != "usage" || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%s=%q = %v", c.name, c.shown, err)
 		}
 	}
 	// "default", which the lists have for a flag that is not set, is no
 	// value: taking the flag off gives the default.
 	for _, shown := range []string{"default", "default (its primary has 1200)"} {
-		_, err := defs.setting("x", "max_connections", shown, true, 0)
+		_, err := ofReplica.setting("x", "max_connections", shown, true, 0)
 		if want := "\"default\" is no value of the flag, which takes 14 to 262143; a flag has its default when it is not set, and `polyctl gcp sql flag remove` takes one off"; err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("max_connections=%q = %v", shown, err)
 		}
