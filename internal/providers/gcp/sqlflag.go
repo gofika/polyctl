@@ -831,12 +831,21 @@ func sqlFlagValue(f *sqladmin.Flag, value string, unit sqlUnit) (v string, ok bo
 		if _, ok := sqlFloat(v); ok {
 			return v, true
 		}
-		// A time is a number of the unit with its fraction: 1500ms is 1.5.
-		d, whole, ok := sqlDuration(v)
-		if unit.time == 0 || !ok || !whole {
+		if unit.time == 0 {
 			return "", false
 		}
-		return strconv.FormatFloat(float64(d)/float64(unit.time), 'f', -1, 64), true
+		// A time is a number of the unit with its fraction: 1500ms is 1.5.
+		if d, whole, ok := sqlDuration(v); ok && whole {
+			return strconv.FormatFloat(float64(d)/float64(unit.time), 'f', -1, 64), true
+		}
+		// A number with the unit of the flag after it is that number, as
+		// the lists and the reports show one: 2.5e-1s is 2.5e-1.
+		if number, found := strings.CutSuffix(v, unit.word); found {
+			if _, ok := sqlFloat(number); ok {
+				return number, true
+			}
+		}
+		return "", false
 	case sqlFlagList:
 		if len(f.AllowedStringValues) == 0 {
 			return v, true

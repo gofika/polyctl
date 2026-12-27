@@ -2022,6 +2022,30 @@ func TestSQLShownValueCanBeTyped(t *testing.T) {
 			t.Errorf("long_query_time=%q = %+v, %v; want %s", shown, f, err, want)
 		}
 	}
+	// A decimal number is shown with the unit after it, however it was
+	// written, with an exponent too: typed back so, it is that number,
+	// one of less than a nanosecond as well.
+	for _, value := range []string{"1.5", "0.25", "2.5e-1", "2.5E-1", "1e1", "1e-10", "0.0000000001", "10", "1.50", ".5", "5.", "1e3"} {
+		shown := shownFlag("MYSQL_8_4", "long_query_time", value)
+		f, err := mysql.setting("x", "long_query_time", shown, true, 0)
+		if err != nil {
+			t.Errorf("long_query_time=%s, shown as %q = %v", value, shown, err)
+			continue
+		}
+		want, _ := sqlFloat(value)
+		if got, ok := sqlFloat(f.Value); !ok || got != want || !strings.HasSuffix(shown, "s") {
+			t.Errorf("long_query_time=%s, shown as %q, is %q typed back", value, shown, f.Value)
+		}
+	}
+	if err := h.runDry("sql", "flag", "set", "db-1", "long_query_time=2.5e-1s"); err != nil || h.report().Changes[0].Attrs["to"] != "2.5e-1" || h.report().Changes[0].Detail != "default -> 2.5e-1s" {
+		t.Errorf("a number with an exponent and the unit = %v %+v", err, h.report().Changes)
+	}
+	// Another unit after such a number is none it is written with.
+	for _, shown := range []string{"2.5e-1ms", "2.5e-1m", "2.5e-1 s", "e1s", "1e1ss"} {
+		if _, err := mysql.setting("x", "long_query_time", shown, true, 0); exitClass(err) != "usage" {
+			t.Errorf("long_query_time=%q = %v", shown, err)
+		}
+	}
 	for _, shown := range []string{"1.5s (2s)", "1.5s (about 1500ms)", "1.5s (1500)", "1.5s (1.5GB)"} {
 		_, err := mysql.setting("x", "long_query_time", shown, true, 0)
 		if exitClass(err) != "usage" || !strings.Contains(err.Error(), "the flag takes one amount") {
@@ -2596,11 +2620,16 @@ func TestSQLFlagAmountsExactly(t *testing.T) {
 			t.Errorf("idle_in_transaction_session_timeout=%s = %v; want %q", value, err, want)
 		}
 	}
-	// So it is for a flag that counts in decimal numbers.
-	for _, value := range []string{"0.1ns", "0.0000000001s"} {
+	// So it is for a flag that counts in decimal numbers, with a unit that
+	// is not its own. In its own unit the number is the value as written,
+	// and nothing of it is lost.
+	for _, value := range []string{"0.1ns", "0.0001us", "0.0000001ms"} {
 		if f, err := mysql.setting("x", "long_query_time", value, true, 0); exitClass(err) != "usage" {
 			t.Errorf("long_query_time=%s = %+v, %v", value, f, err)
 		}
+	}
+	if f, err := mysql.setting("x", "long_query_time", "0.0000000001s", true, 0); err != nil || f.Value != "0.0000000001" {
+		t.Errorf("long_query_time=0.0000000001s = %+v, %v", f, err)
 	}
 	// Minutes and days as PostgreSQL writes them, alone and with others.
 	for value, want := range map[string]string{"5min": "300000", "2d": "172800000", "1h30min": "5400000", "1.5min": "90000", "1d12h": "129600000", "5m": "300000", ".5s": "500", "1.s": "1000", "250us": ""} {
