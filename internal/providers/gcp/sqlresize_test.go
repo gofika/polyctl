@@ -773,6 +773,66 @@ func TestSQLInstanceResizeAsks(t *testing.T) {
 	}
 }
 
+// A tier is shown with its size in brackets after it, in the reports and
+// the messages: typed back so, it is that tier, where a new size is given
+// and where an instance is made. Brackets that say another size are none.
+func TestSQLTierShownCanBeTyped(t *testing.T) {
+	// Every tier Cloud SQL lists, and custom ones: what is shown of each is
+	// taken back as its name.
+	ids := []string{"db-custom-4-15360", "db-custom-1-3840", "db-custom-N4-8-32768"}
+	for _, listed := range sqlTierList() {
+		ids = append(ids, listed.Tier)
+	}
+	withSize := 0
+	for _, id := range ids {
+		tier, _ := sqlTierOf(id)
+		if got, err := sqlTierTyped("<size>", tier.String()); err != nil || got != id {
+			t.Errorf("%q typed back = %q, %v", tier.String(), got, err)
+		}
+		if tier.String() != id {
+			withSize++
+		}
+	}
+	if withSize < 10 {
+		t.Fatalf("%d tiers are shown with a size", withSize)
+	}
+	h := sqlHarness(t, app.Flags{})
+	// db-1 has 2 vCPUs and 7.5GB: both ends of its report are typed back.
+	if err := h.runDry("sql", "instance", "resize", "db-1", "8H32G"); err != nil {
+		t.Fatal(err)
+	}
+	from, to, _ := strings.Cut(strings.TrimSuffix(h.report().Changes[0].Detail, "; restarts the instance"), " -> ")
+	if from != "db-custom-2-7680 (2 vCPUs, 7.5GB)" || to != "db-custom-8-32768 (8 vCPUs, 32GB)" {
+		t.Fatalf("detail = %q", h.report().Changes[0].Detail)
+	}
+	if err := h.runDry("sql", "instance", "resize", "db-1", to); err != nil || h.report().Changes[0].Attrs["to"] != "db-custom-8-32768" {
+		t.Errorf("%q typed back = %v, %+v", to, err, h.report().Changes)
+	}
+	if err := h.runDry("sql", "instance", "resize", "db-1", from); err != nil || h.report().Changes[0].Action != "unchanged" {
+		t.Errorf("%q typed back = %v, %+v", from, err, h.report().Changes)
+	}
+	// Brackets that say something else, and brackets after a size.
+	for size, want := range map[string]string{
+		"db-custom-8-32768 (4 vCPUs, 16GB)": `<size> "db-custom-8-32768 (4 vCPUs, 16GB)": tier db-custom-8-32768 has 8 vCPUs, 32GB, which is not what the brackets say; the name alone is the size`,
+		"db-custom-8-32768 (8 vCPUs)":       "which is not what the brackets say",
+		"8H32G (8 vCPUs, 32GB)":             `<size> "8H32G (8 vCPUs, 32GB)": a size or a tier is written alone, without brackets after it`,
+		"db-new-4 (4 vCPUs, 16GB)":          "a size or a tier is written alone, without brackets after it",
+	} {
+		if err := h.runDry("sql", "instance", "resize", "db-1", size); exitClass(err) != "usage" || !strings.Contains(err.Error(), want) {
+			t.Errorf("resize to %q = %v", size, err)
+		}
+	}
+	// --tier of a new instance takes one the same way.
+	c, _ := createHarness(t, app.Flags{})
+	args := []string{"sql", "instance", "create", "db-9", "--database-version", "mysql-8.4", "--region", "us-central1", "--tier"}
+	if err := c.runDry(append(args, "db-custom-4-16384 (4 vCPUs, 16GB)")...); err != nil || !strings.Contains(c.report().Changes[0].Detail, "db-custom-4-16384,") {
+		t.Errorf("--tier with its size = %v, %+v", err, c.report().Changes)
+	}
+	if err := c.runDry(append(args, "db-custom-4-16384 (8 vCPUs, 16GB)")...); exitClass(err) != "usage" || !strings.Contains(err.Error(), `--tier "db-custom-4-16384 (8 vCPUs, 16GB)": tier db-custom-4-16384 has 4 vCPUs, 16GB`) {
+		t.Errorf("--tier with another size = %v", err)
+	}
+}
+
 // An instance that was started, or resized, since it was shown is left alone.
 func TestSQLInstanceResizeMeanwhile(t *testing.T) {
 	h := sqlHarness(t, app.Flags{})

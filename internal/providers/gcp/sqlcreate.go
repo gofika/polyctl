@@ -229,7 +229,12 @@ func (o *sqlCreateOptions) parse() (err error) {
 
 // parseTier reads --tier: with it the edition and the disk type are known.
 func (o *sqlCreateOptions) parseTier() error {
-	o.tier = strings.TrimSpace(o.tier)
+	// A tier copied from a report with its size in brackets is that tier.
+	tier, err := sqlTierTyped("--tier", strings.TrimSpace(o.tier))
+	if err != nil {
+		return err
+	}
+	o.tier = tier
 	size, short, err := platform.ParseTypeShorthand(o.tier)
 	if err != nil {
 		return err

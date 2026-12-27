@@ -56,6 +56,26 @@ func (t sqlTier) String() string {
 	return t.id + " (" + t.size() + ")"
 }
 
+// sqlTierTyped takes a tier typed as the reports and the messages show one,
+// with its size in brackets after it, "db-custom-4-15360 (4 vCPUs, 15GB)",
+// for that tier: it is s without the brackets. Brackets that say another
+// size than the tier has, or that follow something polyctl knows no size
+// of, are an error about arg, the argument that s is.
+func sqlTierTyped(arg, s string) (string, error) {
+	name, rest, ok := strings.Cut(s, " (")
+	if !ok || !strings.HasSuffix(rest, ")") {
+		return s, nil
+	}
+	t, _ := sqlTierOf(name)
+	switch {
+	case t.String() == s:
+		return name, nil
+	case t.size() != "":
+		return "", app.UsageErrf("%s %q: tier %s has %s, which is not what the brackets say; the name alone is the size", arg, s, name, t.size())
+	}
+	return "", app.UsageErrf("%s %q: a size or a tier is written alone, without brackets after it", arg, s)
+}
+
 // The starts of the names of the tiers of some machines. The C4D ones have
 // no data cache.
 const (

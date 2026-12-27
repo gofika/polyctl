@@ -215,7 +215,11 @@ the one it gets.`,
 			}
 			size := ""
 			if len(args) > 1 {
-				size = strings.TrimSpace(args[1])
+				// A tier copied from a report with its size in brackets
+				// is that tier.
+				if size, err = sqlTierTyped("<size>", strings.TrimSpace(args[1])); err != nil {
+					return err
+				}
 				if err := checkSize(size); err != nil {
 					return err
 				}
