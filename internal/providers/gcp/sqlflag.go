@@ -878,6 +878,20 @@ func sqlAllowed(f *sqladmin.Flag, v string) (string, bool) {
 	return "", false
 }
 
+// sqlWholeRange says which whole numbers a flag takes, as the lists have
+// them in words and in JSON: the range starts at least, and apart are the
+// values the flag takes besides the range. Those are the ones Cloud SQL
+// lists by themselves, and a -1 where the range is one of amounts of a
+// unit: it is a word of its own there, as a rule for "no limit" or "off",
+// and no number of the unit: "-1, or 0 to 262143 x 8KB".
+func sqlWholeRange(f *sqladmin.Flag, unit sqlUnit) (least int64, apart []int64) {
+	least, apart = f.MinValue, slices.Clone(f.AllowedIntValues)
+	if least == -1 && unit.word != "" {
+		least, apart = 0, append(apart, -1)
+	}
+	return least, apart
+}
+
 // takes says in words what a flag takes: "1 to 100000", "on or off", "one of
 // FILE, TABLE, NONE".
 func (d *sqlFlagDefs) takes(name string) string {
@@ -890,19 +904,14 @@ func (d *sqlFlagDefs) takes(name string) string {
 		return "on or off"
 	case sqlFlagInt:
 		unit := sqlFlagUnit(d.version, f.Name)
-		// A -1 is a word of its own, as a rule for "no limit" or "off",
-		// and no number of the unit: "-1, or 0 to 262143 x 8KB".
-		least, off := f.MinValue, ""
-		if least == -1 && unit.word != "" {
-			least, off = 0, "-1, or "
-		}
-		s := fmt.Sprintf("%s%d to %s", off, least, unit.of(strconv.FormatInt(f.MaxValue, 10)))
+		least, apart := sqlWholeRange(f, unit)
+		s := fmt.Sprintf("%d to %s", least, unit.of(strconv.FormatInt(f.MaxValue, 10)))
 		if f.MaxValue == 0 || f.MaxValue == math.MaxInt64 {
-			s = off + unit.of(strconv.FormatInt(least, 10)) + " or more"
+			s = unit.of(strconv.FormatInt(least, 10)) + " or more"
 		}
-		if len(f.AllowedIntValues) > 0 {
+		if len(apart) > 0 {
 			var also []string
-			for _, n := range f.AllowedIntValues {
+			for _, n := range apart {
 				also = append(also, strconv.FormatInt(n, 10))
 			}
 			s = strings.Join(also, ", ") + ", or " + s

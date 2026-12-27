@@ -1067,6 +1067,102 @@ func TestSQLFlagListTakesWithMemory(t *testing.T) {
 
 // A script reads what TAKES says about the memory of the instance: the two
 // ends as numbers of the unit of the flag.
+// The whole numbers a flag takes are in JSON what the table has in words:
+// a value the table sets apart from the range, the -1 before a range of
+// amounts and one Cloud SQL lists by itself, is in other_values, and the
+// range starts where the table has it. The rows of a change have nothing
+// that bounds an amount for a value that is none.
+func TestSQLFlagOtherValuesJSON(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	// Every whole-number flag of every version: the table says "<apart>,
+	// or <least> to", and JSON has the same numbers.
+	checked := 0
+	for version, list := range sqlFlagLists {
+		defs := newSQLFlagDefs(version, list)
+		l := &locatedSQL{c: &client{}, inst: &sqladmin.DatabaseInstance{Name: "x", DatabaseVersion: version, Settings: &sqladmin.Settings{Tier: "db-custom-4-15360"}}}
+		for _, f := range list {
+			if f.Type != sqlFlagInt {
+				continue
+			}
+			v, words := l.flagView(defs, f.Name, nil, 15), defs.takes(f.Name)
+			want := ""
+			for _, n := range v.OtherValues {
+				want += strconv.FormatInt(n, 10) + ", "
+			}
+			if len(v.OtherValues) > 0 {
+				want = strings.TrimSuffix(want, ", ") + ", or "
+			}
+			if want += strconv.FormatInt(*v.Minimum, 10); !strings.HasPrefix(words, want) {
+				t.Errorf("%s of %s: JSON has minimum %d and other values %v, the table %q", f.Name, version, *v.Minimum, v.OtherValues, words)
+			}
+			// No value is in the range and apart from it at once.
+			for _, n := range v.OtherValues {
+				if n >= *v.Minimum && (v.Maximum == nil || n <= *v.Maximum) {
+					t.Errorf("%s of %s: %d is in other_values and in the range from %d", f.Name, version, n, *v.Minimum)
+				}
+			}
+			if len(v.OtherValues) > 0 {
+				checked++
+			}
+		}
+	}
+	if checked < 3 {
+		t.Fatalf("%d flags with a value apart from their range", checked)
+	}
+	row := func(instance, flag string) sqlFlagView {
+		t.Helper()
+		var rows []sqlFlagView
+		if err := h.run("sql", "flag", "list", instance, flag); err != nil {
+			t.Fatal(err)
+		}
+		if h.jsonOut(&rows); len(rows) == 0 || rows[0].Name != flag {
+			t.Fatalf("%s of %s = %+v", flag, instance, rows)
+		}
+		return rows[0]
+	}
+	// The -1 of a flag with a unit is no amount of it: the least amount is
+	// 0, which the memory bounds, and the -1 stands beside.
+	if v := row("db-2", "wal_buffers"); *v.Minimum != 0 || !slices.Equal(v.OtherValues, []int64{-1}) || *v.MemoryMinimum != 0 {
+		t.Errorf("wal_buffers = %+v", v)
+	}
+	// One Cloud SQL lists by itself, below the range.
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-ms", DatabaseVersion: "SQLSERVER_2022_WEB", Settings: &sqladmin.Settings{Tier: "db-custom-2-7680"}})
+	if v := row("db-ms", "user connections"); *v.Minimum != 10 || !slices.Equal(v.OtherValues, []int64{0}) {
+		t.Errorf("user connections = %+v", v)
+	}
+	// A flag with a plain range has none.
+	if v := row("db-2", "max_connections"); v.OtherValues != nil || *v.Minimum < 1 {
+		t.Errorf("max_connections = %+v", v)
+	}
+	// The row of a change: an amount is held against the memory, and has
+	// what that is; the -1 is held against nothing, set and set again.
+	attrs := func(value string) map[string]string {
+		t.Helper()
+		if err := h.runDry("sql", "flag", "set", "db-2", "wal_buffers="+value); err != nil {
+			t.Fatal(err)
+		}
+		return h.report().Changes[0].Attrs
+	}
+	if a := attrs("2048"); a["memory_minimum"] != "0" || a["memory_maximum"] != "98304" {
+		t.Errorf("wal_buffers=2048: attrs %v", a)
+	}
+	memory := func(a map[string]string) (keys []string) {
+		for key := range a {
+			if strings.HasPrefix(key, "memory_") || strings.HasSuffix(key, "_memory") {
+				keys = append(keys, key)
+			}
+		}
+		return keys
+	}
+	if a := attrs("-1"); a["to"] != "-1" || len(memory(a)) != 0 {
+		t.Errorf("wal_buffers=-1: attrs %v", a)
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "wal_buffers", Value: "-1"}}
+	if a := attrs("-1"); h.report().Changes[0].Action != "unchanged" || len(memory(a)) != 0 {
+		t.Errorf("wal_buffers=-1 again: %+v", h.report().Changes[0])
+	}
+}
+
 func TestSQLFlagListMemoryJSON(t *testing.T) {
 	h := flagHarness(t, app.Flags{})
 	row := func(instance, flag string) sqlFlagView {

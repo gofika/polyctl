@@ -58,6 +58,12 @@ type sqlFlagView struct {
 	// Minimum and Maximum bound an INTEGER.
 	Minimum *int64 `json:"minimum,omitempty" yaml:"minimum,omitempty"`
 	Maximum *int64 `json:"maximum,omitempty" yaml:"maximum,omitempty"`
+	// OtherValues are the whole numbers the flag takes besides the range
+	// from Minimum to Maximum: a -1 that stands for no limit or for off
+	// where the range is one of amounts of the unit, and the values Cloud
+	// SQL lists by themselves. They are no amounts, and what bounds an
+	// amount, the memory for one, does not bound them.
+	OtherValues []int64 `json:"other_values,omitempty" yaml:"other_values,omitempty"`
 	// MemoryMinimum and MemoryMaximum bound a flag that Cloud SQL allows a
 	// share of the memory, on this instance: what Google documents for the
 	// memory it has, as numbers of the unit of the flag. MemoryAbout says
@@ -106,7 +112,9 @@ func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]str
 		return v
 	}
 	if v.Type = f.Type; f.Type == sqlFlagInt {
-		v.Minimum = &f.MinValue
+		// The range as the table has it in TAKES.
+		least, apart := sqlWholeRange(f, sqlFlagUnit(defs.version, name))
+		v.Minimum, v.OtherValues = &least, apart
 		if f.MaxValue != 0 && f.MaxValue != math.MaxInt64 {
 			v.Maximum = &f.MaxValue
 		}
@@ -1116,7 +1124,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			// A value the instance has is held against its memory as one it
 			// is to get: the warning is the unchanged, and nothing is refused.
 			if isSet {
-				defs.memoryRange(c.name, memory.gb).attrs(unchanged)
+				if sqlIsAmount(value) {
+					defs.memoryRange(c.name, memory.gb).attrs(unchanged)
+				}
 				if a, held := sqlMemoryAskOf(defs.version, c.name, value, memory.gb); held {
 					if doubt := a.doubt(""); doubt != "" {
 						doubts = append(doubts, doubt+"; "+name+" has that value already")
@@ -1149,8 +1159,11 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 				attrs["under_memory"] = "true"
 			}
 			// What the value is held against, as the list has it: a
-			// script that reads over_memory reads from where on.
-			defs.memoryRange(c.name, memory.gb).attrs(attrs)
+			// script that reads over_memory reads from where on. A -1 is
+			// no amount, and is held against nothing.
+			if sqlIsAmount(c.to.Value) {
+				defs.memoryRange(c.name, memory.gb).attrs(attrs)
+			}
 		}
 		differ = append(differ, c)
 		desc := from + " -> " + to

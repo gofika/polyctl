@@ -597,6 +597,14 @@ func (d *sqlFlagDefs) memoryRange(name string, gb float64) (r sqlMemoryHeld) {
 	return r
 }
 
+// sqlIsAmount reports whether the value of a flag is an amount, which the
+// memory bounds: a negative number, the -1 that stands for no limit or for
+// off, is none.
+func sqlIsAmount(value string) bool {
+	n, err := strconv.ParseInt(value, 10, 64)
+	return err != nil || n >= 0
+}
+
 // attrs writes the range into the attrs of a row of a report, under the
 // names the list has: numbers as text, as from and to are.
 func (r sqlMemoryHeld) attrs(into map[string]string) {
