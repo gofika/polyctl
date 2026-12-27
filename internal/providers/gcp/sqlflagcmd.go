@@ -158,7 +158,7 @@ func sqlFlagListCmd(rt *app.Runtime) *cobra.Command {
 		Long: help(docSQLFlag,
 			`List the database flags set on a Cloud SQL instance. With <text>, list
 every flag of its version whose name contains it, set or not; with --all
-every flag there is.`,
+every flag there is. <text> with --all lists what <text> alone does.`,
 			`VALUE is "default" for a flag that is not set. Cloud SQL does not say
 what the default is: a SQL client does, with SHOW GLOBAL VARIABLES of
 MySQL or SHOW of PostgreSQL. RESTART says whether a change restarts the
@@ -297,7 +297,7 @@ instance ("not now" on a stopped one), and TAKES what the flag takes.`,
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "list every flag the version of the instance has, set or not")
+	cmd.Flags().BoolVar(&all, "all", false, "list every flag the version of the instance has, set or not; adds nothing to <text>")
 	return cmd
 }
 
