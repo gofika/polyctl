@@ -235,7 +235,8 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 		{[]string{"db-1", "db-custom-N4-4-16384"}, "usage", "moves the data to another type of disk, which this command does not do"},
 		{[]string{"db-ms", "db-g1-small"}, "usage", "tier db-g1-small: it does not run SQL Server"},
 		{[]string{"db-ms", "48H96G"}, "usage", "tier db-custom-48-98304: SQL Server Web has up to 32 vCPUs"},
-		{[]string{"db-1", "db-custom-3-12288"}, "usage", "tier db-custom-3-12288: the Enterprise edition has 1 vCPU, or an even number"},
+		{[]string{"db-1", "db-custom-3-12288"}, "usage", "tier db-custom-3-12288: the Enterprise edition has 1 vCPU, or an even number of them up to 96; the nearest tiers are db-custom-2-12288 and db-custom-4-12288"},
+		{[]string{"db-1", "db-custom-98-12288"}, "usage", "tier db-custom-98-12288: the Enterprise edition has 1 vCPU, or an even number of them up to 96; the nearest tier is db-custom-96-88576"},
 		{[]string{"db-1", "db-custom-4-16000"}, "usage", "tier db-custom-4-16000: the memory is a multiple of 0.25GB; the nearest tier with 4 vCPUs is db-custom-4-16128"},
 		// A name that is not one of a tier: a custom one written wrongly,
 		// and one of a fixed size Cloud SQL does not list.
@@ -252,6 +253,12 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 	}
 	if sent := h.sqlSent(); len(sent) != 0 {
 		t.Errorf("sent %q", sent)
+	}
+	// The tiers a message names for one there is not are ones there are.
+	for _, tier := range []string{"db-custom-2-12288", "db-custom-4-12288", "db-custom-96-88576", "db-custom-4-16128"} {
+		if err := h.runDry("sql", "instance", "resize", "db-1", tier); err != nil {
+			t.Errorf("the tier %s that a message names = %v", tier, err)
+		}
 	}
 	// A dry run refuses such a name too: it reads the list.
 	if err := h.runDry("sql", "instance", "resize", "db-1", "db-nothing-like-it-12"); exitClass(err) != "usage" {

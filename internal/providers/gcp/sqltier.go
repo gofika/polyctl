@@ -296,7 +296,22 @@ func sqlTierFault(id, version string) string {
 	mib, _ := strconv.Atoi(m[3])
 	if fault := sqlCustomFault(cores, mib, m[1] != ""); fault != "" {
 		if near, ok := sqlNearestMiB(cores, mib, m[1] != ""); ok {
-			fault += fmt.Sprintf("; the nearest tier with %s is db-custom-%s%d-%d", output.Count(cores, "vCPU", "vCPUs"), m[1], cores, near)
+			return fault + fmt.Sprintf("; the nearest tier with %s is db-custom-%s%d-%d", output.Count(cores, "vCPU", "vCPUs"), m[1], cores, near)
+		}
+		// A number of vCPUs no tier has: the tiers with the numbers next
+		// to it, as a size written 3H12G names them.
+		var tiers []string
+		for _, c := range sqlNearestCores(cores, m[1] != "") {
+			if near, ok := sqlNearestMiB(c, mib, m[1] != ""); ok {
+				tiers = append(tiers, fmt.Sprintf("db-custom-%s%d-%d", m[1], c, near))
+			}
+		}
+		switch len(tiers) {
+		case 0:
+		case 1:
+			fault += "; the nearest tier is " + tiers[0]
+		default:
+			fault += "; the nearest tiers are " + tiers[0] + " and " + tiers[1]
 		}
 		return fault
 	}
