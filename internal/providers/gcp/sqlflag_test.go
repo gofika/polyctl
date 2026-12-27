@@ -1381,6 +1381,16 @@ func TestSQLFlagSetMeanwhile(t *testing.T) {
 	if err := h.run("sql", "flag", "set", "db-1", "wait_timeout=10m", "--yes"); err == nil || !strings.Contains(err.Error(), "got another value of the database flag wait_timeout meanwhile, which is 300s (5m) now") {
 		t.Errorf("another time meanwhile = %v", err)
 	}
+	// A flag of the same command that had its value already is reported as
+	// unchanged, with that value: when it got another one meanwhile, nothing
+	// is changed either, as the report would say what is so no more.
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "wait_timeout", Value: "600"}}
+	set(&sqladmin.DatabaseFlags{Name: "wait_timeout", Value: "300"})
+	before := len(h.sqlSent())
+	if err := h.run("sql", "flag", "set", "db-1", "wait_timeout=10m", "max_connections=700", "--yes"); exitClass(err) != "general" ||
+		!strings.Contains(err.Error(), "Cloud SQL instance db-1 got another value of the database flag wait_timeout meanwhile, which is 300s (5m) now: nothing was changed; run the command again") || len(h.sqlSent()) != before {
+		t.Errorf("an unchanged flag that moved meanwhile = %v, sent %q", err, h.sqlSent())
+	}
 	// A value that was held against the memory is not sent to an instance
 	// that got another size since; one that holds none is.
 	resized := func() {

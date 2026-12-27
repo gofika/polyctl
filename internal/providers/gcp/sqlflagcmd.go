@@ -917,6 +917,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	var changed [][3]string
 	var before []*sqladmin.DatabaseFlags
 	var allAttrs []map[string]string
+	// same are the flags that have the value already: the report says so
+	// of the value that was shown.
+	var same []string
 	// A read replica of PostgreSQL gets some flags from its primary: what
 	// that has is beside a value of the replica that is lower or not set.
 	primary, theirs := l.primaryOf(ctx, rt, changes)
@@ -967,44 +970,45 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if isSet == (c.to != nil) && (!isSet || sameFlag(defs, value, c.to)) {
 			// A script reads the value there is, as after a change: the one
 			// Cloud SQL has, however it was written here.
-			var same map[string]string
+			var unchanged map[string]string
 			if isSet {
-				same = map[string]string{"from": attrs["from"], "to": attrs["from"]}
+				unchanged = map[string]string{"from": attrs["from"], "to": attrs["from"]}
 				if unit != "" {
-					same["unit"] = unit
+					unchanged["unit"] = unit
 				}
 			}
-			if has && same == nil {
-				same = map[string]string{}
+			if has && unchanged == nil {
+				unchanged = map[string]string{}
 			}
 			if has {
-				same["primary_value"], same["primary"] = their, primary
+				unchanged["primary_value"], unchanged["primary"] = their, primary
 			}
 			if byPrimary {
-				if same == nil {
-					same = map[string]string{}
+				if unchanged == nil {
+					unchanged = map[string]string{}
 				}
-				same["primary_default"], same["primary"] = "true", primary
+				unchanged["primary_default"], unchanged["primary"] = "true", primary
 			}
-			if secret && same != nil {
-				same["secret"] = "true"
+			if secret && unchanged != nil {
+				unchanged["secret"] = "true"
 			}
 			// A value the instance has is held against its memory as one it
-			// is to get: the warning is the same, and nothing is refused.
+			// is to get: the warning is the unchanged, and nothing is refused.
 			if isSet {
 				if a, held := sqlMemoryAskOf(defs.version, c.name, value, memory.gb); held {
 					if doubt := a.doubt(""); doubt != "" {
 						doubts = append(doubts, doubt+"; "+name+" has that value already")
 					}
 					if a.over() {
-						same["over_memory"] = "true"
+						unchanged["over_memory"] = "true"
 					}
 					if a.under() {
-						same["under_memory"] = "true"
+						unchanged["under_memory"] = "true"
 					}
 				}
 			}
-			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from, Attrs: same})
+			plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: c.name, Desc: from, Attrs: unchanged})
+			same = append(same, c.name)
 			continue
 		}
 		// A value that holds memory, against the memory of the instance.
@@ -1157,7 +1161,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			}
 			sent = true
 			var err error
-			as, err = l.patchFlags(ctx, defs, differ, primary, theirs, replicas, wait, timeout)
+			as, err = l.patchFlags(ctx, defs, differ, same, primary, theirs, replicas, wait, timeout)
 			return withAttrs(as, attrs), l.startFirst(err)
 		}
 	}
@@ -1439,7 +1443,7 @@ func (l *locatedSQL) followNotes(c sqlFlagChange, f sqlFollow, unread []string) 
 // is left alone, and so is one that holds memory when the instance got
 // another size since, and one of a read replica whose primary, which had
 // theirs when the replica was shown, has another value of it by now.
-func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, primary string, theirs map[string]string, replicas sqlReplicasRead, wait bool, timeout time.Duration) (platform.Change, error) {
+func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, same []string, primary string, theirs map[string]string, replicas sqlReplicasRead, wait bool, timeout time.Duration) (platform.Change, error) {
 	in, err := l.unchanged(ctx)
 	if err != nil {
 		return platform.Change{}, err
@@ -1456,11 +1460,14 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 			return platform.Change{}, l.meanwhile("got another size", sizeNow(in))
 		}
 	}
-	if name := l.flagMoved(in, names); name != "" {
+	// The report says of the flags that are left as they are that they
+	// have the value already: they are read again with the ones that change.
+	shown := append(slices.Clone(names), same...)
+	if name := l.flagMoved(in, shown); name != "" {
 		return platform.Change{}, l.meanwhile("got another value of the database flag "+name, flagNow(defs.version, name, sqlFlagsSet(in)))
 	}
 	// What a read replica takes was held against the flags of its primary.
-	if err := l.primaryUnmoved(ctx, primary, theirs, names); err != nil {
+	if err := l.primaryUnmoved(ctx, primary, theirs, shown); err != nil {
 		return platform.Change{}, err
 	}
 	// What the read replicas do with a flag was said of the values they
