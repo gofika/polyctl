@@ -246,7 +246,7 @@ func TestSQLFlagSecret(t *testing.T) {
 	if err := h.runDry("sql", "flag", "remove", "db-2", "anon.salt"); err != nil || !strings.Contains(h.stderr.String(), before) || strings.Contains(said(), "never-shown") {
 		t.Errorf("a dry run = %v\n%s", err, said())
 	}
-	if a := h.report().Changes[0].Attrs; a["secret"] != "true" || a["from"] != "(hidden)" {
+	if a := h.report().Changes[0].Attrs; a["secret"] != "true" || a["from"] != "(hidden)" || a["from_lost"] != "true" {
 		t.Errorf("attrs = %v", a)
 	}
 	for _, args := range [][]string{{"sql", "flag", "set", "db-2", "anon.salt=another-one", "--yes"}, {"sql", "flag", "remove", "db-2", "anon.salt", "--yes"}} {
@@ -263,7 +263,7 @@ func TestSQLFlagSecret(t *testing.T) {
 	}
 	// One that is not set has nothing to lose: what goes back takes it off.
 	if err := h.run("sql", "flag", "set", "db-2", "anon.salt=another-one", "--yes"); err != nil || strings.Contains(said(), "is a secret") ||
-		!strings.Contains(h.stderr.String(), "to go back: polyctl gcp sql flag remove db-2 anon.salt\n") || h.report().Changes[0].Attrs["secret"] != "true" {
+		!strings.Contains(h.stderr.String(), "to go back: polyctl gcp sql flag remove db-2 anon.salt\n") || h.report().Changes[0].Attrs["secret"] != "true" || h.report().Changes[0].Attrs["from_lost"] != "" {
 		t.Errorf("a secret that was not set = %v\n%s", err, said())
 	}
 	// The list marks the flag as well.
@@ -541,17 +541,44 @@ func TestSQLFlagReplica(t *testing.T) {
 	if l := prompttest.Labels(p.Asked[0].Options); !strings.Contains(l, "max_connections  450 (its primary has 500)") {
 		t.Errorf("flags to take off: %s", l)
 	}
-	if out := h.stderr.String(); strings.Contains(out, "to go back") ||
-		!strings.Contains(out, "note: max_connections=450 cannot be set on db-2-replica again while its primary db-2 has more: Cloud SQL takes a value on a read replica that is that of its primary or higher") {
+	// A value below that of the primary cannot be set again: that is said
+	// before the change is made, and a script reads it from the report.
+	// Taken off, the flag is the value of the primary, as it was.
+	const lost = "note: max_connections=450 cannot be set on db-2-replica again after this change while its primary db-2 has 500: Cloud SQL takes a value on a read replica that is that of its primary or higher"
+	if out := h.stderr.String(); strings.Contains(out, "to go back") || !strings.Contains(out, lost+"\nupdated 1 ") ||
+		!strings.Contains(out, "\nnote: max_connections of db-2-replica is the 500 of its primary db-2, as before this change: there is nothing to take back\n") {
 		t.Errorf("stderr: %s", out)
 	}
-	// The other flags of the same change go back as ever.
+	if a := h.report().Changes[0].Attrs; a["from_lost"] != "true" || a["from"] != "450" || a["primary_value"] != "500" {
+		t.Errorf("attrs = %v", a)
+	}
+	// The other flags of the same change go back as ever, and the flag is
+	// taken off with them: the replica then has what it had before.
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "450"}, {Name: "log_statement", Value: "ddl"}}
 	if err := h.run("sql", "flag", "set", "db-2-replica", "max_connections=600", "log_statement=all", "--yes"); err != nil {
 		t.Fatal(err)
 	}
-	if out := h.stderr.String(); !strings.Contains(out, "to go back: polyctl gcp sql flag set db-2-replica log_statement=ddl\n") || !strings.Contains(out, "note: max_connections=450 cannot be set on db-2-replica again") {
+	if out := h.stderr.String(); !strings.Contains(out, "to go back: polyctl gcp sql flag set db-2-replica log_statement=ddl --remove max_connections\n") ||
+		!strings.Contains(out, lost+"; db-2-replica has the 500 of its primary now, and has it again when the flag is taken off\nupdated 2 ") ||
+		!strings.Contains(out, "\nnote: going back takes max_connections off db-2-replica, which then has the 500 of its primary db-2 again, as before this change\n") {
 		t.Errorf("stderr: %s", out)
+	}
+	if c := h.report().Changes; c[0].Attrs["from_lost"] != "true" || c[1].Attrs["from_lost"] != "" {
+		t.Errorf("changes = %+v", c)
+	}
+	// What goes back does: the flag is off, and nothing more is lost.
+	if err := h.run("sql", "flag", "set", "db-2-replica", "log_statement=ddl", "--remove", "max_connections", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if out, c := h.stderr.String(), h.report().Changes; strings.Contains(out, "cannot be set") || c[0].Attrs["from_lost"] != "" || c[1].Attrs["from_lost"] != "" ||
+		!strings.Contains(out, "to go back: polyctl gcp sql flag set db-2-replica log_statement=all max_connections=600\n") {
+		t.Errorf("going back: %+v\n%s", c, out)
+	}
+	// A dry run says it too.
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "450"}}
+	if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=600"); err != nil || h.report().Changes[0].Attrs["from_lost"] != "true" ||
+		!strings.Contains(h.stderr.String(), lost+"; db-2-replica has the 500 of its primary now") {
+		t.Errorf("dry run = %v, %v\n%s", err, h.report().Changes, h.stderr.String())
 	}
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "600"}}
 	// One the primary must have first is marked in the list; chosen all

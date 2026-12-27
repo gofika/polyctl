@@ -1031,6 +1031,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			unset = append(unset, c.name)
 		case secret && value != "":
 			lost = append(lost, c.name)
+			attrs["from_lost"] = "true"
 		default:
 			was := &sqladmin.DatabaseFlags{Name: c.name, Value: value}
 			if f := defs.find(c.name); f == nil || f.Type != sqlFlagNone {
@@ -1093,14 +1094,27 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		}
 	}
 	// A value of a read replica below that of its primary cannot be set
-	// again: what takes the change back leaves it out, and says so.
-	var gone []string
+	// again, which is said before the question. The replica has the value
+	// of its primary all the same: what takes a new value back takes the
+	// flag off, which gives it that one again.
+	var gone, regained []string
 	before = slices.DeleteFunc(before, func(f *sqladmin.DatabaseFlags) bool {
-		_, _, lower := primaryValue(f.Name, &f.Value, theirs)
-		if lower {
-			gone = append(gone, f.Name+"="+f.Value)
+		their, _, lower := primaryValue(f.Name, &f.Value, theirs)
+		if !lower {
+			return false
 		}
-		return lower
+		i := slices.IndexFunc(differ, func(c sqlFlagChange) bool { return c.name == f.Name })
+		allAttrs[i]["from_lost"] = "true"
+		note := fmt.Sprintf("%s=%s cannot be set on %s again after this change while its primary %s has %s: Cloud SQL takes a value on a read replica that is that of its primary or higher", f.Name, f.Value, name, v.Primary, their)
+		if differ[i].to != nil {
+			unset = append(unset, f.Name)
+			note += fmt.Sprintf("; %s has the %s of its primary now, and has it again when the flag is taken off", name, their)
+			regained = append(regained, fmt.Sprintf("going back takes %s off %s, which then has the %s of its primary %s again, as before this change", f.Name, name, their, v.Primary))
+		} else {
+			regained = append(regained, fmt.Sprintf("%s of %s is the %s of its primary %s, as before this change: there is nothing to take back", f.Name, name, their, v.Primary))
+		}
+		gone = append(gone, note)
+		return true
 	})
 	// One request changes them all: the first step that changes sends it.
 	sent, as, n := false, platform.Change{}, 0
@@ -1160,6 +1174,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	for _, name := range lost {
 		rt.Infof("note: the value %s has now is a secret, which polyctl does not show: no command here sets it again after this change, so keep it where you can find it again", name)
 	}
+	for _, note := range gone {
+		rt.Infof("note: %s", note)
+	}
 	for _, name := range byDefault {
 		rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", name, primary, name)
 	}
@@ -1184,8 +1201,8 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if !wait {
 		rt.Infof("the change of the database flags of Cloud SQL instance %s is requested; `polyctl gcp sql operation list %s` shows how it goes", name, l.ref())
 	}
-	if len(gone) > 0 {
-		rt.Infof("note: %s cannot be set on %s again while its primary %s has more: Cloud SQL takes a value on a read replica that is that of its primary or higher", strings.Join(gone, ", "), name, v.Primary)
+	for _, note := range regained {
+		rt.Infof("note: %s", note)
 	}
 	// One command takes the change back, and so with one restart at most.
 	switch {
