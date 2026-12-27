@@ -44,16 +44,19 @@ const (
 )
 
 // sqlMemoryShare is the share of the memory of an instance with gb of it
-// that Google documents for a flag: the least and the most it takes. Those
-// of the buffer pool of MySQL are about: "Your exact values may vary", and
-// the ones Google lists for single machine types are up to three points
-// away from them. ok is false for a flag without a share.
+// that Google documents for a flag: the least and the most it takes; a
+// least of 0 is none. Those of the buffer pool of MySQL are about: "Your
+// exact values may vary", and the ones Google lists for single machine
+// types are up to three points away from them. ok is false for a flag
+// without a share.
 func sqlMemoryShare(name string, gb float64) (least, most float64, about, ok bool) {
 	switch name {
 	case "shared_buffers":
 		return 0.1, 0.6, false, true
 	case "effective_cache_size":
 		return 0.1, 0.7, false, true
+	case "wal_buffers":
+		return 0, 0.05, false, true
 	case sqlBufferPool:
 		switch {
 		case gb >= 24:
@@ -89,11 +92,12 @@ type sqlMemoryAsk struct {
 
 // sqlMemoryAskOf is what the value of a flag asks of an instance with gb of
 // memory. ok is false for a flag that holds no memory, a value that is no
-// number, and a memory polyctl does not know.
+// number or one below 0, which stands for no amount, and a memory polyctl
+// does not know.
 func sqlMemoryAskOf(version, name, value string, gb float64) (a sqlMemoryAsk, ok bool) {
 	unit := sqlFlagUnit(version, name)
 	n, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || unit.size == 0 || gb <= 0 || !slices.Contains(sqlMemoryFlags, name) {
+	if err != nil || n < 0 || unit.size == 0 || gb <= 0 || !slices.Contains(sqlMemoryFlags, name) {
 		return a, false
 	}
 	a = sqlMemoryAsk{name: name, raw: unit.of(value), shown: shownFlag(version, name, value), gb: float64(n) * float64(unit.size) / (1 << 30), of: gb, bytes: -1}
@@ -207,11 +211,21 @@ func (b sqlBounds) words(n int64, inGB bool) string {
 }
 
 // wholeGB reports whether both ends of the range read well in GB: the
-// range, and either end by itself, are written in one unit.
-func (b sqlBounds) wholeGB() bool { return b.inGB(b.lo) && b.inGB(b.hi) }
+// range, and either end by itself, are written in one unit. A range without
+// a least has its most in GB when that is one or more: "768MB", "1.5GB".
+func (b sqlBounds) wholeGB() bool {
+	if b.lo == 0 {
+		return b.inGB(b.hi) && (b.tenths || b.hi >= 1024)
+	}
+	return b.inGB(b.lo) && b.inGB(b.hi)
+}
 
-// String writes the range: "1.5GB to 9GB", "384MB to 2304MB".
+// String writes the range: "1.5GB to 9GB", "384MB to 2304MB", and one
+// without a least "up to 768MB".
 func (b sqlBounds) String() string {
+	if b.lo == 0 {
+		return "up to " + b.words(b.hi, b.wholeGB())
+	}
 	return b.words(b.lo, b.wholeGB()) + " to " + b.words(b.hi, b.wholeGB())
 }
 
@@ -245,11 +259,16 @@ func sqlMemoryBounds(version, name string, gb float64) (lo, hi int64, about, ok 
 func percent(share float64) string { return strconv.Itoa(int(math.Round(share*100))) + "%" }
 
 // shares writes the range Google documents for the flag: "10% to 60% of the
-// memory, 1.5GB to 9GB".
+// memory, 1.5GB to 9GB", and one without a least "up to 5% of the memory,
+// 768MB".
 func (a sqlMemoryAsk) shares() string {
 	about := ""
 	if a.about {
 		about = "about "
+	}
+	if a.least == 0 {
+		b := a.bounds()
+		return fmt.Sprintf("up to %s%s of the memory, %s", about, percent(a.most), b.words(b.hi, b.wholeGB()))
 	}
 	return fmt.Sprintf("%s%s to %s of the memory, %s", about, percent(a.least), percent(a.most), a.bounds())
 }

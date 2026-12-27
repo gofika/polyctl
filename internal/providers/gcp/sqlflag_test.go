@@ -671,6 +671,10 @@ func TestSQLFlagMemory(t *testing.T) {
 		{"work_mem=15359MB", "", ""},
 		{"shared_buffers=5GB", "", ""},
 		{"work_mem=64MB", "", ""},
+		{"wal_buffers=1GB", "warning: wal_buffers=131072 x 8KB (1024MB) is above the 768MB that Google documents as the most for it with the 15GB of memory of the instance (5%): Cloud SQL may refuse the change", "over_memory"},
+		{"wal_buffers=768MB", "", ""},
+		// A -1 is no amount.
+		{"wal_buffers=-1", "", ""},
 	} {
 		if err := h.runDry("sql", "flag", "set", "db-2", c.spec); err != nil {
 			t.Fatal(err)
@@ -806,6 +810,11 @@ func TestSQLFlagListMemoryJSON(t *testing.T) {
 		}
 		return rows[0]
 	}
+	// A share without a least: the write-ahead log buffers have 5% of the
+	// memory at most.
+	if v := row("db-2", "wal_buffers"); v.MemoryMinimum == nil || *v.MemoryMinimum != 0 || *v.MemoryMaximum != 98304 || v.MemoryBelow == nil || *v.MemoryBelow != 1966080 {
+		t.Errorf("wal_buffers = %+v", v)
+	}
 	// memory_below is all of the memory, which Cloud SQL refuses: 15GB in
 	// blocks of 8KB.
 	if v := row("db-2", "shared_buffers"); v.MemoryMinimum == nil || *v.MemoryMinimum != 196608 || *v.MemoryMaximum != 1179648 || v.MemoryAbout || v.MemoryTooSmall || v.Unit != "8KB" ||
@@ -932,6 +941,26 @@ func TestSQLUnitAlso(t *testing.T) {
 		if got := c.defs.also(c.name, c.gb); got != c.want {
 			t.Errorf("%s with %vGB: %q, want %q", c.name, c.gb, got, c.want)
 		}
+	}
+}
+
+// The write-ahead log buffers of PostgreSQL have a share of the memory
+// without a least: what the flag takes, and what a value of all of the
+// memory is refused with, say "up to".
+func TestSQLFlagShareWithoutLeast(t *testing.T) {
+	table := flagHarness(t, app.Flags{Output: "table"})
+	if err := table.run("sql", "flag", "list", "db-2", "wal_buffers"); err != nil ||
+		!strings.Contains(table.stdout.String(), "-1, or 0 to 262143 x 8KB; less than the 15GB of memory here; Google documents up to 768MB for it") {
+		t.Errorf("list = %v\n%s", err, table.stdout.String())
+	}
+	table.sqlOf("db-2").Settings.Tier = "db-g1-small"
+	err := table.runDry("sql", "flag", "set", "db-2", "wal_buffers=2047MB")
+	if want := "wal_buffers=262016 x 8KB (2047MB) is more than the 1.7GB of memory of Cloud SQL instance db-2, and Cloud SQL allows this flag a share of the memory only: Google documents up to 5% of the memory, 87MB"; exitClass(err) != "usage" || !strings.Contains(err.Error(), want) {
+		t.Errorf("all of the memory = %v", err)
+	}
+	if err := table.runDry("sql", "flag", "set", "db-2", "wal_buffers=3GB"); exitClass(err) != "usage" ||
+		!strings.Contains(err.Error(), "wal_buffers=3GB: the flag takes -1, or 0 to 262143 x 8KB, or a size such as 4MB or 32MB; less than the 1.7GB of memory here; Google documents up to 87MB for it") {
+		t.Errorf("a value it does not take = %v", err)
 	}
 }
 
@@ -1469,6 +1498,10 @@ func TestSQLMemoryAsk(t *testing.T) {
 		{"POSTGRES_17", "work_mem", "15728640", 15, true, false, false},     // 15GB: all of it, which no share refuses
 		{"POSTGRES_17", "work_mem", "15728639", 15, false, false, false},
 		{"POSTGRES_17", "work_mem", "15728641", 15, true, false, false},
+		{"POSTGRES_17", "wal_buffers", "98304", 15, false, false, false}, // 768MB, the 5% with no least
+		{"POSTGRES_17", "wal_buffers", "98305", 15, true, false, false},
+		{"POSTGRES_17", "wal_buffers", "16", 15, false, false, false},
+		{"POSTGRES_17", "wal_buffers", "222823", 1.7, true, false, true}, // more than the 1.7GB there are
 	} {
 		a, ok := sqlMemoryAskOf(c.version, c.name, c.value, c.gb)
 		if !ok || a.over() != c.over || a.under() != c.under || a.refused() != c.refused {

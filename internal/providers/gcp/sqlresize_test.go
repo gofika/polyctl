@@ -334,6 +334,12 @@ func TestSQLInstanceResizeOverMemory(t *testing.T) {
 	if a = attrs("db-2", "2H8G"); a["flags_over_memory"] != "temp_buffers,autovacuum_work_mem,logical_decoding_work_mem,maintenance_work_mem" || a["flags_kept"] != a["flags_over_memory"] {
 		t.Errorf("attrs = %v", a)
 	}
+	// The write-ahead log buffers have 5% of the memory at most.
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "wal_buffers", Value: "65536"}}
+	if a = attrs("db-2", "2H8G"); a["flags_over_memory"] != "wal_buffers" ||
+		!strings.Contains(h.stderr.String(), "warning: wal_buffers=65536 x 8KB (512MB) is above the 409MB that Google documents as the most for it with the 8GB of memory the instance gets (5%): Cloud SQL may refuse the new size; `polyctl") {
+		t.Errorf("wal_buffers = %v\n%s", a, h.stderr.String())
+	}
 	// The buffer pool of MySQL has a share that Google gives about, and one
 	// that grows with the memory: 2GB are too much of 5GB and too little of
 	// 16GB.
