@@ -1115,7 +1115,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	// A secret that is replaced or taken off is gone from Cloud SQL, and
 	// polyctl has shown it nowhere.
 	for _, name := range lost {
-		rt.Infof("note: the value %s has now is a secret, which polyctl does not show: no command here sets it again after this change, so keep it where you find it again", name)
+		rt.Infof("note: the value %s has now is a secret, which polyctl does not show: no command here sets it again after this change, so keep it where you can find it again", name)
 	}
 	for _, name := range byDefault {
 		rt.Infof("note: Cloud SQL takes a %s on a read replica that is that of its primary or higher; %s has its default, which a SQL client shows with SHOW %s", name, primary, name)

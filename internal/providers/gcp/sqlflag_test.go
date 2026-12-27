@@ -240,7 +240,7 @@ func TestSQLFlagStartedMeanwhile(t *testing.T) {
 func TestSQLFlagSecret(t *testing.T) {
 	h := flagHarness(t, app.Flags{})
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "anon.salt", Value: "never-shown"}}
-	const before = "note: the value anon.salt has now is a secret, which polyctl does not show: no command here sets it again after this change, so keep it where you find it again\n"
+	const before = "note: the value anon.salt has now is a secret, which polyctl does not show: no command here sets it again after this change, so keep it where you can find it again\n"
 	const after = "note: to have the anon.salt of before again, set it with the value you kept: polyctl gcp sql flag set db-2 anon.salt=<value>\n"
 	said := func() string { return h.stdout.String() + h.stderr.String() }
 	if err := h.runDry("sql", "flag", "remove", "db-2", "anon.salt"); err != nil || !strings.Contains(h.stderr.String(), before) || strings.Contains(said(), "never-shown") {
