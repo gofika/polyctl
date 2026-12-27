@@ -163,12 +163,38 @@ func sqlTierForSize(arg string, size platform.TypeShorthand, edition, like strin
 		fault = "the memory is a multiple of 0.25GB"
 	}
 	if fault != "" {
+		n4 := prefix == sqlN4Tier
+		// The size the instance has is no new one.
+		written := func(cores, m int) string {
+			s := fmt.Sprintf("%dH%sG", cores, strconv.FormatFloat(float64(m)/1024, 'f', -1, 64))
+			if has, known := sqlTierOf(like); known && has.cores == cores && has.gb*1024 == float64(m) {
+				s += ", which it has already"
+			}
+			return s
+		}
 		near := ""
-		if m, ok := sqlNearestMiB(size.Cores, mib, prefix == sqlN4Tier); ok {
-			near = fmt.Sprintf("; the nearest size with %s is %dH%sG", output.Count(size.Cores, "vCPU", "vCPUs"), size.Cores, strconv.FormatFloat(float64(m)/1024, 'f', -1, 64))
-			// The size the instance has is no new one.
-			if has, known := sqlTierOf(like); known && has.cores == size.Cores && has.gb*1024 == float64(m) {
-				near += ", which it has already"
+		if m, ok := sqlNearestMiB(size.Cores, mib, n4); ok {
+			near = fmt.Sprintf("; the nearest size with %s is %s", output.Count(size.Cores, "vCPU", "vCPUs"), written(size.Cores, m))
+		} else {
+			// A number of vCPUs no tier has: the numbers next to it that
+			// one has, each with the memory nearest to the one asked for.
+			var sizes []string
+			for _, cores := range sqlNearestCores(size.Cores, n4) {
+				if m, ok := sqlNearestMiB(cores, mib, n4); ok {
+					sizes = append(sizes, written(cores, m))
+				}
+			}
+			switch len(sizes) {
+			case 0:
+			case 1:
+				near = "; the nearest size is " + sizes[0]
+			default:
+				// "a, which it has already, and b" keeps its comma.
+				sep := " and "
+				if strings.Contains(sizes[0], ",") {
+					sep = ", and "
+				}
+				near = "; the nearest sizes are " + sizes[0] + sep + sizes[1]
 			}
 		}
 		return "", app.UsageErrf("%s %s: %s%s", arg, size.Text, fault, near)
@@ -195,6 +221,23 @@ func sqlCustomFault(cores, mib int, n4 bool) string {
 		return "the memory is a multiple of 0.25GB"
 	}
 	return ""
+}
+
+// sqlNearestCores are the numbers of vCPUs a custom tier has that are next
+// to cores, which none has: the even numbers on both sides of an odd one,
+// and the least or the most there is for one outside them.
+func sqlNearestCores(cores int, n4 bool) []int {
+	least, most := 1, 96
+	if n4 {
+		least, most = 2, 80
+	}
+	switch {
+	case cores < least:
+		return []int{least}
+	case cores > most:
+		return []int{most}
+	}
+	return []int{cores - 1, cores + 1}
 }
 
 // sqlNearestMiB is the memory of the custom tier with cores vCPUs that is

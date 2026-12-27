@@ -61,6 +61,16 @@ func TestSQLTierForSize(t *testing.T) {
 		{"4H4G", sqlEnterprise, "db-custom-N4-2-8192", "the nearest size with 4 vCPUs is 4H8G"},
 		{"4H15.1G", sqlEnterprise, "db-custom-4-15360", "the nearest size with 4 vCPUs is 4H15G, which it has already"},
 		{"4H15.1G", sqlEnterprise, "db-custom-2-7680", "the nearest size with 4 vCPUs is 4H15G"},
+		// So does a number of vCPUs no tier has: the numbers next to it,
+		// each with the memory nearest to the one asked for.
+		{"3H12G", sqlEnterprise, "", "an even number of them up to 96; the nearest sizes are 2H12G and 4H12G"},
+		{"3H12G", sqlEnterprise, "db-custom-N4-2-8192", "an even number of vCPUs up to 80; the nearest sizes are 2H12G and 4H12G"},
+		{"3H30G", sqlEnterprise, "", "the nearest sizes are 2H13G and 4H26G"},
+		{"3H12G", sqlEnterprise, "db-custom-2-12288", "the nearest sizes are 2H12G, which it has already, and 4H12G"},
+		{"3H12G", sqlEnterprise, "db-custom-4-12288", "the nearest sizes are 2H12G and 4H12G, which it has already"},
+		{"98H100G", sqlEnterprise, "", "the nearest size is 96H100G"},
+		{"1H4G", sqlEnterprise, "db-custom-N4-2-8192", "the nearest size is 2H4G"},
+		{"82H200G", sqlEnterprise, "db-custom-N4-2-8192", "the nearest size is 80H200G"},
 		// A memory that is next to one a tier has is not rounded to it.
 		{"4H15.24999G", sqlEnterprise, "db-custom-2-7680", "the memory is a multiple of 0.25GB; the nearest size with 4 vCPUs is 4H15.25G"},
 		{"4H15.25G", sqlEnterprise, "db-custom-2-7680", "db-custom-4-15616"},
@@ -102,6 +112,17 @@ func TestSQLNearestSize(t *testing.T) {
 				if !ok {
 					if fault := sqlCustomFault(cores, mib, n4); !strings.Contains(fault, "vCPU") {
 						t.Errorf("%d vCPUs, n4 %v: no nearest size, and the fault is %q", cores, n4, fault)
+					}
+					// The numbers of vCPUs next to it give sizes there are.
+					next := sqlNearestCores(cores, n4)
+					if len(next) == 0 {
+						t.Errorf("%d vCPUs, n4 %v: no number of vCPUs next to it", cores, n4)
+					}
+					for _, c := range next {
+						m, ok := sqlNearestMiB(c, mib, n4)
+						if fault := sqlCustomFault(c, m, n4); !ok || fault != "" {
+							t.Errorf("%d vCPUs, %dMiB, n4 %v: %d vCPUs next to it with %dMiB: %v %s", cores, mib, n4, c, m, ok, fault)
+						}
 					}
 					continue
 				}
