@@ -131,10 +131,6 @@ var sqlCommonFlags = []string{"max_connections", "wait_timeout", "interactive_ti
 	"innodb_buffer_pool_size", "work_mem", "long_query_time", "log_min_duration_statement", "slow_query_log",
 	"max server memory (mb)", "user connections", "remote query timeout (s)"}
 
-// sqlSessionFlags are the flags of MySQL a connection takes over when it is
-// opened: a change does not reach the open ones.
-var sqlSessionFlags = []string{"wait_timeout", "interactive_timeout", "net_read_timeout", "net_write_timeout", "lock_wait_timeout", "innodb_lock_wait_timeout", "max_execution_time"}
-
 // sqlReplicaFlags are the flags of PostgreSQL a read replica takes over from
 // its primary when its own value is lower or not set.
 var sqlReplicaFlags = []string{"max_connections", "max_locks_per_transaction", "max_parallel_maintenance_workers", "max_parallel_workers", "max_parallel_workers_per_gather",

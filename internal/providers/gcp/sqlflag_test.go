@@ -433,6 +433,39 @@ func TestSQLFlagRestart(t *testing.T) {
 	}
 }
 
+// Every flag of MySQL that a connection has a value of its own of says that
+// the open connections keep the old one: the time after which a query is a
+// slow one as the timeouts do, and a flag the server alone has does not.
+func TestSQLFlagSetSessionFlags(t *testing.T) {
+	if !slices.IsSorted(sqlSessionFlags) || len(slices.Compact(slices.Clone(sqlSessionFlags))) != len(sqlSessionFlags) {
+		t.Errorf("sqlSessionFlags are not in the order of their names, each once")
+	}
+	for _, name := range []string{"wait_timeout", "interactive_timeout", "net_read_timeout", "net_write_timeout", "lock_wait_timeout", "innodb_lock_wait_timeout",
+		"max_execution_time", "long_query_time", "sort_buffer_size", "join_buffer_size", "tmp_table_size", "sql_mode", "max_allowed_packet", "default_time_zone"} {
+		if !slices.Contains(sqlSessionFlags, name) {
+			t.Errorf("sqlSessionFlags lack %s", name)
+		}
+	}
+	for _, name := range []string{"max_connections", "slow_query_log", "general_log", "innodb_buffer_pool_size", "innodb_log_buffer_size"} {
+		if slices.Contains(sqlSessionFlags, name) {
+			t.Errorf("sqlSessionFlags have %s, which the server alone has", name)
+		}
+	}
+	h := flagHarness(t, app.Flags{})
+	if err := h.runDry("sql", "flag", "set", "db-1", "long_query_time=1.5", "sql_mode=ANSI_QUOTES", "log_output=TABLE"); err != nil {
+		t.Fatal(err)
+	}
+	c := h.report().Changes
+	if c[0].Attrs["reconnect"] != "true" || c[1].Attrs["reconnect"] != "true" || c[2].Attrs["reconnect"] != "" ||
+		!strings.Contains(h.stderr.String(), "note: connections that are open keep the old value of long_query_time, sql_mode until they connect again\n") {
+		t.Errorf("attrs = %v, %v, %v\n%s", c[0].Attrs, c[1].Attrs, c[2].Attrs, h.stderr.String())
+	}
+	// PostgreSQL has no such flags: a change reaches the open connections.
+	if err := h.runDry("sql", "flag", "set", "db-2", "work_mem=64MB"); err != nil || h.report().Changes[0].Attrs["reconnect"] != "" || strings.Contains(h.stderr.String(), "connect again") {
+		t.Errorf("PostgreSQL = %v %v\n%s", err, h.report().Changes[0].Attrs, h.stderr.String())
+	}
+}
+
 // A text is the value as it is typed, on a terminal as in an argument: the
 // spaces at its ends are part of it. The report has such a text in quotes,
 // and one that is two quotes apart from one that is empty.
