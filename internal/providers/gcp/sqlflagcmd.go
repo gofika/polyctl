@@ -136,7 +136,7 @@ every flag there is.`,
 			`VALUE is "default" for a flag that is not set. Cloud SQL does not say
 what the default is: a SQL client does, with SHOW GLOBAL VARIABLES of
 MySQL or SHOW of PostgreSQL. RESTART says whether a change restarts the
-instance, and TAKES what the flag can be set to.`,
+instance ("not now" on a stopped one), and TAKES what the flag takes.`,
 			sqlArgHelp,
 			readLiveHelp),
 		Example: `  polyctl gcp sql flag list db-1
@@ -221,7 +221,7 @@ instance, and TAKES what the flag can be set to.`,
 			}
 			// RESTART is about an instance that runs.
 			if l.view().Stopped && slices.ContainsFunc(rows, func(v sqlFlagView) bool { return v.RequiresRestart }) {
-				rt.Infof("note: Cloud SQL instance %s is stopped: a change of a flag restarts nothing now, whatever RESTART says, and the instance has it from its next start", l.name())
+				rt.Infof("note: Cloud SQL instance %s is stopped: no change of a flag restarts it now, and it has a change from its next start; RESTART has `not now` for a flag that restarts an instance that runs", l.name())
 			}
 			// What "default" stands for is in the database, not in Cloud SQL.
 			var unset []string
@@ -394,7 +394,12 @@ func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string, gb float64)
 		case v.PrimaryDefault:
 			takes += "; the default of its primary or more on this read replica"
 		}
-		g.Rows = append(g.Rows, []string{v.Name, value, yesNo(v.RequiresRestart), takes})
+		// A stopped instance restarts for no change.
+		restart := yesNo(v.RequiresRestart)
+		if v.RequiresRestart && v.Stopped {
+			restart = "not now"
+		}
+		g.Rows = append(g.Rows, []string{v.Name, value, restart, takes})
 	}
 	return g, cut
 }

@@ -78,7 +78,7 @@ func TestSQLFlagList(t *testing.T) {
 	}
 	// RESTART is about an instance that runs: a stopped one says so, to
 	// people and to a script.
-	const stopped = "note: Cloud SQL instance db-2 is stopped: a change of a flag restarts nothing now, whatever RESTART says, and the instance has it from its next start"
+	const stopped = "note: Cloud SQL instance db-2 is stopped: no change of a flag restarts it now, and it has a change from its next start; RESTART has `not now` for a flag that restarts an instance that runs"
 	if got = list("db-2", "max_connections"); got[0].Stopped || !got[0].RequiresRestart || strings.Contains(h.stderr.String(), stopped) || strings.Contains(h.stdout.String(), `"stopped"`) {
 		t.Errorf("a running instance = %+v\n%s", got, h.stderr.String())
 	}
@@ -290,6 +290,20 @@ func TestSQLFlagTextLikeDefault(t *testing.T) {
 	table.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "default"}}
 	if err := table.run("sql", "flag", "list", "db-2"); err != nil || !strings.Contains(table.stdout.String(), `log_statement  "default"`) {
 		t.Errorf("list = %v\n%s", err, table.stdout.String())
+	}
+}
+
+// The table of a stopped instance has no "yes" that a note would have to
+// take back.
+func TestSQLFlagListStopped(t *testing.T) {
+	const stopped = "note: Cloud SQL instance db-2 is stopped: no change of a flag restarts it now, and it has a change from its next start; RESTART has `not now` for a flag that restarts an instance that runs"
+	table := flagHarness(t, app.Flags{Output: "table"})
+	table.sqlOf("db-2").Settings.ActivationPolicy = sqlStopped
+	if err := table.run("sql", "flag", "list", "db-2", "max_connections"); err != nil || !strings.Contains(table.stdout.String(), "default  not now  14 to 262143") || !strings.Contains(table.stderr.String(), stopped) {
+		t.Errorf("the table of a stopped instance = %v\n%s%s", err, table.stdout.String(), table.stderr.String())
+	}
+	if err := table.run("sql", "flag", "list", "db-2", "idle_in_transaction"); err != nil || !strings.Contains(table.stdout.String(), "default  no  ") || strings.Contains(table.stdout.String(), "not now") {
+		t.Errorf("a flag that restarts nothing = %v\n%s", err, table.stdout.String())
 	}
 }
 
