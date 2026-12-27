@@ -574,6 +574,22 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 	case !valued:
 		return nil, app.UsageErrf("%s: the flag %s needs a value, as <name>=<value>: %s", arg, name, d.takesOn(name, gb))
 	}
+	// A value copied whole from a list or a report, with its amount in
+	// words in brackets, is the one before the brackets.
+	both := false
+	if m := sqlShownRE.FindStringSubmatch(strings.TrimSpace(value)); m != nil && unit.word != "" {
+		for _, f := range of {
+			if v, ok := sqlFlagValue(f, m[1], unit); ok {
+				if sameWords(shownFlag(d.version, name, v), value) {
+					return &sqladmin.DatabaseFlags{Name: name, Value: v, ForceSendFields: []string{"Value"}}, nil
+				}
+				both = true
+			}
+		}
+	}
+	if both {
+		return nil, app.UsageErrf("%s: %s=%s: the flag takes one amount, the one before the brackets or the one in them", arg, name, value)
+	}
 	for _, f := range of {
 		if v, ok := sqlFlagValue(f, value, unit); ok {
 			return &sqladmin.DatabaseFlags{Name: name, Value: v, ForceSendFields: []string{"Value"}}, nil
@@ -592,6 +608,16 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 		return nil, app.UsageErrf("%s: %s=%s: the flag takes a whole number of %s, which %s is not: %s", arg, name, value, sqlUnitNouns[unit.word], strings.TrimSpace(value), around)
 	}
 	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takesOn(name, gb))
+}
+
+// sqlShownRE is a value with an amount in brackets after it, as shownFlag
+// writes a time or a size: "28800s (8h)", "123457 x 8KB (about 964.5MB)".
+var sqlShownRE = regexp.MustCompile(`^(.*[^\s(])\s*\([^()]+\)$`)
+
+// sameWords reports whether a and b are the same but for their case and
+// the spaces in them.
+func sameWords(a, b string) bool {
+	return strings.EqualFold(strings.Join(strings.Fields(a), " "), strings.Join(strings.Fields(b), " "))
 }
 
 // sqlFloatRE is a number as the flags that take one have it: no NaN, no

@@ -1610,6 +1610,42 @@ func TestSQLMemoryAsk(t *testing.T) {
 	}
 }
 
+// A value copied whole from a list or a report, the number with its amount
+// in words in brackets, is taken as that number; brackets that say another
+// amount than the number are not.
+func TestSQLShownValueCanBeTyped(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	defs := newSQLFlagDefs("POSTGRES_17", sqlFlagLists["POSTGRES_17"])
+	for name, values := range map[string][]string{
+		"shared_buffers":                      {"196608", "123457", "192000", "344064"},
+		"work_mem":                            {"4096", "65", "15728640"},
+		"idle_in_transaction_session_timeout": {"600000", "1500", "0"},
+	} {
+		for _, value := range values {
+			shown := shownFlag("POSTGRES_17", name, value)
+			f, err := defs.setting("x", name, shown, true, 0)
+			if err != nil || f.Value != value {
+				t.Errorf("%s=%q = %+v, %v; want %s", name, shown, f, err, value)
+			}
+		}
+	}
+	if f, err := defs.setting("x", "shared_buffers", " 196608 X 8kb  (1.5gb) ", true, 0); err != nil || f.Value != "196608" {
+		t.Errorf("other case and spaces = %+v, %v", f, err)
+	}
+	// As a command has it.
+	if err := h.runDry("sql", "flag", "set", "db-2", "shared_buffers=196608 x 8KB (1.5GB)"); err != nil || h.report().Changes[0].Attrs["to"] != "196608" {
+		t.Errorf("a whole value of a report = %v", err)
+	}
+	err := h.runDry("sql", "flag", "set", "db-2", "shared_buffers=196608 x 8KB (2GB)")
+	if want := "shared_buffers=196608 x 8KB (2GB): the flag takes one amount, the one before the brackets or the one in them"; exitClass(err) != "usage" || !strings.Contains(err.Error(), want) {
+		t.Errorf("two amounts = %v", err)
+	}
+	// Brackets after what is no value of the flag change nothing about it.
+	if err := h.runDry("sql", "flag", "set", "db-2", "shared_buffers=1KB (1.5GB)"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "the flag takes 16 to 1073741823 x 8KB") {
+		t.Errorf("no value before the brackets = %v", err)
+	}
+}
+
 // What a size is in words can be typed as the value of the flag, and is
 // then the same number; a size that is no short number says "about".
 func TestSQLSizeWordsCanBeTyped(t *testing.T) {
