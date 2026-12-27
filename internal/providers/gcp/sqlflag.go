@@ -298,15 +298,17 @@ func sizeAbout(size float64) string {
 	return strconv.FormatFloat(math.Round(size*10)/10, 'f', -1, 64) + sizeUnits[i]
 }
 
-var sqlSizeWordsRE = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?)(?:I?B)?$`)
+var sqlSizeWordsRE = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?)(I?B)?$`)
 
 // sqlBlocksRE is a number of blocks as polyctl writes it: "2 x 8KB".
 var sqlBlocksRE = regexp.MustCompile(`^([0-9]+)\s*X\s*8\s*KB$`)
 
 // amount reads a time (10m) or a size (5GB) as a number of the unit: n of
 // it, and more that is no whole one when rest is true. A size is whole
-// bytes: what 1.7GB has beyond them is no rest. A number of blocks is read
-// as polyctl writes it, too: "2 x 8KB".
+// bytes: what 1.7GB has beyond them is no rest, but what is written in
+// bytes is, and so is what is less than one. A number alone is one of the
+// unit, and no size. A number of blocks is read as polyctl writes it, too:
+// "2 x 8KB".
 func (u sqlUnit) amount(s string) (n int64, rest, ok bool) {
 	switch {
 	case u == unitPage && sqlBlocksRE.MatchString(strings.ToUpper(s)):
@@ -317,12 +319,13 @@ func (u sqlUnit) amount(s string) (n int64, rest, ok bool) {
 		return int64(d / u.time), d%u.time != 0, err == nil
 	case u.size != 0:
 		m := sqlSizeWordsRE.FindStringSubmatch(strings.ToUpper(s))
-		if m == nil {
+		if m == nil || m[2] == "" && m[3] == "" {
 			return 0, false, false
 		}
 		f, err := strconv.ParseFloat(m[1], 64)
 		f *= float64(int64(1)<<(10*strings.Index("BKMGT", cmp.Or(m[2], "B")))) / float64(u.size)
-		return int64(f), f != math.Trunc(f) && u.size > 1, err == nil && f < math.MaxInt64
+		rest = f != math.Trunc(f) && (u.size > 1 || m[2] == "" || f < 1)
+		return int64(f), rest, err == nil && f < math.MaxInt64
 	}
 	return 0, false, false
 }

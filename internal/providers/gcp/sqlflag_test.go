@@ -1144,6 +1144,15 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 		// A number alone is one of the unit, not of bytes.
 		{[]string{"db-2", "shared_buffers=1"}, "usage", "shared_buffers=1: the flag takes 16 to 1073741823 x 8KB"},
 		{[]string{"db-2", "work_mem=1.5"}, "usage", "work_mem=1.5: the flag takes 64 to 2147483647KB"},
+		{[]string{"db-2", "work_mem=204800.0"}, "usage", "work_mem=204800.0: the flag takes 64 to 2147483647KB"},
+		{[]string{"db-1", "bulk_insert_buffer_size=8388608.0"}, "usage", "bulk_insert_buffer_size=8388608.0: the flag takes 0 to"},
+		// A size of less than a byte is none, and no 0 either; one written
+		// in bytes is a whole number of them.
+		{[]string{"db-1", "bulk_insert_buffer_size=0.5B"}, "usage",
+			"the flag takes a whole number of bytes, which 0.5B is not: 1B; the flag takes 0 too, which as a rule is no amount but stands for off or for no limit"},
+		{[]string{"db-1", "bulk_insert_buffer_size=0.0001KB"}, "usage", "the flag takes a whole number of bytes, which 0.0001KB is not: 1B; the flag takes 0 too"},
+		{[]string{"db-1", "bulk_insert_buffer_size=1.5B"}, "usage", "the flag takes a whole number of bytes, which 1.5B is not: 1B or 2B"},
+		{[]string{"db-1", "bulk_insert_buffer_size=0.5"}, "usage", "bulk_insert_buffer_size=0.5: the flag takes 0 to"},
 		// The examples of a size are ones the instance holds, and a flag
 		// with a share of the memory has what that is there.
 		{[]string{"db-1", "innodb_buffer_pool_size=5XB"}, "usage", "the flag takes 5242880B or more, or a size such as 2GB; less than the 7.5GB of memory here; Google documents about 1.5GB to 3.9GB for it"},
@@ -1478,6 +1487,15 @@ func TestSQLUnitParse(t *testing.T) {
 		{unitByte, "0.5 GiB", 1 << 29, true},
 		// What 1.7GB has beyond whole bytes is nothing to round.
 		{unitByte, "1.7GB", 1825361100, true},
+		// Not so what is written in bytes, or is less than one; a number
+		// alone is no size.
+		{unitByte, "1.5B", 0, false},
+		{unitByte, "0.5B", 0, false},
+		{unitByte, "0.0001KB", 0, false},
+		{unitByte, "0B", 0, true},
+		{unitByte, "0.5", 0, false},
+		{unitByte, "8388608.0", 0, false},
+		{unitKB, "204800.0", 0, false},
 		{unitKB, "1.7GB", 0, false},
 		{unitKB, "64m", 64 << 10, true},
 		{unitKB, "4096KB", 4096, true},
