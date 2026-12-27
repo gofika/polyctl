@@ -557,7 +557,8 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil {
 		t.Fatal(err)
 	}
-	if out := h.stderr.String(); !strings.Contains(out, "note: its read replicas may restart too") || !strings.Contains(out, "away for less than a minute") {
+	const mayRestart = "note: its read replica db-2-replica may restart too: the default of max_connections, which is not set here, goes by the most memory among a read replica and its primaries, and the replica takes a new one over when that changes\n"
+	if out := h.stderr.String(); !strings.Contains(out, mayRestart) || !strings.Contains(out, "away for less than a minute") {
 		t.Errorf("stderr: %s", out)
 	}
 	// A replica that cannot be read gets the command that gives it the
@@ -637,13 +638,40 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 	if a := h.report().Changes[0].Attrs; a["replicas_blocked"] != "db-2-replica" || a["replicas_blocked_by"] != "db-2-replica:tier" {
 		t.Errorf("a replica of another edition: attrs %v", a)
 	}
-	h.sqlOf("db-2-replica").Settings = &sqladmin.Settings{Tier: "db-custom-4-15360"}
-	// A script reads which replicas, and that they may restart.
-	if a := h.report().Changes[0].Attrs; a["replicas"] != "db-2-replica" || a["replicas_restart"] != "possible" {
-		t.Errorf("attrs = %v", a)
+	// That replica has 32GB, more than its primary has before the change
+	// or after it: the default of its max_connections goes by its own
+	// memory, and it does not restart for a new one.
+	const keeps = "note: its read replica db-2-replica does not restart for that default: it has the most memory itself, before the change and after it, and keeps the one it has\n"
+	if a := h.report().Changes[0].Attrs; a["replicas"] != "db-2-replica" || a["replicas_restart"] != "false" || a["replicas_own_memory"] != "db-2-replica" || a["replicas_may_restart"] != "" ||
+		!strings.Contains(h.stderr.String(), keeps) || strings.Contains(h.stderr.String(), "may restart too") {
+		t.Errorf("a larger replica: attrs %v\n%s", a, h.stderr.String())
 	}
+	// So it is for one with as much as the primary has before it gets less.
+	h.sqlOf("db-2-replica").Settings = &sqladmin.Settings{Tier: "db-custom-4-15360"}
+	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil || h.report().Changes[0].Attrs["replicas_own_memory"] != "db-2-replica" || !strings.Contains(h.stderr.String(), keeps) {
+		t.Errorf("as much as the primary = %v %v\n%s", err, h.report().Changes[0].Attrs, h.stderr.String())
+	}
+	// A primary that gets more than the replica has, or has more before,
+	// may give it a new default: a script reads which replicas.
+	for _, c := range []struct{ replica, size string }{{"db-custom-4-15360", "8H32G"}, {"db-custom-2-8192", "2H8G"}, {"db-custom-2-7680", "2H8G"}} {
+		h.sqlOf("db-2-replica").Settings = &sqladmin.Settings{Tier: c.replica}
+		if err := h.runDry("sql", "instance", "resize", "db-2", c.size); err != nil {
+			t.Fatal(err)
+		}
+		if a := h.report().Changes[0].Attrs; a["replicas"] != "db-2-replica" || a["replicas_restart"] != "possible" || a["replicas_may_restart"] != "db-2-replica" || a["replicas_own_memory"] != "" ||
+			!strings.Contains(h.stderr.String(), mayRestart) || strings.Contains(h.stderr.String(), "does not restart") {
+			t.Errorf("replica %s, primary to %s: attrs %v\n%s", c.replica, c.size, a, h.stderr.String())
+		}
+	}
+	// A replica with a max_connections of its own may have to take a
+	// higher one, however much memory it has.
+	h.sqlOf("db-2-replica").Settings = &sqladmin.Settings{Tier: "db-custom-8-32768", DatabaseFlags: []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "300"}}}
+	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil || h.report().Changes[0].Attrs["replicas_may_restart"] != "db-2-replica" {
+		t.Errorf("a replica with a value of its own = %v %v", err, h.report().Changes[0].Attrs)
+	}
+	h.sqlOf("db-2-replica").Settings = &sqladmin.Settings{Tier: "db-custom-4-15360"}
 	// With the same memory max_connections stays, and so do the replicas.
-	if err := h.runDry("sql", "instance", "resize", "db-2", "8H15G"); err != nil || strings.Contains(h.stderr.String(), "may restart too") || h.report().Changes[0].Attrs["replicas_restart"] != "false" {
+	if err := h.runDry("sql", "instance", "resize", "db-2", "8H15G"); err != nil || strings.Contains(h.stderr.String(), "may restart too") || h.report().Changes[0].Attrs["replicas_restart"] != "false" || h.report().Changes[0].Attrs["replicas_own_memory"] != "" {
 		t.Errorf("more vCPUs alone = %v %v\n%s", err, h.report().Changes[0].Attrs, h.stderr.String())
 	}
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "200"}}

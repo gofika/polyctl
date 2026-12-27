@@ -349,6 +349,10 @@ type sqlReplicaSize struct {
 	note         string
 	same, unread bool
 	by, warned   string
+	// gb is the memory the replica has, 0 when it is not known, and
+	// connections says that it has a max_connections of its own.
+	gb          float64
+	connections bool
 }
 
 // replicaSize says what becomes of a read replica while the instance gets
@@ -364,11 +368,13 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 		return sqlReplicaSize{note: keeps + "; to change that one too" + command, unread: true}
 	}
 	r := &locatedSQL{c: l.c, profile: l.profile, inst: in, byProject: l.byProject}
+	has, _ := sqlTierOf(r.view().Tier)
+	_, own := sqlFlagsSet(in)["max_connections"]
 	if r.view().Tier == tier {
-		return sqlReplicaSize{note: "its read replica " + replica + " has that size already", same: true}
+		return sqlReplicaSize{note: "its read replica " + replica + " has that size already", same: true, gb: has.gb, connections: own}
 	}
 	if _, err := r.tierNamed(tier); err != nil {
-		return sqlReplicaSize{note: keeps + ", and cannot get this one: " + plainUsage(err).Error(), by: "tier"}
+		return sqlReplicaSize{note: keeps + ", and cannot get this one: " + plainUsage(err).Error(), by: "tier", gb: has.gb, connections: own}
 	}
 	// The flags that are in the way come before those it warns about: both
 	// are named at once, as one plans the work on the replica once.
@@ -384,7 +390,7 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 		}
 		return flags, is, strings.Join(plain, "+")
 	}
-	s := sqlReplicaSize{note: keeps + "; to change that one too"}
+	s := sqlReplicaSize{note: keeps + "; to change that one too", gb: has.gb, connections: own}
 	if len(out) > 0 {
 		flags, is, names := words(out)
 		s.note, s.by = fmt.Sprintf("%s, once its database %s %s changed or removed", s.note, flags, is), names
@@ -585,13 +591,23 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// Each read replica keeps its size: the report has which ones have the
 	// new one already, and which cannot get it as they are.
 	var replicaNotes, same, blocked, blockedBy, warned, unread []string
+	// Google documents that the default of max_connections goes by the
+	// most memory among a read replica and its primaries. A replica that
+	// has the most itself, before the change and after it, and no value of
+	// its own, keeps its default: byOwn. Another one may get a new one,
+	// and restart for it: may.
+	var may, byOwn []string
 	if len(v.Replicas) > 0 {
 		attrs["replicas"], attrs["replicas_restart"] = strings.Join(l.replicaNames(), ","), "false"
-		if follow {
-			attrs["replicas_restart"] = "possible"
-		}
 		for _, r := range l.replicaNames() {
 			s := l.replicaSize(ctx, rt, r, tier)
+			switch {
+			case !follow:
+			case s.gb > 0 && from.gb > 0 && to.gb > 0 && s.gb >= max(from.gb, to.gb) && !s.connections:
+				byOwn = append(byOwn, r)
+			default:
+				may = append(may, r)
+			}
 			switch {
 			case s.same:
 				same = append(same, r)
@@ -605,7 +621,11 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			}
 			replicaNotes = append(replicaNotes, s.note)
 		}
-		for key, names := range map[string][]string{"replicas_same_size": same, "replicas_blocked": blocked, "replicas_blocked_by": blockedBy, "replicas_warned": warned, "replicas_unread": unread} {
+		if len(may) > 0 {
+			attrs["replicas_restart"] = "possible"
+		}
+		for key, names := range map[string][]string{"replicas_same_size": same, "replicas_blocked": blocked, "replicas_blocked_by": blockedBy, "replicas_warned": warned, "replicas_unread": unread,
+			"replicas_may_restart": may, "replicas_own_memory": byOwn} {
 			if len(names) > 0 {
 				attrs[key] = strings.Join(names, ",")
 			}
@@ -674,8 +694,16 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	for _, note := range append(primaryNotes, replicaNotes...) {
 		rt.Infof("note: %s", note)
 	}
-	if follow {
-		rt.Infof("note: its read replicas may restart too: max_connections follows the memory of the primary, and they take it over")
+	const rule = "the default of max_connections, which is not set here, goes by the most memory among a read replica and its primaries"
+	switch len(may) {
+	case 0:
+	case 1:
+		rt.Infof("note: its read replica %s may restart too: %s, and the replica takes a new one over when that changes", may[0], rule)
+	default:
+		rt.Infof("note: its read replicas %s may restart too: %s, and they take a new one over when that changes", strings.Join(may, ", "), rule)
+	}
+	for _, r := range byOwn {
+		rt.Infof("note: its read replica %s does not restart for that default: it has the most memory itself, before the change and after it, and keeps the one it has", r)
 	}
 	if err := askAndEnsure(ctx, rt, event, l.target(), &plan, question, "Cloud SQL instance "+name+" keeps its size"); err != nil || rt.DryRun() {
 		return err
