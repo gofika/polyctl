@@ -871,7 +871,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	engine := sqlEngine(defs.version)
 	var plan platform.Plan
 	var differ []sqlFlagChange
-	var restarting, sessions, taken, dropped, unset, doubts []string
+	var restarting, sessions, unset, doubts []string
 	// changed are the flags that change: the name, the value each one has
 	// and the one it gets, in words.
 	var changed [][3]string
@@ -961,17 +961,6 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if engine == sqlMySQL && slices.Contains(sqlSessionFlags, c.name) {
 			sessions = append(sessions, c.name)
 		}
-		// The read replicas of PostgreSQL follow the primary in some flags:
-		// to a value when theirs is lower or not set, and to the default
-		// when they have none of their own.
-		if engine == sqlPostgres && slices.Contains(sqlReplicaFlags, c.name) && len(v.Replicas) > 0 {
-			attrs["replicas_follow"] = "true"
-			if c.to != nil {
-				taken = append(taken, c.name)
-			} else {
-				dropped = append(dropped, c.name)
-			}
-		}
 		// What takes the change back: the value it had, or none.
 		switch {
 		case !isSet:
@@ -1004,16 +993,23 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			allAttrs[i]["primary_default"] = "true"
 		}
 	}
-	// A flag that is taken off a primary, and that a read replica with a
-	// value of its own then keeps as it is.
-	kept := l.replicasKeeping(ctx, rt, differ)
+	// The read replicas of PostgreSQL follow the primary in some flags:
+	// each one is read, and the report names those that take the change
+	// over and those that have a value of their own, which stays.
+	follows, replicas := l.replicasFollowing(ctx, rt, differ)
 	for i, c := range differ {
-		var names []string
-		for _, k := range kept[c.name] {
-			names = append(names, k.replica)
+		f, ok := follows[c.name]
+		if !ok {
+			continue
 		}
-		if len(names) > 0 {
-			allAttrs[i]["replicas_own_value"] = strings.Join(names, ",")
+		var own []string
+		for _, k := range f.own {
+			own = append(own, k.replica)
+		}
+		for key, names := range map[string][]string{"replicas_follow": f.follow, "replicas_own_value": own, "replicas_unread": replicas.unread} {
+			if len(names) > 0 {
+				allAttrs[i][key] = strings.Join(names, ",")
+			}
 		}
 	}
 	// A value of a read replica below that of its primary cannot be set
@@ -1044,7 +1040,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			}
 			sent = true
 			var err error
-			as, err = l.patchFlags(ctx, defs, differ, primary, theirs, wait, timeout)
+			as, err = l.patchFlags(ctx, defs, differ, primary, theirs, replicas, wait, timeout)
 			return withAttrs(as, attrs), l.startFirst(err)
 		}
 	}
@@ -1088,16 +1084,13 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	if len(v.Replicas) > 0 {
 		rt.Infof("note: its read replicas have database flags of their own: %s", strings.Join(l.replicaNames(), ", "))
 	}
-	if len(taken) > 0 {
-		rt.Infof("note: a read replica takes %s over from its primary when its own value is lower or not set", strings.Join(taken, ", "))
-	}
-	if len(dropped) > 0 {
-		rt.Infof("note: a read replica that has not set %s itself has the default again too", strings.Join(dropped, ", "))
-	}
 	for _, c := range differ {
-		for _, k := range kept[c.name] {
-			rt.Infof("note: its read replica %s has %s=%s of its own, and Cloud SQL leaves that as it is while %s has no value of the flag: to change it, do that before this change, with `polyctl gcp sql flag set %s %s=<value>` or `polyctl gcp sql flag remove %s %s`",
-				k.replica, c.name, k.value, name, l.refOf(k.replica), c.name, l.refOf(k.replica), c.name)
+		f, ok := follows[c.name]
+		if !ok {
+			continue
+		}
+		for _, note := range l.followNotes(c, f, replicas.unread) {
+			rt.Infof("note: %s", note)
 		}
 	}
 	if err := askAndEnsure(ctx, rt, event, l.target(), &plan, question, declined); err != nil || rt.DryRun() {
@@ -1176,36 +1169,139 @@ func (l *locatedSQL) primaryUnmoved(ctx context.Context, primary string, theirs 
 // sqlKept is a read replica with the value it has of a flag.
 type sqlKept struct{ replica, value string }
 
-// replicasKeeping are the read replicas of a primary of PostgreSQL that
-// have a value of their own of a flag the changes take off the primary, and
-// that Cloud SQL leaves as it is while the primary has none: by flag. A
-// replica that cannot be read is left out.
-func (l *locatedSQL) replicasKeeping(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) map[string][]sqlKept {
-	var off []string
+// sqlFollow is what the read replicas of a primary of PostgreSQL do with a
+// flag of sqlReplicaFlags that changes on it: follow are those that take
+// the change over, own those that have a value of their own, which stays.
+type sqlFollow struct {
+	follow []string
+	own    []sqlKept
+}
+
+// sqlReplicasRead are the flags the read replicas of an instance had when
+// they were read, by replica: set those called names, which something was
+// said of. unread are the replicas that could not be read.
+type sqlReplicasRead struct {
+	set    map[string]map[string]string
+	names  []string
+	unread []string
+}
+
+// replicasFollowing reads the read replicas of a primary of PostgreSQL when
+// the changes are of flags they take over from it, and says what each one
+// does with them, by flag. A replica follows a value when its own is lower
+// or not set, and the default when it has none of its own.
+func (l *locatedSQL) replicasFollowing(ctx context.Context, rt *app.Runtime, changes []sqlFlagChange) (by map[string]sqlFollow, read sqlReplicasRead) {
 	for _, c := range changes {
-		if c.to == nil && slices.Contains(sqlParallelFlags, c.name) {
-			off = append(off, c.name)
+		if slices.Contains(sqlReplicaFlags, c.name) {
+			read.names = append(read.names, c.name)
 		}
 	}
 	replicas := l.replicaNames()
-	if len(off) == 0 || len(replicas) == 0 || sqlEngine(l.inst.DatabaseVersion) != sqlPostgres {
-		return nil
+	if len(read.names) == 0 || len(replicas) == 0 || sqlEngine(l.inst.DatabaseVersion) != sqlPostgres {
+		return nil, sqlReplicasRead{}
 	}
-	kept := map[string][]sqlKept{}
+	by, read.set = map[string]sqlFollow{}, map[string]map[string]string{}
 	for _, r := range replicas {
 		in, err := l.c.sqlInstance(ctx, r)
 		if err != nil {
 			rt.Verbosef("note: the database flags of the read replica %s could not be read: %v", r, err)
+			read.unread = append(read.unread, r)
 			continue
 		}
-		set := sqlFlagsSet(in)
-		for _, name := range off {
-			if value, ok := set[name]; ok {
-				kept[name] = append(kept[name], sqlKept{replica: r, value: value})
+		read.set[r] = sqlFlagsSet(in)
+	}
+	for _, c := range changes {
+		if !slices.Contains(read.names, c.name) {
+			continue
+		}
+		var f sqlFollow
+		for _, r := range replicas {
+			set, ok := read.set[r]
+			if !ok {
+				continue
+			}
+			switch value, isSet := set[c.name]; {
+			case !isSet:
+				f.follow = append(f.follow, r)
+			case c.to != nil && sqlLower(value, c.to.Value):
+				f.follow = append(f.follow, r)
+			default:
+				f.own = append(f.own, sqlKept{replica: r, value: value})
 			}
 		}
+		by[c.name] = f
 	}
-	return kept
+	return by, read
+}
+
+// sqlLower reports whether the value a of a flag is a lower number than b.
+func sqlLower(a, b string) bool {
+	x, errX := strconv.ParseInt(a, 10, 64)
+	y, errY := strconv.ParseInt(b, 10, 64)
+	return errX == nil && errY == nil && x < y
+}
+
+// replicasUnmoved reads the read replicas again that something was said
+// of, before a change of their primary is sent: an error names the first
+// that has another value of one of the flags by now, or cannot be read.
+func (l *locatedSQL) replicasUnmoved(ctx context.Context, read sqlReplicasRead) error {
+	for _, r := range l.replicaNames() {
+		shown, ok := read.set[r]
+		if !ok {
+			continue
+		}
+		in, err := l.c.sqlInstance(ctx, r)
+		if err != nil {
+			return fmt.Errorf("%s, a read replica of %s, could not be read again, and nothing was changed: %w", r, l.name(), err)
+		}
+		now := sqlFlagsSet(in)
+		if name := flagDiffers(shown, now, read.names); name != "" {
+			return fmt.Errorf("%s, a read replica of %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", r, l.name(), name, flagNow(l.inst.DatabaseVersion, name, now))
+		}
+	}
+	return nil
+}
+
+// followNotes say what the read replicas do with a flag that changes on
+// their primary: which ones take the change over, and which ones keep a
+// value of their own. unread are those that could not be read, which get
+// the rule instead.
+func (l *locatedSQL) followNotes(c sqlFlagChange, f sqlFollow, unread []string) (notes []string) {
+	one := func(names []string) (who, has, their string) {
+		if len(names) == 1 {
+			return "its read replica " + names[0], "has", "its"
+		}
+		return "its read replicas " + strings.Join(names, ", "), "have", "their"
+	}
+	off := c.to == nil
+	if len(f.follow) > 0 {
+		who, has, their := one(f.follow)
+		if off {
+			notes = append(notes, fmt.Sprintf("%s %s not set %s, and %s the default again too", who, has, c.name, has))
+		} else {
+			notes = append(notes, fmt.Sprintf("%s %s %s=%s from it too: %s own is lower or not set", who, map[string]string{"has": "gets", "have": "get"}[has], c.name, c.to.Value, their))
+		}
+	}
+	for _, k := range f.own {
+		switch {
+		case !off:
+			notes = append(notes, fmt.Sprintf("its read replica %s keeps %s=%s of its own, which is not lower", k.replica, c.name, k.value))
+		case slices.Contains(sqlParallelFlags, c.name):
+			notes = append(notes, fmt.Sprintf("its read replica %s has %s=%s of its own, and Cloud SQL leaves that as it is while %s has no value of the flag: to change it, do that before this change, with `polyctl gcp sql flag set %s %s=<value>` or `polyctl gcp sql flag remove %s %s`",
+				k.replica, c.name, k.value, l.name(), l.refOf(k.replica), c.name, l.refOf(k.replica), c.name))
+		default:
+			notes = append(notes, fmt.Sprintf("its read replica %s keeps %s=%s of its own, unless the default %s has then is higher, which the replica takes over", k.replica, c.name, k.value, l.name()))
+		}
+	}
+	if len(unread) > 0 {
+		who, _, _ := one(unread)
+		rule := "a read replica takes " + c.name + " over from its primary when its own value is lower or not set"
+		if off {
+			rule = "a read replica that has not set " + c.name + " itself has the default again too"
+		}
+		notes = append(notes, who+" could not be read: "+rule)
+	}
+	return notes
 }
 
 // patchFlags changes flags of the instance. Cloud SQL replaces the whole
@@ -1214,7 +1310,7 @@ func (l *locatedSQL) replicasKeeping(ctx context.Context, rt *app.Runtime, chang
 // is left alone, and so is one that holds memory when the instance got
 // another size since, and one of a read replica whose primary, which had
 // theirs when the replica was shown, has another value of it by now.
-func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, primary string, theirs map[string]string, wait bool, timeout time.Duration) (platform.Change, error) {
+func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes []sqlFlagChange, primary string, theirs map[string]string, replicas sqlReplicasRead, wait bool, timeout time.Duration) (platform.Change, error) {
 	in, err := l.unchanged(ctx)
 	if err != nil {
 		return platform.Change{}, err
@@ -1235,11 +1331,13 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 		return platform.Change{}, l.meanwhile("got another value of the database flag "+name, flagNow(defs.version, name, sqlFlagsSet(in)))
 	}
 	// What a read replica takes was held against the flags of its primary.
-	switch name, now, err := l.primaryMoved(ctx, primary, theirs, names); {
-	case err != nil:
+	if err := l.primaryUnmoved(ctx, primary, theirs, names); err != nil {
 		return platform.Change{}, err
-	case name != "":
-		return platform.Change{}, fmt.Errorf("%s, the primary of the read replica %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", primary, l.name(), name, flagNow(defs.version, name, now))
+	}
+	// What the read replicas do with a flag was said of the values they
+	// had.
+	if err := l.replicasUnmoved(ctx, replicas); err != nil {
+		return platform.Change{}, err
 	}
 	var list []*sqladmin.DatabaseFlags
 	settings := &sqladmin.Settings{ForceSendFields: []string{"DatabaseFlags"}}

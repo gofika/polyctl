@@ -314,6 +314,7 @@ func TestSQLFlagRequestedTable(t *testing.T) {
 func TestSQLFlagRestart(t *testing.T) {
 	h := flagHarness(t, app.Flags{})
 	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-replica", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2"})
 	if err := h.runDry("sql", "flag", "set", "db-2", "max_connections=300", "idle_in_transaction_session_timeout=5m"); err != nil {
 		t.Fatal(err)
 	}
@@ -325,11 +326,11 @@ func TestSQLFlagRestart(t *testing.T) {
 		t.Errorf("rows = %q", got)
 	}
 	// A script reads which replicas restart with which flag, and which
-	// flag they take over, as the note has it.
-	if want := "note: a read replica takes max_connections over from its primary when its own value is lower or not set"; !strings.Contains(h.stderr.String(), want) {
+	// of them take the flag over, as the note has it.
+	if want := "note: its read replica db-2-replica gets max_connections=300 from it too: its own is lower or not set\n"; !strings.Contains(h.stderr.String(), want) {
 		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 	}
-	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "300", "restart": "true", "replicas": "db-2-replica", "replicas_restart": "true", "replicas_follow": "true"}) ||
+	if c := h.report().Changes; !maps.Equal(c[0].Attrs, map[string]string{"to": "300", "restart": "true", "replicas": "db-2-replica", "replicas_restart": "true", "replicas_follow": "db-2-replica"}) ||
 		!maps.Equal(c[1].Attrs, map[string]string{"to": "300000", "restart": "false", "replicas": "db-2-replica", "replicas_restart": "false", "unit": "ms"}) {
 		t.Errorf("attrs = %v, %v", c[0].Attrs, c[1].Attrs)
 	}
@@ -1632,18 +1633,81 @@ func TestSQLFlagReplicaKeeps(t *testing.T) {
 	// A replica that has not set such a flag itself follows its primary
 	// to the default, as it follows it to a value: a note and the report
 	// say so.
-	if c := h.report().Changes; c[0].Attrs["replicas_follow"] != "true" || c[1].Attrs["replicas_follow"] != "true" ||
-		!strings.Contains(h.stderr.String(), "note: a read replica that has not set max_parallel_workers, max_connections itself has the default again too\n") {
-		t.Errorf("taken off the primary = %+v\n%s", c, h.stderr.String())
+	// The report names them, and the one that could not be read, which
+	// gets the rule instead.
+	if c := h.report().Changes; c[0].Attrs["replicas_follow"] != "db-2-other" || c[1].Attrs["replicas_follow"] != "db-2-replica,db-2-other" ||
+		c[0].Attrs["replicas_unread"] != "db-2-gone" || c[1].Attrs["replicas_unread"] != "db-2-gone" {
+		t.Errorf("taken off the primary = %+v", c)
+	}
+	for _, want := range []string{"note: its read replica db-2-other has not set max_parallel_workers, and has the default again too\n",
+		"note: its read replicas db-2-replica, db-2-other have not set max_connections, and have the default again too\n",
+		"note: its read replica db-2-gone could not be read: a read replica that has not set max_connections itself has the default again too\n"} {
+		if !strings.Contains(h.stderr.String(), want) {
+			t.Errorf("stderr lacks %q:\n%s", want, h.stderr.String())
+		}
 	}
 	// A flag the replicas do not take over says nothing of the kind.
 	h.sqlOf("db-2").Settings.DatabaseFlags = append(h.sqlOf("db-2").Settings.DatabaseFlags, &sqladmin.DatabaseFlags{Name: "log_statement", Value: "ddl"})
 	if err := h.runDry("sql", "flag", "remove", "db-2", "log_statement"); err != nil || h.report().Changes[0].Attrs["replicas_follow"] != "" || strings.Contains(h.stderr.String(), "has the default again too") {
 		t.Errorf("a flag of its own taken off = %v %v\n%s", err, h.report().Changes[0].Attrs, h.stderr.String())
 	}
-	// Set to another value, the primary has one still.
-	if err := h.runDry("sql", "flag", "set", "db-2", "max_parallel_workers=4"); err != nil || strings.Contains(h.stderr.String(), "of its own, and") || h.report().Changes[0].Attrs["replicas_own_value"] != "" {
+	// Set to another value, the primary has one still: a replica whose
+	// own value is not lower keeps it, the others get that of the primary.
+	if err := h.runDry("sql", "flag", "set", "db-2", "max_parallel_workers=4"); err != nil || strings.Contains(h.stderr.String(), "of its own, and") {
 		t.Errorf("another value on the primary = %v\n%s", err, h.stderr.String())
+	}
+	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "db-2-replica" || a["replicas_follow"] != "db-2-other" || a["replicas_unread"] != "db-2-gone" ||
+		!strings.Contains(h.stderr.String(), "note: its read replica db-2-other gets max_parallel_workers=4 from it too: its own is lower or not set\n") ||
+		!strings.Contains(h.stderr.String(), "note: its read replica db-2-replica keeps max_parallel_workers=9 of its own, which is not lower\n") ||
+		!strings.Contains(h.stderr.String(), "note: its read replica db-2-gone could not be read: a read replica takes max_parallel_workers over from its primary when its own value is lower or not set\n") {
+		t.Errorf("a lower value on the primary = %v\n%s", a, h.stderr.String())
+	}
+	if err := h.runDry("sql", "flag", "set", "db-2", "max_parallel_workers=12"); err != nil {
+		t.Fatal(err)
+	}
+	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "" || a["replicas_follow"] != "db-2-replica,db-2-other" ||
+		!strings.Contains(h.stderr.String(), "note: its read replicas db-2-replica, db-2-other get max_parallel_workers=12 from it too: their own is lower or not set\n") {
+		t.Errorf("a higher value on the primary = %v\n%s", a, h.stderr.String())
+	}
+	// A value of its own of another such flag stays when the primary has
+	// the default again, unless that is higher.
+	h.gce.state().sqlInstances["proj/db-2-other"].Settings = &sqladmin.Settings{DatabaseFlags: []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "700"}}}
+	if err := h.runDry("sql", "flag", "remove", "db-2", "max_connections"); err != nil {
+		t.Fatal(err)
+	}
+	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "db-2-other" || a["replicas_follow"] != "db-2-replica" ||
+		!strings.Contains(h.stderr.String(), "note: its read replica db-2-other keeps max_connections=700 of its own, unless the default db-2 has then is higher, which the replica takes over\n") {
+		t.Errorf("a value of its own of max_connections = %v\n%s", a, h.stderr.String())
+	}
+	// What was said of the replicas was said of the values they had: they
+	// are read again before the change is sent.
+	sent = len(h.sqlSent())
+	reads := 0
+	h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+		if r.method == "GET" && r.path == "instances/db-2-other" {
+			if reads++; reads == 2 {
+				h.gce.state().sqlInstances["proj/db-2-other"].Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "450"}}
+			}
+		}
+		return nil
+	}
+	if err := h.run("sql", "flag", "set", "db-2", "max_connections=600", "--yes"); exitClass(err) != "general" || len(h.sqlSent()) != sent ||
+		!strings.Contains(err.Error(), "db-2-other, a read replica of db-2, got another value of the database flag max_connections meanwhile, which is 450 now: nothing was changed; run the command again") {
+		t.Errorf("a replica got another value = %v, sent %q", err, h.sqlSent()[sent:])
+	}
+	// Another flag of the replica is none anything was said of.
+	reads = 0
+	h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+		if r.method == "GET" && r.path == "instances/db-2-other" {
+			if reads++; reads == 2 {
+				s := h.gce.state().sqlInstances["proj/db-2-other"].Settings
+				s.DatabaseFlags = append(s.DatabaseFlags, &sqladmin.DatabaseFlags{Name: "log_statement", Value: "all"})
+			}
+		}
+		return nil
+	}
+	if err := h.run("sql", "flag", "set", "db-2", "max_connections=600", "--yes"); err != nil || len(h.sqlSent()) != sent+1 {
+		t.Errorf("another flag of a replica = %v, sent %q", err, h.sqlSent()[sent:])
 	}
 }
 
