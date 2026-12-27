@@ -190,9 +190,9 @@ the one it gets.`,
   less than a minute with PostgreSQL and SQL Server; for less than a
   second, as a rule, on Enterprise Plus. The command says which.`,
 			`The size:
-  <size> is 4H16G for 4 vCPUs and 16GB, or the exact name of a tier. The
-  edition and the kind of machine stay; a shared vCPU becomes vCPUs of
-  its own. A read replica has a size of its own.`,
+  <size> is 4H16G for 4 vCPUs and 16GB, or the exact name of a tier, such
+  as db-g1-small for a shared vCPU. The edition and the kind of machine
+  stay. A read replica has a size of its own.`,
 			sqlArgHelp,
 			confirmHelp(`  Without <size> you choose one from a list. You confirm the change.`)),
 		Example: `  # what would change
