@@ -831,9 +831,21 @@ func TestSQLFlagListReplica(t *testing.T) {
 		!strings.Contains(h.stderr.String(), "note: Cloud SQL leaves max_parallel_workers of this read replica as it is until db-2, its primary, has a value of it: `polyctl gcp sql flag set db-2 <name>=<value>` sets one there") {
 		t.Errorf("without a value of the primary = %+v\n%s", got, h.stderr.String())
 	}
+	// The 400 of the replica is what is set on it, not what it has when
+	// the default of its primary is higher: the list says so, with the
+	// statement that shows what it has.
+	const set = "note: max_connections=400 is the value set on this read replica; it has the default of its primary db-2 instead when that is higher, which Cloud SQL does not tell: SHOW max_connections in a SQL client on the replica shows what it has\n"
+	if !strings.Contains(h.stderr.String(), set) {
+		t.Errorf("a value of its own beside a default of the primary: %s", h.stderr.String())
+	}
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = append(h.sqlOf("db-2-replica").Settings.DatabaseFlags, &sqladmin.DatabaseFlags{Name: "max_locks_per_transaction", Value: "128"})
+	if list("db-2-replica"); !strings.Contains(h.stderr.String(), "note: max_connections=400, max_locks_per_transaction=128 are the values set on this read replica; of each it has the default of its primary db-2 instead when that is higher, "+
+		"which Cloud SQL does not tell: SHOW max_connections, SHOW max_locks_per_transaction in a SQL client on the replica show what it has\n") {
+		t.Errorf("two values of its own beside defaults of the primary: %s", h.stderr.String())
+	}
 	h.sqlOf("db-2").Settings.DatabaseFlags = had
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "500"}, {Name: "max_parallel_workers", Value: "8"}}
-	if got = list("db-2-replica"); strings.Contains(h.stderr.String(), note) || *got[0].PrimaryValue != "500" || !strings.Contains(h.stderr.String(), "2 database flags set, Cloud SQL instance db-2-replica") {
+	if got = list("db-2-replica"); strings.Contains(h.stderr.String(), note) || strings.Contains(h.stderr.String(), "set on this read replica;") || *got[0].PrimaryValue != "500" || !strings.Contains(h.stderr.String(), "2 database flags set, Cloud SQL instance db-2-replica") {
 		t.Errorf("as high: %+v\n%s", got, h.stderr.String())
 	}
 	// A replica with no flag of its own lists what it gets from its primary:

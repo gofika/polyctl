@@ -232,6 +232,22 @@ instance ("not now" on a stopped one), and TAKES what the flag takes.`,
 			if len(over) > 0 {
 				rt.Infof("note: %s, the primary of this read replica, has %s: Cloud SQL gives a read replica the value of its primary when its own is lower or not set", primary, strings.Join(over, ", "))
 			}
+			// A value set on the replica of a flag its primary has the
+			// default of is what is set: the replica has that default
+			// instead when it is higher, which the row cannot tell.
+			var orDefault, shows []string
+			for _, v := range rows {
+				if v.PrimaryDefault && v.Value != nil {
+					orDefault, shows = append(orDefault, v.Name+"="+*v.Value), append(shows, sqlShowFlag(defs.version, v.Name))
+				}
+			}
+			switch len(orDefault) {
+			case 0:
+			case 1:
+				rt.Infof("note: %s is the value set on this read replica; it has the default of its primary %s instead when that is higher, which Cloud SQL does not tell: %s in a SQL client on the replica shows what it has", orDefault[0], primary, shows[0])
+			default:
+				rt.Infof("note: %s are the values set on this read replica; of each it has the default of its primary %s instead when that is higher, which Cloud SQL does not tell: %s in a SQL client on the replica show what it has", strings.Join(orDefault, ", "), primary, strings.Join(shows, ", "))
+			}
 			if len(first) > 0 {
 				as, of := "as it is", "a value of it"
 				if len(first) > 1 {
