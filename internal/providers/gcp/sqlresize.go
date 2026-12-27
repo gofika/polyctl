@@ -188,9 +188,9 @@ addresses and other settings stay. --dry-run shows the size it has and
 the one it gets.`,
 			`A restart:
   Cloud SQL restarts the instance, which closes its connections. Google
-  says that the database is away for several minutes with MySQL and for
-  less than a minute with PostgreSQL and SQL Server; for less than a
-  second, as a rule, on Enterprise Plus. The command says which.`,
+  says the database is away for several minutes with MySQL, for less than
+  a minute with PostgreSQL and SQL Server, and for less than a second on
+  some primaries of Enterprise Plus. The command says which holds here.`,
 			`The size:
   <size> is 4H16G for 4 vCPUs and 16GB, or the exact name of a tier, such
   as db-g1-small for a shared vCPU. The edition stays, and so does the
