@@ -254,10 +254,12 @@ instance ("not now" on a stopped one), and TAKES what the flag takes.`,
 			if l.view().Stopped && slices.ContainsFunc(rows, func(v sqlFlagView) bool { return v.RequiresRestart }) {
 				rt.Infof("note: Cloud SQL instance %s is stopped: no change of a flag restarts it now, and it has a change from its next start; RESTART has `not now` for a flag that restarts an instance that runs", l.name())
 			}
-			// What "default" stands for is in the database, not in Cloud SQL.
+			// What "default" stands for is in the database, not in Cloud
+			// SQL. A read replica that gets the value of its primary has
+			// that one, which the row has.
 			var unset []string
 			for _, v := range rows {
-				if v.Value == nil {
+				if v.Value == nil && !v.FromPrimary {
 					unset = append(unset, v.Name)
 				}
 			}

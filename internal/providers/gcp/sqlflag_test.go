@@ -719,6 +719,19 @@ func TestSQLFlagListReplica(t *testing.T) {
 	if want := note + "max_connections=500: Cloud SQL gives a read replica the value of its primary when its own is lower or not set"; !strings.Contains(h.stderr.String(), want) {
 		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 	}
+	// What it has of max_connections is in the row, so that nothing says
+	// that Cloud SQL does not tell it; of a flag it does not get from its
+	// primary and has not set, that is said.
+	const untold = `note: "default" is the value the server has by itself, which Cloud SQL does not tell`
+	if strings.Contains(h.stderr.String(), untold) {
+		t.Errorf("a value from the primary is told: %s", h.stderr.String())
+	}
+	if list("db-2-replica", "max_connections", "--all"); strings.Contains(h.stderr.String(), untold) {
+		t.Errorf("a value from the primary is told, with --all: %s", h.stderr.String())
+	}
+	if list("db-2-replica", "work_mem"); !strings.Contains(h.stderr.String(), untold+"; in a SQL client, SELECT name, setting, unit FROM pg_settings WHERE name LIKE '%work_mem%' shows them") {
+		t.Errorf("a default of its own: %s", h.stderr.String())
+	}
 	// Its own value is lower than that of the primary, or it is not.
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "400"}, {Name: "max_parallel_workers", Value: "4"}}
 	if list("db-2-replica"); !strings.Contains(h.stderr.String(), note+"max_connections=500, max_parallel_workers=8:") {
