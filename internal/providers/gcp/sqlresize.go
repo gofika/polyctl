@@ -480,23 +480,13 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		// The flags that go with the memory are held against the size the
 		// instance has, as against one it is to get.
 		same := map[string]string{"from": tier, "to": tier}
-		var over, under []string
-		for _, a := range sqlMemoryAsks(v.DatabaseVersion, l.memoryFlags(), from.gb) {
+		asks := sqlMemoryAsks(v.DatabaseVersion, l.memoryFlags(), from.gb)
+		for _, a := range asks {
 			if doubt := a.doubt(""); doubt != "" {
 				rt.Infof("warning: %s; %s has that size already", doubt, name)
 			}
-			if a.over() {
-				over = append(over, a.name)
-			}
-			if a.under() {
-				under = append(under, a.name)
-			}
 		}
-		for key, names := range map[string][]string{"flags_over_memory": over, "flags_under_memory": under} {
-			if len(names) > 0 {
-				same[key] = strings.Join(names, ",")
-			}
-		}
+		sqlMemoryAttrs(same, v.DatabaseVersion, asks, from.gb)
 		plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: name, Desc: from.String(), Attrs: same})
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
@@ -523,12 +513,13 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// that ask for more than the instance gets, or for something outside
 	// what Google documents for that much memory, are named.
 	set := l.memoryFlags()
-	var kept, over, under, plain, doubts []string
+	var kept, plain, doubts []string
 	var all, more bool
 	for _, f := range set {
 		kept = append(kept, f.Name)
 	}
-	for _, a := range sqlMemoryAsks(v.DatabaseVersion, set, to.gb) {
+	asks := sqlMemoryAsks(v.DatabaseVersion, set, to.gb)
+	for _, a := range asks {
 		switch outside := a.outside("the " + memoryGB(to.gb) + " of memory the instance gets"); {
 		case outside != "":
 			doubts = append(doubts, outside)
@@ -536,18 +527,11 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			plain = append(plain, a.is())
 			all, more = all || a.gb == a.of, more || a.gb > a.of
 		}
-		if a.over() {
-			over = append(over, a.name)
-		}
-		if a.under() {
-			under = append(under, a.name)
-		}
 	}
-	for key, names := range map[string][]string{"flags_kept": kept, "flags_over_memory": over, "flags_under_memory": under} {
-		if len(names) > 0 {
-			attrs[key] = strings.Join(names, ",")
-		}
+	if len(kept) > 0 {
+		attrs["flags_kept"] = strings.Join(kept, ",")
 	}
+	sqlMemoryAttrs(attrs, v.DatabaseVersion, asks, to.gb)
 	// A read replica of PostgreSQL gets max_connections from its primary
 	// when its own is lower or not set, and the default of it goes by the
 	// most memory among the replica and its primaries: neither goes by the

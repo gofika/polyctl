@@ -292,6 +292,12 @@ func TestSQLInstanceResizeSameSizeOverMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := h.report().Changes[0]
+	// The row has the values and what each is held against, as flag list
+	// has it for the flag: memory_warned_above there.
+	if a := c.Attrs; a["flags_values"] != "innodb_buffer_pool_size:5368709120,tmp_table_size:8053063680" ||
+		a["flags_memory_warned_above"] != "innodb_buffer_pool_size:4429185034,tmp_table_size:8053063679" || a["flags_memory_warned_below"] != "" {
+		t.Errorf("attrs = %v", a)
+	}
 	for _, want := range []string{
 		"warning: innodb_buffer_pool_size=5368709120B (5GB) is above the 3.9GB that Google documents as the most for it with the 7.5GB of memory of the instance (about 52%); db-1 has that size already\n",
 		"warning: tmp_table_size=8053063680B (7.5GB) is as much as the 7.5GB of memory of the instance; db-1 has that size already\n"} {
@@ -870,5 +876,74 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 	}
 	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || a["flags_by_most_memory"] != "" || strings.Contains(out, "max_connections") {
 		t.Errorf("a primary that cannot be read: attrs %v\n%s", a, out)
+	}
+}
+
+// The report of a new size has, for each flag that is outside the memory
+// the instance gets, its value and the last or the first value that is not
+// warned of there: a flag is named on the far side of that number and on
+// no other.
+func TestSQLInstanceResizeMemoryEnds(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	attrs := func(inst, size, name string, value int64) map[string]string {
+		t.Helper()
+		h.sqlOf(inst).Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: name, Value: strconv.FormatInt(value, 10)}}
+		if err := h.runDry("sql", "instance", "resize", inst, size); err != nil {
+			t.Fatalf("%s=%d: %v", name, value, err)
+		}
+		return h.report().Changes[0].Attrs
+	}
+	// end reads the number of a flag from a field of name:number pairs.
+	end := func(a map[string]string, key, name string) int64 {
+		t.Helper()
+		for _, pair := range strings.Split(a[key], ",") {
+			if n, ok := strings.CutPrefix(pair, name+":"); ok {
+				v, err := strconv.ParseInt(n, 10, 64)
+				if err != nil {
+					t.Fatalf("%s: %q", key, a[key])
+				}
+				return v
+			}
+		}
+		t.Fatalf("%s has no %s: %v", key, name, a)
+		return 0
+	}
+	for _, c := range []struct {
+		inst, size, name string
+		high, low        int64
+	}{
+		{"db-1", "2H4G", "innodb_buffer_pool_size", 3758096384, 67108864},
+		{"db-1", "2H4G", "tmp_table_size", 4294967296, 0},
+		{"db-2", "2H8G", "shared_buffers", 786432, 16},
+		{"db-2", "2H8G", "effective_cache_size", 786432, 1000},
+		{"db-2", "2H8G", "work_mem", 8388608, 0},
+	} {
+		a := attrs(c.inst, c.size, c.name, c.high)
+		if a["flags_over_memory"] != c.name || a["flags_values"] != c.name+":"+strconv.FormatInt(c.high, 10) {
+			t.Errorf("%s=%d: attrs %v", c.name, c.high, a)
+			continue
+		}
+		last := end(a, "flags_memory_warned_above", c.name)
+		if a := attrs(c.inst, c.size, c.name, last); a["flags_over_memory"] != "" || a["flags_values"] != "" || a["flags_memory_warned_above"] != "" {
+			t.Errorf("%s=%d, the last one: attrs %v", c.name, last, a)
+		}
+		if a := attrs(c.inst, c.size, c.name, last+1); a["flags_over_memory"] != c.name || end(a, "flags_memory_warned_above", c.name) != last {
+			t.Errorf("%s=%d, one more: attrs %v", c.name, last+1, a)
+		}
+		if c.low == 0 {
+			continue
+		}
+		a = attrs(c.inst, c.size, c.name, c.low)
+		if a["flags_under_memory"] != c.name || a["flags_values"] != c.name+":"+strconv.FormatInt(c.low, 10) || a["flags_memory_warned_above"] != "" {
+			t.Errorf("%s=%d: attrs %v", c.name, c.low, a)
+			continue
+		}
+		first := end(a, "flags_memory_warned_below", c.name)
+		if a := attrs(c.inst, c.size, c.name, first); a["flags_under_memory"] != "" || a["flags_memory_warned_below"] != "" {
+			t.Errorf("%s=%d, the first one: attrs %v", c.name, first, a)
+		}
+		if a := attrs(c.inst, c.size, c.name, first-1); a["flags_under_memory"] != c.name {
+			t.Errorf("%s=%d, one less: attrs %v", c.name, first-1, a)
+		}
 	}
 }

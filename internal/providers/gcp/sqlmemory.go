@@ -83,9 +83,9 @@ func sqlMemoryShare(name string, gb float64) (least, most float64, about, ok boo
 // of an instance.
 type sqlMemoryAsk struct {
 	name string
-	// raw is the value with its unit, "5368709120B", and shown that in
-	// words too: "5368709120B (5GB)".
-	raw, shown string
+	// value is the number the flag is set to. raw is that with its unit,
+	// "5368709120B", and shown that in words too: "5368709120B (5GB)".
+	value, raw, shown string
 	// gb is how much the value holds, of the memory an instance has; bytes
 	// is that as a whole number, -1 for more than one can hold.
 	gb, of float64
@@ -106,7 +106,7 @@ func sqlMemoryAskOf(version, name, value string, gb float64) (a sqlMemoryAsk, ok
 	if err != nil || n < 0 || unit.size == 0 || gb <= 0 || !slices.Contains(sqlMemoryFlags, name) {
 		return a, false
 	}
-	a = sqlMemoryAsk{name: name, raw: unit.of(value), shown: shownFlag(version, name, value), gb: float64(n) * float64(unit.size) / (1 << 30), of: gb, bytes: -1}
+	a = sqlMemoryAsk{name: name, value: value, raw: unit.of(value), shown: shownFlag(version, name, value), gb: float64(n) * float64(unit.size) / (1 << 30), of: gb, bytes: -1}
 	if n >= 0 && n <= math.MaxInt64/unit.size {
 		a.bytes = n * unit.size
 	}
@@ -572,6 +572,60 @@ func (r sqlMemoryHeld) attrs(into map[string]string) {
 	}
 	if r.TooSmall {
 		into["memory_too_small"] = "true"
+	}
+}
+
+// sqlMemoryEnds are the first and the last value of a flag that holds
+// memory that is not warned of on an instance with gb of memory, as numbers
+// of the unit of the flag: the ends of what Google documents for a flag
+// with a share of the memory, further out for a share it gives as about,
+// and the last value below all of the memory for a flag without a share,
+// which has no first one. Both are nil for another flag.
+func sqlMemoryEnds(version, name string, gb float64) (first, last *int64) {
+	if lo, hi, ok := sqlMemoryWarned(version, name, gb); ok {
+		return &lo, &hi
+	}
+	if lo, hi, _, ok := sqlMemoryBounds(version, name, gb); ok {
+		return &lo, &hi
+	}
+	if n, ok := sqlMemoryLast(version, name, gb); ok {
+		return nil, &n
+	}
+	return nil, nil
+}
+
+// sqlMemoryAttrs names the flags among asks that are outside the memory
+// in the attrs of the row of an instance: flags_over_memory and
+// flags_under_memory, and what a script holds them against, each as
+// name:number, the value of the flag in flags_values and the last or the
+// first value that is not warned of with gb of memory in
+// flags_memory_warned_above and flags_memory_warned_below.
+func sqlMemoryAttrs(attrs map[string]string, version string, asks []sqlMemoryAsk, gb float64) {
+	var over, under, values, above, below []string
+	pair := func(name string, n int64) string { return name + ":" + strconv.FormatInt(n, 10) }
+	for _, a := range asks {
+		first, last := sqlMemoryEnds(version, a.name, gb)
+		switch {
+		case a.over():
+			over = append(over, a.name)
+			if last != nil {
+				above = append(above, pair(a.name, *last))
+			}
+		case a.under():
+			under = append(under, a.name)
+			if first != nil {
+				below = append(below, pair(a.name, *first))
+			}
+		default:
+			continue
+		}
+		values = append(values, a.name+":"+a.value)
+	}
+	for key, of := range map[string][]string{"flags_over_memory": over, "flags_under_memory": under, "flags_values": values,
+		"flags_memory_warned_above": above, "flags_memory_warned_below": below} {
+		if len(of) > 0 {
+			attrs[key] = strings.Join(of, ",")
+		}
 	}
 }
 
