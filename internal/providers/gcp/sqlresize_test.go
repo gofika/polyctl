@@ -161,7 +161,7 @@ func TestSQLInstanceResize(t *testing.T) {
 		t.Errorf("attrs of the dry run = %v", a)
 	}
 	// What its read replica keeps is said before the question, not after.
-	const replica = "note: its read replica db-3-replica keeps the size it has; to change that one too: polyctl gcp sql instance resize db-3-replica db-custom-4-16384"
+	const replica = "note: its read replica db-3-replica keeps the size it has; to change that one too, in a restart of its own: polyctl gcp sql instance resize db-3-replica db-custom-4-16384"
 	for _, want := range []string{warned, replica, "note: this database flag holds memory or goes by it, was set by hand and keeps its value with the new memory: max_connections=500 (`polyctl gcp sql flag set db-3 <name>=<value>` changes it); another flag set by hand stays as it is too, and is not named here\n"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("dry run lacks %q:\n%s", want, h.stderr.String())
@@ -598,7 +598,7 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 	// same size; one that can, what stands in its way.
 	const replica = "note: its read replica db-2-replica "
 	const same = "polyctl gcp sql instance resize db-2-replica db-custom-2-8192\n"
-	if want := replica + "keeps the size it has; to change that one too: " + same; !strings.Contains(h.stderr.String(), want) {
+	if want := replica + "keeps the size it has; to change that one too, in a restart of its own: " + same; !strings.Contains(h.stderr.String(), want) {
 		t.Errorf("stderr lacks %q: %s", want, h.stderr.String())
 	}
 	// The report has what each note says of its replica.
@@ -614,22 +614,22 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 		// same, by and warned are what the report has of the replica.
 		same, by, warned string
 	}{
-		{"db-custom-4-15360", nil, replica + "keeps the size it has; to change that one too: " + same, "", "", ""},
+		{"db-custom-4-15360", nil, replica + "keeps the size it has; to change that one too, in a restart of its own: " + same, "", "", ""},
 		{"db-custom-2-8192", nil, replica + "has that size already\n", "db-2-replica", "", ""},
 		{"db-custom-4-15360", []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1310720"}},
-			replica + "keeps the size it has; to change that one too, once its database flag shared_buffers=1310720 x 8KB (10GB) is changed or removed: " + same, "", "db-2-replica:shared_buffers", ""},
+			replica + "keeps the size it has; to change that one too, in a restart of its own, once its database flag shared_buffers=1310720 x 8KB (10GB) is changed or removed: " + same, "", "db-2-replica:shared_buffers", ""},
 		{"db-custom-4-15360", []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1310720"}, {Name: "effective_cache_size", Value: "1310720"}, {Name: "work_mem", Value: "4096"}},
-			replica + "keeps the size it has; to change that one too, once its database flags shared_buffers=1310720 x 8KB (10GB) and effective_cache_size=1310720 x 8KB (10GB) are changed or removed: " + same,
+			replica + "keeps the size it has; to change that one too, in a restart of its own, once its database flags shared_buffers=1310720 x 8KB (10GB) and effective_cache_size=1310720 x 8KB (10GB) are changed or removed: " + same,
 			"", "db-2-replica:shared_buffers+effective_cache_size", ""},
 		// The command it names warns about a flag of the replica: 6GB are
 		// more than Google documents for 8GB, and 16GB of work memory more
 		// than it has. The flags in the way come first, and those it
 		// warns about once they are out of the way are named with them.
 		{"db-custom-4-15360", []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "786432"}, {Name: "work_mem", Value: "16777216"}, {Name: "max_connections", Value: "300"}},
-			replica + "keeps the size it has; to change that one too, with a warning about its database flags shared_buffers=786432 x 8KB (6GB) and work_mem=16777216KB (16GB): " + same,
+			replica + "keeps the size it has; to change that one too, in a restart of its own, with a warning about its database flags shared_buffers=786432 x 8KB (6GB) and work_mem=16777216KB (16GB): " + same,
 			"", "", "db-2-replica:shared_buffers+work_mem"},
 		{"db-custom-4-15360", []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "786432"}, {Name: "effective_cache_size", Value: "1310720"}},
-			replica + "keeps the size it has; to change that one too, once its database flag effective_cache_size=1310720 x 8KB (10GB) is changed or removed, " +
+			replica + "keeps the size it has; to change that one too, in a restart of its own, once its database flag effective_cache_size=1310720 x 8KB (10GB) is changed or removed, " +
 				"and then with a warning about its database flag shared_buffers=786432 x 8KB (6GB): " + same,
 			"", "db-2-replica:effective_cache_size", "db-2-replica:shared_buffers"},
 	} {

@@ -389,15 +389,16 @@ func (l *locatedSQL) replicasSized(ctx context.Context, shown []sqlReplicaSize) 
 
 // replicaSize says what becomes of a read replica while the instance gets
 // a tier: it keeps its size, and the command that gives it the same one is
-// named, with what the replica has to have changed first, or what that
-// command warns about. A replica that cannot be read gets the command alone.
+// named as a change of its own, which restarts the replica by itself, with
+// what the replica has to have changed first, or what that command warns
+// about. A replica that cannot be read gets the command alone.
 func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, tier string) sqlReplicaSize {
 	keeps := "its read replica " + replica + " keeps the size it has"
 	command := fmt.Sprintf(": polyctl gcp sql instance resize %s %s", l.refOf(replica), tier)
 	in, err := l.c.sqlInstance(ctx, replica)
 	if err != nil {
 		rt.Verbosef("note: the read replica %s could not be read: %v", replica, err)
-		return sqlReplicaSize{note: keeps + "; to change that one too" + command, unread: true, name: replica}
+		return sqlReplicaSize{note: keeps + "; to change that one too, in a restart of its own" + command, unread: true, name: replica}
 	}
 	r := &locatedSQL{c: l.c, profile: l.profile, inst: in, byProject: l.byProject}
 	has, _ := sqlTierOf(r.view().Tier)
@@ -426,7 +427,7 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 		}
 		return flags, is, strings.Join(plain, "+")
 	}
-	s.note = keeps + "; to change that one too"
+	s.note = keeps + "; to change that one too, in a restart of its own"
 	if len(out) > 0 {
 		flags, is, names := words(out)
 		s.note, s.by = fmt.Sprintf("%s, once its database %s %s changed or removed", s.note, flags, is), names
