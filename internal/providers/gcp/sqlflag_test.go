@@ -1749,6 +1749,23 @@ func TestSQLFlagSetMeanwhile(t *testing.T) {
 	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), "Cloud SQL instance db-1 got another value of the database flag max_connections meanwhile, which is 900 now: nothing was changed; run the command again") || len(h.sqlSent()) != 1 {
 		t.Errorf("meanwhile = %v, sent %q", err, h.sqlSent())
 	}
+	// A read replica there was not when the instance was shown: nothing
+	// was said of it, and it would restart with its primary.
+	reads, before := 0, len(h.sqlSent())
+	h.sqlOf("db-1").Settings.DatabaseFlags = nil
+	h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+		if r.method == "GET" && r.path == "instances/db-1" {
+			if reads++; reads == 2 {
+				h.gce.state().sqlInstances["proj/db-1"].ReplicaNames = []string{"db-1-replica"}
+			}
+		}
+		return nil
+	}
+	if err := h.run("sql", "flag", "set", "db-1", "max_connections=600", "--yes"); exitClass(err) != "general" || len(h.sqlSent()) != before ||
+		!strings.Contains(err.Error(), "Cloud SQL instance db-1 has other read replicas meanwhile, which are db-1-replica now: nothing was changed; run the command again") {
+		t.Errorf("a new read replica meanwhile = %v, sent %q", err, h.sqlSent()[before:])
+	}
+	h.sqlOf("db-1").ReplicaNames = nil
 	// One that was taken off meanwhile says so, and a time is in words.
 	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "wait_timeout", Value: "28800"}}
 	set()
@@ -1765,7 +1782,7 @@ func TestSQLFlagSetMeanwhile(t *testing.T) {
 	// is changed either, as the report would say what is so no more.
 	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "wait_timeout", Value: "600"}}
 	set(&sqladmin.DatabaseFlags{Name: "wait_timeout", Value: "300"})
-	before := len(h.sqlSent())
+	before = len(h.sqlSent())
 	if err := h.run("sql", "flag", "set", "db-1", "wait_timeout=10m", "max_connections=700", "--yes"); exitClass(err) != "general" ||
 		!strings.Contains(err.Error(), "Cloud SQL instance db-1 got another value of the database flag wait_timeout meanwhile, which is 300s (5m) now: nothing was changed; run the command again") || len(h.sqlSent()) != before {
 		t.Errorf("an unchanged flag that moved meanwhile = %v, sent %q", err, h.sqlSent())

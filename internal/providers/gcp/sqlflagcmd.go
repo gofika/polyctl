@@ -1653,6 +1653,12 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 	if name := l.flagMoved(in, shown); name != "" {
 		return platform.Change{}, l.meanwhile("got another value of the database flag "+name, flagNow(defs.version, name, sqlFlagsSet(in)))
 	}
+	// The read replicas were named, with what a restart or the change
+	// means for them.
+	now := &locatedSQL{c: l.c, profile: l.profile, inst: in, byProject: l.byProject}
+	if has, had := now.replicaNames(), l.replicaNames(); !sqlSameSet(strings.Join(has, ","), strings.Join(had, ",")) {
+		return platform.Change{}, l.meanwhile("has other read replicas", ", which are "+cmp.Or(strings.Join(has, ", "), "none")+" now")
+	}
 	// What a read replica takes was held against the flags of its primary.
 	if err := l.primaryUnmoved(ctx, primary, theirs, shown, ""); err != nil {
 		return platform.Change{}, err
