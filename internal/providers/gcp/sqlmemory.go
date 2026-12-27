@@ -270,6 +270,30 @@ func sqlMemoryRange(name string, gb float64) string {
 	return words
 }
 
+// sqlMemoryNow is the least Google documents for a flag with the now GB of
+// memory an instance has, when the range it documents for the gb of memory
+// the instance is to get reaches below that: "1.5GB or more". A value for
+// the new memory is set while the instance has the memory of now, where one
+// below that least is warned about; warned says that this is so for all of
+// the range. "" for a range that does not reach below it, for a flag without
+// one, and for a memory polyctl does not know.
+func sqlMemoryNow(name string, gb, now float64) (least string, warned bool) {
+	share, most, about, ok := sqlMemoryShare(name, gb)
+	shareNow, mostNow, _, _ := sqlMemoryShare(name, now)
+	if !ok || gb <= 0 || now <= 0 {
+		return "", false
+	}
+	to, has := sqlBoundsOf(share, most, gb, about), sqlBoundsOf(shareNow, mostNow, now, about)
+	if has.gb(has.lo) <= to.gb(to.lo) {
+		return "", false
+	}
+	if least = has.words(has.lo, has.inGB(has.lo)) + " or more"; about {
+		least = "about " + least
+	}
+	top := sqlMemoryAsk{gb: to.gb(to.hi), of: now, least: shareNow, most: mostNow, about: about, shared: true}
+	return least, top.under()
+}
+
 // outside says that the value is outside the range Google documents for
 // the flag: "shared_buffers=1310720 x 8KB (10GB) is above the 9GB that
 // Google documents as the most for it with <memory> (60%)". memory says

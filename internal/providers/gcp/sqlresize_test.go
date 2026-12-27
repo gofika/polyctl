@@ -379,7 +379,7 @@ func TestSQLInstanceResizeRefusedForMemory(t *testing.T) {
 	// What to do first has what Google documents for the memory it would
 	// get, as amounts to type.
 	refused(false, []string{"db-1", "2H4G", "--yes"}, "<size>: innodb_buffer_pool_size is set to 5368709120B (5GB) on Cloud SQL instance db-1, more than the 4GB of memory it would get",
-		"`polyctl gcp sql flag set db-1 innodb_buffer_pool_size=<value>` (Google documents about 0.8GB to 1.3GB for it with that memory), or give it its default again, with `polyctl gcp sql flag remove db-1 innodb_buffer_pool_size`")
+		"`polyctl gcp sql flag set db-1 innodb_buffer_pool_size=<value>` (Google documents about 0.8GB to 1.3GB for it with that memory; with the 7.5GB it has now, about 1.5GB or more), or give it its default again, with `polyctl gcp sql flag remove db-1 innodb_buffer_pool_size`")
 	// A flag that takes no restart is changed without one.
 	if err := h.run("sql", "instance", "resize", "db-1", "2H4G", "--yes"); strings.Contains(err.Error(), "restarts the instance too") {
 		t.Errorf("a flag that takes no restart: %v", err)
@@ -390,7 +390,17 @@ func TestSQLInstanceResizeRefusedForMemory(t *testing.T) {
 	// that of the new size: the message says so, unless it is stopped.
 	const twice = "; that restarts the instance too, before the new size does"
 	refused(true, []string{"db-2", "2H8G"}, "shared_buffers is set to 1310720 x 8KB (10GB) on Cloud SQL instance db-2, more than the 8GB of memory it would get",
-		"`polyctl gcp sql flag set db-2 shared_buffers=<value>` (Google documents 820MB to 4915MB for it with that memory), or give it its default again, with `polyctl gcp sql flag remove db-2 shared_buffers`"+twice)
+		"`polyctl gcp sql flag set db-2 shared_buffers=<value>` (Google documents 820MB to 4915MB for it with that memory; with the 15GB it has now, 1.5GB or more), or give it its default again, with `polyctl gcp sql flag remove db-2 shared_buffers`"+twice)
+	// The flag is changed while the instance has the memory of now: when
+	// all that Google documents for the new memory is below its least for
+	// that, the change of the flag warns, which the message says.
+	refused(true, []string{"db-2", "db-g1-small"}, "(Google documents 175MB to 1044MB for it with that memory; with the 15GB it has now, 1.5GB or more: the change of the flag warns about a value below that)")
+	if err := h.runDry("sql", "flag", "set", "db-2", "shared_buffers=1044MB"); err != nil || !strings.Contains(h.stderr.String(), "is below the 1536MB that Google documents as the least for it with the 15GB of memory of the instance") {
+		t.Errorf("the most for the new memory, set with the memory of now = %v\n%s", err, h.stderr.String())
+	}
+	if err := h.runDry("sql", "flag", "set", "db-2", "shared_buffers=1.5GB"); err != nil || strings.Contains(h.stderr.String(), "Google documents") {
+		t.Errorf("the least for the memory of now = %v\n%s", err, h.stderr.String())
+	}
 	h.sqlOf("db-2").Settings.ActivationPolicy = sqlStopped
 	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); exitClass(err) != "usage" || strings.Contains(err.Error(), "restarts") {
 		t.Errorf("stopped = %v", err)
@@ -398,7 +408,7 @@ func TestSQLInstanceResizeRefusedForMemory(t *testing.T) {
 	h.sqlOf("db-2").Settings.ActivationPolicy = ""
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "effective_cache_size", Value: "1310720"}}
 	refused(true, []string{"db-2", "2H8G"}, "effective_cache_size is set to 1310720 x 8KB (10GB) on Cloud SQL instance db-2, more than the 8GB of memory it would get",
-		"(Google documents 820MB to 5734MB for it with that memory)")
+		"(Google documents 820MB to 5734MB for it with that memory; with the 15GB it has now, 1.5GB or more)")
 	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); strings.Contains(err.Error(), "restarts") {
 		t.Errorf("a flag that takes no restart: %v", err)
 	}
@@ -406,7 +416,7 @@ func TestSQLInstanceResizeRefusedForMemory(t *testing.T) {
 	// command that takes them all off.
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1048576"}, {Name: "effective_cache_size", Value: "1179648"}, {Name: "work_mem", Value: "4096"}}
 	refused(true, []string{"db-2", "2H8G"}, "<size>: shared_buffers=1048576 x 8KB (8GB) and effective_cache_size=1179648 x 8KB (9GB) are set on Cloud SQL instance db-2, each to as much as the 8GB of memory it would get or more",
-		"`polyctl gcp sql flag set db-2 <name>=<value>` (Google documents 820MB to 4915MB for shared_buffers and 820MB to 5734MB for effective_cache_size with that memory)",
+		"`polyctl gcp sql flag set db-2 <name>=<value>` (Google documents 820MB to 4915MB for shared_buffers and 820MB to 5734MB for effective_cache_size with that memory; with the 15GB it has now, 1.5GB or more for each)",
 		"`polyctl gcp sql flag remove db-2 shared_buffers effective_cache_size`"+twice)
 	// Cloud SQL takes the buffer pool on instances with 3,840MiB or more.
 	refused(true, []string{"db-1", "db-g1-small"}, "<size>: innodb_buffer_pool_size is set on Cloud SQL instance db-1, and Cloud SQL takes this flag on instances with 3.75GB of memory or more only, not with the 1.7GB it would get: give the flag its default again first, with `polyctl gcp sql flag remove db-1 innodb_buffer_pool_size`")

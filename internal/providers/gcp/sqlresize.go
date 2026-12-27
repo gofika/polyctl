@@ -393,7 +393,9 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 // sizeFault refuses a tier that database flags of the instance rule out,
 // and says what to do with them first: all of them at once, with what
 // Google documents for each with the memory of the tier, and that the
-// instance restarts for it when one of them takes a restart.
+// instance restarts for it when one of them takes a restart. The flags are
+// changed while the instance has the memory of now: where Google documents
+// a higher least for that, the message has it too.
 func (l *locatedSQL) sizeFault(ctx context.Context, tier string) error {
 	out := l.sizeRuledOut(tier)
 	if len(out) == 0 || tier == l.view().Tier {
@@ -408,21 +410,43 @@ func (l *locatedSQL) sizeFault(ctx context.Context, tier string) error {
 			again = "; that restarts the instance too, before the new size does"
 		}
 	}
-	switch {
-	case a.tooSmall():
+	if a.tooSmall() {
 		return app.UsageErrf("<size>: %s is set on Cloud SQL instance %s, and Cloud SQL takes this flag on instances with %s of memory or more only, not with the %s it would get: give the flag its default again first, with `polyctl gcp sql flag remove %s %s`%s",
 			a.name, l.name(), memoryGB(sqlBufferPoolGB), memoryGB(a.of), l.ref(), a.name, again)
-	case len(out) == 1:
-		return app.UsageErrf("<size>: %s is set to %s on Cloud SQL instance %s, %s the %s of memory it would get, and Cloud SQL allows this flag a share of the memory only: change the flag first, with `polyctl gcp sql flag set %s %s=<value>` (Google documents %s for it with that memory), or give it its default again, with `polyctl gcp sql flag remove %s %s`%s",
-			a.name, a.shown, l.name(), a.whole(), memoryGB(a.of), l.ref(), a.name, sqlMemoryRange(a.name, a.of), l.ref(), a.name, again)
 	}
-	var set, names, ranges []string
+	has, _ := sqlTierOf(l.view().Tier)
+	var set, names, ranges, now, leasts []string
+	warned := false
 	for _, a := range out {
 		set, names = append(set, a.is()), append(names, a.name)
 		ranges = append(ranges, sqlMemoryRange(a.name, a.of)+" for "+a.name)
+		if least, all := sqlMemoryNow(a.name, a.of, has.gb); least != "" {
+			now, leasts, warned = append(now, least+" for "+a.name), append(leasts, least), warned || all
+		}
 	}
-	return app.UsageErrf("<size>: %s are set on Cloud SQL instance %s, each to as much as the %s of memory it would get or more, and Cloud SQL allows these flags a share of the memory only: change them first, with `polyctl gcp sql flag set %s <name>=<value>` (Google documents %s with that memory), or give them their defaults again, with `polyctl gcp sql flag remove %s %s`%s",
-		strings.Join(set, " and "), l.name(), memoryGB(a.of), l.ref(), strings.Join(ranges, " and "), l.ref(), shellquote.Join(names...), again)
+	documents, flag := strings.Join(ranges, " and "), "a flag"
+	if len(out) == 1 {
+		documents, flag = strings.TrimSuffix(documents, a.name)+"it", "the flag"
+	}
+	documents += " with that memory"
+	if len(now) > 0 {
+		least := strings.Join(now, " and ")
+		switch {
+		case len(out) == 1:
+			least = leasts[0]
+		case len(now) == len(out) && len(slices.Compact(slices.Clone(leasts))) == 1:
+			least = leasts[0] + " for each"
+		}
+		if documents += "; with the " + memoryGB(has.gb) + " it has now, " + least; warned {
+			documents += ": the change of " + flag + " warns about a value below that"
+		}
+	}
+	if len(out) == 1 {
+		return app.UsageErrf("<size>: %s is set to %s on Cloud SQL instance %s, %s the %s of memory it would get, and Cloud SQL allows this flag a share of the memory only: change the flag first, with `polyctl gcp sql flag set %s %s=<value>` (Google documents %s), or give it its default again, with `polyctl gcp sql flag remove %s %s`%s",
+			a.name, a.shown, l.name(), a.whole(), memoryGB(a.of), l.ref(), a.name, documents, l.ref(), a.name, again)
+	}
+	return app.UsageErrf("<size>: %s are set on Cloud SQL instance %s, each to as much as the %s of memory it would get or more, and Cloud SQL allows these flags a share of the memory only: change them first, with `polyctl gcp sql flag set %s <name>=<value>` (Google documents %s), or give them their defaults again, with `polyctl gcp sql flag remove %s %s`%s",
+		strings.Join(set, " and "), l.name(), memoryGB(a.of), l.ref(), documents, l.ref(), shellquote.Join(names...), again)
 }
 
 // runSQLResize shows the size the instance has and the one it gets, says
