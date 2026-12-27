@@ -137,8 +137,10 @@ func (m machineChoice) label() string {
 // type when that shape is a valid one and the zone offers E2. No fit is
 // ErrNotFound (exit code 4).
 func (c *client) resolveMachineSize(ctx context.Context, zone string, s platform.TypeShorthand) (machineChoice, error) {
-	mem := s.MemoryMiB()
-	if p := e2PresetFor(s.Cores, mem); p != "" {
+	// A memory that is no whole number of MiB is that of no machine type:
+	// it is not rounded to one.
+	mem, whole := s.MemoryMiB(), s.WholeMiB()
+	if p := e2PresetFor(s.Cores, mem); whole && p != "" {
 		_, err := c.machineType(ctx, zone, p)
 		if err == nil {
 			return machineChoice{Size: s, Type: p, Zone: zone}, nil
@@ -147,7 +149,7 @@ func (c *client) resolveMachineSize(ctx context.Context, zone string, s platform
 			return machineChoice{}, err
 		}
 	}
-	if !e2CustomFits(s.Cores, mem) {
+	if !whole || !e2CustomFits(s.Cores, mem) {
 		nc, nm := nearestE2Size(s.Cores, mem)
 		near := e2PresetFor(nc, nm)
 		if near == "" {

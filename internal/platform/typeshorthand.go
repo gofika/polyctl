@@ -36,10 +36,18 @@ func (s TypeShorthand) MemoryMiB() int {
 	return int(math.Round(s.MemoryGiB * 1024))
 }
 
+// WholeMiB reports whether the memory is a whole number of MiB, as that of
+// every machine is. One that is not, 4.0001 GiB, is the size of no machine:
+// MemoryMiB rounds it, and what is looked up by the rounded number is not
+// what was asked for.
+func (s TypeShorthand) WholeMiB() bool {
+	return float64(s.MemoryMiB()) == s.MemoryGiB*1024
+}
+
 // Matches reports whether an instance of cores vCPUs and memMiB MiB of
 // memory has exactly the size of the shorthand.
 func (s TypeShorthand) Matches(cores, memMiB int) bool {
-	return cores == s.Cores && memMiB == s.MemoryMiB()
+	return cores == s.Cores && memMiB == s.MemoryMiB() && s.WholeMiB()
 }
 
 // ParseTypeShorthand reads an instance type written as "<cores>H<memory>G".

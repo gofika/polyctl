@@ -128,6 +128,12 @@ func TestResolveTypeSizeNotFound(t *testing.T) {
 	if !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "3H5G") || !strings.Contains(err.Error(), "--type") || !strings.Contains(err.Error(), "2H4G") {
 		t.Errorf("no type = %v", err)
 	}
+	// A size beside one there is, is none: it is not rounded to the
+	// preset or to the types of 4 GiB.
+	_, err = c.resolveTypeSize(context.Background(), "ap-east-1", "ap-east-1a", mustSize(t, "2H4.0001G"))
+	if !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "2 vCPUs and 4.0001 GiB") {
+		t.Errorf("beside a size = %v", err)
+	}
 	// Types of that size, none offered in the zone: they are named.
 	for _, typ := range []string{"t3.medium", "t3a.medium", "c6a.large", "c7i.large", "c5.large"} {
 		h.ec2.inst.offerings[typ] = []string{"ap-east-1b"}

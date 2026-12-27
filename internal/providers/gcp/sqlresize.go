@@ -98,7 +98,9 @@ func (l *locatedSQL) tierNamed(s string) (string, error) {
 		return "", err
 	}
 	if short {
-		if size.Cores == now.cores && float64(size.MemoryMiB()) == now.gb*1024 {
+		// The size the instance has, written exactly: one beside it,
+		// 4H15.0001G, is a size there is not, and is not read as that one.
+		if size.Cores == now.cores && size.WholeMiB() && float64(size.MemoryMiB()) == now.gb*1024 {
 			return v.Tier, nil
 		}
 		if s, err = sqlTierForSize("<size>", size, edition, v.Tier); err != nil {

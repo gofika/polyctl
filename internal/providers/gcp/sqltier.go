@@ -147,7 +147,7 @@ func sqlTierForSize(arg string, size platform.TypeShorthand, edition, like strin
 	mib := size.MemoryMiB()
 	// A memory that is no whole number of MB is that of no tier: it is not
 	// rounded to one, as 15.24999G would be to the 15.25GB there are.
-	whole := float64(mib) == size.MemoryGiB*1024
+	whole := size.WholeMiB()
 	if edition == sqlEnterprisePlus {
 		if !whole {
 			mib = -1

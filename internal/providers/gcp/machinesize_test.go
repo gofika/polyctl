@@ -104,6 +104,12 @@ func TestResolveMachineSize(t *testing.T) {
 		t.Errorf("missing preset = %+v, %v", ch, err)
 	}
 
+	// A size beside one there is, is none: it is not rounded to the type
+	// of 4 GiB, and that one is named as the nearest.
+	if _, err := c.resolveMachineSize(ctx, zone, mustSize(t, "2H4.0001G")); !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "nearest E2 size is 2H4G (e2-medium)") {
+		t.Errorf("beside a size = %v", err)
+	}
+
 	// No E2 shape: not found, with the nearest size.
 	_, err := c.resolveMachineSize(ctx, zone, mustSize(t, "1H1G"))
 	if !errors.Is(err, platform.ErrNotFound) || !strings.Contains(err.Error(), "1H1G") || !strings.Contains(err.Error(), zone) ||

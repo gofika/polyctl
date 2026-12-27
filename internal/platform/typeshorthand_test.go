@@ -67,3 +67,17 @@ func TestParseTypeShorthand(t *testing.T) {
 		}
 	}
 }
+
+// A memory that is no whole number of MiB is the size of no machine: it
+// matches none, whatever it rounds to.
+func TestTypeShorthandWholeMiB(t *testing.T) {
+	for in, whole := range map[string]bool{"2H4G": true, "1H0.5G": true, "16H3.75G": true, "4H15.25G": true, "2H4.0001G": false, "4H15.24999G": false, "1H0.6G": false} {
+		s, ok, err := ParseTypeShorthand(in)
+		if !ok || err != nil {
+			t.Fatalf("%q: %v, %v", in, ok, err)
+		}
+		if s.WholeMiB() != whole || s.Matches(s.Cores, s.MemoryMiB()) != whole {
+			t.Errorf("%q: whole %v, matches what it rounds to %v; want %v", in, s.WholeMiB(), s.Matches(s.Cores, s.MemoryMiB()), whole)
+		}
+	}
+}

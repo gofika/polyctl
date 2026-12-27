@@ -148,6 +148,10 @@ func shapeOf(it ec2types.InstanceTypeInfo) (int, int) {
 // exactly the size's default vCPUs and memory (every page).
 func (c *client) typesOfSize(ctx context.Context, region string, s platform.TypeShorthand) ([]string, error) {
 	region = c.regionOr(region)
+	// No type has a memory that is no whole number of MiB.
+	if !s.WholeMiB() {
+		return nil, nil
+	}
 	mem := s.MemoryMiB()
 	pg := ec2.NewDescribeInstanceTypesPaginator(c.ec2For(region), &ec2.DescribeInstanceTypesInput{Filters: []ec2types.Filter{
 		{Name: awssdk.String("vcpu-info.default-vcpus"), Values: []string{fmt.Sprint(s.Cores)}},
@@ -236,7 +240,7 @@ func (c *client) resolveTypeSize(ctx context.Context, region, az string, s platf
 	if where == "" {
 		where = region
 	}
-	if p := presetFor(s.Cores, s.MemoryMiB()); p != "" {
+	if p := presetFor(s.Cores, s.MemoryMiB()); s.WholeMiB() && p != "" {
 		offered, err := c.offeredIn(ctx, region, az, []string{p})
 		if err != nil {
 			return typeChoice{}, err

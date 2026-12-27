@@ -204,6 +204,9 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 		{[]string{"nope", "big"}, "usage", "neither a size"},
 		{[]string{"nope", "4H16G"}, "notfound", "nope"},
 		{[]string{"db-1", "3H12G"}, "usage", "<size> 3H12G: the Enterprise edition has 1 vCPU, or an even number"},
+		// A size beside the one the instance has is not read as that one.
+		{[]string{"db-1", "2H7.5001G"}, "usage", "<size> 2H7.5001G: the memory is a multiple of 0.25GB; the nearest size with 2 vCPUs is 2H7.5G, which it has already"},
+		{[]string{"db-1", "2H7.49999G"}, "usage", "<size> 2H7.49999G: the memory is a multiple of 0.25GB; the nearest size with 2 vCPUs is 2H7.5G, which it has already"},
 		{[]string{"db-1", "db-perf-optimized-N-4"}, "usage", "is of the Enterprise Plus edition, and Cloud SQL instance db-1 has the Enterprise edition: a new size keeps the edition"},
 		{[]string{"db-plus", "4H16G"}, "usage", "is not a size of the Enterprise Plus edition: those are 2H16G, 4H32G"},
 		{[]string{"db-plus", "db-perf-optimized-C4-4"}, "usage", "has no disks of the type ssd, which Cloud SQL instance db-plus has"},
