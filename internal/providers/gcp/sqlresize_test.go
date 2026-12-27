@@ -1220,8 +1220,17 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 	if a, out := resize("db-2-replica", "8H15G"); a["flags_from_primary"] != "max_connections=600" || a["primary"] != "db-2" || !strings.Contains(out, lower) || !strings.Contains(out, kept) {
 		t.Errorf("a lower value of its own, the same memory: attrs %v\n%s", a, out)
 	}
+	// And with the size it has already, where nothing changes: a script
+	// that reads flags_values there reads which value the replica has too.
+	if a, out := resize("db-2-replica", "4H15G"); h.report().Changes[0].Action != platform.Unchanged || a["flags_from_primary"] != "max_connections=600" || a["primary"] != "db-2" ||
+		a["flags_values"] != "max_connections:450" || !strings.Contains(out, "note: db-2-replica gets max_connections=600 from its primary db-2, as its own value of 450 is lower: that is the one it has\n") {
+		t.Errorf("a lower value of its own, the size it has: attrs %v\n%s", a, out)
+	}
 	// A value of its own that is not lower is the one it has.
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "700"}}
+	if a, out := resize("db-2-replica", "4H15G"); a["flags_from_primary"] != "" || a["primary"] != "" || strings.Contains(out, "from its primary") {
+		t.Errorf("a value of its own, the size it has: attrs %v\n%s", a, out)
+	}
 	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || a["flags_by_most_memory"] != "" || a["primary"] != "" || a["flags_primary_default"] != "" || strings.Contains(out, "from its primary") || a["flags_kept"] != "max_connections" {
 		t.Errorf("a value of its own: attrs %v\n%s", a, out)
 	}

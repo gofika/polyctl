@@ -517,6 +517,105 @@ func (l *locatedSQL) sizeFault(ctx context.Context, tier string) error {
 		strings.Join(set, " and "), l.name(), memoryGB(a.of), l.ref(), documents, l.ref(), shellquote.Join(names...), again)
 }
 
+// sqlPrimarySays is what a new size of a read replica of PostgreSQL says
+// of the flags that go by its primary.
+type sqlPrimarySays struct {
+	// fromPrimary are the flags it gets from its primary, as name=value;
+	// byMemory those set on neither, whose default goes by the most memory
+	// among them: the name of no instance is the one the default is from,
+	// so that they are no flags_from_primary. primaryDefault are those the
+	// replica has set while its primary has the default.
+	fromPrimary, byMemory, primaryDefault, notes []string
+	// primary is the primary that was read, when something is said of it,
+	// with the flags it had (theirs) and, when something is said of its
+	// memory, its size (tier): they are read again before a change.
+	primary, tier string
+	theirs        map[string]string
+	// lower are the flags the replica has a value of its own of and gets
+	// that of its primary all the same, as its own is lower, with the value
+	// of the primary: its own is kept, and is not the one it has.
+	lower map[string]string
+}
+
+// primarySays reads the primary of a read replica of PostgreSQL and says
+// what the replica has from it. It gets max_connections from its primary
+// when its own is lower or not set, and the default of it goes by the most
+// memory among the replica and its primaries: neither goes by the memory
+// the replica gets. A value of its own stays, and is the one it has unless
+// the default of the primary is higher, which Cloud SQL does not tell.
+// sized says that the memory changes: with the same memory nothing is said
+// of the primary, but for a value of the replica that is not the one it
+// has. changes says that the size changes at all.
+func (l *locatedSQL) primarySays(ctx context.Context, rt *app.Runtime, sized, changes bool) (s sqlPrimarySays) {
+	s.lower = map[string]string{}
+	p, ok := l.primaryRead(ctx, rt)
+	if !ok {
+		return s
+	}
+	name, v := l.name(), l.view()
+	primary, theirs := v.Primary, sqlFlagsSet(p)
+	// The memory the primary has, which a default goes by with that of
+	// the replica: ", which has 15GB of memory".
+	tierOfPrimary, memory := "", ""
+	if p.Settings != nil {
+		tierOfPrimary = p.Settings.Tier
+		if has, _ := sqlTierOf(tierOfPrimary); has.gb > 0 {
+			memory = ", which has " + memoryGB(has.gb) + " of memory,"
+		}
+	}
+	own := sqlFlagsSet(l.inst)
+	for _, f := range sqlMemoryFlags {
+		if !slices.Contains(sqlReplicaFlags, f) {
+			continue
+		}
+		var mine *string
+		if value, isSet := own[f]; isSet {
+			mine = &value
+		}
+		value, has, gets := primaryValue(f, mine, theirs)
+		if !sized && (!gets || mine == nil) {
+			continue
+		}
+		s.primary, s.theirs = primary, theirs
+		switch {
+		case gets && mine != nil:
+			s.lower[f] = value
+			s.fromPrimary = append(s.fromPrimary, f+"="+value)
+			when := ""
+			if changes {
+				when = ", before the change and after it"
+			}
+			s.notes = append(s.notes, fmt.Sprintf("%s gets %s=%s from its primary %s, as its own value of %s is lower: that is the one it has%s", name, f, value, primary, *mine, when))
+		case gets:
+			s.fromPrimary = append(s.fromPrimary, f+"="+value)
+			s.notes = append(s.notes, fmt.Sprintf("%s gets %s=%s from its primary %s, and keeps that with the new memory", name, f, value, primary))
+		case !has && mine == nil:
+			s.byMemory, s.tier = append(s.byMemory, f), tierOfPrimary
+			s.notes = append(s.notes, fmt.Sprintf("%s is set neither on %s nor on its primary %s%s and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone", f, name, primary, cmp.Or(memory, ",")))
+		case !has:
+			s.primaryDefault, s.tier = append(s.primaryDefault, f), tierOfPrimary
+			s.notes = append(s.notes, fmt.Sprintf("%s=%s of %s stays as it is set, and its primary %s%s has its default of the flag, which Cloud SQL does not tell and which goes by the most memory among a read replica and its primaries: %s has that default when it is higher than its own value, and a SQL client shows what it has with SHOW %s", f, *mine, name, primary, memory, name, f))
+		}
+	}
+	return s
+}
+
+// attrs writes what was said into the row of a report.
+func (s sqlPrimarySays) attrs(attrs map[string]string) {
+	if len(s.fromPrimary) > 0 {
+		attrs["flags_from_primary"], attrs["primary"] = strings.Join(s.fromPrimary, ","), s.primary
+	}
+	if len(s.byMemory) > 0 {
+		attrs["flags_by_most_memory"], attrs["primary"] = strings.Join(s.byMemory, ","), s.primary
+	}
+	if len(s.primaryDefault) > 0 {
+		attrs["flags_primary_default"], attrs["primary"] = strings.Join(s.primaryDefault, ","), s.primary
+	}
+	if s.tier != "" {
+		attrs["primary_tier"] = s.tier
+	}
+}
+
 // runSQLResize shows the size the instance has and the one it gets, says
 // what the restart means, confirms the change and applies it.
 func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier string, wait bool, timeout time.Duration) error {
@@ -538,6 +637,13 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			}
 		}
 		sqlMemoryAttrs(same, v.DatabaseVersion, set, asks, from.gb)
+		// A value of a read replica that is not the one it has is said
+		// here as with a new size: a script reads flags_values beside it.
+		says := l.primarySays(ctx, rt, false, false)
+		says.attrs(same)
+		for _, note := range says.notes {
+			rt.Infof("note: %s", note)
+		}
 		plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: name, Desc: from.String(), Attrs: same})
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
@@ -587,80 +693,12 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		attrs["flags_default_by_memory"] = strings.Join(defaults, ",")
 	}
 	sqlMemoryAttrs(attrs, v.DatabaseVersion, set, asks, to.gb)
-	// A read replica of PostgreSQL gets max_connections from its primary
-	// when its own is lower or not set, and the default of it goes by the
-	// most memory among the replica and its primaries: neither goes by the
-	// memory the replica gets. A value of its own stays, and is the one it
-	// has unless the default of the primary is higher, which Cloud SQL does
-	// not tell.
-	// byMemory are those set on neither: the name of no instance is the
-	// one the default is from, so that they are no flags_from_primary.
-	var fromPrimary, byMemory, primaryDefault, primaryNotes []string
-	// primaryTier is the size the primary had, when something is said of
-	// its memory: it is read again before the change.
-	var primaryRead, primaryTier string
-	var theirsRead map[string]string
-	// lower are the flags the replica has a value of its own of and gets
-	// that of its primary all the same, as its own is lower, with the value
-	// of the primary: its own is kept, and is not the one it has.
-	lower := map[string]string{}
+	// What a read replica of PostgreSQL has from its primary, which the new
+	// memory does not change.
 	sized := to.gb != from.gb || to.gb == 0
-	if p, ok := l.primaryRead(ctx, rt); ok {
-		primary, theirs := v.Primary, sqlFlagsSet(p)
-		// The memory the primary has, which a default goes by with that
-		// of the replica: ", which has 15GB of memory".
-		tierOfPrimary, memory := "", ""
-		if p.Settings != nil {
-			tierOfPrimary = p.Settings.Tier
-			if has, _ := sqlTierOf(tierOfPrimary); has.gb > 0 {
-				memory = ", which has " + memoryGB(has.gb) + " of memory,"
-			}
-		}
-		own := sqlFlagsSet(l.inst)
-		for _, f := range sqlMemoryFlags {
-			if !slices.Contains(sqlReplicaFlags, f) {
-				continue
-			}
-			var mine *string
-			if value, isSet := own[f]; isSet {
-				mine = &value
-			}
-			value, has, gets := primaryValue(f, mine, theirs)
-			// With the same memory nothing is said of the primary, but
-			// for a value of the replica that is not the one it has.
-			if !sized && (!gets || mine == nil) {
-				continue
-			}
-			primaryRead, theirsRead = primary, theirs
-			switch {
-			case gets && mine != nil:
-				lower[f] = value
-				fromPrimary = append(fromPrimary, f+"="+value)
-				primaryNotes = append(primaryNotes, fmt.Sprintf("%s gets %s=%s from its primary %s, as its own value of %s is lower: that is the one it has, before the change and after it", name, f, value, primary, *mine))
-			case gets:
-				fromPrimary = append(fromPrimary, f+"="+value)
-				primaryNotes = append(primaryNotes, fmt.Sprintf("%s gets %s=%s from its primary %s, and keeps that with the new memory", name, f, value, primary))
-			case !has && mine == nil:
-				byMemory, primaryTier = append(byMemory, f), tierOfPrimary
-				primaryNotes = append(primaryNotes, fmt.Sprintf("%s is set neither on %s nor on its primary %s%s and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone", f, name, primary, cmp.Or(memory, ",")))
-			case !has:
-				primaryDefault, primaryTier = append(primaryDefault, f), tierOfPrimary
-				primaryNotes = append(primaryNotes, fmt.Sprintf("%s=%s of %s stays as it is set, and its primary %s%s has its default of the flag, which Cloud SQL does not tell and which goes by the most memory among a read replica and its primaries: %s has that default when it is higher than its own value, and a SQL client shows what it has with SHOW %s", f, *mine, name, primary, memory, name, f))
-			}
-		}
-	}
-	if len(fromPrimary) > 0 {
-		attrs["flags_from_primary"], attrs["primary"] = strings.Join(fromPrimary, ","), primaryRead
-	}
-	if len(byMemory) > 0 {
-		attrs["flags_by_most_memory"], attrs["primary"] = strings.Join(byMemory, ","), primaryRead
-	}
-	if len(primaryDefault) > 0 {
-		attrs["flags_primary_default"], attrs["primary"] = strings.Join(primaryDefault, ","), primaryRead
-	}
-	if primaryTier != "" {
-		attrs["primary_tier"] = primaryTier
-	}
+	says := l.primarySays(ctx, rt, sized, true)
+	says.attrs(attrs)
+	primaryRead, primaryTier, theirsRead, lower, primaryNotes := says.primary, says.tier, says.theirs, says.lower, says.notes
 	// The read replicas of PostgreSQL take max_connections over, and that
 	// follows the memory when it is not set: with the same memory it stays.
 	follow := sqlEngine(v.DatabaseVersion) == sqlPostgres && len(v.Replicas) > 0 && (to.gb != from.gb || to.gb == 0) &&
