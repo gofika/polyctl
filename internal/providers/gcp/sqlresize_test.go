@@ -824,7 +824,7 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 		return h.report().Changes[0].Attrs, h.stderr.String()
 	}
 	const byDefault = "note: max_connections is set neither on db-2-replica nor on its primary db-2, and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone\n"
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "max_connections" || a["primary"] != "db-2" || !strings.Contains(out, byDefault) {
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_by_most_memory"] != "max_connections" || a["flags_from_primary"] != "" || a["primary"] != "db-2" || !strings.Contains(out, byDefault) {
 		t.Errorf("neither has it set: attrs %v\n%s", a, out)
 	}
 	// The primary has it set: the replica gets that, with a lower value of
@@ -840,7 +840,7 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 	}
 	// A value of its own that is not lower is the one it has.
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "700"}}
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || a["primary"] != "" || a["flags_primary_default"] != "" || strings.Contains(out, "from its primary") || a["flags_kept"] != "max_connections" {
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || a["flags_by_most_memory"] != "" || a["primary"] != "" || a["flags_primary_default"] != "" || strings.Contains(out, "from its primary") || a["flags_kept"] != "max_connections" {
 		t.Errorf("a value of its own: attrs %v\n%s", a, out)
 	}
 	// So it is while the primary has its default, which may be the higher
@@ -855,10 +855,10 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 		t.Errorf("the same memory, a value of its own: attrs %v\n%s", a, out)
 	}
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = nil
-	if a, out := resize("db-2-replica", "8H15G"); a["flags_from_primary"] != "" || strings.Contains(out, "max_connections") {
+	if a, out := resize("db-2-replica", "8H15G"); a["flags_from_primary"] != "" || a["flags_by_most_memory"] != "" || strings.Contains(out, "max_connections") {
 		t.Errorf("the same memory: attrs %v\n%s", a, out)
 	}
-	if a, out := resize("db-2", "2H8G"); a["flags_from_primary"] != "" || strings.Contains(out, "from its primary") {
+	if a, out := resize("db-2", "2H8G"); a["flags_from_primary"] != "" || a["flags_by_most_memory"] != "" || strings.Contains(out, "from its primary") {
 		t.Errorf("a primary: attrs %v\n%s", a, out)
 	}
 	// A primary that cannot be read: nothing is known of what it has.
@@ -868,7 +868,7 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 		}
 		return nil
 	}
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || strings.Contains(out, "max_connections") {
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || a["flags_by_most_memory"] != "" || strings.Contains(out, "max_connections") {
 		t.Errorf("a primary that cannot be read: attrs %v\n%s", a, out)
 	}
 }

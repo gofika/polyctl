@@ -554,7 +554,9 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// memory the replica gets. A value of its own stays, and is the one it
 	// has unless the default of the primary is higher, which Cloud SQL does
 	// not tell.
-	var fromPrimary, primaryDefault, primaryNotes []string
+	// byMemory are those set on neither: the name of no instance is the
+	// one the default is from, so that they are no flags_from_primary.
+	var fromPrimary, byMemory, primaryDefault, primaryNotes []string
 	var primaryRead string
 	var theirsRead map[string]string
 	if primary, theirs, ok := l.primaryFlags(ctx, rt); ok && (to.gb != from.gb || to.gb == 0) {
@@ -573,7 +575,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 				fromPrimary = append(fromPrimary, f+"="+value)
 				primaryNotes = append(primaryNotes, fmt.Sprintf("%s gets %s=%s from its primary %s, and keeps that with the new memory", name, f, value, primary))
 			case !has && mine == nil:
-				fromPrimary = append(fromPrimary, f)
+				byMemory = append(byMemory, f)
 				primaryNotes = append(primaryNotes, fmt.Sprintf("%s is set neither on %s nor on its primary %s, and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone", f, name, primary))
 			case !has:
 				primaryDefault = append(primaryDefault, f)
@@ -583,6 +585,9 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	}
 	if len(fromPrimary) > 0 {
 		attrs["flags_from_primary"], attrs["primary"] = strings.Join(fromPrimary, ","), primaryRead
+	}
+	if len(byMemory) > 0 {
+		attrs["flags_by_most_memory"], attrs["primary"] = strings.Join(byMemory, ","), primaryRead
 	}
 	if len(primaryDefault) > 0 {
 		attrs["flags_primary_default"], attrs["primary"] = strings.Join(primaryDefault, ","), primaryRead
