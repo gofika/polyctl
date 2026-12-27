@@ -670,7 +670,18 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 
 // sqlPrimaryHasRE is a value of a read replica as withPrimary writes it,
 // with what its primary has after it: "1100 (its primary has 1200)".
-var sqlPrimaryHasRE = regexp.MustCompile(`(?i)^(.*?)\s*\(\s*its\s+primary\s+has\s[^()]*(?:\([^()]*\)[^()]*)?\)\s*$`)
+var sqlPrimaryHasRE = regexp.MustCompile(`(?i)^(.*?)\s*\(\s*its\s+primary\s+has\s([^()]*(?:\([^()]*\)[^()]*)?)\)\s*$`)
+
+// sqlPrimarySaid is what the brackets of such a value say that the primary
+// has: the 1200 of "1100 (its primary has 1200)". ok is false for a value
+// without them.
+func sqlPrimarySaid(value string) (said string, ok bool) {
+	m := sqlPrimaryHasRE.FindStringSubmatch(value)
+	if m == nil {
+		return "", false
+	}
+	return strings.TrimSpace(m[2]), true
+}
 
 // sqlShownRE is a value with an amount in brackets after it, as shownFlag
 // writes a time or a size: "28800s (8h)", "123457 x 8KB (about 964.5MB)".

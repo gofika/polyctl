@@ -2302,3 +2302,68 @@ func TestSQLSizeFlagsAreClassified(t *testing.T) {
 		}
 	}
 }
+
+// What the brackets of a value pasted from the list of a read replica say
+// of its primary is held against what the primary has now: a list that is
+// out of date changes nothing, in a preview either.
+func TestSQLFlagReplicaSaid(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "700"}}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-replica", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2"})
+	patched := func() bool {
+		return slices.ContainsFunc(h.sqlSent(), func(s string) bool { return strings.HasPrefix(s, "PATCH") })
+	}
+	const stale = "max_connections=700 (its primary has 999): db-2, the primary of the read replica db-2-replica, has max_connections=700 now, not the 999 the brackets say: the value is from a list that is out of date; give it alone, 700, when it is still the one meant"
+	for _, run := range []func(...string) error{h.runDry, func(args ...string) error { return h.run(append(args, "--yes")...) }} {
+		err := run("sql", "flag", "set", "db-2-replica", "max_connections=700 (its primary has 999)")
+		if exitClass(err) != "usage" || !strings.HasSuffix(err.Error(), stale) || patched() {
+			t.Errorf("out of date = %v, patched %v", err, patched())
+		}
+	}
+	// What the brackets say is so: the value is the one before them, however
+	// the brackets are written.
+	for _, spec := range []string{"max_connections=800 (its primary has 700)", "max_connections=800  ( Its primary has 700 ) "} {
+		if err := h.runDry("sql", "flag", "set", "db-2-replica", spec); err != nil {
+			t.Errorf("%s = %v", spec, err)
+		} else if c := h.report().Changes; len(c) != 1 || c[0].Detail != "default (its primary has 700) -> 800; restarts the instance" {
+			t.Errorf("%s: %+v", spec, c)
+		}
+	}
+	// A value that is there already is no way around it: the list it is
+	// from is as much out of date.
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "450"}}
+	if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=450 (its primary has 500)"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "has max_connections=700 now, not the 500 the brackets say") {
+		t.Errorf("unchanged and out of date = %v", err)
+	}
+	if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=450 (its primary has 700)"); err != nil || h.report().Changes[0].Action != platform.Unchanged {
+		t.Errorf("unchanged = %v", err)
+	}
+	// On a terminal the value is asked again, and the next one is taken.
+	p := h.interactive("max_connections", "800 (its primary has 999)", "800 (its primary has 700)")
+	if err := h.run("sql", "flag", "set", "db-2-replica", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if sent := h.sqlSent(); !strings.Contains(sent[len(sent)-1], `{"name":"max_connections","value":"800"}`) {
+		t.Errorf("sent %q", sent)
+	}
+	// The primary has its default now: the brackets name a value it has
+	// no longer.
+	h.sqlOf("db-2").Settings.DatabaseFlags = nil
+	err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=900 (its primary has 700)")
+	if exitClass(err) != "usage" || !strings.Contains(err.Error(), "db-2, the primary of the read replica db-2-replica, has its default of max_connections now, not the 700 the brackets say") {
+		t.Errorf("default on the primary = %v", err)
+	}
+	// A primary that cannot be read leaves it to Cloud SQL, as it leaves
+	// the least value.
+	h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+		if r.method == "GET" && r.path == "instances/db-2" {
+			return &fakeErr{code: 403, message: "forbidden"}
+		}
+		return nil
+	}
+	if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=900 (its primary has 700)"); err != nil {
+		t.Errorf("unread primary = %v", err)
+	}
+}

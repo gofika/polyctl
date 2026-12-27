@@ -448,6 +448,9 @@ func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string, gb float64)
 type sqlFlagChange struct {
 	name string
 	to   *sqladmin.DatabaseFlags
+	// said is what the brackets of a value copied from the list of a read
+	// replica say that its primary has; nil for a value without them.
+	said *string
 }
 
 func sqlFlagSetCmd(rt *app.Runtime) *cobra.Command {
@@ -533,7 +536,11 @@ takes flags off with the same request, and so with one restart at most.`,
 				if slices.ContainsFunc(changes, func(c sqlFlagChange) bool { return c.name == f.Name }) {
 					return app.UsageErrf("<name>=<value>: the flag %s is given twice", f.Name)
 				}
-				changes = append(changes, sqlFlagChange{name: f.Name, to: f})
+				c := sqlFlagChange{name: f.Name, to: f}
+				if said, ok := sqlPrimarySaid(value); ok {
+					c.said = &said
+				}
+				changes = append(changes, c)
 			}
 			off, err := l.flagsOff(defs, "--remove", remove)
 			if err != nil {
@@ -813,6 +820,13 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 		if err != nil {
 			return plainUsage(err)
 		}
+		// What the brackets of a pasted value say of the primary is held
+		// against what it has, as it is for an argument.
+		if said, ok := sqlPrimarySaid(typed(s)); ok && primary != "" {
+			if err := l.saidOfPrimary(defs, "--value", to, said, primary, strconv.FormatInt(floor, 10), known); err != nil {
+				return plainUsage(err)
+			}
+		}
 		// The value there is changes nothing, whatever it is.
 		if isSet && sameFlag(defs, now, to) {
 			return nil
@@ -862,6 +876,44 @@ func (l *locatedSQL) primaryOf(ctx context.Context, rt *app.Runtime, changes []s
 	}
 	primary, theirs, _ = l.primaryFlags(ctx, rt)
 	return primary, theirs
+}
+
+// saidOfPrimary refuses a value whose brackets say that the primary has
+// another value of the flag than it has now: has when set is true, its
+// default otherwise. The list the value is from is out of date then, and
+// what the replica gets from its primary is no longer what was read there.
+// arg names the input in the message.
+func (l *locatedSQL) saidOfPrimary(defs *sqlFlagDefs, arg string, to *sqladmin.DatabaseFlags, said, primary, has string, set bool) error {
+	if !set && strings.EqualFold(said, sqlDefault) {
+		return nil
+	}
+	if was, err := defs.setting("", to.Name, said, true, 0); set && err == nil && was.Value == has {
+		return nil
+	}
+	now := "its default of " + to.Name
+	if set {
+		now = to.Name + "=" + defs.words(to.Name, has)
+	}
+	return app.UsageErrf("%s: %s=%s (its primary has %s): %s, the primary of the read replica %s, has %s now, not the %s the brackets say: the value is from a list that is out of date; give it alone, %s, when it is still the one meant", arg, to.Name, to.Value, said, primary, l.name(), now, said, to.Value)
+}
+
+// checkSaid holds what the brackets of the values of changes say of the
+// primary against theirs, the flags set on it. A primary that could not be
+// read, "", leaves them unchecked.
+func (l *locatedSQL) checkSaid(defs *sqlFlagDefs, changes []sqlFlagChange, primary string, theirs map[string]string) error {
+	if primary == "" {
+		return nil
+	}
+	for _, c := range changes {
+		if c.said == nil || c.to == nil {
+			continue
+		}
+		has, set := theirs[c.name]
+		if err := l.saidOfPrimary(defs, "<name>=<value>", c.to, *c.said, primary, has, set); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkReplicaFlags refuses a value of a flag of a read replica of PostgreSQL
@@ -946,6 +998,11 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	// A read replica of PostgreSQL gets some flags from its primary: what
 	// that has is beside a value of the replica that is lower or not set.
 	primary, theirs := l.primaryOf(ctx, rt, changes)
+	// A value pasted from a list that is out of date changes nothing, in a
+	// preview either: what its brackets say of the primary is not so.
+	if err := l.checkSaid(defs, changes, primary, theirs); err != nil {
+		return err
+	}
 	memory, _ := sqlTierOf(v.Tier)
 	for _, c := range changes {
 		res := l.resource() + "/flag/" + c.name
