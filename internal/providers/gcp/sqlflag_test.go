@@ -1666,15 +1666,18 @@ func TestSQLFlagReplicaKeeps(t *testing.T) {
 		t.Errorf("with a value on the primary = %v", err)
 	}
 	// Taken off the primary, the flag stays as it is on the replica that
-	// has a value of its own: a note names it and what to do first, and the
-	// report has its name. The replica without one, and the one that cannot
-	// be read, are not named; nor is any for a flag replicas do not keep.
+	// has a value of its own, and can be changed there no more: a note
+	// names it and what to do first, and the report has its name, as one
+	// that keeps its value and as one that is locked. The replica without
+	// one, and the one that cannot be read, are not named; nor is any for a
+	// flag replicas do not keep.
 	if err := h.runDry("sql", "flag", "remove", "db-2", "max_parallel_workers", "max_connections"); err != nil {
 		t.Fatal(err)
 	}
 	const note = "note: its read replica db-2-replica has max_parallel_workers=9 of its own, and Cloud SQL leaves that as it is while db-2 has no value of the flag: to change it, do that before this change, " +
 		"with `polyctl gcp sql flag set db-2-replica max_parallel_workers=<value>` or `polyctl gcp sql flag remove db-2-replica max_parallel_workers`\n"
-	if c := h.report().Changes; c[0].Attrs["replicas_own_value"] != "db-2-replica" || c[1].Attrs["replicas_own_value"] != "" || strings.Count(h.stderr.String(), "of its own") != 1 || !strings.Contains(h.stderr.String(), note) {
+	if c := h.report().Changes; c[0].Attrs["replicas_own_value"] != "db-2-replica" || c[1].Attrs["replicas_own_value"] != "" ||
+		c[0].Attrs["replicas_locked"] != "db-2-replica" || c[1].Attrs["replicas_locked"] != "" || strings.Count(h.stderr.String(), "of its own") != 1 || !strings.Contains(h.stderr.String(), note) {
 		t.Errorf("taken off the primary = %+v\n%s", c, h.stderr.String())
 	}
 	// A replica that has not set such a flag itself follows its primary
@@ -1703,7 +1706,7 @@ func TestSQLFlagReplicaKeeps(t *testing.T) {
 	if err := h.runDry("sql", "flag", "set", "db-2", "max_parallel_workers=4"); err != nil || strings.Contains(h.stderr.String(), "of its own, and") {
 		t.Errorf("another value on the primary = %v\n%s", err, h.stderr.String())
 	}
-	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "db-2-replica" || a["replicas_follow"] != "db-2-other" || a["replicas_unread"] != "db-2-gone" ||
+	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "db-2-replica" || a["replicas_follow"] != "db-2-other" || a["replicas_unread"] != "db-2-gone" || a["replicas_locked"] != "" ||
 		!strings.Contains(h.stderr.String(), "note: its read replica db-2-other gets max_parallel_workers=4 from it too: its own is lower or not set\n") ||
 		!strings.Contains(h.stderr.String(), "note: its read replica db-2-replica keeps max_parallel_workers=9 of its own, which is not lower\n") ||
 		!strings.Contains(h.stderr.String(), "note: its read replica db-2-gone could not be read: a read replica takes max_parallel_workers over from its primary when its own value is lower or not set\n") {
@@ -1722,7 +1725,7 @@ func TestSQLFlagReplicaKeeps(t *testing.T) {
 	if err := h.runDry("sql", "flag", "remove", "db-2", "max_connections"); err != nil {
 		t.Fatal(err)
 	}
-	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "db-2-other" || a["replicas_follow"] != "db-2-replica" ||
+	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "db-2-other" || a["replicas_follow"] != "db-2-replica" || a["replicas_locked"] != "" ||
 		!strings.Contains(h.stderr.String(), "note: its read replica db-2-other keeps max_connections=700 of its own, unless the default db-2 has then is higher, which the replica takes over\n") {
 		t.Errorf("a value of its own of max_connections = %v\n%s", a, h.stderr.String())
 	}
