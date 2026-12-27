@@ -878,6 +878,32 @@ func (l *locatedSQL) primaryOf(ctx context.Context, rt *app.Runtime, changes []s
 	return primary, theirs
 }
 
+// sqlInEffect is the value a read replica has of a flag it gets from its
+// primary, which has their: the higher of that and own, the value of the
+// replica, nil when it has none. It is "" when one of them is no number.
+func sqlInEffect(own *string, their string) string {
+	t, err := strconv.ParseInt(their, 10, 64)
+	if err != nil {
+		return ""
+	}
+	if own == nil {
+		return their
+	}
+	o, err := strconv.ParseInt(*own, 10, 64)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatInt(max(o, t), 10)
+}
+
+// sqlValueOf is the value a flag is to get, nil for one that is taken off.
+func sqlValueOf(to *sqladmin.DatabaseFlags) *string {
+	if to == nil {
+		return nil
+	}
+	return &to.Value
+}
+
 // saidOfPrimary refuses a value whose brackets say that the primary has
 // another value of the flag than it has now: has when set is true, its
 // default otherwise. The list the value is from is out of date then, and
@@ -995,6 +1021,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	// same are the flags that have the value already: the report says so
 	// of the value that was shown.
 	var same []string
+	// stay are the notes of the flags of a read replica whose value in
+	// effect is that of its primary before the change and after it.
+	var stay []string
 	// A read replica of PostgreSQL gets some flags from its primary: what
 	// that has is beside a value of the replica that is lower or not set.
 	primary, theirs := l.primaryOf(ctx, rt, changes)
@@ -1118,6 +1147,18 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if restarts {
 			restarting = append(restarting, c.name)
 			desc += "; restarts the instance"
+		}
+		// A read replica has the higher of its own value and that of its
+		// primary. A change of its own value that leaves that as it is
+		// changes what is set and nothing the database does, which the
+		// values on the two sides of the arrow do not tell.
+		if has && sqlInEffect(own, their) == sqlInEffect(sqlValueOf(c.to), their) {
+			attrs["in_effect_unchanged"] = "true"
+			note := fmt.Sprintf("this leaves what %s has of %s as it is: the %s of its primary %s, before the change and after it; what changes is the value set on %s itself", name, c.name, their, primary, name)
+			if restarts {
+				note += ", and the restart is for that alone"
+			}
+			stay = append(stay, note)
 		}
 		if engine == sqlMySQL && slices.Contains(sqlSessionFlags, c.name) {
 			sessions = append(sessions, c.name)
@@ -1282,6 +1323,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		rt.Infof("note: the value %s has now is a secret, which polyctl does not show: no command here sets it again after this change, so keep it where you can find it again", name)
 	}
 	for _, note := range gone {
+		rt.Infof("note: %s", note)
+	}
+	for _, note := range stay {
 		rt.Infof("note: %s", note)
 	}
 	for _, name := range byDefault {

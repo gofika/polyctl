@@ -555,6 +555,18 @@ func TestSQLFlagReplica(t *testing.T) {
 			strings.Contains(got[1].Detail, "primary") || got[1].Attrs["primary_value"] != "" || got[1].Attrs["primary"] != "" {
 			t.Errorf("as its primary = %+v, want %q", got, c.want)
 		}
+		// From 300 or from nothing the replica has the 500 of its primary
+		// before and after, and restarts for the value that is set alone:
+		// a note says so, and the report. From 600 it has 100 less.
+		const stays = "note: this leaves what db-2-replica has of max_connections as it is: the 500 of its primary db-2, before the change and after it; what changes is the value set on db-2-replica itself, and the restart is for that alone\n"
+		same := !strings.HasPrefix(c.want, "600")
+		if got := h.report().Changes; (got[0].Attrs["in_effect_unchanged"] == "true") != same || got[1].Attrs["in_effect_unchanged"] != "" || strings.Contains(h.stderr.String(), stays) != same {
+			t.Errorf("%s: in effect: %+v\n%s", c.want, got[0].Attrs, h.stderr.String())
+		}
+	}
+	// A value above that of the primary is one the replica has itself.
+	if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=700"); err != nil || h.report().Changes[0].Attrs["in_effect_unchanged"] != "" || strings.Contains(h.stderr.String(), "this leaves what") {
+		t.Errorf("above the primary = %v, %+v\n%s", err, h.report().Changes[0].Attrs, h.stderr.String())
 	}
 	for _, spec := range []string{"max_connections=500", "max_parallel_workers=16", "idle_in_transaction_session_timeout=5m"} {
 		if err := set(spec); err != nil {
@@ -616,8 +628,11 @@ func TestSQLFlagReplica(t *testing.T) {
 	// A value below that of the primary cannot be set again: that is said
 	// before the change is made, and a script reads it from the report.
 	// Taken off, the flag is the value of the primary, as it was.
+	// What the replica has is the 500 before and after: the restart is paid
+	// for the value that is set, which the note says and the report has.
+	const stays = "note: this leaves what db-2-replica has of max_connections as it is: the 500 of its primary db-2, before the change and after it; what changes is the value set on db-2-replica itself, and the restart is for that alone"
 	const lost = "note: max_connections=450 cannot be set on db-2-replica again after this change while its primary db-2 has 500: Cloud SQL takes a value on a read replica that is that of its primary or higher"
-	if out := h.stderr.String(); strings.Contains(out, "to go back") || !strings.Contains(out, lost+"\nupdated 1 ") ||
+	if out := h.stderr.String(); strings.Contains(out, "to go back") || !strings.Contains(out, lost+"\n"+stays+"\nupdated 1 ") ||
 		!strings.Contains(out, "\nnote: max_connections of db-2-replica is the 500 of its primary db-2, as before this change: there is nothing to take back\n") {
 		t.Errorf("stderr: %s", out)
 	}
