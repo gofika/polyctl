@@ -515,7 +515,10 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// most memory among the replica and its primaries: neither goes by the
 	// memory the replica gets.
 	var fromPrimary, primaryNotes []string
+	var primaryRead string
+	var theirsRead map[string]string
 	if primary, theirs, ok := l.primaryFlags(ctx, rt); ok && (to.gb != from.gb || to.gb == 0) {
+		primaryRead, theirsRead = primary, theirs
 		own := sqlFlagsSet(l.inst)
 		for _, f := range sqlMemoryFlags {
 			if !slices.Contains(sqlReplicaFlags, f) {
@@ -582,6 +585,11 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		// of the values that were shown.
 		if name := l.flagMoved(in, sqlMemoryFlags); name != "" {
 			return platform.Change{}, l.meanwhile("got another value of the database flag "+name, flagNow(v.DatabaseVersion, name, sqlFlagsSet(in)))
+		}
+		// So was what a read replica has from its primary: that one is
+		// read again too.
+		if err := l.primaryUnmoved(ctx, primaryRead, theirsRead, sqlMemoryFlags); err != nil {
+			return platform.Change{}, err
 		}
 		ch, err := l.c.patchSQLInstance(ctx, name, settings, wait, timeout)
 		return withAttrs(ch, attrs), l.startFirst(err)

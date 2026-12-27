@@ -1159,6 +1159,20 @@ func (l *locatedSQL) primaryMoved(ctx context.Context, primary string, theirs ma
 	return flagDiffers(theirs, now, names), now, nil
 }
 
+// primaryUnmoved reads the primary of this read replica again, as
+// primaryMoved does, before something is sent that was held against its
+// flags: an error says which flag the primary has another value of by now,
+// and what that is.
+func (l *locatedSQL) primaryUnmoved(ctx context.Context, primary string, theirs map[string]string, names []string) error {
+	switch name, now, err := l.primaryMoved(ctx, primary, theirs, names); {
+	case err != nil:
+		return err
+	case name != "":
+		return fmt.Errorf("%s, the primary of the read replica %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", primary, l.name(), name, flagNow(l.inst.DatabaseVersion, name, now))
+	}
+	return nil
+}
+
 // sqlKept is a read replica with the value it has of a flag.
 type sqlKept struct{ replica, value string }
 
