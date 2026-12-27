@@ -114,24 +114,9 @@ func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]str
 	v.Unit = sqlFlagUnit(defs.version, name).word
 	v.AllowedValues = f.AllowedStringValues
 	// What the table has in TAKES for the memory of this instance.
-	if lo, hi, about, ok := sqlMemoryBounds(defs.version, name, gb); sqlTooSmall("", name, gb, "") != nil {
-		v.MemoryTooSmall = true
-	} else if ok {
-		// As the table has it: an amount that is more than the flag
-		// takes at all bounds nothing, and is left out.
-		v.MemoryMinimum, v.MemoryAbout = &lo, about
-		if defs.holds(name, hi) {
-			v.MemoryMaximum = &hi
-		} else if lo == 0 {
-			v.MemoryMinimum, v.MemoryAbout = nil, false
-		}
-		if below, above, ok := sqlMemoryWarned(defs.version, name, gb); ok {
-			v.MemoryWarnedBelow, v.MemoryWarnedAbove = &below, &above
-		}
-		if below, ok := sqlMemoryBelow(defs.version, name, gb); ok && defs.holds(name, below) {
-			v.MemoryBelow = &below
-		}
-	}
+	r := defs.memoryRange(name, gb)
+	v.MemoryMinimum, v.MemoryMaximum, v.MemoryAbout = r.Minimum, r.Maximum, r.About
+	v.MemoryWarnedBelow, v.MemoryWarnedAbove, v.MemoryBelow, v.MemoryTooSmall = r.WarnedBelow, r.WarnedAbove, r.Below, r.TooSmall
 	return v
 }
 
@@ -1104,6 +1089,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			// A value the instance has is held against its memory as one it
 			// is to get: the warning is the unchanged, and nothing is refused.
 			if isSet {
+				defs.memoryRange(c.name, memory.gb).attrs(unchanged)
 				if a, held := sqlMemoryAskOf(defs.version, c.name, value, memory.gb); held {
 					if doubt := a.doubt(""); doubt != "" {
 						doubts = append(doubts, doubt+"; "+name+" has that value already")
@@ -1135,6 +1121,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			if ok && a.under() {
 				attrs["under_memory"] = "true"
 			}
+			// What the value is held against, as the list has it: a
+			// script that reads over_memory reads from where on.
+			defs.memoryRange(c.name, memory.gb).attrs(attrs)
 		}
 		differ = append(differ, c)
 		desc := from + " -> " + to

@@ -1056,8 +1056,15 @@ func TestSQLFlagListMemoryJSON(t *testing.T) {
 		t.Errorf("shared_buffers with 64GB = %+v", v)
 	}
 	h.sqlOf("db-2").Settings.Tier = "db-custom-4-15360"
-	if v := row("db-2", "work_mem"); v.MemoryMinimum != nil || v.MemoryMaximum != nil || v.MemoryBelow != nil || v.MemoryAbout || strings.Contains(h.stdout.String(), "memory_") {
+	// A flag that holds memory without a share of it is warned of from all
+	// of the memory on: the last value below that, 15GB less 1KB.
+	if v := row("db-2", "work_mem"); v.MemoryMinimum != nil || v.MemoryMaximum != nil || v.MemoryBelow != nil || v.MemoryAbout || v.MemoryWarnedBelow != nil ||
+		v.MemoryWarnedAbove == nil || *v.MemoryWarnedAbove != 15*1024*1024-1 {
 		t.Errorf("work_mem = %+v", v)
+	}
+	// One that holds none has nothing of it.
+	if v := row("db-2", "max_connections"); strings.Contains(h.stdout.String(), "memory_") {
+		t.Errorf("max_connections = %+v", v)
 	}
 	h.sqlOf("db-1").Settings.Tier = "db-g1-small"
 	if v := row("db-1", "innodb_buffer_pool_size"); !v.MemoryTooSmall || v.MemoryMinimum != nil || v.MemoryBelow != nil || !strings.Contains(h.stdout.String(), `"memory_too_small": true`) {
@@ -1100,8 +1107,14 @@ func TestSQLFlagMemoryOfValuesThereAre(t *testing.T) {
 		t.Errorf("below = %v, %v\n%s", err, h.report().Changes, h.stderr.String())
 	}
 	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "innodb_buffer_pool_size", Value: "3221225472"}}
-	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=3GB"); err != nil || len(h.report().Changes[0].Attrs) != 3 || strings.Contains(h.stderr.String(), "warning") {
+	if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=3GB"); err != nil || strings.Contains(h.stderr.String(), "warning") {
 		t.Errorf("within = %v, %v\n%s", err, h.report().Changes, h.stderr.String())
+	}
+	// The row has what the value is held against, as the list has it, and
+	// neither over_memory nor under_memory.
+	if a := h.report().Changes[0].Attrs; a["over_memory"] != "" || a["under_memory"] != "" || a["memory_about"] != "true" || a["memory_minimum"] != "1610612736" || a["memory_maximum"] != "4187593113" ||
+		a["memory_warned_below"] != "1369020815" || a["memory_warned_above"] != "4429185034" || a["memory_below"] != "8053063680" || len(a) != 9 {
+		t.Errorf("within: attrs %v", a)
 	}
 	if err := h.run("sql", "flag", "list", "db-1"); err != nil || strings.Contains(h.stderr.String(), "warning") || strings.Contains(h.stdout.String(), "over_memory") {
 		t.Errorf("list within = %v\n%s", err, h.stderr.String())
@@ -2380,5 +2393,87 @@ func TestSQLFlagReplicaSaid(t *testing.T) {
 	}
 	if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=900 (its primary has 700)"); err != nil {
 		t.Errorf("unread primary = %v", err)
+	}
+}
+
+// The row of a change has what the value of a flag that holds memory is
+// held against, under the names the list has: over_memory and under_memory
+// are true on the far side of those numbers and on no other.
+func TestSQLFlagSetMemoryRange(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	attrs := func(inst, spec string) (map[string]string, string) {
+		t.Helper()
+		if err := h.runDry("sql", "flag", "set", inst, spec); err != nil {
+			t.Fatalf("%s: %v", spec, err)
+		}
+		return h.report().Changes[0].Attrs, h.stderr.String()
+	}
+	list := func(inst, name string) sqlFlagView {
+		t.Helper()
+		var rows []sqlFlagView
+		if err := h.run("sql", "flag", "list", inst, name); err != nil {
+			t.Fatal(err)
+		}
+		h.jsonOut(&rows)
+		for _, v := range rows {
+			if v.Name == name {
+				return v
+			}
+		}
+		t.Fatalf("no %s in the list of %s", name, inst)
+		return sqlFlagView{}
+	}
+	num := func(n *int64) string {
+		if n == nil {
+			return ""
+		}
+		return strconv.FormatInt(*n, 10)
+	}
+	for _, c := range []struct{ inst, name string }{
+		{"db-1", "innodb_buffer_pool_size"}, {"db-2", "shared_buffers"}, {"db-2", "effective_cache_size"}, {"db-2", "wal_buffers"},
+		{"db-2", "work_mem"}, {"db-1", "query_prealloc_size"},
+	} {
+		v := list(c.inst, c.name)
+		// The last value that is not warned of, and the first.
+		last, first := v.MemoryWarnedAbove, v.MemoryWarnedBelow
+		if last == nil {
+			last = v.MemoryMaximum
+		}
+		if first == nil {
+			first = v.MemoryMinimum
+		}
+		if last == nil {
+			t.Errorf("%s: the list has no last value: %+v", c.name, v)
+			continue
+		}
+		a, out := attrs(c.inst, c.name+"="+num(last))
+		for key, want := range map[string]string{"memory_minimum": num(v.MemoryMinimum), "memory_maximum": num(v.MemoryMaximum), "memory_warned_below": num(v.MemoryWarnedBelow),
+			"memory_warned_above": num(v.MemoryWarnedAbove), "memory_below": num(v.MemoryBelow)} {
+			if a[key] != want {
+				t.Errorf("%s: %s = %q, the list has %q", c.name, key, a[key], want)
+			}
+		}
+		if a["over_memory"] != "" || strings.Contains(out, "warning: "+c.name) {
+			t.Errorf("%s=%s, the last one: attrs %v\n%s", c.name, num(last), a, out)
+		}
+		// One more is warned of, where Cloud SQL takes it at all.
+		if next := *last + 1; v.MemoryBelow == nil || next < *v.MemoryBelow {
+			if a, out := attrs(c.inst, c.name+"="+strconv.FormatInt(next, 10)); a["over_memory"] != "true" || !strings.Contains(out, "warning: "+c.name) {
+				t.Errorf("%s=%d, one more: attrs %v\n%s", c.name, next, a, out)
+			}
+		}
+		if first == nil || *first == 0 {
+			continue
+		}
+		if a, out := attrs(c.inst, c.name+"="+num(first)); a["under_memory"] != "" || strings.Contains(out, "warning: "+c.name) {
+			t.Errorf("%s=%s, the first one: attrs %v\n%s", c.name, num(first), a, out)
+		}
+		if a, out := attrs(c.inst, c.name+"="+strconv.FormatInt(*first-1, 10)); a["under_memory"] != "true" || !strings.Contains(out, "warning: "+c.name) {
+			t.Errorf("%s=%d, one less: attrs %v\n%s", c.name, *first-1, a, out)
+		}
+	}
+	// A flag that holds no memory has none of it in its row.
+	if a, _ := attrs("db-2", "max_connections=300"); a["memory_warned_above"] != "" || a["memory_below"] != "" {
+		t.Errorf("max_connections: attrs %v", a)
 	}
 }

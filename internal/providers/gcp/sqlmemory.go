@@ -510,6 +510,96 @@ func (d *sqlFlagDefs) memoryTakes(name string, gb float64) string {
 	return strings.Join(parts, "; ")
 }
 
+// sqlMemoryHeld is what a list and a report have of a flag that is held
+// against the memory of an instance, as numbers of the unit of the flag.
+type sqlMemoryHeld struct {
+	// Minimum and Maximum are what Google documents for a flag that is
+	// allowed a share of the memory, and About says that it gives the two
+	// as about: a value is then warned of further out, below WarnedBelow
+	// and above WarnedAbove. A flag without a share has WarnedAbove alone,
+	// the last value that is less than the whole memory.
+	Minimum, Maximum         *int64
+	About                    bool
+	WarnedBelow, WarnedAbove *int64
+	// Below is what Cloud SQL takes less than of a flag with a share: all
+	// of the memory.
+	Below *int64
+	// TooSmall says that Cloud SQL does not take the flag with as little
+	// memory.
+	TooSmall bool
+}
+
+// memoryRange is the range of the flag called name on an instance with gb
+// of memory, as the table has it in TAKES: an amount that is more than the
+// flag takes at all bounds nothing, and is left out. It is empty for a
+// flag that holds no memory.
+func (d *sqlFlagDefs) memoryRange(name string, gb float64) (r sqlMemoryHeld) {
+	lo, hi, about, shared := sqlMemoryBounds(d.version, name, gb)
+	switch {
+	case sqlTooSmall("", name, gb, "") != nil:
+		r.TooSmall = true
+	case shared:
+		r.Minimum, r.About = &lo, about
+		if d.holds(name, hi) {
+			r.Maximum = &hi
+		} else if lo == 0 {
+			r.Minimum, r.About = nil, false
+		}
+		if below, above, ok := sqlMemoryWarned(d.version, name, gb); ok {
+			r.WarnedBelow, r.WarnedAbove = &below, &above
+		}
+		if below, ok := sqlMemoryBelow(d.version, name, gb); ok && d.holds(name, below) {
+			r.Below = &below
+		}
+	default:
+		if last, ok := sqlMemoryLast(d.version, name, gb); ok && d.holds(name, last) {
+			r.WarnedAbove = &last
+		}
+	}
+	return r
+}
+
+// attrs writes the range into the attrs of a row of a report, under the
+// names the list has: numbers as text, as from and to are.
+func (r sqlMemoryHeld) attrs(into map[string]string) {
+	for key, n := range map[string]*int64{"memory_minimum": r.Minimum, "memory_maximum": r.Maximum, "memory_warned_below": r.WarnedBelow, "memory_warned_above": r.WarnedAbove, "memory_below": r.Below} {
+		if n != nil {
+			into[key] = strconv.FormatInt(*n, 10)
+		}
+	}
+	if r.About {
+		into["memory_about"] = "true"
+	}
+	if r.TooSmall {
+		into["memory_too_small"] = "true"
+	}
+}
+
+// sqlMemoryLast is the last value of a flag that holds memory without a
+// share of it that is not warned of on an instance with gb of memory: the
+// last one that is less than all of it, as a number of the unit of the
+// flag. ok is false for another flag, and for a memory polyctl does not
+// know.
+func sqlMemoryLast(version, name string, gb float64) (n int64, ok bool) {
+	unit := sqlFlagUnit(version, name)
+	if _, _, _, shared := sqlMemoryShare(name, gb); shared || unit.size == 0 || gb <= 0 || !slices.Contains(sqlMemoryFlags, name) {
+		return 0, false
+	}
+	// As over has it, whatever the arithmetic of the division rounds to.
+	over := func(n int64) bool {
+		a, held := sqlMemoryAskOf(version, name, strconv.FormatInt(n, 10), gb)
+		return held && a.over()
+	}
+	n = int64(math.Ceil(gb*(1<<30)/float64(unit.size))) - 1
+	for i := 0; i < 4 && n > 0 && over(n); i++ {
+		n--
+	}
+	for i := 0; i < 4 && !over(n+1); i++ {
+		n++
+	}
+	return n, n >= 0 && !over(n) && over(n+1)
+}
+
 // holds reports whether n of its unit is no more than the flag called name
 // takes at all: true for a flag without a most.
 func (d *sqlFlagDefs) holds(name string, n int64) bool {
