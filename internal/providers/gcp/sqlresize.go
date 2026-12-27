@@ -488,13 +488,14 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		// The flags that go with the memory are held against the size the
 		// instance has, as against one it is to get.
 		same := map[string]string{"from": tier, "to": tier}
-		asks := sqlMemoryAsks(v.DatabaseVersion, l.memoryFlags(), from.gb)
+		set := l.memoryFlags()
+		asks := sqlMemoryAsks(v.DatabaseVersion, set, from.gb)
 		for _, a := range asks {
 			if doubt := a.doubt(""); doubt != "" {
 				rt.Infof("warning: %s; %s has that size already", doubt, name)
 			}
 		}
-		sqlMemoryAttrs(same, v.DatabaseVersion, asks, from.gb)
+		sqlMemoryAttrs(same, v.DatabaseVersion, set, asks, from.gb)
 		plan.Add(platform.Step{Resource: res, Action: platform.Unchanged, ID: name, Desc: from.String(), Attrs: same})
 		return rt.Ensure(ctx, event, l.target(), &plan)
 	}
@@ -539,7 +540,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	if len(kept) > 0 {
 		attrs["flags_kept"] = strings.Join(kept, ",")
 	}
-	sqlMemoryAttrs(attrs, v.DatabaseVersion, asks, to.gb)
+	sqlMemoryAttrs(attrs, v.DatabaseVersion, set, asks, to.gb)
 	// A read replica of PostgreSQL gets max_connections from its primary
 	// when its own is lower or not set, and the default of it goes by the
 	// most memory among the replica and its primaries: neither goes by the
