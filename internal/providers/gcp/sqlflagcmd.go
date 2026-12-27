@@ -52,6 +52,9 @@ type sqlFlagView struct {
 	// which Cloud SQL does not tell.
 	PrimaryFirst   bool `json:"primary_first,omitempty" yaml:"primary_first,omitempty"`
 	PrimaryDefault bool `json:"primary_default,omitempty" yaml:"primary_default,omitempty"`
+	// Primary is the name of that primary, for a flag that has one of the
+	// four above.
+	Primary string `json:"primary,omitempty" yaml:"primary,omitempty"`
 	// Minimum and Maximum bound an INTEGER.
 	Minimum *int64 `json:"minimum,omitempty" yaml:"minimum,omitempty"`
 	Maximum *int64 `json:"maximum,omitempty" yaml:"maximum,omitempty"`
@@ -262,16 +265,16 @@ func primaryValues(rows []sqlFlagView, primary string, theirs map[string]string)
 		value, set, gets := primaryValue(v.Name, v.Value, theirs)
 		switch {
 		case set:
-			rows[i].PrimaryValue, rows[i].FromPrimary = &value, gets
+			rows[i].PrimaryValue, rows[i].FromPrimary, rows[i].Primary = &value, gets, primary
 			if gets {
 				over = append(over, v.Name+"="+value)
 			}
 		case primary == "" || !slices.Contains(sqlReplicaFlags, v.Name):
 		case slices.Contains(sqlParallelFlags, v.Name):
-			rows[i].PrimaryFirst = true
+			rows[i].PrimaryFirst, rows[i].Primary = true, primary
 			first = append(first, v.Name)
 		default:
-			rows[i].PrimaryDefault = true
+			rows[i].PrimaryDefault, rows[i].Primary = true, primary
 		}
 	}
 	return over, first
@@ -918,7 +921,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		}
 		their, has, _ := primaryValue(c.name, own, theirs)
 		if has {
-			attrs["primary_value"] = their
+			attrs["primary_value"], attrs["primary"] = their, primary
 		}
 		if v.Stopped {
 			attrs["stopped"] = "true"
@@ -942,7 +945,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 				same = map[string]string{}
 			}
 			if has {
-				same["primary_value"] = their
+				same["primary_value"], same["primary"] = their, primary
 			}
 			if secret && same != nil {
 				same["secret"] = "true"
@@ -1012,7 +1015,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 			allAttrs[i]["reconnect"] = "true"
 		}
 		if slices.Contains(byDefault, c.name) {
-			allAttrs[i]["primary_default"] = "true"
+			allAttrs[i]["primary_default"], allAttrs[i]["primary"] = "true", primary
 		}
 	}
 	// The read replicas of PostgreSQL follow the primary in some flags:

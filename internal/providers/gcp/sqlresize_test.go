@@ -774,14 +774,14 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 		return h.report().Changes[0].Attrs, h.stderr.String()
 	}
 	const byDefault = "note: max_connections is set neither on db-2-replica nor on its primary db-2, and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone\n"
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "max_connections" || !strings.Contains(out, byDefault) {
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "max_connections" || a["primary"] != "db-2" || !strings.Contains(out, byDefault) {
 		t.Errorf("neither has it set: attrs %v\n%s", a, out)
 	}
 	// The primary has it set: the replica gets that, with a lower value of
 	// its own too.
 	const gets = "note: db-2-replica gets max_connections=600 from its primary db-2, and keeps that with the new memory\n"
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "600"}, {Name: "work_mem", Value: "4096"}}
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "max_connections=600" || !strings.Contains(out, gets) || a["flags_kept"] != "" {
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "max_connections=600" || a["primary"] != "db-2" || !strings.Contains(out, gets) || a["flags_kept"] != "" {
 		t.Errorf("the primary has it set: attrs %v\n%s", a, out)
 	}
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "450"}}
@@ -790,7 +790,7 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 	}
 	// A value of its own that is not lower is the one it has.
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "700"}}
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || strings.Contains(out, "from its primary") || a["flags_kept"] != "max_connections" {
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || a["primary"] != "" || strings.Contains(out, "from its primary") || a["flags_kept"] != "max_connections" {
 		t.Errorf("a value of its own: attrs %v\n%s", a, out)
 	}
 	// With the same memory nothing is said, nor is it of a primary.

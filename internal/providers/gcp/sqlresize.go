@@ -547,7 +547,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		}
 	}
 	if len(fromPrimary) > 0 {
-		attrs["flags_from_primary"] = strings.Join(fromPrimary, ",")
+		attrs["flags_from_primary"], attrs["primary"] = strings.Join(fromPrimary, ","), primaryRead
 	}
 	// The read replicas of PostgreSQL take max_connections over, and that
 	// follows the memory when it is not set: with the same memory it stays.

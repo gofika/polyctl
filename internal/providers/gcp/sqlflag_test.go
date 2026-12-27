@@ -445,7 +445,7 @@ func TestSQLFlagReplica(t *testing.T) {
 		t.Errorf("default on the primary = %v\n%s", err, h.stderr.String())
 	}
 	// The report has what the note says: the least is not known here.
-	if a := h.report().Changes[0].Attrs; a["primary_default"] != "true" || a["primary_value"] != "" {
+	if a := h.report().Changes[0].Attrs; a["primary_default"] != "true" || a["primary_value"] != "" || a["primary"] != "db-2" {
 		t.Errorf("default on the primary: attrs %v", a)
 	}
 	sent := len(h.sqlSent())
@@ -479,7 +479,8 @@ func TestSQLFlagReplica(t *testing.T) {
 		if err := h.runDry("sql", "flag", "set", "db-2-replica", "max_connections=500", "idle_in_transaction_session_timeout=5m"); err != nil {
 			t.Fatal(err)
 		}
-		if got := h.report().Changes; got[0].Detail != c.want || got[0].Attrs["primary_value"] != "500" || strings.Contains(got[1].Detail, "primary") || got[1].Attrs["primary_value"] != "" {
+		if got := h.report().Changes; got[0].Detail != c.want || got[0].Attrs["primary_value"] != "500" || got[0].Attrs["primary"] != "db-2" ||
+			strings.Contains(got[1].Detail, "primary") || got[1].Attrs["primary_value"] != "" || got[1].Attrs["primary"] != "" {
 			t.Errorf("as its primary = %+v, want %q", got, c.want)
 		}
 	}
@@ -529,7 +530,7 @@ func TestSQLFlagReplica(t *testing.T) {
 		!strings.Contains(l, "log_statement  ddl\n") {
 		t.Errorf("flags offered: %s", l)
 	}
-	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.Unchanged || c[0].Detail != "450 (its primary has 500)" || c[0].Attrs["primary_value"] != "500" {
+	if c := h.report().Changes; len(c) != 1 || c[0].Action != platform.Unchanged || c[0].Detail != "450 (its primary has 500)" || c[0].Attrs["primary_value"] != "500" || c[0].Attrs["primary"] != "db-2" {
 		t.Errorf("the value there is = %+v", c)
 	}
 	p = h.interactive([]string{"max_connections"})
@@ -608,7 +609,7 @@ func TestSQLFlagListReplica(t *testing.T) {
 	const note = "note: db-2, the primary of this read replica, has "
 	// Not set on the replica: it has the 500 of its primary.
 	got := list("db-2-replica", "max_")
-	if len(got) != 2 || got[0].Name != "max_connections" || got[0].Value != nil || got[0].PrimaryValue == nil || *got[0].PrimaryValue != "500" ||
+	if len(got) != 2 || got[0].Name != "max_connections" || got[0].Value != nil || got[0].PrimaryValue == nil || *got[0].PrimaryValue != "500" || got[0].Primary != "db-2" ||
 		*got[1].Value != "16" || *got[1].PrimaryValue != "8" {
 		t.Errorf("replica = %+v", got)
 	}
@@ -662,7 +663,7 @@ func TestSQLFlagListReplica(t *testing.T) {
 	}
 	had := h.sqlOf("db-2").Settings.DatabaseFlags
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "ddl"}}
-	if got = list("db-2-replica", "max_"); len(got) != 2 || !got[0].PrimaryDefault || got[0].PrimaryFirst || !got[1].PrimaryFirst || got[1].PrimaryDefault ||
+	if got = list("db-2-replica", "max_"); len(got) != 2 || !got[0].PrimaryDefault || got[0].PrimaryFirst || !got[1].PrimaryFirst || got[1].PrimaryDefault || got[0].Primary != "db-2" || got[1].Primary != "db-2" ||
 		!strings.Contains(h.stdout.String(), `"primary_default": true`) || !strings.Contains(h.stdout.String(), `"primary_first": true`) ||
 		!strings.Contains(h.stderr.String(), "note: Cloud SQL leaves max_parallel_workers of this read replica as it is until db-2, its primary, has a value of it: `polyctl gcp sql flag set db-2 <name>=<value>` sets one there") {
 		t.Errorf("without a value of the primary = %+v\n%s", got, h.stderr.String())
