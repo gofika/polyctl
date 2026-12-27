@@ -307,7 +307,7 @@ func TestSQLInstanceCreateAsks(t *testing.T) {
 func TestSQLInstanceCreateFlagsUnchecked(t *testing.T) {
 	h, pw := createHarness(t, app.Flags{})
 	args := []string{"sql", "instance", "create", "db-9", "--database-version", "MYSQL_8_4", "--tier", "4H16G", "--region", "us-central1", "--root-password-file", pw}
-	const note = "note: Cloud SQL lists neither values nor a range for optimizer_switch, long_query_time: the values are sent as they are written, and whether the server takes them shows when the change is made, not before\n"
+	const note = "note: Cloud SQL lists neither values nor a range for optimizer_switch, long_query_time: the values are sent as they are written, and whether the server takes them shows when the instance is created, not before\n"
 	with := append(slices.Clone(args), "--database-flag", "optimizer_switch=no_such_option=on", "--database-flag", "long_query_time=0.5", "--database-flag", "wait_timeout=600")
 	if err := h.runDry(with...); err != nil {
 		t.Fatal(err)

@@ -136,7 +136,7 @@ func (o *sqlCreateOptions) checkFlags(ctx context.Context, rt *app.Runtime, c *c
 			o.unchecked = append(o.unchecked, o.flags[i].Name)
 		}
 	}
-	o.uncheckedNote = defs.uncheckedNote(o.unchecked)
+	o.uncheckedNote = defs.uncheckedNote(o.unchecked, "when the instance is created")
 	return nil
 }
 

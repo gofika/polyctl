@@ -910,8 +910,9 @@ func (d *sqlFlagDefs) unlisted(name string) string {
 
 // uncheckedNote says of the flags in names, which are unlisted ones, that
 // their values are sent as they are written: no preview shows whether the
-// server takes them. "" when there are none.
-func (d *sqlFlagDefs) uncheckedNote(names []string) string {
+// server takes them, which shows when: "when the change is made". "" when
+// there are none.
+func (d *sqlFlagDefs) uncheckedNote(names []string, when string) string {
 	if len(names) == 0 {
 		return ""
 	}
@@ -931,7 +932,7 @@ func (d *sqlFlagDefs) uncheckedNote(names []string) string {
 	if len(names) > 1 {
 		value, it = "the values are sent as they are written", "them"
 	}
-	return fmt.Sprintf("Cloud SQL lists %s for %s: %s, and whether the server takes %s shows when the change is made, not before", of, strings.Join(names, ", "), value, it)
+	return fmt.Sprintf("Cloud SQL lists %s for %s: %s, and whether the server takes %s shows %s, not before", of, strings.Join(names, ", "), value, it, when)
 }
 
 // sqlWholeRange says which whole numbers a flag takes, as the lists have

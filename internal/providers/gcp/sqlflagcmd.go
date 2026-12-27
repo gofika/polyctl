@@ -1316,7 +1316,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	})
 	// What a preview does not show: whether the server takes a value that
 	// Cloud SQL lists nothing of.
-	if note := defs.uncheckedNote(unlisted); note != "" {
+	if note := defs.uncheckedNote(unlisted, "when the change is made"); note != "" {
 		rt.Infof("note: %s", note)
 	}
 	// One request changes them all: the first step that changes sends it.
