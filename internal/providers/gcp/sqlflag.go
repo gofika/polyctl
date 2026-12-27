@@ -189,11 +189,38 @@ func openFlag(name, value string) string {
 	return value
 }
 
+// sqlQuoted reports whether a value is written in quotes for people: one
+// that is empty, one that reads like the word for a flag that is not set,
+// and a text with spaces or quotes at its ends, which nobody would see or
+// tell from the quotes around an empty one.
+func sqlQuoted(value string) bool {
+	return value == "" || value == sqlDefault || strings.TrimSpace(value) != value || strings.HasPrefix(value, `"`) || strings.HasSuffix(value, `"`)
+}
+
+// text reports whether the flag called name takes any text: the spaces and
+// the quotes of one are part of it.
+func (d *sqlFlagDefs) text(name string) bool {
+	of := d.byKey[sqlFlagKey(name)]
+	for _, f := range of {
+		switch f.Type {
+		case sqlFlagBool, sqlFlagInt, sqlFlagFloat, sqlFlagList, sqlFlagNone, sqlFlagZone:
+			return false
+		}
+		if len(f.AllowedStringValues) > 0 {
+			return false
+		}
+	}
+	return len(of) > 0
+}
+
 // shownFlag writes the value of a flag for people: a time and a size have
 // their unit and, when that is far from how one says it, are there in words
 // too: "600000ms (10m)", "5368709120B (5GB)". A number with a fraction has
-// the unit alone: "1.5s".
+// the unit alone: "1.5s". A text is in quotes where sqlQuoted says so.
 func shownFlag(version, name, value string) string {
+	if value != "" && sqlQuoted(value) && !slices.Contains(sqlSecretFlags, name) {
+		return strconv.Quote(value)
+	}
 	value = openFlag(name, value)
 	unit := sqlFlagUnit(version, name)
 	n, err := strconv.ParseInt(value, 10, 64)

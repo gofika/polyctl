@@ -145,6 +145,13 @@ func (rt *Runtime) ChooseMany(c Choice) ([]string, error) {
 // value) in the interactive flow, re-asking while validate rejects it. The
 // non-interactive flow returns the usage error "<arg> is required".
 func (rt *Runtime) AskInput(arg, title, def string, validate func(string) error) (string, error) {
+	v, err := rt.AskText(arg, title, def, validate)
+	return strings.TrimSpace(v), err
+}
+
+// AskText is AskInput for a text whose spaces at its ends are part of it:
+// the answer is what was typed, as validate saw it.
+func (rt *Runtime) AskText(arg, title, def string, validate func(string) error) (string, error) {
 	if !rt.Interactive() {
 		return "", UsageErrf("%s is required", arg)
 	}
@@ -152,7 +159,7 @@ func (rt *Runtime) AskInput(arg, title, def string, validate func(string) error)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(v), nil
+	return v, nil
 }
 
 // RequireValue is an Input validator that refuses an empty answer.

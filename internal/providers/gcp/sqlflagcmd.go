@@ -785,8 +785,16 @@ func (l *locatedSQL) askFlagValue(ctx context.Context, rt *app.Runtime, defs *sq
 	case primary != "":
 		takes += fmt.Sprintf("; the default of its primary %s or more on this read replica", primary)
 	}
-	return rt.AskInput("<value>", title+": "+takes, "", func(s string) error {
-		to, err := defs.setting("--value", f.Name, strings.TrimSpace(s), true, has.gb)
+	// A text is taken as it is typed: the spaces at its ends are part of
+	// it, as they are in an argument. A secret is not shown again, so that
+	// spaces at its ends would never be seen: it is taken without them.
+	ask, typed := rt.AskInput, strings.TrimSpace
+	if defs.text(f.Name) && !slices.Contains(sqlSecretFlags, f.Name) {
+		ask, typed = rt.AskText, func(s string) string { return s }
+		takes += ", taken as it is typed, with the spaces at its ends"
+	}
+	return ask("<value>", title+": "+takes, "", func(s string) error {
+		to, err := defs.setting("--value", f.Name, typed(s), true, has.gb)
 		if err != nil {
 			return plainUsage(err)
 		}

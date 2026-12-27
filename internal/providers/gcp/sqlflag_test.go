@@ -433,6 +433,58 @@ func TestSQLFlagRestart(t *testing.T) {
 	}
 }
 
+// A text is the value as it is typed, on a terminal as in an argument: the
+// spaces at its ends are part of it. The report has such a text in quotes,
+// and one that is two quotes apart from one that is empty.
+func TestSQLFlagTextAsTyped(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	p := h.interactive("log_statement", " ddl  ")
+	if err := h.run("sql", "flag", "set", "db-2", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if got := p.Titles(); !strings.HasSuffix(got[1], "a text, taken as it is typed, with the spaces at its ends") {
+		t.Errorf("the question = %q", got)
+	}
+	if c := h.report().Changes[0]; c.Attrs["to"] != " ddl  " || c.Detail != `default -> " ddl  "` || h.sqlOf("db-2").Settings.DatabaseFlags[0].Value != " ddl  " {
+		t.Errorf("typed on a terminal = %q %v", c.Detail, c.Attrs)
+	}
+	// An argument says the same, and the list has the quotes too.
+	if err := h.runDry("sql", "flag", "set", "db-2", "log_statement= ddl  "); err != nil || h.report().Changes[0].Action != platform.Unchanged || h.report().Changes[0].Detail != `" ddl  "` {
+		t.Errorf("the same as an argument = %v %+v", err, h.report().Changes[0])
+	}
+	// A secret is shown nowhere, so that spaces at its ends would not be
+	// seen: typed on a terminal it is taken without them.
+	p = h.interactive("anon.salt", "  salt ")
+	if err := h.run("sql", "flag", "set", "db-2", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	p.Done()
+	if got := sqlFlagsSet(h.sqlOf("db-2"))["anon.salt"]; got != "salt" || strings.Contains(p.Titles()[1], "as it is typed") {
+		t.Errorf("a secret typed on a terminal = %q; %q", got, p.Titles())
+	}
+	// An empty text and two quotes are not the same value, and do not look
+	// the same.
+	if err := h.run("sql", "flag", "set", "db-2", "log_statement=", "--yes"); err != nil || h.report().Changes[0].Detail != `" ddl  " -> ""` {
+		t.Fatalf("an empty text = %v %+v", err, h.report().Changes[0])
+	}
+	if err := h.runDry("sql", "flag", "set", "db-2", `log_statement=""`); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.report().Changes[0]; c.Detail != `"" -> "\"\""` || c.Attrs["from"] != "" || c.Attrs["to"] != `""` {
+		t.Errorf("two quotes = %q %v", c.Detail, c.Attrs)
+	}
+	for value, want := range map[string]string{`%m "app" `: `"%m \"app\" "`, `"%m"`: `"\"%m\""`, `%m "app" x`: `%m "app" x`, "default": `"default"`, "ddl": "ddl"} {
+		if got := shownFlag("POSTGRES_17", "log_statement", value); got != want {
+			t.Errorf("%q is shown as %s, want %s", value, got, want)
+		}
+	}
+	// A number is none of it, and a secret stays hidden.
+	if got := shownFlag("POSTGRES_17", "anon.salt", " x "); got != "(hidden)" {
+		t.Errorf("a secret with spaces = %q", got)
+	}
+}
+
 // A read replica of PostgreSQL takes no value below that of its primary.
 func TestSQLFlagReplica(t *testing.T) {
 	h := flagHarness(t, app.Flags{})
