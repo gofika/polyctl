@@ -605,6 +605,11 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 		})
 	}
 	if around := unit.between(value, holds); around != "" && of[0].Type == sqlFlagInt {
+		// 0 is none of the numbers to round to, and is named beside them
+		// when the flag takes it.
+		if n, rest, ok := unit.amount(strings.TrimSpace(value)); ok && rest && n == 0 && holds(0) {
+			around += "; the flag takes 0 too, which as a rule is no amount but stands for off or for no limit"
+		}
 		return nil, app.UsageErrf("%s: %s=%s: the flag takes a whole number of %s, which %s is not: %s", arg, name, value, sqlUnitNouns[unit.word], strings.TrimSpace(value), around)
 	}
 	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takesOn(name, gb))

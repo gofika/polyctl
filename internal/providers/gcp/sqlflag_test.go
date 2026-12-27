@@ -1151,6 +1151,9 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 		{[]string{"db-2", "shared_buffers=1KB"}, "usage", "shared_buffers=1KB: the flag takes 16 to 1073741823 x 8KB, or a size such as 2GB or 5GB; less than the 15GB of memory here; Google documents 1.5GB to 9GB for it"},
 		{[]string{"db-1", "thread_stack=1KB"}, "usage", "thread_stack=1KB: the flag takes 131072B or more, or a size such as 512MB or 5GB"},
 		{[]string{"db-1", "innodb_buffer_pool_size=1MB"}, "usage", "the flag takes 5242880B or more"},
+		// 0 is no number to round to, and is named when the flag takes it.
+		{[]string{"db-2", "idle_in_transaction_session_timeout=0.5ms"}, "usage",
+			"the flag takes a whole number of milliseconds, which 0.5ms is not: 1ms; the flag takes 0 too, which as a rule is no amount but stands for off or for no limit"},
 		{[]string{"db-1", "general_log=maybe"}, "usage", "on or off"},
 		{[]string{"db-1", "log_output=DISK"}, "usage", "one of FILE, TABLE, NONE"},
 		{[]string{"db-1", "sql_mode=ANSI_QUOTES,NOPE"}, "usage", "one or more of ANSI_QUOTES"},
@@ -1172,6 +1175,10 @@ func TestSQLFlagSetRefusals(t *testing.T) {
 	}
 	if sent := h.sqlSent(); len(sent) != 0 {
 		t.Errorf("sent %q", sent)
+	}
+	// A flag that does not take 0 does not name it.
+	if err := h.runDry("sql", "flag", "set", "db-1", "wait_timeout=500ms"); err == nil || !strings.HasSuffix(err.Error(), "which 500ms is not: 1s") {
+		t.Errorf("a flag that takes no 0 = %v", err)
 	}
 	// What is taken, and how it is sent.
 	for _, c := range []struct{ instance, spec, want string }{
