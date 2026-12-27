@@ -273,6 +273,10 @@ type hinted struct {
 	// gate, when not nil, is told that the field was drawn.
 	gate    *drawGate
 	waiting bool
+	// title is the title of a list. The library draws the search in its
+	// place while one is typed: the title then goes to the end of that
+	// row, so that what the list is of stays in view.
+	title string
 }
 
 // Update keeps the wrapper in the form: the form stores the model a field
@@ -291,10 +295,45 @@ func (h *hinted) View() string {
 	if h.gate != nil {
 		h.gate.viewed.Store(true)
 	}
-	if h.noMatch() {
-		return sayNoMatch(h.Field.View())
+	view := h.Field.View()
+	if f, ok := h.Field.(filterer); ok && f.GetFiltering() {
+		view = withSearchTitle(view, h.title)
 	}
-	return h.Field.View()
+	if h.noMatch() {
+		return sayNoMatch(view)
+	}
+	return view
+}
+
+// searchTitleGap is what the title keeps clear of the text of a search, and
+// searchTitleLeast the least of a title that is worth a place.
+const searchTitleGap, searchTitleLeast = 4, 16
+
+// withSearchTitle writes title at the end of the first row of view, the
+// row of the search that stands where the title was. The row keeps its
+// width, and the title its place while the text grows: one that has no
+// room is cut at its start, where "..." says so, and left out when little
+// of it would stay. Its end has what tells one list from another, the
+// instance and the project.
+func withSearchTitle(view, title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if title == "" {
+		return view
+	}
+	row, rest, more := strings.Cut(view, "\n")
+	width := ansi.StringWidth(row)
+	room := width - ansi.StringWidth(strings.TrimRight(row, " ")) - searchTitleGap
+	if r := []rune(title); len(r) > room {
+		if room < searchTitleLeast {
+			return view
+		}
+		title = "..." + string(r[len(r)-room+3:])
+	}
+	row = ansi.Truncate(row, width-ansi.StringWidth(title), "") + title
+	if !more {
+		return row
+	}
+	return row + "\n" + rest
 }
 
 // noMatch reports whether the filter being typed matches no option.
@@ -478,8 +517,9 @@ func filterApplied(field huh.Field, km *huh.KeyMap) bool {
 // key is dropped and the prompt stays open. enterSetsFilter says that Enter
 // in the filter input only applies the filter (multi-select); in a select it
 // also confirms the highlighted match. gate, when not nil, makes the prompt
-// drop the keys pressed before it was drawn (Ctrl-C still leaves it).
-func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks *tickGuard, enterSetsFilter bool, gate *drawGate) (string, error) {
+// drop the keys pressed before it was drawn (Ctrl-C still leaves it). title
+// is the title of a list, which stays in view while a search is typed.
+func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks *tickGuard, enterSetsFilter bool, gate *drawGate, title string) (string, error) {
 	km := keyMap()
 	out := p.out
 	// unseen is set until the prompt is on screen.
@@ -556,7 +596,7 @@ func (p *terminalPicker) run(field huh.Field, shortcuts map[string]string, ticks
 		ticks.refresh()
 		return p.sizeMsg()
 	}
-	form := newGatedForm(field, km, gate).
+	form := newTitledForm(field, km, gate, title).
 		WithProgramOptions(tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg {
 			f, canFilter := field.(filterer)
 			filtering := canFilter && f.GetFiltering()
@@ -708,7 +748,13 @@ func newForm(field huh.Field, km *huh.KeyMap) *huh.Form {
 // newGatedForm is newForm with a gate that is told when the field is drawn
 // (nil for none).
 func newGatedForm(field huh.Field, km *huh.KeyMap, gate *drawGate) *huh.Form {
-	return huh.NewForm(huh.NewGroup(&hinted{Field: field, gate: gate})).WithTheme(huh.ThemeFunc(theme)).WithKeyMap(km)
+	return newTitledForm(field, km, gate, "")
+}
+
+// newTitledForm is newGatedForm for a list with a title, which a search
+// keeps in view.
+func newTitledForm(field huh.Field, km *huh.KeyMap, gate *drawGate, title string) *huh.Form {
+	return huh.NewForm(huh.NewGroup(&hinted{Field: field, gate: gate, title: title})).WithTheme(huh.ThemeFunc(theme)).WithKeyMap(km)
 }
 
 // theme is the library's default theme with the selected button of a yes/no
@@ -1029,7 +1075,7 @@ func (p *terminalPicker) Select(title string, opts []Option, def string) (string
 			shortcuts[o.Key] = o.Value
 		}
 	}
-	picked, err := p.run(field, shortcuts, nil, false, nil)
+	picked, err := p.run(field, shortcuts, nil, false, nil, title)
 	if err != nil {
 		return "", err
 	}
@@ -1069,7 +1115,7 @@ func (p *terminalPicker) MultiSelectPreset(title string, opts []Option, preset [
 	values := orderValues(opts, preset)
 	cols, termRows := p.termSize()
 	field, ticks := multiSelectField(title, huhOptions(opts, p.labelWidth(multiSelectPrefix)), &values, cols, termRows)
-	if _, err := p.run(field, nil, ticks, true, nil); err != nil {
+	if _, err := p.run(field, nil, ticks, true, nil, title); err != nil {
 		return nil, err
 	}
 	return orderValues(opts, values), nil
@@ -1171,7 +1217,7 @@ func (p *terminalPicker) Confirm(title string, def bool) (bool, error) {
 	if p.dropTypeAhead {
 		gate = newDrawGate(p.in)
 	}
-	if _, err := p.run(huh.NewConfirm().Title(title).Value(&value), nil, nil, false, gate); err != nil {
+	if _, err := p.run(huh.NewConfirm().Title(title).Value(&value), nil, nil, false, gate, ""); err != nil {
 		return false, err
 	}
 	return value, nil
@@ -1204,7 +1250,7 @@ func (p *terminalPicker) Input(title, def string, validate func(string) error) (
 		input.Validate(func(s string) error { return fieldError(validate(s)) })
 	}
 	field := &proposedInput{Input: input, value: &value, untouched: untouched}
-	if _, err := p.run(field, nil, nil, false, nil); err != nil {
+	if _, err := p.run(field, nil, nil, false, nil, ""); err != nil {
 		return "", err
 	}
 	return value, nil

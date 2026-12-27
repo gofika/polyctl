@@ -368,6 +368,64 @@ func TestHintsInTheFilterInput(t *testing.T) {
 	}
 }
 
+// The search is drawn where the title was: the title goes to the end of
+// that row, so that what the list is of stays in view, and the row keeps
+// its width whatever is typed.
+func TestSearchKeepsTheTitle(t *testing.T) {
+	const title = "Database flag of shop-db in project acme-staging to set"
+	first := func(view string) string {
+		row, _, _ := strings.Cut(ansi.Strip(view), "\n")
+		return row
+	}
+	for name, form := range map[string]func(cols int) *huh.Form{
+		"select": func(cols int) *huh.Form {
+			var v string
+			return newTitledForm(selectField(title, huhOptions(abc, 20), &v, cols, 24), keyMap(), nil, title)
+		},
+		"multi-select": func(cols int) *huh.Form {
+			var v []string
+			field, _ := multiSelectField(title, huhOptions(abc, 20), &v, cols, 24)
+			return newTitledForm(field, keyMap(), nil, title)
+		},
+	} {
+		f := form(80)
+		f.Init()
+		before := press(f, 80)
+		if strings.Contains(first(before), "/") || !strings.Contains(ansi.Strip(before), title) {
+			t.Fatalf("%s: before a search:\n%s", name, before)
+		}
+		view := press(f, 80, runeKey('/'), runeKey('b'), runeKey('e'))
+		row := first(view)
+		if !strings.Contains(row, "/be") || !strings.HasSuffix(row, title) || ansi.StringWidth(row) != ansi.StringWidth(first(before)) {
+			t.Errorf("%s: the row of the search = %q", name, row)
+		}
+		if strings.Count(view, "\n") != strings.Count(before, "\n") {
+			t.Errorf("%s: the list is %d rows high with a search and %d without", name, strings.Count(view, "\n")+1, strings.Count(before, "\n")+1)
+		}
+		// A title with no room is cut at its start, and keeps its end.
+		f = form(50)
+		f.Init()
+		row = first(press(f, 50, runeKey('/'), runeKey('b'), runeKey('e')))
+		if !strings.Contains(row, "/be") || !strings.Contains(row, "...") || !strings.HasSuffix(row, "in project acme-staging to set") || ansi.StringWidth(row) > 50 {
+			t.Errorf("%s, 50 columns: the row of the search = %q", name, row)
+		}
+		// Too little room for any of it: the row is the search alone.
+		f = form(24)
+		f.Init()
+		row = first(press(f, 24, runeKey('/'), runeKey('b'), runeKey('e')))
+		if !strings.Contains(row, "/be") || strings.Contains(row, "set") || ansi.StringWidth(row) > 24 {
+			t.Errorf("%s, 24 columns: the row of the search = %q", name, row)
+		}
+	}
+	// A list without a title has the row as the library draws it.
+	var v string
+	f := newForm(selectField("Pick", huhOptions(abc, 20), &v, 80, 24), keyMap())
+	f.Init()
+	if row := first(press(f, 80, runeKey('/'), runeKey('b'))); strings.TrimRight(row, " ") != "┃ /b" {
+		t.Errorf("without a title: %q", row)
+	}
+}
+
 // While a search is typed space is a character of it: the description must
 // not tell to tick with space then, and the one that was there comes back
 // when the search ends.
