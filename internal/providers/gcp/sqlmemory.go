@@ -279,6 +279,22 @@ func sqlMemoryBounds(version, name string, gb float64) (lo, hi int64, about, ok 
 	return lo, hi, about, true
 }
 
+// sqlMemoryWarned are the first and the last value of a flag whose share
+// Google gives as about that is not warned of on an instance with gb of
+// memory, as numbers of the unit of the flag: the slack is beyond the range
+// that is shown. ok is false for another flag.
+func sqlMemoryWarned(version, name string, gb float64) (lo, hi int64, ok bool) {
+	unit := sqlFlagUnit(version, name)
+	least, most, about, ok := sqlMemoryShare(name, gb)
+	if !ok || !about || gb <= 0 || unit.size == 0 {
+		return 0, 0, false
+	}
+	// As over and under have it.
+	per := (1 << 30) / float64(unit.size)
+	lo = max(int64(math.Ceil(((least-sqlAboutSlack)*gb-sqlMemoryEps)*per)), 0)
+	return lo, int64(math.Floor(((most+sqlAboutSlack)*gb + sqlMemoryEps) * per)), true
+}
+
 // percent writes a share: "60%".
 func percent(share float64) string { return strconv.Itoa(int(math.Round(share*100))) + "%" }
 

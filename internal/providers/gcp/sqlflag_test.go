@@ -997,6 +997,26 @@ func TestSQLFlagListMemoryJSON(t *testing.T) {
 		v.MemoryBelow == nil || *v.MemoryBelow != 8053063680 {
 		t.Errorf("innodb_buffer_pool_size = %+v", v)
 	}
+	// A share that is about has slack: the list says where a value is
+	// warned of, and a change of the flag warns there and nowhere else.
+	about := row("db-1", "innodb_buffer_pool_size")
+	if about.MemoryWarnedBelow == nil || about.MemoryWarnedAbove == nil || *about.MemoryWarnedBelow >= *about.MemoryMinimum || *about.MemoryWarnedAbove <= *about.MemoryMaximum {
+		t.Fatalf("innodb_buffer_pool_size: warned %v %v", about.MemoryWarnedBelow, about.MemoryWarnedAbove)
+	}
+	for n, want := range map[int64][2]string{
+		*about.MemoryWarnedBelow - 1: {"true", ""}, *about.MemoryWarnedBelow: {"", ""}, *about.MemoryMinimum - 1: {"", ""},
+		*about.MemoryMaximum + 1: {"", ""}, *about.MemoryWarnedAbove: {"", ""}, *about.MemoryWarnedAbove + 1: {"", "true"},
+	} {
+		if err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size="+strconv.FormatInt(n, 10)); err != nil {
+			t.Fatal(err)
+		}
+		if a := h.report().Changes[0].Attrs; a["under_memory"] != want[0] || a["over_memory"] != want[1] {
+			t.Errorf("innodb_buffer_pool_size=%d: under %q over %q, want %q", n, a["under_memory"], a["over_memory"], want)
+		}
+	}
+	if v := row("db-2", "shared_buffers"); v.MemoryWarnedBelow != nil || v.MemoryWarnedAbove != nil {
+		t.Errorf("shared_buffers: warned %v %v", v.MemoryWarnedBelow, v.MemoryWarnedAbove)
+	}
 	if v := row("db-2", "work_mem"); v.MemoryMinimum != nil || v.MemoryMaximum != nil || v.MemoryBelow != nil || v.MemoryAbout || strings.Contains(h.stdout.String(), "memory_") {
 		t.Errorf("work_mem = %+v", v)
 	}

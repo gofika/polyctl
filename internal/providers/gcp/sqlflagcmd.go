@@ -61,10 +61,13 @@ type sqlFlagView struct {
 	// MemoryMinimum and MemoryMaximum bound a flag that Cloud SQL allows a
 	// share of the memory, on this instance: what Google documents for the
 	// memory it has, as numbers of the unit of the flag. MemoryAbout says
-	// that Google gives the two as about.
-	MemoryMinimum *int64 `json:"memory_minimum,omitempty" yaml:"memory_minimum,omitempty"`
-	MemoryMaximum *int64 `json:"memory_maximum,omitempty" yaml:"memory_maximum,omitempty"`
-	MemoryAbout   bool   `json:"memory_about,omitempty" yaml:"memory_about,omitempty"`
+	// that Google gives the two as about: a value is then warned of further
+	// out, below MemoryWarnedBelow and above MemoryWarnedAbove.
+	MemoryMinimum     *int64 `json:"memory_minimum,omitempty" yaml:"memory_minimum,omitempty"`
+	MemoryMaximum     *int64 `json:"memory_maximum,omitempty" yaml:"memory_maximum,omitempty"`
+	MemoryAbout       bool   `json:"memory_about,omitempty" yaml:"memory_about,omitempty"`
+	MemoryWarnedBelow *int64 `json:"memory_warned_below,omitempty" yaml:"memory_warned_below,omitempty"`
+	MemoryWarnedAbove *int64 `json:"memory_warned_above,omitempty" yaml:"memory_warned_above,omitempty"`
 	// MemoryBelow is what Cloud SQL takes less than of such a flag on this
 	// instance: all of its memory, as a number of the unit of the flag.
 	MemoryBelow *int64 `json:"memory_below,omitempty" yaml:"memory_below,omitempty"`
@@ -115,6 +118,9 @@ func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]str
 		v.MemoryTooSmall = true
 	} else if ok {
 		v.MemoryMinimum, v.MemoryMaximum, v.MemoryAbout = &lo, &hi, about
+		if below, above, ok := sqlMemoryWarned(defs.version, name, gb); ok {
+			v.MemoryWarnedBelow, v.MemoryWarnedAbove = &below, &above
+		}
 		if below, ok := sqlMemoryBelow(defs.version, name, gb); ok {
 			v.MemoryBelow = &below
 		}
