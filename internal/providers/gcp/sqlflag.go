@@ -584,11 +584,14 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 	}
 	// A value copied whole from a list or a report, with its amount in
 	// words in brackets, is the one before the brackets.
+	// So is one copied from a warning, whose brackets have the same amount
+	// written another way: "(1536MB)", "(about 768.01MB)".
 	both := false
 	if m := sqlShownRE.FindStringSubmatch(strings.TrimSpace(value)); m != nil && unit.word != "" {
 		for _, f := range of {
 			if v, ok := sqlFlagValue(f, m[1], unit); ok {
-				if sameWords(shownFlag(d.version, name, v), value) {
+				n, err := strconv.ParseInt(v, 10, 64)
+				if sameWords(shownFlag(d.version, name, v), value) || err == nil && unit.says(n, m[2]) {
 					return &sqladmin.DatabaseFlags{Name: name, Value: v, ForceSendFields: []string{"Value"}}, nil
 				}
 				both = true
@@ -633,7 +636,45 @@ var sqlPrimaryHasRE = regexp.MustCompile(`(?i)^(.*?)\s*\(\s*its\s+primary\s+has\
 
 // sqlShownRE is a value with an amount in brackets after it, as shownFlag
 // writes a time or a size: "28800s (8h)", "123457 x 8KB (about 964.5MB)".
-var sqlShownRE = regexp.MustCompile(`^(.*[^\s(])\s*\([^()]+\)$`)
+var sqlShownRE = regexp.MustCompile(`^(.*[^\s(])\s*\(([^()]+)\)$`)
+
+// sqlAboutRE is what an amount that is rounded begins with.
+var sqlAboutRE = regexp.MustCompile(`(?i)^about\s+`)
+
+// says reports whether words, the amount in brackets after a value, are
+// what n of the unit comes to: the same amount written another way,
+// "1536MB" for 196608 blocks of 8KB, or after "about" that amount rounded
+// to the figures the words have, "about 768.01MB".
+func (u sqlUnit) says(n int64, words string) bool {
+	words = strings.TrimSpace(words)
+	about := sqlAboutRE.MatchString(words)
+	words = sqlAboutRE.ReplaceAllString(words, "")
+	switch {
+	case u.time != 0:
+		d, err := time.ParseDuration(words)
+		return err == nil && !about && n >= 0 && n <= math.MaxInt64/int64(u.time) && d == time.Duration(n)*u.time
+	case u.size != 0:
+		m := sqlSizeWordsRE.FindStringSubmatch(strings.ToUpper(words))
+		if m == nil || m[2] == "" && m[3] == "" {
+			return false
+		}
+		f, err := strconv.ParseFloat(m[1], 64)
+		if err != nil {
+			return false
+		}
+		in := float64(n) * float64(u.size) / float64(int64(1)<<(10*strings.Index("BKMGT", cmp.Or(m[2], "B"))))
+		if !about {
+			return in == f
+		}
+		// Half of the last figure the words have.
+		half := 0.5
+		if i := strings.IndexByte(m[1], '.'); i >= 0 {
+			half = 0.5 / math.Pow10(len(m[1])-i-1)
+		}
+		return math.Abs(in-f) <= half+1e-9
+	}
+	return false
+}
 
 // sameWords reports whether a and b are the same but for their case and
 // the spaces in them.

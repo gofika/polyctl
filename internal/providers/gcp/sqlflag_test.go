@@ -1759,6 +1759,37 @@ func TestSQLShownValueCanBeTyped(t *testing.T) {
 	if err := h.runDry("sql", "flag", "set", "db-2", "shared_buffers=196608 x 8KB (1.5GB)"); err != nil || h.report().Changes[0].Attrs["to"] != "196608" {
 		t.Errorf("a whole value of a report = %v", err)
 	}
+	// A warning has the amount in the unit of what it is held against, or
+	// rounded after "about": the brackets say the same amount then, and
+	// the value is the number before them.
+	for shown, want := range map[string]string{
+		"196608 x 8KB (1536MB)": "196608", "192000 x 8KB (1500MB)": "192000", "98305 x 8KB (about 768.01MB)": "98305", "98305 x 8KB (About 768MB)": "98305",
+		"123457 x 8KB (about 964.5MB)": "123457", "196608 (1.5GB)": "196608", "196608 x 8KB (1610612736B)": "196608",
+	} {
+		if f, err := defs.setting("x", "shared_buffers", shown, true, 0); err != nil || f.Value != want {
+			t.Errorf("shared_buffers=%q = %+v, %v; want %s", shown, f, err, want)
+		}
+	}
+	for shown, want := range map[string]string{"600000ms (600s)": "600000", "600000 (10m)": "600000", "1500ms (1.5s)": "1500"} {
+		if f, err := defs.setting("x", "idle_in_transaction_session_timeout", shown, true, 0); err != nil || f.Value != want {
+			t.Errorf("idle_in_transaction_session_timeout=%q = %+v, %v; want %s", shown, f, err, want)
+		}
+	}
+	// Brackets that say another amount are none of it, with "about" too:
+	// the amount beside the one before them, a number without a unit.
+	for _, shown := range []string{"196608 x 8KB (1537MB)", "98305 x 8KB (768.01MB)", "98305 x 8KB (about 768.02MB)", "98305 x 8KB (about 769MB)", "196608 x 8KB (about 3GB)",
+		"196608 x 8KB (1536)", "196608 x 8KB (about)", "196608 x 8KB (about 25m)"} {
+		_, err := defs.setting("x", "shared_buffers", shown, true, 0)
+		if exitClass(err) != "usage" || !strings.Contains(err.Error(), "the flag takes one amount, the one before the brackets or the one in them") {
+			t.Errorf("shared_buffers=%q = %v", shown, err)
+		}
+	}
+	for _, shown := range []string{"600000ms (601s)", "600000ms (about 10m)", "600000ms (10)"} {
+		_, err := defs.setting("x", "idle_in_transaction_session_timeout", shown, true, 0)
+		if exitClass(err) != "usage" || !strings.Contains(err.Error(), "the flag takes one amount") {
+			t.Errorf("idle_in_transaction_session_timeout=%q = %v", shown, err)
+		}
+	}
 	err := h.runDry("sql", "flag", "set", "db-2", "shared_buffers=196608 x 8KB (2GB)")
 	if want := "shared_buffers=196608 x 8KB (2GB): the flag takes one amount, the one before the brackets or the one in them"; exitClass(err) != "usage" || !strings.Contains(err.Error(), want) {
 		t.Errorf("two amounts = %v", err)
