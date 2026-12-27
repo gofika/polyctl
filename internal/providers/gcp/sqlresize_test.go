@@ -155,7 +155,8 @@ func TestSQLInstanceResize(t *testing.T) {
 	}
 	// A script reads the same from the report.
 	want := map[string]string{"from": "db-custom-2-7680", "to": "db-custom-4-16384", "restart": "true", "downtime": "several minutes",
-		"replicas": "db-3-replica", "replicas_restart": "false", "flags_kept": "max_connections", "flags_values": "max_connections:500"}
+		"replicas": "db-3-replica", "replicas_restart": "false", "flags_kept": "max_connections", "flags_values": "max_connections:500",
+		"flags_default_by_memory": "innodb_buffer_pool_size,performance_schema"}
 	if a := h.report().Changes[0].Attrs; !maps.Equal(a, want) {
 		t.Errorf("attrs of the dry run = %v", a)
 	}
@@ -419,7 +420,7 @@ func TestSQLInstanceResizeOverMemory(t *testing.T) {
 	if want := "warning: innodb_buffer_pool_size=2147483648B (2GB) is below the 3.2GB that Google documents as the least for it with the 16GB of memory the instance gets (about 20%): Cloud SQL may refuse the new size" + hint; !strings.Contains(h.stderr.String(), want) || a["flags_under_memory"] != "innodb_buffer_pool_size" || a["flags_over_memory"] != "" {
 		t.Errorf("below its share = %v\n%s", a, h.stderr.String())
 	}
-	if a = attrs("db-1", "2H8G"); strings.Contains(h.stderr.String(), "Google documents") || a["flags_over_memory"] != "" || a["flags_under_memory"] != "" {
+	if a = attrs("db-1", "2H8G"); strings.Contains(h.stderr.String(), "Google documents as") || a["flags_over_memory"] != "" || a["flags_under_memory"] != "" {
 		t.Errorf("within its share = %v\n%s", a, h.stderr.String())
 	}
 }
@@ -863,6 +864,62 @@ func TestSQLInstanceResizeReplicaMeanwhile(t *testing.T) {
 	primary(connections("600"), connections("650"))
 	if err := h.run("sql", "instance", "resize", "db-2-replica", "8H15G", "--yes"); err != nil || len(h.sqlSent()) != sent+2 {
 		t.Errorf("the same memory = %v, sent %q", err, h.sqlSent()[sent:])
+	}
+}
+
+// A flag that is not set and whose default goes by the memory may have
+// another value after a new size, which neither size tells: the change
+// names those flags before it asks, and the report has them. One that is
+// set keeps its value, and is not among them.
+func TestSQLInstanceResizeDefaultsByMemory(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-replica", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2",
+		Settings: &sqladmin.Settings{Tier: "db-custom-4-15360"}})
+	resize := func(name, size string, flags ...string) (string, string) {
+		t.Helper()
+		var set []*sqladmin.DatabaseFlags
+		for i := 0; i < len(flags); i += 2 {
+			set = append(set, &sqladmin.DatabaseFlags{Name: flags[i], Value: flags[i+1]})
+		}
+		h.sqlOf(name).Settings.DatabaseFlags = set
+		if err := h.runDry("sql", "instance", "resize", name, size); err != nil {
+			t.Fatalf("%s to %s: %v", name, size, err)
+		}
+		return h.report().Changes[0].Attrs["flags_default_by_memory"], h.stderr.String()
+	}
+	const one, several = "Google documents that its default goes by the memory", "Google documents that their defaults go by the memory"
+	for _, c := range []struct {
+		name, size string
+		flags      []string
+		want, note string
+	}{
+		{"db-1", "2H4G", nil, "max_connections,innodb_buffer_pool_size,performance_schema",
+			"note: max_connections, innodb_buffer_pool_size, performance_schema are not set on db-1, and " + several + ": the database may have other values of them with the new size; in a SQL client, SHOW GLOBAL VARIABLES shows them\n"},
+		{"db-1", "2H8G", []string{"max_connections", "500", "innodb_buffer_pool_size", "2147483648"}, "performance_schema",
+			"note: performance_schema is not set on db-1, and " + one + ": the database may have another value of it with the new size; in a SQL client, SHOW GLOBAL VARIABLES LIKE 'performance_schema' shows it\n"},
+		{"db-1", "2H8G", []string{"max_connections", "500", "innodb_buffer_pool_size", "2147483648", "performance_schema", "on"}, "", ""},
+		{"db-2", "2H8G", nil, "max_connections,shared_buffers,effective_cache_size,max_wal_size",
+			"note: max_connections, shared_buffers, effective_cache_size, max_wal_size are not set on db-2, and " + several + ": the database may have other values of them with the new size; in a SQL client, SHOW ALL shows them\n"},
+		{"db-2", "2H8G", []string{"max_connections", "300", "shared_buffers", "262144", "effective_cache_size", "524288"}, "max_wal_size",
+			"note: max_wal_size is not set on db-2, and " + one + ": the database may have another value of it with the new size; in a SQL client, SHOW max_wal_size shows it\n"},
+		// The same memory with other vCPUs changes none of them, and the
+		// size the instance has changes nothing.
+		{"db-2", "8H15G", nil, "", ""},
+		{"db-2", "4H15G", nil, "", ""},
+		// A read replica of PostgreSQL has no max_connections by its own
+		// memory: what it has of that is said apart.
+		{"db-2-replica", "2H8G", nil, "shared_buffers,effective_cache_size,max_wal_size", "note: shared_buffers, effective_cache_size, max_wal_size are not set on db-2-replica, and " + several},
+	} {
+		got, out := resize(c.name, c.size, c.flags...)
+		if got != c.want || !strings.Contains(out, c.note) || c.note == "" && strings.Contains(out, "goes by the memory") || c.note == "" && strings.Contains(out, "go by the memory") {
+			t.Errorf("%s to %s with %q: flags_default_by_memory %q\n%s", c.name, c.size, c.flags, got, out)
+		}
+	}
+	// MySQL 5.7 has no performance_schema that Google documents so.
+	h.sqlOf("db-1").DatabaseVersion = "MYSQL_5_7"
+	if got, _ := resize("db-1", "2H4G"); got != "max_connections,innodb_buffer_pool_size" {
+		t.Errorf("MySQL 5.7: flags_default_by_memory %q", got)
 	}
 }
 

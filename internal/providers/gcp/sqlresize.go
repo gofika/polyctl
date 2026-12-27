@@ -540,6 +540,16 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	if len(kept) > 0 {
 		attrs["flags_kept"] = strings.Join(kept, ",")
 	}
+	// The flags that are not set and whose default goes by the memory: the
+	// database may have another value of them after the change, which
+	// neither size tells, an application that counts on one reads from it.
+	var defaults []string
+	if to.gb != from.gb || to.gb == 0 {
+		defaults = sqlDefaultsOfMemory(v.DatabaseVersion, sqlFlagsSet(l.inst), v.Replica)
+	}
+	if len(defaults) > 0 {
+		attrs["flags_default_by_memory"] = strings.Join(defaults, ",")
+	}
 	sqlMemoryAttrs(attrs, v.DatabaseVersion, set, asks, to.gb)
 	// A read replica of PostgreSQL gets max_connections from its primary
 	// when its own is lower or not set, and the default of it goes by the
@@ -691,6 +701,14 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	}
 	if len(set) > 0 {
 		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())
+	}
+	switch len(defaults) {
+	case 0:
+	case 1:
+		rt.Infof("note: %s is not set on %s, and Google documents that its default goes by the memory: the database may have another value of it with the new size; in a SQL client, %s", defaults[0], name, sqlShowFlags(v.DatabaseVersion, defaults, ""))
+	default:
+		rt.Infof("note: %s are not set on %s, and Google documents that their defaults go by the memory: the database may have other values of them with the new size; in a SQL client, %s",
+			strings.Join(defaults, ", "), name, sqlShowFlags(v.DatabaseVersion, defaults, ""))
 	}
 	for _, note := range append(primaryNotes, replicaNotes...) {
 		rt.Infof("note: %s", note)

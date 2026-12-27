@@ -79,6 +79,35 @@ func sqlMemoryShare(name string, gb float64) (least, most float64, about, ok boo
 	return 0, 0, false, false
 }
 
+// sqlDefaultsByMemory are the flags whose default Google documents as one
+// that goes by the memory of the instance, by engine: one that is not set
+// may get another value with a new size. performance_schema is one from
+// MySQL 8.0 on.
+var sqlDefaultsByMemory = map[string][]string{
+	sqlMySQL:    {"max_connections", "innodb_buffer_pool_size", "performance_schema"},
+	sqlPostgres: {"max_connections", "shared_buffers", "effective_cache_size", "max_wal_size"},
+}
+
+// sqlDefaultsOfMemory are the flags of sqlDefaultsByMemory of a version
+// that are not among set: the ones a new amount of memory changes what the
+// database has of. A read replica of PostgreSQL has no max_connections by
+// its own memory: it is that of its primary, or a default that goes by
+// the most memory among the replica and its primaries.
+func sqlDefaultsOfMemory(version string, set map[string]string, replica bool) (unset []string) {
+	engine := sqlEngine(version)
+	for _, name := range sqlDefaultsByMemory[engine] {
+		_, isSet := set[name]
+		switch {
+		case isSet:
+		case name == "performance_schema" && strings.HasPrefix(version, "MYSQL_5_"):
+		case name == "max_connections" && engine == sqlPostgres && replica:
+		default:
+			unset = append(unset, name)
+		}
+	}
+	return unset
+}
+
 // sqlMemoryAsk is the value of a flag that holds memory, against the memory
 // of an instance.
 type sqlMemoryAsk struct {
