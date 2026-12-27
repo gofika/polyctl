@@ -1544,6 +1544,30 @@ func TestSQLUnitWordsCanBeTyped(t *testing.T) {
 // The shares of the memory Google documents: exact for PostgreSQL, about
 // for the buffer pool of MySQL, where the most that Google lists for a
 // machine type is not called too much.
+// The range a list gives for a flag with a share of the memory is the
+// range that is not warned about: the first number outside either end is.
+// A share that is no whole MB, the 10% of 32GB, is rounded into the range.
+func TestSQLMemoryBoundsAreWhatWarns(t *testing.T) {
+	for _, name := range []string{"shared_buffers", "effective_cache_size", "wal_buffers"} {
+		for _, gb := range []float64{1.7, 3.75, 8, 15, 32, 52, 104} {
+			lo, hi, about, ok := sqlMemoryBounds("POSTGRES_17", name, gb)
+			if !ok || about {
+				t.Fatalf("%s with %vGB: ok %v, about %v", name, gb, ok, about)
+			}
+			ask := func(n int64) sqlMemoryAsk {
+				a, _ := sqlMemoryAskOf("POSTGRES_17", name, strconv.FormatInt(n, 10), gb)
+				return a
+			}
+			if ask(lo).under() || lo > 0 && !ask(lo-1).under() || ask(hi).over() || !ask(hi+1).over() {
+				t.Errorf("%s with %vGB, %d to %d: under %v and %v below it, over %v and %v above it", name, gb, lo, hi, ask(lo).under(), ask(lo-1).under(), ask(hi).over(), ask(hi+1).over())
+			}
+		}
+	}
+	if lo, hi, _, _ := sqlMemoryBounds("POSTGRES_17", "shared_buffers", 32); lo != 419456 || hi != 2516480 {
+		t.Errorf("shared_buffers with 32GB = %d to %d, want 3277MB to 19660MB", lo, hi)
+	}
+}
+
 func TestSQLMemoryAsk(t *testing.T) {
 	for _, c := range []struct {
 		version, name, value string

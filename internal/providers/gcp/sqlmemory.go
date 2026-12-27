@@ -162,13 +162,32 @@ const sqlMemoryEps = 1e-8
 
 // over and under report whether the value is as much as the instance has
 // or more, or more than Google documents as the most for it, and less than
-// the least.
+// the least. The most and the least are the ends of the range as the lists
+// and the messages write it, whole MB within the share: a value is outside
+// where it is outside what was shown. A share Google gives as about has
+// its slack instead.
 func (a sqlMemoryAsk) over() bool {
-	return a.whole() != "" || a.shared && a.gb > (a.most+a.slack())*a.of+sqlMemoryEps
+	switch {
+	case a.whole() != "":
+		return true
+	case !a.shared:
+		return false
+	case a.about:
+		return a.gb > (a.most+a.slack())*a.of+sqlMemoryEps
+	}
+	b := a.bounds()
+	return a.gb > b.gb(b.hi)+sqlMemoryEps
 }
 
 func (a sqlMemoryAsk) under() bool {
-	return a.shared && a.gb < (a.least-a.slack())*a.of-sqlMemoryEps
+	switch {
+	case !a.shared:
+		return false
+	case a.about:
+		return a.gb < (a.least-a.slack())*a.of-sqlMemoryEps
+	}
+	b := a.bounds()
+	return a.gb < b.gb(b.lo)-sqlMemoryEps
 }
 
 // sqlBounds are the least and the most memory Google documents for a flag
