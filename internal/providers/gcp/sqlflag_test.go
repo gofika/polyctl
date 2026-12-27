@@ -1938,6 +1938,20 @@ func TestSQLShownValueCanBeTyped(t *testing.T) {
 			t.Errorf("idle_in_transaction_session_timeout=%q = %v", shown, err)
 		}
 	}
+	// A flag that counts its seconds in decimal numbers takes the time in
+	// its brackets the same way.
+	mysql := newSQLFlagDefs("MYSQL_8_4", sqlFlagLists["MYSQL_8_4"])
+	for shown, want := range map[string]string{"1.5s (1500ms)": "1.5", "1.5 (1500ms)": "1.5", "0.0005s (500us)": "0.0005", "90s (90000ms)": "90", "90s (1m30s)": "90", "2.50s (2500ms)": "2.5"} {
+		if f, err := mysql.setting("x", "long_query_time", shown, true, 0); err != nil || f.Value != want {
+			t.Errorf("long_query_time=%q = %+v, %v; want %s", shown, f, err, want)
+		}
+	}
+	for _, shown := range []string{"1.5s (2s)", "1.5s (about 1500ms)", "1.5s (1500)", "1.5s (1.5GB)"} {
+		_, err := mysql.setting("x", "long_query_time", shown, true, 0)
+		if exitClass(err) != "usage" || !strings.Contains(err.Error(), "the flag takes one amount") {
+			t.Errorf("long_query_time=%q = %v", shown, err)
+		}
+	}
 	err := h.runDry("sql", "flag", "set", "db-2", "shared_buffers=196608 x 8KB (2GB)")
 	if want := "shared_buffers=196608 x 8KB (2GB): the flag takes one amount, the one before the brackets or the one in them"; exitClass(err) != "usage" || !strings.Contains(err.Error(), want) {
 		t.Errorf("two amounts = %v", err)

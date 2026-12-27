@@ -629,7 +629,7 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 		for _, f := range of {
 			if v, ok := sqlFlagValue(f, m[1], unit); ok {
 				n, err := strconv.ParseInt(v, 10, 64)
-				if sameWords(shownFlag(d.version, name, v), value) || err == nil && unit.says(n, m[2]) {
+				if sameWords(shownFlag(d.version, name, v), value) || err == nil && unit.says(n, m[2]) || err != nil && unit.saysTime(v, m[2]) {
 					return &sqladmin.DatabaseFlags{Name: name, Value: v, ForceSendFields: []string{"Value"}}, nil
 				}
 				both = true
@@ -723,6 +723,17 @@ func (u sqlUnit) says(n int64, words string) bool {
 		return math.Abs(in-f) <= half+1e-9
 	}
 	return false
+}
+
+// saysTime is says for a flag that counts a time in decimal numbers, as
+// long_query_time does its seconds: 1.5 of them are "1500ms".
+func (u sqlUnit) saysTime(value, words string) bool {
+	f, ok := sqlFloat(value)
+	if !ok || u.time == 0 || f < 0 || f > float64(math.MaxInt64)/float64(u.time) {
+		return false
+	}
+	d, err := time.ParseDuration(strings.TrimSpace(words))
+	return err == nil && d == time.Duration(math.Round(f*float64(u.time)))
 }
 
 // sameWords reports whether a and b are the same but for their case and
