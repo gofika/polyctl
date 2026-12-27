@@ -61,6 +61,11 @@ func TestSQLTierForSize(t *testing.T) {
 		{"4H4G", sqlEnterprise, "db-custom-N4-2-8192", "the nearest size with 4 vCPUs is 4H8G"},
 		{"4H15.1G", sqlEnterprise, "db-custom-4-15360", "the nearest size with 4 vCPUs is 4H15G, which it has already"},
 		{"4H15.1G", sqlEnterprise, "db-custom-2-7680", "the nearest size with 4 vCPUs is 4H15G"},
+		// A memory that is next to one a tier has is not rounded to it.
+		{"4H15.24999G", sqlEnterprise, "db-custom-2-7680", "the memory is a multiple of 0.25GB; the nearest size with 4 vCPUs is 4H15.25G"},
+		{"4H15.25G", sqlEnterprise, "db-custom-2-7680", "db-custom-4-15616"},
+		{"4H16.00001G", sqlEnterprise, "db-custom-N4-2-8192", "the memory is a multiple of 0.25GB; the nearest size with 4 vCPUs is 4H16G"},
+		{"8H64.00001G", sqlEnterprisePlus, "", "those are 2H16G, 4H32G"},
 		{"8H64G", sqlEnterprisePlus, "", "db-perf-optimized-N-8"},
 		{"8H256G", sqlEnterprisePlus, "db-perf-optimized-N-8", "db-memory-optimized-N-8"},
 		{"8H64G", sqlEnterprisePlus, "db-memory-optimized-N-8", "db-perf-optimized-N-8"},

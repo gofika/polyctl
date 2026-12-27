@@ -145,14 +145,24 @@ func sqlTierOf(id string) (t sqlTier, known bool) {
 // its kind, or on others that take its disk. arg names the size in messages.
 func sqlTierForSize(arg string, size platform.TypeShorthand, edition, like string) (string, error) {
 	mib := size.MemoryMiB()
+	// A memory that is no whole number of MB is that of no tier: it is not
+	// rounded to one, as 15.24999G would be to the 15.25GB there are.
+	whole := float64(mib) == size.MemoryGiB*1024
 	if edition == sqlEnterprisePlus {
+		if !whole {
+			mib = -1
+		}
 		return sqlFixedTierForSize(arg, size.Text, size.Cores, mib, like)
 	}
 	prefix := "db-custom-"
 	if strings.HasPrefix(like, sqlN4Tier) {
 		prefix = sqlN4Tier
 	}
-	if fault := sqlCustomFault(size.Cores, mib, prefix == sqlN4Tier); fault != "" {
+	fault := sqlCustomFault(size.Cores, mib, prefix == sqlN4Tier)
+	if fault == "" && !whole {
+		fault = "the memory is a multiple of 0.25GB"
+	}
+	if fault != "" {
 		near := ""
 		if m, ok := sqlNearestMiB(size.Cores, mib, prefix == sqlN4Tier); ok {
 			near = fmt.Sprintf("; the nearest size with %s is %dH%sG", output.Count(size.Cores, "vCPU", "vCPUs"), size.Cores, strconv.FormatFloat(float64(m)/1024, 'f', -1, 64))
