@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"net/http"
 	"regexp"
 	"slices"
@@ -342,19 +343,72 @@ func (u sqlUnit) amount(s string) (n int64, rest, ok bool) {
 		n, err := strconv.ParseInt(sqlBlocksRE.FindStringSubmatch(strings.ToUpper(s))[1], 10, 64)
 		return n, false, err == nil
 	case u.time != 0:
-		d, err := time.ParseDuration(s)
-		return int64(d / u.time), d%u.time != 0, err == nil
+		// What a time has below a nanosecond is a rest as well: 0.1ns is
+		// no 0, which as a rule stands for off or for no limit.
+		d, whole, ok := sqlDuration(s)
+		return int64(d / u.time), !whole || d%u.time != 0, ok
 	case u.size != 0:
 		m := sqlSizeWordsRE.FindStringSubmatch(strings.ToUpper(s))
 		if m == nil || m[2] == "" && m[3] == "" {
 			return 0, false, false
 		}
-		f, err := strconv.ParseFloat(m[1], 64)
-		f *= float64(int64(1)<<(10*strings.Index("BKMGT", cmp.Or(m[2], "B")))) / float64(u.size)
-		rest = f != math.Trunc(f) && (u.size > 1 || m[2] == "" || f < 1)
-		return int64(f), rest, err == nil && f < math.MaxInt64
+		// Reckoned exactly: a number of bytes that a float cannot hold
+		// is not the one beside it.
+		r, ok := new(big.Rat).SetString(m[1])
+		if !ok {
+			return 0, false, false
+		}
+		r.Mul(r, big.NewRat(int64(1)<<(10*strings.Index("BKMGT", cmp.Or(m[2], "B"))), u.size))
+		whole := new(big.Int).Quo(r.Num(), r.Denom())
+		rest = !r.IsInt() && (u.size > 1 || m[2] == "" || r.Cmp(big.NewRat(1, 1)) < 0)
+		return whole.Int64(), rest, whole.IsInt64()
 	}
 	return 0, false, false
+}
+
+// sqlTimeRE is a time: numbers with their units, as Go writes one and as
+// PostgreSQL does, which has min for minutes and d for days: "1h30m",
+// "1.5s", "5min", "2d". sqlTimePartRE is one number of it with its unit.
+var (
+	sqlTimeRE     = regexp.MustCompile(`^[+-]?(?:(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:ns|us|µs|μs|ms|min|m|s|h|d))+$`)
+	sqlTimePartRE = regexp.MustCompile(`([0-9]+\.?[0-9]*|\.[0-9]+)(ns|us|µs|μs|ms|min|m|s|h|d)`)
+)
+
+// sqlTimeUnits are the units of a time, in nanoseconds.
+var sqlTimeUnits = map[string]int64{"ns": 1, "us": 1e3, "µs": 1e3, "μs": 1e3, "ms": 1e6, "s": 1e9, "m": 60e9, "min": 60e9, "h": 3600e9, "d": 86400e9}
+
+// sqlDuration reads a time. It is reckoned exactly: whole is false for one
+// that is no whole number of nanoseconds, of which d has the whole ones, so
+// that a time of less than one is not read as none. ok is false for what is
+// no time, and for one that is longer than a duration holds.
+func sqlDuration(s string) (d time.Duration, whole, ok bool) {
+	// As time.ParseDuration has it, a 0 needs no unit.
+	if s == "0" || s == "+0" || s == "-0" {
+		return 0, true, true
+	}
+	if !sqlTimeRE.MatchString(s) {
+		return 0, false, false
+	}
+	sum := new(big.Rat)
+	for _, m := range sqlTimePartRE.FindAllStringSubmatch(s, -1) {
+		number := strings.TrimSuffix(m[1], ".")
+		if strings.HasPrefix(number, ".") {
+			number = "0" + number
+		}
+		part, good := new(big.Rat).SetString(number)
+		if !good {
+			return 0, false, false
+		}
+		sum.Add(sum, part.Mul(part, new(big.Rat).SetInt64(sqlTimeUnits[m[2]])))
+	}
+	n := new(big.Int).Quo(sum.Num(), sum.Denom())
+	if !n.IsInt64() {
+		return 0, false, false
+	}
+	if d = time.Duration(n.Int64()); strings.HasPrefix(s, "-") {
+		d = -d
+	}
+	return d, sum.IsInt(), true
 }
 
 // parse reads a time or a size as a number of the unit; ok is false for one
@@ -700,8 +754,8 @@ func (u sqlUnit) says(n int64, words string) bool {
 	words = sqlAboutRE.ReplaceAllString(words, "")
 	switch {
 	case u.time != 0:
-		d, err := time.ParseDuration(words)
-		return err == nil && !about && n >= 0 && n <= math.MaxInt64/int64(u.time) && d == time.Duration(n)*u.time
+		d, whole, ok := sqlDuration(words)
+		return ok && whole && !about && n >= 0 && n <= math.MaxInt64/int64(u.time) && d == time.Duration(n)*u.time
 	case u.size != 0:
 		m := sqlSizeWordsRE.FindStringSubmatch(strings.ToUpper(words))
 		if m == nil || m[2] == "" && m[3] == "" {
@@ -732,8 +786,8 @@ func (u sqlUnit) saysTime(value, words string) bool {
 	if !ok || u.time == 0 || f < 0 || f > float64(math.MaxInt64)/float64(u.time) {
 		return false
 	}
-	d, err := time.ParseDuration(strings.TrimSpace(words))
-	return err == nil && d == time.Duration(math.Round(f*float64(u.time)))
+	d, whole, ok := sqlDuration(strings.TrimSpace(words))
+	return ok && whole && d == time.Duration(math.Round(f*float64(u.time)))
 }
 
 // sameWords reports whether a and b are the same but for their case and
@@ -780,8 +834,8 @@ func sqlFlagValue(f *sqladmin.Flag, value string, unit sqlUnit) (v string, ok bo
 			return v, true
 		}
 		// A time is a number of the unit with its fraction: 1500ms is 1.5.
-		d, err := time.ParseDuration(v)
-		if unit.time == 0 || err != nil {
+		d, whole, ok := sqlDuration(v)
+		if unit.time == 0 || !ok || !whole {
 			return "", false
 		}
 		return strconv.FormatFloat(float64(d)/float64(unit.time), 'f', -1, 64), true

@@ -2491,3 +2491,71 @@ func TestSQLFlagSetMemoryRange(t *testing.T) {
 		t.Errorf("max_connections: attrs %v", a)
 	}
 }
+
+// A time and a size are reckoned exactly: what is too small for the unit is
+// no 0, which stands for off or for no limit, and a number is not the one
+// beside it. A time is taken as PostgreSQL writes one, too.
+func TestSQLFlagAmountsExactly(t *testing.T) {
+	pg := newSQLFlagDefs("POSTGRES_17", sqlFlagLists["POSTGRES_17"])
+	mysql := newSQLFlagDefs("MYSQL_8_4", sqlFlagLists["MYSQL_8_4"])
+	// Less than a nanosecond is not lost, at the start or after a whole
+	// amount: the message names the numbers around the time.
+	for value, want := range map[string]string{
+		"0.1ns":            "the flag takes a whole number of milliseconds, which 0.1ns is not: 1ms; the flag takes 0 too, which as a rule is no amount but stands for off or for no limit",
+		"0.0000000001s":    "which 0.0000000001s is not: 1ms; the flag takes 0 too",
+		"1ns":              "which 1ns is not: 1ms; the flag takes 0 too",
+		"1.0000000000001s": "which 1.0000000000001s is not: 1000ms or 1001ms",
+	} {
+		_, err := pg.setting("x", "idle_in_transaction_session_timeout", value, true, 0)
+		if exitClass(err) != "usage" || !strings.Contains(err.Error(), want) {
+			t.Errorf("idle_in_transaction_session_timeout=%s = %v; want %q", value, err, want)
+		}
+	}
+	// So it is for a flag that counts in decimal numbers.
+	for _, value := range []string{"0.1ns", "0.0000000001s"} {
+		if f, err := mysql.setting("x", "long_query_time", value, true, 0); exitClass(err) != "usage" {
+			t.Errorf("long_query_time=%s = %+v, %v", value, f, err)
+		}
+	}
+	// Minutes and days as PostgreSQL writes them, alone and with others.
+	for value, want := range map[string]string{"5min": "300000", "2d": "172800000", "1h30min": "5400000", "1.5min": "90000", "1d12h": "129600000", "5m": "300000", ".5s": "500", "1.s": "1000", "250us": ""} {
+		f, err := pg.setting("x", "idle_in_transaction_session_timeout", value, true, 0)
+		if want == "" {
+			if exitClass(err) != "usage" {
+				t.Errorf("idle_in_transaction_session_timeout=%s = %+v, %v", value, f, err)
+			}
+			continue
+		}
+		if err != nil || f.Value != want {
+			t.Errorf("idle_in_transaction_session_timeout=%s = %+v, %v; want %s", value, f, err, want)
+		}
+	}
+	if f, err := mysql.setting("x", "wait_timeout", "1d", true, 0); err != nil || f.Value != "86400" {
+		t.Errorf("wait_timeout=1d = %+v, %v", f, err)
+	}
+	if f, err := mysql.setting("x", "long_query_time", "1.5min", true, 0); err != nil || f.Value != "90" {
+		t.Errorf("long_query_time=1.5min = %+v, %v", f, err)
+	}
+	// What the brackets of a value say may be written that way as well.
+	if f, err := pg.setting("x", "idle_in_transaction_session_timeout", "300000ms (5min)", true, 0); err != nil || f.Value != "300000" {
+		t.Errorf("brackets with min = %+v, %v", f, err)
+	}
+	// No time: a unit in another case, a number between two units, none.
+	for _, value := range []string{"5MIN", "5 min", "min", "5mins", "1h 30m", "5m30", "1e3ms"} {
+		if f, err := pg.setting("x", "idle_in_transaction_session_timeout", value, true, 0); exitClass(err) != "usage" {
+			t.Errorf("idle_in_transaction_session_timeout=%q = %+v, %v", value, f, err)
+		}
+	}
+	// A number of bytes beyond what a float holds is itself.
+	for value, want := range map[string]string{"9007199254740993B": "9007199254740993", "9007199254740993": "9007199254740993", "8191.9999999999999KB": "8388607", "1.7GB": "1825361100"} {
+		if f, err := mysql.setting("x", "query_prealloc_size", value, true, 0); err != nil || f.Value != want {
+			t.Errorf("query_prealloc_size=%s = %+v, %v; want %s", value, f, err, want)
+		}
+	}
+	// Less than a byte is none, however little.
+	for _, value := range []string{"0.5B", "0.00000000000000000001GB"} {
+		if f, err := mysql.setting("x", "query_prealloc_size", value, true, 0); exitClass(err) != "usage" {
+			t.Errorf("query_prealloc_size=%s = %+v, %v", value, f, err)
+		}
+	}
+}
