@@ -983,9 +983,22 @@ func TestSQLFlagListTakesWithMemory(t *testing.T) {
 			t.Errorf("%s of %s = %v\n%s", c.flag, c.instance, err, h.stdout.String())
 		}
 	}
-	// Another flag has the range of the version alone.
-	if err := h.run("sql", "flag", "list", "db-2", "work_mem"); err != nil || strings.Contains(h.stdout.String(), "Google documents") {
+	// A flag that holds memory without a share of it has from where on it
+	// is warned of, which the JSON has as memory_warned_above: the amount
+	// can be typed, and is the first one with the warning.
+	if err := h.run("sql", "flag", "list", "db-2", "work_mem"); err != nil || strings.Contains(h.stdout.String(), "Google documents") ||
+		!strings.Contains(h.stdout.String(), "64 to 2147483647KB; the 8GB of memory here or more is warned of") {
 		t.Errorf("work_mem = %v\n%s", err, h.stdout.String())
+	}
+	if err := h.runDry("sql", "flag", "set", "db-2", "work_mem=8GB"); err != nil || !strings.Contains(h.stderr.String(), "warning: work_mem=8388608KB (8GB) is as much as the 8GB of memory of the instance") {
+		t.Errorf("work_mem=8GB = %v\n%s", err, h.stderr.String())
+	}
+	if err := h.runDry("sql", "flag", "set", "db-2", "work_mem=8388607"); err != nil || strings.Contains(h.stderr.String(), "warning") {
+		t.Errorf("work_mem=8388607 = %v\n%s", err, h.stderr.String())
+	}
+	// Another flag has the range of the version alone.
+	if err := h.run("sql", "flag", "list", "db-2", "max_connections"); err != nil || strings.Contains(h.stdout.String(), "memory here") {
+		t.Errorf("max_connections = %v\n%s", err, h.stdout.String())
 	}
 }
 

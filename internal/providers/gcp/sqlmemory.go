@@ -480,14 +480,21 @@ func sqlTooSmall(arg, name string, gb float64, owner string) error {
 // what Cloud SQL refuses, and what Google documents, "less than the 15GB of
 // memory here; Google documents 1.5GB to 9GB for it". An amount that is
 // more than the flag takes at all is left out, so that each one that is
-// named can be typed as a value. "" for another flag, and for a memory
-// polyctl does not know.
+// named can be typed as a value. A flag that holds memory without a share
+// of it has from where on it is warned of, "the 15GB of memory here or
+// more is warned of". "" for another flag, and for a memory polyctl does
+// not know.
 func (d *sqlFlagDefs) memoryTakes(name string, gb float64) string {
 	if sqlTooSmall("", name, gb, "") != nil {
 		return "not on an instance with less than " + memoryGB(sqlBufferPoolGB) + " of memory, as this one"
 	}
 	least, most, about, ok := sqlMemoryShare(name, gb)
 	if !ok || gb <= 0 {
+		// A flag that holds memory without a share of it is warned of
+		// from all of the memory on, where it takes that much at all.
+		if last, held := sqlMemoryLast(d.version, name, gb); held && d.holds(name, last+1) {
+			return "the " + memoryGB(gb) + " of memory here or more is warned of"
+		}
 		return ""
 	}
 	var parts []string
@@ -552,7 +559,9 @@ func (d *sqlFlagDefs) memoryRange(name string, gb float64) (r sqlMemoryHeld) {
 			r.Below = &below
 		}
 	default:
-		if last, ok := sqlMemoryLast(d.version, name, gb); ok && d.holds(name, last) {
+		// Where the flag takes all of the memory at all, as the table
+		// has it.
+		if last, ok := sqlMemoryLast(d.version, name, gb); ok && d.holds(name, last+1) {
 			r.WarnedAbove = &last
 		}
 	}
