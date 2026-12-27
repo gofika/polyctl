@@ -840,10 +840,20 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 	}
 	// A value of its own that is not lower is the one it has.
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "700"}}
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || a["primary"] != "" || strings.Contains(out, "from its primary") || a["flags_kept"] != "max_connections" {
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "" || a["primary"] != "" || a["flags_primary_default"] != "" || strings.Contains(out, "from its primary") || a["flags_kept"] != "max_connections" {
 		t.Errorf("a value of its own: attrs %v\n%s", a, out)
 	}
+	// So it is while the primary has its default, which may be the higher
+	// one: the replica is told so, and a script too.
+	h.sqlOf("db-2").Settings.DatabaseFlags = nil
+	const own = "note: max_connections=700 of db-2-replica stays as it is set, and its primary db-2 has its default of the flag, which Cloud SQL does not tell and which goes by the most memory among a read replica and its primaries: db-2-replica has that default when it is higher than its own value, and a SQL client shows what it has with SHOW max_connections\n"
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_primary_default"] != "max_connections" || a["primary"] != "db-2" || a["flags_from_primary"] != "" || !strings.Contains(out, own) || a["flags_kept"] != "max_connections" {
+		t.Errorf("a value of its own and a default of the primary: attrs %v\n%s", a, out)
+	}
 	// With the same memory nothing is said, nor is it of a primary.
+	if a, out := resize("db-2-replica", "8H15G"); a["flags_primary_default"] != "" || strings.Contains(out, "its default of the flag") {
+		t.Errorf("the same memory, a value of its own: attrs %v\n%s", a, out)
+	}
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = nil
 	if a, out := resize("db-2-replica", "8H15G"); a["flags_from_primary"] != "" || strings.Contains(out, "max_connections") {
 		t.Errorf("the same memory: attrs %v\n%s", a, out)

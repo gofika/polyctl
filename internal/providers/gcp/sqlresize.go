@@ -550,8 +550,10 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// A read replica of PostgreSQL gets max_connections from its primary
 	// when its own is lower or not set, and the default of it goes by the
 	// most memory among the replica and its primaries: neither goes by the
-	// memory the replica gets.
-	var fromPrimary, primaryNotes []string
+	// memory the replica gets. A value of its own stays, and is the one it
+	// has unless the default of the primary is higher, which Cloud SQL does
+	// not tell.
+	var fromPrimary, primaryDefault, primaryNotes []string
 	var primaryRead string
 	var theirsRead map[string]string
 	if primary, theirs, ok := l.primaryFlags(ctx, rt); ok && (to.gb != from.gb || to.gb == 0) {
@@ -572,11 +574,17 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			case !has && mine == nil:
 				fromPrimary = append(fromPrimary, f)
 				primaryNotes = append(primaryNotes, fmt.Sprintf("%s is set neither on %s nor on its primary %s, and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone", f, name, primary))
+			case !has:
+				primaryDefault = append(primaryDefault, f)
+				primaryNotes = append(primaryNotes, fmt.Sprintf("%s=%s of %s stays as it is set, and its primary %s has its default of the flag, which Cloud SQL does not tell and which goes by the most memory among a read replica and its primaries: %s has that default when it is higher than its own value, and a SQL client shows what it has with SHOW %s", f, *mine, name, primary, name, f))
 			}
 		}
 	}
 	if len(fromPrimary) > 0 {
 		attrs["flags_from_primary"], attrs["primary"] = strings.Join(fromPrimary, ","), primaryRead
+	}
+	if len(primaryDefault) > 0 {
+		attrs["flags_primary_default"], attrs["primary"] = strings.Join(primaryDefault, ","), primaryRead
 	}
 	// The read replicas of PostgreSQL take max_connections over, and that
 	// follows the memory when it is not set: with the same memory it stays.
