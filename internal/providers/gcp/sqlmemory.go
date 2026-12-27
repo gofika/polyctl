@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"google.golang.org/api/sqladmin/v1"
 
@@ -474,19 +475,46 @@ func sqlTooSmall(arg, name string, gb float64, owner string) error {
 	return app.UsageErrf("%s: Cloud SQL takes %s on instances with %s of memory or more only, and %s has %s", arg, name, memoryGB(sqlBufferPoolGB), owner, memoryGB(gb))
 }
 
-// sqlMemoryTakes is what a flag that is allowed a share of the memory takes
+// memoryTakes is what a flag that is allowed a share of the memory takes
 // on an instance with gb of it, to go with what the flag takes anywhere:
 // what Cloud SQL refuses, and what Google documents, "less than the 15GB of
-// memory here; Google documents 1.5GB to 9GB for it". "" for another flag,
-// and for a memory polyctl does not know.
-func sqlMemoryTakes(name string, gb float64) string {
+// memory here; Google documents 1.5GB to 9GB for it". An amount that is
+// more than the flag takes at all is left out, so that each one that is
+// named can be typed as a value. "" for another flag, and for a memory
+// polyctl does not know.
+func (d *sqlFlagDefs) memoryTakes(name string, gb float64) string {
 	if sqlTooSmall("", name, gb, "") != nil {
 		return "not on an instance with less than " + memoryGB(sqlBufferPoolGB) + " of memory, as this one"
 	}
-	if r := sqlMemoryRange(name, gb); r != "" {
-		return "less than the " + memoryGB(gb) + " of memory here; Google documents " + r + " for it"
+	least, most, about, ok := sqlMemoryShare(name, gb)
+	if !ok || gb <= 0 {
+		return ""
 	}
-	return ""
+	var parts []string
+	if below, known := sqlMemoryBelow(d.version, name, gb); !known || d.holds(name, below) {
+		parts = append(parts, "less than the "+memoryGB(gb)+" of memory here")
+	}
+	b, words := sqlBoundsOf(least, most, gb, about), ""
+	switch _, hi, _, known := sqlMemoryBounds(d.version, name, gb); {
+	case !known || d.holds(name, hi):
+		words = b.String()
+	case b.lo > 0:
+		words = b.words(b.lo, b.inGB(b.lo)) + " or more"
+	}
+	if words != "" && about {
+		words = "about " + words
+	}
+	if words != "" {
+		parts = append(parts, "Google documents "+words+" for it")
+	}
+	return strings.Join(parts, "; ")
+}
+
+// holds reports whether n of its unit is no more than the flag called name
+// takes at all: true for a flag without a most.
+func (d *sqlFlagDefs) holds(name string, n int64) bool {
+	f := d.find(name)
+	return f == nil || f.Type != sqlFlagInt || f.MaxValue == 0 || f.MaxValue == math.MaxInt64 || n <= f.MaxValue
 }
 
 // sqlMemoryBelow is what a value of a flag that is allowed a share of the

@@ -991,7 +991,9 @@ func TestSQLFlagListMemoryJSON(t *testing.T) {
 	}
 	// A share without a least: the write-ahead log buffers have 5% of the
 	// memory at most.
-	if v := row("db-2", "wal_buffers"); v.MemoryMinimum == nil || *v.MemoryMinimum != 0 || *v.MemoryMaximum != 98304 || v.MemoryBelow == nil || *v.MemoryBelow != 1966080 {
+	// The whole memory is more than this flag takes at all: it bounds
+	// nothing, and is left out.
+	if v := row("db-2", "wal_buffers"); v.MemoryMinimum == nil || *v.MemoryMinimum != 0 || *v.MemoryMaximum != 98304 || v.MemoryBelow != nil {
 		t.Errorf("wal_buffers = %+v", v)
 	}
 	// memory_below is all of the memory, which Cloud SQL refuses: 15GB in
@@ -1030,6 +1032,15 @@ func TestSQLFlagListMemoryJSON(t *testing.T) {
 	if v := row("db-2", "shared_buffers"); v.MemoryWarnedBelow != nil || v.MemoryWarnedAbove != nil {
 		t.Errorf("shared_buffers: warned %v %v", v.MemoryWarnedBelow, v.MemoryWarnedAbove)
 	}
+	// An amount that is more than the flag takes at all bounds nothing.
+	h.sqlOf("db-2").Settings.Tier = "db-custom-16-65536"
+	if v := row("db-2", "wal_buffers"); v.MemoryMinimum != nil || v.MemoryMaximum != nil || v.MemoryBelow != nil || v.Maximum == nil || *v.Maximum != 262143 || strings.Contains(h.stdout.String(), "memory_") {
+		t.Errorf("wal_buffers with 64GB = %+v", v)
+	}
+	if v := row("db-2", "shared_buffers"); v.MemoryMinimum == nil || v.MemoryMaximum == nil || v.MemoryBelow == nil {
+		t.Errorf("shared_buffers with 64GB = %+v", v)
+	}
+	h.sqlOf("db-2").Settings.Tier = "db-custom-4-15360"
 	if v := row("db-2", "work_mem"); v.MemoryMinimum != nil || v.MemoryMaximum != nil || v.MemoryBelow != nil || v.MemoryAbout || strings.Contains(h.stdout.String(), "memory_") {
 		t.Errorf("work_mem = %+v", v)
 	}
@@ -1192,8 +1203,22 @@ func TestSQLUnitAlso(t *testing.T) {
 func TestSQLFlagShareWithoutLeast(t *testing.T) {
 	table := flagHarness(t, app.Flags{Output: "table"})
 	if err := table.run("sql", "flag", "list", "db-2", "wal_buffers"); err != nil ||
-		!strings.Contains(table.stdout.String(), "-1, or 0 to 262143 x 8KB; less than the 15GB of memory here; Google documents up to 768MB for it") {
+		!strings.Contains(table.stdout.String(), "-1, or 0 to 262143 x 8KB; Google documents up to 768MB for it") || strings.Contains(table.stdout.String(), "of memory here") {
 		t.Errorf("list = %v\n%s", err, table.stdout.String())
+	}
+	// With 64GB of memory the 5% that Google documents, 3276MB, are more
+	// than the flag takes at all, and so is the whole memory: neither is
+	// named, as neither can be typed as a value, and a script has neither.
+	table.sqlOf("db-2").Settings.Tier = "db-custom-16-65536"
+	if err := table.run("sql", "flag", "list", "db-2", "wal_buffers"); err != nil || !strings.Contains(table.stdout.String(), "-1, or 0 to 262143 x 8KB") ||
+		strings.Contains(table.stdout.String(), "Google documents") || strings.Contains(table.stdout.String(), "of memory here") {
+		t.Errorf("list with 64GB = %v\n%s", err, table.stdout.String())
+	}
+	if err := table.runDry("sql", "flag", "set", "db-2", "wal_buffers=3276MB"); exitClass(err) != "usage" || strings.Contains(err.Error(), "Google documents") || strings.Contains(err.Error(), "of memory here") {
+		t.Errorf("the 5%% of 64GB = %v", err)
+	}
+	if err := table.runDry("sql", "flag", "set", "db-2", "wal_buffers=2047MB"); err != nil || strings.Contains(table.stderr.String(), "warning: wal_buffers") {
+		t.Errorf("the most the flag takes = %v\n%s", err, table.stderr.String())
 	}
 	table.sqlOf("db-2").Settings.Tier = "db-g1-small"
 	err := table.runDry("sql", "flag", "set", "db-2", "wal_buffers=2047MB")

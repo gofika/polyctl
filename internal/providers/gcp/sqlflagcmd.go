@@ -117,11 +117,18 @@ func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]str
 	if lo, hi, about, ok := sqlMemoryBounds(defs.version, name, gb); sqlTooSmall("", name, gb, "") != nil {
 		v.MemoryTooSmall = true
 	} else if ok {
-		v.MemoryMinimum, v.MemoryMaximum, v.MemoryAbout = &lo, &hi, about
+		// As the table has it: an amount that is more than the flag
+		// takes at all bounds nothing, and is left out.
+		v.MemoryMinimum, v.MemoryAbout = &lo, about
+		if defs.holds(name, hi) {
+			v.MemoryMaximum = &hi
+		} else if lo == 0 {
+			v.MemoryMinimum, v.MemoryAbout = nil, false
+		}
 		if below, above, ok := sqlMemoryWarned(defs.version, name, gb); ok {
 			v.MemoryWarnedBelow, v.MemoryWarnedAbove = &below, &above
 		}
-		if below, ok := sqlMemoryBelow(defs.version, name, gb); ok {
+		if below, ok := sqlMemoryBelow(defs.version, name, gb); ok && defs.holds(name, below) {
 			v.MemoryBelow = &below
 		}
 	}
@@ -414,7 +421,7 @@ func sqlFlagGrid(defs *sqlFlagDefs, rows []sqlFlagView, text string, gb float64)
 		if short := valuePreview(takes); short != takes && len(rows) > 1 && sqlFlagKey(v.Name) != text {
 			takes, cut = short, true
 		}
-		if here := sqlMemoryTakes(v.Name, gb); here != "" {
+		if here := defs.memoryTakes(v.Name, gb); here != "" {
 			takes += "; " + here
 		}
 		// A read replica takes no value below that of its primary, and

@@ -586,7 +586,7 @@ func (d *sqlFlagDefs) unknown(arg, name string) error {
 // flag that is allowed a share of the memory what that is there.
 func (d *sqlFlagDefs) takesOn(name string, gb float64) string {
 	takes := d.takes(name) + d.also(name, gb)
-	if here := sqlMemoryTakes(name, gb); here != "" {
+	if here := d.memoryTakes(name, gb); here != "" {
 		takes += "; " + here
 	}
 	return takes
