@@ -700,9 +700,28 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			return platform.Change{}, l.meanwhile("got another size", sizeNow(in))
 		}
 		// What was said about the flags that go with the memory was said
-		// of the values that were shown.
-		if name := l.flagMoved(in, sqlMemoryFlags); name != "" {
+		// of the values that were shown, and so was which ones are not
+		// set and have a default that goes by it.
+		said := append(slices.Clone(sqlMemoryFlags), sqlDefaultsByMemory[sqlEngine(v.DatabaseVersion)]...)
+		if name := l.flagMoved(in, said); name != "" {
 			return platform.Change{}, l.meanwhile("got another value of the database flag "+name, flagNow(v.DatabaseVersion, name, sqlFlagsSet(in)))
+		}
+		// The time of the restart goes by settings and flags of its own,
+		// the edition and the recovery to a point in time among them.
+		now := &locatedSQL{c: l.c, profile: l.profile, inst: in, byProject: l.byProject}
+		if away := now.resizeDowntime(); !v.Stopped && away != attrs["downtime"] {
+			return platform.Change{}, l.meanwhile("got settings by which its restart takes another time", ", which Google gives as "+away+" now")
+		}
+		// The read replicas were named, each with what becomes of it.
+		if has, had := now.replicaNames(), l.replicaNames(); !sqlSameSet(strings.Join(has, ","), strings.Join(had, ",")) {
+			return platform.Change{}, l.meanwhile("has other read replicas", ", which are "+cmp.Or(strings.Join(has, ", "), "none")+" now")
+		}
+		// And the data cache, which a C4D machine has none of.
+		cached := func(in *sqladmin.DatabaseInstance) bool {
+			return in.Settings != nil && in.Settings.DataCacheConfig != nil && in.Settings.DataCacheConfig.DataCacheEnabled
+		}
+		if is := cached(in); is != cached(l.inst) && strings.HasPrefix(tier, sqlC4DTier) {
+			return platform.Change{}, l.meanwhile("got its data cache turned "+map[bool]string{true: "on", false: "off"}[is], "")
 		}
 		// So was what a read replica has from its primary: that one is
 		// read again too.

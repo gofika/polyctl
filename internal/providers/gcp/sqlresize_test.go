@@ -873,6 +873,63 @@ func TestSQLInstanceResizeMeanwhile(t *testing.T) {
 	if err := h.run("sql", "instance", "resize", "db-1", "4H16G", "--yes"); err != nil || len(h.sqlSent()) != 1 {
 		t.Errorf("another flag: %v, sent %q", err, h.sqlSent())
 	}
+	// Everything else that was said is held against the instance read
+	// again too. Which flags are not set and have a default that goes by
+	// the memory: one of them that was set since.
+	sent := len(h.sqlSent())
+	again := func(name, size, want string, start func(*sqladmin.DatabaseInstance), change func(*sqladmin.DatabaseInstance)) {
+		t.Helper()
+		in := h.gce.state().sqlInstances["proj/"+name]
+		start(in)
+		reads := 0
+		h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+			if r.method == "GET" && r.path == "instances/"+name {
+				if reads++; reads == 2 {
+					change(h.gce.state().sqlInstances["proj/"+name])
+				}
+			}
+			return nil
+		}
+		if err := h.run("sql", "instance", "resize", name, size, "--yes"); exitClass(err) != "general" || !strings.Contains(err.Error(), want) || len(h.sqlSent()) != sent {
+			t.Errorf("%s: %v, sent %q", want, err, h.sqlSent()[sent:])
+		}
+	}
+	plain := func(in *sqladmin.DatabaseInstance) {
+		in.Settings.ActivationPolicy, in.Settings.Tier, in.Settings.DatabaseFlags, in.ReplicaNames = "ALWAYS", "db-custom-2-7680", nil, nil
+	}
+	again("db-1", "4H16G", "got another value of the database flag performance_schema meanwhile, which is off now", plain, func(in *sqladmin.DatabaseInstance) {
+		in.Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "performance_schema", Value: "off"}}
+	})
+	// The read replicas, each of which something was said of.
+	again("db-1", "4H16G", "Cloud SQL instance db-1 has other read replicas meanwhile, which are db-1-replica now: nothing was changed", plain, func(in *sqladmin.DatabaseInstance) {
+		in.ReplicaNames = []string{"db-1-replica"}
+	})
+	// The time of the restart: less than a second on this primary of
+	// Enterprise Plus with recovery to a point in time, which a flag or the
+	// end of that recovery makes several minutes.
+	plus := func(in *sqladmin.DatabaseInstance) {
+		plain(in)
+		in.Settings.Edition, in.Settings.Tier = sqlEnterprisePlus, "db-perf-optimized-N-2"
+		in.Settings.BackupConfiguration = &sqladmin.BackupConfiguration{Enabled: true, BinaryLogEnabled: true}
+	}
+	const longer = "Cloud SQL instance db-1 got settings by which its restart takes another time meanwhile, which Google gives as several minutes now: nothing was changed; run the command again"
+	again("db-1", "4H32G", longer, plus, func(in *sqladmin.DatabaseInstance) {
+		in.Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "sync_binlog", Value: "0"}}
+	})
+	again("db-1", "4H32G", longer, plus, func(in *sqladmin.DatabaseInstance) { in.Settings.BackupConfiguration.BinaryLogEnabled = false })
+	// As it was shown, that size is sent.
+	plus(h.gce.state().sqlInstances["proj/db-1"])
+	h.gce.state().refuse = nil
+	if err := h.run("sql", "instance", "resize", "db-1", "4H32G", "--yes"); err != nil || len(h.sqlSent()) != sent+1 || !strings.HasPrefix(h.report().Changes[0].Attrs["downtime"], "less than a second") {
+		t.Errorf("as it was shown = %v, sent %q, %+v", err, h.sqlSent()[sent:], h.report().Changes)
+	}
+	sent = len(h.sqlSent())
+	// The data cache, which a C4D machine has none of: one turned on since
+	// would go off without a word.
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-c4", Settings: &sqladmin.Settings{Edition: sqlEnterprisePlus, Tier: "db-perf-optimized-C4-4", DataDiskType: sqlHyperdisk}})
+	again("db-c4", "16H126G", "Cloud SQL instance db-c4 got its data cache turned on meanwhile: nothing was changed", func(*sqladmin.DatabaseInstance) {}, func(in *sqladmin.DatabaseInstance) {
+		in.Settings.DataCacheConfig = &sqladmin.DataCacheConfig{DataCacheEnabled: true}
+	})
 }
 
 // What a new size of a read replica says about max_connections was said of
