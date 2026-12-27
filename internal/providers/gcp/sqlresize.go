@@ -405,7 +405,7 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 // changed while the instance has the memory of now: where Google documents
 // a higher least for that, the message has it too.
 func (l *locatedSQL) sizeFault(ctx context.Context, tier string) error {
-	out := l.sizeRuledOut(tier)
+	out, doubts := l.sizeFlags(tier)
 	if len(out) == 0 || tier == l.view().Tier {
 		return nil
 	}
@@ -417,6 +417,15 @@ func (l *locatedSQL) sizeFault(ctx context.Context, tier string) error {
 		if defs, err := l.flags(ctx); err == nil && slices.ContainsFunc(out, func(a sqlMemoryAsk) bool { return defs.restarts(a.name) }) {
 			again = "; that restarts the instance too, before the new size does"
 		}
+	}
+	// The flags the size is warned about once these are out of the way are
+	// named with them: the work on the flags is planned once.
+	if len(doubts) > 0 {
+		var set []string
+		for _, d := range doubts {
+			set = append(set, d.is())
+		}
+		again += "; after that, the new size still comes with a warning about " + strings.Join(set, " and ")
 	}
 	if a.tooSmall() {
 		return app.UsageErrf("<size>: %s is set on Cloud SQL instance %s, and Cloud SQL takes this flag on instances with %s of memory or more only, not with the %s it would get: give the flag its default again first, with `polyctl gcp sql flag remove %s %s`%s",

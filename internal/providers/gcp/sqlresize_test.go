@@ -402,6 +402,15 @@ func TestSQLInstanceResizeRefusedForMemory(t *testing.T) {
 	const twice = "; that restarts the instance too, before the new size does"
 	refused(true, []string{"db-2", "2H8G"}, "shared_buffers is set to 1310720 x 8KB (10GB) on Cloud SQL instance db-2, more than the 8GB of memory it would get",
 		"`polyctl gcp sql flag set db-2 shared_buffers=<value>` (Google documents 820MB to 4915MB for it with that memory; with the 15GB it has now, 1.5GB or more), or give it its default again, with `polyctl gcp sql flag remove db-2 shared_buffers`"+twice)
+	// A flag the size is warned about, once the one in its way is changed,
+	// is named with it: 9GB of work memory are more than the 8GB.
+	h.sqlOf("db-2").Settings.DatabaseFlags = append(h.sqlOf("db-2").Settings.DatabaseFlags, &sqladmin.DatabaseFlags{Name: "work_mem", Value: "9437184"})
+	refused(true, []string{"db-2", "2H8G"}, "with `polyctl gcp sql flag remove db-2 shared_buffers`"+twice+"; after that, the new size still comes with a warning about work_mem=9437184KB (9GB)")
+	h.sqlOf("db-2").Settings.DatabaseFlags = h.sqlOf("db-2").Settings.DatabaseFlags[1:]
+	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil || !strings.Contains(h.stderr.String(), "warning: this database flag asks for more than the 8GB of memory the instance gets: work_mem=9437184KB (9GB)") {
+		t.Errorf("without the flag in the way = %v\n%s", err, h.stderr.String())
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "1310720"}}
 	// The flag is changed while the instance has the memory of now: when
 	// all that Google documents for the new memory is below its least for
 	// that, the change of the flag warns, which the message says.
