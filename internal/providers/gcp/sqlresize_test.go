@@ -534,13 +534,15 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 			"", "db-2-replica:shared_buffers+effective_cache_size", ""},
 		// The command it names warns about a flag of the replica: 6GB are
 		// more than Google documents for 8GB, and 16GB of work memory more
-		// than it has. The flags in the way come first.
+		// than it has. The flags in the way come first, and those it
+		// warns about once they are out of the way are named with them.
 		{"db-custom-4-15360", []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "786432"}, {Name: "work_mem", Value: "16777216"}, {Name: "max_connections", Value: "300"}},
 			replica + "keeps the size it has; to change that one too, with a warning about its database flags shared_buffers=786432 x 8KB (6GB) and work_mem=16777216KB (16GB): " + same,
 			"", "", "db-2-replica:shared_buffers+work_mem"},
 		{"db-custom-4-15360", []*sqladmin.DatabaseFlags{{Name: "shared_buffers", Value: "786432"}, {Name: "effective_cache_size", Value: "1310720"}},
-			replica + "keeps the size it has; to change that one too, once its database flag effective_cache_size=1310720 x 8KB (10GB) is changed or removed: " + same,
-			"", "db-2-replica:effective_cache_size", ""},
+			replica + "keeps the size it has; to change that one too, once its database flag effective_cache_size=1310720 x 8KB (10GB) is changed or removed, " +
+				"and then with a warning about its database flag shared_buffers=786432 x 8KB (6GB): " + same,
+			"", "db-2-replica:effective_cache_size", "db-2-replica:shared_buffers"},
 	} {
 		h.sqlOf("db-2-replica").Settings.Tier, h.sqlOf("db-2-replica").Settings.DatabaseFlags = c.tier, c.flags
 		if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil || !strings.Contains(h.stderr.String(), c.want) {
@@ -553,7 +555,18 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 		if a := h.report().Changes[0].Attrs; a["replicas_same_size"] != c.same || a["replicas_blocked"] != blocked || a["replicas_blocked_by"] != c.by || a["replicas_warned"] != c.warned || a["replicas_unread"] != "" {
 			t.Errorf("replica with %s and %d flags: attrs %v", c.tier, len(c.flags), a)
 		}
-		// The command of the note does what the note says of it.
+		// The command of the note does what the note says of it: with a
+		// flag in the way it is refused, and warns once that one is gone.
+		if c.warned != "" && c.by != "" {
+			if err := h.runDry("sql", "instance", "resize", "db-2-replica", "db-custom-2-8192"); exitClass(err) != "usage" {
+				t.Errorf("the command of the note, with a flag in the way = %v", err)
+			}
+			h.sqlOf("db-2-replica").Settings.DatabaseFlags = c.flags[:1]
+			if err := h.runDry("sql", "instance", "resize", "db-2-replica", "db-custom-2-8192"); err != nil || !strings.Contains(h.stderr.String(), "warning: shared_buffers=786432 x 8KB") {
+				t.Errorf("the command of the note, without the flag in the way = %v\n%s", err, h.stderr.String())
+			}
+			continue
+		}
 		if c.warned != "" {
 			if err := h.runDry("sql", "instance", "resize", "db-2-replica", "db-custom-2-8192"); err != nil || strings.Count(h.stderr.String(), "warning: ") != 3 {
 				t.Errorf("the command of the note = %v\n%s", err, h.stderr.String())

@@ -340,8 +340,8 @@ func (l *locatedSQL) sizeRuledOut(tier string) []sqlMemoryAsk {
 // tier already, unread for one that could not be read, and by says what is
 // in the way of the same tier for one that cannot get it as it is: "tier"
 // when there is no such tier for it, or the database flags it has to have
-// changed first, with "+" between them. warned are the database flags of
-// one that can get it, which that change then warns about.
+// changed first, with "+" between them. warned are the database flags
+// that the change of the replica warns about, once nothing is in its way.
 type sqlReplicaSize struct {
 	note         string
 	same, unread bool
@@ -367,27 +367,35 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 	if _, err := r.tierNamed(tier); err != nil {
 		return sqlReplicaSize{note: keeps + ", and cannot get this one: " + plainUsage(err).Error(), by: "tier"}
 	}
-	// The flags that are in the way come before those it warns about.
+	// The flags that are in the way come before those it warns about: both
+	// are named at once, as one plans the work on the replica once.
 	out, doubts := r.sizeFlags(tier)
-	asks := out
-	if len(out) == 0 {
-		asks = doubts
+	words := func(asks []sqlMemoryAsk) (flags, is, names string) {
+		var set, plain []string
+		for _, a := range asks {
+			set, plain = append(set, a.is()), append(plain, a.name)
+		}
+		flags, is = "flag "+strings.Join(set, " and "), "is"
+		if len(set) > 1 {
+			flags, is = "flags "+strings.Join(set, " and "), "are"
+		}
+		return flags, is, strings.Join(plain, "+")
 	}
-	var set, names []string
-	for _, a := range asks {
-		set, names = append(set, a.is()), append(names, a.name)
+	s := sqlReplicaSize{note: keeps + "; to change that one too"}
+	if len(out) > 0 {
+		flags, is, names := words(out)
+		s.note, s.by = fmt.Sprintf("%s, once its database %s %s changed or removed", s.note, flags, is), names
 	}
-	flag, is := "flag", "is"
-	if len(set) > 1 {
-		flag, is = "flags", "are"
+	if len(doubts) > 0 {
+		flags, _, names := words(doubts)
+		with := ", with a warning about its database "
+		if len(out) > 0 {
+			with = ", and then with a warning about its database "
+		}
+		s.note, s.warned = s.note+with+flags, names
 	}
-	switch {
-	case len(out) > 0:
-		return sqlReplicaSize{note: fmt.Sprintf("%s; to change that one too, once its database %s %s %s changed or removed%s", keeps, flag, strings.Join(set, " and "), is, command), by: strings.Join(names, "+")}
-	case len(doubts) > 0:
-		return sqlReplicaSize{note: fmt.Sprintf("%s; to change that one too, with a warning about its database %s %s%s", keeps, flag, strings.Join(set, " and "), command), warned: strings.Join(names, "+")}
-	}
-	return sqlReplicaSize{note: keeps + "; to change that one too" + command}
+	s.note += command
+	return s
 }
 
 // sizeFault refuses a tier that database flags of the instance rule out,
@@ -562,7 +570,8 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 				unread = append(unread, r)
 			case s.by != "":
 				blocked, blockedBy = append(blocked, r), append(blockedBy, r+":"+s.by)
-			case s.warned != "":
+			}
+			if s.warned != "" {
 				warned = append(warned, r+":"+s.warned)
 			}
 			replicaNotes = append(replicaNotes, s.note)
