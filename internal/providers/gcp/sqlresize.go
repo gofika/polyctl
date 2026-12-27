@@ -217,7 +217,7 @@ the one it gets.`,
 					return err
 				}
 			} else if !rt.Interactive() {
-				return app.UsageErrf("<size> is required: the new size, such as 4H16G, or the name of a tier")
+				return app.UsageErrf("<size> is required: the new size, such as 4H16G, or the name of a tier; with --dry-run a size is held against the instance and its database flags, and nothing is changed")
 			}
 			l, err := sqlArg(ctx, rt, args, "Cloud SQL instance", nil)
 			if err != nil {

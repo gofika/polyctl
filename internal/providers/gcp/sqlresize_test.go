@@ -199,7 +199,7 @@ func TestSQLInstanceResizeRefusals(t *testing.T) {
 		args        []string
 		class, want string
 	}{
-		{[]string{"db-1"}, "usage", "<size> is required: the new size, such as 4H16G"},
+		{[]string{"db-1"}, "usage", "<size> is required: the new size, such as 4H16G, or the name of a tier; with --dry-run a size is held against the instance and its database flags, and nothing is changed"},
 		{[]string{"db-1", "big"}, "usage", `<size> "big" is neither a size such as 4H16G nor the name of a tier`},
 		{[]string{"nope", "big"}, "usage", "neither a size"},
 		{[]string{"nope", "4H16G"}, "notfound", "nope"},
