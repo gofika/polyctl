@@ -750,7 +750,13 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		rt.Infof("warning: %s", w)
 	}
 	if len(set) > 0 {
-		rt.Infof("note: these database flags were set by hand and keep their values with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes them)", strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref())
+		// Every flag set by hand stays; these are the ones that hold
+		// memory or go by it, which a new size is held against.
+		flags, them := "these database flags hold memory or go by it, were set by hand and keep their values", "them"
+		if len(set) == 1 {
+			flags, them = "this database flag holds memory or goes by it, was set by hand and keeps its value", "it"
+		}
+		rt.Infof("note: %s with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes %s); another flag set by hand stays as it is too, and is not named here", flags, strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref(), them)
 	}
 	switch len(defaults) {
 	case 0:

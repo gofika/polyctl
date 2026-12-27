@@ -162,7 +162,7 @@ func TestSQLInstanceResize(t *testing.T) {
 	}
 	// What its read replica keeps is said before the question, not after.
 	const replica = "note: its read replica db-3-replica keeps the size it has; to change that one too: polyctl gcp sql instance resize db-3-replica db-custom-4-16384"
-	for _, want := range []string{warned, replica, "note: these database flags were set by hand and keep their values with the new memory: max_connections=500 (`polyctl gcp sql flag set db-3 <name>=<value>`"} {
+	for _, want := range []string{warned, replica, "note: this database flag holds memory or goes by it, was set by hand and keeps its value with the new memory: max_connections=500 (`polyctl gcp sql flag set db-3 <name>=<value>` changes it); another flag set by hand stays as it is too, and is not named here\n"} {
 		if !strings.Contains(h.stderr.String(), want) {
 			t.Errorf("dry run lacks %q:\n%s", want, h.stderr.String())
 		}
@@ -352,12 +352,23 @@ func TestSQLInstanceResizeOverMemory(t *testing.T) {
 		}
 		return h.report().Changes[0].Attrs
 	}
-	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "tmp_table_size", Value: "5368709120"}, {Name: "max_connections", Value: "500"}}
+	// A flag that neither holds memory nor goes by it stays as well, and
+	// is none the size is held against: the note says that it names the
+	// others alone, and flags_kept has those.
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "tmp_table_size", Value: "5368709120"}, {Name: "max_connections", Value: "500"}, {Name: "sql_mode", Value: "ANSI"}}
 	a := attrs("db-1", "2H4G")
 	const warned = "warning: this database flag asks for more than the 4GB of memory the instance gets: tmp_table_size=5368709120B (5GB)" + hint
-	if !strings.Contains(h.stderr.String(), warned) || a["flags_over_memory"] != "tmp_table_size" || a["flags_kept"] != "tmp_table_size,max_connections" || a["flags_under_memory"] != "" {
+	const kept = "note: these database flags hold memory or go by it, were set by hand and keep their values with the new memory: tmp_table_size=5368709120B (5GB), max_connections=500 (`polyctl gcp sql flag set db-1 <name>=<value>` changes them); another flag set by hand stays as it is too, and is not named here\n"
+	if !strings.Contains(h.stderr.String(), warned) || a["flags_over_memory"] != "tmp_table_size" || a["flags_kept"] != "tmp_table_size,max_connections" || a["flags_under_memory"] != "" ||
+		!strings.Contains(h.stderr.String(), kept) {
 		t.Errorf("attrs = %v\n%s", a, h.stderr.String())
 	}
+	// With none of them set, nothing is said of flags that are kept.
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "sql_mode", Value: "ANSI"}}
+	if a = attrs("db-1", "2H4G"); a["flags_kept"] != "" || a["flags_values"] != "" || strings.Contains(h.stderr.String(), "set by hand") {
+		t.Errorf("a flag that holds no memory alone: attrs %v\n%s", a, h.stderr.String())
+	}
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "tmp_table_size", Value: "5368709120"}, {Name: "max_connections", Value: "500"}}
 	// The same flag fits a larger size, and PostgreSQL counts in pages.
 	if a = attrs("db-1", "4H16G"); strings.Contains(h.stderr.String(), "warning: this database flag") || a["flags_over_memory"] != "" {
 		t.Errorf("a larger size = %v\n%s", a, h.stderr.String())
