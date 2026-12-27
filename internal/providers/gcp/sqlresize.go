@@ -353,6 +353,34 @@ type sqlReplicaSize struct {
 	// connections says that it has a max_connections of its own.
 	gb          float64
 	connections bool
+	// name is the replica, and tier and set are the size and the flags it
+	// had when it was read, which all of this was said of.
+	name, tier string
+	set        map[string]string
+}
+
+// replicasSized reads the read replicas again that something was said of
+// before the instance got a size, the ones in shown that could be read:
+// an error names the first one that has another size by now, or another
+// value of a flag that goes with the memory, or cannot be read.
+func (l *locatedSQL) replicasSized(ctx context.Context, shown []sqlReplicaSize) error {
+	for _, s := range shown {
+		if s.unread {
+			continue
+		}
+		in, err := l.c.sqlInstance(ctx, s.name)
+		if err != nil {
+			return sqlMoved{fmt.Errorf("%s, a read replica of %s, could not be read again, and nothing was changed: %w", s.name, l.name(), err)}
+		}
+		if in.Settings == nil || in.Settings.Tier != s.tier {
+			return sqlMoved{fmt.Errorf("%s, a read replica of %s, got another size meanwhile%s: nothing was changed; run the command again", s.name, l.name(), sizeNow(in))}
+		}
+		now := sqlFlagsSet(in)
+		if name := flagDiffers(s.set, now, sqlMemoryFlags); name != "" {
+			return sqlMoved{fmt.Errorf("%s, a read replica of %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", s.name, l.name(), name, flagNow(in.DatabaseVersion, name, now))}
+		}
+	}
+	return nil
 }
 
 // replicaSize says what becomes of a read replica while the instance gets
@@ -365,16 +393,20 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 	in, err := l.c.sqlInstance(ctx, replica)
 	if err != nil {
 		rt.Verbosef("note: the read replica %s could not be read: %v", replica, err)
-		return sqlReplicaSize{note: keeps + "; to change that one too" + command, unread: true}
+		return sqlReplicaSize{note: keeps + "; to change that one too" + command, unread: true, name: replica}
 	}
 	r := &locatedSQL{c: l.c, profile: l.profile, inst: in, byProject: l.byProject}
 	has, _ := sqlTierOf(r.view().Tier)
-	_, own := sqlFlagsSet(in)["max_connections"]
+	had := sqlFlagsSet(in)
+	_, own := had["max_connections"]
+	s := sqlReplicaSize{gb: has.gb, connections: own, name: replica, tier: r.view().Tier, set: had}
 	if r.view().Tier == tier {
-		return sqlReplicaSize{note: "its read replica " + replica + " has that size already", same: true, gb: has.gb, connections: own}
+		s.note, s.same = "its read replica "+replica+" has that size already", true
+		return s
 	}
 	if _, err := r.tierNamed(tier); err != nil {
-		return sqlReplicaSize{note: keeps + ", and cannot get this one: " + plainUsage(err).Error(), by: "tier", gb: has.gb, connections: own}
+		s.note, s.by = keeps+", and cannot get this one: "+plainUsage(err).Error(), "tier"
+		return s
 	}
 	// The flags that are in the way come before those it warns about: both
 	// are named at once, as one plans the work on the replica once.
@@ -390,7 +422,7 @@ func (l *locatedSQL) replicaSize(ctx context.Context, rt *app.Runtime, replica, 
 		}
 		return flags, is, strings.Join(plain, "+")
 	}
-	s := sqlReplicaSize{note: keeps + "; to change that one too", gb: has.gb, connections: own}
+	s.note = keeps + "; to change that one too"
 	if len(out) > 0 {
 		flags, is, names := words(out)
 		s.note, s.by = fmt.Sprintf("%s, once its database %s %s changed or removed", s.note, flags, is), names
@@ -554,10 +586,22 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// byMemory are those set on neither: the name of no instance is the
 	// one the default is from, so that they are no flags_from_primary.
 	var fromPrimary, byMemory, primaryDefault, primaryNotes []string
-	var primaryRead string
+	// primaryTier is the size the primary had, when something is said of
+	// its memory: it is read again before the change.
+	var primaryRead, primaryTier string
 	var theirsRead map[string]string
-	if primary, theirs, ok := l.primaryFlags(ctx, rt); ok && (to.gb != from.gb || to.gb == 0) {
+	if p, ok := l.primaryRead(ctx, rt); ok && (to.gb != from.gb || to.gb == 0) {
+		primary, theirs := v.Primary, sqlFlagsSet(p)
 		primaryRead, theirsRead = primary, theirs
+		// The memory the primary has, which a default goes by with that
+		// of the replica: ", which has 15GB of memory".
+		tierOfPrimary, memory := "", ""
+		if p.Settings != nil {
+			tierOfPrimary = p.Settings.Tier
+			if has, _ := sqlTierOf(tierOfPrimary); has.gb > 0 {
+				memory = ", which has " + memoryGB(has.gb) + " of memory,"
+			}
+		}
 		own := sqlFlagsSet(l.inst)
 		for _, f := range sqlMemoryFlags {
 			if !slices.Contains(sqlReplicaFlags, f) {
@@ -572,11 +616,11 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 				fromPrimary = append(fromPrimary, f+"="+value)
 				primaryNotes = append(primaryNotes, fmt.Sprintf("%s gets %s=%s from its primary %s, and keeps that with the new memory", name, f, value, primary))
 			case !has && mine == nil:
-				byMemory = append(byMemory, f)
-				primaryNotes = append(primaryNotes, fmt.Sprintf("%s is set neither on %s nor on its primary %s, and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone", f, name, primary))
+				byMemory, primaryTier = append(byMemory, f), tierOfPrimary
+				primaryNotes = append(primaryNotes, fmt.Sprintf("%s is set neither on %s nor on its primary %s%s and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone", f, name, primary, cmp.Or(memory, ",")))
 			case !has:
-				primaryDefault = append(primaryDefault, f)
-				primaryNotes = append(primaryNotes, fmt.Sprintf("%s=%s of %s stays as it is set, and its primary %s has its default of the flag, which Cloud SQL does not tell and which goes by the most memory among a read replica and its primaries: %s has that default when it is higher than its own value, and a SQL client shows what it has with SHOW %s", f, *mine, name, primary, name, f))
+				primaryDefault, primaryTier = append(primaryDefault, f), tierOfPrimary
+				primaryNotes = append(primaryNotes, fmt.Sprintf("%s=%s of %s stays as it is set, and its primary %s%s has its default of the flag, which Cloud SQL does not tell and which goes by the most memory among a read replica and its primaries: %s has that default when it is higher than its own value, and a SQL client shows what it has with SHOW %s", f, *mine, name, primary, memory, name, f))
 			}
 		}
 	}
@@ -588,6 +632,9 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	}
 	if len(primaryDefault) > 0 {
 		attrs["flags_primary_default"], attrs["primary"] = strings.Join(primaryDefault, ","), primaryRead
+	}
+	if primaryTier != "" {
+		attrs["primary_tier"] = primaryTier
 	}
 	// The read replicas of PostgreSQL take max_connections over, and that
 	// follows the memory when it is not set: with the same memory it stays.
@@ -602,10 +649,14 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// its own, keeps its default: byOwn. Another one may get a new one,
 	// and restart for it: may.
 	var may, byOwn []string
+	// shown are the replicas as they were read: they are read again before
+	// the change.
+	var shown []sqlReplicaSize
 	if len(v.Replicas) > 0 {
 		attrs["replicas"], attrs["replicas_restart"] = strings.Join(l.replicaNames(), ","), "false"
 		for _, r := range l.replicaNames() {
 			s := l.replicaSize(ctx, rt, r, tier)
+			shown = append(shown, s)
 			switch {
 			case !follow:
 			case s.gb > 0 && from.gb > 0 && to.gb > 0 && s.gb >= max(from.gb, to.gb) && !s.connections:
@@ -651,7 +702,12 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		}
 		// So was what a read replica has from its primary: that one is
 		// read again too.
-		if err := l.primaryUnmoved(ctx, primaryRead, theirsRead, sqlMemoryFlags); err != nil {
+		if err := l.primaryUnmoved(ctx, primaryRead, theirsRead, sqlMemoryFlags, primaryTier); err != nil {
+			return platform.Change{}, err
+		}
+		// And what was said of its read replicas, of the sizes and the
+		// flags they had.
+		if err := l.replicasSized(ctx, shown); err != nil {
 			return platform.Change{}, err
 		}
 		ch, err := l.c.patchSQLInstance(ctx, name, settings, wait, timeout)

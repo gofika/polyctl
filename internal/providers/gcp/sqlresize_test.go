@@ -865,6 +865,113 @@ func TestSQLInstanceResizeReplicaMeanwhile(t *testing.T) {
 	if err := h.run("sql", "instance", "resize", "db-2-replica", "8H15G", "--yes"); err != nil || len(h.sqlSent()) != sent+2 {
 		t.Errorf("the same memory = %v, sent %q", err, h.sqlSent()[sent:])
 	}
+	// The memory of the primary, which the default of the replica goes by
+	// with its own: one that got another size since is not the one that
+	// was named, for a replica with a value of its own too.
+	sized := func(own []*sqladmin.DatabaseFlags, theirs []*sqladmin.DatabaseFlags, then string) error {
+		reads := 0
+		h.sqlOf("db-2").Settings.DatabaseFlags, h.sqlOf("db-2").Settings.Tier = theirs, "db-custom-4-15360"
+		h.sqlOf("db-2-replica").Settings.DatabaseFlags, h.sqlOf("db-2-replica").Settings.Tier = own, "db-custom-4-15360"
+		h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+			if r.method == "GET" && r.path == "instances/db-2" {
+				if reads++; reads == 2 {
+					h.gce.state().sqlInstances["proj/db-2"].Settings.Tier = then
+				}
+			}
+			return nil
+		}
+		return resize()
+	}
+	sent = len(h.sqlSent())
+	const another = "db-2, the primary of the read replica db-2-replica, got another size meanwhile, which is db-custom-8-32768 (8 vCPUs, 32GB) now: nothing was changed; run the command again"
+	for what, own := range map[string][]*sqladmin.DatabaseFlags{"neither has it set": nil, "a value of its own": connections("700")} {
+		if err := sized(own, nil, "db-custom-8-32768"); exitClass(err) != "general" || !strings.Contains(err.Error(), another) || len(h.sqlSent()) != sent {
+			t.Errorf("%s, the primary got another size = %v, sent %q", what, err, h.sqlSent()[sent:])
+		}
+	}
+	// A primary with a value of the flag gives the replica that one,
+	// whatever memory it has: its size was not named, and is not held
+	// against the one it has by now.
+	if err := sized(nil, connections("600"), "db-custom-8-32768"); err != nil || len(h.sqlSent()) != sent+1 {
+		t.Errorf("the primary has the flag set and got another size = %v, sent %q", err, h.sqlSent()[sent:])
+	}
+}
+
+// What a new size of a primary says of its read replicas, which of them
+// have that size already and which keep their default of max_connections,
+// was said of the sizes and the flags they had: they are read again before
+// the size is sent, and one that is not as it was leaves all as it is.
+func TestSQLInstanceResizeReplicasMeanwhile(t *testing.T) {
+	h := sqlHarness(t, app.Flags{})
+	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
+	h.gce.addSQL("proj", &sqladmin.DatabaseInstance{Name: "db-2-replica", DatabaseVersion: "POSTGRES_17", InstanceType: sqlReplica, MasterInstanceName: "proj:db-2",
+		Settings: &sqladmin.Settings{Tier: "db-custom-8-32768"}})
+	// The second read of the replica is the one right before the patch.
+	replica := func(then func(*sqladmin.Settings)) error {
+		reads := 0
+		h.sqlOf("db-2").Settings.Tier = "db-custom-4-15360"
+		h.sqlOf("db-2-replica").Settings.Tier, h.sqlOf("db-2-replica").Settings.DatabaseFlags = "db-custom-8-32768", nil
+		h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+			if r.method == "GET" && r.path == "instances/db-2-replica" {
+				if reads++; reads == 2 && then != nil {
+					then(h.gce.state().sqlInstances["proj/db-2-replica"].Settings)
+				}
+			}
+			return nil
+		}
+		return h.run("sql", "instance", "resize", "db-2", "2H8G", "--yes")
+	}
+	// As it was shown: the replica has the most memory and keeps its
+	// default, which the report says.
+	if err := replica(nil); err != nil || len(h.sqlSent()) != 1 || h.report().Changes[0].Attrs["replicas_own_memory"] != "db-2-replica" {
+		t.Fatalf("a replica as it was shown = %v, sent %q, %+v", err, h.sqlSent(), h.report().Changes)
+	}
+	sent := len(h.sqlSent())
+	for want, then := range map[string]func(*sqladmin.Settings){
+		"db-2-replica, a read replica of db-2, got another size meanwhile, which is db-custom-2-8192 (2 vCPUs, 8GB) now: nothing was changed; run the command again": func(s *sqladmin.Settings) { s.Tier = "db-custom-2-8192" },
+		"db-2-replica, a read replica of db-2, got another value of the database flag max_connections meanwhile, which is 300 now: nothing was changed; run the command again": func(s *sqladmin.Settings) {
+			s.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "300"}}
+		},
+		"db-2-replica, a read replica of db-2, got another value of the database flag work_mem meanwhile": func(s *sqladmin.Settings) {
+			s.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "work_mem", Value: "4096"}}
+		},
+	} {
+		if err := replica(then); exitClass(err) != "general" || !strings.Contains(err.Error(), want) || len(h.sqlSent()) != sent {
+			t.Errorf("%s: %v, sent %q", want, err, h.sqlSent()[sent:])
+		}
+	}
+	// A flag that does not go with the memory is none anything was said of.
+	if err := replica(func(s *sqladmin.Settings) {
+		s.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "ddl"}}
+	}); err != nil || len(h.sqlSent()) != sent+1 {
+		t.Errorf("another flag of the replica = %v, sent %q", err, h.sqlSent()[sent:])
+	}
+	// A replica that cannot be read again leaves the primary as it is; one
+	// that could not be read at first was said nothing of but the rule.
+	for what, fail := range map[string]int{"again": 2, "at all": 1} {
+		reads := 0
+		h.sqlOf("db-2").Settings.Tier = "db-custom-4-15360"
+		h.gce.state().refuse = func(r sqlRequest) *fakeErr {
+			if r.method == "GET" && r.path == "instances/db-2-replica" {
+				if reads++; reads >= fail {
+					return &fakeErr{code: 503, message: "try again"}
+				}
+			}
+			return nil
+		}
+		before := len(h.sqlSent())
+		err := h.run("sql", "instance", "resize", "db-2", "2H8G", "--yes")
+		switch what {
+		case "again":
+			if err == nil || !strings.Contains(err.Error(), "db-2-replica, a read replica of db-2, could not be read again, and nothing was changed") || len(h.sqlSent()) != before {
+				t.Errorf("a replica that cannot be read again = %v, sent %q", err, h.sqlSent()[before:])
+			}
+		default:
+			if err != nil || len(h.sqlSent()) != before+1 || h.report().Changes[0].Attrs["replicas_unread"] != "db-2-replica" {
+				t.Errorf("a replica that cannot be read at all = %v, sent %q", err, h.sqlSent()[before:])
+			}
+		}
+	}
 }
 
 // A flag that is not set and whose default goes by the memory may have
@@ -938,15 +1045,15 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 		}
 		return h.report().Changes[0].Attrs, h.stderr.String()
 	}
-	const byDefault = "note: max_connections is set neither on db-2-replica nor on its primary db-2, and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone\n"
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_by_most_memory"] != "max_connections" || a["flags_from_primary"] != "" || a["primary"] != "db-2" || !strings.Contains(out, byDefault) {
+	const byDefault = "note: max_connections is set neither on db-2-replica nor on its primary db-2, which has 15GB of memory, and Google documents that its default goes by the most memory among a read replica and its primaries: it does not go by the new memory alone\n"
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_by_most_memory"] != "max_connections" || a["flags_from_primary"] != "" || a["primary"] != "db-2" || a["primary_tier"] != "db-custom-4-15360" || !strings.Contains(out, byDefault) {
 		t.Errorf("neither has it set: attrs %v\n%s", a, out)
 	}
 	// The primary has it set: the replica gets that, with a lower value of
 	// its own too.
 	const gets = "note: db-2-replica gets max_connections=600 from its primary db-2, and keeps that with the new memory\n"
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "600"}, {Name: "work_mem", Value: "4096"}}
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "max_connections=600" || a["primary"] != "db-2" || !strings.Contains(out, gets) || a["flags_kept"] != "" {
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "max_connections=600" || a["primary"] != "db-2" || !strings.Contains(out, gets) || a["flags_kept"] != "" || a["primary_tier"] != "" {
 		t.Errorf("the primary has it set: attrs %v\n%s", a, out)
 	}
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "450"}}
@@ -961,8 +1068,8 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 	// So it is while the primary has its default, which may be the higher
 	// one: the replica is told so, and a script too.
 	h.sqlOf("db-2").Settings.DatabaseFlags = nil
-	const own = "note: max_connections=700 of db-2-replica stays as it is set, and its primary db-2 has its default of the flag, which Cloud SQL does not tell and which goes by the most memory among a read replica and its primaries: db-2-replica has that default when it is higher than its own value, and a SQL client shows what it has with SHOW max_connections\n"
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_primary_default"] != "max_connections" || a["primary"] != "db-2" || a["flags_from_primary"] != "" || !strings.Contains(out, own) || a["flags_kept"] != "max_connections" {
+	const own = "note: max_connections=700 of db-2-replica stays as it is set, and its primary db-2, which has 15GB of memory, has its default of the flag, which Cloud SQL does not tell and which goes by the most memory among a read replica and its primaries: db-2-replica has that default when it is higher than its own value, and a SQL client shows what it has with SHOW max_connections\n"
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_primary_default"] != "max_connections" || a["primary"] != "db-2" || a["primary_tier"] != "db-custom-4-15360" || a["flags_from_primary"] != "" || !strings.Contains(out, own) || a["flags_kept"] != "max_connections" {
 		t.Errorf("a value of its own and a default of the primary: attrs %v\n%s", a, out)
 	}
 	// With the same memory nothing is said, nor is it of a primary.

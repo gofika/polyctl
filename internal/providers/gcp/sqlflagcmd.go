@@ -343,16 +343,27 @@ func withPrimary(defs *sqlFlagDefs, name, shown string, own *string, theirs map[
 // PostgreSQL. ok is false for any other instance, and for a primary that
 // cannot be read.
 func (l *locatedSQL) primaryFlags(ctx context.Context, rt *app.Runtime) (primary string, set map[string]string, ok bool) {
+	p, ok := l.primaryRead(ctx, rt)
+	if !ok {
+		return "", nil, false
+	}
+	return l.view().Primary, sqlFlagsSet(p), true
+}
+
+// primaryRead reads the primary of a read replica of PostgreSQL, which its
+// flags are held against. ok is false for any other instance, and for a
+// primary that cannot be read.
+func (l *locatedSQL) primaryRead(ctx context.Context, rt *app.Runtime) (p *sqladmin.DatabaseInstance, ok bool) {
 	v := l.view()
 	if !v.Replica || v.Primary == "" || sqlEngine(l.inst.DatabaseVersion) != sqlPostgres {
-		return "", nil, false
+		return nil, false
 	}
 	p, err := l.c.sqlInstance(ctx, v.Primary)
 	if err != nil {
 		rt.Verbosef("note: the database flags of the primary %s could not be read: %v", v.Primary, err)
-		return "", nil, false
+		return nil, false
 	}
-	return v.Primary, sqlFlagsSet(p), true
+	return p, true
 }
 
 // sqlShowFlags says with which statement a SQL client shows the values of
@@ -1410,31 +1421,33 @@ func flagDiffers(shown, now map[string]string, names []string) string {
 // of a read replica has not as it had them when the replica was shown:
 // theirs are the flags it had, which the values of the replica were held
 // against. "" when it has them all so, for flags a replica does not get
-// from it, and without a primary that could be read (""). now are the flags
-// it has by then.
-func (l *locatedSQL) primaryMoved(ctx context.Context, primary string, theirs map[string]string, names []string) (name string, now map[string]string, err error) {
+// from it, and without a primary that could be read (""). p is the primary
+// as it is by then, nil when it was not read.
+func (l *locatedSQL) primaryMoved(ctx context.Context, primary string, theirs map[string]string, names []string) (name string, p *sqladmin.DatabaseInstance, err error) {
 	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !slices.Contains(sqlReplicaFlags, name) })
 	if primary == "" || len(names) == 0 {
 		return "", nil, nil
 	}
-	p, err := l.c.sqlInstance(ctx, primary)
+	p, err = l.c.sqlInstance(ctx, primary)
 	if err != nil {
 		return "", nil, sqlMoved{fmt.Errorf("%s, the primary of the read replica %s, could not be read again, and nothing was changed: %w", primary, l.name(), err)}
 	}
-	now = sqlFlagsSet(p)
-	return flagDiffers(theirs, now, names), now, nil
+	return flagDiffers(theirs, sqlFlagsSet(p), names), p, nil
 }
 
 // primaryUnmoved reads the primary of this read replica again, as
 // primaryMoved does, before something is sent that was held against its
 // flags: an error says which flag the primary has another value of by now,
-// and what that is.
-func (l *locatedSQL) primaryUnmoved(ctx context.Context, primary string, theirs map[string]string, names []string) error {
-	switch name, now, err := l.primaryMoved(ctx, primary, theirs, names); {
+// and what that is. With a tier, the one the primary had when something
+// was said of its memory, a primary that got another size is an error too.
+func (l *locatedSQL) primaryUnmoved(ctx context.Context, primary string, theirs map[string]string, names []string, tier string) error {
+	switch name, p, err := l.primaryMoved(ctx, primary, theirs, names); {
 	case err != nil:
 		return err
 	case name != "":
-		return sqlMoved{fmt.Errorf("%s, the primary of the read replica %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", primary, l.name(), name, flagNow(l.inst.DatabaseVersion, name, now))}
+		return sqlMoved{fmt.Errorf("%s, the primary of the read replica %s, got another value of the database flag %s meanwhile%s: nothing was changed; run the command again", primary, l.name(), name, flagNow(l.inst.DatabaseVersion, name, sqlFlagsSet(p)))}
+	case tier != "" && p != nil && (p.Settings == nil || p.Settings.Tier != tier):
+		return sqlMoved{fmt.Errorf("%s, the primary of the read replica %s, got another size meanwhile%s: nothing was changed; run the command again", primary, l.name(), sizeNow(p))}
 	}
 	return nil
 }
@@ -1619,7 +1632,7 @@ func (l *locatedSQL) patchFlags(ctx context.Context, defs *sqlFlagDefs, changes 
 		return platform.Change{}, l.meanwhile("got another value of the database flag "+name, flagNow(defs.version, name, sqlFlagsSet(in)))
 	}
 	// What a read replica takes was held against the flags of its primary.
-	if err := l.primaryUnmoved(ctx, primary, theirs, shown); err != nil {
+	if err := l.primaryUnmoved(ctx, primary, theirs, shown, ""); err != nil {
 		return platform.Change{}, err
 	}
 	// What the read replicas do with a flag was said of the values they
