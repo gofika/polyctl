@@ -1,5 +1,10 @@
 package gcp
 
+import (
+	"slices"
+	"strings"
+)
+
 // sqlSessionFlags are the flags of MySQL that a connection has a value of
 // its own of, which it takes over when it is opened: a change does not
 // reach the open ones. They are the flags of Cloud SQL whose variable the
@@ -32,4 +37,20 @@ var sqlSessionFlags = []string{
 	"sql_generate_invisible_primary_key", "sql_mode", "sql_require_primary_key", "tmp_table_size",
 	"transaction_alloc_block_size", "transaction_isolation", "transaction_prealloc_size",
 	"transaction_write_set_extraction", "updatable_views_with_limit", "wait_timeout", "windowing_use_high_precision",
+}
+
+// sqlSetFlags are the flags of MySQL whose value is a set: its members with
+// commas between them, in whatever order, which the server keeps as one
+// number. They are the flags of Cloud SQL whose variable the MySQL
+// Reference Manual gives the type "Set" (8.0 to 9.7, read in December
+// 2026). In the order of their names.
+var sqlSetFlags = []string{"binlog_row_value_options", "log_output", "optimizer_switch", "replica_type_conversions", "slave_type_conversions", "sql_mode"}
+
+// sqlSameSet reports whether two values of such a flag have the same
+// members, each as often, in whatever order.
+func sqlSameSet(a, b string) bool {
+	x, y := strings.Split(a, ","), strings.Split(b, ",")
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(x, y)
 }

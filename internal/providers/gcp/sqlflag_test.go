@@ -1067,6 +1067,51 @@ func TestSQLFlagListTakesWithMemory(t *testing.T) {
 
 // A script reads what TAKES says about the memory of the instance: the two
 // ends as numbers of the unit of the flag.
+// The value of a set of MySQL is its members, in whatever order: the ones the
+// instance has, asked for in another order, are the value it has, and
+// nothing is sent. Another flag with commas in its value is as it is typed.
+func TestSQLFlagSetOfMySQLInAnyOrder(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	if !slices.IsSorted(sqlSetFlags) || len(slices.Compact(slices.Clone(sqlSetFlags))) != len(sqlSetFlags) || !slices.Contains(sqlSetFlags, "sql_mode") {
+		t.Errorf("sqlSetFlags are not in the order of their names, each once: %v", sqlSetFlags)
+	}
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "sql_mode", Value: "ANSI_QUOTES,TRADITIONAL"}}
+	set := func(instance, value string) platform.Change {
+		t.Helper()
+		if err := h.run("sql", "flag", "set", instance, value, "--yes"); err != nil {
+			t.Fatal(err)
+		}
+		return h.report().Changes[0]
+	}
+	sent := len(h.sqlSent())
+	if c := set("db-1", "sql_mode=TRADITIONAL,ANSI_QUOTES"); c.Action != "unchanged" || c.Attrs["to"] != "ANSI_QUOTES,TRADITIONAL" || len(h.sqlSent()) != sent ||
+		strings.Contains(h.stderr.String(), "connections that are open") {
+		t.Errorf("the same modes in another order = %+v, sent %q\n%s", c, h.sqlSent()[sent:], h.stderr.String())
+	}
+	// Other members are another value: fewer, more, and one twice.
+	for _, value := range []string{"TRADITIONAL", "ANSI_QUOTES,TRADITIONAL,STRICT_ALL_TABLES", "ANSI_QUOTES,TRADITIONAL,TRADITIONAL"} {
+		h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "sql_mode", Value: "ANSI_QUOTES,TRADITIONAL"}}
+		if err := h.runDry("sql", "flag", "set", "db-1", "sql_mode="+value); err != nil || h.report().Changes[0].Action != "would_update" {
+			t.Errorf("sql_mode=%s = %v, %+v", value, err, h.report().Changes)
+		}
+	}
+	for a, b := range map[string]string{"A,B": "B,A", "": "", "A": "A", "A,B,C": "C,A,B"} {
+		if !sqlSameSet(a, b) {
+			t.Errorf("%q and %q are not the same set", a, b)
+		}
+	}
+	for _, c := range [][2]string{{"A,B", "A"}, {"A,A", "A"}, {"A", ""}, {"A,B", "A,C"}, {"a", "A"}} {
+		if sqlSameSet(c[0], c[1]) {
+			t.Errorf("%q and %q are the same set", c[0], c[1])
+		}
+	}
+	// A list of PostgreSQL is no set here: its order may count.
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "a,b"}}
+	if c := set("db-2", "log_statement=b,a"); c.Action != "updated" || c.Attrs["to"] != "b,a" {
+		t.Errorf("a text of PostgreSQL with a comma = %+v", c)
+	}
+}
+
 // The whole numbers a flag takes are in JSON what the table has in words:
 // a value the table sets apart from the range, the -1 before a range of
 // amounts and one Cloud SQL lists by itself, is in other_values, and the

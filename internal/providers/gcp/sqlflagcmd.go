@@ -889,6 +889,10 @@ func sameFlag(defs *sqlFlagDefs, value string, to *sqladmin.DatabaseFlags) bool 
 		b, okB := sqlFloat(to.Value)
 		return okA && okB && a == b
 	}
+	// The members of a set of MySQL in another order are that set.
+	if sqlEngine(defs.version) == sqlMySQL && slices.Contains(sqlSetFlags, to.Name) {
+		return sqlSameSet(now.Value, to.Value)
+	}
 	return now.Value == to.Value
 }
 
