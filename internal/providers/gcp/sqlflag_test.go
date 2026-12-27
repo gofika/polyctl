@@ -1673,6 +1673,20 @@ func TestSQLShownValueCanBeTyped(t *testing.T) {
 	if want := "shared_buffers=196608 x 8KB (2GB): the flag takes one amount, the one before the brackets or the one in them"; exitClass(err) != "usage" || !strings.Contains(err.Error(), want) {
 		t.Errorf("two amounts = %v", err)
 	}
+	// So is the value of a read replica with what its primary has after it.
+	for shown, want := range map[string]string{"1100 (its primary has 1200)": "1100", " 700  ( Its primary has 1050 ) ": "700"} {
+		if f, err := defs.setting("x", "max_connections", shown, true, 0); err != nil || f.Value != want {
+			t.Errorf("max_connections=%q = %+v, %v; want %s", shown, f, err, want)
+		}
+	}
+	// "default", which the lists have for a flag that is not set, is no
+	// value: taking the flag off gives the default.
+	for _, shown := range []string{"default", "default (its primary has 1200)"} {
+		_, err := defs.setting("x", "max_connections", shown, true, 0)
+		if want := "\"default\" is no value of the flag, which takes 14 to 262143; `polyctl gcp sql flag remove <instance> max_connections` gives it its default again"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("max_connections=%q = %v", shown, err)
+		}
+	}
 	// Brackets after what is no value of the flag change nothing about it.
 	if err := h.runDry("sql", "flag", "set", "db-2", "shared_buffers=1KB (1.5GB)"); exitClass(err) != "usage" || !strings.Contains(err.Error(), "the flag takes 16 to 1073741823 x 8KB") {
 		t.Errorf("no value before the brackets = %v", err)

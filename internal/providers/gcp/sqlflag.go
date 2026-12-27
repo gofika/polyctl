@@ -18,6 +18,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // The flags of the database server of a Cloud SQL instance: which ones a
@@ -577,6 +578,11 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 	case !valued:
 		return nil, app.UsageErrf("%s: the flag %s needs a value, as <name>=<value>: %s", arg, name, d.takesOn(name, gb))
 	}
+	// A value copied whole from the list of a read replica has what its
+	// primary has in brackets after it: the value is the one before them.
+	if m := sqlPrimaryHasRE.FindStringSubmatch(value); m != nil {
+		value = m[1]
+	}
 	// A value copied whole from a list or a report, with its amount in
 	// words in brackets, is the one before the brackets.
 	both := false
@@ -615,8 +621,16 @@ func (d *sqlFlagDefs) setting(arg, name, value string, valued bool, gb float64) 
 		}
 		return nil, app.UsageErrf("%s: %s=%s: the flag takes a whole number of %s, which %s is not: %s", arg, name, value, sqlUnitNouns[unit.word], strings.TrimSpace(value), around)
 	}
+	// "default" is what the lists have for a flag that is not set.
+	if strings.EqualFold(strings.TrimSpace(value), sqlDefault) {
+		return nil, app.UsageErrf("%s: %s=%s: \"default\" is no value of the flag, which takes %s; `polyctl gcp sql flag remove <instance> %s` gives it its default again", arg, name, value, d.takesOn(name, gb), shellquote.Join(name))
+	}
 	return nil, app.UsageErrf("%s: %s=%s: the flag takes %s", arg, name, value, d.takesOn(name, gb))
 }
+
+// sqlPrimaryHasRE is a value of a read replica as withPrimary writes it,
+// with what its primary has after it: "1100 (its primary has 1200)".
+var sqlPrimaryHasRE = regexp.MustCompile(`(?i)^(.*?)\s*\(\s*its\s+primary\s+has\s[^()]*(?:\([^()]*\)[^()]*)?\)\s*$`)
 
 // sqlShownRE is a value with an amount in brackets after it, as shownFlag
 // writes a time or a size: "28800s (8h)", "123457 x 8KB (about 964.5MB)".
