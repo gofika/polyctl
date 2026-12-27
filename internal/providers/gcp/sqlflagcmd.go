@@ -1316,24 +1316,8 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	})
 	// What a preview does not show: whether the server takes a value that
 	// Cloud SQL lists nothing of.
-	if len(unlisted) > 0 {
-		lists, of := map[string]bool{}, ""
-		for _, name := range unlisted {
-			lists[defs.unlisted(name)] = true
-		}
-		switch {
-		case lists["values"] && lists["range"]:
-			of = "neither values nor a range"
-		case lists["range"]:
-			of = "no range"
-		default:
-			of = "no values"
-		}
-		value, it := "the value is sent as it is written", "it"
-		if len(unlisted) > 1 {
-			value, it = "the values are sent as they are written", "them"
-		}
-		rt.Infof("note: Cloud SQL lists %s for %s: %s, and whether the server takes %s shows when the change is made, not before", of, strings.Join(unlisted, ", "), value, it)
+	if note := defs.uncheckedNote(unlisted); note != "" {
+		rt.Infof("note: %s", note)
 	}
 	// One request changes them all: the first step that changes sends it.
 	sent, as, n := false, platform.Change{}, 0

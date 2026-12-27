@@ -131,7 +131,12 @@ func (o *sqlCreateOptions) checkFlags(ctx context.Context, rt *app.Runtime, c *c
 		if doubt := a.doubt("the new instance"); ok && doubt != "" {
 			rt.Infof("warning: %s", doubt)
 		}
+		// A value Cloud SQL lists nothing of is held against nothing here.
+		if defs.unlisted(o.flags[i].Name) != "" {
+			o.unchecked = append(o.unchecked, o.flags[i].Name)
+		}
 	}
+	o.uncheckedNote = defs.uncheckedNote(o.unchecked)
 	return nil
 }
 
@@ -148,7 +153,11 @@ type sqlCreateOptions struct {
 	publicIP               bool
 	flagSpecs              []string
 	flags                  []*sqladmin.DatabaseFlags
-	password               app.PasswordFlags
+	// unchecked are the flags whose values Cloud SQL alone checks, when
+	// the instance is created; uncheckedNote says so.
+	unchecked     []string
+	uncheckedNote string
+	password      app.PasswordFlags
 }
 
 func newSQLCreateOptions() *sqlCreateOptions {
@@ -696,19 +705,26 @@ func (o *sqlCreateOptions) create(ctx context.Context, rt *app.Runtime, c *clien
 		}
 	}
 	var plan platform.Plan
-	plan.Add(platform.Step{Resource: "sql-instance/" + name, Action: platform.Created, ID: name, Desc: strings.Join([]string{o.version, o.tier, o.region}, ", "),
+	var attrs map[string]string
+	if len(o.unchecked) > 0 {
+		attrs = map[string]string{"flags_unchecked": strings.Join(o.unchecked, ",")}
+	}
+	plan.Add(platform.Step{Resource: "sql-instance/" + name, Action: platform.Created, ID: name, Desc: strings.Join([]string{o.version, o.tier, o.region}, ", "), Attrs: attrs,
 		Apply: func(ctx context.Context) (platform.Change, error) {
 			call := c.sql.Instances.Insert(c.project, o.body(name, to, password))
 			c.asProject(call)
 			op, err := call.Context(ctx).Do()
 			ch, err := c.finishSQLOp(ctx, op, err, "sql-instance/"+name, "created", wait, timeout)
-			return ch, app.HidePassword(sqlCreateErr(err, o.network), password)
+			return withAttrs(ch, attrs), app.HidePassword(sqlCreateErr(err, o.network), password)
 		}})
 	target := c.at("")
 	rt.Infof("new Cloud SQL instance %s %s", name, target.Via())
 	o.say(rt, to)
 	for _, n := range notes {
 		rt.Infof("note: %s", n)
+	}
+	if o.uncheckedNote != "" {
+		rt.Infof("note: %s", o.uncheckedNote)
 	}
 	if err := askAndEnsure(ctx, rt, "gcp.sql.instance.create", target, &plan, fmt.Sprintf("Create Cloud SQL instance %s %s?", name, target.Via()), "no instance was created"); err != nil || rt.DryRun() {
 		return err

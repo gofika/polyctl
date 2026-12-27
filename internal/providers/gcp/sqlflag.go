@@ -908,6 +908,32 @@ func (d *sqlFlagDefs) unlisted(name string) string {
 	return "values"
 }
 
+// uncheckedNote says of the flags in names, which are unlisted ones, that
+// their values are sent as they are written: no preview shows whether the
+// server takes them. "" when there are none.
+func (d *sqlFlagDefs) uncheckedNote(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	lists, of := map[string]bool{}, ""
+	for _, name := range names {
+		lists[d.unlisted(name)] = true
+	}
+	switch {
+	case lists["values"] && lists["range"]:
+		of = "neither values nor a range"
+	case lists["range"]:
+		of = "no range"
+	default:
+		of = "no values"
+	}
+	value, it := "the value is sent as it is written", "it"
+	if len(names) > 1 {
+		value, it = "the values are sent as they are written", "them"
+	}
+	return fmt.Sprintf("Cloud SQL lists %s for %s: %s, and whether the server takes %s shows when the change is made, not before", of, strings.Join(names, ", "), value, it)
+}
+
 // sqlWholeRange says which whole numbers a flag takes, as the lists have
 // them in words and in JSON: the range starts at least, and apart are the
 // values the flag takes besides the range. Those are the ones Cloud SQL

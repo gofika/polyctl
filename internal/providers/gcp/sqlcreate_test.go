@@ -301,6 +301,36 @@ func TestSQLInstanceCreateAsks(t *testing.T) {
 }
 
 // A creation goes on when the flags of the version cannot be read.
+// A --database-flag value Cloud SQL lists nothing of is sent as written, as
+// "sql flag set" sends it: a preview that passes says nothing about it,
+// which a note and the row say here too.
+func TestSQLInstanceCreateFlagsUnchecked(t *testing.T) {
+	h, pw := createHarness(t, app.Flags{})
+	args := []string{"sql", "instance", "create", "db-9", "--database-version", "MYSQL_8_4", "--tier", "4H16G", "--region", "us-central1", "--root-password-file", pw}
+	const note = "note: Cloud SQL lists neither values nor a range for optimizer_switch, long_query_time: the values are sent as they are written, and whether the server takes them shows when the change is made, not before\n"
+	with := append(slices.Clone(args), "--database-flag", "optimizer_switch=no_such_option=on", "--database-flag", "long_query_time=0.5", "--database-flag", "wait_timeout=600")
+	if err := h.runDry(with...); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.report().Changes[0]; c.Attrs["flags_unchecked"] != "optimizer_switch,long_query_time" || !strings.Contains(h.stderr.String(), note) {
+		t.Errorf("dry run: attrs %v\n%s", c.Attrs, h.stderr.String())
+	}
+	if err := h.run(append(with, "--yes")...); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.report().Changes[0]; c.Attrs["flags_unchecked"] != "optimizer_switch,long_query_time" || !strings.Contains(h.stderr.String(), note) {
+		t.Errorf("created: attrs %v\n%s", c.Attrs, h.stderr.String())
+	}
+	// Values Cloud SQL lists are held against its list.
+	args[3] = "db-10"
+	if err := h.runDry(append(slices.Clone(args), "--database-flag", "log_output=TABLE", "--database-flag", "wait_timeout=600")...); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.report().Changes[0]; c.Attrs["flags_unchecked"] != "" || strings.Contains(h.stderr.String(), "Cloud SQL lists") {
+		t.Errorf("listed: attrs %v\n%s", c.Attrs, h.stderr.String())
+	}
+}
+
 func TestSQLInstanceCreateFlagsUnread(t *testing.T) {
 	h, pw := createHarness(t, app.Flags{})
 	h.gce.state().noFlags = true
