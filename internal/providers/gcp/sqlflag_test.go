@@ -446,6 +446,15 @@ func TestSQLFlagRestart(t *testing.T) {
 		!strings.Contains(h.stderr.String(), "note: Cloud SQL instance db-2 is stopped and stays so; `polyctl gcp sql instance start db-2` starts it") {
 		t.Errorf("stopped: attrs %v\n%s", a, h.stderr.String())
 	}
+	// The row of a flag that is as asked says it too, when another changes.
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "work_mem", Value: "8192"}}
+	if err := h.runDry("sql", "flag", "set", "db-2", "work_mem=8192", "max_connections=300"); err != nil {
+		t.Fatal(err)
+	}
+	if a := h.report().Changes[0].Attrs; a["stopped"] != "true" || a["request_restart"] != "false" {
+		t.Errorf("stopped, unchanged row: %v", a)
+	}
+	h.sqlOf("db-2").Settings.DatabaseFlags = nil
 	// Nor is anything said about the connections of a stopped instance.
 	h.sqlOf("db-1").Settings.ActivationPolicy = sqlStopped
 	if err := h.runDry("sql", "flag", "set", "db-1", "wait_timeout=10m"); err != nil || strings.Contains(h.stderr.String(), "connections") || h.report().Changes[0].Attrs["reconnect"] != "" {
@@ -711,7 +720,7 @@ func TestSQLFlagReplica(t *testing.T) {
 	if err := h.run("sql", "flag", "set", "db-2-replica", "max_connections=600", "log_statement=all", "--yes"); err != nil {
 		t.Fatal(err)
 	}
-	if out := h.stderr.String(); !strings.Contains(out, "to go back: polyctl gcp sql flag set db-2-replica log_statement=ddl --remove max_connections\n") ||
+	if out := h.stderr.String(); !strings.Contains(out, "to go back, with a restart like this one: polyctl gcp sql flag set db-2-replica log_statement=ddl --remove max_connections\n") ||
 		!strings.Contains(out, lost+"; db-2-replica has the 500 of its primary now, and has it again when the flag is taken off\nupdated 2 ") ||
 		!strings.Contains(out, "\nnote: going back takes max_connections off db-2-replica, which then has the 500 of its primary db-2 again, as before this change\n") {
 		t.Errorf("stderr: %s", out)
@@ -724,7 +733,7 @@ func TestSQLFlagReplica(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out, c := h.stderr.String(), h.report().Changes; strings.Contains(out, "cannot be set") || c[0].Attrs["from_lost"] != "" || c[1].Attrs["from_lost"] != "" ||
-		!strings.Contains(out, "to go back: polyctl gcp sql flag set db-2-replica log_statement=all max_connections=600\n") {
+		!strings.Contains(out, "to go back, with a restart like this one: polyctl gcp sql flag set db-2-replica log_statement=all max_connections=600\n") {
 		t.Errorf("going back: %+v\n%s", c, out)
 	}
 	// A dry run says it too.

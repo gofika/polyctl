@@ -1268,6 +1268,9 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if len(v.Replicas) > 0 {
 			attrs["request_replicas_restart"] = strconv.FormatBool(len(restarting) > 0)
 		}
+		if v.Stopped {
+			attrs["stopped"] = "true"
+		}
 		plan.Steps[i].Attrs = attrs
 	}
 	// The read replicas of PostgreSQL follow the primary in some flags:
@@ -1436,14 +1439,19 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	for _, note := range regained {
 		rt.Infof("note: %s", note)
 	}
-	// One command takes the change back, and so with one restart at most.
+	// One command takes the change back, and so with one restart at most:
+	// the flags that restarted the instance restart it on the way back too.
+	back := "to go back"
+	if len(restarting) > 0 {
+		back += ", with a restart like this one"
+	}
 	switch {
 	case len(before) > 0 && len(unset) > 0:
-		rt.Infof("to go back: polyctl gcp sql flag set %s %s --remove %s", l.ref(), shellquote.Join(sqlFlagWords(before)...), shellquote.Join(strings.Join(unset, ",")))
+		rt.Infof("%s: polyctl gcp sql flag set %s %s --remove %s", back, l.ref(), shellquote.Join(sqlFlagWords(before)...), shellquote.Join(strings.Join(unset, ",")))
 	case len(before) > 0:
-		rt.Infof("to go back: polyctl gcp sql flag set %s %s", l.ref(), shellquote.Join(sqlFlagWords(before)...))
+		rt.Infof("%s: polyctl gcp sql flag set %s %s", back, l.ref(), shellquote.Join(sqlFlagWords(before)...))
 	case len(unset) > 0:
-		rt.Infof("to go back: polyctl gcp sql flag remove %s %s", l.ref(), shellquote.Join(unset...))
+		rt.Infof("%s: polyctl gcp sql flag remove %s %s", back, l.ref(), shellquote.Join(unset...))
 	}
 	// What goes back has no secret: its value was shown nowhere.
 	for _, name := range lost {
