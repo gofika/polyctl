@@ -522,11 +522,8 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// that ask for more than the instance gets, or for something outside
 	// what Google documents for that much memory, are named.
 	set := l.memoryFlags()
-	var kept, plain, doubts []string
+	var plain, doubts []string
 	var all, more bool
-	for _, f := range set {
-		kept = append(kept, f.Name)
-	}
 	asks := sqlMemoryAsks(v.DatabaseVersion, set, to.gb)
 	for _, a := range asks {
 		switch outside := a.outside("the " + memoryGB(to.gb) + " of memory the instance gets"); {
@@ -536,9 +533,6 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			plain = append(plain, a.is())
 			all, more = all || a.gb == a.of, more || a.gb > a.of
 		}
-	}
-	if len(kept) > 0 {
-		attrs["flags_kept"] = strings.Join(kept, ",")
 	}
 	// The flags that are not set and whose default goes by the memory: the
 	// database may have another value of them after the change, which

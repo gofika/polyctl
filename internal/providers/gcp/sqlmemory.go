@@ -633,16 +633,18 @@ func sqlMemoryEnds(version, name string, gb float64) (first, last *int64) {
 }
 
 // sqlMemoryAttrs writes what the flags that go with the memory are in the
-// attrs of the row of an instance: the value of each one that is set, in
-// flags_values, and those among asks that are outside the memory, in
+// attrs of the row of an instance: the names of those that are set, which
+// keep their values, in flags_kept, the value of each in flags_values, and
+// those among asks that are outside the memory, in
 // flags_over_memory and flags_under_memory, with what a script holds them
 // against, the last or the first value that is not warned of with gb of
 // memory, in flags_memory_warned_above and flags_memory_warned_below. The
 // values and the ends are name:number each.
 func sqlMemoryAttrs(attrs map[string]string, version string, set []*sqladmin.DatabaseFlags, asks []sqlMemoryAsk, gb float64) {
-	var over, under, values, above, below []string
+	var kept, over, under, values, above, below []string
 	for _, f := range set {
 		if f != nil {
+			kept = append(kept, f.Name)
 			values = append(values, f.Name+":"+f.Value)
 		}
 	}
@@ -662,7 +664,7 @@ func sqlMemoryAttrs(attrs map[string]string, version string, set []*sqladmin.Dat
 			}
 		}
 	}
-	for key, of := range map[string][]string{"flags_over_memory": over, "flags_under_memory": under, "flags_values": values,
+	for key, of := range map[string][]string{"flags_kept": kept, "flags_over_memory": over, "flags_under_memory": under, "flags_values": values,
 		"flags_memory_warned_above": above, "flags_memory_warned_below": below} {
 		if len(of) > 0 {
 			attrs[key] = strings.Join(of, ",")

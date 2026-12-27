@@ -190,7 +190,7 @@ func TestSQLInstanceResize(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := rows(h.report()); !slices.Equal(got, []string{"sql-instance/db-3/tier unchanged db-custom-4-16384 (4 vCPUs, 16GB)"}) || len(h.sqlSent()) != 1 ||
-			!maps.Equal(h.report().Changes[0].Attrs, map[string]string{"from": "db-custom-4-16384", "to": "db-custom-4-16384", "flags_values": "max_connections:500"}) {
+			!maps.Equal(h.report().Changes[0].Attrs, map[string]string{"from": "db-custom-4-16384", "to": "db-custom-4-16384", "flags_kept": "max_connections", "flags_values": "max_connections:500"}) {
 			t.Errorf("%s again = %q, sent %q", size, got, h.sqlSent())
 		}
 	}
