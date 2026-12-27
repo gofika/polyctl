@@ -594,9 +594,13 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 	// its memory: it is read again before the change.
 	var primaryRead, primaryTier string
 	var theirsRead map[string]string
-	if p, ok := l.primaryRead(ctx, rt); ok && (to.gb != from.gb || to.gb == 0) {
+	// lower are the flags the replica has a value of its own of and gets
+	// that of its primary all the same, as its own is lower, with the value
+	// of the primary: its own is kept, and is not the one it has.
+	lower := map[string]string{}
+	sized := to.gb != from.gb || to.gb == 0
+	if p, ok := l.primaryRead(ctx, rt); ok {
 		primary, theirs := v.Primary, sqlFlagsSet(p)
-		primaryRead, theirsRead = primary, theirs
 		// The memory the primary has, which a default goes by with that
 		// of the replica: ", which has 15GB of memory".
 		tierOfPrimary, memory := "", ""
@@ -615,7 +619,18 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 			if value, isSet := own[f]; isSet {
 				mine = &value
 			}
-			switch value, has, gets := primaryValue(f, mine, theirs); {
+			value, has, gets := primaryValue(f, mine, theirs)
+			// With the same memory nothing is said of the primary, but
+			// for a value of the replica that is not the one it has.
+			if !sized && (!gets || mine == nil) {
+				continue
+			}
+			primaryRead, theirsRead = primary, theirs
+			switch {
+			case gets && mine != nil:
+				lower[f] = value
+				fromPrimary = append(fromPrimary, f+"="+value)
+				primaryNotes = append(primaryNotes, fmt.Sprintf("%s gets %s=%s from its primary %s, as its own value of %s is lower: that is the one it has, before the change and after it", name, f, value, primary, *mine))
 			case gets:
 				fromPrimary = append(fromPrimary, f+"="+value)
 				primaryNotes = append(primaryNotes, fmt.Sprintf("%s gets %s=%s from its primary %s, and keeps that with the new memory", name, f, value, primary))
@@ -779,7 +794,16 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		if len(set) == 1 {
 			flags, them = "this database flag holds memory or goes by it, was set by hand and keeps its value", "it"
 		}
-		rt.Infof("note: %s with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes %s); another flag set by hand stays as it is too, and is not named here", flags, strings.Join(sqlFlagsShown(v.DatabaseVersion, set), ", "), l.ref(), them)
+		// A value of a read replica that is below that of its primary is
+		// kept as it is set, and is not the one the replica has: it is
+		// written as the lists have it, "400 (its primary has 500)".
+		shown := sqlFlagsShown(v.DatabaseVersion, set)
+		for i, f := range set {
+			if theirs, gets := lower[f.Name]; gets {
+				shown[i] += " (its primary has " + shownFlag(v.DatabaseVersion, f.Name, theirs) + ")"
+			}
+		}
+		rt.Infof("note: %s with the new memory: %s (`polyctl gcp sql flag set %s <name>=<value>` changes %s); another flag set by hand stays as it is too, and is not named here", flags, strings.Join(shown, ", "), l.ref(), them)
 	}
 	switch len(defaults) {
 	case 0:

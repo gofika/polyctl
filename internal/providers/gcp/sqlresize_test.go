@@ -993,6 +993,17 @@ func TestSQLInstanceResizeReplicaMeanwhile(t *testing.T) {
 	if err := h.run("sql", "instance", "resize", "db-2-replica", "8H15G", "--yes"); err != nil || len(h.sqlSent()) != sent+2 {
 		t.Errorf("the same memory = %v, sent %q", err, h.sqlSent()[sent:])
 	}
+	// With the same memory and a value of its own below that of the
+	// primary, the value of the primary was named: it is read again.
+	h.gce.state().sqlInstances["proj/db-2-replica"].Settings.Tier = "db-custom-4-15360"
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = connections("450")
+	primary(connections("600"), connections("650"))
+	before := len(h.sqlSent())
+	if err := h.run("sql", "instance", "resize", "db-2-replica", "8H15G", "--yes"); exitClass(err) != "general" || len(h.sqlSent()) != before ||
+		!strings.Contains(err.Error(), "db-2, the primary of the read replica db-2-replica, got another value of the database flag max_connections meanwhile, which is 650 now") {
+		t.Errorf("the same memory, a lower value of its own = %v, sent %q", err, h.sqlSent()[before:])
+	}
+	h.sqlOf("db-2-replica").Settings.DatabaseFlags = nil
 	// The memory of the primary, which the default of the replica goes by
 	// with its own: one that got another size since is not the one that
 	// was named, for a replica with a value of its own too.
@@ -1185,8 +1196,19 @@ func TestSQLInstanceResizeReplicaConnections(t *testing.T) {
 		t.Errorf("the primary has it set: attrs %v\n%s", a, out)
 	}
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "450"}}
-	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "max_connections=600" || !strings.Contains(out, gets) || a["flags_kept"] != "max_connections" {
+	// Its own value is kept as it is set, and is not the one it has: the
+	// note of the flags that keep their values has it as the lists do, and
+	// the other one says which of the two the replica has.
+	const kept = "keeps its value with the new memory: max_connections=450 (its primary has 600) (`polyctl gcp sql flag set db-2-replica <name>=<value>` changes it)"
+	const lower = "note: db-2-replica gets max_connections=600 from its primary db-2, as its own value of 450 is lower: that is the one it has, before the change and after it\n"
+	if a, out := resize("db-2-replica", "2H8G"); a["flags_from_primary"] != "max_connections=600" || !strings.Contains(out, lower) || !strings.Contains(out, kept) || strings.Contains(out, gets) ||
+		a["flags_kept"] != "max_connections" || a["flags_values"] != "max_connections:450" {
 		t.Errorf("a lower value of its own: attrs %v\n%s", a, out)
+	}
+	// So it is with the same memory, where nothing else is said of the
+	// primary: 450 is not what the replica has.
+	if a, out := resize("db-2-replica", "8H15G"); a["flags_from_primary"] != "max_connections=600" || a["primary"] != "db-2" || !strings.Contains(out, lower) || !strings.Contains(out, kept) {
+		t.Errorf("a lower value of its own, the same memory: attrs %v\n%s", a, out)
 	}
 	// A value of its own that is not lower is the one it has.
 	h.sqlOf("db-2-replica").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "max_connections", Value: "700"}}
