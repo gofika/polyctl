@@ -1085,9 +1085,11 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if !ok {
 			continue
 		}
-		var own, locked, orDefault []string
+		// The values the replicas have of their own are in the report too,
+		// each after the name of its replica.
+		var own, locked, orDefault, values []string
 		for _, k := range f.own {
-			own = append(own, k.replica)
+			own, values = append(own, k.replica), append(values, k.replica+":"+k.value)
 		}
 		// Taken off the primary, a flag that Cloud SQL leaves as it is on a
 		// replica until its primary has a value can be changed there no
@@ -1100,7 +1102,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		case c.to == nil:
 			own, orDefault = nil, own
 		}
-		for key, names := range map[string][]string{"replicas_follow": f.follow, "replicas_own_value": own, "replicas_own_or_default": orDefault, "replicas_locked": locked, "replicas_unread": replicas.unread} {
+		for key, names := range map[string][]string{"replicas_follow": f.follow, "replicas_own_value": own, "replicas_own_or_default": orDefault, "replicas_locked": locked, "replicas_values": values, "replicas_unread": replicas.unread} {
 			if len(names) > 0 {
 				allAttrs[i][key] = strings.Join(names, ",")
 			}
