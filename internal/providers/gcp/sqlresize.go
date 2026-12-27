@@ -192,10 +192,10 @@ the one it gets.`,
   a minute with PostgreSQL and SQL Server, and for less than a second on
   some primaries of Enterprise Plus. The command says which holds here.`,
 			`The size:
-  <size> is 4H16G for 4 vCPUs and 16GB, or the exact name of a tier, such
-  as db-g1-small for a shared vCPU. The edition stays, and so does the
-  kind of machine; 1H3.75G gives one with a shared vCPU a vCPU of its
-  own. A read replica has a size of its own.`,
+  <size> is 4H16G for 4 vCPUs and 16GB, or the exact name of a tier. The
+  edition and the type of disk stay. A shared vCPU is a size like any
+  other: db-g1-small gives an instance one, and 1H3.75G a vCPU of its
+  own again. A read replica has a size of its own.`,
 			sqlArgHelp,
 			confirmHelp(`  Without <size> you choose one from a list. You confirm the change.`)),
 		Example: `  # what would change
