@@ -40,6 +40,10 @@ const (
 // which numbers those are, Cloud SQL says when the flag is changed.
 const sqlNoRange = " (Cloud SQL lists no range)"
 
+// sqlNoValues goes with what a flag takes that is a text Cloud SQL lists no
+// values of: what is typed is sent, and the server says whether it takes it.
+const sqlNoValues = " (Cloud SQL lists no values)"
+
 // sqlDefault stands for the value of a flag that is not set: the API does
 // not say which one that is.
 const sqlDefault = "default"
@@ -878,6 +882,32 @@ func sqlAllowed(f *sqladmin.Flag, v string) (string, bool) {
 	return "", false
 }
 
+// unlisted says what Cloud SQL does not list of a flag, so that a value of
+// it is held against nothing here and Cloud SQL alone says whether the
+// server takes it, when the change is made: "values" for a text without a
+// list of them, "range" for a decimal number. "" for a flag whose values
+// are checked here, and for one there is not.
+func (d *sqlFlagDefs) unlisted(name string) string {
+	f := d.find(name)
+	if f == nil {
+		return ""
+	}
+	switch f.Type {
+	case sqlFlagFloat:
+		return "range"
+	case sqlFlagBool, sqlFlagInt, sqlFlagNone:
+		return ""
+	}
+	for _, same := range d.byKey[sqlFlagKey(name)] {
+		for _, w := range same.AllowedStringValues {
+			if strings.Trim(w, "'") != "" {
+				return ""
+			}
+		}
+	}
+	return "values"
+}
+
 // sqlWholeRange says which whole numbers a flag takes, as the lists have
 // them in words and in JSON: the range starts at least, and apart are the
 // values the flag takes besides the range. Those are the ones Cloud SQL
@@ -939,7 +969,7 @@ func (d *sqlFlagDefs) takes(name string) string {
 	}
 	switch {
 	case len(words) == 0:
-		return "a text"
+		return "a text" + sqlNoValues
 	case f.Type == sqlFlagList:
 		return "one or more of " + strings.Join(words, ", ")
 	}

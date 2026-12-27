@@ -481,7 +481,7 @@ func TestSQLFlagTextAsTyped(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Done()
-	if got := p.Titles(); !strings.HasSuffix(got[1], "a text, taken as it is typed, with the spaces at its ends") {
+	if got := p.Titles(); !strings.HasSuffix(got[1], "a text (Cloud SQL lists no values), taken as it is typed, with the spaces at its ends") {
 		t.Errorf("the question = %q", got)
 	}
 	if c := h.report().Changes[0]; c.Attrs["to"] != " ddl  " || c.Detail != `default -> ' ddl  '` || h.sqlOf("db-2").Settings.DatabaseFlags[0].Value != " ddl  " {
@@ -1117,6 +1117,66 @@ func TestSQLFlagSetOfMySQLInAnyOrder(t *testing.T) {
 // amounts and one Cloud SQL lists by itself, is in other_values, and the
 // range starts where the table has it. The rows of a change have nothing
 // that bounds an amount for a value that is none.
+// A text Cloud SQL lists no values of, and a decimal number, which it lists
+// no range of, are held against nothing before the change: a preview that
+// passes says nothing about them, which the lists, a note and the row say.
+func TestSQLFlagUnchecked(t *testing.T) {
+	h := flagHarness(t, app.Flags{})
+	const tail = ", and whether the server takes it shows when the change is made, not before\n"
+	for _, c := range []struct {
+		instance string
+		sets     []string
+		note     string
+		rows     []string
+	}{
+		{"db-2", []string{"log_statement=no_such_word"}, "note: Cloud SQL lists no values for log_statement: the value is sent as it is written" + tail, []string{"true"}},
+		{"db-1", []string{"long_query_time=0.5"}, "note: Cloud SQL lists no range for long_query_time: the value is sent as it is written" + tail, []string{"true"}},
+		{"db-1", []string{"optimizer_switch=no_such_option=on", "long_query_time=0.5", "wait_timeout=600"},
+			"note: Cloud SQL lists neither values nor a range for optimizer_switch, long_query_time: the values are sent as they are written, and whether the server takes them shows when the change is made, not before\n", []string{"true", "true", ""}},
+		// Values Cloud SQL lists are held against its list here.
+		{"db-1", []string{"log_output=TABLE", "wait_timeout=600"}, "", []string{"", ""}},
+	} {
+		if err := h.runDry(append([]string{"sql", "flag", "set", c.instance}, c.sets...)...); err != nil {
+			t.Fatalf("%v: %v", c.sets, err)
+		}
+		if out := h.stderr.String(); c.note == "" && strings.Contains(out, "Cloud SQL lists") || !strings.Contains(out, c.note) {
+			t.Errorf("%v: stderr lacks %q: %s", c.sets, c.note, out)
+		}
+		for i, ch := range h.report().Changes {
+			if ch.Attrs["unchecked"] != c.rows[i] {
+				t.Errorf("%v: unchecked of %s = %q, want %q", c.sets, ch.ID, ch.Attrs["unchecked"], c.rows[i])
+			}
+		}
+	}
+	// One that is taken off is no value to check.
+	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "all"}}
+	if err := h.runDry("sql", "flag", "remove", "db-2", "log_statement"); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.report().Changes[0]; c.Attrs["unchecked"] != "" || strings.Contains(h.stderr.String(), "Cloud SQL lists") {
+		t.Errorf("removed: %v\n%s", c.Attrs, h.stderr.String())
+	}
+	// Nor is the one it has: nothing is sent.
+	if err := h.runDry("sql", "flag", "set", "db-2", "log_statement=all"); err != nil {
+		t.Fatal(err)
+	}
+	if c := h.report().Changes[0]; c.Attrs["unchecked"] != "" || strings.Contains(h.stderr.String(), "Cloud SQL lists") {
+		t.Errorf("unchanged: %v\n%s", c.Attrs, h.stderr.String())
+	}
+	// The lists say it where they say what a flag takes.
+	for version, takes := range map[string]map[string]string{
+		"POSTGRES_17": {"log_statement": "a text (Cloud SQL lists no values)"},
+		"MYSQL_8_4":   {"optimizer_switch": "a text (Cloud SQL lists no values)", "long_query_time": "a number of seconds (Cloud SQL lists no range)", "log_output": "one of FILE, TABLE, NONE"},
+	} {
+		defs := newSQLFlagDefs(version, sqlFlagLists[version])
+		for name, want := range takes {
+			if got := defs.takes(name); got != want {
+				t.Errorf("%s of %s takes %q, want %q", name, version, got, want)
+			}
+		}
+	}
+}
+
 func TestSQLFlagOtherValuesJSON(t *testing.T) {
 	h := flagHarness(t, app.Flags{})
 	// Every whole-number flag of every version: the table says "<apart>,

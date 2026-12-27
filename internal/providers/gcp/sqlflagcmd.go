@@ -485,15 +485,15 @@ func sqlFlagSetCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "set <instance> <name>=<value>...",
 		Short: "Set database flags of an instance",
 		Long: help(docSQLFlag,
-			`Set database flags of a Cloud SQL instance. The other flags keep their
-values. A name or a value its version does not take is exit code 2, and
-nothing is changed. --dry-run shows the old and the new values. --remove
-takes flags off with the same request, and so with one restart at most.`,
+			`Set database flags of a Cloud SQL instance; the other flags keep their
+values, and --dry-run shows the old and the new ones. A name the version
+does not have, or a value outside what Cloud SQL lists for the flag, is
+exit code 2. A text it lists no values for is checked when it is sent.`,
 			`A restart:
   Some flags take effect only once Cloud SQL has restarted the instance,
-  which closes its connections: max_connections of PostgreSQL for one,
-  not that of MySQL. "sql flag list" says which, and so does this command
-  before it asks.`,
+  which closes its connections: max_connections of PostgreSQL, not that
+  of MySQL. "sql flag list" says which, and this command before it asks.
+  --remove takes flags off with the same request: one restart at most.`,
 			`Times and sizes:
   A flag that holds a time or a size takes its number, in the unit "sql
   flag list" shows, or a value such as 30s, 10m, 512MB or 5GB.`,
@@ -1038,7 +1038,7 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 	engine := sqlEngine(defs.version)
 	var plan platform.Plan
 	var differ []sqlFlagChange
-	var restarting, sessions, unset, doubts []string
+	var restarting, sessions, unset, doubts, unlisted []string
 	// lost are the flags whose value is a secret that the change takes
 	// away: nothing here can set it again.
 	var lost []string
@@ -1201,6 +1201,11 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if engine == sqlMySQL && slices.Contains(sqlSessionFlags, c.name) {
 			sessions = append(sessions, c.name)
 		}
+		// A value Cloud SQL lists nothing of is held against nothing here.
+		if c.to != nil && defs.unlisted(c.name) != "" {
+			unlisted = append(unlisted, c.name)
+			attrs["unchecked"] = "true"
+		}
 		// What takes the change back: the value it had, or none.
 		switch {
 		case !isSet:
@@ -1309,6 +1314,27 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		gone = append(gone, note)
 		return true
 	})
+	// What a preview does not show: whether the server takes a value that
+	// Cloud SQL lists nothing of.
+	if len(unlisted) > 0 {
+		lists, of := map[string]bool{}, ""
+		for _, name := range unlisted {
+			lists[defs.unlisted(name)] = true
+		}
+		switch {
+		case lists["values"] && lists["range"]:
+			of = "neither values nor a range"
+		case lists["range"]:
+			of = "no range"
+		default:
+			of = "no values"
+		}
+		value, it := "the value is sent as it is written", "it"
+		if len(unlisted) > 1 {
+			value, it = "the values are sent as they are written", "them"
+		}
+		rt.Infof("note: Cloud SQL lists %s for %s: %s, and whether the server takes %s shows when the change is made, not before", of, strings.Join(unlisted, ", "), value, it)
+	}
 	// One request changes them all: the first step that changes sends it.
 	sent, as, n := false, platform.Change{}, 0
 	for i := range plan.Steps {

@@ -222,6 +222,7 @@ var sqlFlagLists = map[string][]*sqladmin.Flag{
 		{Name: "skip_show_database", Type: sqlFlagBool, RequiresRestart: true},
 		{Name: "long_query_time", Type: sqlFlagFloat},
 		{Name: "log_output", Type: "STRING", AllowedStringValues: []string{"FILE", "TABLE", "NONE"}},
+		{Name: "optimizer_switch", Type: "STRING"},
 		{Name: "character_set_server", Type: "STRING", AllowedStringValues: []string{"big5", "dec8", "cp850", "hp8", "koi8r", "latin1", "latin2", "swe7", "ascii", "ujis", "sjis", "hebrew", "utf8mb4"}},
 		{Name: "character_set_server_x", Type: "STRING", AllowedStringValues: []string{"big5", "dec8", "cp850", "hp8", "koi8r", "latin1", "latin2", "swe7", "ascii", "ujis", "sjis", "hebrew", "utf8mb4"}},
 		{Name: "sql_mode", Type: sqlFlagList, AllowedStringValues: []string{"ANSI_QUOTES", "STRICT_ALL_TABLES", "TRADITIONAL"}},
