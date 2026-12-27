@@ -79,9 +79,13 @@ type sqlFlagView struct {
 	MemoryBelow *int64 `json:"memory_below,omitempty" yaml:"memory_below,omitempty"`
 	// MemoryTooSmall says that Cloud SQL does not take the flag on an
 	// instance with as little memory as this one.
-	MemoryTooSmall  bool     `json:"memory_too_small,omitempty" yaml:"memory_too_small,omitempty"`
-	AllowedValues   []string `json:"allowed_values,omitempty" yaml:"allowed_values,omitempty"`
-	RequiresRestart bool     `json:"requires_restart" yaml:"requires_restart"`
+	MemoryTooSmall bool `json:"memory_too_small,omitempty" yaml:"memory_too_small,omitempty"`
+	// InstanceMemoryMinimumMB is the least memory, in MB as the name of a
+	// tier has it, an instance has to have for Cloud SQL to take the flag:
+	// what MemoryTooSmall is about, on an instance with enough of it too.
+	InstanceMemoryMinimumMB *int64   `json:"instance_memory_minimum_mb,omitempty" yaml:"instance_memory_minimum_mb,omitempty"`
+	AllowedValues           []string `json:"allowed_values,omitempty" yaml:"allowed_values,omitempty"`
+	RequiresRestart         bool     `json:"requires_restart" yaml:"requires_restart"`
 	// Stopped says that the instance is stopped: a change of the flag then
 	// restarts nothing, whatever RequiresRestart says.
 	Stopped bool `json:"stopped,omitempty" yaml:"stopped,omitempty"`
@@ -125,6 +129,7 @@ func (l *locatedSQL) flagView(defs *sqlFlagDefs, name string, set map[string]str
 	r := defs.memoryRange(name, gb)
 	v.MemoryMinimum, v.MemoryMaximum, v.MemoryAbout = r.Minimum, r.Maximum, r.About
 	v.MemoryWarnedBelow, v.MemoryWarnedAbove, v.MemoryBelow, v.MemoryTooSmall = r.WarnedBelow, r.WarnedAbove, r.Below, r.TooSmall
+	v.InstanceMemoryMinimumMB = r.InstanceMB
 	return v
 }
 

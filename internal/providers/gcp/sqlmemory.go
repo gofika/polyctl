@@ -563,6 +563,10 @@ type sqlMemoryHeld struct {
 	// TooSmall says that Cloud SQL does not take the flag with as little
 	// memory.
 	TooSmall bool
+	// InstanceMB is the least memory, in MB as a tier has it, an instance
+	// has to have for Cloud SQL to take the flag at all: what TooSmall is
+	// held against. nil for a flag every instance takes.
+	InstanceMB *int64
 }
 
 // memoryRange is the range of the flag called name on an instance with gb
@@ -571,6 +575,10 @@ type sqlMemoryHeld struct {
 // flag that holds no memory.
 func (d *sqlFlagDefs) memoryRange(name string, gb float64) (r sqlMemoryHeld) {
 	lo, hi, about, shared := sqlMemoryBounds(d.version, name, gb)
+	if name == sqlBufferPool {
+		mb := int64(sqlBufferPoolGB * 1024)
+		r.InstanceMB = &mb
+	}
 	switch {
 	case sqlTooSmall("", name, gb, "") != nil:
 		r.TooSmall = true
@@ -608,7 +616,8 @@ func sqlIsAmount(value string) bool {
 // attrs writes the range into the attrs of a row of a report, under the
 // names the list has: numbers as text, as from and to are.
 func (r sqlMemoryHeld) attrs(into map[string]string) {
-	for key, n := range map[string]*int64{"memory_minimum": r.Minimum, "memory_maximum": r.Maximum, "memory_warned_below": r.WarnedBelow, "memory_warned_above": r.WarnedAbove, "memory_below": r.Below} {
+	for key, n := range map[string]*int64{"memory_minimum": r.Minimum, "memory_maximum": r.Maximum, "memory_warned_below": r.WarnedBelow, "memory_warned_above": r.WarnedAbove, "memory_below": r.Below,
+		"instance_memory_minimum_mb": r.InstanceMB} {
 		if n != nil {
 			into[key] = strconv.FormatInt(*n, 10)
 		}

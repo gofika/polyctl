@@ -1242,6 +1242,30 @@ func TestSQLFlagListMemoryJSON(t *testing.T) {
 	if v := row("db-1", "innodb_buffer_pool_size"); !v.MemoryTooSmall || v.MemoryMinimum != nil || v.MemoryBelow != nil || !strings.Contains(h.stdout.String(), `"memory_too_small": true`) {
 		t.Errorf("a small instance = %+v", v)
 	}
+	// What it is too small for is a number a script reads: the memory, in
+	// MB as a tier is named, an instance has to have for the flag. It is
+	// the memory the table and the error name, and the first size that
+	// takes the flag has it.
+	if !strings.Contains(h.stdout.String(), `"instance_memory_minimum_mb": 3840`) {
+		t.Errorf("a small instance: no instance_memory_minimum_mb in\n%s", h.stdout.String())
+	}
+	h.sqlOf("db-1").Settings.Tier = "db-custom-1-3840"
+	if v := row("db-1", "innodb_buffer_pool_size"); v.MemoryTooSmall || v.InstanceMemoryMinimumMB == nil || *v.InstanceMemoryMinimumMB != 3840 || v.MemoryMinimum == nil {
+		t.Errorf("the least instance that takes the flag = %+v", v)
+	}
+	h.sqlOf("db-1").Settings.Tier = "db-custom-1-3584"
+	if v := row("db-1", "innodb_buffer_pool_size"); !v.MemoryTooSmall || *v.InstanceMemoryMinimumMB != 3840 {
+		t.Errorf("256MB less than that = %+v", v)
+	}
+	err := h.runDry("sql", "flag", "set", "db-1", "innodb_buffer_pool_size=1GB")
+	if exitClass(err) != "usage" || !strings.Contains(err.Error(), "with "+memoryGB(3840.0/1024)+" of memory or more only") {
+		t.Errorf("set on an instance that is too small = %v", err)
+	}
+	// No other flag has it.
+	h.sqlOf("db-1").Settings.Tier = "db-custom-2-7680"
+	if v := row("db-1", "tmp_table_size"); v.InstanceMemoryMinimumMB != nil {
+		t.Errorf("tmp_table_size = %+v", v)
+	}
 }
 
 // A value the instance has already is held against its memory as one it is
@@ -1285,7 +1309,7 @@ func TestSQLFlagMemoryOfValuesThereAre(t *testing.T) {
 	// The row has what the value is held against, as the list has it, and
 	// neither over_memory nor under_memory.
 	if a := h.report().Changes[0].Attrs; a["over_memory"] != "" || a["under_memory"] != "" || a["memory_about"] != "true" || a["memory_minimum"] != "1610612736" || a["memory_maximum"] != "4187593113" ||
-		a["memory_warned_below"] != "1369020815" || a["memory_warned_above"] != "4429185034" || a["memory_below"] != "8053063680" || len(a) != 9 {
+		a["memory_warned_below"] != "1369020815" || a["memory_warned_above"] != "4429185034" || a["memory_below"] != "8053063680" || a["instance_memory_minimum_mb"] != "3840" || len(a) != 10 {
 		t.Errorf("within: attrs %v", a)
 	}
 	if err := h.run("sql", "flag", "list", "db-1"); err != nil || strings.Contains(h.stderr.String(), "warning") || strings.Contains(h.stdout.String(), "over_memory") {
