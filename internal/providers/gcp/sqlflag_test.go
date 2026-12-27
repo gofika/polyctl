@@ -2040,6 +2040,8 @@ func TestSQLFlagBuffersOfTheManuals(t *testing.T) {
 		{"db-1", "bulk_insert_buffer_size=32MB", "33554432", ""},
 		{"db-1", "thread_stack=1MB", "1048576", ""},
 		{"db-1", "thread_stack=8GB", "8589934592", "warning: thread_stack=8589934592B (8GB) is more than the 7.5GB of memory of the instance"},
+		{"db-1", "query_prealloc_size=10GB", "10737418240", "warning: query_prealloc_size=10737418240B (10GB) is more than the 7.5GB of memory of the instance"},
+		{"db-1", "max_allowed_packet=1GB", "1073741824", ""},
 		{"db-2", "wal_decode_buffer_size=512KB", "524288", ""},
 	} {
 		if err := h.runDry("sql", "flag", "set", c.instance, c.spec); err != nil {
@@ -2060,6 +2062,58 @@ func TestSQLFlagBuffersOfTheManuals(t *testing.T) {
 		}
 		if counts := name == "max_connections" || name == "user connections"; sized == counts {
 			t.Errorf("%s: a size %v", name, sized)
+		}
+	}
+}
+
+// TestSQLSizeFlagsAreClassified: every flag that counts in a size is held
+// against the memory of the instance, or has the reason why it is not. A
+// new flag with a size as its unit gets one of the two here.
+func TestSQLSizeFlagsAreClassified(t *testing.T) {
+	const (
+		disk      = "room on the disk"
+		limit     = "a limit that stands for none when it is more than the memory"
+		length    = "the most one value, one packet or one text may be long"
+		threshold = "a size from which the server does something"
+		small     = "its most is less than the least memory an instance has"
+	)
+	notMemory := map[string]string{
+		// MySQL
+		"innodb_autoextend_increment": disk, "innodb_log_file_size": disk, "innodb_redo_log_capacity": disk, "innodb_max_undo_log_size": disk,
+		"innodb_online_alter_log_max_size": disk, "max_binlog_size": disk, "myisam_max_sort_file_size": disk, "temptable_max_mmap": disk,
+		"connection_memory_limit": limit, "connection_memory_status_limit": limit, "global_connection_memory_limit": limit,
+		"global_connection_memory_status_limit": limit, "max_binlog_cache_size": limit, "max_binlog_stmt_cache_size": limit,
+		"myisam_mmap_size": limit, "parser_max_mem_size": limit,
+		"max_allowed_packet": length, "group_concat_max_len": length,
+		"connection_memory_chunk_size": small, "innodb_ft_cache_size": small, "innodb_sort_buffer_size": small, "innodb_log_write_ahead_size": small,
+		"key_cache_block_size": small, "max_digest_length": small, "max_length_for_sort_data": small, "max_sort_length": small,
+		"myisam_data_pointer_size": small, "net_buffer_length": small, "performance_schema_max_digest_length": small,
+		"performance_schema_max_sql_text_length": small, "performance_schema_session_connect_attrs_size": small,
+		"transaction_alloc_block_size": small, "transaction_prealloc_size": small,
+		// PostgreSQL
+		"max_wal_size": disk, "min_wal_size": disk, "max_slot_wal_keep_size": disk, "temp_file_limit": disk, "gin_pending_list_limit": disk,
+		"plv8.memory_limit":        limit,
+		"log_parameter_max_length": length, "log_parameter_max_length_on_error": length,
+		"log_temp_files": threshold, "min_parallel_index_scan_size": threshold, "min_parallel_table_scan_size": threshold,
+		"backend_flush_after": threshold, "bgwriter_flush_after": threshold, "checkpoint_flush_after": threshold, "wal_writer_flush_after": threshold,
+		"max_stack_depth": small, "track_activity_query_size": small,
+	}
+	sized := map[string]bool{}
+	for engine, units := range sqlFlagUnits {
+		for name, unit := range units {
+			if unit.size == 0 {
+				continue
+			}
+			sized[name] = true
+			held, reason := slices.Contains(sqlMemoryFlags, name), notMemory[name]
+			if held == (reason != "") {
+				t.Errorf("%s of %s counts in %s: held against the memory %v, left out because %q", name, engine, unit.word, held, reason)
+			}
+		}
+	}
+	for name := range notMemory {
+		if !sized[name] {
+			t.Errorf("%s has a reason and no size as its unit", name)
 		}
 	}
 }

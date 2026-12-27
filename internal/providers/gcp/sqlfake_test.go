@@ -216,6 +216,8 @@ var sqlFlagLists = map[string][]*sqladmin.Flag{
 		{Name: "tmp_table_size", Type: sqlFlagInt, MinValue: 1024, MaxValue: 67108864},
 		{Name: "bulk_insert_buffer_size", Type: sqlFlagInt, MaxValue: 4294967295},
 		{Name: "thread_stack", Type: sqlFlagInt, MinValue: 131072, MaxValue: math.MaxInt64, RequiresRestart: true},
+		{Name: "query_prealloc_size", Type: sqlFlagInt, MinValue: 8192, MaxValue: math.MaxInt64},
+		{Name: "max_allowed_packet", Type: sqlFlagInt, MinValue: 16384, MaxValue: 1073741824},
 		{Name: "general_log", Type: sqlFlagBool},
 		{Name: "skip_show_database", Type: sqlFlagBool, RequiresRestart: true},
 		{Name: "long_query_time", Type: sqlFlagFloat},

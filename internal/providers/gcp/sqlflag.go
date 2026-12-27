@@ -109,7 +109,7 @@ var sqlFlagUnits = map[string]map[string]sqlUnit{
 		"autovacuum_vacuum_cost_delay": unitMilli, "vacuum_cost_delay": unitMilli, "client_connection_check_interval": unitMilli,
 		"checkpoint_timeout": unitSecond, "autovacuum_naptime": unitSecond, "checkpoint_warning": unitSecond,
 		"tcp_keepalives_idle": unitSecond, "tcp_keepalives_interval": unitSecond, "plv8.execution_timeout": unitSecond,
-		"max_stack_depth": unitKB, "max_slot_wal_keep_size": unitMB,
+		"max_stack_depth": unitKB, "max_slot_wal_keep_size": unitMB, "plv8.memory_limit": unitMB,
 		"work_mem": unitKB, "maintenance_work_mem": unitKB, "autovacuum_work_mem": unitKB, "logical_decoding_work_mem": unitKB,
 		"temp_file_limit": unitKB, "log_temp_files": unitKB, "gin_pending_list_limit": unitKB,
 		"shared_buffers": unitPage, "effective_cache_size": unitPage, "temp_buffers": unitPage, "wal_buffers": unitPage,

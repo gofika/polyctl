@@ -16,12 +16,15 @@ import (
 
 // sqlMemoryFlags are the flags of a database server whose value goes with
 // the memory: one that is set stays as it is when the size changes. Those
-// that hold an amount of memory the server takes, a buffer, a cache or the
-// room of an operation, are held against that of the instance. The ones
-// that hold room on the disk (the logs, the temporary files) are none, nor
-// are a limit that stands for none when it is more than the memory, as
-// connection_memory_limit, and a buffer whose most is less than the least
-// memory an instance has, as net_buffer_length.
+// that hold an amount of memory the server takes, a buffer, a cache, a
+// block it allocates or the room of an operation, are held against that
+// of the instance. The ones that hold room on the disk (the logs, the
+// temporary files) are none, nor are a limit that stands for none when it
+// is more than the memory, as connection_memory_limit, the most one value
+// or one packet may be long, as max_allowed_packet, and a buffer whose
+// most is less than the least memory an instance has, as
+// net_buffer_length. Every flag with a size as its unit is one or the
+// other: a test has the ones that are left out, each with its reason.
 var sqlMemoryFlags = []string{
 	// MySQL
 	"max_connections", "innodb_buffer_pool_size", "innodb_log_buffer_size", "tmp_table_size", "max_heap_table_size", "temptable_max_ram",
@@ -29,6 +32,8 @@ var sqlMemoryFlags = []string{
 	"bulk_insert_buffer_size", "myisam_sort_buffer_size", "preload_buffer_size", "binlog_cache_size", "binlog_stmt_cache_size",
 	"innodb_ddl_buffer_size", "innodb_ft_total_cache_size", "innodb_ft_result_cache_limit", "thread_stack",
 	"histogram_generation_max_mem_size", "optimizer_trace_max_mem_size", "range_optimizer_max_mem_size", "cloudsql_vector_max_mem_size",
+	"innodb_buffer_pool_chunk_size", "query_prealloc_size", "query_alloc_block_size", "range_alloc_block_size", "regexp_stack_limit",
+	"rpl_read_size", "replica_pending_jobs_size_max", "slave_pending_jobs_size_max",
 	// PostgreSQL
 	"shared_buffers", "effective_cache_size", "work_mem", "maintenance_work_mem", "autovacuum_work_mem", "logical_decoding_work_mem",
 	"temp_buffers", "wal_buffers", "wal_decode_buffer_size",

@@ -331,6 +331,13 @@ func TestSQLInstanceResizeOverMemory(t *testing.T) {
 	if a = attrs("db-1", "4H16G"); strings.Contains(h.stderr.String(), "warning: this database flag") || a["flags_over_memory"] != "" {
 		t.Errorf("a larger size = %v\n%s", a, h.stderr.String())
 	}
+	// A block of memory a statement gets is held against the memory too, and
+	// the most a packet may be long is not.
+	h.sqlOf("db-1").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "query_prealloc_size", Value: "10737418240"}, {Name: "max_allowed_packet", Value: "1073741824"}}
+	if a = attrs("db-1", "2H8G"); !strings.Contains(h.stderr.String(), "more than the 8GB of memory the instance gets: query_prealloc_size=10737418240B (10GB)") ||
+		a["flags_over_memory"] != "query_prealloc_size" || a["flags_kept"] != "query_prealloc_size" {
+		t.Errorf("a block of memory = %v\n%s", a, h.stderr.String())
+	}
 	h.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "effective_cache_size", Value: "786432"}, {Name: "work_mem", Value: "9437184"}}
 	a = attrs("db-2", "2H8G")
 	for _, want := range []string{"warning: this database flag asks for more than the 8GB of memory the instance gets: work_mem=9437184KB (9GB)\n",
