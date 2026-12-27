@@ -603,6 +603,10 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 		!strings.Contains(h.stderr.String(), "note: Cloud SQL instance db-1 is stopped and stays so; `polyctl gcp sql instance start db-1` starts it") {
 		t.Errorf("stopped: attrs %v\n%s", a, h.stderr.String())
 	}
+	// The size it has already says that it is stopped too.
+	if err := h.runDry("sql", "instance", "resize", "db-1", "2H7.5G"); err != nil || h.report().Changes[0].Action != platform.Unchanged || h.report().Changes[0].Attrs["stopped"] != "true" {
+		t.Errorf("stopped, the size it has: %v, %v", err, h.report().Changes[0])
+	}
 	h.sqlOf("db-2").ReplicaNames = []string{"db-2-replica"}
 	if err := h.runDry("sql", "instance", "resize", "db-2", "2H8G"); err != nil {
 		t.Fatal(err)

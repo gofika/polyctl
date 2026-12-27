@@ -641,6 +641,9 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		// here as with a new size: a script reads flags_values beside it.
 		says := l.primarySays(ctx, rt, false, false)
 		says.attrs(same)
+		if v.Stopped {
+			same["stopped"] = "true"
+		}
 		for _, note := range says.notes {
 			rt.Infof("note: %s", note)
 		}
