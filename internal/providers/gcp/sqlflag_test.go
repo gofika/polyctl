@@ -3,7 +3,9 @@ package gcp
 import (
 	"fmt"
 	"maps"
+	"os/exec"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -332,7 +334,7 @@ func TestSQLFlagSetAndRemove(t *testing.T) {
 // told from a flag that is not set: it is in quotes.
 func TestSQLFlagTextLikeDefault(t *testing.T) {
 	h := flagHarness(t, app.Flags{})
-	for spec, want := range map[string]string{"log_statement=default": `default -> "default"`, "log_statement=": `default -> ""`, "bare": "default -> set", "log_statement=all": "default -> all"} {
+	for spec, want := range map[string]string{"log_statement=default": `default -> 'default'`, "log_statement=": `default -> ''`, "bare": "default -> set", "log_statement=all": "default -> all"} {
 		if err := h.runDry("sql", "flag", "set", "db-2", spec); err != nil {
 			t.Fatal(err)
 		}
@@ -344,17 +346,17 @@ func TestSQLFlagTextLikeDefault(t *testing.T) {
 	if err := h.runDry("sql", "flag", "remove", "db-2", "log_statement", "anon.salt", "bare"); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows(h.report()); !slices.Equal(got, []string{`sql-instance/db-2/flag/log_statement would_update "default" -> default`,
-		`sql-instance/db-2/flag/anon.salt would_update "" -> default`, "sql-instance/db-2/flag/bare would_update set -> default"}) {
+	if got := rows(h.report()); !slices.Equal(got, []string{`sql-instance/db-2/flag/log_statement would_update 'default' -> default`,
+		`sql-instance/db-2/flag/anon.salt would_update '' -> default`, "sql-instance/db-2/flag/bare would_update set -> default"}) {
 		t.Errorf("remove = %q", got)
 	}
 	// The same value again changes nothing.
-	if err := h.runDry("sql", "flag", "set", "db-2", "log_statement=default"); err != nil || !slices.Equal(rows(h.report()), []string{`sql-instance/db-2/flag/log_statement unchanged "default"`}) {
+	if err := h.runDry("sql", "flag", "set", "db-2", "log_statement=default"); err != nil || !slices.Equal(rows(h.report()), []string{`sql-instance/db-2/flag/log_statement unchanged 'default'`}) {
 		t.Errorf("again = %v %q", err, rows(h.report()))
 	}
 	table := flagHarness(t, app.Flags{Output: "table"})
 	table.sqlOf("db-2").Settings.DatabaseFlags = []*sqladmin.DatabaseFlags{{Name: "log_statement", Value: "default"}}
-	if err := table.run("sql", "flag", "list", "db-2"); err != nil || !strings.Contains(table.stdout.String(), `log_statement  "default"`) {
+	if err := table.run("sql", "flag", "list", "db-2"); err != nil || !strings.Contains(table.stdout.String(), `log_statement  'default'`) {
 		t.Errorf("list = %v\n%s", err, table.stdout.String())
 	}
 }
@@ -482,11 +484,11 @@ func TestSQLFlagTextAsTyped(t *testing.T) {
 	if got := p.Titles(); !strings.HasSuffix(got[1], "a text, taken as it is typed, with the spaces at its ends") {
 		t.Errorf("the question = %q", got)
 	}
-	if c := h.report().Changes[0]; c.Attrs["to"] != " ddl  " || c.Detail != `default -> " ddl  "` || h.sqlOf("db-2").Settings.DatabaseFlags[0].Value != " ddl  " {
+	if c := h.report().Changes[0]; c.Attrs["to"] != " ddl  " || c.Detail != `default -> ' ddl  '` || h.sqlOf("db-2").Settings.DatabaseFlags[0].Value != " ddl  " {
 		t.Errorf("typed on a terminal = %q %v", c.Detail, c.Attrs)
 	}
 	// An argument says the same, and the list has the quotes too.
-	if err := h.runDry("sql", "flag", "set", "db-2", "log_statement= ddl  "); err != nil || h.report().Changes[0].Action != platform.Unchanged || h.report().Changes[0].Detail != `" ddl  "` {
+	if err := h.runDry("sql", "flag", "set", "db-2", "log_statement= ddl  "); err != nil || h.report().Changes[0].Action != platform.Unchanged || h.report().Changes[0].Detail != `' ddl  '` {
 		t.Errorf("the same as an argument = %v %+v", err, h.report().Changes[0])
 	}
 	// A secret is shown nowhere, so that spaces at its ends would not be
@@ -501,18 +503,31 @@ func TestSQLFlagTextAsTyped(t *testing.T) {
 	}
 	// An empty text and two quotes are not the same value, and do not look
 	// the same.
-	if err := h.run("sql", "flag", "set", "db-2", "log_statement=", "--yes"); err != nil || h.report().Changes[0].Detail != `" ddl  " -> ""` {
+	if err := h.run("sql", "flag", "set", "db-2", "log_statement=", "--yes"); err != nil || h.report().Changes[0].Detail != `' ddl  ' -> ''` {
 		t.Fatalf("an empty text = %v %+v", err, h.report().Changes[0])
 	}
 	if err := h.runDry("sql", "flag", "set", "db-2", `log_statement=""`); err != nil {
 		t.Fatal(err)
 	}
-	if c := h.report().Changes[0]; c.Detail != `"" -> "\"\""` || c.Attrs["from"] != "" || c.Attrs["to"] != `""` {
+	if c := h.report().Changes[0]; c.Detail != `'' -> '""'` || c.Attrs["from"] != "" || c.Attrs["to"] != `""` {
 		t.Errorf("two quotes = %q %v", c.Detail, c.Attrs)
 	}
-	for value, want := range map[string]string{`%m "app" `: `"%m \"app\" "`, `"%m"`: `"\"%m\""`, `%m "app" x`: `%m "app" x`, "default": `"default"`, "ddl": "ddl"} {
-		if got := shownFlag("POSTGRES_17", "log_statement", value); got != want {
+	// The quotes are those a shell takes: what is between them is the
+	// text, a $ and a backslash too, so that the text typed back as it is
+	// shown is the text. One a shell takes as it is has none.
+	for value, want := range map[string]string{`%m "app" `: `'%m "app" '`, `"%m"`: `'"%m"'`, `%m "app" x`: `'%m "app" x'`, "default": `'default'`, "ddl": "ddl",
+		" %m $zone ": `' %m $zone '`, "a`b\\c": "'a`b\\c'", "it's": `'it'\''s'`, "%m:%p/%u_%d-1.0,x@y+z=w": "%m:%p/%u_%d-1.0,x@y+z=w", "a;b": "'a;b'", "a>b": "'a>b'", "*": "'*'", "~x": "'~x'"} {
+		got := shownFlag("POSTGRES_17", "log_statement", value)
+		if got != want {
 			t.Errorf("%q is shown as %s, want %s", value, got, want)
+		}
+		// A shell gives the text back, where there is one to ask.
+		if runtime.GOOS == "windows" {
+			continue
+		}
+		out, err := exec.Command("sh", "-c", "printf %s "+got).Output()
+		if err != nil || string(out) != value {
+			t.Errorf("%q, shown as %s, is %q to a shell (%v)", value, got, out, err)
 		}
 	}
 	// A number is none of it, and a secret stays hidden.

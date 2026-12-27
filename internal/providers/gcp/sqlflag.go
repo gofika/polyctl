@@ -19,6 +19,7 @@ import (
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
+	"github.com/gofika/polyctl/internal/shellquote"
 )
 
 // The flags of the database server of a Cloud SQL instance: which ones a
@@ -188,10 +189,10 @@ func openFlag(name, value string) string {
 
 // sqlQuoted reports whether a value is written in quotes for people: one
 // that is empty, one that reads like the word for a flag that is not set,
-// and a text with spaces or quotes at its ends, which nobody would see or
-// tell from the quotes around an empty one.
+// and a text a shell would not take as it is, one with spaces, quotes, a $
+// or the like in it, which nobody would see or could type back as shown.
 func sqlQuoted(value string) bool {
-	return value == "" || value == sqlDefault || strings.TrimSpace(value) != value || strings.HasPrefix(value, `"`) || strings.HasSuffix(value, `"`)
+	return value == sqlDefault || shellquote.Arg(value) != value
 }
 
 // text reports whether the flag called name takes any text: the spaces and
@@ -213,10 +214,11 @@ func (d *sqlFlagDefs) text(name string) bool {
 // shownFlag writes the value of a flag for people: a time and a size have
 // their unit and, when that is far from how one says it, are there in words
 // too: "600000ms (10m)", "5368709120B (5GB)". A number with a fraction has
-// the unit alone: "1.5s". A text is in quotes where sqlQuoted says so.
+// the unit alone: "1.5s". A text is in quotes where sqlQuoted says so, as
+// a shell takes it: ' %m $zone ' is that text in an argument too.
 func shownFlag(version, name, value string) string {
 	if value != "" && sqlQuoted(value) && !slices.Contains(sqlSecretFlags, name) {
-		return strconv.Quote(value)
+		return shellquote.Quote(value)
 	}
 	value = openFlag(name, value)
 	unit := sqlFlagUnit(version, name)
@@ -236,13 +238,13 @@ func shownFlag(version, name, value string) string {
 
 // words writes the value a flag is set to for people, as shownFlag does:
 // "set" for a flag that takes none, and in quotes a text that is empty or
-// that reads like the word for a flag that is not set: "", "default".
+// that reads like the word for a flag that is not set: ”, 'default'.
 func (d *sqlFlagDefs) words(name, value string) string {
 	if f := d.find(name); value == "" && (f == nil || f.Type == sqlFlagNone) {
 		return "set"
 	}
 	if value == "" || value == sqlDefault {
-		return strconv.Quote(value)
+		return shellquote.Quote(value)
 	}
 	return shownFlag(d.version, name, value)
 }
