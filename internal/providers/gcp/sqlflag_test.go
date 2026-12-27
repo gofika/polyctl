@@ -1942,7 +1942,9 @@ func TestSQLFlagReplicaKeeps(t *testing.T) {
 	if err := h.runDry("sql", "flag", "remove", "db-2", "max_connections"); err != nil {
 		t.Fatal(err)
 	}
-	if a := h.report().Changes[0].Attrs; a["replicas_own_value"] != "db-2-other" || a["replicas_follow"] != "db-2-replica" || a["replicas_locked"] != "" ||
+	// What the replica has then is not known here: the report has it apart
+	// from those that keep their value whatever the primary has.
+	if a := h.report().Changes[0].Attrs; a["replicas_own_or_default"] != "db-2-other" || a["replicas_own_value"] != "" || a["replicas_follow"] != "db-2-replica" || a["replicas_locked"] != "" ||
 		!strings.Contains(h.stderr.String(), "note: its read replica db-2-other keeps max_connections=700 of its own, unless the default db-2 has then is higher, which the replica takes over\n") {
 		t.Errorf("a value of its own of max_connections = %v\n%s", a, h.stderr.String())
 	}

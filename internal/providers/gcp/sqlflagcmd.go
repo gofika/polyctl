@@ -1071,16 +1071,22 @@ func runSQLFlags(ctx context.Context, rt *app.Runtime, l *locatedSQL, defs *sqlF
 		if !ok {
 			continue
 		}
-		var own, locked []string
+		var own, locked, orDefault []string
 		for _, k := range f.own {
 			own = append(own, k.replica)
 		}
 		// Taken off the primary, a flag that Cloud SQL leaves as it is on a
-		// replica until its primary has a value can be changed there no more.
-		if c.to == nil && slices.Contains(sqlParallelFlags, c.name) {
+		// replica until its primary has a value can be changed there no
+		// more. Another one stays as it is unless the default the primary
+		// then has is higher, which Cloud SQL does not tell: what the
+		// replica has after the change is not known here.
+		switch {
+		case c.to == nil && slices.Contains(sqlParallelFlags, c.name):
 			locked = own
+		case c.to == nil:
+			own, orDefault = nil, own
 		}
-		for key, names := range map[string][]string{"replicas_follow": f.follow, "replicas_own_value": own, "replicas_locked": locked, "replicas_unread": replicas.unread} {
+		for key, names := range map[string][]string{"replicas_follow": f.follow, "replicas_own_value": own, "replicas_own_or_default": orDefault, "replicas_locked": locked, "replicas_unread": replicas.unread} {
 			if len(names) > 0 {
 				allAttrs[i][key] = strings.Join(names, ",")
 			}
