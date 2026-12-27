@@ -703,7 +703,7 @@ func runSQLResize(ctx context.Context, rt *app.Runtime, l *locatedSQL, tier stri
 		rt.Infof("note: its read replicas %s may restart too: %s, and they take a new one over when that changes", strings.Join(may, ", "), rule)
 	}
 	for _, r := range byOwn {
-		rt.Infof("note: its read replica %s does not restart for that default: it has the most memory itself, before the change and after it, and keeps the one it has", r)
+		rt.Infof("note: its read replica %s does not restart for a new default of max_connections: that one goes by the most memory among a read replica and its primaries, which %s has itself, before the change and after it", r, r)
 	}
 	if err := askAndEnsure(ctx, rt, event, l.target(), &plan, question, "Cloud SQL instance "+name+" keeps its size"); err != nil || rt.DryRun() {
 		return err

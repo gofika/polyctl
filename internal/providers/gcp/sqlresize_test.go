@@ -641,7 +641,7 @@ func TestSQLInstanceResizeNotes(t *testing.T) {
 	// That replica has 32GB, more than its primary has before the change
 	// or after it: the default of its max_connections goes by its own
 	// memory, and it does not restart for a new one.
-	const keeps = "note: its read replica db-2-replica does not restart for that default: it has the most memory itself, before the change and after it, and keeps the one it has\n"
+	const keeps = "note: its read replica db-2-replica does not restart for a new default of max_connections: that one goes by the most memory among a read replica and its primaries, which db-2-replica has itself, before the change and after it\n"
 	if a := h.report().Changes[0].Attrs; a["replicas"] != "db-2-replica" || a["replicas_restart"] != "false" || a["replicas_own_memory"] != "db-2-replica" || a["replicas_may_restart"] != "" ||
 		!strings.Contains(h.stderr.String(), keeps) || strings.Contains(h.stderr.String(), "may restart too") {
 		t.Errorf("a larger replica: attrs %v\n%s", a, h.stderr.String())
