@@ -385,6 +385,13 @@ func TestFirewallEnsureKeepsRuleForEveryInstance(t *testing.T) {
 	if fw := h.gce.firewall("allow-ssh"); len(fw.TargetTags) != 0 || len(h.gce.firewallWrites()) != 0 || !strings.Contains(rows(h.report())[0], "unchanged") {
 		t.Errorf("rule = %+v writes %v", fw, h.gce.firewallWrites())
 	}
+	// What is added would apply to every instance too, not to the tagged ones.
+	for _, args := range [][]string{{"--allow", "tcp:22", "--source-range", "10.0.0.9"}, {"--allow", "tcp:2222", "--source-range", "10.0.0.0/8"}} {
+		if err := h.run(append([]string{"compute", "firewall", "ensure", "allow-ssh", "--target-tag", "ssh"}, args...)...); exitClass(err) != "general" ||
+			!strings.Contains(err.Error(), "not only to the ones tagged ssh") || len(h.gce.firewallWrites()) != 0 {
+			t.Errorf("wider than asked, %v = %v", args, err)
+		}
+	}
 	// A rule targeting service accounts is left alone.
 	h.gce.addFirewall(&compute.Firewall{Name: "by-sa", Network: "default", Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp"}},
 		SourceRanges: []string{"10.0.0.0/8"}, TargetServiceAccounts: []string{"sa@example.iam.gserviceaccount.com"}})

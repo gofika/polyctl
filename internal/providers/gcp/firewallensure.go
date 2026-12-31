@@ -169,6 +169,9 @@ type firewallEnsureSpec struct {
 	Ranges     []string
 	Limits     []string
 	TargetTags []string
+	// Exact refuses to add ranges or protocols to a rule that applies to
+	// more than Limits and TargetTags name: the addition would too.
+	Exact bool
 	// Priority is set on creation; an existing rule gets it only with
 	// SetPriority.
 	Priority    int64
@@ -305,6 +308,17 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 			patch.Allowed = merged
 		}
 		details = append(details, "+"+strings.ReplaceAll(allowedLabel(missing), " ", ", +"))
+	}
+	if s.Exact && len(added)+len(missing) > 0 {
+		if len(s.Limits) > 0 && len(haveLimits) == 0 {
+			word := nearWord(s.Direction)
+			return platform.Step{}, nil, fmt.Errorf("firewall rule %s has no %s ranges, so what this adds would apply to every address of its instances, not only to %s: pass another rule name, or limit the rule first with `polyctl gcp compute firewall update %s --%s-range`",
+				s.Name, word, strings.Join(limits, ", "), s.Name, word)
+		}
+		if len(s.TargetTags) > 0 && everyInstance(fw) {
+			return platform.Step{}, nil, fmt.Errorf("firewall rule %s has no target tags, so what this adds would apply to every instance of network %s, not only to the ones tagged %s: pass another rule name, or limit the rule first with `polyctl gcp compute firewall update %s --target-tag`",
+				s.Name, lastSegment(fw.Network), strings.Join(s.TargetTags, ", "), s.Name)
+		}
 	}
 	if s.SetPriority && fw.Priority != s.Priority {
 		patch.Priority = s.Priority
@@ -841,7 +855,7 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 		ranges, limits = limits, ranges
 	}
 	step, after, err := c.ensureFirewallStep(ctx, firewallEnsureSpec{Name: name, Network: network, Direction: spec.direction, Deny: spec.deny, Protocols: spec.protocols,
-		Ranges: ranges, Limits: limits, TargetTags: spec.targetTags, Priority: rf.priority, SetPriority: fl.Changed("priority"),
+		Ranges: ranges, Limits: limits, TargetTags: spec.targetTags, Exact: true, Priority: rf.priority, SetPriority: fl.Changed("priority"),
 		Description: rf.description, SetDescription: fl.Changed("description"), Wait: wait, Timeout: timeout})
 	if err != nil {
 		return err

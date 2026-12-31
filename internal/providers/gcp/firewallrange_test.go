@@ -70,6 +70,12 @@ func TestFirewallBothEnds(t *testing.T) {
 		t.Errorf("ensure without sources: %s, %q", ends(), row())
 	}
 
+	// Another destination would be open to every source, not to the one named.
+	if err := h.run("compute", "firewall", "ensure", "app-to-db", "--direction", "egress", "--allow", "tcp:5432", "--source-range", "10.0.0.5", "--destination-range", "10.0.0.10"); exitClass(err) != "general" ||
+		!strings.Contains(err.Error(), "not only to 10.0.0.5/32") || ends() != " to 10.0.0.9/32" {
+		t.Errorf("wider than asked = %v, %s", err, ends())
+	}
+
 	// An ingress rule takes both as well, when the direction is named.
 	run("create", "to-alias", "--direction", "ingress", "--allow", "tcp:80", "--source-range", "10.0.0.0/8", "--destination-range", "10.0.0.128/25")
 	if fw := h.gce.firewall("to-alias"); fw.Direction != dirIngress || !slices.Equal(fw.DestinationRanges, []string{"10.0.0.128/25"}) {
