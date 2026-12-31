@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"google.golang.org/api/compute/v1"
@@ -261,6 +262,30 @@ type ownEnd struct {
 	// and receive for other addresses.
 	aliases  []netip.Prefix
 	forwards bool
+	// fronts reads the addresses of the forwarding rules that pass traffic
+	// on unchanged to instances of its network, of which it may be one;
+	// known is false when they cannot be read. nil: they play no part.
+	fronts func() (list []netip.Prefix, known bool)
+}
+
+// fronted reports whether near holds an address of such a forwarding rule,
+// or may.
+func (o ownEnd) fronted(near []netip.Prefix) bool {
+	if o.fronts == nil {
+		return false
+	}
+	list, known := o.fronts()
+	return !known || slices.ContainsFunc(list, func(f netip.Prefix) bool { return slices.ContainsFunc(near, f.Overlaps) })
+}
+
+// passesThrough reports a forwarding rule whose traffic reaches the
+// instances with the address of the rule as its destination: one of a
+// passthrough load balancer or of protocol forwarding, not of a proxy.
+func passesThrough(fr *compute.ForwardingRule) bool {
+	if fr.Target != "" {
+		return strings.Contains(fr.Target, "/targetInstances/") || strings.Contains(fr.Target, "/targetPools/")
+	}
+	return fr.LoadBalancingScheme == "INTERNAL" || fr.LoadBalancingScheme == "EXTERNAL"
 }
 
 func ownEndOf(in *compute.Instance, nic *compute.NetworkInterface) ownEnd {
@@ -286,14 +311,16 @@ func ownEndOf(in *compute.Instance, nic *compute.NetworkInterface) ownEnd {
 
 // settle compares the ranges the rule names for the instance's own end with
 // that end, and reports whether the rule can match its traffic. What only
-// an alias range or forwarded traffic could match is left unchecked.
+// an alias range, forwarded traffic or that of a forwarding rule could match
+// is left unchecked.
 func (r *effectiveRule) settle(o ownEnd) bool {
 	if r.nearText == "" || slices.ContainsFunc(o.addrs, func(a netip.Addr) bool {
 		return slices.ContainsFunc(r.near, func(p netip.Prefix) bool { return p.Contains(a) })
 	}) {
 		return true
 	}
-	if len(o.addrs) > 0 && !o.forwards && !slices.ContainsFunc(o.aliases, func(al netip.Prefix) bool { return slices.ContainsFunc(r.near, al.Overlaps) }) {
+	if len(o.addrs) > 0 && !o.forwards && !slices.ContainsFunc(o.aliases, func(al netip.Prefix) bool { return slices.ContainsFunc(r.near, al.Overlaps) }) &&
+		!o.fronted(r.near) {
 		return false
 	}
 	r.unchecked = append(r.unchecked, r.nearText)
@@ -599,11 +626,28 @@ func readInstanceFirewalls(ctx context.Context, l *locatedInstance, dir string, 
 	if len(l.inst.NetworkInterfaces) == 0 {
 		return out, fmt.Errorf("%w: instance %s has no network interface", platform.ErrNotSupported, l.label())
 	}
+	// Read only when a rule would be left out of the verdict.
+	forwarding := sync.OnceValues(func() ([]component, error) {
+		list, unreachable, err := l.c.listComponents(ctx, kindRule)
+		return list, cmp.Or(err, unreachableListErr("forwarding rules", unreachable))
+	})
 	for i, nic := range l.inst.NetworkInterfaces {
 		if nic == nil {
 			continue
 		}
-		n, err := readNICFirewalls(ctx, l, nic, i, dir, q, ownEndOf(l.inst, nic))
+		own := ownEndOf(l.inst, nic)
+		if q != nil {
+			own.fronts = func() (out []netip.Prefix, known bool) {
+				list, err := forwarding()
+				for _, v := range list {
+					if fr := v.obj.(*compute.ForwardingRule); passesThrough(fr) && (fr.Network == "" || sameNetwork(fr.Network, nic.Network)) {
+						out = append(out, endOf([]string{fr.IPAddress}, nil, nil).ranges...)
+					}
+				}
+				return out, err == nil
+			}
+		}
+		n, err := readNICFirewalls(ctx, l, nic, i, dir, q, own)
 		if err != nil {
 			return out, err
 		}

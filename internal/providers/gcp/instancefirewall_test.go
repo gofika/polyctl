@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"cmp"
 	"net/netip"
 	"slices"
 	"strings"
@@ -308,6 +309,42 @@ func TestInstanceFirewallOwnEnd(t *testing.T) {
 	if err := h.run("compute", "instance", "firewall", "app-2", "--port", "tcp:5432", "--direction", "egress"); err != nil ||
 		!strings.Contains(h.stdout.String(), "matches only when source 10.0.0.5/32 or 10.0.0.7/32, which polyctl does not check") {
 		t.Errorf("forwarding = %v\n%s", err, h.stdout.String())
+	}
+}
+
+// A rule for the address of a passthrough load balancer matches the traffic
+// of its backends, of which the instance may be one; one for the address of
+// a proxy matches nothing.
+func TestInstanceFirewallForwardingRules(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	h.gce.addInstance("proj", "us-central1-a", "app-prod", "10.0.0.5", "")
+	addRules(h, &compute.Firewall{Name: "to-lb", Allowed: tcpAllowed("10800"), SourceRanges: []string{"192.0.2.0/24"}, DestinationRanges: []string{"10.0.0.20/32"}})
+	verdict := func(fr *compute.ForwardingRule) (string, *firewallVerdict) {
+		t.Helper()
+		h.gce.forwardingRules = map[string][]*compute.ForwardingRule{}
+		if fr != nil {
+			fr.Name, fr.Region, fr.IPAddress = "fr-1", "us-central1", cmp.Or(fr.IPAddress, "10.0.0.20")
+			h.gce.forwardingRules["proj"] = []*compute.ForwardingRule{fr}
+		}
+		n := runFirewall(t, h, "--port", "tcp:10800").Interfaces[0]
+		return ruleList(n.Rules)[0], n.Verdict
+	}
+	other := apiBase + "projects/proj/global/networks/other"
+	for _, fr := range []*compute.ForwardingRule{nil, {LoadBalancingScheme: "INTERNAL_MANAGED", Target: apiBase + "projects/proj/regions/us-central1/targetHttpProxies/p"},
+		{LoadBalancingScheme: "INTERNAL", IPAddress: "10.0.0.21"}, {LoadBalancingScheme: "INTERNAL", Network: other}} {
+		if first, v := verdict(fr); first != "implied/implied-deny-ingress" || v.Partial {
+			t.Errorf("%+v: first rule %s, verdict %+v", fr, first, v)
+		}
+	}
+	for _, fr := range []*compute.ForwardingRule{{LoadBalancingScheme: "INTERNAL", Network: defaultNetworkURL},
+		{LoadBalancingScheme: "EXTERNAL", Target: apiBase + "projects/proj/zones/us-central1-a/targetInstances/t"}} {
+		if first, v := verdict(fr); first != "vpc_firewall/to-lb" || !v.Partial || !strings.Contains(strings.Join(v.Notes, "\n"), "matches only when destination 10.0.0.20/32") {
+			t.Errorf("%+v: first rule %s, verdict %+v", fr, first, v)
+		}
+	}
+	h.gce.fail["GET /projects/proj/aggregated/forwardingRules"] = fakeErr{403, "forbidden", "Required 'compute.forwardingRules.list' permission"}
+	if first, v := verdict(nil); first != "vpc_firewall/to-lb" || !v.Partial {
+		t.Errorf("not read: first rule %s, verdict %+v", first, v)
 	}
 }
 
