@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -236,11 +237,11 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 	ranges, _ := unionRanges(nil, s.Ranges)
 	limits, _ := unionRanges(nil, s.Limits)
 	if fw == nil {
-		spec := &ruleSpec{direction: s.Direction, deny: s.Deny, protocols: s.Protocols, targetTags: s.TargetTags}
+		spec := &ruleSpec{direction: s.Direction, deny: s.Deny, protocols: s.Protocols, targetTags: s.TargetTags, priority: s.Priority}
 		spec.sources, spec.dests = s.ends(ranges, limits)
-		body := c.firewallBody(s.Name, s.Network, spec, s.Priority, s.Description)
+		body := c.firewallBody(s.Name, s.Network, spec, s.Description)
 		desc := spec.summary()
-		return platform.Step{Resource: res, Action: platform.Created, Desc: desc, Attrs: rangeAttrs(spec.sources, spec.dests),
+		return platform.Step{Resource: res, Action: platform.Created, Desc: desc, Attrs: ruleAttrs(spec.priority, spec.sources, spec.dests),
 			Apply: apply(desc, func(ctx context.Context) error { return c.insertFirewall(ctx, body, s.Wait) })}, body, nil
 	}
 	if err := refuseEnsure(fw, s.Network, s.Direction, actionWord(s.Deny)); err != nil {
@@ -323,7 +324,7 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 	if s.SetPriority && fw.Priority != s.Priority {
 		patch.Priority = s.Priority
 		patch.ForceSendFields = append(patch.ForceSendFields, "Priority")
-		details = append(details, fmt.Sprintf("priority %d -> %d", fw.Priority, s.Priority))
+		details = append(details, priorityChange(fw.Priority, s.Priority))
 	}
 	if s.SetDescription && fw.Description != s.Description {
 		patch.Description = s.Description
@@ -331,30 +332,32 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 		details = append(details, "description")
 	}
 	if len(details) == 0 {
-		return platform.Step{Resource: res, Action: platform.Unchanged, Desc: (&ruleSpec{deny: s.Deny, protocols: protocols, sources: fw.SourceRanges, dests: fw.DestinationRanges, targetTags: fw.TargetTags}).summary(),
-			Attrs: rangeAttrs(sources, dests)}, nil, nil
+		return platform.Step{Resource: res, Action: platform.Unchanged, Desc: (&ruleSpec{deny: s.Deny, protocols: protocols, sources: fw.SourceRanges, dests: fw.DestinationRanges, targetTags: fw.TargetTags, priority: fw.Priority}).summary(),
+			Attrs: ruleAttrs(fw.Priority, sources, dests)}, nil, nil
+	}
+	after := mergedRule(fw, patch, nil)
+	if after.Priority == fw.Priority {
+		details = append(details, priorityChange(fw.Priority, after.Priority))
 	}
 	desc := strings.Join(details, "; ")
-	return platform.Step{Resource: res, Action: platform.Updated, Desc: desc, Attrs: rangeAttrs(sources, dests),
+	return platform.Step{Resource: res, Action: platform.Updated, Desc: desc, Attrs: ruleAttrs(after.Priority, sources, dests),
 		Apply: apply(desc, func(ctx context.Context) error {
 			if err := c.firewallUnchanged(ctx, fw); err != nil {
 				return err
 			}
 			return c.patchFirewall(ctx, s.Name, patch, s.Wait)
-		})}, mergedRule(fw, patch, nil), nil
+		})}, after, nil
 }
 
-// rangeAttrs carries the ranges of a rule in the report; nil without any.
-func rangeAttrs(sources, dests []string) map[string]string {
-	attrs := map[string]string{}
+// ruleAttrs carries the priority of a rule, as the change leaves it, and
+// its ranges in the report.
+func ruleAttrs(priority int64, sources, dests []string) map[string]string {
+	attrs := map[string]string{"priority": strconv.FormatInt(priority, 10)}
 	if len(sources) > 0 {
 		attrs["source_ranges"] = strings.Join(sources, ",")
 	}
 	if len(dests) > 0 {
 		attrs["destination_ranges"] = strings.Join(dests, ",")
-	}
-	if len(attrs) == 0 {
-		return nil
 	}
 	return attrs
 }

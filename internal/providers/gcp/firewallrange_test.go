@@ -32,7 +32,7 @@ func TestFirewallBothEnds(t *testing.T) {
 		t.Fatalf("created = %+v", fw)
 	}
 	rep := h.report()
-	if got := rows(rep)[0]; got != "firewall/app-to-db created egress, tcp:5432, from 10.0.0.5/32, to 10.0.0.9/32, every instance, network default" {
+	if got := rows(rep)[0]; got != "firewall/app-to-db created egress, tcp:5432, from 10.0.0.5/32, to 10.0.0.9/32, every instance, priority 900, network default" {
 		t.Errorf("report = %q", got)
 	}
 	if a := rep.Changes[0].Attrs; a["source_ranges"] != "10.0.0.5/32" || a["destination_ranges"] != "10.0.0.9/32" {
@@ -40,7 +40,7 @@ func TestFirewallBothEnds(t *testing.T) {
 	}
 
 	run("update", "app-to-db", "--source-range", "10.0.0.5", "--source-range", "10.0.0.6")
-	if got := row(); ends() != "10.0.0.5/32,10.0.0.6/32 to 10.0.0.9/32" || got != "firewall/app-to-db updated source ranges 10.0.0.5/32 -> 10.0.0.5/32,10.0.0.6/32" {
+	if got := row(); ends() != "10.0.0.5/32,10.0.0.6/32 to 10.0.0.9/32" || got != "firewall/app-to-db updated source ranges 10.0.0.5/32 -> 10.0.0.5/32,10.0.0.6/32; priority 900 (unchanged)" {
 		t.Errorf("update: %s, %q", ends(), got)
 	}
 	run("update", "app-to-db", "--add-source-range", "10.0.0.7")
@@ -48,7 +48,7 @@ func TestFirewallBothEnds(t *testing.T) {
 		t.Errorf("add: %s", ends())
 	}
 	run("ensure", "app-to-db", "--direction", "egress", "--allow", "tcp:5432", "--source-range", "10.0.0.8", "--destination-range", "10.0.0.9")
-	if got := row(); ends() != "10.0.0.5/32,10.0.0.6/32,10.0.0.7/32,10.0.0.8/32 to 10.0.0.9/32" || got != "firewall/app-to-db updated +source 10.0.0.8/32 (now 4 ranges)" {
+	if got := row(); ends() != "10.0.0.5/32,10.0.0.6/32,10.0.0.7/32,10.0.0.8/32 to 10.0.0.9/32" || got != "firewall/app-to-db updated +source 10.0.0.8/32 (now 4 ranges); priority 900 (unchanged)" {
 		t.Errorf("ensure: %s, %q", ends(), got)
 	}
 	// "" clears the list that limits the rule, with the whole rule sent

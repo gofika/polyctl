@@ -277,6 +277,7 @@ type ruleSpec struct {
 	sources    []string
 	dests      []string
 	targetTags []string
+	priority   int64
 }
 
 // parseProtocols reads --allow or --deny; without either, the list is nil.
@@ -332,7 +333,7 @@ func (f *ruleFlags) parseRule() (*ruleSpec, error) {
 	if err := checkPriority(f.priority); err != nil {
 		return nil, err
 	}
-	s := &ruleSpec{direction: dir}
+	s := &ruleSpec{direction: dir, priority: f.priority}
 	if s.deny, s.protocols, err = f.parseProtocols(); err != nil {
 		return nil, err
 	}
@@ -364,12 +365,14 @@ func (f *ruleFlags) parseRule() (*ruleSpec, error) {
 }
 
 // ruleDesc summarises a rule for a change report: "egress, tcp:5432, from
-// 10.0.0.5/32, to 10.0.0.9/32, every instance, network default".
+// 10.0.0.5/32, to 10.0.0.9/32, every instance, priority 1000, network
+// default".
 func ruleDesc(network string, s *ruleSpec) string {
 	return strings.ToLower(s.direction) + ", " + s.summary() + ", network " + network
 }
 
-// summary is what the rule matches: its protocols, ranges and targets.
+// summary is what the rule matches, its protocols, ranges and targets, and
+// its priority.
 func (s *ruleSpec) summary() string {
 	parts := []string{allowedLabel(s.protocols)}
 	if s.deny {
@@ -386,7 +389,18 @@ func (s *ruleSpec) summary() string {
 	} else {
 		parts = append(parts, "every instance")
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(append(parts, priorityLabel(s.priority)), ", ")
+}
+
+// priorityLabel is a priority as the reports show it, 0 included.
+func priorityLabel(p int64) string { return fmt.Sprintf("priority %d", p) }
+
+// priorityChange is the priority of a rule before and after a change.
+func priorityChange(from, to int64) string {
+	if from == to {
+		return priorityLabel(from) + " (unchanged)"
+	}
+	return fmt.Sprintf("%s -> %d", priorityLabel(from), to)
 }
 
 // rangesLabel names up to three ranges ("from 10.0.0.5/32") and counts more
@@ -399,8 +413,8 @@ func rangesLabel(preposition, word string, ranges []string) string {
 }
 
 // firewallBody is the rule a create sends.
-func (c *client) firewallBody(name, network string, s *ruleSpec, priority int64, description string) *compute.Firewall {
-	fw := &compute.Firewall{Name: name, Network: c.networkPath(network), Direction: s.direction, Priority: priority,
+func (c *client) firewallBody(name, network string, s *ruleSpec, description string) *compute.Firewall {
+	fw := &compute.Firewall{Name: name, Network: c.networkPath(network), Direction: s.direction, Priority: s.priority,
 		Description: description, SourceRanges: s.sources, DestinationRanges: s.dests, TargetTags: s.targetTags,
 		ForceSendFields: []string{"Priority"}}
 	if s.deny {
@@ -500,8 +514,8 @@ one; the network is --network, else defaults.gcp.network, else "default".`,
 				return c.placed(err)
 			}
 			change := platform.Change{Resource: "firewall/" + name, Action: platform.Created, Detail: ruleDesc(network, spec),
-				Attrs: rangeAttrs(spec.sources, spec.dests)}
-			body := c.firewallBody(name, network, spec, rf.priority, rf.description)
+				Attrs: ruleAttrs(spec.priority, spec.sources, spec.dests)}
+			body := c.firewallBody(name, network, spec, rf.description)
 			c.sayStanding(ctx, rt, body)
 			if done, err := rt.WouldWrite(c.at(""), change); done || err != nil {
 				return err
@@ -709,21 +723,26 @@ the rule and create it again.`,
 			if set("priority") && rf.priority != fw.Priority {
 				patch.Priority = rf.priority
 				patch.ForceSendFields = append(patch.ForceSendFields, "Priority")
-				details = append(details, fmt.Sprintf("priority %d -> %d", fw.Priority, rf.priority))
+				details = append(details, priorityChange(fw.Priority, rf.priority))
 			}
 			target := c.at("")
 			res := "firewall/" + name
 			if len(details) == 0 {
 				rt.Infof("firewall rule %s%s: already as requested, nothing sent", name, rt.Via(target))
 				return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: []platform.Change{
-					{Resource: res, Action: platform.Unchanged, Detail: "already as requested"}}})
+					{Resource: res, Action: platform.Unchanged, Detail: "already as requested, " + priorityLabel(fw.Priority), Attrs: ruleAttrs(fw.Priority, nil, nil)}}})
 			}
 			after := mergedRule(fw, patch, cleared)
 			if err := oneFamily(after.SourceRanges, after.DestinationRanges); err != nil {
 				return err
 			}
+			// A new description changes nothing of what the rule does.
+			acts := !slices.Equal(details, []string{"description"})
+			if after.Priority == fw.Priority {
+				details = append(details, priorityChange(fw.Priority, after.Priority))
+			}
 			change := platform.Change{Resource: res, Action: platform.Updated, Detail: strings.Join(details, "; "),
-				Attrs: rangeAttrs(patch.SourceRanges, patch.DestinationRanges)}
+				Attrs: ruleAttrs(after.Priority, patch.SourceRanges, patch.DestinationRanges)}
 			for _, flag := range cleared {
 				if flag == "target-tag" {
 					rt.Infof("warning: without target tags rule %s applies to every instance of network %s", name, lastSegment(fw.Network))
@@ -731,8 +750,6 @@ the rule and create it again.`,
 					rt.Infof("warning: without %s ranges rule %s applies to every address of its instances", strings.TrimSuffix(flag, "-range"), name)
 				}
 			}
-			// A new description changes nothing of what the rule does.
-			acts := !slices.Equal(details, []string{"description"})
 			if acts {
 				c.sayStanding(ctx, rt, after)
 			}

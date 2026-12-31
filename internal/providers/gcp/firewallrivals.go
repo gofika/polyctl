@@ -253,9 +253,9 @@ func confirmDeny(ctx context.Context, rt *app.Runtime, fw *compute.Firewall, ver
 	if !isDeny(fw) || fw.Disabled {
 		return nil
 	}
-	s := &ruleSpec{deny: true, protocols: protocolsOf(fw), sources: fw.SourceRanges, dests: fw.DestinationRanges, targetTags: fw.TargetTags}
-	ok, err := rt.Confirm(ctx, fmt.Sprintf("%s deny rule %s (%s %s, priority %d, network %s)?", verb, fw.Name,
-		strings.ToLower(fw.Direction), s.summary(), fw.Priority, lastSegment(fw.Network)), false)
+	s := &ruleSpec{deny: true, protocols: protocolsOf(fw), sources: fw.SourceRanges, dests: fw.DestinationRanges, targetTags: fw.TargetTags, priority: fw.Priority}
+	ok, err := rt.Confirm(ctx, fmt.Sprintf("%s deny rule %s (%s %s, network %s)?", verb, fw.Name,
+		strings.ToLower(fw.Direction), s.summary(), lastSegment(fw.Network)), false)
 	if err != nil {
 		return err
 	}

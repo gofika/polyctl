@@ -34,7 +34,7 @@ func TestLBEnsureCreatesHTTP(t *testing.T) {
 	h := lbHarness(t, app.Flags{})
 	rep := ensureHTTP(t, h)
 	want := []string{
-		"firewall/allow-lb-health-check-default created tcp, 4 source ranges, tag lb-health-check",
+		"firewall/allow-lb-health-check-default created tcp, 4 source ranges, tag lb-health-check, priority 1000",
 		"instance/web-1/tag created lb-health-check",
 		"health-check/check-80 created regional TCP :80 interval 10s timeout 5s",
 		"instance-group/ig-web-1 created zone us-central1-a, named-port http:80",
@@ -125,7 +125,7 @@ func TestLBEnsureDryRun(t *testing.T) {
 	h := lbHarness(t, app.Flags{DryRun: true})
 	rep := ensureHTTP(t, h)
 	want := []string{
-		"firewall/allow-lb-health-check-default would_create tcp, 4 source ranges, tag lb-health-check",
+		"firewall/allow-lb-health-check-default would_create tcp, 4 source ranges, tag lb-health-check, priority 1000",
 		"instance/web-1/tag would_create lb-health-check",
 		"health-check/check-80 would_create regional TCP :80 interval 10s timeout 5s",
 		"instance-group/ig-web-1 would_create zone us-central1-a, named-port http:80",

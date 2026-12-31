@@ -35,7 +35,7 @@ func TestFirewallDeny(t *testing.T) {
 	if r == nil || len(r.Allowed) != 0 || allowedLabel(asAllowed(r.Denied)) != "tcp:5432" || r.Direction != dirEgress {
 		t.Fatalf("rule = %+v", r)
 	}
-	if got := rows(h.report())[0]; got != "firewall/no-db created egress, deny tcp:5432, to 10.0.0.9/32, every instance, network default" {
+	if got := rows(h.report())[0]; got != "firewall/no-db created egress, deny tcp:5432, to 10.0.0.9/32, every instance, priority 1000, network default" {
 		t.Errorf("report = %q", got)
 	}
 	if out := fw(append([]string{"ensure", "app-2-to-db", "--allow", "tcp:5432", "--source-range", "10.0.0.6"}, db...)...); !strings.Contains(out,
@@ -50,7 +50,7 @@ func TestFirewallDeny(t *testing.T) {
 	}
 
 	fw("update", "no-db", "--deny", "tcp:5432,3306")
-	if got := rows(h.report())[0]; got != "firewall/no-db updated deny tcp:5432 -> tcp:3306,5432" && got != "firewall/no-db updated deny tcp:5432 -> tcp:5432,3306" {
+	if got := rows(h.report())[0]; got != "firewall/no-db updated deny tcp:5432 -> tcp:3306,5432; priority 950 (unchanged)" && got != "firewall/no-db updated deny tcp:5432 -> tcp:5432,3306; priority 950 (unchanged)" {
 		t.Errorf("update = %q", got)
 	}
 	fw(append([]string{"ensure", "no-db", "--deny", "tcp:3306", "--deny", "udp:53"}, db...)...)

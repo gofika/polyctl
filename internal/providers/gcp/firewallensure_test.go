@@ -52,7 +52,7 @@ func TestFirewallEnsurePresetCreates(t *testing.T) {
 	}
 	rep := h.report()
 	if got := rows(rep); !slices.Equal(got, []string{
-		"firewall/allow-lb-health-check-net-a created tcp, 7 source ranges, tag lb-health-check",
+		"firewall/allow-lb-health-check-net-a created tcp, 7 source ranges, tag lb-health-check, priority 1000",
 		"instance/web-1/tag created lb-health-check"}) || rep.Target.Region != "us-central1" || rep.Target.Profile != "lab" ||
 		rep.Changes[0].Attrs["source_ranges"] != strings.Join(lbRangesNetA, ",") {
 		t.Errorf("report = %v %+v", got, rep)
@@ -75,7 +75,7 @@ func TestFirewallEnsurePresetDryRun(t *testing.T) {
 	}
 	rep := h.report()
 	if got := rows(rep); !rep.DryRun || !slices.Equal(got, []string{
-		"firewall/allow-lb-health-check-net-a would_create tcp, 7 source ranges, tag lb-health-check",
+		"firewall/allow-lb-health-check-net-a would_create tcp, 7 source ranges, tag lb-health-check, priority 1000",
 		"instance/web-1/tag would_create lb-health-check"}) {
 		t.Errorf("dry run = %v", got)
 	}
@@ -88,7 +88,7 @@ func TestFirewallEnsurePresetDryRun(t *testing.T) {
 	if err := h.run("compute", "firewall", "ensure", "--preset", "lb-health-check", "--network", "net-a", "--region", "us-central1"); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows(h.report()); !slices.Equal(got, []string{"firewall/allow-lb-health-check-net-a would_update +10.0.0.0/24 (now 7 ranges)"}) || len(h.gce.firewallWrites()) != 0 {
+	if got := rows(h.report()); !slices.Equal(got, []string{"firewall/allow-lb-health-check-net-a would_update +10.0.0.0/24 (now 7 ranges); priority 1000 (unchanged)"}) || len(h.gce.firewallWrites()) != 0 {
 		t.Errorf("dry run update = %v", got)
 	}
 }
@@ -114,7 +114,7 @@ func TestFirewallEnsurePresetAddsOnly(t *testing.T) {
 	if w := h.gce.firewallWrites(); !slices.Equal(w, []string{"PATCH firewalls/allow-lb-health-check-net-a"}) {
 		t.Errorf("writes = %v", w)
 	}
-	if got := rows(h.report()); !slices.Equal(got, []string{"firewall/allow-lb-health-check-net-a updated +10.0.0.0/24 (now 8 ranges); +tag lb-health-check"}) {
+	if got := rows(h.report()); !slices.Equal(got, []string{"firewall/allow-lb-health-check-net-a updated +10.0.0.0/24 (now 8 ranges); +tag lb-health-check; priority 1000 (unchanged)"}) {
 		t.Errorf("report = %v", got)
 	}
 	// A rule that lacks tcp gets it added.

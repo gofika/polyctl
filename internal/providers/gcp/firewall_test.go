@@ -170,22 +170,22 @@ func TestFirewallUpdate(t *testing.T) {
 	h.gce.addFirewall(&compute.Firewall{Name: "lb", Network: "default", Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp"}},
 		SourceRanges: []string{"130.211.0.0/22", "35.191.0.0/16"}, TargetTags: []string{"lb-health-check"}, Description: "keep me"})
 	// --add-source-range is a union.
-	if err := h.run("compute", "firewall", "update", "lb", "--add-source-range", "10.20.0.0/24", "--add-source-range", "35.191.0.0/16"); err != nil {
+	if err := h.run("compute", "firewall", "update", "lb", "--add-source-range", "10.0.0.0/24", "--add-source-range", lbHealthCheckRanges[0]); err != nil {
 		t.Fatal(err)
 	}
 	fw := h.gce.firewall("lb")
-	if !slices.Equal(fw.SourceRanges, []string{"10.20.0.0/24", "130.211.0.0/22", "35.191.0.0/16"}) || fw.Description != "keep me" || !slices.Equal(fw.TargetTags, []string{"lb-health-check"}) {
+	if !slices.Equal(fw.SourceRanges, []string{"10.0.0.0/24", lbHealthCheckRanges[1], lbHealthCheckRanges[0]}) || fw.Description != "keep me" || !slices.Equal(fw.TargetTags, []string{"lb-health-check"}) {
 		t.Errorf("after add = %+v", fw)
 	}
 	rep := h.report()
-	if got := rows(rep); len(got) != 1 || got[0] != "firewall/lb updated +10.20.0.0/24 (now 3 ranges)" || rep.Changes[0].Attrs["source_ranges"] != "10.20.0.0/24,130.211.0.0/22,35.191.0.0/16" {
+	if got := rows(rep); len(got) != 1 || got[0] != "firewall/lb updated +10.0.0.0/24 (now 3 ranges); priority 1000 (unchanged)" || rep.Changes[0].Attrs["source_ranges"] != strings.Join(fw.SourceRanges, ",") {
 		t.Errorf("report = %v %+v", got, rep.Changes)
 	}
 	if w := h.gce.firewallWrites(); !slices.Equal(w, []string{"PATCH firewalls/lb"}) {
 		t.Errorf("writes = %v", w)
 	}
 	// Already included: unchanged, nothing sent.
-	if err := h.run("compute", "firewall", "update", "lb", "--add-source-range", "10.20.0.0/24"); err != nil {
+	if err := h.run("compute", "firewall", "update", "lb", "--add-source-range", "10.0.0.0/24"); err != nil {
 		t.Fatal(err)
 	}
 	if got := rows(h.report()); len(got) != 1 || !strings.HasPrefix(got[0], "firewall/lb unchanged") || len(h.gce.firewallWrites()) != 0 {

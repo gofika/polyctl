@@ -20,7 +20,7 @@ func TestMessagesNameTheProject(t *testing.T) {
 	}{
 		{"no certificate expires within 30 days " + where, []string{"compute", "ssl-certificate", "list", "--expiring-in", "30"}},
 		{"created firewall rule db on network default " + where, []string{"compute", "firewall", "create", "db", "--network", "default", "--allow", "tcp:80", "--source-range", "10.0.0.0/8"}},
-		{"updated firewall rule web: source ranges 10.0.0.0/8 -> 10.1.0.0/16 " + where, []string{"compute", "firewall", "update", "web", "--source-range", "10.1.0.0/16"}},
+		{"updated firewall rule web: source ranges 10.0.0.0/8 -> 10.0.0.0/24; priority 1000 (unchanged) " + where, []string{"compute", "firewall", "update", "web", "--source-range", "10.0.0.0/24"}},
 		{"firewall rule web " + where + ": already as requested, nothing sent", []string{"compute", "firewall", "update", "web", "--source-range", "10.0.0.0/8"}},
 		{"firewall rule web " + where, []string{"compute", "firewall", "delete", "web", "--yes"}},
 		{"instance vm " + where + ", zone us-central1-a", []string{"compute", "instance", "reboot", "vm", "--yes"}},

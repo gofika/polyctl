@@ -34,7 +34,8 @@ func (f *fakeCompute) handleFirewalls(w http.ResponseWriter, r *http.Request, pr
 			}
 			writeJSONStatus(w, 200, &compute.FirewallList{Items: items})
 		case http.MethodPost:
-			var fw compute.Firewall
+			// A rule sent without a priority gets the default one.
+			fw := compute.Firewall{Priority: defaultFirewallPriority}
 			if err := json.NewDecoder(r.Body).Decode(&fw); err != nil {
 				apiError(w, fakeErr{400, "invalid", err.Error()})
 				return
