@@ -180,10 +180,11 @@ gcp compute snapshot-schedule delete <schedule> [--region <r>] [--yes]
 gcp compute snapshot-schedule attach|detach <schedule> <disk>... [--region <r>] [--zone <z>] [--yes]
 
 gcp compute firewall list [--network <n>] | get <name>
-gcp compute firewall create <name> --allow <proto[:ports]>... (--source-range <cidr>... | --direction egress --destination-range <cidr>...) [...]
-gcp compute firewall update <name> [--allow ...] [--source-range ... | --add-source-range ...] [--destination-range ...] [--target-tag ...] [--description ...] [--priority ...]
+gcp compute firewall create <name> (--allow|--deny <proto[:ports]>)... [--direction ingress|egress] [--source-range <cidr>]... [--destination-range <cidr>]... [...]
+gcp compute firewall update <name> [--allow ... | --deny ...] [--source-range ... | --add-source-range ...] [--destination-range ...] [--target-tag ...] [--description ...] [--priority ...]
 gcp compute firewall delete <name>
-gcp compute firewall ensure [<name>] (--preset lb-health-check | --allow ... --source-range ...) [...]
+gcp compute firewall ensure [<name>] (--preset lb-health-check | (--allow|--deny ...) --source-range ...) [...]
+gcp compute firewall check <source> <destination> --port <proto:port>
 
 gcp compute network list | get <name>
 gcp compute subnet list [--network <n>] [--region <r>] [--proxy-only]
@@ -377,10 +378,12 @@ Within a policy the matching rule with the lowest priority number decides: `allo
 
 - `--direction` is `ingress` (the default: traffic to the instance, the rules list its sources) or `egress` (traffic it sends, the rules list its destinations).
 - `--port` takes one port: `tcp:10800`, `udp:53`, `sctp:9`, a TCP port or alias (`443`, `ssh`), or `icmp`. Only the rules whose protocols match it are listed, and the verdict follows the table: the address ranges the traffic is allowed from and denied from (to, for egress). The action of most addresses is said once, as "every other IPv4 address"; in `-o json` it is the range `0.0.0.0/0` (`::/0`), and an address in two ranges gets the action of the longer prefix. Addresses that `apply_security_profile_group` sends to layer 7 inspection are listed as inspected. IPv6 is evaluated for an interface that has IPv6.
-- A partial verdict: a rule that matches the other end by what polyctl cannot turn into addresses (the network tags and service accounts of other instances, FQDNs, regions, threat intelligence lists, address groups, secure tags) is counted as not matching it, and a rule with conditions polyctl does not check (the destination ranges of an ingress rule, source network types) as not matching at all. Each such rule that comes before the decision for some address is named in a note, and the verdict is marked partial.
+- A partial verdict: a rule that matches the other end by what polyctl cannot turn into addresses (the network tags and service accounts of other instances, FQDNs, regions, threat intelligence lists, address groups, secure tags) is counted as not matching it, and a rule with conditions polyctl does not check (source network types) as not matching at all. Each such rule that comes before the decision for some address is named in a note, and the verdict is marked partial.
+- The ranges a rule names for the instance's own end (the source ranges of an egress rule, the destination ranges of an ingress rule) are compared with the internal address of the interface: with `--port`, a rule that leaves it out is not listed. Only when an alias IP range or IP forwarding could make the rule match is it kept, as one polyctl cannot check.
 - Disabled rules are listed apart and play no part in the verdict.
 - Without the permission `compute.instances.getEffectiveFirewalls`, the VPC firewall rules of the network (`firewalls.list` in the network's project) are shown alone: a warning, or a note of the verdict, says the firewall policies were not read, and `policies_read` is `false`.
-- Egress to TCP port 25 gets a note: Google Cloud blocks it to external IP addresses whatever the rules allow.
+- Egress to TCP port 25 gets a note: Google Cloud blocks it to external IP addresses whatever the rules allow, until it lifts the block for the project.
+- For one source and one destination, [`firewall check`](#is-a-connection-allowed) says whether the connection is allowed.
 - `-o json` prints one object: `instance`, `zone`, `project`, `profile`, `direction`, `port` and `interfaces`. Each interface has `name`, `network`, `internal_ip`, `external_ip`, `enforcement_order` (when network firewall policies apply), `policies_read`, `rules` and `disabled`, each rule with `stage`, `policy`, `name`, `priority`, `action`, `protocols`, `sources` or `destinations`, `conditions` and `target`; with `--port`, the `verdict` (`allowed`, `denied`, `inspected`, `partial`, `notes`). The exit code is 0 whatever the verdict.
 - IAM: `compute.instances.getEffectiveFirewalls` (else `compute.firewalls.list`), and `compute.networks.get` when network firewall policies apply.
 
@@ -636,19 +639,52 @@ polyctl gcp compute firewall update allow-ssh-internal --allow tcp:22,2222
 polyctl gcp compute firewall ensure --preset lb-health-check --network default --region us-central1 --instance web-1
 ```
 
+One server may connect to a database, and no other instance of the network may:
+
+```sh
+polyctl gcp compute firewall create app-to-db --direction egress --allow tcp:5432 --source-range 10.0.0.5 --destination-range 10.0.0.9 --priority 900
+polyctl gcp compute firewall create no-db --direction egress --deny tcp:5432 --destination-range 10.0.0.9 --priority 1000
+polyctl gcp compute firewall check app-dev db-1 --port tcp:5432
+```
+
+The allow rule needs the lower priority number: at the same number the deny rule wins.
+
 - `list` shows the rules of every network, or of `--network` (exact name), of every enabled project, each project's rules sorted by priority: the lower number wins, and at the same priority a deny rule wins over an allow rule.
 - `get`, `update` and `delete` find `<name>` in the enabled projects of every profile (of `--profile` alone): one project holding it is used; several are a pick on a terminal and exit code 5 otherwise (pass `--project`, or `--profile` when they are of several profiles); none is exit code 4 (0 for `get`), naming what was searched. With one profile and one project enabled, or with `--project`, the rule is read in that project straight away.
 - `create` fails when the rule exists (exit code 1). The rule is created in the project of `--project`, else in the only enabled project (several: a list on a terminal, exit code 5 in scripts).
-  - `--allow` (required, repeatable): `tcp`, `udp`, `icmp` or `all`; only `tcp`/`udp` take ports, such as `tcp:80,443,8000-8100` or aliases (`ssh`, `http`, `https`, `mysql`, ...).
+  - `--allow` or `--deny` (one of them, repeatable): `tcp`, `udp`, `icmp` or `all`; only `tcp`/`udp` take ports, such as `tcp:80,443,8000-8100` or aliases (`ssh`, `http`, `https`, `mysql`, ...).
   - An ingress rule requires `--source-range` (use `0.0.0.0/0` to mean everyone; polyctl will not open it implicitly). `--direction egress` requires `--destination-range` instead.
+  - The other range is optional and limits the rule to some addresses of the instances themselves: `--source-range` of an egress rule, `--destination-range` of an ingress rule (which then needs `--direction ingress`). Google Cloud compares it with the internal address of the instance. Both lists are IPv4 or both are IPv6.
   - No `--target-tag` means every instance of the network. `--network` defaults to `defaults.gcp.network`, else `default`. `--priority` 0-65535, default 1000.
-  - On a terminal, what is missing is asked: the network when the project has none named `default`, the name (checked as it is typed against the rules of the project), the allowed protocols (common ones, or typed) and the ranges (the ranges of the network's subnetworks, the IAP range for SSH and RDP, `0.0.0.0/0` never preselected, or typed).
-- `update` changes only the given fields. `--allow`, `--source-range`, `--destination-range` and `--target-tag` replace the list; `--add-source-range` adds to it. Network and direction cannot change (exit code 2: delete and recreate; `--network` and `--direction` are accepted only to say so, and the help does not list them). `--target-tag ""` makes the rule apply to every instance: only a full replacement can clear a list, so the rule is then read and sent back whole. Values that are already set are `unchanged`, and nothing is sent. Without a field to change it is exit code 2; on a terminal, what to change is asked (the allowed protocols, ranges to add, the target tags, the description or the priority, each with its current value), then its new value.
+  - On a terminal, what is missing is asked: the network when the project has none named `default`, the name (checked as it is typed against the rules of the project), what the rule does (allow or deny, incoming or outgoing traffic), its protocols (common ones, or typed) and the ranges (the ranges of the network's subnetworks, the IAP range for SSH and RDP, `0.0.0.0/0` never preselected, or typed).
+- **Deny rules.** Before it creates or changes a rule, polyctl compares it with the other rules of its network, and says it on stderr, in a `--dry-run` too: which allow rules come before a deny rule and which ones the deny rule wins over, and when an allow rule has no effect because a deny rule matches everything it allows. Creating a deny rule, or changing what one matches, is confirmed (`--yes` in scripts); a new description and a disabled rule are not. Firewall policies are not part of this: `check` looks at them.
+- `update` changes only the given fields. `--allow` (`--deny` of a deny rule), `--source-range`, `--destination-range` and `--target-tag` replace the list; `--add-source-range` adds to it. Network and direction cannot change (exit code 2: delete and recreate; `--network` and `--direction` are accepted only to say so, and the help does not list them), nor can an allow rule become a deny rule (exit code 1). `--target-tag ""` makes the rule apply to every instance, and `""` for the range that only limits a rule to every address of its instances: only a full replacement can clear a list, so the rule is then read and sent back whole. Values that are already set are `unchanged`, and nothing is sent. Without a field to change it is exit code 2; on a terminal, what to change is asked (the protocols, ranges to add, the ranges that limit it, the target tags, the description or the priority, each with its current value), then its new value.
 - `delete` asks for confirmation. A missing rule is exit code 4.
-- `ensure` creates a missing rule or adds the missing ranges, tags and protocols to an existing one; it never removes anything (`update --source-range` replaces ranges). `--priority` and `--description` change an existing rule only when given. A rule on another network, with the other direction, disabled, a deny rule, or targeting service accounts is exit code 1: polyctl does not move, turn, enable or retarget it. A rule without target tags applies to every instance and gets no tag. Without `--preset`, `<name>`, `--allow` and a range are required, as for `create`. A rule `<name>` that one profile holds is ensured in that profile; one no profile holds is created as `create` does.
+- `ensure` creates a missing rule or adds the missing ranges, tags and protocols to an existing one; it never removes anything (`update --source-range` replaces ranges). `--priority` and `--description` change an existing rule only when given. A rule on another network, with the other direction or action, disabled, or targeting service accounts is exit code 1: polyctl does not move, turn, enable or retarget it. A rule without target tags applies to every instance and gets no tag, and one without the range that would limit it gets none. Without `--preset`, `<name>`, `--allow` or `--deny`, and a range are required, as for `create`. A rule `<name>` that one profile holds is ensured in that profile; one no profile holds is created as `create` does.
   - `--preset lb-health-check` makes the rule load balancer health checks and proxies need: name `allow-lb-health-check-{network}` (`naming.gcp_lb_firewall`), sources Google's health check ranges (`35.191.0.0/16`, `130.211.0.0/22`) plus the subnetworks of the network in `--region` (proxy-only included), all TCP ports, target tag `defaults.gcp.lb_network_tag` (`lb-health-check`) or `--target-tag`, priority 1000. A name longer than 63 characters is shortened with a hash. The subnetwork ranges are the primary and the secondary ones. An existing rule that allows tcp on some ports is kept as it is; `--allow` sets other protocols or ports. Run it again per region whose load balancers use the network. Without `--instance`, the rule is ensured in the profile and project that hold it; a rule nobody holds is created as `create` does (the preset without a region asks a terminal for the project first, since the regions come from its subnetworks).
   - `--instance` (with optional `--zone`, which pins the instance to that zone) also adds the target tag to that instance, in the account that holds it; its network and region become the defaults. Without it, `--region` defaults to the region of `defaults.gcp.zone`.
   - On a terminal, without `<name>` and `--preset`, a list offers the health check rule of the preset, the rules of the project and "Create a new rule..."; then what the rule lacks is asked, as for `create`, or the protocols to add to an existing rule. The preset without a region asks for one of the regions where the network has subnetworks.
+
+### Is a connection allowed
+
+`check <source> <destination> --port <proto:port>` says whether the firewall lets one connection through, and which rule decides. It evaluates the egress rules of the source and the ingress rules of the destination, as [`instance firewall`](#firewall) lists them, firewall policies included. It reads only.
+
+- Each end is an instance (name or id) or an IP address; the destination may also be a Cloud SQL instance (its private address, else the public one). An address that is one of an instance stands for that instance. At least one end must be an instance.
+- At an end that is not an instance there is nothing to check: for a Cloud SQL instance the egress rules of the source alone decide.
+- Two instances are checked on the network they share, by their internal addresses. With the external address of the destination, the source counts by its external address, and rules that match by network tag or service account do not match it.
+- `unknown` means that the answer depends on what polyctl cannot tell; a note says what: a rule by FQDN, address group or secure tag, layer 7 inspection, the source address behind Cloud NAT, firewall policies it may not read, or TCP port 25 to an external address.
+- Routes, VPC peering, load balancers and what listens on the destination are not looked at.
+
+| Field of `-o json` | Meaning |
+| --- | --- |
+| `verdict` | `allowed`, `denied` or `unknown`; the exit code is 0 for each |
+| `source`, `destination` | `kind` (`instance`, `cloud_sql`, `address`), `name`, `project`, `zone`, `network`, `address` |
+| `steps[]` | one per instance: `direction`, `instance`, `interface`, `network`, `verdict`, `policies_read` |
+| `steps[].decided_by` | the rule that decides, with the fields of `instance firewall`; missing when the verdict is `unknown` |
+| `steps[].rules[]` | every rule that matches, in order, with `result`: `decides`, `goes_on`, `may_match` or `not_reached` |
+| `notes[]` | what else to know |
+
+IAM: as for `instance firewall`.
 
 ## Networks and subnetworks
 
