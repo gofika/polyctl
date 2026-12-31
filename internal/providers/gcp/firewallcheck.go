@@ -265,6 +265,16 @@ func nicAddrs(nic *compute.NetworkInterface, v6 bool) (internal, external netip.
 	return internal, external
 }
 
+// inside reports whether the end was named by an internal address of the
+// interface, one of an alias IP range included.
+func (e *checkEnd) inside(nic *compute.NetworkInterface) bool {
+	if !e.ip.IsValid() {
+		return false
+	}
+	own := ownEndOf(e.l.inst, nic)
+	return slices.Contains(own.addrs, e.ip) || slices.ContainsFunc(own.aliases, func(p netip.Prefix) bool { return p.Contains(e.ip) })
+}
+
 // nics are the interfaces the end may use: all, or with an address the ones
 // that have it.
 func (e *checkEnd) nics() []int {
@@ -274,7 +284,7 @@ func (e *checkEnd) nics() []int {
 			continue
 		}
 		all = append(all, i)
-		if in, ex := nicAddrs(nic, e.ip.Is6()); e.ip.IsValid() && (in == e.ip || ex == e.ip) {
+		if _, ex := nicAddrs(nic, e.ip.Is6()); e.inside(nic) || e.ip.IsValid() && ex == e.ip {
 			holds = append(holds, i)
 		}
 	}
@@ -288,11 +298,22 @@ func (e *checkEnd) use(i int) { e.nic, e.i = e.l.inst.NetworkInterfaces[i], i }
 
 // external says that the end was named by an external address.
 func (e *checkEnd) external() bool {
-	if e.l == nil || !e.ip.IsValid() {
-		return false
+	return e.l != nil && e.ip.IsValid() && !e.inside(e.nic)
+}
+
+// hasInside says that the end, a destination, is reached by an internal
+// address: the one it was named by, the private one of a Cloud SQL instance,
+// or the only one an instance has.
+func (e *checkEnd) hasInside(v6 bool) bool {
+	switch {
+	case e.l == nil && e.sql == nil:
+		return inVPC(e.ip)
+	case e.sql != nil:
+		return len(sqlInstanceFromAPI(e.sql.inst).PrivateIPs) > 0
+	case e.ip.IsValid():
+		return !e.external()
 	}
-	in, _ := nicAddrs(e.nic, e.ip.Is6())
-	return in != e.ip
+	return !hasExternal(e.nic, v6)
 }
 
 func hasExternal(nic *compute.NetworkInterface, v6 bool) bool {
@@ -316,15 +337,21 @@ func (e *checkEnd) view(addr netip.Addr) checkEndView {
 
 // instanceAt finds the instance with the address ip: nil when no instance of
 // the selected accounts has it. Two networks may use one internal address,
-// so next to an instance of the other end, near, only its networks count.
+// so next to an instance of the other end, near, only its networks count,
+// and those they are peered with.
 func instanceAt(ctx context.Context, rt *app.Runtime, ip netip.Addr, near *locatedInstance) (*locatedInstance, error) {
+	return holderOf(ip.String(), func() (*locatedInstance, error) { return instanceKnownAt(ctx, rt, ip.String(), near) })
+}
+
+// instanceKnownAt is instanceAt by what the inventory knows.
+func instanceKnownAt(ctx context.Context, rt *app.Runtime, ip string, near *locatedInstance) (*locatedInstance, error) {
 	accounts, err := gcpAccounts(rt)
 	if err != nil {
 		return nil, err
 	}
-	hits, syncErr, err := inventoryInstanceHits(ctx, rt, accounts, ip.String(), true)
+	hits, syncErr, err := inventoryInstanceHits(ctx, rt, accounts, ip, true)
 	if err == nil && len(hits) == 0 {
-		hits, err = liveInstanceHits(ctx, rt, accounts, ip.String(), true)
+		hits, err = liveInstanceHits(ctx, rt, accounts, ip, true)
 	}
 	if err != nil {
 		return nil, err
@@ -332,22 +359,19 @@ func instanceAt(ctx context.Context, rt *app.Runtime, ip netip.Addr, near *locat
 	if len(hits) == 0 && syncErr != nil {
 		rt.Infof("warning: an instance may have the address %s: %v", ip, syncErr)
 	}
-	shared := func(networks func(add func(network string))) bool {
-		found := near == nil
-		networks(func(network string) {
-			found = found || slices.ContainsFunc(near.inst.NetworkInterfaces, func(n *compute.NetworkInterface) bool {
-				return n != nil && sameNetwork(n.Network, network)
-			})
-		})
-		return found
+	// The inventory knows a network by its name; the instance read live, by
+	// its project too.
+	var networks []string
+	in := func(h instanceHit, networks []string) bool {
+		return near == nil || h.inst.hasExternalIP(ip) || slices.ContainsFunc(h.inst.Interfaces, func(n NetIface) bool { return inNetworks(networks, n.Network) })
 	}
-	hits = slices.DeleteFunc(hits, func(h instanceHit) bool {
-		return h.inst.ExternalIP != ip.String() && !shared(func(add func(string)) {
-			for _, n := range h.inst.Interfaces {
-				add(n.Network)
-			}
-		})
-	})
+	if near != nil {
+		networks = networksOf(near.inst)
+	}
+	if len(hits) > 0 && !slices.ContainsFunc(hits, func(h instanceHit) bool { return in(h, networks) }) {
+		networks = peeredWith(ctx, rt, near.c, networks)
+	}
+	hits = slices.DeleteFunc(hits, func(h instanceHit) bool { return !in(h, networks) })
 	if near != nil && len(hits) > 1 {
 		// The same network name in several projects.
 		if own := slices.DeleteFunc(slices.Clone(hits), func(h instanceHit) bool { return h.inst.Project != near.c.project }); len(own) > 0 {
@@ -359,24 +383,49 @@ func instanceAt(ctx context.Context, rt *app.Runtime, ip netip.Addr, near *locat
 	}
 	h := hits[0]
 	if len(hits) > 1 {
-		if h, err = chooseHit(rt, "instance with IP", ip.String(), hits, ""); err != nil {
+		if h, err = chooseHit(rt, "instance with IP", ip, hits, ""); err != nil {
 			return nil, err
 		}
 	}
 	l, err := openHit(ctx, rt, h)
-	if errors.Is(err, platform.ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil || h.inst.ExternalIP == ip.String() || shared(func(add func(string)) {
-		for _, n := range l.inst.NetworkInterfaces {
-			if n != nil {
-				add(n.Network)
-			}
-		}
-	}) {
+	if err != nil || near == nil || h.inst.hasExternalIP(ip) || slices.ContainsFunc(networksOf(l.inst), func(n string) bool { return inNetworks(networks, n) }) {
 		return l, err
 	}
 	return nil, nil
+}
+
+// networksOf are the networks of the interfaces of an instance.
+func networksOf(in *compute.Instance) []string {
+	var out []string
+	for _, n := range in.NetworkInterfaces {
+		if n != nil {
+			out = append(out, n.Network)
+		}
+	}
+	return out
+}
+
+func inNetworks(networks []string, network string) bool {
+	return slices.ContainsFunc(networks, func(n string) bool { return sameNetwork(n, network) })
+}
+
+// peeredWith are the networks that have an active VPC peering with one of
+// networks: their internal addresses reach each other.
+func peeredWith(ctx context.Context, rt *app.Runtime, c *client, networks []string) []string {
+	var out []string
+	for _, u := range networks {
+		n, err := c.inProject(projectOfURL(u)).network(ctx, lastSegment(u))
+		if err != nil {
+			rt.Infof("warning: the VPC peerings of network %s were not read: %v", lastSegment(u), err)
+			continue
+		}
+		for _, p := range n.Peerings {
+			if p != nil && p.State == "ACTIVE" {
+				out = append(out, p.Network)
+			}
+		}
+	}
+	return out
 }
 
 // findEnds finds what the two ends are: a name first, since the network of
@@ -489,9 +538,10 @@ func checkConnection(ctx context.Context, src, dst *checkEnd, q portQuery) (fire
 	o := firewallCheck{Port: q.String(), Verdict: verdictAllowed, Steps: []checkStep{}, Notes: []string{}}
 	v6 := src.ip.Is6() || dst.ip.Is6()
 	both := src.l != nil && dst.l != nil
-	// An external address is where the other end is reached, but for a
-	// source whose destination has none: that connection is an internal one.
-	outside := dst.external() || src.external() && (dst.l == nil || hasExternal(dst.nic, v6))
+	// An external address is where the other end is reached, but for a source
+	// whose destination is an internal address: that connection is an
+	// internal one.
+	outside := dst.external() || src.external() && !dst.hasInside(v6)
 	if both && !outside {
 		// The interfaces that share a network.
 	pairs:
@@ -517,6 +567,9 @@ func checkConnection(ctx context.Context, src, dst *checkEnd, q portQuery) (fire
 					family = "IPv6"
 				}
 				return own, seen, app.UsageErrf("%s of instance %s has no %s address", nicName(e.nic, e.i), e.l.name(), family)
+			}
+			if e.inside(e.nic) {
+				in = e.ip
 			}
 			if outside {
 				return in, ex, nil
@@ -573,6 +626,8 @@ func checkConnection(ctx context.Context, src, dst *checkEnd, q portQuery) (fire
 			if !srcSeen.IsValid() {
 				o.note("%s has no external address: Cloud NAT or a proxy sends for it, from an address polyctl does not know", src.l.name())
 			}
+		case sameNetwork(src.nic.Network, dst.nic.Network) && !slices.Contains(ownEndOf(src.l.inst, src.nic).addrs, srcOwn):
+			o.note("%s is of an alias IP range of %s: rules that match by network tag or service account do not match it", srcOwn, src.l.name())
 		case sameNetwork(src.nic.Network, dst.nic.Network):
 			if src.l.inst.Tags != nil {
 				far.tags = src.l.inst.Tags.Items
@@ -595,7 +650,7 @@ func checkConnection(ctx context.Context, src, dst *checkEnd, q portQuery) (fire
 			if e.sql == nil && inVPC(e.ip) {
 				o.note("%s is not an instance polyctl finds in that network: only the rules at the other end were checked", e.ip)
 			}
-		} else if n := len(e.l.inst.NetworkInterfaces); n > 1 && !both {
+		} else if n := len(e.l.inst.NetworkInterfaces); n > 1 && !e.ip.IsValid() && (!both || !sameNetwork(src.nic.Network, dst.nic.Network)) {
 			o.note("%s has %d network interfaces: the rules of %s were checked", e.l.name(), n, nicName(e.nic, e.i))
 		}
 	}

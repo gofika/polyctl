@@ -1447,7 +1447,12 @@ func TestInstanceByAddress(t *testing.T) {
 	if got := reboot("203.0.113.5"); got != "instance/app-dev" {
 		t.Errorf("an address that moved on = %s", got)
 	}
-	dev.NetworkInterfaces[0].AccessConfigs[0].NatIP = ""
+	delete(h.gce.instances, "proj/us-central1-a/app-dev")
+	h.gce.addInstance("proj", "us-central1-a", "app-2", "10.0.0.7", "203.0.113.5")
+	if got := reboot("203.0.113.5"); got != "instance/app-2" {
+		t.Errorf("the address of a deleted instance = %s", got)
+	}
+	h.gce.instance("us-central1-a", "app-2").NetworkInterfaces[0].AccessConfigs[0].NatIP = ""
 	if err := h.run("--yes", "compute", "instance", "reboot", "203.0.113.5"); exitClass(err) != "notfound" {
 		t.Errorf("an address nobody has = %v", err)
 	}

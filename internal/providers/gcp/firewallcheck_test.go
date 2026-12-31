@@ -60,6 +60,15 @@ func TestFirewallCheck(t *testing.T) {
 		&compute.Firewall{Name: "db-from-app", Allowed: tcpAllowed("5432"), SourceTags: []string{"app"}},
 		&compute.Firewall{Name: "db-from-sa", Priority: 1100, Allowed: tcpAllowed("5433"), SourceServiceAccounts: []string{"app@acme-prod.iam.gserviceaccount.com"}},
 		&compute.Firewall{Name: "web", Allowed: tcpAllowed("443"), SourceRanges: []string{"198.51.100.0/24"}, DestinationRanges: []string{"10.0.0.5/32"}})
+	h.gce.instance("us-central1-a", "db-vm").NetworkInterfaces[0].AliasIpRanges = []*compute.AliasIpRange{{IpCidrRange: "10.0.0.32/28"}}
+	h.gce.instance("us-central1-a", "app-prod").NetworkInterfaces[0].AliasIpRanges = []*compute.AliasIpRange{{IpCidrRange: "10.0.0.50/32"}}
+	other := apiBase + "projects/proj/global/networks/other"
+	dev := h.gce.instance("us-central1-a", "app-dev")
+	dev.NetworkInterfaces = append(dev.NetworkInterfaces, &compute.NetworkInterface{Name: "nic1", Network: other, NetworkIP: "10.0.0.100"})
+	addRules(h,
+		&compute.Firewall{Name: "no-alias", Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"5434"}}}, SourceRanges: []string{"0.0.0.0/0"}, DestinationRanges: []string{"10.0.0.36/32"}},
+		&compute.Firewall{Name: "db-5434", Allowed: tcpAllowed("5434"), SourceRanges: []string{"10.0.0.0/8"}},
+		&compute.Firewall{Name: "other-web", Network: other, Allowed: tcpAllowed("80"), SourceRanges: []string{"0.0.0.0/0"}})
 	const implied = "implied-deny-ingress"
 	for _, tc := range []struct {
 		src, dst, port, want string
@@ -79,6 +88,14 @@ func TestFirewallCheck(t *testing.T) {
 		{"app-prod", "203.0.113.20", "tcp:5432", "denied; egress app-prod allowed implied-allow-egress; ingress db-vm denied " + implied},
 		{"203.0.113.5", "db-vm", "tcp:5432", "denied; egress app-prod allowed implied-allow-egress; ingress db-vm denied " + implied},
 		{"203.0.113.5", "db-1", "tcp:5432", "allowed; egress app-prod allowed app-to-db"},
+		// An internal destination is reached inside, whatever names the source.
+		{"203.0.113.5", "10.0.0.20", "tcp:5432", "allowed; egress app-prod allowed app-to-db; ingress db-vm allowed db-from-app"},
+		// An alias IP address and a second interface are the instance's too;
+		// a source tag does not match an alias.
+		{"app-dev", "10.0.0.36", "tcp:5434", "denied; egress app-dev allowed implied-allow-egress; ingress db-vm denied no-alias"},
+		{"app-dev", "db-vm", "tcp:5434", "allowed; egress app-dev allowed implied-allow-egress; ingress db-vm allowed db-5434"},
+		{"10.0.0.50", "db-vm", "tcp:5432", "denied; egress app-prod denied no-db; ingress db-vm denied " + implied},
+		{"198.51.100.7", "10.0.0.100", "80", "allowed; ingress app-dev allowed other-web"},
 		// From the internet: the destination range is the instance's
 		// internal address.
 		{"198.51.100.7", "app-prod", "443", "allowed; ingress app-prod allowed web"},
@@ -197,6 +214,56 @@ func TestFirewallCheckNetworks(t *testing.T) {
 	o = runCheck(t, h, "app-dev", "lone", "--port", "80")
 	if outcome(o) != "allowed; egress app-dev allowed implied-allow-egress; ingress lone allowed other-from-nic1" || o.Steps[0].Interface != "nic1" || len(o.Notes) != 0 {
 		t.Errorf("shared network: %s, %+v", outcome(o), o)
+	}
+}
+
+// An instance in a peered network is found by its address, and its own rules
+// are checked too; one in a network that is not peered is another machine.
+func TestFirewallCheckPeering(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	checkCase(h)
+	data := apiBase + "projects/proj/global/networks/data"
+	h.gce.networks["proj/data"] = &compute.Network{Name: "data"}
+	h.gce.addInstance("proj", "us-central1-a", "db-data", "10.0.0.40", "").NetworkInterfaces[0].Network = data
+	addRules(h, &compute.Firewall{Name: "no-db-data", Network: data, Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"5432"}}}, SourceRanges: []string{"0.0.0.0/0"}})
+	args := []string{"app-dev", "10.0.0.40", "--port", "tcp:5432"}
+	peer := func(state string) {
+		h.gce.networks["proj/default"] = &compute.Network{Name: "default", Peerings: []*compute.NetworkPeering{{Name: "to-data", State: state, Network: data}}}
+	}
+	for _, state := range []string{"INACTIVE", "ACTIVE"} {
+		peer(state)
+		want := "allowed; egress app-dev allowed implied-allow-egress"
+		if state == "ACTIVE" {
+			want = "denied; egress app-dev allowed implied-allow-egress; ingress db-data denied no-db-data"
+		}
+		if o := runCheck(t, h, args...); outcome(o) != want {
+			t.Errorf("%s: %s, want %s\n%q", state, outcome(o), want, o.Notes)
+		}
+	}
+	delete(h.gce.networks, "proj/default")
+	if o := runCheck(t, h, args...); len(o.Steps) != 1 || !strings.Contains(h.stderr.String(), "VPC peerings of network default were not read") {
+		t.Errorf("not read: %s\n%s", outcome(o), h.stderr.String())
+	}
+}
+
+// An address that moved to another instance since the last sync is that
+// instance's.
+func TestFirewallCheckStaleAddress(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	checkCase(h)
+	args := []string{"10.0.0.5", "db-1", "--port", "tcp:5432"}
+	if o := runCheck(t, h, args...); o.Source.Name != "app-prod" {
+		t.Fatalf("source = %+v", o.Source)
+	}
+	h.gce.instance("us-central1-a", "app-prod").NetworkInterfaces[0].NetworkIP = "10.0.0.8"
+	h.gce.instance("us-central1-a", "app-dev").NetworkInterfaces[0].NetworkIP = "10.0.0.5"
+	if o := runCheck(t, h, args...); o.Source.Name != "app-dev" || o.Source.Address != "10.0.0.5" {
+		t.Errorf("source = %+v", o.Source)
+	}
+	delete(h.gce.instances, "proj/us-central1-a/app-dev")
+	h.gce.addInstance("proj", "us-central1-a", "app-2", "10.0.0.5", "")
+	if o := runCheck(t, h, args...); o.Source.Name != "app-2" {
+		t.Errorf("source after a deletion = %+v", o.Source)
 	}
 }
 

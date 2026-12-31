@@ -224,11 +224,14 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, all
 
 // holderOf is the instance find finds for the address ip, once the instance
 // read live still has it. The inventory may know the address of an instance
-// that gave it up since: that row is current after the read, so find then
-// finds another instance, or syncs.
+// that was deleted or gave it up since: the read corrects that row, so find
+// then finds another instance, or syncs.
 func holderOf(ip string, find func() (*locatedInstance, error)) (*locatedInstance, error) {
 	for range 5 {
 		l, err := find()
+		if errors.Is(err, errStale) {
+			continue
+		}
 		if err != nil || l == nil || l.c.instanceOf(l.inst).hasIP(ip) {
 			return l, err
 		}
@@ -351,6 +354,9 @@ func resolveInstanceBy(ctx context.Context, rt *app.Runtime, ref, zone string, b
 	return openHit(ctx, rt, hits[0])
 }
 
+// errStale is a row of the inventory that turned out to be gone.
+var errStale = errors.New("the local inventory was stale")
+
 // openHit reads an instance that was looked up live, with the client of its
 // account.
 func openHit(ctx context.Context, rt *app.Runtime, h instanceHit) (*locatedInstance, error) {
@@ -364,7 +370,7 @@ func openHit(ctx context.Context, rt *app.Runtime, h instanceHit) (*locatedInsta
 	in, err := c.getInstance(ctx, h.inst.Zone, h.inst.Name)
 	if absent(err) {
 		dropInstance(ctx, rt, h.profile, h.inst.ID)
-		return nil, fmt.Errorf("%w: instance %s in %s no longer exists (the local inventory was stale)", platform.ErrNotFound, h.inst.Name, c.at(h.inst.Zone))
+		return nil, fmt.Errorf("%w: instance %s in %s no longer exists (%w)", platform.ErrNotFound, h.inst.Name, c.at(h.inst.Zone), errStale)
 	}
 	if err != nil {
 		return nil, err
