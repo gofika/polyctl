@@ -153,12 +153,14 @@ the rule from a list.`
 const ruleHelp = `Rules:
   --allow <protocol>[:<ports>]  what the rule allows (repeatable)
       protocol  tcp, udp, icmp or all
-      ports     tcp and udp only: 80,443 or 8000-8100, or names such
-                as ssh, http, https, mysql
-  --source-range <cidr>         who may connect (an ingress rule)
-  --destination-range <cidr>    where to (with --direction egress)
+      ports     tcp and udp only: 80,443, 8000-8100 or a name (ssh)
+  --direction ingress|egress    the traffic instances receive or send
+  --source-range <cidr>         where it comes from; ingress needs one
+  --destination-range <cidr>    where it goes; egress needs one
   --target-tag <tag>            only instances with this network tag
-                                (default: every instance of the network)`
+                                (default: every instance of the network)
+  With both ranges, the rule covers traffic between the two alone. The
+  address of an instance is its internal one.`
 
 // certArgHelp says what the <name> of an SSL certificate command takes.
 const certArgHelp = `<name> is the name of the certificate; --region or --global says which

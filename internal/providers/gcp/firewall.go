@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"google.golang.org/api/compute/v1"
@@ -403,11 +404,21 @@ func ruleLabel(fw *compute.Firewall) string {
 	return allowedLabel(fw.Allowed)
 }
 
-// rangeCount is the SOURCES cell: the number of source ranges of an
-// ingress rule, of destination ranges of an egress one.
-func rangeCount(fw *compute.Firewall) int {
-	if fw.Direction == dirEgress {
-		return len(fw.DestinationRanges)
+// countCell is the SOURCES or DESTINATIONS cell of a rule: the number of
+// its ranges, blank for a list the rule does not have.
+func countCell(ranges []string) string {
+	if len(ranges) == 0 {
+		return ""
 	}
-	return len(fw.SourceRanges)
+	return strconv.Itoa(len(ranges))
+}
+
+// ruleRanges are the ranges of a rule in one line: the ones of the other
+// end, or "10.0.0.5/32 to 10.0.0.9/32" for a rule with both lists.
+func ruleRanges(fw *compute.Firewall) string {
+	src, dst := strings.Join(fw.SourceRanges, ", "), strings.Join(fw.DestinationRanges, ", ")
+	if src != "" && dst != "" {
+		return src + " to " + dst
+	}
+	return src + dst
 }

@@ -162,8 +162,10 @@ type firewallEnsureSpec struct {
 	// explicit ports only needs the rule to allow tcp).
 	AnyPort bool
 	// Ranges are the source ranges of an ingress rule, the destination
-	// ranges of an egress one.
+	// ranges of an egress one; Limits the ranges of the other list, which
+	// limit the addresses of the instances the rule applies to.
 	Ranges     []string
+	Limits     []string
 	TargetTags []string
 	// Priority is set on creation; an existing rule gets it only with
 	// SetPriority.
@@ -180,23 +182,13 @@ type firewallEnsureSpec struct {
 	SkipForbidden bool
 }
 
-func (s *firewallEnsureSpec) rangeWord() string {
+// ends are the source and destination ranges of a rule of the direction
+// of s, given the ranges of the other end and the limits.
+func (s *firewallEnsureSpec) ends(ranges, limits []string) (sources, dests []string) {
 	if s.Direction == dirEgress {
-		return "destination range"
+		return limits, ranges
 	}
-	return "source range"
-}
-
-// summary renders a rule as the report shows it ("tcp, 5 source ranges,
-// tag lb-health-check").
-func (s *firewallEnsureSpec) summary(allowed []*compute.FirewallAllowed, ranges, tags []string) string {
-	parts := []string{allowedLabel(allowed), output.Count(len(ranges), s.rangeWord(), s.rangeWord()+"s")}
-	if len(tags) > 0 {
-		parts = append(parts, "tag "+strings.Join(tags, ","))
-	} else {
-		parts = append(parts, "every instance")
-	}
-	return strings.Join(parts, ", ")
+	return ranges, limits
 }
 
 // skipped is the step of a rule polyctl may not manage.
@@ -236,35 +228,47 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 		}
 	}
 	ranges, _ := unionRanges(nil, s.Ranges)
+	limits, _ := unionRanges(nil, s.Limits)
 	if fw == nil {
 		spec := &ruleSpec{direction: s.Direction, allowed: s.Allowed, targetTags: s.TargetTags}
-		if s.Direction == dirEgress {
-			spec.dests = ranges
-		} else {
-			spec.sources = ranges
-		}
+		spec.sources, spec.dests = s.ends(ranges, limits)
 		body := c.firewallBody(s.Name, s.Network, spec, s.Priority, s.Description)
-		desc := s.summary(s.Allowed, ranges, s.TargetTags)
-		return platform.Step{Resource: res, Action: platform.Created, Desc: desc, Attrs: rangeAttrs(s.Direction, ranges),
+		desc := spec.summary()
+		return platform.Step{Resource: res, Action: platform.Created, Desc: desc, Attrs: rangeAttrs(spec.sources, spec.dests),
 			Apply: apply(desc, func(ctx context.Context) error { return c.insertFirewall(ctx, body, s.Wait) })}, nil
 	}
 	if err := refuseEnsure(fw, s.Network, s.Direction); err != nil {
 		return platform.Step{}, err
 	}
-	have := fw.SourceRanges
+	have, haveLimits := fw.SourceRanges, fw.DestinationRanges
 	if s.Direction == dirEgress {
-		have = fw.DestinationRanges
+		have, haveLimits = haveLimits, have
 	}
 	patch := &compute.Firewall{}
 	var details []string
 	union, added := unionRanges(have, ranges)
 	if len(added) > 0 {
-		if s.Direction == dirEgress {
-			patch.DestinationRanges = union
-		} else {
-			patch.SourceRanges = union
-		}
 		details = append(details, fmt.Sprintf("+%s (now %s)", strings.Join(added, ", +"), output.Count(len(union), "range", "ranges")))
+	}
+	// A rule without limits already applies to every address of its
+	// instances: adding one would narrow it, a removal in effect.
+	limited, addedLimits := haveLimits, []string(nil)
+	if len(haveLimits) > 0 {
+		if limited, addedLimits = unionRanges(haveLimits, limits); len(addedLimits) > 0 {
+			word := nearWord(s.Direction)
+			details = append(details, fmt.Sprintf("+%s %s (now %s)", word, strings.Join(addedLimits, ", +"+word+" "), output.Count(len(limited), "range", "ranges")))
+		}
+	}
+	sources, dests := s.ends(union, limited)
+	if err := oneFamily(sources, dests); err != nil {
+		return platform.Step{}, err
+	}
+	addSources, addDests := s.ends(added, addedLimits)
+	if len(addSources) > 0 {
+		patch.SourceRanges = sources
+	}
+	if len(addDests) > 0 {
+		patch.DestinationRanges = dests
 	}
 	// A rule without target tags or target service accounts already applies
 	// to every instance of the network: adding a tag would narrow it to the
@@ -308,20 +312,27 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 		details = append(details, "description")
 	}
 	if len(details) == 0 {
-		return platform.Step{Resource: res, Action: platform.Unchanged, Desc: s.summary(fw.Allowed, have, fw.TargetTags),
-			Attrs: rangeAttrs(s.Direction, union)}, nil
+		return platform.Step{Resource: res, Action: platform.Unchanged, Desc: (&ruleSpec{allowed: fw.Allowed, sources: fw.SourceRanges, dests: fw.DestinationRanges, targetTags: fw.TargetTags}).summary(),
+			Attrs: rangeAttrs(sources, dests)}, nil
 	}
 	desc := strings.Join(details, "; ")
-	return platform.Step{Resource: res, Action: platform.Updated, Desc: desc, Attrs: rangeAttrs(s.Direction, union),
+	return platform.Step{Resource: res, Action: platform.Updated, Desc: desc, Attrs: rangeAttrs(sources, dests),
 		Apply: apply(desc, func(ctx context.Context) error { return c.patchFirewall(ctx, s.Name, patch, s.Wait) })}, nil
 }
 
-// rangeAttrs carries the final ranges of a rule in the report.
-func rangeAttrs(direction string, ranges []string) map[string]string {
-	if direction == dirEgress {
-		return map[string]string{"destination_ranges": strings.Join(ranges, ",")}
+// rangeAttrs carries the ranges of a rule in the report; nil without any.
+func rangeAttrs(sources, dests []string) map[string]string {
+	attrs := map[string]string{}
+	if len(sources) > 0 {
+		attrs["source_ranges"] = strings.Join(sources, ",")
 	}
-	return map[string]string{"source_ranges": strings.Join(ranges, ",")}
+	if len(dests) > 0 {
+		attrs["destination_ranges"] = strings.Join(dests, ",")
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
 }
 
 // LBFirewallOptions configure EnsureLBFirewall.
@@ -810,12 +821,12 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 	if _, err := c.network(ctx, network); err != nil {
 		return c.placed(err)
 	}
-	ranges := spec.sources
+	ranges, limits := spec.sources, spec.dests
 	if spec.direction == dirEgress {
-		ranges = spec.dests
+		ranges, limits = limits, ranges
 	}
 	step, err := c.ensureFirewallStep(ctx, firewallEnsureSpec{Name: name, Network: network, Direction: spec.direction, Allowed: spec.allowed,
-		Ranges: ranges, TargetTags: spec.targetTags, Priority: rf.priority, SetPriority: fl.Changed("priority"),
+		Ranges: ranges, Limits: limits, TargetTags: spec.targetTags, Priority: rf.priority, SetPriority: fl.Changed("priority"),
 		Description: rf.description, SetDescription: fl.Changed("description"), Wait: wait, Timeout: timeout})
 	if err != nil {
 		return err

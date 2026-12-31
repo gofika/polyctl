@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -26,10 +27,6 @@ const iapRange = "35.235.240.0/20"
 // "-" in their cell. The project cell is there only with project (a list
 // of the rules of several projects).
 func firewallOptionLabel(fw *compute.Firewall, project string) string {
-	ranges := fw.SourceRanges
-	if fw.Direction == dirEgress {
-		ranges = fw.DestinationRanges
-	}
 	tags := "every instance"
 	if len(fw.TargetTags) > 0 {
 		tags = "tags " + strings.Join(fw.TargetTags, ",")
@@ -39,7 +36,7 @@ func firewallOptionLabel(fw *compute.Firewall, project string) string {
 		dis = "disabled"
 	}
 	cells := []string{fw.Name, lastSegment(fw.Network), fw.Direction, "prio " + strconv.FormatInt(fw.Priority, 10), ruleLabel(fw),
-		strings.Join(ranges, ","), tags}
+		ruleRanges(fw), tags}
 	if project != "" {
 		cells = append(cells, "project "+project)
 	}
@@ -258,25 +255,39 @@ func remoteLogin(allow []string) bool {
 	return false
 }
 
+// rangeQuestion is what askRanges asks.
+type rangeQuestion struct {
+	title, network, direction string
+	// allow are the protocols of the rule: SSH and RDP rules are offered
+	// the IAP range.
+	allow []string
+	// have are the ranges of an existing rule: they are left out, and
+	// ticking nothing keeps them.
+	have []string
+	// limit asks for the ranges that limit the addresses of the instances
+	// themselves (--source-range of an egress rule): ticking nothing sets
+	// no limit.
+	limit bool
+}
+
 // askRanges asks the --source-range (ingress) or --destination-range
-// (egress) values of a rule on network: the primary and secondary ranges
-// of the network's subnetworks, the IAP TCP forwarding range for an SSH or
-// RDP rule (ingress), 0.0.0.0/0 (never preselected) and "Other (typed)...",
-// a CIDR checked as it is typed. have (the ranges of an existing rule) are
-// left out, and with have ticking nothing keeps them.
-func askRanges(ctx context.Context, rt *app.Runtime, c *client, title, network, direction string, allow, have []string) ([]string, error) {
-	flag := "source-range"
-	if direction == dirEgress {
-		flag = "destination-range"
+// (egress) values of a rule: the primary and secondary ranges of the
+// network's subnetworks, the IAP TCP forwarding range for an SSH or RDP
+// rule (ingress), 0.0.0.0/0 (never preselected) and "Other (typed)...", a
+// CIDR checked as it is typed.
+func askRanges(ctx context.Context, rt *app.Runtime, c *client, q rangeQuestion) ([]string, error) {
+	flag := farWord(q.direction) + "-range"
+	if q.limit {
+		flag = nearWord(q.direction) + "-range"
 	}
-	subs, err := c.listSubnets(ctx, "", network)
+	subs, err := c.listSubnets(ctx, "", q.network)
 	if err != nil {
 		return nil, err
 	}
 	sort.Slice(subs, func(i, j int) bool { return subs[i].Name < subs[j].Name })
 	var opts []prompt.Option
 	seen := map[string]bool{}
-	for _, h := range have {
+	for _, h := range q.have {
 		seen[h] = true
 	}
 	// The cells: the range, what it is, its region.
@@ -296,14 +307,16 @@ func askRanges(ctx context.Context, rt *app.Runtime, c *client, title, network, 
 			add(r.IpCidrRange, fmt.Sprintf("secondary range %s of subnet %s", r.RangeName, s.Name), lastSegment(region))
 		}
 	}
-	if direction != dirEgress && remoteLogin(allow) {
-		add(iapRange, "IAP TCP forwarding", "")
+	if !q.limit {
+		if q.direction != dirEgress && remoteLogin(q.allow) {
+			add(iapRange, "IAP TCP forwarding", "")
+		}
+		add("0.0.0.0/0", "anywhere", "")
 	}
-	add("0.0.0.0/0", "anywhere", "")
-	return chooseWithOther(rt, title, "--"+flag, opts, "Other (typed CIDR)...", "CIDR (such as 203.0.113.0/24)", func(s string) error {
+	return chooseWithOther(rt, q.title, "--"+flag, opts, "Other (typed CIDR)...", "CIDR (such as 203.0.113.0/24)", func(s string) error {
 		_, err := parseCIDRs(flag, []string{s})
 		return err
-	}, have != nil)
+	}, q.limit || q.have != nil)
 }
 
 // allowValues are the allowed protocols of a rule as --allow values.
@@ -323,7 +336,8 @@ func allowValues(list []*compute.FirewallAllowed) []string {
 // of a rule that the user left out. For a new rule (have nil) both are
 // required. For the existing rule ensure adds to, the protocols and ranges
 // to add are asked, the current ones shown, and ticking nothing keeps
-// them.
+// them. An egress rule whose destinations were asked is also asked which
+// source ranges limit it (none: no limit).
 func askRule(ctx context.Context, rt *app.Runtime, c *client, rf *ruleFlags, network string, have *compute.Firewall) error {
 	if !rt.Interactive() {
 		return nil
@@ -332,11 +346,16 @@ func askRule(ctx context.Context, rt *app.Runtime, c *client, rf *ruleFlags, net
 	if err != nil {
 		return err
 	}
+	if have == nil {
+		if err := rf.checkDirection(); err != nil {
+			return err
+		}
+	}
 	var haveAllow, haveRanges []string
 	allowTitle, rangeWord := "Allowed protocols and ports", "Source ranges"
 	if have != nil {
 		dir = have.Direction
-		rf.direction = strings.ToLower(dir)
+		rf.direction, rf.directionSet = strings.ToLower(dir), true
 		haveAllow, haveRanges = allowValues(have.Allowed), have.SourceRanges
 		if dir == dirEgress {
 			haveRanges = have.DestinationRanges
@@ -364,20 +383,25 @@ func askRule(ctx context.Context, rt *app.Runtime, c *client, rf *ruleFlags, net
 	if dir == dirEgress {
 		ranges = &rf.destRanges
 	}
-	if len(rf.sourceRanges) > 0 || len(rf.destRanges) > 0 {
+	if len(*ranges) > 0 {
 		return nil
 	}
 	title := rangeWord + " of the rule on network " + network
 	if have != nil {
 		title = rangeWord + " to add to rule " + have.Name + " (now " + strings.Join(haveRanges, ", ") + "; none: keep)"
 	}
-	if *ranges, err = askRanges(ctx, rt, c, title, network, dir, rf.allow, haveRanges); err != nil {
+	q := rangeQuestion{title: title, network: network, direction: dir, allow: rf.allow, have: haveRanges}
+	if *ranges, err = askRanges(ctx, rt, c, q); err != nil {
 		return err
 	}
 	if len(*ranges) == 0 {
 		*ranges = haveRanges
 	}
-	return nil
+	if have == nil && dir == dirEgress && len(rf.sourceRanges) == 0 {
+		q.title, q.limit = "Source ranges of the rule (none: every address its instances send from)", true
+		rf.sourceRanges, err = askRanges(ctx, rt, c, q)
+	}
+	return err
 }
 
 // pickHealthCheckRegion asks, in the interactive flow, the --region of
@@ -459,21 +483,26 @@ func pickEnsureRule(ctx context.Context, rt *app.Runtime) (preset, name string, 
 // changes when no field flag was given, and its new value: the allowed
 // protocols (not for a deny rule; the ticked ones replace the current
 // ones), ranges to add (source ranges of an ingress rule, destination
-// ranges of an egress rule, the current ones left out), the target tags,
+// ranges of an egress rule, the current ones left out), the ranges that
+// limit the addresses of its instances (the other list), the target tags,
 // the description or the priority, each shown with its current value. It
 // fills in rf (and adds) and returns the flag answered.
 func askFirewallUpdate(ctx context.Context, rt *app.Runtime, c *client, fw *compute.Firewall, rf *ruleFlags, adds *[]string) (string, error) {
 	have := allowValues(fw.Allowed)
-	ranges, rangeFlag, rangeWord := fw.SourceRanges, "add-source-range", "Source ranges"
+	ranges, rangeWord := fw.SourceRanges, "Source ranges"
+	limits, limitFlag, limitWord := fw.DestinationRanges, "destination-range", "Destination ranges"
 	if fw.Direction == dirEgress {
-		ranges, rangeFlag, rangeWord = fw.DestinationRanges, "destination-range", "Destination ranges"
+		ranges, rangeWord = fw.DestinationRanges, "Destination ranges"
+		limits, limitFlag, limitWord = fw.SourceRanges, "source-range", "Source ranges"
 	}
+	const addRanges, setLimits = "add ranges", "limits"
 	var opts []prompt.Option
 	if len(fw.Denied) == 0 {
 		opts = append(opts, prompt.Option{Label: prompt.Cells("Allowed protocols and ports", "now "+joinOrNone(have, " ")), Value: "allow"})
 	}
 	opts = append(opts,
-		prompt.Option{Label: prompt.Cells("Add "+strings.ToLower(rangeWord), "now "+joinOrNone(ranges, ", ")), Value: rangeFlag},
+		prompt.Option{Label: prompt.Cells("Add "+strings.ToLower(rangeWord), "now "+joinOrNone(ranges, ", ")), Value: addRanges},
+		prompt.Option{Label: prompt.Cells(limitWord, "now "+cmp.Or(strings.Join(limits, ", "), everyAddress)), Value: setLimits},
 		prompt.Option{Label: prompt.Cells("Target tags", "now "+joinOrNone(fw.TargetTags, ", ")), Value: "target-tag"},
 		prompt.Option{Label: prompt.Cells("Description", "now "+orNone(fw.Description)), Value: "description"},
 		prompt.Option{Label: prompt.Cells("Priority", "now "+strconv.FormatInt(fw.Priority, 10)), Value: "priority"},
@@ -486,16 +515,31 @@ func askFirewallUpdate(ctx context.Context, rt *app.Runtime, c *client, fw *comp
 	switch key {
 	case "allow":
 		rf.allow, err = askAllow(rt, "Allowed protocols and ports of rule "+fw.Name+" (they replace "+joinOrNone(have, " ")+")", nil)
-	case "add-source-range", "destination-range":
+	case addRanges:
 		var added []string
-		added, err = askRanges(ctx, rt, c, rangeWord+" to add to rule "+fw.Name+" (now "+joinOrNone(ranges, ", ")+")", network, fw.Direction, have, ranges)
+		added, err = askRanges(ctx, rt, c, rangeQuestion{title: rangeWord + " to add to rule " + fw.Name + " (now " + joinOrNone(ranges, ", ") + ")",
+			network: network, direction: fw.Direction, allow: have, have: ranges})
 		if err == nil && len(added) == 0 {
 			err = app.NothingToDof("no range was selected")
 		}
-		if key == "add-source-range" {
-			*adds = added
+		if fw.Direction == dirEgress {
+			key, rf.destRanges = "destination-range", slices.Concat(ranges, added)
 		} else {
-			rf.destRanges = append(append([]string(nil), ranges...), added...)
+			key, *adds = "add-source-range", added
+		}
+	case setLimits:
+		var v string
+		v, err = rt.AskInput("--"+limitFlag, limitWord+" of rule "+fw.Name+", separated by commas", strings.Join(limits, ","), func(s string) error {
+			if len(splitTags(s)) == 0 {
+				return fmt.Errorf("type at least one CIDR (--%s \"\" makes the rule apply to every address of its instances)", limitFlag)
+			}
+			_, err := parseCIDRs(limitFlag, splitTags(s))
+			return err
+		})
+		if key = limitFlag; fw.Direction == dirEgress {
+			rf.sourceRanges = splitTags(v)
+		} else {
+			rf.destRanges = splitTags(v)
 		}
 	case "target-tag":
 		var v string
@@ -524,7 +568,7 @@ func askFirewallUpdate(ctx context.Context, rt *app.Runtime, c *client, fw *comp
 	return key, err
 }
 
-// splitTags splits typed target tags at commas and spaces.
+// splitTags splits typed target tags or ranges at commas and spaces.
 func splitTags(s string) []string {
 	return dedupe(strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' }))
 }

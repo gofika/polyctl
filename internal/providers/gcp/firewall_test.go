@@ -136,8 +136,11 @@ func TestFirewallCreate(t *testing.T) {
 		{"r1", "--source-range", "10.0.0.0/8"},                      // no --allow
 		{"r1", "--allow", "all:80", "--source-range", "10.0.0.0/8"}, // ports on all
 		{"r1", "--allow", "tcp:22", "--source-range", "10.0.0.0/8", "--priority", "70000"},
-		{"r1", "--allow", "tcp:22", "--direction", "egress", "--source-range", "10.0.0.0/8", "--destination-range", "10.0.0.0/8"},
 		{"r1", "--allow", "tcp:22", "--direction", "egress"}, // egress without a destination
+		{"r1", "--allow", "tcp:22", "--direction", "egress", "--source-range", "10.0.0.0/8"},
+		{"r1", "--allow", "tcp:22", "--source-range", "10.0.0.5", "--destination-range", "10.0.0.9"}, // no --direction
+		{"r1", "--allow", "tcp:22", "--destination-range", "10.0.0.9"},
+		{"r1", "--allow", "tcp:22", "--direction", "egress", "--source-range", "10.0.0.5", "--destination-range", "2001:db8::/32"},
 		{"r1", "--allow", "tcp:22", "--direction", "sideways", "--source-range", "10.0.0.0/8"},
 		{"1rule", "--allow", "tcp:22", "--source-range", "10.0.0.0/8"}, // bad name
 		{"r1", "--allow", "tcp:22", "--source-range", "10.0.0.0/8", "--target-tag", ""},
@@ -209,7 +212,8 @@ func TestFirewallUpdate(t *testing.T) {
 		{"lb", "--network", "other"},
 		{"lb", "--direction", "egress"},
 		{"lb", "--source-range", "10.0.0.0/8", "--add-source-range", "10.1.0.0/16"},
-		{"lb", "--destination-range", "10.0.0.0/8"}, // ingress rule
+		{"lb", "--source-range", ""},                   // an ingress rule needs one
+		{"lb", "--destination-range", "2001:db8::/32"}, // the sources are IPv4
 		{"lb", "--allow", "all:22"},
 		{"lb", "--priority", "-1"},
 	} {

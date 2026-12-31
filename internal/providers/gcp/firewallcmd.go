@@ -1,13 +1,16 @@
 package gcp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"google.golang.org/api/compute/v1"
 
 	"github.com/gofika/polyctl/internal/app"
@@ -120,8 +123,8 @@ in each project: the rule with the lower number wins.`,
 			}
 			title, said := c.listTitle(cmd.Context(), counted, profile)
 			return rt.RenderTitled(title, rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"NAME", headerProject, headerNetwork, "DIR", "PRI", "ALLOW", "SOURCES", "TARGET-TAGS"}, Empty: "no firewall rules",
-					Context: []string{headerProject, headerNetwork}, Said: said, Optional: []string{"TARGET-TAGS"}}
+				g := output.Grid{Headers: []string{"NAME", headerProject, headerNetwork, "DIR", "PRI", "ALLOW", "SOURCES", "DESTINATIONS", "TARGET-TAGS"}, Empty: "no firewall rules",
+					Context: []string{headerProject, headerNetwork}, Said: said, Optional: []string{"DESTINATIONS", "TARGET-TAGS"}}
 				for _, r := range list {
 					fw := r.fw
 					name := fw.Name
@@ -129,7 +132,7 @@ in each project: the rule with the lower number wins.`,
 						name += " (disabled)"
 					}
 					g.Rows = append(g.Rows, []string{name, r.project, lastSegment(fw.Network), fw.Direction, strconv.FormatInt(fw.Priority, 10),
-						ruleLabel(fw), strconv.Itoa(rangeCount(fw)), strings.Join(fw.TargetTags, ",")})
+						ruleLabel(fw), countCell(fw.SourceRanges), countCell(fw.DestinationRanges), strings.Join(fw.TargetTags, ",")})
 				}
 				return g
 			})
@@ -157,10 +160,13 @@ func firewallGrid(v firewallView) output.Grid {
 	} else {
 		g.Rows = append(g.Rows, []string{"allowed", label(v.Allowed)})
 	}
-	if v.Direction == dirEgress {
-		g.Rows = append(g.Rows, []string{"destination ranges", strings.Join(v.DestinationRanges, ", ")})
-	} else {
+	// The ranges of the other end always, the ones that limit the addresses
+	// of the instances themselves only when the rule has some.
+	if v.Direction != dirEgress || len(v.SourceRanges) > 0 {
 		g.Rows = append(g.Rows, []string{"source ranges", strings.Join(v.SourceRanges, ", ")})
+	}
+	if v.Direction == dirEgress || len(v.DestinationRanges) > 0 {
+		g.Rows = append(g.Rows, []string{"destination ranges", strings.Join(v.DestinationRanges, ", ")})
 	}
 	if len(v.SourceTags) > 0 {
 		g.Rows = append(g.Rows, []string{"source tags", strings.Join(v.SourceTags, ", ")})
@@ -217,10 +223,16 @@ type ruleFlags struct {
 	direction    string
 	priority     int64
 	description  string
+
+	flags *pflag.FlagSet
+	// directionSet says that direction was settled without the flag: by
+	// an answer, or by the rule that is there.
+	directionSet bool
 }
 
 func (f *ruleFlags) register(cmd *cobra.Command, withNetworkDefault bool) {
 	fl := cmd.Flags()
+	f.flags = fl
 	network := "VPC network of the rule"
 	if withNetworkDefault {
 		network += " (default: defaults.gcp.network, else default)"
@@ -228,9 +240,9 @@ func (f *ruleFlags) register(cmd *cobra.Command, withNetworkDefault bool) {
 	fl.StringVar(&f.network, "network", "", network)
 	fl.StringArrayVar(&f.allow, "allow", nil, "what to allow, <protocol>[:<ports>], such as tcp:80,443 or icmp (repeatable)")
 	app.FlagValue(fl, "allow", "protocol[:ports]")
-	fl.StringArrayVar(&f.sourceRanges, "source-range", nil, "source CIDR of an ingress rule (repeatable)")
+	fl.StringArrayVar(&f.sourceRanges, "source-range", nil, "CIDR the traffic comes from (repeatable; needed for ingress, optional for egress)")
 	app.FlagValue(fl, "source-range", "cidr")
-	fl.StringArrayVar(&f.destRanges, "destination-range", nil, "destination CIDR of an egress rule (repeatable)")
+	fl.StringArrayVar(&f.destRanges, "destination-range", nil, "CIDR the traffic goes to (repeatable; needed for egress, optional for ingress)")
 	app.FlagValue(fl, "destination-range", "cidr")
 	fl.StringArrayVar(&f.targetTags, "target-tag", nil, "network tag of the instances the rule applies to (repeatable; without it: all)")
 	app.FlagValue(fl, "target-tag", "tag")
@@ -248,10 +260,35 @@ type ruleSpec struct {
 	targetTags []string
 }
 
+// checkDirection refuses --destination-range without --direction: next to
+// --source-range it is right in both directions, and the default would make
+// an ingress rule of what was meant to limit where the instances connect to.
+func (f *ruleFlags) checkDirection() error {
+	if len(f.destRanges) > 0 && !f.directionSet && !f.flags.Changed("direction") {
+		return app.UsageErrf("--destination-range needs --direction: egress for the traffic the instances send, ingress for the traffic they receive")
+	}
+	return nil
+}
+
+// oneFamily refuses a rule with IPv4 and IPv6 ranges in its two lists:
+// Compute Engine takes one IP version when both ends are given.
+func oneFamily(sources, dests []string) error {
+	if len(sources) == 0 || len(dests) == 0 {
+		return nil
+	}
+	all := slices.Concat(sources, dests)
+	v6 := func(cidr string) bool { return strings.Contains(cidr, ":") }
+	if slices.ContainsFunc(all, func(s string) bool { return v6(s) != v6(all[0]) }) {
+		return app.UsageErrf("a rule with source and destination ranges takes IPv4 or IPv6 ranges, not both: make one rule for each (source %s, destination %s)",
+			strings.Join(sources, ", "), strings.Join(dests, ", "))
+	}
+	return nil
+}
+
 // parseRule validates the rule flags. An ingress rule needs a source
-// range: the API would silently open a rule without one to 0.0.0.0/0. An
-// egress rule takes destination ranges (it needs one for the same reason)
-// and no source range.
+// range, an egress rule a destination range: the API would silently apply
+// a rule without one to 0.0.0.0/0. The ranges of the other list limit the
+// addresses of the instances themselves that the rule applies to.
 func (f *ruleFlags) parseRule() (*ruleSpec, error) {
 	if len(f.allow) == 0 {
 		return nil, app.UsageErrf("--allow is required (e.g. --allow tcp:22)")
@@ -273,21 +310,17 @@ func (f *ruleFlags) parseRule() (*ruleSpec, error) {
 	if s.dests, err = parseCIDRs("destination-range", f.destRanges); err != nil {
 		return nil, err
 	}
-	switch dir {
-	case dirIngress:
-		if len(s.dests) > 0 {
-			return nil, app.UsageErrf("--destination-range applies to egress rules; an ingress rule takes --source-range")
-		}
-		if len(s.sources) == 0 {
-			return nil, app.UsageErrf("an ingress rule needs --source-range: without one Compute Engine opens the rule to 0.0.0.0/0 (pass --source-range 0.0.0.0/0 to mean that)")
-		}
-	case dirEgress:
-		if len(s.sources) > 0 {
-			return nil, app.UsageErrf("--source-range applies to ingress rules; an egress rule takes --destination-range")
-		}
-		if len(s.dests) == 0 {
-			return nil, app.UsageErrf("an egress rule needs --destination-range: without one Compute Engine applies the rule to 0.0.0.0/0 (pass --destination-range 0.0.0.0/0 to mean that)")
-		}
+	if err := f.checkDirection(); err != nil {
+		return nil, err
+	}
+	switch {
+	case dir == dirIngress && len(s.sources) == 0:
+		return nil, app.UsageErrf("an ingress rule needs --source-range: without one Compute Engine opens the rule to 0.0.0.0/0 (pass --source-range 0.0.0.0/0 to mean that)")
+	case dir == dirEgress && len(s.dests) == 0:
+		return nil, app.UsageErrf("an egress rule needs --destination-range: without one Compute Engine applies the rule to 0.0.0.0/0 (pass --destination-range 0.0.0.0/0 to mean that)")
+	}
+	if err := oneFamily(s.sources, s.dests); err != nil {
+		return nil, err
 	}
 	for _, t := range f.targetTags {
 		if strings.TrimSpace(t) == "" {
@@ -298,20 +331,36 @@ func (f *ruleFlags) parseRule() (*ruleSpec, error) {
 	return s, nil
 }
 
-// ruleDesc summarises a rule for a change report.
+// ruleDesc summarises a rule for a change report: "egress, tcp:5432, from
+// 10.0.0.5/32, to 10.0.0.9/32, every instance, network default".
 func ruleDesc(network string, s *ruleSpec) string {
-	parts := []string{strings.ToLower(s.direction), allowedLabel(s.allowed)}
-	if s.direction == dirEgress {
-		parts = append(parts, output.Count(len(s.dests), "destination range", "destination ranges"))
-	} else {
-		parts = append(parts, output.Count(len(s.sources), "source range", "source ranges"))
+	return strings.ToLower(s.direction) + ", " + s.summary() + ", network " + network
+}
+
+// summary is what the rule matches: its protocols, ranges and targets.
+func (s *ruleSpec) summary() string {
+	parts := []string{allowedLabel(s.allowed)}
+	if len(s.sources) > 0 {
+		parts = append(parts, rangesLabel("from", "source range", s.sources))
+	}
+	if len(s.dests) > 0 {
+		parts = append(parts, rangesLabel("to", "destination range", s.dests))
 	}
 	if len(s.targetTags) > 0 {
 		parts = append(parts, "tag "+strings.Join(s.targetTags, ","))
 	} else {
 		parts = append(parts, "every instance")
 	}
-	return strings.Join(parts, ", ") + ", network " + network
+	return strings.Join(parts, ", ")
+}
+
+// rangesLabel names up to three ranges ("from 10.0.0.5/32") and counts more
+// ("5 source ranges").
+func rangesLabel(preposition, word string, ranges []string) string {
+	if len(ranges) > 3 {
+		return output.Count(len(ranges), word, word+"s")
+	}
+	return preposition + " " + strings.Join(ranges, " ")
 }
 
 // firewallBody is the rule a create sends.
@@ -331,11 +380,11 @@ func firewallCreateCmd(rt *app.Runtime) *cobra.Command {
 			`Create a VPC firewall rule in the project --project names, else in the
 only enabled project (several: a list on a terminal, exit code 5 in
 scripts).`,
-			`A name that a rule of the project already has is refused: "firewall
-ensure" adds to an existing rule, "firewall update" changes it.`,
+			`A name that is taken is refused: "firewall ensure" adds to an existing
+rule, "firewall update" changes it.`,
 			ruleHelp,
-			`An ingress rule needs --source-range: pass 0.0.0.0/0 to mean everyone.
-The network is --network, else defaults.gcp.network, else "default".`,
+			`0.0.0.0/0 means everyone. The network is --network, else
+defaults.gcp.network, else "default".`,
 			`On a terminal:
   A missing name, --allow or range is asked for.`,
 			`In scripts:
@@ -347,7 +396,11 @@ The network is --network, else defaults.gcp.network, else "default".`,
 
   # HTTP and HTTPS from everywhere; show the plan, create nothing
   polyctl gcp compute firewall create allow-web --allow tcp:80,443 \
-    --source-range 0.0.0.0/0 --dry-run`,
+    --source-range 0.0.0.0/0 --dry-run
+
+  # one server may connect to one database
+  polyctl gcp compute firewall create app-to-db --direction egress \
+    --allow tcp:5432 --source-range 10.0.0.5 --destination-range 10.0.0.9`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -400,7 +453,8 @@ The network is --network, else defaults.gcp.network, else "default".`,
 			if _, err := c.network(ctx, network); err != nil {
 				return c.placed(err)
 			}
-			change := platform.Change{Resource: "firewall/" + name, Action: platform.Created, Detail: ruleDesc(network, spec)}
+			change := platform.Change{Resource: "firewall/" + name, Action: platform.Created, Detail: ruleDesc(network, spec),
+				Attrs: rangeAttrs(spec.sources, spec.dests)}
 			if done, err := rt.WouldWrite(c.at(""), change); done || err != nil {
 				return err
 			}
@@ -433,8 +487,10 @@ func firewallUpdateCmd(rt *app.Runtime) *cobra.Command {
 is.`,
 			`What it changes:
   - --allow, --source-range, --destination-range and --target-tag
-    replace the whole list of the rule; --target-tag "" clears it, and
-    the rule applies to every instance of the network.
+    replace the whole list of the rule.
+  - "" clears a list that only limits the rule: --target-tag "" makes it
+    apply to every instance of the network, --source-range "" of an
+    egress rule to every address its instances send from.
   - --add-source-range adds ranges to the ones the rule has.
   - --description and --priority set that field.`,
 			`The network and the direction of a rule cannot be changed: delete the
@@ -484,7 +540,7 @@ rule and create it again.`,
 					return err
 				}
 			}
-			sources, err := parseCIDRs("source-range", rf.sourceRanges)
+			sources, clearSources, err := parseRangeList("source-range", rf.sourceRanges)
 			if err != nil {
 				return err
 			}
@@ -492,12 +548,9 @@ rule and create it again.`,
 			if err != nil {
 				return err
 			}
-			dests, err := parseCIDRs("destination-range", rf.destRanges)
+			dests, clearDests, err := parseRangeList("destination-range", rf.destRanges)
 			if err != nil {
 				return err
-			}
-			if fl.Changed("source-range") && len(sources) == 0 || fl.Changed("destination-range") && len(dests) == 0 {
-				return app.UsageErrf("the ranges of a rule cannot be emptied: Compute Engine would then apply the rule to 0.0.0.0/0")
 			}
 			if fl.Changed("priority") {
 				if err := checkPriority(rf.priority); err != nil {
@@ -531,10 +584,11 @@ rule and create it again.`,
 				return c.placed(err)
 			}
 			switch {
-			case fw.Direction == dirEgress && (fl.Changed("source-range") || fl.Changed("add-source-range")):
-				return app.UsageErrf("firewall rule %s is an egress rule: it takes --destination-range, not source ranges", name)
-			case fw.Direction != dirEgress && fl.Changed("destination-range"):
-				return app.UsageErrf("firewall rule %s is an ingress rule: it takes --source-range or --add-source-range, not --destination-range", name)
+			case clearSources && fw.Direction != dirEgress, clearDests && fw.Direction == dirEgress:
+				return app.UsageErrf("firewall rule %s is an %s rule, whose %s ranges cannot be emptied: Compute Engine would then apply it to 0.0.0.0/0",
+					name, strings.ToLower(fw.Direction), farWord(fw.Direction))
+			case len(adds) > 0 && fw.Direction == dirEgress && len(fw.SourceRanges) == 0:
+				return app.UsageErrf("firewall rule %s applies to every address its instances send from, so there is no list to add to: --source-range limits it to the ranges you name", name)
 			case len(fw.Denied) > 0 && allowed != nil:
 				return fmt.Errorf("firewall rule %s is a deny rule: polyctl manages the allowed protocols of allow rules only", name)
 			}
@@ -547,6 +601,8 @@ rule and create it again.`,
 					allowed, err = parseAllow(rf.allow)
 				case "add-source-range":
 					adds, err = parseCIDRs("add-source-range", addSources)
+				case "source-range":
+					sources, err = parseCIDRs("source-range", rf.sourceRanges)
 				case "destination-range":
 					dests, err = parseCIDRs("destination-range", rf.destRanges)
 				case "target-tag":
@@ -557,15 +613,24 @@ rule and create it again.`,
 				}
 			}
 			patch := &compute.Firewall{}
-			var details []string
+			var details, cleared []string
 			if allowed != nil && allowedKey(allowed) != allowedKey(fw.Allowed) {
 				patch.Allowed = allowed
 				details = append(details, fmt.Sprintf("allow %s -> %s", allowedLabel(fw.Allowed), allowedLabel(allowed)))
 			}
-			if set("source-range") && !sameSet(sources, fw.SourceRanges) {
-				patch.SourceRanges = sources
-				details = append(details, fmt.Sprintf("source ranges %s -> %s", strings.Join(fw.SourceRanges, ","), strings.Join(sources, ",")))
+			// ranges sets one list of ranges; emptied, the rule applies to
+			// every address of its instances.
+			ranges := func(flag, word string, have, want []string, field *[]string) {
+				if !set(flag) || sameSet(want, have) {
+					return
+				}
+				from, to := cmp.Or(strings.Join(have, ","), everyAddress), cmp.Or(strings.Join(want, ","), everyAddress)
+				if *field = want; len(want) == 0 {
+					cleared = append(cleared, flag)
+				}
+				details = append(details, fmt.Sprintf("%s ranges %s -> %s", word, from, to))
 			}
+			ranges("source-range", "source", fw.SourceRanges, sources, &patch.SourceRanges)
 			if len(adds) > 0 {
 				union, added := unionRanges(fw.SourceRanges, adds)
 				if len(added) > 0 {
@@ -573,19 +638,15 @@ rule and create it again.`,
 					details = append(details, fmt.Sprintf("+%s (now %s)", strings.Join(added, ", +"), output.Count(len(union), "range", "ranges")))
 				}
 			}
-			if set("destination-range") && !sameSet(dests, fw.DestinationRanges) {
-				patch.DestinationRanges = dests
-				details = append(details, fmt.Sprintf("destination ranges %s -> %s", strings.Join(fw.DestinationRanges, ","), strings.Join(dests, ",")))
-			}
+			ranges("destination-range", "destination", fw.DestinationRanges, dests, &patch.DestinationRanges)
 			if set("target-tag") && !(clearTags && len(fw.TargetTags) == 0) && (clearTags || !sameSet(tags, fw.TargetTags)) {
 				patch.TargetTags = tags
 				to := strings.Join(tags, ",")
 				if clearTags {
 					to = "(every instance of the network)"
+					cleared = append(cleared, "target-tag")
 				}
 				details = append(details, fmt.Sprintf("target tags %s -> %s", strings.Join(fw.TargetTags, ","), to))
-			} else {
-				clearTags = false
 			}
 			if set("description") && rf.description != fw.Description {
 				patch.Description = rf.description
@@ -604,24 +665,26 @@ rule and create it again.`,
 				return rt.RenderReport(platform.Report{Target: target, DryRun: rt.DryRun(), Changes: []platform.Change{
 					{Resource: res, Action: platform.Unchanged, Detail: "already as requested"}}})
 			}
+			after := mergedRule(fw, patch, cleared)
+			if err := oneFamily(after.SourceRanges, after.DestinationRanges); err != nil {
+				return err
+			}
 			change := platform.Change{Resource: res, Action: platform.Updated, Detail: strings.Join(details, "; "),
-				Attrs: map[string]string{}}
-			if patch.SourceRanges != nil {
-				change.Attrs["source_ranges"] = strings.Join(patch.SourceRanges, ",")
-			}
-			if len(change.Attrs) == 0 {
-				change.Attrs = nil
-			}
-			if clearTags {
-				rt.Infof("warning: without target tags rule %s applies to every instance of network %s", name, lastSegment(fw.Network))
+				Attrs: rangeAttrs(patch.SourceRanges, patch.DestinationRanges)}
+			for _, flag := range cleared {
+				if flag == "target-tag" {
+					rt.Infof("warning: without target tags rule %s applies to every instance of network %s", name, lastSegment(fw.Network))
+				} else {
+					rt.Infof("warning: without %s ranges rule %s applies to every address of its instances", strings.TrimSuffix(flag, "-range"), name)
+				}
 			}
 			if done, err := rt.WouldWrite(target, change); done || err != nil {
 				return err
 			}
 			wctx, cancel, conv := deadline(ctx, timeout, res, "updated")
 			defer cancel()
-			if clearTags {
-				err = c.replaceFirewall(wctx, name, mergedRule(fw, patch), wait)
+			if len(cleared) > 0 {
+				err = c.replaceFirewall(wctx, name, after, wait)
 			} else {
 				err = c.patchFirewall(wctx, name, patch, wait)
 			}
@@ -652,12 +715,43 @@ rule and create it again.`,
 	return cmd
 }
 
-// mergedRule is the whole rule a PUT sends: the rule as read with the
-// fields of patch applied (TargetTags always taken from patch, so that it
-// can be cleared). The network and direction are sent unchanged.
-func mergedRule(fw, patch *compute.Firewall) *compute.Firewall {
+// everyAddress stands for an empty list of ranges that limits a rule.
+const everyAddress = "(every address)"
+
+// farWord names the ranges of the other end of a rule, the ones it needs.
+func farWord(direction string) string {
+	if direction == dirEgress {
+		return "destination"
+	}
+	return "source"
+}
+
+// nearWord names the ranges of the instances' own end, which limit a rule.
+func nearWord(direction string) string {
+	if direction == dirEgress {
+		return "source"
+	}
+	return "destination"
+}
+
+// parseRangeList reads a range flag of update, where "" alone clears the
+// list.
+func parseRangeList(flag string, values []string) (ranges []string, clear bool, err error) {
+	if len(values) == 1 && strings.TrimSpace(values[0]) == "" {
+		return nil, true, nil
+	}
+	ranges, err = parseCIDRs(flag, values)
+	return ranges, false, err
+}
+
+// mergedRule is the whole rule after an update, as a PUT sends it: the rule
+// as read with the fields of patch applied and the lists of the flags
+// cleared names emptied. The network and direction are sent unchanged.
+func mergedRule(fw, patch *compute.Firewall, cleared []string) *compute.Firewall {
 	out := *fw
-	out.TargetTags = patch.TargetTags
+	if patch.TargetTags != nil {
+		out.TargetTags = patch.TargetTags
+	}
 	if patch.Allowed != nil {
 		out.Allowed = patch.Allowed
 	}
@@ -673,6 +767,16 @@ func mergedRule(fw, patch *compute.Firewall) *compute.Firewall {
 			out.Description = patch.Description
 		case "Priority":
 			out.Priority = patch.Priority
+		}
+	}
+	for _, flag := range cleared {
+		switch flag {
+		case "target-tag":
+			out.TargetTags = nil
+		case "source-range":
+			out.SourceRanges = nil
+		case "destination-range":
+			out.DestinationRanges = nil
 		}
 	}
 	out.ForceSendFields = []string{"Priority", "Disabled"}
@@ -717,15 +821,11 @@ create it again.`,
 			if tags == "" {
 				tags = "(every instance of the network)"
 			}
-			ranges := fw.SourceRanges
-			if fw.Direction == dirEgress {
-				ranges = fw.DestinationRanges
-			}
 			rt.Infof("firewall rule %s%s", name, rt.Via(c.at("")))
 			rt.Infof("  network       %s", lastSegment(fw.Network))
 			rt.Infof("  direction     %s, priority %d", fw.Direction, fw.Priority)
 			rt.Infof("  rule          %s", ruleLabel(fw))
-			rt.Infof("  ranges        %s", strings.Join(ranges, ", "))
+			rt.Infof("  ranges        %s", ruleRanges(fw))
 			rt.Infof("  target tags   %s", tags)
 			change := platform.Change{Resource: "firewall/" + name, Action: platform.Deleted, Detail: "network " + lastSegment(fw.Network)}
 			if done, err := rt.WouldWrite(c.at(""), change); done || err != nil {
