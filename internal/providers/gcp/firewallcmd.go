@@ -744,7 +744,8 @@ the rule and create it again.`,
 					return err
 				}
 			}
-			if acts && isDeny(fw) || len(cleared) > 0 {
+			// Lists are worked out from the rule as it was read.
+			if acts {
 				if err := c.firewallUnchanged(ctx, fw); err != nil {
 					return err
 				}

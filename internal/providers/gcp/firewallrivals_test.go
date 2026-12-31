@@ -169,6 +169,21 @@ func TestFirewallChangedMeanwhile(t *testing.T) {
 	}
 }
 
+// An allow rule is read again too: a range that was taken out while the new
+// ones were chosen stays out.
+func TestFirewallAllowChangedMeanwhile(t *testing.T) {
+	h, _ := interactiveGCP(t, nil)
+	to := func(ranges ...string) {
+		h.gce.addFirewall(&compute.Firewall{Name: "db", Network: "default", Direction: dirIngress, Priority: 1000, Allowed: tcpAllowed("5432"), SourceRanges: ranges})
+	}
+	to("10.0.0.5/32", "10.0.0.6/32")
+	h.answer(prompttest.Label("Add source ranges"), prompttest.Then{Do: func() { to("10.0.0.5/32") }, Answer: []string{otherValue}}, "10.0.0.7")
+	err := h.run("compute", "firewall", "update", "db")
+	if err == nil || !strings.Contains(err.Error(), "changed by someone else") || !slices.Equal(h.gce.firewall("db").SourceRanges, []string{"10.0.0.5/32"}) {
+		t.Errorf("update = %v, %v", err, h.gce.firewall("db").SourceRanges)
+	}
+}
+
 // ruleStanding: which rules meet, and which leave another without effect.
 func TestRuleStanding(t *testing.T) {
 	rule := func(name string, prio int64, deny bool, spec, src, dst string, tags ...string) *compute.Firewall {
