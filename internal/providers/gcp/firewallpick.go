@@ -226,22 +226,48 @@ func chooseWithOther(rt *app.Runtime, title, arg string, opts []prompt.Option, o
 	return vs, nil
 }
 
-// askAllow asks --allow values: the common ones (multiple choice, none
-// preselected; those in have left out) and "Other (typed)...", one value
-// checked as it is typed. With have (an existing rule) ticking nothing
-// keeps the rule's protocols.
-func askAllow(rt *app.Runtime, title string, have []string) ([]string, error) {
+// askProtocols asks the values of --allow or --deny: the common ones
+// (multiple choice, none preselected; those in have left out) and "Other
+// (typed)...", one value checked as it is typed. With have (an existing
+// rule) ticking nothing keeps the rule's protocols.
+func askProtocols(rt *app.Runtime, title string, deny bool, have []string) ([]string, error) {
+	flag := actionWord(deny)
 	var opts []prompt.Option
 	for _, o := range commonAllows {
 		if !slices.Contains(have, o.Value) {
 			opts = append(opts, o)
 		}
 	}
-	return chooseWithOther(rt, title, "--allow", opts, "Other (typed, such as udp:53 or tcp:8000-8100)...",
+	return chooseWithOther(rt, title, "--"+flag, opts, "Other (typed, such as udp:53 or tcp:8000-8100)...",
 		"Protocol and ports (tcp|udp|icmp|all, optionally :<ports>)", func(s string) error {
-			_, err := parseAllow([]string{s})
+			_, err := parseProtocols(flag, []string{s})
 			return err
 		}, have != nil)
+}
+
+// askAction asks what a new rule does and in which direction, one question
+// for both, and fills in rf.direction. --direction, or a range given
+// without it (which is of an ingress rule), leaves the action alone to ask.
+func askAction(rt *app.Runtime, rf *ruleFlags) (deny bool, err error) {
+	var opts []prompt.Option
+	for _, o := range []struct{ value, label, what string }{
+		{"allow ingress", "Allow incoming traffic", "from source ranges to the instances"},
+		{"allow egress", "Allow outgoing traffic", "from the instances to destination ranges"},
+		{"deny ingress", "Deny incoming traffic", "from source ranges to the instances"},
+		{"deny egress", "Deny outgoing traffic", "from the instances to destination ranges"},
+	} {
+		fixed := rf.directionSet || len(rf.sourceRanges) > 0
+		if !fixed || strings.HasSuffix(o.value, " "+strings.ToLower(rf.direction)) {
+			opts = append(opts, prompt.Option{Label: prompt.Cells(o.label, o.what), Value: o.value})
+		}
+	}
+	v, err := rt.Choose(app.Choice{Title: "What the rule does", Options: opts, Default: opts[0].Value, Arg: "--allow", Required: true})
+	if err != nil {
+		return false, err
+	}
+	action, dir, _ := strings.Cut(v, " ")
+	rf.direction, rf.directionSet = dir, true
+	return action == actionDeny, nil
 }
 
 // remoteLogin reports allow values that open SSH or RDP.
@@ -332,9 +358,9 @@ func allowValues(list []*compute.FirewallAllowed) []string {
 	return out
 }
 
-// askRule fills in, in the interactive flow, the --allow and range flags
-// of a rule that the user left out. For a new rule (have nil) both are
-// required. For the existing rule ensure adds to, the protocols and ranges
+// askRule fills in, in the interactive flow, what the user left out of a
+// rule: what it does (askAction), its --allow or --deny and its ranges. For
+// a new rule (have nil) all are required. For the existing rule ensure adds to, the protocols and ranges
 // to add are asked, the current ones shown, and ticking nothing keeps
 // them. An egress rule whose destinations were asked is also asked which
 // source ranges limit it (none: no limit).
@@ -342,41 +368,57 @@ func askRule(ctx context.Context, rt *app.Runtime, c *client, rf *ruleFlags, net
 	if !rt.Interactive() {
 		return nil
 	}
+	if _, _, err := rf.parseProtocols(); err != nil {
+		return err
+	}
 	dir, err := parseDirection(rf.direction)
 	if err != nil {
 		return err
 	}
+	deny := len(rf.deny) > 0
 	if have == nil {
 		if err := rf.checkDirection(); err != nil {
 			return err
 		}
+		if len(rf.allow)+len(rf.deny) == 0 {
+			if deny, err = askAction(rt, rf); err != nil {
+				return err
+			}
+			if dir, err = parseDirection(rf.direction); err != nil {
+				return err
+			}
+		}
 	}
-	var haveAllow, haveRanges []string
-	allowTitle, rangeWord := "Allowed protocols and ports", "Source ranges"
+	var haveProtocols, haveRanges []string
+	protocolTitle, rangeWord := protocolsTitle(deny), "Source ranges"
 	if have != nil {
-		dir = have.Direction
+		dir, deny = have.Direction, isDeny(have)
 		rf.direction, rf.directionSet = strings.ToLower(dir), true
-		haveAllow, haveRanges = allowValues(have.Allowed), have.SourceRanges
+		haveProtocols, haveRanges = allowValues(protocolsOf(have)), have.SourceRanges
 		if dir == dirEgress {
 			haveRanges = have.DestinationRanges
 		}
-		if haveAllow == nil {
-			haveAllow = []string{}
+		if haveProtocols == nil {
+			haveProtocols = []string{}
 		}
 		if haveRanges == nil {
 			haveRanges = []string{}
 		}
-		allowTitle = "Protocols to add to rule " + have.Name + " (now " + strings.Join(haveAllow, " ") + "; none: keep)"
+		protocolTitle = "Protocols to add to " + actionWord(deny) + " rule " + have.Name + " (now " + strings.Join(haveProtocols, " ") + "; none: keep)"
 	}
 	if dir == dirEgress {
 		rangeWord = "Destination ranges"
 	}
-	if len(rf.allow) == 0 {
-		if rf.allow, err = askAllow(rt, allowTitle, haveAllow); err != nil {
+	protocols := &rf.allow
+	if deny {
+		protocols = &rf.deny
+	}
+	if len(*protocols) == 0 {
+		if *protocols, err = askProtocols(rt, protocolTitle, deny, haveProtocols); err != nil {
 			return err
 		}
-		if len(rf.allow) == 0 {
-			rf.allow = haveAllow
+		if len(*protocols) == 0 {
+			*protocols = haveProtocols
 		}
 	}
 	ranges := &rf.sourceRanges
@@ -390,7 +432,7 @@ func askRule(ctx context.Context, rt *app.Runtime, c *client, rf *ruleFlags, net
 	if have != nil {
 		title = rangeWord + " to add to rule " + have.Name + " (now " + strings.Join(haveRanges, ", ") + "; none: keep)"
 	}
-	q := rangeQuestion{title: title, network: network, direction: dir, allow: rf.allow, have: haveRanges}
+	q := rangeQuestion{title: title, network: network, direction: dir, allow: *protocols, have: haveRanges}
 	if *ranges, err = askRanges(ctx, rt, c, q); err != nil {
 		return err
 	}
@@ -402,6 +444,14 @@ func askRule(ctx context.Context, rt *app.Runtime, c *client, rf *ruleFlags, net
 		rf.sourceRanges, err = askRanges(ctx, rt, c, q)
 	}
 	return err
+}
+
+// protocolsTitle titles the question for the protocols of a rule.
+func protocolsTitle(deny bool) string {
+	if deny {
+		return "Denied protocols and ports"
+	}
+	return "Allowed protocols and ports"
 }
 
 // pickHealthCheckRegion asks, in the interactive flow, the --region of
@@ -443,8 +493,8 @@ func pickHealthCheckRegion(ctx context.Context, rt *app.Runtime, c *client, netw
 // pickEnsureRule asks, in the interactive flow, which rule firewall ensure
 // works on when neither <name> nor --preset is given: the health check
 // rule of --preset lb-health-check, an existing rule of an enabled project
-// (enabled allow rules without service account targets: ensure refuses
-// the others), or a new rule, whose name is asked and must be new in every
+// (enabled rules without service account targets: ensure refuses the
+// others), or a new rule, whose name is asked and must be new in every
 // enabled project. It returns the preset or the name, and for an existing
 // rule the client of its project (nil otherwise).
 func pickEnsureRule(ctx context.Context, rt *app.Runtime) (preset, name string, pc *client, err error) {
@@ -453,7 +503,7 @@ func pickEnsureRule(ctx context.Context, rt *app.Runtime) (preset, name string, 
 		return "", "", nil, err
 	}
 	opts, clients, err := firewallProjectOptions(ctx, c, func(fw *compute.Firewall) bool {
-		return !fw.Disabled && len(fw.Denied) == 0 && len(fw.TargetServiceAccounts) == 0
+		return !fw.Disabled && len(fw.TargetServiceAccounts) == 0
 	})
 	if err != nil {
 		return "", "", nil, err
@@ -480,15 +530,15 @@ func pickEnsureRule(ctx context.Context, rt *app.Runtime) (preset, name string, 
 }
 
 // askFirewallUpdate asks, in the interactive flow, what firewall update
-// changes when no field flag was given, and its new value: the allowed
-// protocols (not for a deny rule; the ticked ones replace the current
-// ones), ranges to add (source ranges of an ingress rule, destination
+// changes when no field flag was given, and its new value: the protocols
+// it allows or denies (the ticked ones replace the current ones), ranges to add (source ranges of an ingress rule, destination
 // ranges of an egress rule, the current ones left out), the ranges that
 // limit the addresses of its instances (the other list), the target tags,
 // the description or the priority, each shown with its current value. It
 // fills in rf (and adds) and returns the flag answered.
 func askFirewallUpdate(ctx context.Context, rt *app.Runtime, c *client, fw *compute.Firewall, rf *ruleFlags, adds *[]string) (string, error) {
-	have := allowValues(fw.Allowed)
+	deny := isDeny(fw)
+	have := allowValues(protocolsOf(fw))
 	ranges, rangeWord := fw.SourceRanges, "Source ranges"
 	limits, limitFlag, limitWord := fw.DestinationRanges, "destination-range", "Destination ranges"
 	if fw.Direction == dirEgress {
@@ -496,25 +546,26 @@ func askFirewallUpdate(ctx context.Context, rt *app.Runtime, c *client, fw *comp
 		limits, limitFlag, limitWord = fw.SourceRanges, "source-range", "Source ranges"
 	}
 	const addRanges, setLimits = "add ranges", "limits"
-	var opts []prompt.Option
-	if len(fw.Denied) == 0 {
-		opts = append(opts, prompt.Option{Label: prompt.Cells("Allowed protocols and ports", "now "+joinOrNone(have, " ")), Value: "allow"})
+	opts := []prompt.Option{
+		{Label: prompt.Cells(protocolsTitle(deny), "now "+joinOrNone(have, " ")), Value: actionWord(deny)},
+		{Label: prompt.Cells("Add "+strings.ToLower(rangeWord), "now "+joinOrNone(ranges, ", ")), Value: addRanges},
+		{Label: prompt.Cells(limitWord, "now "+cmp.Or(strings.Join(limits, ", "), everyAddress)), Value: setLimits},
+		{Label: prompt.Cells("Target tags", "now "+joinOrNone(fw.TargetTags, ", ")), Value: "target-tag"},
+		{Label: prompt.Cells("Description", "now "+orNone(fw.Description)), Value: "description"},
+		{Label: prompt.Cells("Priority", "now "+strconv.FormatInt(fw.Priority, 10)), Value: "priority"},
 	}
-	opts = append(opts,
-		prompt.Option{Label: prompt.Cells("Add "+strings.ToLower(rangeWord), "now "+joinOrNone(ranges, ", ")), Value: addRanges},
-		prompt.Option{Label: prompt.Cells(limitWord, "now "+cmp.Or(strings.Join(limits, ", "), everyAddress)), Value: setLimits},
-		prompt.Option{Label: prompt.Cells("Target tags", "now "+joinOrNone(fw.TargetTags, ", ")), Value: "target-tag"},
-		prompt.Option{Label: prompt.Cells("Description", "now "+orNone(fw.Description)), Value: "description"},
-		prompt.Option{Label: prompt.Cells("Priority", "now "+strconv.FormatInt(fw.Priority, 10)), Value: "priority"},
-	)
 	key, err := rt.Pick().Select("What to change on rule "+fw.Name, opts, "")
 	if err != nil {
 		return "", err
 	}
 	network := lastSegment(fw.Network)
 	switch key {
-	case "allow":
-		rf.allow, err = askAllow(rt, "Allowed protocols and ports of rule "+fw.Name+" (they replace "+joinOrNone(have, " ")+")", nil)
+	case actionAllow, actionDeny:
+		protocols := &rf.allow
+		if deny {
+			protocols = &rf.deny
+		}
+		*protocols, err = askProtocols(rt, protocolsTitle(deny)+" of rule "+fw.Name+" (they replace "+joinOrNone(have, " ")+")", deny, nil)
 	case addRanges:
 		var added []string
 		added, err = askRanges(ctx, rt, c, rangeQuestion{title: rangeWord + " to add to rule " + fw.Name + " (now " + joinOrNone(ranges, ", ") + ")",

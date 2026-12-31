@@ -107,6 +107,13 @@ func (f *fakeCompute) handleFirewalls(w http.ResponseWriter, r *http.Request, pr
 		if len(body.Allowed) > 0 {
 			cp.Allowed = body.Allowed
 		}
+		if len(body.Denied) > 0 {
+			cp.Denied = body.Denied
+		}
+		if len(cp.Allowed) > 0 && len(cp.Denied) > 0 {
+			apiError(w, fakeErr{400, "invalid", "Allowed and denied fields can't be both specified."})
+			return
+		}
 		if len(body.SourceRanges) > 0 {
 			cp.SourceRanges = body.SourceRanges
 		}

@@ -147,15 +147,21 @@ func (c *client) deleteFirewall(ctx context.Context, name string, wait bool) err
 
 // ------------------------------------------------------------ rule specs
 
-// firewallProtocols are the protocols --allow takes.
+// firewallProtocols are the protocols --allow and --deny take.
 var firewallProtocols = []string{"tcp", "udp", "icmp", "all"}
 
-// parseAllow parses --allow values: "<protocol>" (every port) or
+// parseAllow parses the values of --allow.
+func parseAllow(specs []string) ([]*compute.FirewallAllowed, error) {
+	return parseProtocols("allow", specs)
+}
+
+// parseProtocols parses the values of --allow or --deny, the flag flag:
+// "<protocol>" (every port) or
 // "<protocol>:<ports>" with a port list of platform.ParsePortSpec
 // ("tcp:80,443,8000-8100", "tcp:ssh"). The protocol is tcp, udp, icmp or
 // all; only tcp and udp take ports. Values of one protocol are merged into
 // one entry, and a protocol given without ports covers every port.
-func parseAllow(specs []string) ([]*compute.FirewallAllowed, error) {
+func parseProtocols(flag string, specs []string) ([]*compute.FirewallAllowed, error) {
 	var out []*compute.FirewallAllowed
 	all := map[string]bool{}
 	ranges := map[string][]platform.PortRange{}
@@ -163,10 +169,10 @@ func parseAllow(specs []string) ([]*compute.FirewallAllowed, error) {
 		proto, ports, hasPorts := strings.Cut(strings.TrimSpace(raw), ":")
 		proto = strings.ToLower(strings.TrimSpace(proto))
 		if !slices.Contains(firewallProtocols, proto) {
-			return nil, app.UsageErrf("--allow %q: unknown protocol %q (expected tcp, udp, icmp or all, optionally followed by :<ports> for tcp and udp, e.g. tcp:80,443,8000-8100)", raw, proto)
+			return nil, app.UsageErrf("--%s %q: unknown protocol %q (expected tcp, udp, icmp or all, optionally followed by :<ports> for tcp and udp, e.g. tcp:80,443,8000-8100)", flag, raw, proto)
 		}
 		if hasPorts && proto != "tcp" && proto != "udp" {
-			return nil, app.UsageErrf("--allow %q: ports may only be given for tcp and udp; write %s alone", raw, proto)
+			return nil, app.UsageErrf("--%s %q: ports may only be given for tcp and udp; write %s alone", flag, raw, proto)
 		}
 		var e *compute.FirewallAllowed
 		for _, x := range out {
@@ -184,7 +190,7 @@ func parseAllow(specs []string) ([]*compute.FirewallAllowed, error) {
 		}
 		rs, err := platform.ParsePortSpec(ports)
 		if err != nil {
-			return nil, app.UsageErrf("--allow %q: %v", raw, err)
+			return nil, app.UsageErrf("--%s %q: %v", flag, raw, err)
 		}
 		ranges[proto] = append(ranges[proto], rs...)
 	}
@@ -255,15 +261,6 @@ func allowedKey(list []*compute.FirewallAllowed) string {
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, " ")
-}
-
-// deniedLabel renders denied entries like allowedLabel.
-func deniedLabel(list []*compute.FirewallDenied) string {
-	var conv []*compute.FirewallAllowed
-	for _, d := range list {
-		conv = append(conv, &compute.FirewallAllowed{IPProtocol: d.IPProtocol, Ports: d.Ports})
-	}
-	return allowedLabel(conv)
 }
 
 // parseCIDRs normalizes the CIDRs of a range flag: a bare address gets /32
@@ -370,15 +367,18 @@ type firewallView struct {
 	DestinationRanges []string   `json:"destination_ranges,omitempty" yaml:"destination_ranges,omitempty"`
 	SourceTags        []string   `json:"source_tags,omitempty" yaml:"source_tags,omitempty"`
 	TargetTags        []string   `json:"target_tags" yaml:"target_tags"`
-	Disabled          bool       `json:"disabled" yaml:"disabled"`
-	Description       string     `json:"description" yaml:"description"`
-	CreationTimestamp string     `json:"creation_timestamp" yaml:"creation_timestamp"`
+	// A rule matches by network tag or by service account, never by both.
+	SourceServiceAccounts []string `json:"source_service_accounts,omitempty" yaml:"source_service_accounts,omitempty"`
+	TargetServiceAccounts []string `json:"target_service_accounts,omitempty" yaml:"target_service_accounts,omitempty"`
+	Disabled              bool     `json:"disabled" yaml:"disabled"`
+	Description           string   `json:"description" yaml:"description"`
+	CreationTimestamp     string   `json:"creation_timestamp" yaml:"creation_timestamp"`
 }
 
 func firewallFromAPI(fw *compute.Firewall) firewallView {
 	v := firewallView{Name: fw.Name, Network: lastSegment(fw.Network), Direction: fw.Direction, Priority: fw.Priority,
 		Allowed: []ruleView{}, SourceRanges: nonNil(fw.SourceRanges), DestinationRanges: fw.DestinationRanges, SourceTags: fw.SourceTags,
-		TargetTags: nonNil(fw.TargetTags), Disabled: fw.Disabled, Description: fw.Description, CreationTimestamp: fw.CreationTimestamp}
+		TargetTags: nonNil(fw.TargetTags), SourceServiceAccounts: fw.SourceServiceAccounts, TargetServiceAccounts: fw.TargetServiceAccounts, Disabled: fw.Disabled, Description: fw.Description, CreationTimestamp: fw.CreationTimestamp}
 	for _, a := range fw.Allowed {
 		v.Allowed = append(v.Allowed, ruleView{Protocol: a.IPProtocol, Ports: nonNil(a.Ports)})
 	}
@@ -395,13 +395,9 @@ func nonNil(s []string) []string {
 	return s
 }
 
-// ruleLabel is the ALLOW cell of a rule: its allowed entries, or "deny"
-// and its denied entries.
+// ruleLabel is the ACTION cell of a rule: "allow tcp:22" or "deny all".
 func ruleLabel(fw *compute.Firewall) string {
-	if len(fw.Denied) > 0 {
-		return "deny " + deniedLabel(fw.Denied)
-	}
-	return allowedLabel(fw.Allowed)
+	return actionWord(isDeny(fw)) + " " + allowedLabel(protocolsOf(fw))
 }
 
 // countCell is the SOURCES or DESTINATIONS cell of a rule: the number of

@@ -91,7 +91,7 @@ func (a *gceAccess) AccessSource(src platform.AccessSource) (platform.AccessSour
 // applies reports whether an ingress rule of the network applies to the
 // instance: no target, or a target tag or service account it has.
 func (a *gceAccess) applies(fw *compute.Firewall) bool {
-	if len(fw.TargetTags) == 0 && len(fw.TargetServiceAccounts) == 0 {
+	if everyInstance(fw) {
 		return true
 	}
 	for _, t := range fw.TargetTags {
@@ -105,6 +105,19 @@ func (a *gceAccess) applies(fw *compute.Firewall) bool {
 		}
 	}
 	return false
+}
+
+// reaches reports whether an ingress rule covers the address of the
+// instance: always without destination ranges, else when one of them holds
+// its internal address, which a new instance does not have yet.
+func (a *gceAccess) reaches(fw *compute.Firewall) bool {
+	if len(fw.DestinationRanges) == 0 {
+		return true
+	}
+	if a.inst == nil || len(a.inst.NetworkInterfaces) == 0 {
+		return false
+	}
+	return destinationEnd(fw).covers(endOf([]string{a.inst.NetworkInterfaces[0].NetworkIP}, nil, nil))
 }
 
 // firewallGroup maps the allowed entries of a rule to the rules of a group.
@@ -149,7 +162,7 @@ func (a *gceAccess) InstanceGroups(ctx context.Context) ([]platform.SecurityGrou
 	a.priorities = map[string]int64{a.role.Name(): defaultFirewallPriority}
 	a.denies = nil
 	for _, fw := range all {
-		if lastSegment(fw.Network) != a.network || fw.Direction != dirIngress || fw.Disabled || slices.Contains(own, fw.Name) || !a.applies(fw) {
+		if lastSegment(fw.Network) != a.network || fw.Direction != dirIngress || fw.Disabled || slices.Contains(own, fw.Name) || !a.applies(fw) || !a.reaches(fw) {
 			continue
 		}
 		if len(fw.Denied) > 0 {
@@ -179,12 +192,7 @@ func (a *gceAccess) DeniedBy(port int, source, by string) string {
 			continue
 		}
 		deny := *fw
-		deny.Allowed = nil
-		for _, d := range fw.Denied {
-			if d != nil {
-				deny.Allowed = append(deny.Allowed, &compute.FirewallAllowed{IPProtocol: d.IPProtocol, Ports: d.Ports})
-			}
-		}
+		deny.Allowed = asAllowed(fw.Denied)
 		if platform.AllowedBy([]platform.SecurityGroup{firewallGroup(&deny)}, port, source) != "" {
 			return fmt.Sprintf("firewall rule %s (priority %d)", fw.Name, fw.Priority)
 		}

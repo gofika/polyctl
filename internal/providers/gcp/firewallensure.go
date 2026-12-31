@@ -21,11 +21,11 @@ import (
 )
 
 // The ensure of a firewall rule only ever adds: ranges, target tags and
-// allowed protocols missing from an existing rule are added to what it
-// has (a union), and nothing it has is removed. A rule on another network,
-// with the other direction, disabled, or a deny rule is left alone and
-// reported (exit code 1): polyctl does not move, turn or enable a rule
-// somebody set up that way.
+// protocols missing from an existing rule are added to what it has (a
+// union), and nothing it has is removed. A rule on another network, with
+// the other direction or action, or disabled is left alone and reported
+// (exit code 1): polyctl does not move, turn or enable a rule somebody set
+// up that way.
 
 // lbHealthCheckPreset is the preset of `firewall ensure --preset`.
 const lbHealthCheckPreset = "lb-health-check"
@@ -73,7 +73,7 @@ func isForbidden(err error) bool {
 // whether an entry of it allows every port.
 func protocolRanges(have []*compute.FirewallAllowed, proto string) (ranges []platform.PortRange, every, found bool) {
 	for _, h := range have {
-		if !strings.EqualFold(h.IPProtocol, proto) {
+		if !strings.EqualFold(h.IPProtocol, proto) && !strings.EqualFold(h.IPProtocol, "all") {
 			continue
 		}
 		found = true
@@ -156,9 +156,11 @@ type firewallEnsureSpec struct {
 	Name      string
 	Network   string
 	Direction string
-	Allowed   []*compute.FirewallAllowed
+	// Protocols are what the rule allows, or denies with Deny.
+	Deny      bool
+	Protocols []*compute.FirewallAllowed
 	// AnyPort: an existing entry of a protocol satisfies the entry of
-	// Allowed of that protocol whatever its ports (the preset without
+	// Protocols of that protocol whatever its ports (the preset without
 	// explicit ports only needs the rule to allow tcp).
 	AnyPort bool
 	// Ranges are the source ranges of an ingress rule, the destination
@@ -199,16 +201,17 @@ func (s *firewallEnsureSpec) skipped(err error) platform.Step {
 
 // ensureFirewallStep observes the rule (read-only, also in a dry run) and
 // returns the step that creates it, adds what it lacks, or reports it
-// unchanged. A rule that cannot be converged without moving, turning or
+// unchanged, and the rule as the step leaves it (nil when it writes
+// nothing). A rule that cannot be converged without moving, turning or
 // enabling it is an error.
-func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (platform.Step, error) {
+func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (platform.Step, *compute.Firewall, error) {
 	res := "firewall/" + s.Name
 	fw, err := c.findFirewall(ctx, s.Name)
 	if err != nil {
 		if s.SkipForbidden && isForbidden(err) {
-			return s.skipped(err), nil
+			return s.skipped(err), nil, nil
 		}
-		return platform.Step{}, err
+		return platform.Step{}, nil, err
 	}
 	apply := func(desc string, write func(ctx context.Context) error) func(ctx context.Context) (platform.Change, error) {
 		return func(ctx context.Context) (platform.Change, error) {
@@ -230,15 +233,15 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 	ranges, _ := unionRanges(nil, s.Ranges)
 	limits, _ := unionRanges(nil, s.Limits)
 	if fw == nil {
-		spec := &ruleSpec{direction: s.Direction, allowed: s.Allowed, targetTags: s.TargetTags}
+		spec := &ruleSpec{direction: s.Direction, deny: s.Deny, protocols: s.Protocols, targetTags: s.TargetTags}
 		spec.sources, spec.dests = s.ends(ranges, limits)
 		body := c.firewallBody(s.Name, s.Network, spec, s.Priority, s.Description)
 		desc := spec.summary()
 		return platform.Step{Resource: res, Action: platform.Created, Desc: desc, Attrs: rangeAttrs(spec.sources, spec.dests),
-			Apply: apply(desc, func(ctx context.Context) error { return c.insertFirewall(ctx, body, s.Wait) })}, nil
+			Apply: apply(desc, func(ctx context.Context) error { return c.insertFirewall(ctx, body, s.Wait) })}, body, nil
 	}
-	if err := refuseEnsure(fw, s.Network, s.Direction); err != nil {
-		return platform.Step{}, err
+	if err := refuseEnsure(fw, s.Network, s.Direction, actionWord(s.Deny)); err != nil {
+		return platform.Step{}, nil, err
 	}
 	have, haveLimits := fw.SourceRanges, fw.DestinationRanges
 	if s.Direction == dirEgress {
@@ -261,7 +264,7 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 	}
 	sources, dests := s.ends(union, limited)
 	if err := oneFamily(sources, dests); err != nil {
-		return platform.Step{}, err
+		return platform.Step{}, nil, err
 	}
 	addSources, addDests := s.ends(added, addedLimits)
 	if len(addSources) > 0 {
@@ -274,13 +277,12 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 	// to every instance of the network: adding a tag would narrow it to the
 	// tagged instances, a removal in effect, so it is left as it is. A rule
 	// that targets service accounts cannot take tags as well.
-	everyInstance := len(fw.TargetTags) == 0 && len(fw.TargetServiceAccounts) == 0
 	if len(fw.TargetServiceAccounts) > 0 && len(s.TargetTags) > 0 {
-		return platform.Step{}, fmt.Errorf("firewall rule %s targets service accounts, not network tags: polyctl does not change its targets; fix it by hand, or pass another rule name", s.Name)
+		return platform.Step{}, nil, fmt.Errorf("firewall rule %s targets service accounts, not network tags: polyctl does not change its targets; fix it by hand, or pass another rule name", s.Name)
 	}
 	tags, addedTags := slices.Clone(fw.TargetTags), []string(nil)
 	for _, t := range s.TargetTags {
-		if !everyInstance && !slices.Contains(tags, t) {
+		if !everyInstance(fw) && !slices.Contains(tags, t) {
 			tags = append(tags, t)
 			addedTags = append(addedTags, t)
 		}
@@ -290,15 +292,18 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 		details = append(details, "+tag "+strings.Join(addedTags, ", +tag "))
 	}
 	var missing []*compute.FirewallAllowed
-	for _, a := range s.Allowed {
-		if !coversAllowed(fw.Allowed, a, s.AnyPort) {
-			missing = append(missing, a)
+	protocols := protocolsOf(fw)
+	for _, p := range s.Protocols {
+		if !coversAllowed(protocols, p, s.AnyPort) {
+			missing = append(missing, p)
 		}
 	}
-	allowed := fw.Allowed
 	if len(missing) > 0 {
-		allowed = mergeAllowed(fw.Allowed, missing)
-		patch.Allowed = allowed
+		if merged := mergeAllowed(protocols, missing); s.Deny {
+			patch.Denied = asDenied(merged)
+		} else {
+			patch.Allowed = merged
+		}
 		details = append(details, "+"+strings.ReplaceAll(allowedLabel(missing), " ", ", +"))
 	}
 	if s.SetPriority && fw.Priority != s.Priority {
@@ -312,12 +317,12 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 		details = append(details, "description")
 	}
 	if len(details) == 0 {
-		return platform.Step{Resource: res, Action: platform.Unchanged, Desc: (&ruleSpec{allowed: fw.Allowed, sources: fw.SourceRanges, dests: fw.DestinationRanges, targetTags: fw.TargetTags}).summary(),
-			Attrs: rangeAttrs(sources, dests)}, nil
+		return platform.Step{Resource: res, Action: platform.Unchanged, Desc: (&ruleSpec{deny: s.Deny, protocols: protocols, sources: fw.SourceRanges, dests: fw.DestinationRanges, targetTags: fw.TargetTags}).summary(),
+			Attrs: rangeAttrs(sources, dests)}, nil, nil
 	}
 	desc := strings.Join(details, "; ")
 	return platform.Step{Resource: res, Action: platform.Updated, Desc: desc, Attrs: rangeAttrs(sources, dests),
-		Apply: apply(desc, func(ctx context.Context) error { return c.patchFirewall(ctx, s.Name, patch, s.Wait) })}, nil
+		Apply: apply(desc, func(ctx context.Context) error { return c.patchFirewall(ctx, s.Name, patch, s.Wait) })}, mergedRule(fw, patch, nil), nil
 }
 
 // rangeAttrs carries the ranges of a rule in the report; nil without any.
@@ -395,11 +400,11 @@ func (c *client) EnsureLBFirewall(ctx context.Context, o LBFirewallOptions) (pla
 		TargetTags: []string{o.TargetTag}, Description: o.Description, Wait: o.Wait, Timeout: o.Timeout, SkipForbidden: o.SkipForbidden}
 	switch {
 	case len(o.Allowed) > 0:
-		spec.Allowed = o.Allowed
+		spec.Protocols = o.Allowed
 	case len(o.Ports) > 0:
-		spec.Allowed = []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: o.Ports}}
+		spec.Protocols = []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: o.Ports}}
 	default:
-		spec.Allowed = []*compute.FirewallAllowed{{IPProtocol: "tcp"}}
+		spec.Protocols = []*compute.FirewallAllowed{{IPProtocol: "tcp"}}
 		spec.AnyPort = true
 	}
 	subnets, err := c.subnetworksOf(ctx, o.Region, o.Network)
@@ -410,7 +415,8 @@ func (c *client) EnsureLBFirewall(ctx context.Context, o LBFirewallOptions) (pla
 		return platform.Step{}, err
 	}
 	spec.Ranges = buildLBFirewallSourceRanges(subnets)
-	return c.ensureFirewallStep(ctx, spec)
+	step, _, err := c.ensureFirewallStep(ctx, spec)
+	return step, err
 }
 
 // ------------------------------------------------------------ instance tag
@@ -490,8 +496,8 @@ func firewallEnsureCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "ensure [<name>]",
 		Short: "Create a firewall rule, or add to an existing one what it lacks",
 		Long: help(docFirewall,
-			`Make sure a VPC firewall rule allows what you ask for. Only what is
-missing is written, so the command can be run again and again.`,
+			`Make sure a VPC firewall rule allows (or denies) what you ask for. Only
+what is missing is written, so the command can be run again and again.`,
 			`What it changes:
   - A missing rule is created.
   - An existing rule gets the protocols, ranges and target tags it
@@ -508,7 +514,8 @@ missing is written, so the command can be run again and again.`,
   Without <name> and --preset, you choose a rule or name a new one, and
   what it lacks is asked for.`,
 			`In scripts:
-  <name>, --allow and a range are required, unless you pass --preset.`),
+  <name>, --allow or --deny, and a range are required, unless you pass
+  --preset. To write a deny rule, pass --yes too.`),
 		Example: `  # SSH from the internal network, to the instances tagged ssh-internal
   polyctl gcp compute firewall ensure allow-ssh-internal --allow tcp:22 \
     --source-range 10.0.0.0/8 --target-tag ssh-internal
@@ -544,9 +551,9 @@ missing is written, so the command can be run again and again.`,
 			default:
 				return app.UsageErrf("unknown --preset %q (the only preset is %s)", preset, lbHealthCheckPreset)
 			}
-			for _, f := range []string{"source-range", "destination-range", "direction", "priority"} {
+			for _, f := range []string{"deny", "source-range", "destination-range", "direction", "priority"} {
 				if fl.Changed(f) {
-					return app.UsageErrf("--%s does not apply to --preset %s: the preset computes the ranges, is an ingress rule and has priority 1000", f, lbHealthCheckPreset)
+					return app.UsageErrf("--%s does not apply to --preset %s: the preset computes the ranges, is an ingress allow rule and has priority 1000", f, lbHealthCheckPreset)
 				}
 			}
 			if zone != "" && instance == "" {
@@ -728,10 +735,9 @@ func firewallFound(name string) func(ctx context.Context, pc *client) (bool, err
 }
 
 // refuseEnsure reports what ensure does not do to the existing rule fw:
-// move it to another network or change its direction (an empty network
-// or direction is not checked), enable it, or turn a deny rule into an
-// allow rule.
-func refuseEnsure(fw *compute.Firewall, network, direction string) error {
+// move it to another network, change its direction or its action (allow or
+// deny), each checked unless empty, or enable it.
+func refuseEnsure(fw *compute.Firewall, network, direction, action string) error {
 	switch {
 	case network != "" && lastSegment(fw.Network) != network:
 		return fmt.Errorf("firewall rule %s exists on network %s, not %s: polyctl does not move a rule to another network; delete it, or pass another rule name", fw.Name, lastSegment(fw.Network), network)
@@ -739,8 +745,8 @@ func refuseEnsure(fw *compute.Firewall, network, direction string) error {
 		return fmt.Errorf("firewall rule %s is an %s rule, not %s: polyctl does not change the direction of a rule; fix or delete it by hand", fw.Name, fw.Direction, direction)
 	case fw.Disabled:
 		return fmt.Errorf("firewall rule %s is disabled: polyctl does not enable a rule somebody disabled; enable it by hand (or delete it) and run ensure again", fw.Name)
-	case len(fw.Denied) > 0:
-		return fmt.Errorf("firewall rule %s is a deny rule: polyctl does not turn it into an allow rule; delete it, or pass another rule name", fw.Name)
+	case action != "" && action != actionWord(isDeny(fw)):
+		return fmt.Errorf("firewall rule %s is %s rule: polyctl does not turn it into %s rule; delete it, or pass another rule name", fw.Name, aRule(isDeny(fw)), aRule(!isDeny(fw)))
 	}
 	return nil
 }
@@ -799,7 +805,11 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 					return err
 				}
 			}
-			if err := refuseEnsure(have, lastSegment(rf.network), dir); err != nil {
+			action := ""
+			if len(rf.allow)+len(rf.deny) > 0 {
+				action = actionWord(len(rf.deny) > 0)
+			}
+			if err := refuseEnsure(have, lastSegment(rf.network), dir, action); err != nil {
 				return err
 			}
 		}
@@ -825,11 +835,23 @@ func runFirewallEnsure(cmd *cobra.Command, rt *app.Runtime, rf *ruleFlags, name 
 	if spec.direction == dirEgress {
 		ranges, limits = limits, ranges
 	}
-	step, err := c.ensureFirewallStep(ctx, firewallEnsureSpec{Name: name, Network: network, Direction: spec.direction, Allowed: spec.allowed,
+	step, after, err := c.ensureFirewallStep(ctx, firewallEnsureSpec{Name: name, Network: network, Direction: spec.direction, Deny: spec.deny, Protocols: spec.protocols,
 		Ranges: ranges, Limits: limits, TargetTags: spec.targetTags, Priority: rf.priority, SetPriority: fl.Changed("priority"),
 		Description: rf.description, SetDescription: fl.Changed("description"), Wait: wait, Timeout: timeout})
 	if err != nil {
 		return err
+	}
+	if after != nil {
+		c.sayStanding(ctx, rt, after)
+		if !rt.DryRun() {
+			verb := "Create"
+			if step.Action == platform.Updated {
+				verb = "Change"
+			}
+			if err := confirmDeny(ctx, rt, after, verb); err != nil {
+				return err
+			}
+		}
 	}
 	var plan platform.Plan
 	plan.Add(step)

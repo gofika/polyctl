@@ -41,11 +41,11 @@ func TestOptionLabelsKeepTheirCells(t *testing.T) {
 		"firewall rule without ranges that is disabled": {
 			firewallOptionLabel(&compute.Firewall{Name: "allow-ssh", Network: "global/networks/default", Direction: "INGRESS", Priority: 1000,
 				Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"22"}}}, Disabled: true}, ""),
-			"allow-ssh  default  INGRESS  prio 1000  tcp:22  -  every instance  disabled"},
+			"allow-ssh  default  INGRESS  prio 1000  allow tcp:22  -  every instance  disabled"},
 		"firewall rule in a list of several projects": {
 			firewallOptionLabel(&compute.Firewall{Name: "allow-ssh", Network: "global/networks/default", Direction: "INGRESS", Priority: 1000,
 				Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{"22"}}}, SourceRanges: []string{"10.0.0.0/8"}, TargetTags: []string{"ssh"}, Disabled: true}, "p1"),
-			"allow-ssh  default  INGRESS  prio 1000  tcp:22  10.0.0.0/8  tags ssh  project p1  disabled"},
+			"allow-ssh  default  INGRESS  prio 1000  allow tcp:22  10.0.0.0/8  tags ssh  project p1  disabled"},
 		"certificate without domains or an expiry that is in use": {
 			certOptionLabel(&compute.SslCertificate{Name: "web-cert", Type: "MANAGED"}, []string{"web-https-proxy"}),
 			"web-cert  global  MANAGED  -  -  used by web-https-proxy"},

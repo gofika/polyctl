@@ -123,7 +123,7 @@ in each project: the rule with the lower number wins.`,
 			}
 			title, said := c.listTitle(cmd.Context(), counted, profile)
 			return rt.RenderTitled(title, rows, func() output.Grid {
-				g := output.Grid{Headers: []string{"NAME", headerProject, headerNetwork, "DIR", "PRI", "ALLOW", "SOURCES", "DESTINATIONS", "TARGET-TAGS"}, Empty: "no firewall rules",
+				g := output.Grid{Headers: []string{"NAME", headerProject, headerNetwork, "DIR", "PRI", "ACTION", "SOURCES", "DESTINATIONS", "TARGET-TAGS"}, Empty: "no firewall rules",
 					Context: []string{headerProject, headerNetwork}, Said: said, Optional: []string{"DESTINATIONS", "TARGET-TAGS"}}
 				for _, r := range list {
 					fw := r.fw
@@ -140,6 +140,17 @@ in each project: the rule with the lower number wins.`,
 	}
 	cmd.Flags().StringVar(&network, "network", "", "only the rules of this VPC network (exact name)")
 	return cmd
+}
+
+// ruleTargets are the instances a rule applies to, and the word for them.
+func ruleTargets(tags, accounts []string) (word, targets string) {
+	switch {
+	case len(tags) > 0:
+		return "target tags", strings.Join(tags, ", ")
+	case len(accounts) > 0:
+		return "target service accounts", strings.Join(accounts, ", ")
+	}
+	return "target tags", "(every instance of the network)"
 }
 
 func firewallGrid(v firewallView) output.Grid {
@@ -171,11 +182,11 @@ func firewallGrid(v firewallView) output.Grid {
 	if len(v.SourceTags) > 0 {
 		g.Rows = append(g.Rows, []string{"source tags", strings.Join(v.SourceTags, ", ")})
 	}
-	tags := strings.Join(v.TargetTags, ", ")
-	if tags == "" {
-		tags = "(every instance of the network)"
+	if len(v.SourceServiceAccounts) > 0 {
+		g.Rows = append(g.Rows, []string{"source service accounts", strings.Join(v.SourceServiceAccounts, ", ")})
 	}
-	g.Rows = append(g.Rows, []string{"target tags", tags}, []string{"disabled", strconv.FormatBool(v.Disabled)},
+	word, targets := ruleTargets(v.TargetTags, v.TargetServiceAccounts)
+	g.Rows = append(g.Rows, []string{word, targets}, []string{"disabled", strconv.FormatBool(v.Disabled)},
 		[]string{"description", v.Description}, []string{"created", v.CreationTimestamp})
 	return g
 }
@@ -185,8 +196,8 @@ func firewallGetCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "get <name>",
 		Short: "Show one VPC firewall rule",
 		Long: help(docFirewall,
-			`Show one VPC firewall rule: its network, direction, priority, allowed
-protocols, ranges and target tags.`,
+			`Show one VPC firewall rule: its network, direction, priority, allowed or
+denied protocols, ranges and target tags.`,
 			ruleArgHelp),
 		Example: `  polyctl gcp compute firewall get allow-ssh-internal
 
@@ -217,6 +228,7 @@ protocols, ranges and target tags.`,
 type ruleFlags struct {
 	network      string
 	allow        []string
+	deny         []string
 	sourceRanges []string
 	destRanges   []string
 	targetTags   []string
@@ -240,6 +252,8 @@ func (f *ruleFlags) register(cmd *cobra.Command, withNetworkDefault bool) {
 	fl.StringVar(&f.network, "network", "", network)
 	fl.StringArrayVar(&f.allow, "allow", nil, "what to allow, <protocol>[:<ports>], such as tcp:80,443 or icmp (repeatable)")
 	app.FlagValue(fl, "allow", "protocol[:ports]")
+	fl.StringArrayVar(&f.deny, "deny", nil, "what to deny instead, such as tcp:5432 or all (repeatable)")
+	app.FlagValue(fl, "deny", "protocol[:ports]")
 	fl.StringArrayVar(&f.sourceRanges, "source-range", nil, "CIDR the traffic comes from (repeatable; needed for ingress, optional for egress)")
 	app.FlagValue(fl, "source-range", "cidr")
 	fl.StringArrayVar(&f.destRanges, "destination-range", nil, "CIDR the traffic goes to (repeatable; needed for egress, optional for ingress)")
@@ -253,11 +267,26 @@ func (f *ruleFlags) register(cmd *cobra.Command, withNetworkDefault bool) {
 
 // ruleSpec is a validated rule of create and ensure.
 type ruleSpec struct {
-	direction  string
-	allowed    []*compute.FirewallAllowed
+	direction string
+	// protocols are what the rule allows, or denies with deny.
+	deny       bool
+	protocols  []*compute.FirewallAllowed
 	sources    []string
 	dests      []string
 	targetTags []string
+}
+
+// parseProtocols reads --allow or --deny; without either, the list is nil.
+func (f *ruleFlags) parseProtocols() (deny bool, list []*compute.FirewallAllowed, err error) {
+	if len(f.allow) > 0 && len(f.deny) > 0 {
+		return false, nil, app.UsageErrf("a rule allows or denies: pass --allow or --deny, and make two rules for both")
+	}
+	if len(f.deny) > 0 {
+		list, err = parseProtocols("deny", f.deny)
+		return true, list, err
+	}
+	list, err = parseProtocols("allow", f.allow)
+	return false, list, err
 }
 
 // checkDirection refuses --destination-range without --direction: next to
@@ -290,8 +319,8 @@ func oneFamily(sources, dests []string) error {
 // a rule without one to 0.0.0.0/0. The ranges of the other list limit the
 // addresses of the instances themselves that the rule applies to.
 func (f *ruleFlags) parseRule() (*ruleSpec, error) {
-	if len(f.allow) == 0 {
-		return nil, app.UsageErrf("--allow is required (e.g. --allow tcp:22)")
+	if len(f.allow) == 0 && len(f.deny) == 0 {
+		return nil, app.UsageErrf("--allow or --deny is required (e.g. --allow tcp:22)")
 	}
 	dir, err := parseDirection(f.direction)
 	if err != nil {
@@ -301,7 +330,7 @@ func (f *ruleFlags) parseRule() (*ruleSpec, error) {
 		return nil, err
 	}
 	s := &ruleSpec{direction: dir}
-	if s.allowed, err = parseAllow(f.allow); err != nil {
+	if s.deny, s.protocols, err = f.parseProtocols(); err != nil {
 		return nil, err
 	}
 	if s.sources, err = parseCIDRs("source-range", f.sourceRanges); err != nil {
@@ -339,7 +368,10 @@ func ruleDesc(network string, s *ruleSpec) string {
 
 // summary is what the rule matches: its protocols, ranges and targets.
 func (s *ruleSpec) summary() string {
-	parts := []string{allowedLabel(s.allowed)}
+	parts := []string{allowedLabel(s.protocols)}
+	if s.deny {
+		parts[0] = "deny " + parts[0]
+	}
 	if len(s.sources) > 0 {
 		parts = append(parts, rangesLabel("from", "source range", s.sources))
 	}
@@ -365,9 +397,15 @@ func rangesLabel(preposition, word string, ranges []string) string {
 
 // firewallBody is the rule a create sends.
 func (c *client) firewallBody(name, network string, s *ruleSpec, priority int64, description string) *compute.Firewall {
-	return &compute.Firewall{Name: name, Network: c.networkPath(network), Direction: s.direction, Priority: priority,
-		Description: description, Allowed: s.allowed, SourceRanges: s.sources, DestinationRanges: s.dests, TargetTags: s.targetTags,
+	fw := &compute.Firewall{Name: name, Network: c.networkPath(network), Direction: s.direction, Priority: priority,
+		Description: description, SourceRanges: s.sources, DestinationRanges: s.dests, TargetTags: s.targetTags,
 		ForceSendFields: []string{"Priority"}}
+	if s.deny {
+		fw.Denied = asDenied(s.protocols)
+	} else {
+		fw.Allowed = s.protocols
+	}
+	return fw
 }
 
 func firewallCreateCmd(rt *app.Runtime) *cobra.Command {
@@ -377,19 +415,16 @@ func firewallCreateCmd(rt *app.Runtime) *cobra.Command {
 		Use:   "create <name>",
 		Short: "Create a VPC firewall rule",
 		Long: help(docFirewall,
-			`Create a VPC firewall rule in the project --project names, else in the
-only enabled project (several: a list on a terminal, exit code 5 in
-scripts).`,
-			`A name that is taken is refused: "firewall ensure" adds to an existing
-rule, "firewall update" changes it.`,
+			`Create a VPC firewall rule. A name that is taken is refused: "firewall
+ensure" adds to an existing rule, "firewall update" changes it.`,
 			ruleHelp,
-			`0.0.0.0/0 means everyone. The network is --network, else
-defaults.gcp.network, else "default".`,
+			`0.0.0.0/0 means everyone. The project is --project, else the only enabled
+one; the network is --network, else defaults.gcp.network, else "default".`,
 			`On a terminal:
-  A missing name, --allow or range is asked for.`,
+  A missing name, --allow, --deny or range is asked for.`,
 			`In scripts:
-  The name, --allow and a range are required (exit code 2 without
-  them).`),
+  The name, --allow or --deny, and a range are required. A deny rule
+  also needs --yes.`),
 		Example: `  # SSH from the internal network, to the instances tagged ssh-internal
   polyctl gcp compute firewall create allow-ssh-internal --allow tcp:22 \
     --source-range 10.0.0.0/8 --target-tag ssh-internal
@@ -398,9 +433,12 @@ defaults.gcp.network, else "default".`,
   polyctl gcp compute firewall create allow-web --allow tcp:80,443 \
     --source-range 0.0.0.0/0 --dry-run
 
-  # one server may connect to one database
+  # one server may connect to one database, no other instance may
   polyctl gcp compute firewall create app-to-db --direction egress \
-    --allow tcp:5432 --source-range 10.0.0.5 --destination-range 10.0.0.9`,
+    --allow tcp:5432 --source-range 10.0.0.5 --destination-range 10.0.0.9 \
+    --priority 900
+  polyctl gcp compute firewall create no-db --direction egress \
+    --deny tcp:5432 --destination-range 10.0.0.9`,
 		Args: app.ArgsOrInteractive(rt, 1, nil),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -418,6 +456,11 @@ defaults.gcp.network, else "default".`,
 				// Refused before anything is read.
 				if _, err := rf.parseRule(); err != nil {
 					return err
+				}
+				if len(rf.deny) > 0 && !rt.DryRun() {
+					if err := rt.CanConfirm("create deny rule " + name); err != nil {
+						return err
+					}
 				}
 			}
 			c, profile, err := openGCP(ctx, rt)
@@ -455,12 +498,17 @@ defaults.gcp.network, else "default".`,
 			}
 			change := platform.Change{Resource: "firewall/" + name, Action: platform.Created, Detail: ruleDesc(network, spec),
 				Attrs: rangeAttrs(spec.sources, spec.dests)}
+			body := c.firewallBody(name, network, spec, rf.priority, rf.description)
+			c.sayStanding(ctx, rt, body)
 			if done, err := rt.WouldWrite(c.at(""), change); done || err != nil {
+				return err
+			}
+			if err := confirmDeny(ctx, rt, body, "Create"); err != nil {
 				return err
 			}
 			wctx, cancel, conv := deadline(ctx, timeout, change.Resource, "created")
 			defer cancel()
-			if err := c.insertFirewall(wctx, c.firewallBody(name, network, spec, rf.priority, rf.description), wait); err != nil {
+			if err := c.insertFirewall(wctx, body, wait); err != nil {
 				return conv(err)
 			}
 			if !wait {
@@ -486,21 +534,21 @@ func firewallUpdateCmd(rt *app.Runtime) *cobra.Command {
 			`Change fields of a VPC firewall rule. What you do not name stays as it
 is.`,
 			`What it changes:
-  - --allow, --source-range, --destination-range and --target-tag
-    replace the whole list of the rule.
-  - "" clears a list that only limits the rule: --target-tag "" makes it
-    apply to every instance of the network, --source-range "" of an
-    egress rule to every address its instances send from.
+  - --allow (--deny of a deny rule), --source-range,
+    --destination-range and --target-tag replace the whole list.
+  - "" clears a list that only limits the rule: --target-tag "" is every
+    instance of the network, --source-range "" of an egress rule every
+    address its instances send from.
   - --add-source-range adds ranges to the ones the rule has.
   - --description and --priority set that field.`,
-			`The network and the direction of a rule cannot be changed: delete the
-rule and create it again.`,
+			`The network, the direction and allow or deny cannot be changed: delete
+the rule and create it again.`,
 			ruleArgHelp,
 			`On a terminal:
   Without one of these flags, you choose what to change and enter the
   new value.`,
 			`In scripts:
-  One of these flags is required (exit code 2 without one).`),
+  One of these flags is required, and --yes for a deny rule.`),
 		Example: `  # also allow port 2222
   polyctl gcp compute firewall update allow-ssh-internal --allow tcp:22,2222
 
@@ -521,11 +569,11 @@ rule and create it again.`,
 				}
 			}
 			changed := false
-			for _, f := range []string{"allow", "source-range", "add-source-range", "destination-range", "target-tag", "description", "priority"} {
+			for _, f := range []string{"allow", "deny", "source-range", "add-source-range", "destination-range", "target-tag", "description", "priority"} {
 				changed = changed || fl.Changed(f)
 			}
 			if !changed && !rt.Interactive() {
-				return app.UsageErrf("nothing to update: pass --allow, --source-range, --add-source-range, --destination-range, --target-tag, --description or --priority")
+				return app.UsageErrf("nothing to update: pass --allow, --deny, --source-range, --add-source-range, --destination-range, --target-tag, --description or --priority")
 			}
 			// asked is the field the interactive flow asked for when no field
 			// flag was given.
@@ -534,11 +582,9 @@ rule and create it again.`,
 			if fl.Changed("source-range") && fl.Changed("add-source-range") {
 				return app.UsageErrf("--source-range replaces the source ranges and --add-source-range adds to them: pass one of them")
 			}
-			var allowed []*compute.FirewallAllowed
-			if fl.Changed("allow") {
-				if allowed, err = parseAllow(rf.allow); err != nil {
-					return err
-				}
+			deny, protocols, err := rf.parseProtocols()
+			if err != nil {
+				return err
 			}
 			sources, clearSources, err := parseRangeList("source-range", rf.sourceRanges)
 			if err != nil {
@@ -589,16 +635,16 @@ rule and create it again.`,
 					name, strings.ToLower(fw.Direction), farWord(fw.Direction))
 			case len(adds) > 0 && fw.Direction == dirEgress && len(fw.SourceRanges) == 0:
 				return app.UsageErrf("firewall rule %s applies to every address its instances send from, so there is no list to add to: --source-range limits it to the ranges you name", name)
-			case len(fw.Denied) > 0 && allowed != nil:
-				return fmt.Errorf("firewall rule %s is a deny rule: polyctl manages the allowed protocols of allow rules only", name)
+			case protocols != nil && deny != isDeny(fw):
+				return fmt.Errorf("firewall rule %s is %s rule, and Compute Engine cannot change what a rule does: delete it and create it again", name, aRule(isDeny(fw)))
 			}
 			if !changed {
 				if asked, err = askFirewallUpdate(ctx, rt, c, fw, &rf, &addSources); err != nil {
 					return err
 				}
 				switch asked {
-				case "allow":
-					allowed, err = parseAllow(rf.allow)
+				case "allow", "deny":
+					_, protocols, err = rf.parseProtocols()
 				case "add-source-range":
 					adds, err = parseCIDRs("add-source-range", addSources)
 				case "source-range":
@@ -614,9 +660,13 @@ rule and create it again.`,
 			}
 			patch := &compute.Firewall{}
 			var details, cleared []string
-			if allowed != nil && allowedKey(allowed) != allowedKey(fw.Allowed) {
-				patch.Allowed = allowed
-				details = append(details, fmt.Sprintf("allow %s -> %s", allowedLabel(fw.Allowed), allowedLabel(allowed)))
+			if have := protocolsOf(fw); protocols != nil && allowedKey(protocols) != allowedKey(have) {
+				if isDeny(fw) {
+					patch.Denied = asDenied(protocols)
+				} else {
+					patch.Allowed = protocols
+				}
+				details = append(details, fmt.Sprintf("%s %s -> %s", actionWord(isDeny(fw)), allowedLabel(have), allowedLabel(protocols)))
 			}
 			// ranges sets one list of ranges; emptied, the rule applies to
 			// every address of its instances.
@@ -678,8 +728,18 @@ rule and create it again.`,
 					rt.Infof("warning: without %s ranges rule %s applies to every address of its instances", strings.TrimSuffix(flag, "-range"), name)
 				}
 			}
+			// A new description changes nothing of what the rule does.
+			acts := !slices.Equal(details, []string{"description"})
+			if acts {
+				c.sayStanding(ctx, rt, after)
+			}
 			if done, err := rt.WouldWrite(target, change); done || err != nil {
 				return err
+			}
+			if acts {
+				if err := confirmDeny(ctx, rt, after, "Change"); err != nil {
+					return err
+				}
 			}
 			wctx, cancel, conv := deadline(ctx, timeout, res, "updated")
 			defer cancel()
@@ -713,6 +773,14 @@ rule and create it again.`,
 	app.FlagValue(cmd.Flags(), "add-source-range", "cidr")
 	app.AddWaitFlags(cmd, &wf, true, app.DefaultWaitTimeout)
 	return cmd
+}
+
+// aRule is "a deny" or "an allow", for a message.
+func aRule(deny bool) string {
+	if deny {
+		return "a deny"
+	}
+	return "an allow"
 }
 
 // everyAddress stands for an empty list of ranges that limits a rule.
@@ -754,6 +822,9 @@ func mergedRule(fw, patch *compute.Firewall, cleared []string) *compute.Firewall
 	}
 	if patch.Allowed != nil {
 		out.Allowed = patch.Allowed
+	}
+	if patch.Denied != nil {
+		out.Denied = patch.Denied
 	}
 	if patch.SourceRanges != nil {
 		out.SourceRanges = patch.SourceRanges
@@ -817,16 +888,13 @@ create it again.`,
 			if err != nil {
 				return c.placed(err)
 			}
-			tags := strings.Join(fw.TargetTags, ",")
-			if tags == "" {
-				tags = "(every instance of the network)"
-			}
+			_, targets := ruleTargets(fw.TargetTags, fw.TargetServiceAccounts)
 			rt.Infof("firewall rule %s%s", name, rt.Via(c.at("")))
 			rt.Infof("  network       %s", lastSegment(fw.Network))
 			rt.Infof("  direction     %s, priority %d", fw.Direction, fw.Priority)
 			rt.Infof("  rule          %s", ruleLabel(fw))
 			rt.Infof("  ranges        %s", ruleRanges(fw))
-			rt.Infof("  target tags   %s", tags)
+			rt.Infof("  targets       %s", targets)
 			change := platform.Change{Resource: "firewall/" + name, Action: platform.Deleted, Detail: "network " + lastSegment(fw.Network)}
 			if done, err := rt.WouldWrite(c.at(""), change); done || err != nil {
 				return err

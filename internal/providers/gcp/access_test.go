@@ -350,6 +350,25 @@ func TestInstanceCreateLoginPortDenyRules(t *testing.T) {
 	}
 }
 
+// A rule with destination ranges is of the instances whose internal address
+// they hold; a new instance has none yet.
+func TestAccessRuleReaches(t *testing.T) {
+	to := func(ranges ...string) *compute.Firewall { return &compute.Firewall{DestinationRanges: ranges} }
+	web := &gceAccess{inst: &compute.Instance{NetworkInterfaces: []*compute.NetworkInterface{{NetworkIP: "10.0.0.5"}}}}
+	for _, tc := range []struct {
+		a    *gceAccess
+		fw   *compute.Firewall
+		want bool
+	}{
+		{web, to(), true}, {web, to("10.0.0.9/32", "10.0.0.0/29"), true}, {web, to("10.0.0.9/32"), false},
+		{&gceAccess{}, to(), true}, {&gceAccess{}, to("10.0.0.0/8"), false},
+	} {
+		if got := tc.a.reaches(tc.fw); got != tc.want {
+			t.Errorf("reaches(%v) = %v", tc.fw.DestinationRanges, got)
+		}
+	}
+}
+
 // A bastion rule another run inserted between this run's read and its
 // insert: this machine's entry is added to it.
 func TestInstanceAccessInsertRace(t *testing.T) {

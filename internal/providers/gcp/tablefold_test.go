@@ -76,7 +76,7 @@ func TestListsFoldWhatRowsShare(t *testing.T) {
 	if err := h.run("compute", "firewall", "list"); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Fields(strings.SplitN(h.stdout.String(), "\n", 2)[0]); !reflect.DeepEqual(got, []string{"NAME", "DIR", "PRI", "ALLOW", "SOURCES"}) {
+	if got := strings.Fields(strings.SplitN(h.stdout.String(), "\n", 2)[0]); !reflect.DeepEqual(got, []string{"NAME", "DIR", "PRI", "ACTION", "SOURCES"}) {
 		t.Errorf("firewall list headers = %v\n%s", got, h.stdout.String())
 	}
 	if got, want := h.stderr.String(), "2 firewall rules via gcp/lab, project proj, network default\n"; got != want {

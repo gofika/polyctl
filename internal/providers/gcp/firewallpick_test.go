@@ -21,7 +21,7 @@ func TestFirewallPickRule(t *testing.T) {
 	if err := h.run("compute", "firewall", "get"); err != nil || !strings.Contains(h.stdout.String(), `"allow-ssh"`) {
 		t.Fatalf("get = %v\n%s", err, h.stdout.String())
 	}
-	if l := prompttest.Labels(p.Find("Firewall rule").Options); l != "allow-ssh  default  INGRESS  prio 1000  tcp:22  10.0.0.0/8  tags ssh" {
+	if l := prompttest.Labels(p.Find("Firewall rule").Options); l != "allow-ssh  default  INGRESS  prio 1000  allow tcp:22  10.0.0.0/8  tags ssh" {
 		t.Errorf("label %q", l)
 	}
 
@@ -46,7 +46,8 @@ func TestFirewallCreateAsks(t *testing.T) {
 	h, _ := interactiveGCP(t, nil)
 	h.gce.addFirewall(&compute.Firewall{Name: "taken", Network: "default", SourceRanges: []string{"10.0.0.0/8"},
 		Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp"}}})
-	p := h.answer("taken", "allow-ssh", []string{"tcp:22", otherValue}, "udp:x", "udp:53", []string{"10.128.0.0/20", iapRange})
+	subnet := h.gce.subnets["proj/us-central1"][0].IpCidrRange
+	p := h.answer("taken", "allow-ssh", "allow ingress", []string{"tcp:22", otherValue}, "udp:x", "udp:53", []string{subnet, iapRange})
 	if err := h.run("compute", "firewall", "create"); err != nil {
 		t.Fatalf("create: %v\n%s", err, h.stderr.String())
 	}
@@ -145,8 +146,8 @@ func TestFirewallEnsureRefusesBeforeAsking(t *testing.T) {
 	}
 }
 
-// update without a field flag asks what to change (current values shown;
-// no protocols for a deny rule), then its new value; leaving the question
+// update without a field flag asks what to change (current values shown),
+// then its new value; leaving the question
 // changes nothing; the non-interactive flow still needs a field flag.
 func TestFirewallUpdateAsksWhatToChange(t *testing.T) {
 	h, _ := interactiveGCP(t, nil)
@@ -203,12 +204,12 @@ func TestFirewallUpdateAsksWhatToChange(t *testing.T) {
 		t.Errorf("dry run = %v, description %q", err, h.gce.firewall("allow-ssh").Description)
 	}
 
-	// A deny rule is not offered its protocols.
+	// The protocols of a deny rule are the denied ones.
 	h.gce.addFirewall(&compute.Firewall{Name: "deny-all", Network: "default", SourceRanges: []string{"0.0.0.0/0"}, Priority: 1000,
 		Denied: []*compute.FirewallDenied{{IPProtocol: "all"}}})
 	p = h.answer(prompttest.Abort{})
 	_ = h.run("compute", "firewall", "update", "deny-all")
-	if l := prompttest.Labels(p.Find("What to change on rule deny-all").Options); strings.Contains(l, "Allowed protocols") {
+	if l := prompttest.Labels(p.Find("What to change on rule deny-all").Options); strings.Contains(l, "Allowed protocols") || !strings.Contains(l, "Denied protocols and ports  now all") {
 		t.Errorf("deny rule options:\n%s", l)
 	}
 
