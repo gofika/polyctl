@@ -412,7 +412,7 @@ func TestPlatformTreeShapes(t *testing.T) {
 		"gcp compute snapshot-schedule attach", "gcp compute snapshot-schedule detach",
 		"gcp compute network list", "gcp compute network get", "gcp compute subnet list",
 		"gcp compute firewall list", "gcp compute firewall get", "gcp compute firewall create", "gcp compute firewall update",
-		"gcp compute firewall delete", "gcp compute firewall ensure",
+		"gcp compute firewall delete", "gcp compute firewall ensure", "gcp compute firewall check",
 		"gcp compute ssl-certificate list", "gcp compute ssl-certificate create", "gcp compute ssl-certificate update",
 		"gcp compute ssl-certificate delete", "gcp compute load-balancer cert set",
 		"gcp compute load-balancer ensure", "gcp compute load-balancer list", "gcp compute load-balancer get", "gcp compute load-balancer delete",

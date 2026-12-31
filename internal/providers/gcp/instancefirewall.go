@@ -334,18 +334,6 @@ const (
 	matchYes
 )
 
-// matchesAddr says whether the rule matches traffic whose other end is a.
-func (r *effectiveRule) matchesAddr(a netip.Addr) ruleMatch {
-	in := slices.ContainsFunc(r.ranges, func(p netip.Prefix) bool { return p.Contains(a) })
-	switch {
-	case in && len(r.unchecked) == 0 && r.opaque == "":
-		return matchYes
-	case in || len(r.peers) > 0:
-		return matchMaybe
-	}
-	return matchNo
-}
-
 // ruleRef names a rule in a note.
 func ruleRef(r *effectiveRule) string {
 	what := fmt.Sprintf("(priority %d, %s)", r.Priority, r.Action)
@@ -613,7 +601,7 @@ func readInstanceFirewalls(ctx context.Context, l *locatedInstance, dir string, 
 		if nic == nil {
 			continue
 		}
-		n, err := readNICFirewalls(ctx, l, nic, i, dir, q)
+		n, err := readNICFirewalls(ctx, l, nic, i, dir, q, ownEndOf(l.inst, nic))
 		if err != nil {
 			return out, err
 		}
@@ -630,7 +618,9 @@ func nicName(nic *compute.NetworkInterface, i int) string {
 	return fmt.Sprintf("nic%d", i)
 }
 
-func readNICFirewalls(ctx context.Context, l *locatedInstance, nic *compute.NetworkInterface, i int, dir string, q *portQuery) (*nicFirewalls, error) {
+// readNICFirewalls reads the rules of one network interface; own is the end
+// of the traffic that it is.
+func readNICFirewalls(ctx context.Context, l *locatedInstance, nic *compute.NetworkInterface, i int, dir string, q *portQuery, own ownEnd) (*nicFirewalls, error) {
 	n := &nicFirewalls{Name: nicName(nic, i), Network: lastSegment(nic.Network), InternalIP: nic.NetworkIP, PoliciesRead: true,
 		Rules: []effectiveRule{}, Disabled: []effectiveRule{},
 		v4: nic.StackType != "IPV6_ONLY", v6: strings.Contains(nic.StackType, "IPV6") || nic.Ipv6Address != "" || len(nic.Ipv6AccessConfigs) > 0}
@@ -666,7 +656,6 @@ func readNICFirewalls(ctx context.Context, l *locatedInstance, nic *compute.Netw
 	}
 	// Without --port every rule of the interface is listed, also one whose
 	// ranges do not hold its address.
-	own := ownEndOf(l.inst, nic)
 	keep := func(r *effectiveRule) bool {
 		holds := r.settle(own)
 		return q == nil || holds && r.matchesPort(*q)
@@ -837,7 +826,7 @@ func evaluate(stages []fwStage, a netip.Addr) fwOutcome {
 	for _, st := range stages {
 	rules:
 		for _, r := range st.rules {
-			switch r.matchesAddr(a) {
+			switch r.matches(farEnd{addr: a}) {
 			case matchNo:
 				continue
 			case matchMaybe:
@@ -930,17 +919,31 @@ func verdictOf(n *nicFirewalls, dir string, q portQuery) *firewallVerdict {
 		v.Notes = append(v.Notes, maybeNote(r))
 	}
 	for _, r := range inspect {
-		v.Notes = append(v.Notes, fmt.Sprintf("%s sends the traffic to layer 7 inspection by security profile group %s, which allows or denies it",
-			ruleRef(r), orNone(lastSegment(r.SecurityProfileGroup))))
+		v.Notes = append(v.Notes, inspectNote(r))
 	}
 	if dir == dirEgress && q.proto == "tcp" && q.port == 25 {
-		v.Notes = append(v.Notes, "Google Cloud blocks egress to TCP port 25 of external IP addresses, whatever the rules allow")
+		v.Notes = append(v.Notes, smtpNote)
 	}
 	return v
 }
 
+// smtpNote is the block Google Cloud lifts for a project by itself, once it
+// sees a low risk of spam; only the console shows whether it did.
+const smtpNote = "Google Cloud blocks egress to TCP port 25 of external IP addresses, whatever the rules allow, unless it lifted the block for the project (a banner on the console's VPC networks page says so)"
+
+// inspectNote says that a rule leaves the decision to layer 7 inspection.
+func inspectNote(r *effectiveRule) string {
+	return fmt.Sprintf("%s sends the traffic to layer 7 inspection by security profile group %s, which allows or denies it",
+		ruleRef(r), orNone(lastSegment(r.SecurityProfileGroup)))
+}
+
 // maybeNote says what of a rule polyctl left out of the verdict.
 func maybeNote(r *effectiveRule) string {
+	return ruleDoubt(r) + ": the verdict counts it as not matching"
+}
+
+// ruleDoubt says what of a rule polyctl cannot evaluate.
+func ruleDoubt(r *effectiveRule) string {
 	var parts []string
 	if r.opaque != "" {
 		parts = append(parts, r.opaque)
@@ -951,7 +954,7 @@ func maybeNote(r *effectiveRule) string {
 	if len(r.unchecked) > 0 {
 		parts = append(parts, "matches only when "+strings.Join(r.unchecked, " and ")+", which polyctl does not check")
 	}
-	return ruleRef(r) + " " + strings.Join(parts, "; ") + ": the verdict counts it as not matching"
+	return ruleRef(r) + " " + strings.Join(parts, "; ")
 }
 
 // ------------------------------------------------------------ output

@@ -214,6 +214,12 @@ func inventoryInstanceHits(ctx context.Context, rt *app.Runtime, accounts []conf
 // fails with exit code 5. The instance is then read live: the inventory may
 // be stale.
 func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, allowIP bool) (*locatedInstance, error) {
+	return resolveInstanceBy(ctx, rt, ref, zone, allowIP, "--zone <zone>")
+}
+
+// resolveInstanceBy is resolveInstance for a command whose flag for the
+// zone of the instance is zoneFlag ("": it has none).
+func resolveInstanceBy(ctx context.Context, rt *app.Runtime, ref, zone string, allowIP bool, zoneFlag string) (*locatedInstance, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return nil, app.UsageErrf("the instance name, id or IP is empty")
@@ -317,13 +323,18 @@ func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, all
 		}
 		return nil, fmt.Errorf("%w: %s %q in the selected GCP accounts", platform.ErrNotFound, what, ref)
 	case len(hits) > 1:
-		h, err := chooseHit(rt, what, ref, hits)
+		h, err := chooseHit(rt, what, ref, hits, zoneFlag)
 		if err != nil {
 			return nil, err
 		}
 		hits = []instanceHit{h}
 	}
-	h := hits[0]
+	return openHit(ctx, rt, hits[0])
+}
+
+// openHit reads an instance that was looked up live, with the client of its
+// account.
+func openHit(ctx context.Context, rt *app.Runtime, h instanceHit) (*locatedInstance, error) {
 	c, err := openScope(ctx, rt, scope{profile: h.profile, project: h.inst.Project})
 	if err != nil {
 		return nil, err
@@ -404,8 +415,8 @@ func liveInstanceHits(ctx context.Context, rt *app.Runtime, accounts []config.Ac
 // interactive flow asks which one, with a pick that shows the project and
 // the zone of each; the non-interactive flow fails with exit code 5,
 // listing the candidates and the flags that choose one (--profile,
-// --project, --zone, whichever differ among them) or the instance id.
-func chooseHit(rt *app.Runtime, what, ref string, hits []instanceHit) (instanceHit, error) {
+// --project, zoneFlag, whichever differ among them) or the instance id.
+func chooseHit(rt *app.Runtime, what, ref string, hits []instanceHit, zoneFlag string) (instanceHit, error) {
 	sort.Slice(hits, func(i, j int) bool {
 		if hits[i].profile != hits[j].profile {
 			return hits[i].profile < hits[j].profile
@@ -417,7 +428,7 @@ func chooseHit(rt *app.Runtime, what, ref string, hits []instanceHit) (instanceH
 	for _, h := range hits {
 		cands = append(cands, cand{profile: h.profile, project: h.inst.Project, where: h.inst.Zone, id: h.inst.ID, detail: h.inst.Status})
 	}
-	amb := ambiguous(what, ref, cands, "--zone <zone>", "the instance id")
+	amb := ambiguous(what, ref, cands, zoneFlag, "the instance id")
 	return app.OneOf(rt, amb, hits, func(h instanceHit) string { return instanceOptionLabel(h.inst, h.profile) })
 }
 

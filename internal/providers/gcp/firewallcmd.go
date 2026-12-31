@@ -28,11 +28,14 @@ instances of a network, and where they may connect to.`,
 			`Start here:
   polyctl gcp compute firewall list           list the rules
   polyctl gcp compute firewall get <name>     show one rule
-  polyctl gcp compute firewall ensure <name>  create a rule, or add to it`,
+  polyctl gcp compute firewall ensure <name>  create a rule, or add to it
+  polyctl gcp compute firewall check <source> <destination>
+                                              is a connection allowed`,
 			`A rule belongs to one project and one network. The rules are read from
 Google Cloud every time.`),
 	}
-	cmd.AddCommand(firewallListCmd(rt), firewallGetCmd(rt), firewallCreateCmd(rt), firewallUpdateCmd(rt), firewallDeleteCmd(rt), firewallEnsureCmd(rt))
+	cmd.AddCommand(firewallListCmd(rt), firewallGetCmd(rt), firewallCreateCmd(rt), firewallUpdateCmd(rt), firewallDeleteCmd(rt), firewallEnsureCmd(rt),
+		firewallCheckCmd(rt))
 	return cmd
 }
 

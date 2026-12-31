@@ -55,7 +55,12 @@ func stoppedInstance(in Instance) bool { return stopped(in.Status) || in.Status 
 // instance"); arg is the input for messages ("<name|id>"). required turns
 // an empty list into a usage error naming arg instead of "nothing to do".
 func pickInstanceRef(ctx context.Context, rt *app.Runtime, arg, zone, what string, required bool, keep func(Instance) bool) (string, error) {
-	return rt.PickResource(ctx, app.ResourcePick{Platform: platform.GCP, Kind: platform.ResInstance,
+	return rt.PickResource(ctx, instancePick(rt, arg, zone, what, required, keep))
+}
+
+// instancePick is the question of pickInstanceRef.
+func instancePick(rt *app.Runtime, arg, zone, what string, required bool, keep func(Instance) bool) app.ResourcePick {
+	return app.ResourcePick{Platform: platform.GCP, Kind: platform.ResInstance,
 		Title: "Instance", Arg: arg, What: what, Required: required,
 		Filter: func(r inventory.Resource) bool {
 			var in Instance
@@ -74,7 +79,7 @@ func pickInstanceRef(ctx context.Context, rt *app.Runtime, arg, zone, what strin
 			var in Instance
 			_ = r.Decode(&in)
 			return instanceOptionLabel(in, r.Profile)
-		}})
+		}}
 }
 
 // instanceArg fills in a missing <name|id> of an instance command in the
