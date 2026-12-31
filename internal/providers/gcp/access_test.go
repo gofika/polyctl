@@ -63,7 +63,7 @@ func TestInstanceCreateOpensTheLoginPort(t *testing.T) {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
 	got := accessRows(h.report())
-	want := "firewall-rule/polyctl-bastion-ssh created login port tcp:22 of polyctl instances\n" +
+	want := "firewall-rule/polyctl-bastion-ssh created login port tcp:22 of polyctl instances, priority 1000\n" +
 		"firewall-rule/polyctl-bastion-ssh/rule created tcp:22 from 203.0.113.7/32 (" + me + ")\n" +
 		"instance/web-1 created e2-small, boot 10GB pd-balanced, tags http-server,polyctl-bastion-ssh, ip-forward false"
 	if got != want {
@@ -254,7 +254,7 @@ func TestInstanceAccessCommand(t *testing.T) {
 	if err := h.run("compute", "instance", "access", "web-1"); err != nil {
 		t.Fatalf("%v\n%s", err, h.stderr.String())
 	}
-	want := "firewall-rule/polyctl-bastion-ssh created login port tcp:22 of polyctl instances\n" +
+	want := "firewall-rule/polyctl-bastion-ssh created login port tcp:22 of polyctl instances, priority 1000\n" +
 		"firewall-rule/polyctl-bastion-ssh/rule created tcp:22 from 203.0.113.7/32 (" + me + ")\n" +
 		"instance/web-1 updated polyctl-bastion-ssh attached"
 	if got := accessRows(h.report()); got != want {

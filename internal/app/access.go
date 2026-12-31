@@ -105,6 +105,14 @@ type AccessDenier interface {
 	DeniedBy(port int, source, by string) string
 }
 
+// AccessDetailer is implemented by a backend whose bastion group has more to
+// check than its entries (the priority of a GCP firewall rule): what the
+// report row of the group adds to its detail, and its attrs. FindGroup runs
+// first.
+type AccessDetailer interface {
+	GroupDetail() (detail string, attrs map[string]string)
+}
+
 // AccessRequest is one instance whose login port is opened.
 type AccessRequest struct {
 	Backend AccessBackend
@@ -198,10 +206,18 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 	entryDesc := func(e platform.AccessEntry) string { return port + " from " + e.String() }
 	group := AccessGroup{Name: ap.Name}
 	createdID := ""
+	var more string
+	var attrs map[string]string
+	if d, ok := b.(AccessDetailer); ok {
+		more, attrs = d.GroupDetail()
+	}
 	if g == nil {
 		want := src.Entries()
-		steps = append(steps, platform.Step{Resource: ap.Resource, Action: platform.Created,
-			Desc: fmt.Sprintf("login port %s of polyctl instances", port),
+		desc := fmt.Sprintf("login port %s of polyctl instances", port)
+		if more != "" {
+			desc += ", " + more
+		}
+		steps = append(steps, platform.Step{Resource: ap.Resource, Action: platform.Created, Desc: desc, Attrs: attrs,
 			Apply: func(ctx context.Context) (platform.Change, error) {
 				id, err := b.CreateGroup(ctx, ap.Name, role.Port, want)
 				createdID = id
@@ -212,7 +228,7 @@ func AccessSteps(ctx context.Context, req AccessRequest) ([]platform.Step, Acces
 		}
 	} else {
 		group = *g
-		steps = append(steps, platform.Step{Resource: ap.Resource, Action: platform.Unchanged, ID: g.ID})
+		steps = append(steps, platform.Step{Resource: ap.Resource, Action: platform.Unchanged, ID: g.ID, Desc: more, Attrs: attrs})
 		d := platform.DiffAccess(g.Entries, src)
 		var rows []platform.Step
 		for _, e := range d.Add {

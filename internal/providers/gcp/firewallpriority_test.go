@@ -90,3 +90,26 @@ func TestFirewallPriorityOutputs(t *testing.T) {
 		}
 	}
 }
+
+// The rule that opens the login port says its priority too, the one it has
+// when it is there already.
+func TestAccessRulePriority(t *testing.T) {
+	h, _ := accessHarness(t, app.Flags{}, nil)
+	h.gce.addInstance("proj", "us-central1-a", "web-1", "10.0.0.5", "203.0.113.10")
+	open := func() platform.Change {
+		t.Helper()
+		if err := h.run("compute", "instance", "access", "web-1"); err != nil {
+			t.Fatalf("%v\n%s", err, h.stderr.String())
+		}
+		return h.report().Changes[0]
+	}
+	if c := open(); c.Action != platform.Created || c.Attrs["priority"] != "1000" || h.gce.firewall("polyctl-bastion-ssh").Priority != 1000 {
+		t.Errorf("created: %+v", c)
+	}
+	fw := h.gce.firewall("polyctl-bastion-ssh")
+	fw.Priority = 500
+	h.gce.addFirewall(fw)
+	if c := open(); c.Action != platform.Unchanged || c.Detail != "priority 500" || c.Attrs["priority"] != "500" {
+		t.Errorf("unchanged: %+v", c)
+	}
+}

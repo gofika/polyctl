@@ -68,6 +68,7 @@ type gceAccess struct {
 var (
 	_ app.AccessBackend      = (*gceAccess)(nil)
 	_ app.AccessSourceFilter = (*gceAccess)(nil)
+	_ app.AccessDetailer     = (*gceAccess)(nil)
 	_ app.AccessDenier       = (*gceAccess)(nil)
 )
 
@@ -183,10 +184,7 @@ func (a *gceAccess) DeniedBy(port int, source, by string) string {
 	if by == "" {
 		by = a.role.Name()
 	}
-	prio, ok := a.priorities[by]
-	if !ok {
-		prio = defaultFirewallPriority
-	}
+	prio := a.priorityOf(by)
 	for _, fw := range a.denies {
 		if fw.Priority > prio {
 			continue
@@ -198,6 +196,21 @@ func (a *gceAccess) DeniedBy(port int, source, by string) string {
 		}
 	}
 	return ""
+}
+
+// priorityOf is the priority of an allow rule of priorities; a rule that is
+// not there yet gets the default one.
+func (a *gceAccess) priorityOf(name string) int64 {
+	if p, ok := a.priorities[name]; ok {
+		return p
+	}
+	return defaultFirewallPriority
+}
+
+// GroupDetail reports the priority of the bastion rule.
+func (a *gceAccess) GroupDetail() (string, map[string]string) {
+	p := a.priorityOf(a.role.Name())
+	return priorityLabel(p), ruleAttrs(p, nil, nil)
 }
 
 func (a *gceAccess) FindGroup(ctx context.Context, name string, port int) (*app.AccessGroup, error) {
@@ -276,7 +289,7 @@ func (a *gceAccess) CreateGroup(ctx context.Context, name string, port int, entr
 		Name:         a.ruleName,
 		Network:      a.c.networkPath(a.network),
 		Direction:    dirIngress,
-		Priority:     defaultFirewallPriority,
+		Priority:     a.priorityOf(name),
 		Allowed:      []*compute.FirewallAllowed{{IPProtocol: "tcp", Ports: []string{strconv.Itoa(port)}}},
 		SourceRanges: sourcesOf(entries),
 		TargetTags:   []string{name},
