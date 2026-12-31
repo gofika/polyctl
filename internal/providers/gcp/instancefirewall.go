@@ -338,6 +338,8 @@ const (
 func ruleRef(r *effectiveRule) string {
 	what := fmt.Sprintf("(priority %d, %s)", r.Priority, r.Action)
 	switch {
+	case r.Stage == stageImplied:
+		return "the implied rule " + what
 	case r.Stage == stageVPC:
 		return fmt.Sprintf("VPC firewall rule %s %s", r.Name, what)
 	case r.Name != "":

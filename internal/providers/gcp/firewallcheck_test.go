@@ -156,9 +156,10 @@ func TestFirewallCheckUnknown(t *testing.T) {
 	expect("allowed; egress app-prod allowed app-to-db", "", prod...)
 	policy(&compute.FirewallPolicyRule{Priority: 1, Action: "deny", RuleName: "names", Match: &compute.FirewallPolicyRuleMatcher{DestFqdns: []string{"db.example.com"}}})
 	expect("unknown; egress app-prod unknown ?", "also matches fqdn db.example.com", prod...)
-	// The same rule with the action the others lead to changes nothing.
+	// The same rule with the action the others lead to: the verdict is known,
+	// which rule decides is not.
 	policy(&compute.FirewallPolicyRule{Priority: 1, Action: "allow", RuleName: "names", Match: &compute.FirewallPolicyRuleMatcher{DestFqdns: []string{"db.example.com"}}})
-	expect("allowed; egress app-prod allowed app-to-db", "", prod...)
+	expect("allowed; egress app-prod allowed ?", "where it does not, VPC firewall rule app-to-db (priority 900, allow) decides, and the verdict is the same", prod...)
 	policy(&compute.FirewallPolicyRule{Priority: 1, Action: "apply_security_profile_group", RuleName: "ips", SecurityProfileGroup: "groups/ips",
 		Match: &compute.FirewallPolicyRuleMatcher{DestIpRanges: []string{"0.0.0.0/0"}}})
 	expect("unknown; egress app-prod unknown ?", "layer 7 inspection", prod...)

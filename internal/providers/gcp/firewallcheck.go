@@ -49,8 +49,9 @@ var metadataServers = []string{"169.254.169.254", "fd20:ce::254"}
 // checkedRule is a rule that matches the connection, or may.
 type checkedRule struct {
 	effectiveRule `yaml:",inline"`
-	// Result is decides, goes_on (a goto_next rule), may_match (polyctl
-	// cannot tell) or not_reached (a rule before it decided).
+	// Result is decides (after a may_match rule: where that one does not
+	// match), goes_on (a goto_next rule), may_match (polyctl cannot tell) or
+	// not_reached (a rule before it decided).
 	Result string `json:"result" yaml:"result"`
 }
 
@@ -61,8 +62,9 @@ type checkStep struct {
 	Interface string `json:"interface" yaml:"interface"`
 	Network   string `json:"network" yaml:"network"`
 	Verdict   string `json:"verdict" yaml:"verdict"`
-	// DecidedBy is the rule that decides; without it the verdict is
-	// unknown.
+	// DecidedBy is the rule that decides. It is missing when polyctl cannot
+	// tell: the verdict is unknown, or a rule that may match comes first and
+	// leads to the same verdict.
 	DecidedBy *effectiveRule `json:"decided_by,omitempty" yaml:"decided_by,omitempty"`
 	// Rules are the rules that match, in the order of the evaluation.
 	Rules []checkedRule `json:"rules" yaml:"rules"`
@@ -459,15 +461,22 @@ func (o *firewallCheck) evaluateAt(ctx context.Context, e *checkEnd, dir string,
 		o.note("%s: %s by the rules that were read", at, s.Verdict)
 		s.Verdict = verdictUnknown
 	}
+	certain := s.Verdict != verdictUnknown
 	for _, r := range s.Rules {
-		if r.Result == ruleMayMatch && len(actions) > 1 {
-			o.note("%s: %s", ruleDoubt(&r.effectiveRule), "whether it matches here is not known")
+		if r.Result != ruleMayMatch {
+			continue
 		}
+		doubt := "whether it matches here is not known"
+		if len(actions) == 1 && decided != nil {
+			doubt += "; where it does not, " + ruleRef(decided) + " decides, and the verdict is the same"
+		}
+		certain = false
+		o.note("%s: %s", ruleDoubt(&r.effectiveRule), doubt)
 	}
 	if decided != nil && decided.Action == actionInspect {
 		o.note("%s", inspectNote(decided))
 	}
-	if s.Verdict != verdictUnknown {
+	if certain {
 		s.DecidedBy = decided
 	}
 	o.Steps = append(o.Steps, s)
@@ -609,6 +618,8 @@ func checkConnection(ctx context.Context, src, dst *checkEnd, q portQuery) (fire
 func decidedText(s checkStep) string {
 	r := s.DecidedBy
 	switch {
+	case r == nil && s.Verdict != verdictUnknown:
+		return s.Verdict + ", by one of the rules below: see the note"
 	case r == nil:
 		return s.Verdict
 	case r.Stage == stageImplied && s.Direction == strings.ToLower(dirEgress):
