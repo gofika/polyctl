@@ -243,7 +243,8 @@ func TestInstanceFirewallPartial(t *testing.T) {
 	appProd(h)
 	addRules(h,
 		&compute.Firewall{Name: "from-clients", Priority: 900, Denied: []*compute.FirewallDenied{{IPProtocol: "tcp"}}, SourceTags: []string{"socks-client"}},
-		&compute.Firewall{Name: "to-internal", Priority: 950, Allowed: tcpAllowed("10800"), SourceRanges: []string{"192.0.2.0/24"}, DestinationRanges: []string{"10.128.0.0/20"}})
+		&compute.Firewall{Name: "to-internal", Priority: 950, Allowed: tcpAllowed("10800"), SourceRanges: []string{"192.0.2.0/24"}, DestinationRanges: []string{"10.0.0.128/25", "10.0.0.8/32"}})
+	h.gce.instance("us-central1-a", "app-prod").NetworkInterfaces[0].AliasIpRanges = []*compute.AliasIpRange{{IpCidrRange: "10.0.0.144/28"}}
 	geo := &compute.FirewallPolicyRule{Priority: 5, Action: "deny", Direction: dirIngress, RuleName: "no-geo",
 		Match: &compute.FirewallPolicyRuleMatcher{SrcRegionCodes: []string{"KP"}, Layer4Configs: []*compute.FirewallPolicyRuleMatcherLayer4Config{{IpProtocol: "all"}}}}
 	h.gce.policies = map[string][]*compute.InstancesGetEffectiveFirewallsResponseEffectiveFirewallPolicy{"proj/app-prod": {
@@ -255,7 +256,7 @@ func TestInstanceFirewallPartial(t *testing.T) {
 	}
 	for i, want := range []string{"rule no-geo of hierarchical policy org-fw (priority 5, deny) also matches region KP",
 		"VPC firewall rule from-clients (priority 900, deny) also matches tag socks-client",
-		"VPC firewall rule to-internal (priority 950, allow) matches only when destination 10.128.0.0/20"} {
+		"VPC firewall rule to-internal (priority 950, allow) matches only when destination 10.0.0.128/25 or 10.0.0.8/32"} {
 		if !strings.HasPrefix(v.Notes[i], want) {
 			t.Fatalf("note %d = %q, want %q...", i, v.Notes[i], want)
 		}
@@ -263,8 +264,50 @@ func TestInstanceFirewallPartial(t *testing.T) {
 	if r := n.Rules[slices.Index(ruleList(n.Rules), "vpc_firewall/from-clients")]; !slices.Equal(r.Sources, []string{"tag socks-client"}) {
 		t.Fatalf("from-clients = %+v", r)
 	}
-	if r := n.Rules[slices.Index(ruleList(n.Rules), "vpc_firewall/to-internal")]; !slices.Equal(r.Conditions, []string{"destination 10.128.0.0/20"}) {
+	if r := n.Rules[slices.Index(ruleList(n.Rules), "vpc_firewall/to-internal")]; !slices.Equal(r.Conditions, []string{"destination 10.0.0.128/25 or 10.0.0.8/32"}) {
 		t.Fatalf("to-internal = %+v", r)
+	}
+}
+
+// The ranges a rule names for the instance's own end are compared with its
+// internal address: the source ranges of an egress rule, the destination
+// ranges of an ingress rule.
+func TestInstanceFirewallOwnEnd(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	h.gce.addInstance("proj", "us-central1-a", "app-1", "10.0.0.5", "")
+	h.gce.addInstance("proj", "us-central1-a", "app-2", "10.0.0.6", "")
+	db := []string{"10.0.0.9/32"}
+	addRules(h,
+		&compute.Firewall{Name: "app-to-db", Direction: dirEgress, Priority: 900, Allowed: tcpAllowed("5432"), SourceRanges: []string{"10.0.0.5/32", "10.0.0.7/32"}, DestinationRanges: db},
+		&compute.Firewall{Name: "no-db", Direction: dirEgress, Priority: 1000, Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"5432"}}}, DestinationRanges: db})
+	for _, tc := range []struct {
+		name   string
+		rules  []string
+		denied []string
+	}{
+		{"app-1", []string{"vpc_firewall/app-to-db", "vpc_firewall/no-db", "implied/implied-allow-egress"}, []string{}},
+		{"app-2", []string{"vpc_firewall/no-db", "implied/implied-allow-egress"}, db},
+	} {
+		if err := h.run("compute", "instance", "firewall", tc.name, "--port", "tcp:5432", "--direction", "egress"); err != nil {
+			t.Fatal(err)
+		}
+		var out instanceFirewalls
+		h.jsonOut(&out)
+		n := out.Interfaces[0]
+		if v := n.Verdict; !slices.Equal(ruleList(n.Rules), tc.rules) || !slices.Equal(v.Denied, tc.denied) || v.Partial || len(v.Notes) != 0 {
+			t.Errorf("%s: rules %v, verdict %+v", tc.name, ruleList(n.Rules), v)
+		}
+	}
+	// Without --port the rule of the other instance is listed, with its
+	// condition.
+	if err := h.run("compute", "instance", "firewall", "app-2", "--direction", "egress"); err != nil || !strings.Contains(h.stdout.String(), "source 10.0.0.5/32 or 10.0.0.7/32") {
+		t.Errorf("every rule = %v\n%s", err, h.stdout.String())
+	}
+	// Traffic app-2 forwards may come from an address the rule names.
+	h.gce.instance("us-central1-a", "app-2").CanIpForward = true
+	if err := h.run("compute", "instance", "firewall", "app-2", "--port", "tcp:5432", "--direction", "egress"); err != nil ||
+		!strings.Contains(h.stdout.String(), "matches only when source 10.0.0.5/32 or 10.0.0.7/32, which polyctl does not check") {
+		t.Errorf("forwarding = %v\n%s", err, h.stdout.String())
 	}
 }
 

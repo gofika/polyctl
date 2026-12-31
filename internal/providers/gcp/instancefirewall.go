@@ -185,9 +185,11 @@ type effectiveRule struct {
 	// threat intelligence <list>, address group <g>, secure tag <t>.
 	Sources      []string `json:"sources,omitempty" yaml:"sources,omitempty"`
 	Destinations []string `json:"destinations,omitempty" yaml:"destinations,omitempty"`
-	// Conditions narrow the rule further ("destination 10.0.0.0/8" for
-	// an ingress rule, "source network type INTERNET"), all of which must
-	// hold; polyctl does not check them.
+	// Conditions narrow the rule further, all of which must hold: the
+	// ranges the rule names for the instance's own end ("destination
+	// 10.0.0.0/8 or 10.0.0.5/32" for an ingress rule), which polyctl
+	// compares with the internal address of the interface, and others such
+	// as "source network type INTERNET", which it does not check.
 	Conditions []string `json:"conditions,omitempty" yaml:"conditions,omitempty"`
 	// Target says why the rule applies to the instance: all instances,
 	// tag <t>, service account <e>, secure tag <t> or network <n>.
@@ -200,6 +202,12 @@ type effectiveRule struct {
 	far    []string
 	ranges []netip.Prefix
 	peers  []string
+	// near are the ranges of the instance's own end (none: every address),
+	// nearText their condition.
+	near     []netip.Prefix
+	nearText string
+	// unchecked are the conditions polyctl cannot tell the answer of.
+	unchecked []string
 	// opaque says why polyctl cannot evaluate the rule at all.
 	opaque string
 }
@@ -229,8 +237,67 @@ func (r *effectiveRule) addConditions(kind string, values ...string) {
 	for _, v := range values {
 		if v != "" && v != "UNSPECIFIED" {
 			r.Conditions = append(r.Conditions, kind+" "+v)
+			r.unchecked = append(r.unchecked, kind+" "+v)
 		}
 	}
+}
+
+// setNear reads the ranges of the instance's own end: the word "source" of
+// an egress rule, "destination" of an ingress rule.
+func (r *effectiveRule) setNear(word string, list []string) {
+	if len(list) == 0 {
+		return
+	}
+	r.near = endOf(list, nil, nil).ranges
+	r.nearText = word + " " + strings.Join(list, " or ")
+	r.Conditions = append(r.Conditions, r.nearText)
+}
+
+// ownEnd is the end of the traffic that a network interface is.
+type ownEnd struct {
+	// addrs are its internal addresses, which the firewall evaluates.
+	addrs []netip.Addr
+	// aliases are its alias IP ranges, and forwards says that it may send
+	// and receive for other addresses.
+	aliases  []netip.Prefix
+	forwards bool
+}
+
+func ownEndOf(in *compute.Instance, nic *compute.NetworkInterface) ownEnd {
+	o := ownEnd{forwards: in.CanIpForward}
+	own := []string{nic.NetworkIP, nic.Ipv6Address}
+	for _, ac := range nic.Ipv6AccessConfigs {
+		if ac != nil {
+			own = append(own, ac.ExternalIpv6)
+		}
+	}
+	for _, s := range own {
+		if a, err := netip.ParseAddr(s); err == nil {
+			o.addrs = append(o.addrs, a)
+		}
+	}
+	for _, al := range nic.AliasIpRanges {
+		if al != nil {
+			o.aliases = append(o.aliases, endOf([]string{al.IpCidrRange}, nil, nil).ranges...)
+		}
+	}
+	return o
+}
+
+// settle compares the ranges the rule names for the instance's own end with
+// that end, and reports whether the rule can match its traffic. What only
+// an alias range or forwarded traffic could match is left unchecked.
+func (r *effectiveRule) settle(o ownEnd) bool {
+	if r.nearText == "" || slices.ContainsFunc(o.addrs, func(a netip.Addr) bool {
+		return slices.ContainsFunc(r.near, func(p netip.Prefix) bool { return p.Contains(a) })
+	}) {
+		return true
+	}
+	if len(o.addrs) > 0 && !o.forwards && !slices.ContainsFunc(o.aliases, func(al netip.Prefix) bool { return slices.ContainsFunc(r.near, al.Overlaps) }) {
+		return false
+	}
+	r.unchecked = append(r.unchecked, r.nearText)
+	return true
 }
 
 // finish fills what -o json prints from what the rule matches. A rule
@@ -271,7 +338,7 @@ const (
 func (r *effectiveRule) matchesAddr(a netip.Addr) ruleMatch {
 	in := slices.ContainsFunc(r.ranges, func(p netip.Prefix) bool { return p.Contains(a) })
 	switch {
-	case in && len(r.Conditions) == 0 && r.opaque == "":
+	case in && len(r.unchecked) == 0 && r.opaque == "":
 		return matchYes
 	case in || len(r.peers) > 0:
 		return matchMaybe
@@ -313,12 +380,12 @@ func vpcRule(fw *compute.Firewall, target string) *effectiveRule {
 	}
 	if fw.Direction == dirEgress {
 		r.setRanges(fw.DestinationRanges)
-		r.addConditions("source", fw.SourceRanges...)
+		r.setNear("source", fw.SourceRanges)
 	} else {
 		r.setRanges(fw.SourceRanges)
 		r.addPeers("tag", fw.SourceTags)
 		r.addPeers("service account", fw.SourceServiceAccounts)
-		r.addConditions("destination", fw.DestinationRanges...)
+		r.setNear("destination", fw.DestinationRanges)
 	}
 	r.finish(fw.Direction == dirEgress)
 	return r
@@ -364,7 +431,7 @@ func policyRule(stage, policy string, pr *compute.FirewallPolicyRule, sas []stri
 		r.addPeers("region", m.DestRegionCodes)
 		r.addPeers("threat intelligence", m.DestThreatIntelligences)
 		r.addPeers("address group", m.DestAddressGroups)
-		r.addConditions("source", m.SrcIpRanges...)
+		r.setNear("source", m.SrcIpRanges)
 		r.addConditions("destination network type", m.DestNetworkType)
 		r.addConditions("destination network context", m.DestNetworkContext)
 	} else {
@@ -378,7 +445,7 @@ func policyRule(stage, policy string, pr *compute.FirewallPolicyRule, sas []stri
 				r.peers = append(r.peers, "secure tag "+t.Name)
 			}
 		}
-		r.addConditions("destination", m.DestIpRanges...)
+		r.setNear("destination", m.DestIpRanges)
 		r.addConditions("source network type", m.SrcNetworkType)
 		r.addConditions("source network context", m.SrcNetworkContext)
 		r.addConditions("source network", m.SrcNetworks...)
@@ -597,7 +664,13 @@ func readNICFirewalls(ctx context.Context, l *locatedInstance, nic *compute.Netw
 			sas = append(sas, s.Email)
 		}
 	}
-	keep := func(r *effectiveRule) bool { return q == nil || r.matchesPort(*q) }
+	// Without --port every rule of the interface is listed, also one whose
+	// ranges do not hold its address.
+	own := ownEndOf(l.inst, nic)
+	keep := func(r *effectiveRule) bool {
+		holds := r.settle(own)
+		return q == nil || holds && r.matchesPort(*q)
+	}
 
 	vpc := fwStage{kind: stageVPC}
 	target := &gceAccess{tags: tags, serviceAccounts: sas}
@@ -875,8 +948,8 @@ func maybeNote(r *effectiveRule) string {
 	if len(r.peers) > 0 {
 		parts = append(parts, "also matches "+strings.Join(r.peers, ", ")+", which polyctl cannot turn into addresses")
 	}
-	if len(r.Conditions) > 0 {
-		parts = append(parts, "matches only when "+strings.Join(r.Conditions, " and ")+", which polyctl does not check")
+	if len(r.unchecked) > 0 {
+		parts = append(parts, "matches only when "+strings.Join(r.unchecked, " and ")+", which polyctl does not check")
 	}
 	return ruleRef(r) + " " + strings.Join(parts, "; ") + ": the verdict counts it as not matching"
 }
@@ -1030,10 +1103,10 @@ func computeFirewallCmd(rt *app.Runtime) *cobra.Command {
 instance, in the order Google Cloud evaluates them: hierarchical and system
 firewall policies, the VPC firewall rules and the network firewall
 policies (in the order the network sets), and the implied rules last.`,
-			`--port keeps the rules that match one protocol and port and works out
-the verdict: the source addresses (--direction egress: destinations) the
-traffic is allowed from and denied from, as ranges. Disabled rules are
-listed apart and play no part in it.`,
+			`--port keeps the rules that match one protocol and port, and the internal
+address of the instance, and works out the verdict: the source addresses
+(--direction egress: destinations) the traffic is allowed from and denied
+from, as ranges. Disabled rules are listed apart and play no part in it.`,
 			`A rule that matches by network tag, service account, FQDN, region and the
 like is counted as not matching, and the verdict, partial, names it. Without
 compute.instances.getEffectiveFirewalls, only the VPC firewall rules are
