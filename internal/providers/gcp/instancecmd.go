@@ -110,7 +110,7 @@ type instanceHit struct {
 }
 
 // inventoryInstanceHits returns the cached instances (any status) that
-// ref names: by id, else by name, or with byIP by internal or external IP.
+// ref names: by id, else by name, or with byIP by an address it has.
 // When none does (and always with --refresh), the instance sets of the
 // accounts are synced once and the lookup repeated. A sync that fails is returned
 // as syncErr: the instance may be in that account.
@@ -143,7 +143,7 @@ func inventoryInstanceHits(ctx context.Context, rt *app.Runtime, accounts []conf
 				h := instanceHit{profile: a.Profile, inst: in, cached: true}
 				switch {
 				case byIP:
-					if in.InternalIP == ref || in.ExternalIP == ref {
+					if in.hasIP(ref) {
 						other = append(other, h)
 					}
 				case in.ID == ref:
@@ -201,7 +201,7 @@ func inventoryInstanceHits(ctx context.Context, rt *app.Runtime, accounts []conf
 // resolveInstance finds the instance ref names without the user naming the
 // account: the inventory of every selected GCP account is searched by id
 // and by name (with allowIP, an IP address is looked up among the
-// instances' internal and external IPs), in every status. --zone keeps
+// instances' addresses), in every status. --zone keeps
 // only the matches in that zone (a name is unique only within a zone, so
 // a match elsewhere is another machine), and finds an instance of that
 // zone the inventory does not know yet; with no match in the zone it is
@@ -214,12 +214,32 @@ func inventoryInstanceHits(ctx context.Context, rt *app.Runtime, accounts []conf
 // fails with exit code 5. The instance is then read live: the inventory may
 // be stale.
 func resolveInstance(ctx context.Context, rt *app.Runtime, ref, zone string, allowIP bool) (*locatedInstance, error) {
-	return resolveInstanceBy(ctx, rt, ref, zone, allowIP, "--zone <zone>")
+	if ref = strings.TrimSpace(ref); !allowIP || net.ParseIP(ref) == nil {
+		return resolveInstanceBy(ctx, rt, ref, zone, false, "--zone <zone>")
+	}
+	return holderOf(ref, func() (*locatedInstance, error) {
+		return resolveInstanceBy(ctx, rt, ref, zone, true, "--zone <zone>")
+	})
+}
+
+// holderOf is the instance find finds for the address ip, once the instance
+// read live still has it. The inventory may know the address of an instance
+// that gave it up since: that row is current after the read, so find then
+// finds another instance, or syncs.
+func holderOf(ip string, find func() (*locatedInstance, error)) (*locatedInstance, error) {
+	for range 5 {
+		l, err := find()
+		if err != nil || l == nil || l.c.instanceOf(l.inst).hasIP(ip) {
+			return l, err
+		}
+	}
+	return nil, fmt.Errorf("the local inventory names instances for %s that no longer have it: run `polyctl sync --platform gcp` and try again", ip)
 }
 
 // resolveInstanceBy is resolveInstance for a command whose flag for the
-// zone of the instance is zoneFlag ("": it has none).
-func resolveInstanceBy(ctx context.Context, rt *app.Runtime, ref, zone string, allowIP bool, zoneFlag string) (*locatedInstance, error) {
+// zone of the instance is zoneFlag ("": it has none). byIP says that ref is
+// an address, which the instance found may no longer have (holderOf).
+func resolveInstanceBy(ctx context.Context, rt *app.Runtime, ref, zone string, byIP bool, zoneFlag string) (*locatedInstance, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return nil, app.UsageErrf("the instance name, id or IP is empty")
@@ -231,7 +251,6 @@ func resolveInstanceBy(ctx context.Context, rt *app.Runtime, ref, zone string, a
 	if err != nil {
 		return nil, err
 	}
-	byIP := allowIP && net.ParseIP(ref) != nil
 	hits, syncErr, err := inventoryInstanceHits(ctx, rt, accounts, ref, byIP)
 	if err != nil {
 		return nil, err
@@ -390,7 +409,7 @@ func liveInstanceHits(ctx context.Context, rt *app.Runtime, accounts []config.Ac
 			h := instanceHit{profile: a.Profile, inst: in}
 			switch {
 			case byIP:
-				if in.InternalIP == ref || in.ExternalIP == ref {
+				if in.hasIP(ref) {
 					other = append(other, h)
 				}
 			case in.ID == ref:

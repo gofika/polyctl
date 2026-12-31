@@ -1421,3 +1421,34 @@ func TestInstanceBodyScheduling(t *testing.T) {
 		}
 	}
 }
+
+// An address names the instance that has it now, on any interface or as an
+// alias, not the one the inventory knows it of.
+func TestInstanceByAddress(t *testing.T) {
+	h := newGCPHarness(t, app.Flags{}, nil)
+	prod := h.gce.addInstance("proj", "us-central1-a", "app-prod", "10.0.0.5", "203.0.113.5")
+	dev := h.gce.addInstance("proj", "us-central1-a", "app-dev", "10.0.0.6", "203.0.113.6")
+	dev.NetworkInterfaces[0].AliasIpRanges = []*compute.AliasIpRange{{IpCidrRange: "10.0.0.64/28"}}
+	dev.NetworkInterfaces = append(dev.NetworkInterfaces, &compute.NetworkInterface{Name: "nic1", Network: apiBase + "projects/proj/global/networks/other", NetworkIP: "10.0.0.100"})
+	reboot := func(ip string) string {
+		t.Helper()
+		if err := h.run("--yes", "compute", "instance", "reboot", ip); err != nil {
+			t.Fatalf("reboot %s: %v\n%s", ip, err, h.stderr.String())
+		}
+		return h.report().Changes[0].Resource
+	}
+	for ip, want := range map[string]string{"10.0.0.5": "instance/app-prod", "10.0.0.70": "instance/app-dev", "10.0.0.100": "instance/app-dev"} {
+		if got := reboot(ip); got != want {
+			t.Errorf("%s = %s, want %s", ip, got, want)
+		}
+	}
+	prod.NetworkInterfaces[0].AccessConfigs[0].NatIP = "203.0.113.7"
+	dev.NetworkInterfaces[0].AccessConfigs[0].NatIP = "203.0.113.5"
+	if got := reboot("203.0.113.5"); got != "instance/app-dev" {
+		t.Errorf("an address that moved on = %s", got)
+	}
+	dev.NetworkInterfaces[0].AccessConfigs[0].NatIP = ""
+	if err := h.run("--yes", "compute", "instance", "reboot", "203.0.113.5"); exitClass(err) != "notfound" {
+		t.Errorf("an address nobody has = %v", err)
+	}
+}

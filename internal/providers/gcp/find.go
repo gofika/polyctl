@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -74,6 +76,28 @@ func netIfaceFrom(ni *compute.NetworkInterface) NetIface {
 		}
 	}
 	return out
+}
+
+// hasIP reports whether ip is an address of the instance: an internal or
+// external one of any of its interfaces, or one of an alias IP range.
+func (in Instance) hasIP(ip string) bool {
+	if in.InternalIP == ip || in.ExternalIP == ip {
+		return true
+	}
+	return slices.ContainsFunc(in.Interfaces, func(n NetIface) bool {
+		return holdsIP(n.InternalIPs, ip) || holdsIP(n.AliasRanges, ip) || holdsIP(n.ExternalIPs, ip)
+	})
+}
+
+// hasExternalIP is hasIP for the external addresses alone.
+func (in Instance) hasExternalIP(ip string) bool {
+	return in.ExternalIP == ip || slices.ContainsFunc(in.Interfaces, func(n NetIface) bool { return holdsIP(n.ExternalIPs, ip) })
+}
+
+// holdsIP reports whether ip is one of the addresses and ranges of list.
+func holdsIP(list []string, ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	return err == nil && slices.ContainsFunc(endOf(list, nil, nil).ranges, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // ipv6Prefix renders an external IPv6 address with its prefix length (the
