@@ -246,18 +246,18 @@ func askProtocols(rt *app.Runtime, title string, deny bool, have []string) ([]st
 }
 
 // askAction asks what a new rule does and in which direction, one question
-// for both, and fills in rf.direction. --direction, or a range given
+// for both, and fills in rf.direction. --direction, or a source range given
 // without it (which is of an ingress rule), leaves the action alone to ask.
 func askAction(rt *app.Runtime, rf *ruleFlags) (deny bool, err error) {
 	var opts []prompt.Option
+	fixed := rf.directionSet || rf.flags.Changed("direction") || len(rf.sourceRanges) > 0
 	for _, o := range []struct{ value, label, what string }{
 		{"allow ingress", "Allow incoming traffic", "from source ranges to the instances"},
 		{"allow egress", "Allow outgoing traffic", "from the instances to destination ranges"},
 		{"deny ingress", "Deny incoming traffic", "from source ranges to the instances"},
 		{"deny egress", "Deny outgoing traffic", "from the instances to destination ranges"},
 	} {
-		fixed := rf.directionSet || len(rf.sourceRanges) > 0
-		if !fixed || strings.HasSuffix(o.value, " "+strings.ToLower(rf.direction)) {
+		if !fixed || strings.HasSuffix(o.value, " "+rf.direction) {
 			opts = append(opts, prompt.Option{Label: prompt.Cells(o.label, o.what), Value: o.value})
 		}
 	}
@@ -375,6 +375,7 @@ func askRule(ctx context.Context, rt *app.Runtime, c *client, rf *ruleFlags, net
 	if err != nil {
 		return err
 	}
+	rf.direction = strings.ToLower(dir)
 	deny := len(rf.deny) > 0
 	if have == nil {
 		if err := rf.checkDirection(); err != nil {

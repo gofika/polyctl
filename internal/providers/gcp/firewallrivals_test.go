@@ -134,6 +134,14 @@ func TestFirewallDenyConfirms(t *testing.T) {
 	if v := prompttest.Values(p.Asked[0].Options); v != "allow ingress deny ingress" {
 		t.Errorf("actions offered: %s", v)
 	}
+	// So does --direction, however it is written.
+	for dir, want := range map[string]string{"egress": "allow egress deny egress", "Egress ": "allow egress deny egress", "": "allow ingress deny ingress"} {
+		p = h.answer(prompttest.Abort{})
+		_ = h.run("compute", "firewall", "create", "x-1", "--direction", dir, "--destination-range", "10.0.0.9")
+		if v := prompttest.Values(p.Asked[0].Options); v != want {
+			t.Errorf("--direction %q: actions offered: %s", dir, v)
+		}
+	}
 }
 
 // ruleStanding: which rules meet, and which leave another without effect.
