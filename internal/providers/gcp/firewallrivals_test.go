@@ -220,10 +220,16 @@ func TestRuleStanding(t *testing.T) {
 				rule("c", 1000, false, "tcp:1-5431", "", "10.0.0.9/32")}, "no allow rule of the network comes before it"},
 		{"a tag and another tag", rule("d", 1000, true, "tcp:5432", "", "10.0.0.9/32", "db"),
 			[]*compute.Firewall{rule("a", 900, false, "tcp", "", "10.0.0.0/8", "web"), rule("b", 900, false, "tcp", "", "10.0.0.0/8", "web", "db")},
-			"comes first: b (priority 900)"},
+			"still let through by an allow rule that comes first: b (priority 900)\n" +
+				"still let through at an instance that is also a target of an allow rule that comes first: a (priority 900)"},
+		{"other tags alone", rule("d", 1000, true, "tcp:5432", "", "10.0.0.9/32", "db"),
+			[]*compute.Firewall{rule("a", 900, false, "tcp", "", "10.0.0.0/8", "web"), rule("b", 1000, false, "tcp", "", "10.0.0.0/8", "app")},
+			"still let through at an instance that is also a target of an allow rule that comes first: a (priority 900)\n" +
+				"at an instance that is also a target of these, it wins over what they allow: b (priority 1000)"},
+		{"a tag and a service account", sa, []*compute.Firewall{rule("a", 90, false, "tcp", "", "10.0.0.0/8", "web")}, "also a target of an allow rule that comes first: a"},
 	} {
 		got := strings.Join(ruleStanding(tc.fw, tc.all), "\n")
-		if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+		if tc.want == "" && got != "" || !strings.Contains(got, tc.want) || strings.Contains(got, "no allow rule") && strings.Contains(got, "comes first") {
 			t.Errorf("%s: %q, want %q", tc.what, got, tc.want)
 		}
 	}

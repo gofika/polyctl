@@ -131,15 +131,19 @@ func everyInstance(fw *compute.Firewall) bool {
 }
 
 // overlaps reports whether some traffic may match both rules, which are of
-// one network and direction.
+// one network and direction, at an instance both apply to.
 func overlaps(a, b *compute.Firewall) bool {
+	return sharesPort(protocolsOf(a), protocolsOf(b)) && sourceEnd(a).meets(sourceEnd(b)) && destinationEnd(a).meets(destinationEnd(b))
+}
+
+// sharesTarget reports whether the two rules have a target in common.
+// Without one, both apply only to an instance that has a target of each:
+// two tags, or a tag and a service account.
+func sharesTarget(a, b *compute.Firewall) bool {
 	common := func(x, y []string) bool {
 		return slices.ContainsFunc(x, func(s string) bool { return slices.Contains(y, s) })
 	}
-	// A rule by tag and one by service account may be of one instance.
-	mixed := len(a.TargetTags) > 0 && len(b.TargetServiceAccounts) > 0 || len(a.TargetServiceAccounts) > 0 && len(b.TargetTags) > 0
-	targets := everyInstance(a) || everyInstance(b) || mixed || common(a.TargetTags, b.TargetTags) || common(a.TargetServiceAccounts, b.TargetServiceAccounts)
-	return targets && sharesPort(protocolsOf(a), protocolsOf(b)) && sourceEnd(a).meets(sourceEnd(b)) && destinationEnd(a).meets(destinationEnd(b))
+	return everyInstance(a) || everyInstance(b) || common(a.TargetTags, b.TargetTags) || common(a.TargetServiceAccounts, b.TargetServiceAccounts)
 }
 
 // covers reports whether a matches everything b does.
@@ -168,22 +172,26 @@ func ruleNames(rules []*compute.Firewall) string {
 
 // ruleStanding says how the rule fw, about to be written, stands to the
 // enabled rules all of its network with the other action. A deny rule is
-// told which allow rules it comes before and which come before it; an allow
-// rule, the deny rule that leaves it without effect.
+// told which allow rules it comes before and which come before it, those of
+// other targets apart; an allow rule, the deny rule that leaves it without
+// effect.
 func ruleStanding(fw *compute.Firewall, all []*compute.Firewall) []string {
-	var first, after []*compute.Firewall
+	var first, after, firstApart, afterApart []*compute.Firewall
 	for _, o := range all {
 		if o == nil || o.Disabled || o.Name == fw.Name || o.Direction != fw.Direction || lastSegment(o.Network) != lastSegment(fw.Network) ||
 			isDeny(o) == isDeny(fw) || !overlaps(fw, o) {
 			continue
 		}
+		same, apart := &after, &afterApart
 		if o.Priority < fw.Priority || o.Priority == fw.Priority && isDeny(o) {
-			first = append(first, o)
-		} else {
-			after = append(after, o)
+			same, apart = &first, &firstApart
 		}
+		if !sharesTarget(fw, o) {
+			same = apart
+		}
+		*same = append(*same, o)
 	}
-	for _, l := range [][]*compute.Firewall{first, after} {
+	for _, l := range [][]*compute.Firewall{first, after, firstApart, afterApart} {
 		slices.SortFunc(l, func(a, b *compute.Firewall) int {
 			return cmp.Or(cmp.Compare(a.Priority, b.Priority), strings.Compare(a.Name, b.Name))
 		})
@@ -202,13 +210,20 @@ func ruleStanding(fw *compute.Firewall, all []*compute.Firewall) []string {
 		return nil
 	}
 	var out []string
-	if len(first) > 0 {
+	switch {
+	case len(first) > 0:
 		out = append(out, "still let through by an allow rule that comes first: "+ruleNames(first))
-	} else {
+	case len(firstApart) == 0:
 		out = append(out, "no allow rule of the network comes before it")
+	}
+	if len(firstApart) > 0 {
+		out = append(out, "still let through at an instance that is also a target of an allow rule that comes first: "+ruleNames(firstApart))
 	}
 	if len(after) > 0 {
 		out = append(out, "it wins over what these allow: "+ruleNames(after))
+	}
+	if len(afterApart) > 0 {
+		out = append(out, "at an instance that is also a target of these, it wins over what they allow: "+ruleNames(afterApart))
 	}
 	return out
 }
