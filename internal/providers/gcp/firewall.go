@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"google.golang.org/api/compute/v1"
+	"google.golang.org/api/googleapi"
 
 	"github.com/gofika/polyctl/internal/app"
 	"github.com/gofika/polyctl/internal/platform"
@@ -130,6 +132,23 @@ func (c *client) replaceFirewall(ctx context.Context, name string, fw *compute.F
 		return computeErr(err)
 	}
 	return c.finishGlobal(ctx, op, wait)
+}
+
+// firewallUnchanged fails when the rule is no longer what it was when fw was
+// read. The API has no fingerprint for a rule, so what is worked out from
+// one read long before the write (a question in between), or sent back
+// whole, could undo what someone else changed.
+func (c *client) firewallUnchanged(ctx context.Context, fw *compute.Firewall) error {
+	now, err := c.getFirewall(ctx, fw.Name)
+	if err != nil {
+		return err
+	}
+	was, is := *fw, *now
+	was.ServerResponse, is.ServerResponse = googleapi.ServerResponse{}, googleapi.ServerResponse{}
+	if !reflect.DeepEqual(was, is) {
+		return fmt.Errorf("firewall rule %s was changed by someone else in the meantime, and polyctl wrote nothing: run the command again to see what it changes now", fw.Name)
+	}
+	return nil
 }
 
 // deleteFirewall deletes a rule.

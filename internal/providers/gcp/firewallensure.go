@@ -322,7 +322,15 @@ func (c *client) ensureFirewallStep(ctx context.Context, s firewallEnsureSpec) (
 	}
 	desc := strings.Join(details, "; ")
 	return platform.Step{Resource: res, Action: platform.Updated, Desc: desc, Attrs: rangeAttrs(sources, dests),
-		Apply: apply(desc, func(ctx context.Context) error { return c.patchFirewall(ctx, s.Name, patch, s.Wait) })}, mergedRule(fw, patch, nil), nil
+		Apply: apply(desc, func(ctx context.Context) error {
+			// A change of a deny rule was asked about first.
+			if s.Deny {
+				if err := c.firewallUnchanged(ctx, fw); err != nil {
+					return err
+				}
+			}
+			return c.patchFirewall(ctx, s.Name, patch, s.Wait)
+		})}, mergedRule(fw, patch, nil), nil
 }
 
 // rangeAttrs carries the ranges of a rule in the report; nil without any.

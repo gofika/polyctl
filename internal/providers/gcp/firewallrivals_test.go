@@ -144,6 +144,31 @@ func TestFirewallDenyConfirms(t *testing.T) {
 	}
 }
 
+// What someone else changes while the question is open is not undone: the
+// rule is read again before it is written.
+func TestFirewallChangedMeanwhile(t *testing.T) {
+	for _, args := range [][]string{
+		{"update", "no-db", "--source-range", ""},
+		{"update", "no-db", "--add-source-range", "10.0.0.7"},
+		{"ensure", "no-db", "--direction", "egress", "--deny", "tcp:3306", "--destination-range", "10.0.0.30"},
+	} {
+		h, _ := interactiveGCP(t, nil)
+		to := func(dst string) {
+			h.gce.addFirewall(&compute.Firewall{Name: "no-db", Network: "default", Direction: dirEgress, Priority: 1000, SourceRanges: []string{"10.0.0.6/32"},
+				Denied: []*compute.FirewallDenied{{IPProtocol: "tcp", Ports: []string{"5432"}}}, DestinationRanges: []string{dst}})
+		}
+		to("10.0.0.9/32")
+		h.rt.Stdin = &meanwhile{change: func() { to("10.0.0.20/32") }}
+		err := h.run(append([]string{"compute", "firewall"}, args...)...)
+		if err == nil || !strings.Contains(err.Error(), "changed by someone else") || len(h.gce.firewallWrites()) != 0 {
+			t.Errorf("%v = %v", args, err)
+		}
+		if fw := h.gce.firewall("no-db"); !slices.Equal(fw.DestinationRanges, []string{"10.0.0.20/32"}) || !slices.Equal(fw.SourceRanges, []string{"10.0.0.6/32"}) {
+			t.Errorf("%v left %+v", args, fw)
+		}
+	}
+}
+
 // ruleStanding: which rules meet, and which leave another without effect.
 func TestRuleStanding(t *testing.T) {
 	rule := func(name string, prio int64, deny bool, spec, src, dst string, tags ...string) *compute.Firewall {

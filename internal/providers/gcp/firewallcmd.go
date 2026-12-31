@@ -744,6 +744,11 @@ the rule and create it again.`,
 					return err
 				}
 			}
+			if acts && isDeny(fw) || len(cleared) > 0 {
+				if err := c.firewallUnchanged(ctx, fw); err != nil {
+					return err
+				}
+			}
 			wctx, cancel, conv := deadline(ctx, timeout, res, "updated")
 			defer cancel()
 			if len(cleared) > 0 {
